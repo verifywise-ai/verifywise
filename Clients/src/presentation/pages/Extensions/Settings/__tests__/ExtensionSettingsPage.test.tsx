@@ -266,6 +266,36 @@ describe("ExtensionSettingsPage", () => {
     expect(screen.queryByText("Could not reach MLflow.")).not.toBeInTheDocument();
   });
 
+  it("offers no Test connection for an extension whose settings connect to nothing", async () => {
+    mockGetExtensionByKey.mockResolvedValue(
+      makeExtension({
+        key: "vendor-assessments",
+        displayName: "Vendor assessments",
+        requiresConfiguration: false,
+        enabled: true,
+        configFields: [
+          {
+            ...MLFLOW_FIELDS[0],
+            fieldKey: "retention_months",
+            fieldType: "select",
+            label: "Keep closed assessments for",
+            isRequired: false,
+            isSecret: false,
+            options: [
+              { value: "0", label: "Keep indefinitely" },
+              { value: "12", label: "1 year" },
+            ],
+          },
+        ],
+      }),
+    );
+    renderPage("vendor-assessments");
+
+    expect(await screen.findByText("Keep closed assessments for")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save configuration" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Test connection" })).not.toBeInTheDocument();
+  });
+
   it("offers Test connection after Enable too", async () => {
     mockGetExtensionByKey.mockResolvedValue(makeExtension({ enabled: true }));
     renderPage();

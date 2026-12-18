@@ -64,7 +64,7 @@ const vendorsRoute = () => {
 };
 
 describe("the routes of the Vendors page", () => {
-  it("has a route for each tab under /vendors: the list, Risks, Research findings and Insights", () => {
+  it("has a route for each tab under /vendors: the list, Risks, Research findings, Insights and Assessments", () => {
     const children = childRoutes(vendorsRoute());
 
     expect(children.some((child) => child.props.index === true)).toBe(true);
@@ -72,6 +72,7 @@ describe("the routes of the Vendors page", () => {
       "risks",
       "research-findings",
       "insights",
+      "assessments",
     ]);
   });
 

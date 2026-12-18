@@ -8,6 +8,7 @@ import { IAITrustCentreSubprocessors } from "../domain.layer/interfaces/i.aiTrus
 import { IAITrustCentrePublic } from "../domain.layer/interfaces/i.aiTrustCentrePublic";
 import { ValidationException } from "../domain.layer/exceptions/custom.exception";
 import { deleteFileById, getFileById } from "./fileUpload.utils";
+import { notVendorEvidence } from "./files/vendorEvidence";
 import { resolveFileContent } from "../services/storage";
 
 /** Throws when the database cannot answer: "hidden" and "unknown" are different. */
@@ -23,6 +24,7 @@ export const getCompanyLogoQuery = async (organizationId: number) => {
   const result = (await sequelize.query(
     `SELECT f.content, f.type, f.storage_provider, f.storage_key FROM ai_trust_center AS ai
      INNER JOIN files f ON ai.logo = f.id AND f.organization_id = :organizationId
+       AND ${notVendorEvidence("f")}
      WHERE ai.organization_id = :organizationId LIMIT 1;`,
     { replacements: { organizationId } },
   )) as [
@@ -210,6 +212,7 @@ export const getAITrustCentreOverviewQuery = async (organizationId: number) => {
 export const getAITrustCentreResourcesQuery = async (organizationId: number) => {
   const query = `SELECT ai.*, f.filename FROM ai_trust_center_resources ai
     JOIN files f ON ai.file_id = f.id AND f.organization_id = :organizationId
+      AND ${notVendorEvidence("f")}
     WHERE ai.organization_id = :organizationId
   ORDER BY ai.id ASC;`;
   const resources = (await sequelize.query(query, { replacements: { organizationId } })) as [

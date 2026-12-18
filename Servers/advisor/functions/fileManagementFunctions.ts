@@ -21,6 +21,7 @@ import {
   removeFileFromFolderQuery,
 } from "../../utils/virtualFolder.utils";
 import { getOrganizationFileIds } from "../../utils/files/file.utils";
+import { isVendorEvidenceSource, notVendorEvidence } from "../../utils/files/vendorEvidence";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { sequelize } from "../../database/db";
 import { QueryTypes } from "sequelize";
@@ -54,7 +55,7 @@ const fetchFiles = async (
 ) => {
   try {
     const reader = await actingFileReader(params, organizationId);
-    if (!reader) return { files: [], total: 0 };
+    if (!reader || isVendorEvidenceSource(params.entity_type)) return { files: [], total: 0 };
     const access = readableByFilter("f", reader);
     let files: any[] = [];
 
@@ -147,7 +148,10 @@ const getFilesByEntity = async (
   const { entity_type, entity_id } = params;
   try {
     const reader = await actingFileReader(params, organizationId);
-    if (!reader) return { entity_type, entity_id, files: [], total: 0 };
+    // Vendor evidence is not a File Manager source: nothing is listed by it.
+    if (!reader || isVendorEvidenceSource(entity_type)) {
+      return { entity_type, entity_id, files: [], total: 0 };
+    }
     const access = readableByFilter("f", reader);
     const [files] = (await sequelize.query(
       `SELECT
@@ -420,7 +424,7 @@ export async function fileMoveRefusal(
   if ((await actingProjectViewer(params, organizationId)) === NO_PROJECT_VIEWER) return notFound;
 
   const [file] = (await sequelize.query(
-    `SELECT project_id FROM files WHERE id = :fileId AND organization_id = :organizationId`,
+    `SELECT project_id FROM files WHERE id = :fileId AND organization_id = :organizationId AND ${notVendorEvidence("")}`,
     { replacements: { fileId, organizationId }, type: QueryTypes.SELECT },
   )) as { project_id: number | null }[];
   if (!file) return notFound;
@@ -439,6 +443,8 @@ const attachRefusal = async (
   organizationId: number,
 ): Promise<string | null> => {
   const toolName = "agent_attach_file_to_entity";
+  // The attach writes entity_type as the file's source: no file is relabelled vendor evidence.
+  if (isVendorEvidenceSource(params.entity_type)) return `File #${params.file_id} not found.`;
   const refusal = await fileMoveRefusal(toolName, params, organizationId);
   if (refusal) return refusal;
 
@@ -488,7 +494,7 @@ const agentAttachFileToEntity = createWriteToolFn({
       `UPDATE files SET source = :entity_type, project_id = CASE WHEN :entity_type = 'project' THEN :entity_id ELSE project_id END,
        org_id = CASE WHEN :entity_type = 'organization' THEN :entity_id ELSE org_id END,
        model_id = CASE WHEN :entity_type = 'model' THEN :entity_id ELSE model_id END
-       WHERE organization_id = :organizationId AND id = :file_id`,
+       WHERE organization_id = :organizationId AND id = :file_id AND ${notVendorEvidence("")}`,
       {
         replacements: {
           organizationId,
@@ -527,7 +533,7 @@ const agentDetachFileFromEntity = createWriteToolFn({
        project_id = CASE WHEN :entity_type = 'project' AND project_id = :entity_id THEN NULL ELSE project_id END,
        org_id = CASE WHEN :entity_type = 'organization' AND org_id = :entity_id THEN NULL ELSE org_id END,
        model_id = CASE WHEN :entity_type = 'model' AND model_id = :entity_id THEN NULL ELSE model_id END
-       WHERE organization_id = :organizationId AND id = :file_id`,
+       WHERE organization_id = :organizationId AND id = :file_id AND ${notVendorEvidence("")}`,
       {
         replacements: {
           organizationId,

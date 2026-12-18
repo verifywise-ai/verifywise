@@ -251,6 +251,13 @@ export const ROLE_PERMISSIONS = {
       "Create, update and delete vendors and vendor risks; start vendor research and accept or dismiss its findings",
     legacyRoles: EDITOR,
   },
+  // New key (2026-12): deciding a vendor assessment. Reviewers decide without
+  // editing; Editors send assessments and cannot decide them.
+  "vendorAssessment.review": {
+    module: "Vendors",
+    description: "Approve or reject vendor assessments, or ask the vendor to clarify",
+    legacyRoles: APPROVER,
+  },
   "model.edit": {
     module: "Model inventory",
     description:

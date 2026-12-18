@@ -13,7 +13,16 @@ jest.mock("../../database/db", () => ({
 }));
 
 import { sequelize } from "../../database/db";
-import { buildFileAccessFilter, canUserAccessFile } from "../fileUpload.utils";
+import {
+  buildFileAccessFilter,
+  canUserAccessFile,
+  fileAccessPredicate,
+  fileReaderIdsSql,
+  getFileById,
+  isVendorEvidenceFile,
+  readableByFilter,
+} from "../fileUpload.utils";
+import { notVendorEvidence } from "../files/vendorEvidence";
 
 const mockQuery = sequelize.query as jest.MockedFunction<any>;
 
@@ -38,6 +47,17 @@ describe("canUserAccessFile", () => {
 
     mockQuery.mockResolvedValueOnce([]);
     await expect(canUserAccessFile(5, 2, "Admin", 1)).resolves.toBe(false);
+  });
+
+  // Vendor evidence is no File Manager file: not even an Admin opens one here.
+  it("leaves vendor evidence out for an Admin and for anyone else", async () => {
+    await canUserAccessFile(5, 2, "Admin", 1);
+    expect(lastSql()).toContain(`AND ${notVendorEvidence("f")}`);
+
+    jest.clearAllMocks();
+    mockQuery.mockResolvedValue([]);
+    await canUserAccessFile(5, 2, "Editor", 1);
+    expect(lastSql()).toContain(`) AND ${notVendorEvidence("f")})`);
   });
 
   // Regression: files.org_id is NULL on migrated files and uploadFile leaves it
@@ -72,8 +92,11 @@ describe("canUserAccessFile", () => {
 });
 
 describe("buildFileAccessFilter", () => {
-  it("adds nothing for an Admin", () => {
-    expect(buildFileAccessFilter("f", 2, "Admin")).toEqual({ clause: "", replacements: {} });
+  it("leaves out only vendor evidence for an Admin", () => {
+    expect(buildFileAccessFilter("f", 2, "Admin")).toEqual({
+      clause: `AND ${notVendorEvidence("f")}`,
+      replacements: {},
+    });
   });
 
   it("applies canUserAccessFile's rule to the alias for anyone else", async () => {
@@ -93,5 +116,49 @@ describe("buildFileAccessFilter", () => {
       .replace(/fx\./g, "f.")
       .replace(/\s+/g, " ");
     expect(lastSql()).toContain(predicate);
+  });
+});
+
+describe("vendor evidence in the file access rules", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockQuery.mockResolvedValue([]);
+  });
+
+  it("is outside the predicate whatever else matches", () => {
+    const predicate = fileAccessPredicate("f").replace(/\s+/g, " ");
+    expect(predicate).toMatch(/^\(\( f\.project_id IS NULL OR /);
+    expect(predicate.endsWith(`) AND ${notVendorEvidence("f")})`)).toBe(true);
+  });
+
+  it("is left out of a list with no reader", () => {
+    expect(readableByFilter("f")).toEqual({
+      clause: `AND ${notVendorEvidence("f")}`,
+      replacements: {},
+    });
+  });
+
+  it("counts as a missing id for an Admin and for a call with no reader", () => {
+    const expected = { sql: ` AND ${notVendorEvidence("files")}`, replacements: {} };
+    expect(fileReaderIdsSql({ userId: 2, role: "Admin" })).toEqual(expected);
+    expect(fileReaderIdsSql()).toEqual(expected);
+    const member = fileReaderIdsSql({ userId: 2, role: "Editor" });
+    expect(member.sql).toContain(notVendorEvidence("files"));
+    expect(member.replacements).toEqual({ fileAccessUserId: 2 });
+  });
+
+  it("is not returned by getFileById", async () => {
+    await getFileById(5, 1);
+    expect(lastSql()).toContain(`AND id = :id AND ${notVendorEvidence("")}`);
+  });
+
+  it("is recognised by isVendorEvidenceFile", async () => {
+    mockQuery.mockResolvedValueOnce([{ id: 5 }]);
+    await expect(isVendorEvidenceFile(5, 1)).resolves.toBe(true);
+    expect(lastSql()).toContain(`AND NOT (${notVendorEvidence("f")})`);
+    expect(lastReplacements()).toEqual({ organizationId: 1, fileId: 5 });
+
+    mockQuery.mockResolvedValueOnce([]);
+    await expect(isVendorEvidenceFile(6, 1)).resolves.toBe(false);
   });
 });

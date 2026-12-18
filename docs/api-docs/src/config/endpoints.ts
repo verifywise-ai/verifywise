@@ -15394,6 +15394,354 @@ export const v1V1useCaseLifecycleEndpoints: Endpoint[] = [
   },
 ];
 
+// v1: V1/Vendor Assessments endpoints
+export const v1V1vendorAssessmentsEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/vendor-assessments',
+    summary: "List vendor assessments",
+    description: "The organization's assessments with vendor, template, contact, status, due date and invitation state. Filters: `vendorId`, `status`, `due=overdue`. Needs the vendor assessments extension enabled for the organization (403 otherwise).",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-assessments',
+    summary: "Create a vendor assessment draft",
+    description: "Creates a draft for a vendor and a template, with an optional AI app, contact name and email, and due date. Nothing is sent to the vendor.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'GET',
+    path: '/v1/vendor-assessments/{id}',
+    summary: "Get a vendor assessment",
+    description: "The assessment with the questions it was sent with, its rounds, the evidence files and the invitation state. A round the vendor has not submitted shows no answers.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'PATCH',
+    path: '/v1/vendor-assessments/{id}',
+    summary: "Update a vendor assessment draft",
+    description: "Saves the fields sent. Answers 409 once the assessment has been sent.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-assessments/{id}/send',
+    summary: "Send a vendor assessment",
+    description: "Freezes the template's questions on the assessment and emails the invitation link to the contact. Needs a contact name, a contact email and a due date. If the email cannot be sent, the assessment stays a draft and the call answers 503.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-assessments/{id}/invitation/resend',
+    summary: "Send a new invitation link",
+    description: "Emails a new link, valid for 30 days. The link sent before stops working and open portal sessions end.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-assessments/{id}/invitation/revoke',
+    summary: "Revoke the invitation link",
+    description: "The link stops working and open portal sessions end on their next request. Saved answers are kept.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-assessments/{id}/cancel',
+    summary: "Cancel a vendor assessment",
+    description: "Closes the assessment for the vendor. Cannot be undone.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'GET',
+    path: '/v1/vendor-assessments/{id}/files/{fileId}',
+    summary: "Download an evidence file",
+    description: "The bytes of a file the vendor contact uploaded for this assessment, as an attachment. Files are not scanned for malware.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'GET',
+    path: '/v1/vendor-assessments/{id}/history',
+    summary: "Get the history of a vendor assessment",
+    description: "The rounds of the assessment, each with the reviewer's questions that opened it and the ids of the questions whose answer, note or files changed against the round before, and the earlier assessments this one follows (reassessments), nearest first.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-assessments/{id}/decision',
+    summary: "Decide a submitted vendor assessment",
+    description: "Body `{ outcome, note?, sharedNote?, reviewDate?, clarifications? }`. `approve` stores the decision and marks the vendor reviewed, with the caller as reviewer and `reviewDate` (default 12 months ahead) as the next review date. `reject` needs a `note` and marks the vendor as requiring follow-up. `clarify` needs `clarifications: { message, questions?: [{ questionId, message }] }`; it opens the next round filled with the answers of the round sent back and emails the contact a new link. `note` stays with staff; `sharedNote` is shown and emailed to the contact. Answers 409 when the assessment is not waiting for a decision, so of two decisions at once one is refused. `contact_notified` is false when the decision is stored but its email could not be sent.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-assessments/{id}/reassess',
+    summary: "Start a reassessment",
+    description: "Creates a draft for the same vendor and contact, linked to this approved or rejected assessment by `previous_assessment_id`. The due date is open. When the draft is sent, its first round is filled with the earlier answers that still fit the questions. 409 for an assessment that is not approved or rejected.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Assessments",
+  },
+];
+
+// v1: V1/Vendor Portal endpoints
+export const v1V1vendorPortalEndpoints: Endpoint[] = [
+  {
+    method: 'POST',
+    path: '/v1/vendor-portal/invitation',
+    summary: "Open an invitation",
+    description: "Vendor portal, no staff session. Body `{ token }`: the token from the invitation link. Answers the masked email address of the contact and how long a code works. Every link that cannot be opened (unknown, expired, revoked, cancelled, extension off) answers the same 404 with code `invitation_not_found`.",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-portal/invitation/code',
+    summary: "Email a sign-in code",
+    description: "Vendor portal. Body `{ token }`. Emails a 6-digit code, valid for 10 minutes, to the contact's address. At most 5 codes an hour per invitation (429, code `too_many_codes`).",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-portal/invitation/verify',
+    summary: "Exchange a code for a portal session",
+    description: "Vendor portal. Body `{ token, code }`. Answers a session token for this one assessment, valid for 2 hours, to send as `Authorization: Bearer`. A wrong code answers `code_wrong` with the tries `remaining`; after 5 wrong tries the code is void (`code_locked`). It is not a staff token and no staff route accepts it.",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'GET',
+    path: '/v1/vendor-portal/assessment',
+    summary: "Get the contact's assessment",
+    description: "Vendor portal session. The questions without staff-only fields, the answers and notes saved so far, the files and the status.",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'PUT',
+    path: '/v1/vendor-portal/assessment/answers',
+    summary: "Save answers",
+    description: "Vendor portal session. Body `{ answers }`, keyed by question id. Replaces the saved answers of the open round. 400 with code `answers_invalid` and `problems` when a value does not fit its question; 409 `not_open` once submitted.",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-portal/assessment/submit',
+    summary: "Submit the assessment",
+    description: "Vendor portal session. Checks that every required question has an answer and every required file is there (400, code `incomplete`, with `problems`), then closes the round to changes and tells staff.",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-portal/assessment/files',
+    summary: "Upload an evidence file",
+    description: "Vendor portal session. Multipart: `file` and `question_id`. PDF, PNG, JPG, DOCX, XLSX, TXT or CSV whose bytes match the type, up to 10 MB, 10 files a question and 100 MB an assessment (415 `file_type`, 413 `file_too_large` or `assessment_too_large`). Files are not scanned for malware.",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'GET',
+    path: '/v1/vendor-portal/assessment/files/{id}',
+    summary: "Download an own evidence file",
+    description: "Vendor portal session. A file of this assessment only.",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+  {
+    method: 'DELETE',
+    path: '/v1/vendor-portal/assessment/files/{id}',
+    summary: "Remove an evidence file",
+    description: "Vendor portal session. Only while the assessment is open to the vendor.",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Portal",
+  },
+];
+
+// v1: V1/Vendor Questionnaire Templates endpoints
+export const v1V1vendorQuestionnaireTemplatesEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/vendor-questionnaire-templates',
+    summary: "List vendor questionnaire templates",
+    description: "The organization's questionnaire templates, each with its question count and the number of assessments that use it. Archived templates are left out unless `includeArchived=true`. Needs the vendor assessments extension enabled for the organization (403 otherwise).",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Questionnaire Templates",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-questionnaire-templates',
+    summary: "Create a vendor questionnaire template",
+    description: "Creates a template from a name, an optional description and a schema of sections and questions. A schema that breaks a rule is refused with 400 and the list of problems in `errors`.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Questionnaire Templates",
+  },
+  {
+    method: 'GET',
+    path: '/v1/vendor-questionnaire-templates/{id}',
+    summary: "Get a vendor questionnaire template",
+    description: "One template with its full schema.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Questionnaire Templates",
+  },
+  {
+    method: 'PATCH',
+    path: '/v1/vendor-questionnaire-templates/{id}',
+    summary: "Update a vendor questionnaire template",
+    description: "Saves the fields sent. Assessments already sent keep the questions they were sent with.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Questionnaire Templates",
+  },
+  {
+    method: 'DELETE',
+    path: '/v1/vendor-questionnaire-templates/{id}',
+    summary: "Delete a vendor questionnaire template",
+    description: "Deletes a template no assessment uses. Answers 409 with the `assessments` count when one does, and 409 for the built-in template; archive those instead.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Questionnaire Templates",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-questionnaire-templates/{id}/archive',
+    summary: "Archive or restore a vendor questionnaire template",
+    description: "Body `{ archived: boolean }`. An archived template cannot be chosen for a new assessment; existing assessments are not affected.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Questionnaire Templates",
+  },
+  {
+    method: 'POST',
+    path: '/v1/vendor-questionnaire-templates/{id}/duplicate',
+    summary: "Duplicate a vendor questionnaire template",
+    description: "Creates an editable copy of the template, the built-in one included, under a new name.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Vendor Questionnaire Templates",
+  },
+];
+
 // v1: V1/Vendor Risks endpoints
 export const v1V1vendorRisksEndpoints: Endpoint[] = [
   {
@@ -16039,6 +16387,9 @@ export const allEndpoints = {
   v1V1tasks: v1V1tasksEndpoints,
   v1V1training: v1V1trainingEndpoints,
   v1V1useCaseLifecycle: v1V1useCaseLifecycleEndpoints,
+  v1V1vendorAssessments: v1V1vendorAssessmentsEndpoints,
+  v1V1vendorPortal: v1V1vendorPortalEndpoints,
+  v1V1vendorQuestionnaireTemplates: v1V1vendorQuestionnaireTemplatesEndpoints,
   v1V1vendorRisks: v1V1vendorRisksEndpoints,
   vendor: vendorEndpoints,
   vendorResearch: vendorResearchEndpoints,

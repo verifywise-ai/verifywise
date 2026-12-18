@@ -1,0 +1,32 @@
+<mjml>
+<mj-include path="./partials/email-head.mjml" />
+  <mj-body background-color="{{colorPageBackground}}">
+    <mj-section padding="32px 20px 20px">
+      <mj-column width="100%">
+        <mj-text align="center" padding="0 0 24px 0">
+          <span style="color: {{colorBrandPrimary}}; font-size: 22px; font-weight: 600; letter-spacing: -0.5px;">VerifyWise</span>
+        </mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-wrapper css-class="email-card" padding="40px">
+      <mj-section>
+        <mj-column width="100%">
+          <mj-text>
+                <h2 class="email-heading">You have a questionnaire to complete</h2><p class="email-body">Hi {{contact_name}},</p><p class="email-body">{{organization_name}} asks you to complete a questionnaire about {{vendor_name}}.</p><table class="data-table">
+                <tr><td class="data-label">Questionnaire</td><td class="data-value">{{template_name}}</td></tr>
+                <tr><td class="data-label">Due</td><td class="data-value">{{due_date}}</td></tr>
+                <tr><td class="data-label">Link valid until</td><td class="data-value">{{expires_on}}</td></tr>
+                </table><p class="email-body">Open the link below and ask for a code. We send the code to this email address, so you need no account or password. You can save your answers and come back with the same link.</p><p style="margin: 28px 0 24px 0;"><a href="{{portal_url}}" class="btn btn-primary">Open the questionnaire</a></p><p class="email-body">This link is for you only. If you did not expect this email, you can ignore it.</p>
+          </mj-text>
+        </mj-column>
+      </mj-section>
+    </mj-wrapper>
+    <mj-section padding="32px 20px">
+      <mj-column width="100%">
+        <mj-text css-class="email-footer" align="center">
+          Sent with VerifyWise on behalf of {{organization_name}}
+        </mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>

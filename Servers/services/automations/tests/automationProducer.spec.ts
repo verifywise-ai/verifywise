@@ -56,6 +56,9 @@ import {
   scheduleIntakeConfirmationSweep,
   scheduleDataRetentionPrune,
   scheduleMcpOAuthCleanup,
+  scheduleVendorAssessmentCleanup,
+  scheduleVendorAssessmentReminders,
+  scheduleVendorAssessmentRetention,
   scheduleCopilotUsageRetention,
   BackgroundJobsUnavailableError,
   QUEUE_CALL_TIMEOUT_MS,
@@ -271,6 +274,41 @@ describe("automationProducer", () => {
 
       expect(mockObliterate).not.toHaveBeenCalled();
       expectSchedulerCall("mcp_oauth_cleanup", { type: "mcp_oauth" }, "45 3 * * *");
+    });
+  });
+
+  describe("scheduleVendorAssessmentCleanup", () => {
+    it("should add a repeating job at 3:50 AM daily without obliterating", async () => {
+      await scheduleVendorAssessmentCleanup();
+
+      expect(mockObliterate).not.toHaveBeenCalled();
+      expectSchedulerCall("vendor_assessment_cleanup", { type: "vendor_assessment" }, "50 3 * * *");
+    });
+  });
+
+  describe("scheduleVendorAssessmentReminders", () => {
+    it("should add a repeating job at 7:10 AM daily without obliterating", async () => {
+      await scheduleVendorAssessmentReminders();
+
+      expect(mockObliterate).not.toHaveBeenCalled();
+      expectSchedulerCall(
+        "vendor_assessment_reminders",
+        { type: "vendor_assessment_reminders" },
+        "10 7 * * *",
+      );
+    });
+  });
+
+  describe("scheduleVendorAssessmentRetention", () => {
+    it("should add a repeating job at 4:20 AM daily without obliterating", async () => {
+      await scheduleVendorAssessmentRetention();
+
+      expect(mockObliterate).not.toHaveBeenCalled();
+      expectSchedulerCall(
+        "vendor_assessment_retention",
+        { type: "vendor_assessment_retention" },
+        "20 4 * * *",
+      );
     });
   });
 

@@ -2,6 +2,231 @@
 // Spread into ../translations.ts. Other areas stay in that file for now.
 
 export const de: Record<string, string> = {
+  "Add a question": "Frage hinzufügen",
+  "Approve this assessment?": "Diese Bewertung genehmigen?",
+  "Ask the vendor to clarify": "Anbieter um Klärung bitten",
+  "Ask to clarify": "Um Klärung bitten",
+  "Changed in this round": "In dieser Runde geändert",
+  "Choose a question": "Frage auswählen",
+  "Clarification requested on {date}. The vendor has not answered yet.":
+    "Klärung angefordert am {date}. Der Anbieter hat noch nicht geantwortet.",
+  "Earlier assessments": "Frühere Bewertungen",
+  "This is a reassessment. Its first round starts from the answers of the assessment before it.":
+    "Dies ist eine Neubewertung. Ihre erste Runde beginnt mit den Antworten der vorherigen Bewertung.",
+  "For your team only. The vendor never sees it.": "Nur für Ihr Team. Der Anbieter sieht dies nie.",
+  "Internal note": "Interne Notiz",
+  "Message for the vendor": "Nachricht an den Anbieter",
+  "Note for the vendor": "Notiz für den Anbieter",
+  "Optional. Each question you add is marked for the vendor, with what you ask.":
+    "Optional. Jede hinzugefügte Frage wird für den Anbieter markiert, zusammen mit Ihrer Rückfrage.",
+  "Questions to look at again": "Fragen, die erneut geprüft werden sollen",
+  "Read the answers below, then approve, reject, or ask the vendor to clarify.":
+    "Lesen Sie die Antworten unten und genehmigen Sie dann, lehnen Sie ab oder bitten Sie den Anbieter um Klärung.",
+  "Reassess": "Neu bewerten",
+  "Reject this assessment?": "Diese Bewertung ablehnen?",
+  "Sent to the contact by email and shown in the vendor portal.":
+    "Wird dem Kontakt per E-Mail gesendet und im Anbieterportal angezeigt.",
+  "Sent with an earlier round": "Mit einer früheren Runde gesendet",
+  "Shown at the top of the questionnaire and sent in the email.":
+    "Wird oben im Fragebogen angezeigt und in der E-Mail gesendet.",
+  "The questionnaire opens again for the contact, with the earlier answers filled in. They get an email with a new link and your message.":
+    "Der Fragebogen wird für den Kontakt erneut geöffnet, mit den früheren Antworten ausgefüllt. Der Kontakt erhält eine E-Mail mit einem neuen Link und Ihrer Nachricht.",
+  "The reviewer asked": "Rückfrage der prüfenden Person",
+  "The vendor is marked as requiring follow-up, and the contact is told by email. This cannot be undone.":
+    "Der Anbieter wird als nachverfolgungsbedürftig markiert und der Kontakt wird per E-Mail informiert. Dies kann nicht rückgängig gemacht werden.",
+  "The vendor is marked as reviewed, with you as the reviewer, and the contact is told by email.":
+    "Der Anbieter wird als geprüft markiert, mit Ihnen als prüfender Person, und der Kontakt wird per E-Mail informiert.",
+  "This assessment is waiting for a decision": "Diese Bewertung wartet auf eine Entscheidung",
+  "This round answers the clarification requested on {date}":
+    "Diese Runde beantwortet die am {date} angeforderte Klärung",
+  "This vendor has no assessments yet. Send one from the Assessments tab of the Vendors page.":
+    "Für diesen Anbieter gibt es noch keine Bewertungen. Senden Sie eine über den Tab „Bewertungen“ der Seite „Anbieter“.",
+  "What you ask": "Ihre Rückfrage",
+  "Send request": "Anfrage senden",
+  "Assessment approved. The vendor is marked as reviewed.":
+    "Bewertung genehmigt. Der Anbieter ist als geprüft markiert.",
+  "Assessment rejected. The vendor is marked as requiring follow-up.":
+    "Bewertung abgelehnt. Der Anbieter ist als nachverfolgungsbedürftig markiert.",
+  "Clarification requested. The contact got a new link.":
+    "Klärung angefordert. Der Kontakt hat einen neuen Link erhalten.",
+  "The decision was saved, but the email to the contact could not be sent. Tell the contact yourself, or send a new link from the assessment's menu.":
+    "Die Entscheidung wurde gespeichert, aber die E-Mail an den Kontakt konnte nicht gesendet werden. Informieren Sie den Kontakt selbst oder senden Sie über das Menü der Bewertung einen neuen Link.",
+  "Choose the date of the next review.": "Wählen Sie das Datum der nächsten Prüfung.",
+  "Choose a date after today.": "Wählen Sie ein Datum nach dem heutigen Tag.",
+  "Say why the assessment is rejected.": "Geben Sie an, warum die Bewertung abgelehnt wird.",
+  "Write a message for the vendor.": "Schreiben Sie eine Nachricht an den Anbieter.",
+  "Write what you ask.": "Schreiben Sie Ihre Rückfrage.",
+  "Remove this question": "Diese Frage entfernen",
+  "Next review": "Nächste Prüfung",
+  "Decided": "Entschieden",
+  "Vendor assessments": "Anbieterbewertungen",
+  "Questionnaires sent to contacts at your vendors. Each contact answers in the vendor portal and uploads evidence, without a VerifyWise account.":
+    "Fragebögen, die an Kontaktpersonen bei Ihren Anbietern gesendet wurden. Jede Kontaktperson antwortet im Anbieterportal und lädt Nachweise hoch, ohne VerifyWise-Konto.",
+  "Questionnaires sent to vendor contacts, and their answers":
+    "An Kontaktpersonen der Anbieter gesendete Fragebögen und ihre Antworten",
+  "Sent": "Gesendet",
+  "Submitted": "Eingereicht",
+  "Clarification requested": "Klärung angefordert",
+  "Cancelled": "Abgebrochen",
+  "Not sent": "Nicht gesendet",
+  "Link active": "Link aktiv",
+  "Link expired": "Link abgelaufen",
+  "Link revoked": "Link widerrufen",
+  "Send to vendor": "An Anbieter senden",
+  "Send this assessment?": "Diese Bewertung senden?",
+  "The contact gets an email with a link to the vendor portal. The questions are copied onto the assessment, so later changes to the questionnaire do not reach it.":
+    "Die Kontaktperson erhält eine E-Mail mit einem Link zum Anbieterportal. Die Fragen werden in die Bewertung kopiert, spätere Änderungen am Fragebogen wirken sich also nicht auf sie aus.",
+  "Assessment sent.": "Bewertung gesendet.",
+  "Send a new link": "Neuen Link senden",
+  "Send a new invitation link?": "Neuen Einladungslink senden?",
+  "The contact gets an email with a new link, valid for 30 days. The link sent before stops working.":
+    "Die Kontaktperson erhält eine E-Mail mit einem neuen Link, der 30 Tage gültig ist. Der zuvor gesendete Link funktioniert nicht mehr.",
+  "Send new link": "Neuen Link senden",
+  "New invitation link sent.": "Neuer Einladungslink gesendet.",
+  "Revoke link": "Link widerrufen",
+  "Revoke the invitation link?": "Einladungslink widerrufen?",
+  "The link stops working at once and the contact is signed out of the vendor portal. Answers saved so far are kept. You can send a new link later.":
+    "Der Link funktioniert sofort nicht mehr und die Kontaktperson wird vom Anbieterportal abgemeldet. Bisher gespeicherte Antworten bleiben erhalten. Sie können später einen neuen Link senden.",
+  "Invitation link revoked.": "Einladungslink widerrufen.",
+  "Cancel assessment": "Bewertung abbrechen",
+  "Cancel this assessment?": "Diese Bewertung abbrechen?",
+  "The vendor contact can no longer open or answer it. This cannot be undone.":
+    "Die Kontaktperson des Anbieters kann sie nicht mehr öffnen oder beantworten. Dies kann nicht rückgängig gemacht werden.",
+  "Assessment cancelled.": "Bewertung abgebrochen.",
+  "Keep as is": "Unverändert lassen",
+  "Edit draft": "Entwurf bearbeiten",
+  "Assessment actions": "Aktionen für die Bewertung",
+  "Edit assessment": "Bewertung bearbeiten",
+  "New assessment": "Neue Bewertung",
+  "Choose the vendor, the questionnaire and the person at the vendor who answers it.":
+    "Wählen Sie den Anbieter, den Fragebogen und die Person beim Anbieter, die ihn beantwortet.",
+  "Choose a vendor.": "Wählen Sie einen Anbieter.",
+  "Choose a questionnaire.": "Wählen Sie einen Fragebogen.",
+  "Enter a valid email address.": "Geben Sie eine gültige E-Mail-Adresse ein.",
+  "Enter the contact's name.": "Geben Sie den Namen der Kontaktperson ein.",
+  "Enter the contact's email address.": "Geben Sie die E-Mail-Adresse der Kontaktperson ein.",
+  "Choose a due date.": "Wählen Sie ein Fälligkeitsdatum.",
+  "Choose a date that has not passed.":
+    "Wählen Sie ein Datum, das nicht in der Vergangenheit liegt.",
+  "Draft saved.": "Entwurf gespeichert.",
+  "The draft was saved, but it could not be sent.":
+    "Der Entwurf wurde gespeichert, konnte aber nicht gesendet werden.",
+  "Select a vendor": "Anbieter auswählen",
+  "Questionnaire": "Fragebogen",
+  "Select a questionnaire": "Fragebogen auswählen",
+  "AI app": "KI-Anwendung",
+  "Select an AI app": "KI-Anwendung auswählen",
+  "The vendor as a whole": "Der Anbieter insgesamt",
+  "Contact name": "Name der Kontaktperson",
+  "Contact email": "E-Mail der Kontaktperson",
+  "The invitation and the sign-in codes go to this address.":
+    "Die Einladung und die Anmeldecodes gehen an diese Adresse.",
+  "VENDOR": "ANBIETER",
+  "QUESTIONNAIRE": "FRAGEBOGEN",
+  "CONTACT": "KONTAKT",
+  "INVITATION": "EINLADUNG",
+  "QUESTIONS": "FRAGEN",
+  "ASSESSMENTS": "BEWERTUNGEN",
+  "LAST UPDATED": "ZULETZT AKTUALISIERT",
+  "The assessments could not be loaded.": "Die Bewertungen konnten nicht geladen werden.",
+  "No assessments yet. Send a questionnaire to a contact at a vendor.":
+    "Noch keine Bewertungen. Senden Sie einen Fragebogen an eine Kontaktperson bei einem Anbieter.",
+  "Start from a questionnaire": "Mit einem Fragebogen beginnen",
+  "Use the AI vendor due diligence questionnaire as it is, or build your own under Questionnaires.":
+    "Verwenden Sie den Due-Diligence-Fragebogen für KI-Anbieter unverändert oder erstellen Sie unter Fragebögen Ihren eigenen.",
+  "The vendor needs no account": "Der Anbieter braucht kein Konto",
+  "The contact opens a link from the invitation email and signs in with a code sent to the same address.":
+    "Die Kontaktperson öffnet einen Link aus der Einladungs-E-Mail und meldet sich mit einem Code an, der an dieselbe Adresse gesendet wird.",
+  "Answers come with evidence": "Antworten kommen mit Nachweisen",
+  "The contact uploads files next to the answers they support. You read them here once the questionnaire is submitted.":
+    "Die Kontaktperson lädt Dateien neben den Antworten hoch, die sie belegen. Sie lesen sie hier, sobald der Fragebogen eingereicht ist.",
+  "No assessments match your search or filters.":
+    "Keine Bewertungen entsprechen Ihrer Suche oder Ihren Filtern.",
+  "Search assessments...": "Bewertungen suchen...",
+  "Questionnaires": "Fragebögen",
+  "assessment": "Bewertung",
+  "assessments": "Bewertungen",
+  "questionnaire": "Fragebogen",
+  "questionnaires": "Fragebögen",
+  "Vendor assessment": "Anbieterbewertung",
+  "What was sent to the vendor contact, where it stands, and the answers once they are submitted.":
+    "Was an die Kontaktperson des Anbieters gesendet wurde, wie der Stand ist, und die Antworten, sobald sie eingereicht sind.",
+  "This assessment does not exist or was removed.":
+    "Diese Bewertung existiert nicht oder wurde entfernt.",
+  "The assessment could not be loaded.": "Die Bewertung konnte nicht geladen werden.",
+  "Contact": "Kontakt",
+  "Invitation": "Einladung",
+  "Link valid until": "Link gültig bis",
+  "Link first opened": "Link erstmals geöffnet",
+  "This assessment is a draft. The vendor sees nothing until you send it.":
+    "Diese Bewertung ist ein Entwurf. Der Anbieter sieht nichts, bis Sie sie senden.",
+  "This assessment was cancelled before the vendor submitted answers.":
+    "Diese Bewertung wurde abgebrochen, bevor der Anbieter Antworten eingereicht hat.",
+  "The vendor has not submitted answers yet. They show here once the questionnaire is submitted.":
+    "Der Anbieter hat noch keine Antworten eingereicht. Sie erscheinen hier, sobald der Fragebogen eingereicht ist.",
+  "Answers": "Antworten",
+  "Round": "Runde",
+  "Round {round}": "Runde {round}",
+  "Submitted {date}": "Eingereicht am {date}",
+  "Not answered": "Nicht beantwortet",
+  "Note from the vendor": "Anmerkung des Anbieters",
+  "Vendor questionnaires": "Anbieterfragebögen",
+  "The questionnaires you send to vendor contacts. An assessment keeps the questions it was sent with, so editing a questionnaire changes only what you send next.":
+    "Die Fragebögen, die Sie an Kontaktpersonen der Anbieter senden. Eine Bewertung behält die Fragen, mit denen sie gesendet wurde; das Bearbeiten eines Fragebogens ändert also nur, was Sie als Nächstes senden.",
+  "The questionnaires could not be loaded.": "Die Fragebögen konnten nicht geladen werden.",
+  "No questionnaires match your search.": "Keine Fragebögen entsprechen Ihrer Suche.",
+  "Built in": "Integriert",
+  "Restore": "Wiederherstellen",
+  "Questionnaire actions": "Aktionen für den Fragebogen",
+  "Questionnaire duplicated.": "Fragebogen dupliziert.",
+  "Questionnaire restored.": "Fragebogen wiederhergestellt.",
+  "Questionnaire archived.": "Fragebogen archiviert.",
+  "Questionnaire deleted.": "Fragebogen gelöscht.",
+  "This questionnaire is used by {count} assessments and cannot be deleted. Archive it instead.":
+    "Dieser Fragebogen wird von {count} Bewertungen verwendet und kann nicht gelöscht werden. Archivieren Sie ihn stattdessen.",
+  "Search questionnaires...": "Fragebögen suchen...",
+  "Show archived": "Archivierte anzeigen",
+  "New questionnaire": "Neuer Fragebogen",
+  "Delete this questionnaire?": "Diesen Fragebogen löschen?",
+  "The questionnaire is removed for good. Assessments are not affected: one that uses it stops the delete.":
+    "Der Fragebogen wird endgültig entfernt. Bewertungen sind nicht betroffen: Wird er von einer verwendet, wird das Löschen verhindert.",
+  "Keep questionnaire": "Fragebogen behalten",
+  "The questionnaire could not be loaded.": "Der Fragebogen konnte nicht geladen werden.",
+  "Back to questionnaires": "Zurück zu den Fragebögen",
+  "Unsaved changes": "Nicht gespeicherte Änderungen",
+  "Sections": "Abschnitte",
+  "Section": "Abschnitt",
+  "Untitled section": "Unbenannter Abschnitt",
+  "Add section": "Abschnitt hinzufügen",
+  "Move section earlier": "Abschnitt nach vorne verschieben",
+  "Move section later": "Abschnitt nach hinten verschieben",
+  "Delete section": "Abschnitt löschen",
+  "Delete this section?": "Diesen Abschnitt löschen?",
+  "The questions of the section are deleted with it. Nothing changes for the vendor until you save.":
+    "Die Fragen des Abschnitts werden mit ihm gelöscht. Für den Anbieter ändert sich nichts, bis Sie speichern.",
+  "Keep section": "Abschnitt behalten",
+  "Add the first question of this section": "Fügen Sie die erste Frage dieses Abschnitts hinzu",
+  "Files from the vendor": "Dateien vom Anbieter",
+  "No files": "Keine Dateien",
+  "Files allowed": "Dateien erlaubt",
+  "Files required": "Dateien erforderlich",
+  "Required only for these answers": "Nur bei diesen Antworten erforderlich",
+  "With none ticked, a file is required whatever the answer.":
+    "Ist keine angekreuzt, ist unabhängig von der Antwort eine Datei erforderlich.",
+  "What to upload": "Was hochzuladen ist",
+  "For example: your latest SOC 2 report": "Zum Beispiel: Ihr aktueller SOC-2-Bericht",
+  "Framework references": "Rahmenwerk-Verweise",
+  "One per line": "Eine pro Zeile",
+  "Shown to your team on the assessment, never to the vendor.":
+    "Wird Ihrem Team in der Bewertung angezeigt, niemals dem Anbieter.",
+  "Give the questionnaire a name.": "Geben Sie dem Fragebogen einen Namen.",
+  "Give every section a title.": "Geben Sie jedem Abschnitt einen Titel.",
+  "Give every question a label.": "Geben Sie jeder Frage eine Beschriftung.",
+  "Give every dropdown and multi-select question at least one option.":
+    "Geben Sie jeder Dropdown- und Mehrfachauswahl-Frage mindestens eine Option.",
+  "AI vendor due diligence": "Due Diligence für KI-Anbieter",
+  "Due diligence for a vendor of an AI product: company and product, data handling, model and training data, security, incidents and changes, human oversight.":
+    "Due Diligence für den Anbieter eines KI-Produkts: Unternehmen und Produkt, Umgang mit Daten, Modell und Trainingsdaten, Sicherheit, Vorfälle und Änderungen, menschliche Aufsicht.",
   "Preview suggested risk": "Vorschau des vorgeschlagenen Risikos",
   "Add vendor risk": "Anbieterrisiko hinzufügen",
   "Vendor list": "Anbieterliste",
@@ -544,6 +769,231 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Add a question": "Ajouter une question",
+  "Approve this assessment?": "Approuver cette évaluation ?",
+  "Ask the vendor to clarify": "Demander des précisions au fournisseur",
+  "Ask to clarify": "Demander des précisions",
+  "Changed in this round": "Modifié dans ce tour",
+  "Choose a question": "Choisir une question",
+  "Clarification requested on {date}. The vendor has not answered yet.":
+    "Précisions demandées le {date}. Le fournisseur n'a pas encore répondu.",
+  "Earlier assessments": "Évaluations précédentes",
+  "This is a reassessment. Its first round starts from the answers of the assessment before it.":
+    "Ceci est une réévaluation. Son premier tour part des réponses de l'évaluation précédente.",
+  "For your team only. The vendor never sees it.":
+    "Réservé à votre équipe. Le fournisseur ne le voit jamais.",
+  "Internal note": "Note interne",
+  "Message for the vendor": "Message pour le fournisseur",
+  "Note for the vendor": "Note pour le fournisseur",
+  "Optional. Each question you add is marked for the vendor, with what you ask.":
+    "Facultatif. Chaque question ajoutée est signalée au fournisseur, avec votre demande.",
+  "Questions to look at again": "Questions à revoir",
+  "Read the answers below, then approve, reject, or ask the vendor to clarify.":
+    "Lisez les réponses ci-dessous, puis approuvez, rejetez ou demandez des précisions au fournisseur.",
+  "Reassess": "Réévaluer",
+  "Reject this assessment?": "Rejeter cette évaluation ?",
+  "Sent to the contact by email and shown in the vendor portal.":
+    "Envoyée au contact par e-mail et affichée dans le portail fournisseur.",
+  "Sent with an earlier round": "Envoyé lors d'un tour précédent",
+  "Shown at the top of the questionnaire and sent in the email.":
+    "Affiché en haut du questionnaire et envoyé dans l'e-mail.",
+  "The questionnaire opens again for the contact, with the earlier answers filled in. They get an email with a new link and your message.":
+    "Le questionnaire est rouvert pour le contact, avec les réponses précédentes préremplies. Le contact reçoit un e-mail avec un nouveau lien et votre message.",
+  "The reviewer asked": "Demande du réviseur",
+  "The vendor is marked as requiring follow-up, and the contact is told by email. This cannot be undone.":
+    "Le fournisseur est marqué comme nécessitant un suivi et le contact est informé par e-mail. Cette action est irréversible.",
+  "The vendor is marked as reviewed, with you as the reviewer, and the contact is told by email.":
+    "Le fournisseur est marqué comme examiné, avec vous comme réviseur, et le contact est informé par e-mail.",
+  "This assessment is waiting for a decision": "Cette évaluation attend une décision",
+  "This round answers the clarification requested on {date}":
+    "Ce tour répond aux précisions demandées le {date}",
+  "This vendor has no assessments yet. Send one from the Assessments tab of the Vendors page.":
+    "Ce fournisseur n'a pas encore d'évaluation. Envoyez-en une depuis l'onglet Évaluations de la page Fournisseurs.",
+  "What you ask": "Votre demande",
+  "Send request": "Envoyer la demande",
+  "Assessment approved. The vendor is marked as reviewed.":
+    "Évaluation approuvée. Le fournisseur est marqué comme examiné.",
+  "Assessment rejected. The vendor is marked as requiring follow-up.":
+    "Évaluation rejetée. Le fournisseur est marqué comme nécessitant un suivi.",
+  "Clarification requested. The contact got a new link.":
+    "Précisions demandées. Le contact a reçu un nouveau lien.",
+  "The decision was saved, but the email to the contact could not be sent. Tell the contact yourself, or send a new link from the assessment's menu.":
+    "La décision a été enregistrée, mais l'e-mail au contact n'a pas pu être envoyé. Informez le contact vous-même ou envoyez un nouveau lien depuis le menu de l'évaluation.",
+  "Choose the date of the next review.": "Choisissez la date du prochain examen.",
+  "Choose a date after today.": "Choisissez une date postérieure à aujourd'hui.",
+  "Say why the assessment is rejected.": "Indiquez pourquoi l'évaluation est rejetée.",
+  "Write a message for the vendor.": "Rédigez un message pour le fournisseur.",
+  "Write what you ask.": "Rédigez votre demande.",
+  "Remove this question": "Retirer cette question",
+  "Next review": "Prochain examen",
+  "Decided": "Décision prise",
+  "Vendor assessments": "Évaluations des fournisseurs",
+  "Questionnaires sent to contacts at your vendors. Each contact answers in the vendor portal and uploads evidence, without a VerifyWise account.":
+    "Questionnaires envoyés aux contacts de vos fournisseurs. Chaque contact répond dans le portail fournisseur et importe des justificatifs, sans compte VerifyWise.",
+  "Questionnaires sent to vendor contacts, and their answers":
+    "Questionnaires envoyés aux contacts des fournisseurs, et leurs réponses",
+  "Sent": "Envoyé",
+  "Submitted": "Soumis",
+  "Clarification requested": "Clarification demandée",
+  "Cancelled": "Annulé",
+  "Not sent": "Non envoyé",
+  "Link active": "Lien actif",
+  "Link expired": "Lien expiré",
+  "Link revoked": "Lien révoqué",
+  "Send to vendor": "Envoyer au fournisseur",
+  "Send this assessment?": "Envoyer cette évaluation ?",
+  "The contact gets an email with a link to the vendor portal. The questions are copied onto the assessment, so later changes to the questionnaire do not reach it.":
+    "Le contact reçoit un e-mail avec un lien vers le portail fournisseur. Les questions sont copiées dans l'évaluation, les modifications ultérieures du questionnaire ne l'affectent donc pas.",
+  "Assessment sent.": "Évaluation envoyée.",
+  "Send a new link": "Envoyer un nouveau lien",
+  "Send a new invitation link?": "Envoyer un nouveau lien d'invitation ?",
+  "The contact gets an email with a new link, valid for 30 days. The link sent before stops working.":
+    "Le contact reçoit un e-mail avec un nouveau lien, valable 30 jours. Le lien envoyé auparavant ne fonctionne plus.",
+  "Send new link": "Envoyer le nouveau lien",
+  "New invitation link sent.": "Nouveau lien d'invitation envoyé.",
+  "Revoke link": "Révoquer le lien",
+  "Revoke the invitation link?": "Révoquer le lien d'invitation ?",
+  "The link stops working at once and the contact is signed out of the vendor portal. Answers saved so far are kept. You can send a new link later.":
+    "Le lien cesse de fonctionner immédiatement et le contact est déconnecté du portail fournisseur. Les réponses déjà enregistrées sont conservées. Vous pourrez envoyer un nouveau lien plus tard.",
+  "Invitation link revoked.": "Lien d'invitation révoqué.",
+  "Cancel assessment": "Annuler l'évaluation",
+  "Cancel this assessment?": "Annuler cette évaluation ?",
+  "The vendor contact can no longer open or answer it. This cannot be undone.":
+    "Le contact du fournisseur ne peut plus l'ouvrir ni y répondre. Cette action est irréversible.",
+  "Assessment cancelled.": "Évaluation annulée.",
+  "Keep as is": "Ne rien changer",
+  "Edit draft": "Modifier le brouillon",
+  "Assessment actions": "Actions sur l'évaluation",
+  "Edit assessment": "Modifier l'évaluation",
+  "New assessment": "Nouvelle évaluation",
+  "Choose the vendor, the questionnaire and the person at the vendor who answers it.":
+    "Choisissez le fournisseur, le questionnaire et la personne chez le fournisseur qui y répond.",
+  "Choose a vendor.": "Choisissez un fournisseur.",
+  "Choose a questionnaire.": "Choisissez un questionnaire.",
+  "Enter a valid email address.": "Saisissez une adresse e-mail valide.",
+  "Enter the contact's name.": "Saisissez le nom du contact.",
+  "Enter the contact's email address.": "Saisissez l'adresse e-mail du contact.",
+  "Choose a due date.": "Choisissez une date d'échéance.",
+  "Choose a date that has not passed.": "Choisissez une date qui n'est pas passée.",
+  "Draft saved.": "Brouillon enregistré.",
+  "The draft was saved, but it could not be sent.":
+    "Le brouillon a été enregistré, mais n'a pas pu être envoyé.",
+  "Select a vendor": "Sélectionner un fournisseur",
+  "Questionnaire": "Questionnaire",
+  "Select a questionnaire": "Sélectionner un questionnaire",
+  "AI app": "Application d'IA",
+  "Select an AI app": "Sélectionner une application d'IA",
+  "The vendor as a whole": "Le fournisseur dans son ensemble",
+  "Contact name": "Nom du contact",
+  "Contact email": "E-mail du contact",
+  "The invitation and the sign-in codes go to this address.":
+    "L'invitation et les codes de connexion sont envoyés à cette adresse.",
+  "VENDOR": "FOURNISSEUR",
+  "QUESTIONNAIRE": "QUESTIONNAIRE",
+  "CONTACT": "CONTACT",
+  "INVITATION": "INVITATION",
+  "QUESTIONS": "QUESTIONS",
+  "ASSESSMENTS": "ÉVALUATIONS",
+  "LAST UPDATED": "DERNIÈRE MISE À JOUR",
+  "The assessments could not be loaded.": "Les évaluations n'ont pas pu être chargées.",
+  "No assessments yet. Send a questionnaire to a contact at a vendor.":
+    "Aucune évaluation pour l'instant. Envoyez un questionnaire à un contact chez un fournisseur.",
+  "Start from a questionnaire": "Partir d'un questionnaire",
+  "Use the AI vendor due diligence questionnaire as it is, or build your own under Questionnaires.":
+    "Utilisez le questionnaire de diligence raisonnable pour fournisseurs d'IA tel quel, ou créez le vôtre sous Questionnaires.",
+  "The vendor needs no account": "Le fournisseur n'a pas besoin de compte",
+  "The contact opens a link from the invitation email and signs in with a code sent to the same address.":
+    "Le contact ouvre un lien de l'e-mail d'invitation et se connecte avec un code envoyé à la même adresse.",
+  "Answers come with evidence": "Les réponses sont accompagnées de justificatifs",
+  "The contact uploads files next to the answers they support. You read them here once the questionnaire is submitted.":
+    "Le contact importe des fichiers à côté des réponses qu'ils étayent. Vous les consultez ici une fois le questionnaire soumis.",
+  "No assessments match your search or filters.":
+    "Aucune évaluation ne correspond à votre recherche ou à vos filtres.",
+  "Search assessments...": "Rechercher des évaluations...",
+  "Questionnaires": "Questionnaires",
+  "assessment": "évaluation",
+  "assessments": "évaluations",
+  "questionnaire": "questionnaire",
+  "questionnaires": "questionnaires",
+  "Vendor assessment": "Évaluation du fournisseur",
+  "What was sent to the vendor contact, where it stands, and the answers once they are submitted.":
+    "Ce qui a été envoyé au contact du fournisseur, où en est l'évaluation, et les réponses une fois soumises.",
+  "This assessment does not exist or was removed.":
+    "Cette évaluation n'existe pas ou a été supprimée.",
+  "The assessment could not be loaded.": "L'évaluation n'a pas pu être chargée.",
+  "Contact": "Contact",
+  "Invitation": "Invitation",
+  "Link valid until": "Lien valable jusqu'au",
+  "Link first opened": "Première ouverture du lien",
+  "This assessment is a draft. The vendor sees nothing until you send it.":
+    "Cette évaluation est un brouillon. Le fournisseur ne voit rien tant que vous ne l'avez pas envoyée.",
+  "This assessment was cancelled before the vendor submitted answers.":
+    "Cette évaluation a été annulée avant que le fournisseur ne soumette ses réponses.",
+  "The vendor has not submitted answers yet. They show here once the questionnaire is submitted.":
+    "Le fournisseur n'a pas encore soumis de réponses. Elles s'affichent ici une fois le questionnaire soumis.",
+  "Answers": "Réponses",
+  "Round": "Tour",
+  "Round {round}": "Tour {round}",
+  "Submitted {date}": "Soumis le {date}",
+  "Not answered": "Sans réponse",
+  "Note from the vendor": "Note du fournisseur",
+  "Vendor questionnaires": "Questionnaires fournisseurs",
+  "The questionnaires you send to vendor contacts. An assessment keeps the questions it was sent with, so editing a questionnaire changes only what you send next.":
+    "Les questionnaires que vous envoyez aux contacts des fournisseurs. Une évaluation conserve les questions avec lesquelles elle a été envoyée ; modifier un questionnaire ne change donc que vos prochains envois.",
+  "The questionnaires could not be loaded.": "Les questionnaires n'ont pas pu être chargés.",
+  "No questionnaires match your search.": "Aucun questionnaire ne correspond à votre recherche.",
+  "Built in": "Intégré",
+  "Restore": "Restaurer",
+  "Questionnaire actions": "Actions sur le questionnaire",
+  "Questionnaire duplicated.": "Questionnaire dupliqué.",
+  "Questionnaire restored.": "Questionnaire restauré.",
+  "Questionnaire archived.": "Questionnaire archivé.",
+  "Questionnaire deleted.": "Questionnaire supprimé.",
+  "This questionnaire is used by {count} assessments and cannot be deleted. Archive it instead.":
+    "Ce questionnaire est utilisé par {count} évaluations et ne peut pas être supprimé. Archivez-le plutôt.",
+  "Search questionnaires...": "Rechercher des questionnaires...",
+  "Show archived": "Afficher les archivés",
+  "New questionnaire": "Nouveau questionnaire",
+  "Delete this questionnaire?": "Supprimer ce questionnaire ?",
+  "The questionnaire is removed for good. Assessments are not affected: one that uses it stops the delete.":
+    "Le questionnaire est supprimé définitivement. Les évaluations ne sont pas affectées : si l'une d'elles l'utilise, la suppression est refusée.",
+  "Keep questionnaire": "Conserver le questionnaire",
+  "The questionnaire could not be loaded.": "Le questionnaire n'a pas pu être chargé.",
+  "Back to questionnaires": "Retour aux questionnaires",
+  "Unsaved changes": "Modifications non enregistrées",
+  "Sections": "Sections",
+  "Section": "Section",
+  "Untitled section": "Section sans titre",
+  "Add section": "Ajouter une section",
+  "Move section earlier": "Déplacer la section vers l'avant",
+  "Move section later": "Déplacer la section vers l'arrière",
+  "Delete section": "Supprimer la section",
+  "Delete this section?": "Supprimer cette section ?",
+  "The questions of the section are deleted with it. Nothing changes for the vendor until you save.":
+    "Les questions de la section sont supprimées avec elle. Rien ne change pour le fournisseur tant que vous n'avez pas enregistré.",
+  "Keep section": "Conserver la section",
+  "Add the first question of this section": "Ajoutez la première question de cette section",
+  "Files from the vendor": "Fichiers du fournisseur",
+  "No files": "Aucun fichier",
+  "Files allowed": "Fichiers autorisés",
+  "Files required": "Fichiers obligatoires",
+  "Required only for these answers": "Obligatoire uniquement pour ces réponses",
+  "With none ticked, a file is required whatever the answer.":
+    "Si aucune n'est cochée, un fichier est obligatoire quelle que soit la réponse.",
+  "What to upload": "Ce qu'il faut importer",
+  "For example: your latest SOC 2 report": "Par exemple : votre dernier rapport SOC 2",
+  "Framework references": "Références aux référentiels",
+  "One per line": "Une par ligne",
+  "Shown to your team on the assessment, never to the vendor.":
+    "Affiché à votre équipe dans l'évaluation, jamais au fournisseur.",
+  "Give the questionnaire a name.": "Donnez un nom au questionnaire.",
+  "Give every section a title.": "Donnez un titre à chaque section.",
+  "Give every question a label.": "Donnez un libellé à chaque question.",
+  "Give every dropdown and multi-select question at least one option.":
+    "Donnez au moins une option à chaque question à liste déroulante ou à choix multiple.",
+  "AI vendor due diligence": "Diligence raisonnable des fournisseurs d'IA",
+  "Due diligence for a vendor of an AI product: company and product, data handling, model and training data, security, incidents and changes, human oversight.":
+    "Diligence raisonnable pour le fournisseur d'un produit d'IA : entreprise et produit, traitement des données, modèle et données d'entraînement, sécurité, incidents et changements, supervision humaine.",
   "Preview suggested risk": "Aperçu du risque suggéré",
   "Add vendor risk": "Ajouter un risque fournisseur",
   "Vendor list": "Liste des fournisseurs",
@@ -1090,6 +1540,229 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Add a question": "Añadir una pregunta",
+  "Approve this assessment?": "¿Aprobar esta evaluación?",
+  "Ask the vendor to clarify": "Pedir aclaraciones al proveedor",
+  "Ask to clarify": "Pedir aclaraciones",
+  "Changed in this round": "Cambiado en esta ronda",
+  "Choose a question": "Elegir una pregunta",
+  "Clarification requested on {date}. The vendor has not answered yet.":
+    "Aclaración solicitada el {date}. El proveedor aún no ha respondido.",
+  "Earlier assessments": "Evaluaciones anteriores",
+  "This is a reassessment. Its first round starts from the answers of the assessment before it.":
+    "Esta es una reevaluación. Su primera ronda parte de las respuestas de la evaluación anterior.",
+  "For your team only. The vendor never sees it.": "Solo para su equipo. El proveedor nunca lo ve.",
+  "Internal note": "Nota interna",
+  "Message for the vendor": "Mensaje para el proveedor",
+  "Note for the vendor": "Nota para el proveedor",
+  "Optional. Each question you add is marked for the vendor, with what you ask.":
+    "Opcional. Cada pregunta que añada se marca para el proveedor, con lo que usted pide.",
+  "Questions to look at again": "Preguntas que revisar de nuevo",
+  "Read the answers below, then approve, reject, or ask the vendor to clarify.":
+    "Lea las respuestas a continuación y luego apruebe, rechace o pida aclaraciones al proveedor.",
+  "Reassess": "Reevaluar",
+  "Reject this assessment?": "¿Rechazar esta evaluación?",
+  "Sent to the contact by email and shown in the vendor portal.":
+    "Se envía al contacto por correo electrónico y se muestra en el portal de proveedores.",
+  "Sent with an earlier round": "Enviado en una ronda anterior",
+  "Shown at the top of the questionnaire and sent in the email.":
+    "Se muestra en la parte superior del cuestionario y se envía en el correo electrónico.",
+  "The questionnaire opens again for the contact, with the earlier answers filled in. They get an email with a new link and your message.":
+    "El cuestionario se abre de nuevo para el contacto, con las respuestas anteriores ya rellenadas. El contacto recibe un correo electrónico con un enlace nuevo y su mensaje.",
+  "The reviewer asked": "Lo que pidió el revisor",
+  "The vendor is marked as requiring follow-up, and the contact is told by email. This cannot be undone.":
+    "El proveedor se marca como pendiente de seguimiento y se informa al contacto por correo electrónico. Esta acción no se puede deshacer.",
+  "The vendor is marked as reviewed, with you as the reviewer, and the contact is told by email.":
+    "El proveedor se marca como revisado, con usted como revisor, y se informa al contacto por correo electrónico.",
+  "This assessment is waiting for a decision": "Esta evaluación espera una decisión",
+  "This round answers the clarification requested on {date}":
+    "Esta ronda responde a la aclaración solicitada el {date}",
+  "This vendor has no assessments yet. Send one from the Assessments tab of the Vendors page.":
+    "Este proveedor aún no tiene evaluaciones. Envíe una desde la pestaña Evaluaciones de la página Proveedores.",
+  "What you ask": "Lo que pide",
+  "Send request": "Enviar solicitud",
+  "Assessment approved. The vendor is marked as reviewed.":
+    "Evaluación aprobada. El proveedor está marcado como revisado.",
+  "Assessment rejected. The vendor is marked as requiring follow-up.":
+    "Evaluación rechazada. El proveedor está marcado como pendiente de seguimiento.",
+  "Clarification requested. The contact got a new link.":
+    "Aclaración solicitada. El contacto ha recibido un enlace nuevo.",
+  "The decision was saved, but the email to the contact could not be sent. Tell the contact yourself, or send a new link from the assessment's menu.":
+    "La decisión se guardó, pero no se pudo enviar el correo electrónico al contacto. Informe usted al contacto o envíe un enlace nuevo desde el menú de la evaluación.",
+  "Choose the date of the next review.": "Elija la fecha de la próxima revisión.",
+  "Choose a date after today.": "Elija una fecha posterior a hoy.",
+  "Say why the assessment is rejected.": "Indique por qué se rechaza la evaluación.",
+  "Write a message for the vendor.": "Escriba un mensaje para el proveedor.",
+  "Write what you ask.": "Escriba lo que pide.",
+  "Remove this question": "Quitar esta pregunta",
+  "Next review": "Próxima revisión",
+  "Decided": "Decidida",
+  "Vendor assessments": "Evaluaciones de proveedores",
+  "Questionnaires sent to contacts at your vendors. Each contact answers in the vendor portal and uploads evidence, without a VerifyWise account.":
+    "Cuestionarios enviados a contactos de sus proveedores. Cada contacto responde en el portal de proveedores y sube evidencias, sin cuenta de VerifyWise.",
+  "Questionnaires sent to vendor contacts, and their answers":
+    "Cuestionarios enviados a contactos de proveedores y sus respuestas",
+  "Sent": "Enviado",
+  "Submitted": "Enviado por el proveedor",
+  "Clarification requested": "Aclaración solicitada",
+  "Cancelled": "Cancelado",
+  "Not sent": "No enviado",
+  "Link active": "Enlace activo",
+  "Link expired": "Enlace caducado",
+  "Link revoked": "Enlace revocado",
+  "Send to vendor": "Enviar al proveedor",
+  "Send this assessment?": "¿Enviar esta evaluación?",
+  "The contact gets an email with a link to the vendor portal. The questions are copied onto the assessment, so later changes to the questionnaire do not reach it.":
+    "El contacto recibe un correo con un enlace al portal de proveedores. Las preguntas se copian en la evaluación, por lo que los cambios posteriores en el cuestionario no la afectan.",
+  "Assessment sent.": "Evaluación enviada.",
+  "Send a new link": "Enviar un enlace nuevo",
+  "Send a new invitation link?": "¿Enviar un enlace de invitación nuevo?",
+  "The contact gets an email with a new link, valid for 30 days. The link sent before stops working.":
+    "El contacto recibe un correo con un enlace nuevo, válido durante 30 días. El enlace enviado antes deja de funcionar.",
+  "Send new link": "Enviar enlace nuevo",
+  "New invitation link sent.": "Enlace de invitación nuevo enviado.",
+  "Revoke link": "Revocar enlace",
+  "Revoke the invitation link?": "¿Revocar el enlace de invitación?",
+  "The link stops working at once and the contact is signed out of the vendor portal. Answers saved so far are kept. You can send a new link later.":
+    "El enlace deja de funcionar de inmediato y se cierra la sesión del contacto en el portal de proveedores. Las respuestas guardadas hasta ahora se conservan. Puede enviar un enlace nuevo más adelante.",
+  "Invitation link revoked.": "Enlace de invitación revocado.",
+  "Cancel assessment": "Cancelar evaluación",
+  "Cancel this assessment?": "¿Cancelar esta evaluación?",
+  "The vendor contact can no longer open or answer it. This cannot be undone.":
+    "El contacto del proveedor ya no puede abrirla ni responderla. Esta acción no se puede deshacer.",
+  "Assessment cancelled.": "Evaluación cancelada.",
+  "Keep as is": "Dejar como está",
+  "Edit draft": "Editar borrador",
+  "Assessment actions": "Acciones de la evaluación",
+  "Edit assessment": "Editar evaluación",
+  "New assessment": "Nueva evaluación",
+  "Choose the vendor, the questionnaire and the person at the vendor who answers it.":
+    "Elija el proveedor, el cuestionario y la persona del proveedor que lo responde.",
+  "Choose a vendor.": "Elija un proveedor.",
+  "Choose a questionnaire.": "Elija un cuestionario.",
+  "Enter a valid email address.": "Introduzca una dirección de correo válida.",
+  "Enter the contact's name.": "Introduzca el nombre del contacto.",
+  "Enter the contact's email address.": "Introduzca la dirección de correo del contacto.",
+  "Choose a due date.": "Elija una fecha de vencimiento.",
+  "Choose a date that has not passed.": "Elija una fecha que no haya pasado.",
+  "Draft saved.": "Borrador guardado.",
+  "The draft was saved, but it could not be sent.":
+    "El borrador se guardó, pero no se pudo enviar.",
+  "Select a vendor": "Seleccione un proveedor",
+  "Questionnaire": "Cuestionario",
+  "Select a questionnaire": "Seleccione un cuestionario",
+  "AI app": "Aplicación de IA",
+  "Select an AI app": "Seleccione una aplicación de IA",
+  "The vendor as a whole": "El proveedor en su conjunto",
+  "Contact name": "Nombre del contacto",
+  "Contact email": "Correo del contacto",
+  "The invitation and the sign-in codes go to this address.":
+    "La invitación y los códigos de acceso se envían a esta dirección.",
+  "VENDOR": "PROVEEDOR",
+  "QUESTIONNAIRE": "CUESTIONARIO",
+  "CONTACT": "CONTACTO",
+  "INVITATION": "INVITACIÓN",
+  "QUESTIONS": "PREGUNTAS",
+  "ASSESSMENTS": "EVALUACIONES",
+  "LAST UPDATED": "ÚLTIMA ACTUALIZACIÓN",
+  "The assessments could not be loaded.": "No se pudieron cargar las evaluaciones.",
+  "No assessments yet. Send a questionnaire to a contact at a vendor.":
+    "Aún no hay evaluaciones. Envíe un cuestionario a un contacto de un proveedor.",
+  "Start from a questionnaire": "Empiece con un cuestionario",
+  "Use the AI vendor due diligence questionnaire as it is, or build your own under Questionnaires.":
+    "Use el cuestionario de diligencia debida para proveedores de IA tal cual, o cree el suyo en Cuestionarios.",
+  "The vendor needs no account": "El proveedor no necesita cuenta",
+  "The contact opens a link from the invitation email and signs in with a code sent to the same address.":
+    "El contacto abre un enlace del correo de invitación e inicia sesión con un código enviado a la misma dirección.",
+  "Answers come with evidence": "Las respuestas llegan con evidencias",
+  "The contact uploads files next to the answers they support. You read them here once the questionnaire is submitted.":
+    "El contacto sube archivos junto a las respuestas que respaldan. Usted los consulta aquí una vez enviado el cuestionario.",
+  "No assessments match your search or filters.":
+    "Ninguna evaluación coincide con su búsqueda o sus filtros.",
+  "Search assessments...": "Buscar evaluaciones...",
+  "Questionnaires": "Cuestionarios",
+  "assessment": "evaluación",
+  "assessments": "evaluaciones",
+  "questionnaire": "cuestionario",
+  "questionnaires": "cuestionarios",
+  "Vendor assessment": "Evaluación de proveedor",
+  "What was sent to the vendor contact, where it stands, and the answers once they are submitted.":
+    "Lo que se envió al contacto del proveedor, en qué punto está y las respuestas una vez enviadas.",
+  "This assessment does not exist or was removed.": "Esta evaluación no existe o fue eliminada.",
+  "The assessment could not be loaded.": "No se pudo cargar la evaluación.",
+  "Contact": "Contacto",
+  "Invitation": "Invitación",
+  "Link valid until": "Enlace válido hasta",
+  "Link first opened": "Primera apertura del enlace",
+  "This assessment is a draft. The vendor sees nothing until you send it.":
+    "Esta evaluación es un borrador. El proveedor no ve nada hasta que usted la envíe.",
+  "This assessment was cancelled before the vendor submitted answers.":
+    "Esta evaluación se canceló antes de que el proveedor enviara respuestas.",
+  "The vendor has not submitted answers yet. They show here once the questionnaire is submitted.":
+    "El proveedor aún no ha enviado respuestas. Aparecerán aquí cuando se envíe el cuestionario.",
+  "Answers": "Respuestas",
+  "Round": "Ronda",
+  "Round {round}": "Ronda {round}",
+  "Submitted {date}": "Enviado el {date}",
+  "Not answered": "Sin respuesta",
+  "Note from the vendor": "Nota del proveedor",
+  "Vendor questionnaires": "Cuestionarios para proveedores",
+  "The questionnaires you send to vendor contacts. An assessment keeps the questions it was sent with, so editing a questionnaire changes only what you send next.":
+    "Los cuestionarios que envía a los contactos de proveedores. Una evaluación conserva las preguntas con las que se envió, por lo que editar un cuestionario solo cambia lo que envíe después.",
+  "The questionnaires could not be loaded.": "No se pudieron cargar los cuestionarios.",
+  "No questionnaires match your search.": "Ningún cuestionario coincide con su búsqueda.",
+  "Built in": "Integrado",
+  "Restore": "Restaurar",
+  "Questionnaire actions": "Acciones del cuestionario",
+  "Questionnaire duplicated.": "Cuestionario duplicado.",
+  "Questionnaire restored.": "Cuestionario restaurado.",
+  "Questionnaire archived.": "Cuestionario archivado.",
+  "Questionnaire deleted.": "Cuestionario eliminado.",
+  "This questionnaire is used by {count} assessments and cannot be deleted. Archive it instead.":
+    "Este cuestionario lo usan {count} evaluaciones y no se puede eliminar. Archívelo en su lugar.",
+  "Search questionnaires...": "Buscar cuestionarios...",
+  "Show archived": "Mostrar archivados",
+  "New questionnaire": "Nuevo cuestionario",
+  "Delete this questionnaire?": "¿Eliminar este cuestionario?",
+  "The questionnaire is removed for good. Assessments are not affected: one that uses it stops the delete.":
+    "El cuestionario se elimina definitivamente. Las evaluaciones no se ven afectadas: si alguna lo usa, no se elimina.",
+  "Keep questionnaire": "Conservar cuestionario",
+  "The questionnaire could not be loaded.": "No se pudo cargar el cuestionario.",
+  "Back to questionnaires": "Volver a los cuestionarios",
+  "Unsaved changes": "Cambios sin guardar",
+  "Sections": "Secciones",
+  "Section": "Sección",
+  "Untitled section": "Sección sin título",
+  "Add section": "Añadir sección",
+  "Move section earlier": "Mover la sección antes",
+  "Move section later": "Mover la sección después",
+  "Delete section": "Eliminar sección",
+  "Delete this section?": "¿Eliminar esta sección?",
+  "The questions of the section are deleted with it. Nothing changes for the vendor until you save.":
+    "Las preguntas de la sección se eliminan con ella. Nada cambia para el proveedor hasta que guarde.",
+  "Keep section": "Conservar sección",
+  "Add the first question of this section": "Añada la primera pregunta de esta sección",
+  "Files from the vendor": "Archivos del proveedor",
+  "No files": "Sin archivos",
+  "Files allowed": "Archivos permitidos",
+  "Files required": "Archivos obligatorios",
+  "Required only for these answers": "Obligatorio solo para estas respuestas",
+  "With none ticked, a file is required whatever the answer.":
+    "Si no se marca ninguna, se exige un archivo sea cual sea la respuesta.",
+  "What to upload": "Qué subir",
+  "For example: your latest SOC 2 report": "Por ejemplo: su último informe SOC 2",
+  "Framework references": "Referencias a marcos",
+  "One per line": "Una por línea",
+  "Shown to your team on the assessment, never to the vendor.":
+    "Se muestra a su equipo en la evaluación, nunca al proveedor.",
+  "Give the questionnaire a name.": "Dé un nombre al cuestionario.",
+  "Give every section a title.": "Dé un título a cada sección.",
+  "Give every question a label.": "Dé una etiqueta a cada pregunta.",
+  "Give every dropdown and multi-select question at least one option.":
+    "Dé al menos una opción a cada pregunta desplegable o de selección múltiple.",
+  "AI vendor due diligence": "Diligencia debida de proveedores de IA",
+  "Due diligence for a vendor of an AI product: company and product, data handling, model and training data, security, incidents and changes, human oversight.":
+    "Diligencia debida para el proveedor de un producto de IA: empresa y producto, tratamiento de datos, modelo y datos de entrenamiento, seguridad, incidentes y cambios, supervisión humana.",
   "Preview suggested risk": "Vista previa del riesgo sugerido",
   "Add vendor risk": "Añadir riesgo de proveedor",
   "Vendor list": "Lista de proveedores",
