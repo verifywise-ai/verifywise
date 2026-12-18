@@ -130,6 +130,80 @@ export const vendorAssessmentsContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'review',
+      level: 2,
+      text: 'Deciding on an assessment',
+    },
+    {
+      type: 'paragraph',
+      text: 'A submitted assessment waits for a decision. An Admin or a Reviewer sees three actions at the top of the assessment:',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'Approve', text: 'Closes the assessment as approved. The vendor is marked as **Reviewed**, with you as the reviewer and the next review date you choose (a year ahead unless you change it).' },
+        { bold: 'Reject', text: 'Closes the assessment as rejected. A reason is required. The vendor is marked as **Requires follow-up**.' },
+        { bold: 'Ask to clarify', text: 'Opens the questionnaire again for the contact. Write a message, and optionally add the questions you want looked at again, each with what you ask.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'Approve and reject have two notes. The **internal note** (the reason, when you reject) is for your team only and never reaches the vendor. The **note for the vendor** is sent to the contact by email and shown in the vendor portal. A decision cannot be undone.',
+    },
+    {
+      type: 'paragraph',
+      text: 'The contact is told of every decision by email. If that email cannot be sent, the decision is still saved and the page says so, so you can tell the contact yourself.',
+    },
+    {
+      type: 'heading',
+      id: 'clarification',
+      level: 2,
+      text: 'Clarification rounds',
+    },
+    {
+      type: 'paragraph',
+      text: 'When you ask to clarify, the contact gets an email with a new link and your message. The link sent before stops working. In the portal the earlier answers are filled in, the questions you added are marked with what you ask, and the contact changes what is needed and submits again.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Each submission is a round. On the assessment, choose a round to read its answers. An answer that differs from the round before is marked **Changed in this round**, and a file uploaded in an earlier round stays with its question. Earlier rounds are kept as they were submitted. You can ask to clarify as often as needed.',
+    },
+    {
+      type: 'heading',
+      id: 'reassess',
+      level: 2,
+      text: 'Reassessing a vendor',
+    },
+    {
+      type: 'paragraph',
+      text: 'On an approved or rejected assessment, **Reassess** creates a new draft for the same vendor, questionnaire and contact. Set a due date, change the contact if needed, and send it. The contact finds the answers of the earlier assessment filled in and only has to update them; files are uploaded again where a question needs them. The new assessment lists the earlier ones under **Earlier assessments**.',
+    },
+    {
+      type: 'paragraph',
+      text: 'When you edit a vendor, its **Assessments** tab lists all assessments of that vendor with their status.',
+    },
+    {
+      type: 'heading',
+      id: 'reminders',
+      level: 2,
+      text: 'Reminders',
+    },
+    {
+      type: 'paragraph',
+      text: 'While the vendor still has to answer, the contact gets a reminder by email three days before the due date, on the due date, and once more a week after it. Each reminder is sent once. Reminders stop when the questionnaire is submitted or the assessment is cancelled.',
+    },
+    {
+      type: 'heading',
+      id: 'retention',
+      level: 2,
+      text: 'How long assessments are kept',
+    },
+    {
+      type: 'paragraph',
+      text: 'Assessments are kept indefinitely unless an Admin chooses otherwise. On **Extensions** > **Vendor assessments**, **Keep closed assessments for** sets a period from 1 to 10 years. Approved, rejected and cancelled assessments are then deleted that long after they were closed, with their answers and files. Assessments that are still open are never deleted. Each deletion is recorded in the audit ledger.',
+    },
+    {
+      type: 'heading',
       id: 'roles',
       level: 2,
       text: 'Who can do what',
@@ -144,7 +218,9 @@ export const vendorAssessmentsContent: ArticleContent = {
         { action: 'Enable or disable the extension', roles: 'Admin, or a custom role with the extensions permission' },
         { action: 'See assessments, answers and files', roles: 'Everyone who can see vendors' },
         { action: 'Build and edit questionnaires', roles: 'Admin, Editor' },
-        { action: 'Create, send, resend, revoke and cancel assessments', roles: 'Admin, Editor' },
+        { action: 'Create, send, resend, revoke, cancel and reassess assessments', roles: 'Admin, Editor' },
+        { action: 'Approve, reject or ask to clarify', roles: 'Admin, Reviewer' },
+        { action: 'Set how long closed assessments are kept', roles: 'Admin, or a custom role with the extensions permission' },
       ],
     },
     {

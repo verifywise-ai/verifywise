@@ -15,7 +15,7 @@
                 <h2 class="email-heading">{{heading}}</h2><p class="email-body">Hi {{contact_name}},</p><p class="email-body">{{organization_name}} is waiting for your answers to a questionnaire about {{vendor_name}}.</p><table class="data-table">
                 <tr><td class="data-label">Questionnaire</td><td class="data-value">{{template_name}}</td></tr>
                 <tr><td class="data-label">Due</td><td class="data-value">{{due_date}}</td></tr>
-                </table><p class="email-body">Open the questionnaire with the link in the email that invited you. Your saved answers are still there. If that link no longer works, ask your contact at {{organization_name}} for a new one.</p>
+                </table><p class="email-body">Open the questionnaire with the link in the most recent email that sent you one. Your saved answers are still there. If that link no longer works, ask your contact at {{organization_name}} for a new one.</p>
           </mj-text>
         </mj-column>
       </mj-section>

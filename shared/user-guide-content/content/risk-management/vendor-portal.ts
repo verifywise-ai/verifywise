@@ -68,6 +68,24 @@ export const vendorPortalContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'after-submitting',
+      level: 2,
+      text: 'After submitting',
+    },
+    {
+      type: 'paragraph',
+      text: 'When you approve or reject the assessment, the contact gets an email with the outcome and the note you wrote for the vendor. The portal shows the same. Your internal note is never shown.',
+    },
+    {
+      type: 'paragraph',
+      text: 'When you ask to clarify, the contact gets an email with a new link. After signing in, they see your message above the questionnaire, with a button for each question you marked. Their earlier answers and files are in place. They change what is needed and submit again. Files from an earlier submission can no longer be removed, but new ones can be added.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Around the due date the contact gets reminder emails. A reminder does not hold the link; the contact opens the portal with the link in the most recent email that held one.',
+    },
+    {
+      type: 'heading',
       id: 'problems',
       level: 2,
       text: 'When the link does not work',
@@ -80,7 +98,7 @@ export const vendorPortalContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { text: 'The link is older than 30 days.' },
-        { text: 'You sent a new link, which replaced it, or you revoked it.' },
+        { text: 'You sent a new link, which replaced it, or you revoked it. Asking to clarify also sends a new link.' },
         { text: 'You cancelled the assessment.' },
         { text: 'The link was cut off when it was copied.' },
         { text: 'The Vendor assessments extension is disabled.' },

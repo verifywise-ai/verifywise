@@ -5,10 +5,9 @@ uploads evidence in the vendor portal, a part of the app that needs no VerifyWis
 Staff then read the submitted answers on the assessment.
 
 It is a built-in extension, `vendor-assessments`, off until an Admin enables it for the
-organization. This page covers what the first release holds: templates, assessments, the
-portal through submission. Review decisions, clarification rounds, reassessment and suggested
-risks come in later releases; where a column or a status already exists for them, it is said
-so below.
+organization. This page covers templates, assessments, the portal, the review decision,
+clarification rounds, reassessment, reminders and retention. Suggested risks come in a later
+release.
 
 ## Design decisions
 
@@ -25,7 +24,7 @@ so below.
 | The portal's answers are built field by field (`response.service.ts`), never from the stored record. | Nothing meant for staff (framework clauses, the prepared risk of an option, notes) can reach a vendor because a column was added. |
 | Evidence is stored in `files` under its own source and excluded from every staff file path. | Decided 2026-12-18 over a table of its own, to reuse file storage. The cost is the exclusion below, which every query on `files` has to keep. |
 | Audit ledger entries and log lines never hold the contact's name or email, the token, the code or a file name. | Those live on the assessment, where retention or a data protection request can remove them. A ledger entry cannot be changed. |
-| Deleting a vendor that has assessments is refused (409). | Assessment data is never removed by default. |
+| Deleting a vendor that has assessments is refused (409). | Assessment data is never removed by default; an Admin can set a period for closed assessments (see [Jobs](#jobs)). |
 | Enabling the extension needs `FRONTEND_URL` and a working email provider. | Links are built from the app address, and sign-in depends on two emails. |
 
 ## Data model
@@ -37,8 +36,8 @@ Four tables, each with `organization_id` and the `tenant_isolation` policy, regi
 | Table | Holds |
 |-------|-------|
 | `vendor_questionnaire_templates` | `name` (unique per organization), `description`, `schema` JSONB, `is_system` (at most one per organization), `archived_at` |
-| `vendor_assessments` | The vendor, an optional AI app of that vendor, the template and its name, `questions_snapshot`, the contact (`contact_name`, `contact_email`, `contact_ref` UUID), `status`, `current_round`, `due_date`, decision columns (later release), `analysis` (later release), and the invitation columns |
-| `vendor_assessment_responses` | One row per round: `answers` JSONB (`{ questionId: { value?, note? } }`), `clarifications` (later release), `status` (`draft`, `submitted`), `submitted_by_contact_ref`, `submitted_at`, `answers_hash` |
+| `vendor_assessments` | The vendor, an optional AI app of that vendor, the template and its name, `questions_snapshot`, the contact (`contact_name`, `contact_email`, `contact_ref` UUID), `status`, `current_round`, `due_date`, the decision (`decided_by`, `decided_at`, `decision_note` for staff, `shared_note` for the vendor), `previous_assessment_id` (the assessment this one reassesses), `reminders_sent` (the reminder kinds already emailed), `analysis` (later release), and the invitation columns |
+| `vendor_assessment_responses` | One row per round: `answers` JSONB (`{ questionId: { value?, note? } }`), `clarifications` (what the reviewer asked when the round was opened: `{ message, questions, requested_by, requested_at }`), `status` (`draft`, `submitted`), `submitted_by_contact_ref`, `submitted_at`, `answers_hash` |
 | `vendor_assessment_files` | Which evidence file belongs to which question and round: `assessment_id`, `response_id`, `question_id`, `file_id` (unique, to `files`), `uploaded_by_contact_ref` |
 
 The two child tables reference `(assessment_id, organization_id)`, so a row can only belong to
@@ -69,7 +68,14 @@ response and upload records it.
 | Send | `sent` | Editor |
 | First save or upload | `in_progress` | Vendor contact |
 | Submit | `submitted` | Vendor contact |
+| Ask to clarify (from `submitted`) | `clarification_requested`, round + 1 | Reviewer |
+| Submit the new round | `submitted` | Vendor contact |
+| Approve or reject (from `submitted`) | `approved`, `rejected` | Reviewer |
 | Cancel (from `draft` or an open status) | `cancelled` | Editor |
+
+Every step is one conditional `UPDATE` on the status it starts from, so of two people deciding
+at once the second gets a 409. `approved`, `rejected` and `cancelled` are final; a new look at
+the vendor is a reassessment, a new assessment (see [Review](#review)).
 
 ## Questionnaire schema
 
@@ -94,7 +100,8 @@ archived.
 ## Staff API
 
 All under `/api/v1`, with `authenticateJWT` and `requireExtensionEnabled("vendor-assessments")`
-(403 when off). Reads are open to every role; writes need `vendor.edit` (Admin, Editor).
+(403 when off). Reads are open to every role; writes need `vendor.edit` (Admin, Editor); the
+decision needs `vendorAssessment.review` (Admin, Reviewer).
 
 | Method and path | Purpose |
 |-----------------|---------|
@@ -110,6 +117,9 @@ All under `/api/v1`, with `authenticateJWT` and `requireExtensionEnabled("vendor
 | `POST /vendor-assessments/:id/invitation/resend` | New token and email; the old link, its code and its sessions stop working |
 | `POST /vendor-assessments/:id/invitation/revoke` | The link and its sessions stop working |
 | `POST /vendor-assessments/:id/cancel` | Cancels a draft or an open assessment and revokes the invitation |
+| `POST /vendor-assessments/:id/decision` | `vendorAssessment.review`. Approve, reject or ask to clarify a submitted assessment; see [Review](#review). Answers the assessment with `contact_notified` |
+| `GET /vendor-assessments/:id/history` | The submitted rounds, each with `changed_question_ids` (answers that differ from the round before), and `earlier_assessments`, the chain this one reassesses |
+| `POST /vendor-assessments/:id/reassess` | `vendor.edit`. A new draft from an approved or rejected assessment, linked by `previous_assessment_id`. 409 from any other status |
 | `GET /vendor-assessments/:id/files/:fileId` | Downloads an evidence file of a submitted round. `:fileId` is the id the assessment lists, not a File Manager id. Writes a `Read` entry to the audit ledger |
 
 An assessment shows its invitation as `{ state, expires_at, last_opened_at }` with `state` one of
@@ -179,6 +189,44 @@ of the submit, so the answers shown later can be proved to be the ones submitted
 After a submit, the assessment's creator and the vendor's assignee get an in-app notice
 (`vendor_assessment_submitted`) and an email (`vendor-assessment-submitted.mjml`).
 
+## Review
+
+`services/vendorAssessments/review.service.ts`, SQL in `utils/vendorAssessments/review.utils.ts`.
+`POST /:id/decision` takes one of three bodies:
+
+| `outcome` | Body | Effect |
+|-----------|------|--------|
+| `approve` | `note?`, `sharedNote?`, `reviewDate?` (after today; default 12 months ahead) | Status `approved`. The vendor gets `review_status = 'Reviewed'`, the caller as `reviewer` and the review date, recorded in the vendor's change history |
+| `reject` | `note` (required), `sharedNote?` | Status `rejected`. The vendor gets `review_status = 'Requires follow-up'` |
+| `clarify` | `clarifications: { message, questions?: [{ questionId, message }] }` | Status `clarification_requested`, `current_round` + 1, a new response row for that round holding the request, and a new invitation token |
+
+- `note` (`decision_note`, at most 5,000 characters) is for staff. No portal response and no
+  email carries it. `sharedNote` (5,000) and the clarification texts (2,000 each) are what the
+  vendor contact reads. A marked question must be one of the snapshot's questions and may be
+  named once.
+- The assessment and the vendor change in one transaction. The email goes out after it. A
+  failed email does not take the decision back: it is logged and the response has
+  `contact_notified: false`, which the page shows as a warning.
+- A clarification invalidates the old link, its code and its sessions, like a resend. The
+  email (`vendor-assessment-clarification.mjml`) has the new link, the overall message and how
+  many questions are marked; what is asked per question shows in the portal only. The decision
+  email (`vendor-assessment-decision.mjml`) says approved or rejected with the shared note and
+  has no link, since the token is not stored.
+- In the portal, `GET /assessment` returns `clarifications` for the round being answered
+  (`toVendorClarifications`, without `requested_by`). The round starts from the answers last
+  submitted (`carryOverAnswers`): an answer is kept when its question still exists and the
+  value still fits. Evidence files stay with their question across rounds: a file of an
+  earlier round satisfies "evidence required", is listed to the contact, and can be removed
+  only in the round it was uploaded in.
+- Round history compares each submitted round with the one before by the canonical JSON of
+  each answer (`canonicalJson`), so a changed note counts as a change.
+
+**Reassessment.** `POST /:id/reassess` creates a draft for the same vendor, AI app, template
+and contact, with no due date. The contact keeps the same `contact_ref`. When it is sent, round
+1 is filled with the earlier assessment's last submitted answers, for the questions that still
+exist in the template as it is then. Evidence files are not carried over. `history` lists the
+chain backwards through `previous_assessment_id` (at most 50).
+
 ## Evidence files
 
 - 10 MB per file, 100 MB per assessment, 10 files per question
@@ -213,13 +261,14 @@ Invitation and code emails go to an address an editor typed, from the platform's
 an organization sends at most `VENDOR_ASSESSMENT_DAILY_EMAIL_CAP` of them a day (default 200;
 counted in Redis; nothing is sent when the counter cannot be read). `sendEmail` is called
 without an audit context, which would write the recipient's address to the ledger. The code
-email names neither the organization nor the vendor.
+email names neither the organization nor the vendor. Clarification, decision and reminder
+emails count against the same cap.
 
 ## Audit trail
 
 | Actor | Events | How |
 |-------|--------|-----|
-| Staff | Template and assessment writes | `logSuccess`, which writes the event log and appends to the ledger, with ids only |
+| Staff | Template and assessment writes, decisions, reassessments | `logSuccess`, which writes the event log and appends to the ledger, with ids only |
 | Vendor contact | Link opened (first time per link), code sent, signed in, code voided, file uploaded or deleted, round submitted | `recordVendorEvent`: a ledger entry with no user id, entity `vendor_assessment` |
 | Staff reading | Evidence file downloaded | `recordEvidenceRead`: a `Read` entry |
 
@@ -230,8 +279,26 @@ skipped.
 
 `vendor_assessment_cleanup`, daily at 3:50 (`actions/vendorAssessmentCleanup.ts`): forgets
 expired codes, and the hash of a link 7 days after it expired or was revoked. The dates stay,
-so an assessment still shows its invitation as expired or revoked. Assessments, answers and
-evidence are never removed.
+so an assessment still shows its invitation as expired or revoked. It removes no assessment.
+
+`vendor_assessment_reminders`, daily at 7:10 (`actions/vendorAssessmentReminders.ts`), for
+organizations with the extension enabled. An assessment the vendor can still write in gets at
+most one email of each kind: `due_soon` 3 days before the due date, `due_today`, and `overdue`
+from 7 days after it (tried for a week, so a missed run is caught up). Days are UTC days,
+because an organization has no time zone. A kind is claimed in
+`vendor_assessments.reminders_sent` before the email is sent and released if sending fails, so
+two workers cannot send it twice. The email (`vendor-assessment-reminder.mjml`) has no link;
+it points the contact to the most recent email that held one (a clarification request
+replaces the invitation's link).
+
+`vendor_assessment_retention`, daily at 4:20 (`actions/vendorAssessmentRetention.ts`). The
+extension's configuration field `retention_months` ("Keep closed assessments for"; default
+`0`, keep indefinitely; 12 to 120 months) is read from the organization's enablement. With a
+period set, approved, rejected and cancelled assessments closed longer ago than that are
+deleted with their responses, invitation and evidence files, in batches, and each deletion is
+written to the audit ledger by id. The job also runs for an organization that has switched the
+extension off, so a chosen period keeps being honoured. It is not part of
+`data_retention_runs` (see `data-retention.md`).
 
 ## Frontend
 
@@ -240,14 +307,27 @@ evidence are never removed.
 | Page | Route | Code |
 |------|-------|------|
 | Assessments tab of Vendors | `/vendors/assessments` | `Clients/src/presentation/pages/Vendors/VendorAssessments/index.tsx` |
-| Assessment (answers and files, read only) | `/vendors/assessments/:id` | `AssessmentDetailPage.tsx` |
+| Assessment (answers, files, decision, rounds) | `/vendors/assessments/:id` | `AssessmentDetailPage.tsx`, `ReviewDecisionModal.tsx` |
+| Assessments tab of the vendor modal | (Vendors list, edit a vendor) | `VendorAssessmentsList.tsx`, in `components/Modals/NewVendor` |
 | Questionnaires | `/vendors/assessments/questionnaires` | `QuestionnairesPage.tsx` |
 | Questionnaire builder | `/vendors/assessments/questionnaires/:id` (`new` for a new one) | `QuestionnaireBuilderPage.tsx` |
 
 The tab is shown when `useExtensions().isEnabled("vendor-assessments")`; with the extension
 off and loaded, the Vendors page sends the tab's route back to the first tab. Writing is gated
 with `useCan("vendor.edit")`, the key the server routes authorize on: a user without it gets
-the tables and the assessment page, and is sent from the builder back to the list.
+the tables and the assessment page, and is sent from the builder back to the list. The three
+decision buttons show on a submitted assessment to `useCan("vendorAssessment.review")`;
+"Reassess" shows on an approved or rejected one to `vendor.edit`.
+
+The assessment page shows one round at a time. Answers that changed in the round carry a
+"Changed in this round" chip (from `history`), a marked question shows what the reviewer
+asked, and files of earlier rounds are listed as "Sent with an earlier round". An open
+clarification request shows above the answers of the round before it. `buildDecision`
+(`ReviewDecisionModal.tsx`) applies the server's rules before the request is sent.
+
+The extension's settings page (`pages/Extensions/Settings`) renders the retention field from
+`extension_config_fields`. `KEYS_WITHOUT_CONNECTION` hides "Test connection" there, as the
+extension connects to no other system.
 
 Calls go through `application/repository/vendorAssessment.repository.ts` and the React Query
 hooks in `application/hooks/useVendorAssessments.ts`. The repository turns off the global
@@ -286,6 +366,8 @@ A change notice (`vendor-assessments-2026-12`) tells existing users about the ta
 - **Stages.** `index.tsx` moves between loading, link not found, service unreachable, sign-in
   (`SignIn.tsx`) and the assessment. A writable assessment renders `QuestionnaireForm`; any
   other status renders a status message and `ReadOnlyAnswers`.
+- **Clarification round.** `QuestionnaireForm` shows the reviewer's message above the form,
+  a button per marked question that opens its section, and what is asked next to the question.
 - **Saving.** `QuestionnaireForm` saves 1.2 seconds after the last change, when the tab is
   hidden and when the form unmounts. The review step lists what the server would refuse
   (`findProblems` in `portalLogic.ts`, the same rules as `readiness.ts` on the server); the
@@ -308,6 +390,8 @@ that container should do the same.
 
 | What | Where |
 |------|-------|
+| Reminder and retention jobs | `Servers/services/automations/tests/vendorAssessmentJobs.spec.ts` |
+| Decision, clarification rounds, history, reassessment and the two jobs (real database) | `Servers/tests/integration/tenant-isolation/vendor-assessment-review.isolation.test.ts` |
 | Schema checks, seeded template, services | `Servers/services/vendorAssessments/__tests__/` |
 | Portal authentication | `Servers/middleware/__tests__/vendorPortal.middleware.test.ts` |
 | File exclusion guard | `Servers/utils/files/__tests__/vendorEvidenceExclusion.test.ts` |
