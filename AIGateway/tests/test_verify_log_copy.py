@@ -297,4 +297,5 @@ def test_seal_in_wrong_directory_is_reported(root):
     wrong_type.mkdir(parents=True)
     (root / "gateway/spend/org-1/seal-0000000002.jsonl").rename(wrong_type / "seal-0000000002.jsonl")
     code, out = run(root)
+    assert code == 1
     assert "gateway/guardrail/org-1/seal-0000000002.jsonl: seal does not match its file name" in out
