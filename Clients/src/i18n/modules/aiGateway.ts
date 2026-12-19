@@ -882,8 +882,8 @@ export const de: Record<string, string> = {
   "{type}: nothing copied yet": "{type}: noch nichts kopiert",
   "{count} seals waiting": "{count} Siegel ausstehend",
   "Last copy {time}": "Letzte Kopie {time}",
-  "{count} seals were removed by retention before the copy was switched on.":
-    "{count} Siegel wurden durch die Aufbewahrung entfernt, bevor die Kopie eingeschaltet wurde.",
+  "{count} records were removed by retention before the copy was switched on.":
+    "{count} Datensätze wurden durch die Aufbewahrung entfernt, bevor die Kopie eingeschaltet wurde.",
   "The bucket's lock is set in your cloud account. VerifyWise cannot see or change it.":
     "Die Sperre des Buckets wird in Ihrem Cloud-Konto festgelegt. VerifyWise kann sie weder sehen noch ändern.",
   "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
@@ -1780,8 +1780,8 @@ export const fr: Record<string, string> = {
   "{type}: nothing copied yet": "{type} : rien n'a encore été copié",
   "{count} seals waiting": "{count} sceaux en attente",
   "Last copy {time}": "Dernière copie {time}",
-  "{count} seals were removed by retention before the copy was switched on.":
-    "{count} sceaux ont été supprimés par la conservation avant l'activation de la copie.",
+  "{count} records were removed by retention before the copy was switched on.":
+    "{count} enregistrements ont été supprimés par la conservation avant l'activation de la copie.",
   "The bucket's lock is set in your cloud account. VerifyWise cannot see or change it.":
     "Le verrou du bucket est défini dans votre compte cloud. VerifyWise ne peut ni le voir ni le modifier.",
   "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
@@ -2673,8 +2673,8 @@ export const es: Record<string, string> = {
   "{type}: nothing copied yet": "{type}: aún no se ha copiado nada",
   "{count} seals waiting": "{count} sellos pendientes",
   "Last copy {time}": "Última copia {time}",
-  "{count} seals were removed by retention before the copy was switched on.":
-    "{count} sellos se eliminaron por la retención antes de activar la copia.",
+  "{count} records were removed by retention before the copy was switched on.":
+    "{count} registros se eliminaron por la retención antes de activar la copia.",
   "The bucket's lock is set in your cloud account. VerifyWise cannot see or change it.":
     "El bloqueo del bucket se configura en su cuenta en la nube. VerifyWise no puede verlo ni cambiarlo.",
   "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":

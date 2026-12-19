@@ -238,6 +238,20 @@ describe("AuditLedger", () => {
       expect(screen.queryByText(/Database cleanup waits/)).not.toBeInTheDocument();
     });
 
+    it("says nothing was copied yet when the copy is on but has no progress", () => {
+      withCopy(
+        copy({
+          exportedThrough: 0,
+          copiedThroughTime: null,
+          lastSuccessAt: null,
+          lastAttemptAt: null,
+        }),
+      );
+      renderWithProviders(<AuditLedger />);
+      expect(screen.getByTestId("ledger-locked-copy")).toHaveTextContent("Nothing copied yet.");
+      expect(screen.queryByText(/Database cleanup waits/)).not.toBeInTheDocument();
+    });
+
     it("shows nothing when the copy is off", () => {
       withCopy(copy({ enabled: false }));
       renderWithProviders(<AuditLedger />);

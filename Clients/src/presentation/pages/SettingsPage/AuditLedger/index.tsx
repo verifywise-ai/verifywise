@@ -314,18 +314,18 @@ export default function AuditLedger() {
             (copyWarning ? (
               <LockedCopyWarning warning={copyWarning} />
             ) : (
-              lockedCopy.copiedThroughTime && (
-                <Typography
-                  sx={{ fontSize: 13, color: theme.palette.text.secondary }}
-                  data-testid="ledger-locked-copy"
-                >
-                  {fill(t("Copied to your locked bucket through {time}."), {
-                    time: formatDate(new Date(lockedCopy.copiedThroughTime), {
-                      includeTime: true,
-                    }),
-                  })}
-                </Typography>
-              )
+              <Typography
+                sx={{ fontSize: 13, color: theme.palette.text.secondary }}
+                data-testid="ledger-locked-copy"
+              >
+                {lockedCopy.copiedThroughTime
+                  ? fill(t("Copied to your locked bucket through {time}."), {
+                      time: formatDate(new Date(lockedCopy.copiedThroughTime), {
+                        includeTime: true,
+                      }),
+                    })
+                  : t("Nothing copied yet.")}
+              </Typography>
             ))}
 
           {/* Filters row */}

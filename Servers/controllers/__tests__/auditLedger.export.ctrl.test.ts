@@ -22,6 +22,10 @@ jest.mock("../../utils/statusCode.utils", () => ({
     500: (data: any) => ({ message: "Internal Server Error", data }),
   },
 }));
+jest.mock("../../utils/logger/fileLogger", () => ({
+  __esModule: true,
+  default: { warn: jest.fn(), error: jest.fn(), info: jest.fn() },
+}));
 jest.mock("../../utils/i18n.utils", () => ({
   translateError: jest.fn((_req: any, err: any) => (err as Error).message),
 }));
@@ -30,6 +34,7 @@ import { exportAuditLedger, getAuditLedger, verifyAuditLedger } from "../auditLe
 import { sequelize } from "../../database/db";
 import { fetchAuditLedgerBatch } from "../../utils/auditLedgerExport.utils";
 import { appendToAuditLedger, verifyChain } from "../../utils/auditLedger.utils";
+import logger from "../../utils/logger/fileLogger";
 
 const fetchBatch = fetchAuditLedgerBatch as jest.MockedFunction<any>;
 const appendLedger = appendToAuditLedger as jest.MockedFunction<any>;
@@ -424,6 +429,31 @@ describe("verifyAuditLedger", () => {
     const res = createRes();
     await verifyAuditLedger(createReq(), res);
     expect(res.json.mock.calls[0][0].data.copy).toEqual({ ...copyOff, enabled: true });
+  });
+
+  it("still returns the chain result when the copy status cannot be read", async () => {
+    process.env.LOG_EXPORT_ENABLED = "true";
+    const result = { status: "intact", totalEntries: 3 };
+    (verifyChain as jest.MockedFunction<any>).mockResolvedValueOnce(result);
+    query.mockRejectedValueOnce(new Error('relation "ai_gateway_log_exports" does not exist'));
+    const res = createRes();
+    await verifyAuditLedger(createReq(), res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({
+      message: "OK",
+      data: {
+        ...result,
+        copy: {
+          enabled: true,
+          exportedThrough: 0,
+          copiedThroughTime: null,
+          lastSuccessAt: null,
+          lastAttemptAt: null,
+          lastError: "Could not read the copy status.",
+        },
+      },
+    });
+    expect(logger.error).toHaveBeenCalled();
   });
 
   it("passes the fixed failure text through as is", async () => {

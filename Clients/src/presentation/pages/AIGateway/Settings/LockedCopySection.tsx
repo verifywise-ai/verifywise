@@ -107,7 +107,7 @@ export default function LockedCopySection({ status, labels }: Props) {
               {row.rows_pruned_before_copy > 0 && (
                 <Typography sx={subtleSx}>
                   {fill(
-                    t("{count} seals were removed by retention before the copy was switched on."),
+                    t("{count} records were removed by retention before the copy was switched on."),
                     { count: row.rows_pruned_before_copy.toLocaleString() },
                   )}
                 </Typography>

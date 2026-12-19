@@ -1320,6 +1320,7 @@ export const de: Record<string, string> = {
   "Removed records stay in your locked bucket. Cleanup waits for the copy.":
     "Entfernte Datensätze bleiben in Ihrem gesperrten Bucket. Die Bereinigung wartet auf die Kopie.",
   "Learn more": "Mehr erfahren",
+  "Nothing copied yet.": "Noch nichts kopiert.",
 };
 
 export const fr: Record<string, string> = {
@@ -2630,6 +2631,7 @@ export const fr: Record<string, string> = {
   "Removed records stay in your locked bucket. Cleanup waits for the copy.":
     "Les enregistrements supprimés restent dans votre bucket verrouillé. Le nettoyage attend la copie.",
   "Learn more": "En savoir plus",
+  "Nothing copied yet.": "Rien n'a encore été copié.",
 };
 
 export const es: Record<string, string> = {
@@ -3934,4 +3936,5 @@ export const es: Record<string, string> = {
   "Removed records stay in your locked bucket. Cleanup waits for the copy.":
     "Los registros eliminados permanecen en su bucket bloqueado. La limpieza espera a la copia.",
   "Learn more": "Más información",
+  "Nothing copied yet.": "Aún no se ha copiado nada.",
 };

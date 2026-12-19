@@ -15,7 +15,11 @@ import {
   ledgerRowValues,
 } from "../utils/auditLedgerExport.utils";
 import { redactRowText } from "../utils/logger/redact";
-import { getLedgerCopyStatus } from "../services/logExport/copyStatus.service";
+import {
+  getLedgerCopyStatus,
+  type LedgerCopyStatus,
+} from "../services/logExport/copyStatus.service";
+import logger from "../utils/logger/fileLogger";
 import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper";
 
 import { translateError } from "../utils/i18n.utils";
@@ -102,6 +106,30 @@ export async function getAuditLedger(req: Request, res: Response): Promise<any> 
   }
 }
 
+// Shown as the last copy's failure, so a status read that fails never hides
+// the chain result.
+const COPY_STATUS_UNREADABLE: LedgerCopyStatus = {
+  enabled: true,
+  exportedThrough: 0,
+  copiedThroughTime: null,
+  lastSuccessAt: null,
+  lastAttemptAt: null,
+  lastError: "Could not read the copy status.",
+};
+
+async function readLedgerCopyStatus(organizationId: number): Promise<LedgerCopyStatus> {
+  try {
+    return await getLedgerCopyStatus(organizationId);
+  } catch (error) {
+    logger.error(
+      `Could not read the locked copy status for organization ${organizationId}: ${
+        (error as Error)?.message ?? error
+      }`,
+    );
+    return COPY_STATUS_UNREADABLE;
+  }
+}
+
 export async function verifyAuditLedger(req: Request, res: Response): Promise<any> {
   logProcessing({
     description: "starting verifyAuditLedger",
@@ -115,7 +143,7 @@ export async function verifyAuditLedger(req: Request, res: Response): Promise<an
     const organizationId = req.organizationId!;
     const [result, copy] = await Promise.all([
       verifyChain(organizationId),
-      getLedgerCopyStatus(organizationId),
+      readLedgerCopyStatus(organizationId),
     ]);
 
     await logSuccess({

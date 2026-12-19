@@ -336,12 +336,12 @@ describe("locked copy in your bucket", () => {
     expect(screen.queryByText(/^No copy in the last 36 hours/)).not.toBeInTheDocument();
   });
 
-  test("says how many seals retention removed before the copy was switched on", async () => {
+  test("says how many records retention removed before the copy was switched on", async () => {
     respond({ agent_control: exported({ rows_pruned_before_copy: 12 }) });
     renderWithProviders(<LogIntegrity />);
     expect(
       await screen.findByText(
-        "12 seals were removed by retention before the copy was switched on.",
+        "12 records were removed by retention before the copy was switched on.",
       ),
     ).toBeInTheDocument();
   });
