@@ -92,6 +92,7 @@ function describe(findings: NewFinding[], lang: string): { title: string; messag
 }
 
 const sendEmail = (
+  orgId: number,
   admin: CopilotAdmin,
   findings: NewFinding[],
   title: string,
@@ -119,6 +120,7 @@ const sendEmail = (
       action_text: translate(lang, "Open Microsoft 365 Copilot"),
       action_url: `${frontendBaseUrl()}${PAGE}`,
     },
+    { organizationId: orgId },
   );
 
 /** Ids and the error's name only: a database error quotes its statement. */
@@ -152,7 +154,7 @@ export async function notifyNewFindings(orgId: number): Promise<void> {
         try {
           const lang = await getUserLanguage(admin.id);
           const { title, message } = describe(findings, lang);
-          void sendEmail(admin, findings, title, lang).catch((error) =>
+          void sendEmail(orgId, admin, findings, title, lang).catch((error) =>
             logFailure("a finding email", orgId, error),
           );
           await sendInAppNotification(orgId, {

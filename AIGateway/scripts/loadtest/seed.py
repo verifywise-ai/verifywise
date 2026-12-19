@@ -37,9 +37,13 @@ async def remove(conn: asyncpg.Connection, org_id: int) -> None:
         "SELECT id FROM ai_gateway_endpoints WHERE organization_id = $1 AND slug = $2", org_id, NAME,
     )
     ids = [row["id"] for row in endpoints]
-    spend = await conn.execute(
-        "DELETE FROM ai_gateway_spend_logs WHERE organization_id = $1 AND endpoint_id = ANY($2::int[])", org_id, ids,
-    )
+    # Sealed spend logs are deleted only with a reason (migration a0022); the
+    # removal is recorded so the log seals still verify.
+    async with conn.transaction():
+        await conn.execute("SELECT set_config('verifywise.gateway_log_delete', 'loadtest', true)")
+        spend = await conn.execute(
+            "DELETE FROM ai_gateway_spend_logs WHERE organization_id = $1 AND endpoint_id = ANY($2::int[])", org_id, ids,
+        )
     await conn.execute(
         "DELETE FROM ai_gateway_virtual_keys WHERE organization_id = $1 AND name = $2", org_id, "loadtest-key",
     )

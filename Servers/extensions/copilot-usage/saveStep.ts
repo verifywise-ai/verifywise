@@ -165,6 +165,8 @@ export async function saveStep(
   ctx: StepContext,
   p: {
     tenantId: string;
+    /** The organization's hash key (hashKeyFor). */
+    hashKey: string;
     person: PersonToRead;
     handled: HandledPrompt[];
     now: Date;
@@ -174,7 +176,7 @@ export async function saveStep(
   const prompts = new Map<string, HandledPrompt>();
   const named = new Set<number>();
   for (const prompt of p.handled) {
-    const hash = interactionHash(p.tenantId, p.person.userId, prompt.id);
+    const hash = interactionHash(p.hashKey, p.tenantId, p.person.userId, prompt.id);
     if (prompts.has(hash)) continue;
     prompts.set(hash, prompt);
     if (prompt.result.checked && prompt.result.purposeId !== null) {
@@ -215,7 +217,7 @@ export async function saveStep(
           approvals,
         });
         if (outcome === "not_checked") {
-          unchecked.push(interactionHash(p.tenantId, p.person.userId, id));
+          unchecked.push(interactionHash(p.hashKey, p.tenantId, p.person.userId, id));
         }
         if (approvalId !== null) {
           const day = utcDay(new Date(createdAt));

@@ -296,6 +296,7 @@ TOOL = {
     "id": 3,
     "tool_name": "get_thing",
     "server_id": 9,
+    "server_slug": "example",
     "url": SERVER_URL,
     "auth_type": "oauth",
     "auth_config": {},

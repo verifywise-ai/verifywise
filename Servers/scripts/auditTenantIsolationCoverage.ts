@@ -53,14 +53,6 @@ const sharedTables: SharedTableEntry[] = [
       "Deployment-wide log of super admin actions, read only by super admins (GET /api/v1/super-admin/activity). It has no organization_id column: target_organization_id is the organization an action touched, kept for display, not tenancy.",
   },
   {
-    name: "subscription_history",
-    justification: "Billing metadata shared across tenants.",
-  },
-  {
-    name: "subscriptions",
-    justification: "Billing metadata shared across tenants.",
-  },
-  {
     name: "tiers",
     justification: "Billing tier definitions shared across tenants.",
   },

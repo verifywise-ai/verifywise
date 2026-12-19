@@ -4,6 +4,7 @@ import { Transaction } from "sequelize";
 import { generateToken, generateRefreshToken, THIRTY_DAYS_MS } from "./jwt.utils";
 import { storeRefreshToken } from "./refreshToken.utils";
 import { generateCsrfToken } from "../middleware/csrf.middleware";
+import { getTenantHash } from "../tools/getTenantHash";
 
 export interface UserTokenData {
   id: number;
@@ -23,7 +24,8 @@ export interface AuthTokenResult {
  * Generates access and refresh tokens, persists the refresh token hash,
  * and sets the refresh token cookie.
  *
- * Token payload includes organizationId for tenant isolation.
+ * Token payload includes organizationId for tenant isolation, and tenantId,
+ * the organization's public trust center hash.
  * With shared-schema multi-tenancy, we use organization_id directly
  * in database queries instead of tenant hash schemas.
  *
@@ -49,6 +51,9 @@ export async function generateUserTokens(
     email: userData.email,
     roleName: userData.roleName,
     organizationId: userData.organizationId,
+    // The organization's public trust center hash: the client builds the
+    // trust center preview URL and loads the company logo with it.
+    tenantId: userData.organizationId ? getTenantHash(userData.organizationId) : null,
   };
 
   const accessToken = generateToken(tokenPayload) as string;

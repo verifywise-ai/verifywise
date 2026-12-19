@@ -63,6 +63,30 @@ describe("Join organization page", () => {
     expect(store.getState().auth.authToken).toBe("acme-token");
   });
 
+  it("sends an account with MFA to the login page without a session", async () => {
+    mockAcceptInvitation.mockResolvedValue({
+      status: 202,
+      data: { data: { requiresSignIn: true } },
+    });
+    const user = userEvent.setup();
+    const { store } = renderWithProviders(<JoinOrganization />, {
+      route: `/join?token=${inviteToken(Date.now() + 60_000)}`,
+    });
+
+    await user.type(screen.getByPlaceholderText("Enter your password"), "Password#1");
+    await user.click(screen.getByRole("button", { name: /join organization/i }));
+
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith("/login", {
+        state: {
+          email: "priya@x.io",
+          notice: "You joined the organization. Sign in to continue.",
+        },
+      }),
+    );
+    expect(store.getState().auth.authToken).toBeFalsy();
+  });
+
   it("shows the server's refusal", async () => {
     mockAcceptInvitation.mockRejectedValue(
       new Error("User is already a member of this organization"),

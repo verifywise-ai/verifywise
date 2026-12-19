@@ -44,19 +44,23 @@ const FRAMEWORK_CONTROL_QUERIES: Record<number, string> = {
 /**
  * Count the total number of controls defined in a framework's master inventory.
  *
- * Falls back to the number of distinct source identifiers currently mapped if
- * the framework is unknown, so the function never returns zero and avoids
- * division-by-zero. A zero or missing inventory is a data-quality signal that
- * should be logged and addressed separately.
+ * Falls back to the number of distinct source identifiers the organization has
+ * mapped if the framework is unknown, so the function never returns zero and
+ * avoids division-by-zero. A zero or missing inventory is a data-quality
+ * signal that should be logged and addressed separately.
  */
-export const countFrameworkInventory = async (frameworkId: number): Promise<number> => {
+export const countFrameworkInventory = async (
+  frameworkId: number,
+  organizationId: number,
+): Promise<number> => {
   const query = FRAMEWORK_CONTROL_QUERIES[frameworkId];
   if (!query) {
     const [fallback] = await sequelize.query(
       `SELECT COUNT(DISTINCT source_control_identifier) as cnt
        FROM governance_control_mappings
-       WHERE source_framework_id = :frameworkId`,
-      { replacements: { frameworkId } },
+       WHERE organization_id = :organizationId
+         AND source_framework_id = :frameworkId`,
+      { replacements: { frameworkId, organizationId } },
     );
     return parseInt((fallback as any[])[0]?.cnt || "0", 10);
   }
@@ -105,7 +109,7 @@ export const computeProjectCoverage = async (
       const otherIds = frameworkIds.filter((id: number) => id !== fw.framework_id);
 
       // Total controls from the framework's master inventory
-      const totalControls = await countFrameworkInventory(fw.framework_id);
+      const totalControls = await countFrameworkInventory(fw.framework_id, organizationId);
 
       // If no other frameworks in the project, mapped = 0
       let mappedControls = 0;

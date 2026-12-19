@@ -2,6 +2,58 @@
 // Spread into ../translations.ts. Other areas stay in that file for now.
 
 export const de: Record<string, string> = {
+  "Spend logs (prompts and responses)": "Ausgabenprotokolle (Prompts und Antworten)",
+  "Agent Control logs": "Agent-Control-Protokolle",
+  "Could not load log integrity": "Protokollintegrität konnte nicht geladen werden",
+  "Verification did not finish. Try again.":
+    "Die Prüfung wurde nicht abgeschlossen. Versuchen Sie es erneut.",
+  "Verification failed": "Prüfung fehlgeschlagen",
+  "Not verified": "Nicht geprüft",
+  "Checking… {count} rows": "Prüfung läuft… {count} Zeilen",
+  "Changed": "Geändert",
+  "Logs from {from} to {to} no longer match their seal.":
+    "Protokolle von {from} bis {to} stimmen nicht mehr mit ihrem Siegel überein.",
+  "Nothing sealed yet": "Noch nichts versiegelt",
+  "Sealed logs were deleted: seals kept in the second database are missing here.":
+    "Versiegelte Logs wurden gelöscht: In der zweiten Datenbank gespeicherte Siegel fehlen hier.",
+  "Logs from {from} to {to} were rewritten: their seal differs from its copy.":
+    "Logs von {from} bis {to} wurden umgeschrieben: Ihr Siegel weicht von seiner Kopie ab.",
+  "Matches the copy in the second database":
+    "Stimmt mit der Kopie in der zweiten Datenbank überein",
+  "Seals are kept only in this database, so someone who can change it could rewrite logs and seals together. Set LOG_SEAL_ANCHOR_DATABASE_URL to keep a copy in a second database.":
+    "Siegel werden nur in dieser Datenbank gespeichert. Wer sie ändern kann, könnte Logs und Siegel gemeinsam umschreiben. Setzen Sie LOG_SEAL_ANCHOR_DATABASE_URL, um eine Kopie in einer zweiten Datenbank zu speichern.",
+  "Seals are copied to a second database.": "Siegel werden in eine zweite Datenbank kopiert.",
+  "Seals are copied to a second database, but the gateway's role there can change them. Give it insert and read rights only.":
+    "Siegel werden in eine zweite Datenbank kopiert, aber die Rolle des Gateways kann sie dort ändern. Geben Sie ihr nur Einfüge- und Leserechte.",
+  "The second database that keeps copies of the seals cannot be reached.":
+    "Die zweite Datenbank mit den Kopien der Siegel ist nicht erreichbar.",
+  "Copied through {date}": "Kopiert bis {date}",
+  "{count} seals in the second database are missing here":
+    "{count} Siegel aus der zweiten Datenbank fehlen hier",
+  "Compared with a copy the gateway could change.":
+    "Mit einer Kopie verglichen, die das Gateway ändern könnte.",
+  "Not compared with the copy: the second database could not be reached.":
+    "Nicht mit der Kopie verglichen: Die zweite Datenbank war nicht erreichbar.",
+  "Intact": "Unverändert",
+  "{count} rows checked": "{count} Zeilen geprüft",
+  "Sealed": "Versiegelt",
+  "Latest seal": "Neuestes Siegel",
+  "Verification": "Prüfung",
+  "Log integrity": "Protokollintegrität",
+  "Exporting...": "Export läuft...",
+  "Export format": "Exportformat",
+  "Could not export activity. Try again.":
+    "Aktivität konnte nicht exportiert werden. Versuchen Sie es erneut.",
+  "Logs are sealed in hash-chained batches once they settle. Verify to check that no sealed log was changed or deleted outside retention.":
+    "Protokolle werden nach kurzer Wartezeit in hashverketteten Stapeln versiegelt. Prüfen Sie, dass kein versiegeltes Protokoll außerhalb der Aufbewahrung geändert oder gelöscht wurde.",
+  "Verifying…": "Wird geprüft…",
+  "Verify logs": "Protokolle prüfen",
+  "Through {date}": "Bis {date}",
+  "{sealed} rows sealed, {waiting} waiting": "{sealed} Zeilen versiegelt, {waiting} ausstehend",
+  "Removed by retention before {date}": "Vor {date} durch Aufbewahrung entfernt",
+  "{count} rows removed with the demo data": "{count} Zeilen mit den Demodaten entfernt",
+  "{count} rows removed ({reason})": "{count} Zeilen entfernt ({reason})",
+  "Copy seal hash": "Siegel-Hash kopieren",
   "Tags": "Tags",
   "Edit tags": "Tags bearbeiten",
   "e.g., team=risk, project=chatbot (comma-separated)":
@@ -29,6 +81,8 @@ export const de: Record<string, string> = {
     "Guardrails und Genehmigungsregeln werden weiterhin geprüft, bei Aufrufen über den MCP-Proxy auch die Tool-Listen des Schlüssels, und bei nativen Tool-Aufrufen ebenfalls, wenn die Einstellung „Tool-Listen auch auf native Tool-Aufrufe anwenden“ des Schlüssels aktiviert ist. Jeder Treffer wird unter „Aktivität“ als „Würde blockieren“ oder „Würde Genehmigung erfordern“ protokolliert. Es werden keine Genehmigungsanfragen erstellt. Ratenlimits gelten weiterhin.",
   "Would block": "Würde blockieren",
   "Would need approval": "Würde Genehmigung erfordern",
+  "Approved by reviewer": "Vom Prüfer genehmigt",
+  "Denied by reviewer": "Vom Prüfer abgelehnt",
   "{count} would block": "{count} würden blockiert",
   "{count} would need approval": "{count} würden Genehmigung erfordern",
   "Also apply tool lists to native tool calls (hooks and SDK)":
@@ -678,9 +732,202 @@ export const de: Record<string, string> = {
     "Der Server unter dieser Adresse war nicht erreichbar. Der Schlüssel wurde nicht geprüft.",
   "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.":
     "Der Server hat geantwortet, aber nicht als OpenAI-kompatible API. Prüfen Sie die Basis-URL, die meist auf /v1 endet.",
+  // Spend limits (Settings → Budget) and spend by tag (Dashboard)
+  "{name} (revoked)": "{name} (widerrufen)",
+  "Virtual key": "Virtueller Schlüssel",
+  "Key tag": "Schlüssel-Tag",
+  "End user": "Endbenutzer",
+  "Enter a name": "Geben Sie einen Namen ein",
+  "Names can be up to 100 characters": "Namen dürfen bis zu 100 Zeichen lang sein",
+  "Choose the virtual key": "Wählen Sie den virtuellen Schlüssel",
+  "Choose the tag name": "Wählen Sie den Tag-Namen",
+  "Choose the tag value": "Wählen Sie den Tag-Wert",
+  "End users can be up to 256 characters": "Endbenutzer dürfen bis zu 256 Zeichen lang sein",
+  "Enter a budget of at least 0.01": "Geben Sie ein Budget von mindestens 0,01 ein",
+  "Enter tokens as a whole number above 0": "Geben Sie die Tokens als ganze Zahl über 0 ein",
+  "Enter tokens per minute as a whole number above 0":
+    "Geben Sie die Tokens pro Minute als ganze Zahl über 0 ein",
+  "Enter requests per minute as a whole number above 0":
+    "Geben Sie die Anfragen pro Minute als ganze Zahl über 0 ein",
+  "Set at least one limit: budget, tokens, tokens per minute or requests per minute":
+    "Legen Sie mindestens ein Limit fest: Budget, Tokens, Tokens pro Minute oder Anfragen pro Minute",
+  "Failed to save the spend limit": "Das Ausgabenlimit konnte nicht gespeichert werden",
+  "Failed to delete the spend limit": "Das Ausgabenlimit konnte nicht gelöscht werden",
+  "Key: {name}": "Schlüssel: {name}",
+  "Tag: {name} = {value}": "Tag: {name} = {value}",
+  "End user: {name}": "Endbenutzer: {name}",
+  "Each end user": "Jeder Endbenutzer",
+  "Budget: {value}": "Budget: {value}",
+  "Tokens: {value}": "Tokens: {value}",
+  "Tokens per minute: {value}": "Tokens pro Minute: {value}",
+  "Requests per minute: {value}": "Anfragen pro Minute: {value}",
+  "{used} of {cap}": "{used} von {cap}",
+  "{used} of {cap} tokens": "{used} von {cap} Tokens",
+  "Applies to": "Gilt für",
+  "Period": "Zeitraum",
+  "Limits": "Limits",
+  "This period": "Dieser Zeitraum",
+  "Spend limits": "Ausgabenlimits",
+  "Cap spend, tokens or request rates per virtual key, key tag or end user. Calls over a limit are refused; the Playground is not limited.":
+    "Begrenzen Sie Ausgaben, Tokens oder Anfrageraten pro virtuellem Schlüssel, Schlüssel-Tag oder Endbenutzer. Aufrufe über einem Limit werden abgelehnt; der Playground ist nicht begrenzt.",
+  "Add limit": "Limit hinzufügen",
+  "Failed to load spend limits.": "Ausgabenlimits konnten nicht geladen werden.",
+  "No spend limits yet.": "Noch keine Ausgabenlimits.",
+  "Per minute only": "Nur pro Minute",
+  "Highest user": "Höchster Benutzer",
+  "1 user": "1 Benutzer",
+  "{count} users": "{count} Benutzer",
+  "Edit {name}": "{name} bearbeiten",
+  "Delete {name}": "{name} löschen",
+  "Edit spend limit": "Ausgabenlimit bearbeiten",
+  "Add spend limit": "Ausgabenlimit hinzufügen",
+  "Applies to /v1 calls through virtual keys.": "Gilt für /v1-Aufrufe über virtuelle Schlüssel.",
+  "Save limit": "Limit speichern",
+  "e.g., Search team monthly cap": "z. B. Monatslimit Team Suche",
+  "Select a virtual key": "Virtuellen Schlüssel auswählen",
+  "Tag name": "Tag-Name",
+  "Select a tag": "Tag auswählen",
+  "Tag value": "Tag-Wert",
+  "Select a value": "Wert auswählen",
+  "No virtual key has tags yet. Add tags to a key under Virtual keys.":
+    "Noch kein virtueller Schlüssel hat Tags. Fügen Sie einem Schlüssel unter „Virtuelle Schlüssel“ Tags hinzu.",
+  "Counts calls from every key that carries this tag.":
+    "Zählt Aufrufe aller Schlüssel mit diesem Tag.",
+  "End user (optional)": "Endbenutzer (optional)",
+  "Leave empty to limit each end user": "Leer lassen, um jeden Endbenutzer zu begrenzen",
+  "Matches the user field the app sends with each call. Usage counts per key, so each app has its own allowance.":
+    "Entspricht dem Feld „user“, das die App mit jedem Aufruf sendet. Die Nutzung wird pro Schlüssel gezählt, sodass jede App ihr eigenes Kontingent hat.",
+  "Set at least one. Budget and tokens reset each period.":
+    "Legen Sie mindestens eines fest. Budget und Tokens werden in jedem Zeitraum zurückgesetzt.",
+  "Max budget (USD)": "Max. Budget (USD)",
+  "Tokens per minute": "Tokens pro Minute",
+  "Requests per minute": "Anfragen pro Minute",
+  "Delete spend limit": "Ausgabenlimit löschen",
+  'Delete "{name}"? Calls it limited are no longer capped by it.':
+    "„{name}“ löschen? Aufrufe, die es begrenzt hat, werden dann nicht mehr dadurch begrenzt.",
+  "Delete limit": "Limit löschen",
+  "This takes effect at once and cannot be undone.":
+    "Dies gilt sofort und kann nicht rückgängig gemacht werden.",
+  "Spend by tag": "Ausgaben nach Tag",
+  "Spend grouped by the value of a tag. A call carries its key's tags and the metadata its app sends; the key's tags win.":
+    "Ausgaben gruppiert nach dem Wert eines Tags. Ein Aufruf trägt die Tags seines Schlüssels und die Metadaten, die seine App sendet; die Tags des Schlüssels haben Vorrang.",
+  "Tag": "Tag",
+  "Failed to load spend by tag.": "Ausgaben nach Tag konnten nicht geladen werden.",
+  "No spend tagged {tag} in this period.": "Keine Ausgaben mit dem Tag {tag} in diesem Zeitraum.",
+  "{count} req": "{count} Anfr.",
+  "{count} tokens": "{count} Tokens",
+  "Day": "Tag",
+  "Week": "Woche",
+  "Month": "Monat",
+  "Tool roles": "Tool-Rollen",
+  "No role": "Keine Rolle",
+  "No role: the key's own tool lists apply with no risk ceiling.":
+    "Keine Rolle: Es gelten die eigenen Tool-Listen des Schlüssels ohne Risikoobergrenze.",
+  "Role #{id}": "Rolle #{id}",
+  "Tool roles reach this tool only when their highest risk level is at or above this one.":
+    "Tool-Rollen erreichen dieses Tool nur, wenn ihre höchste Risikostufe mindestens dieser entspricht.",
+  "Would have been blocked by this key's tool roles":
+    "Wäre durch die Tool-Rollen dieses Schlüssels blockiert worden",
+  "Would have been blocked: arguments did not match the tool's schema":
+    "Wäre blockiert worden: Die Argumente entsprachen nicht dem Schema des Tools",
+  "Add tool role": "Tool-Rolle hinzufügen",
+  "Edit tool role": "Tool-Rolle bearbeiten",
+  "Delete tool role": "Tool-Rolle löschen",
+  "Highest risk level": "Höchste Risikostufe",
+  "Servers": "Server",
+  "Delete role": "Rolle löschen",
+  "Reusable tool sets for agent keys. A tool is allowed when any of a key's roles grants it.":
+    "Wiederverwendbare Tool-Sets für Agentenschlüssel. Ein Tool ist erlaubt, wenn es von einer der Rollen eines Schlüssels gewährt wird.",
+  "No tool roles yet. A tool role is a reusable set of tools and a risk ceiling that you assign to agent keys.":
+    "Noch keine Tool-Rollen. Eine Tool-Rolle ist ein wiederverwendbares Set aus Tools und einer Risikoobergrenze, das Sie Agentenschlüsseln zuweisen.",
+  "A tool is allowed when any of a key's roles grants it. A role never allows a tool above its risk level.":
+    "Ein Tool ist erlaubt, wenn es von einer der Rollen eines Schlüssels gewährt wird. Eine Rolle erlaubt nie ein Tool oberhalb ihrer Risikostufe.",
+  "Comma-separated. Bare names apply on every server; server-slug-tool targets one server; * at the end matches a prefix. Leave empty to allow every tool within the risk level.":
+    "Kommagetrennt. Einfache Namen gelten auf jedem Server; server-slug-tool gilt für einen Server; * am Ende steht für ein Präfix. Leer lassen, um jedes Tool innerhalb der Risikostufe zu erlauben.",
+  "e.g., Support reader": "z. B. Support-Leser",
+  "What this role is for": "Wofür diese Rolle gedacht ist",
+  "e.g., search, github-list_*": "z. B. search, github-list_*",
+  "Failed to load tool roles. Please try again.":
+    "Tool-Rollen konnten nicht geladen werden. Bitte versuchen Sie es erneut.",
+  "Failed to save tool role": "Tool-Rolle konnte nicht gespeichert werden",
+  "Failed to delete tool role": "Tool-Rolle konnte nicht gelöscht werden",
+  'Are you sure you want to delete "{name}"?': "Möchten Sie „{name}“ wirklich löschen?",
+  "These agent keys lose this role: {keys}.":
+    "Diese Agentenschlüssel verlieren diese Rolle: {keys}.",
+  "No agent key uses this role.": "Kein Agentenschlüssel verwendet diese Rolle.",
+  "An agent key left with no role has no risk ceiling, so its tool lists alone decide what it can call.":
+    "Ein Agentenschlüssel ohne Rolle hat keine Risikoobergrenze, daher entscheiden allein seine Tool-Listen, was er aufrufen kann.",
+  "Submit server": "Server einreichen",
+  "Submit MCP server": "MCP-Server einreichen",
+  "An Admin reviews the server before agents can use it.":
+    "Ein Administrator prüft den Server, bevor Agenten ihn nutzen können.",
+  "Submitted for review. An Admin must approve it before agents can use it.":
+    "Zur Prüfung eingereicht. Ein Administrator muss ihn genehmigen, bevor Agenten ihn nutzen können.",
+  "Server approved": "Server genehmigt",
+  "Server rejected": "Server abgelehnt",
+  "Submission withdrawn": "Einreichung zurückgezogen",
+  "Could not approve the server": "Der Server konnte nicht genehmigt werden",
+  "Could not reject the server": "Der Server konnte nicht abgelehnt werden",
+  "Could not withdraw the submission": "Die Einreichung konnte nicht zurückgezogen werden",
+  "Reject server": "Server ablehnen",
+  "Slug": "Slug",
+  "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.":
+    "Agenten sehen die Tools dieses Servers als {slug}-<tool>. Eine Änderung des Slugs benennt sie für jeden verbundenen Agenten um.",
 };
 
 export const fr: Record<string, string> = {
+  "Spend logs (prompts and responses)": "Journaux de dépenses (prompts et réponses)",
+  "Agent Control logs": "Journaux Agent Control",
+  "Could not load log integrity": "Impossible de charger l'intégrité des journaux",
+  "Verification did not finish. Try again.": "La vérification ne s'est pas terminée. Réessayez.",
+  "Verification failed": "Échec de la vérification",
+  "Not verified": "Non vérifié",
+  "Checking… {count} rows": "Vérification… {count} lignes",
+  "Changed": "Modifié",
+  "Logs from {from} to {to} no longer match their seal.":
+    "Les journaux du {from} au {to} ne correspondent plus à leur sceau.",
+  "Nothing sealed yet": "Rien n'est encore scellé",
+  "Sealed logs were deleted: seals kept in the second database are missing here.":
+    "Des journaux scellés ont été supprimés : des sceaux conservés dans la seconde base de données manquent ici.",
+  "Logs from {from} to {to} were rewritten: their seal differs from its copy.":
+    "Les journaux du {from} au {to} ont été réécrits : leur sceau diffère de sa copie.",
+  "Matches the copy in the second database":
+    "Correspond à la copie dans la seconde base de données",
+  "Seals are kept only in this database, so someone who can change it could rewrite logs and seals together. Set LOG_SEAL_ANCHOR_DATABASE_URL to keep a copy in a second database.":
+    "Les sceaux ne sont conservés que dans cette base de données : une personne pouvant la modifier pourrait réécrire ensemble journaux et sceaux. Définissez LOG_SEAL_ANCHOR_DATABASE_URL pour en garder une copie dans une seconde base de données.",
+  "Seals are copied to a second database.":
+    "Les sceaux sont copiés dans une seconde base de données.",
+  "Seals are copied to a second database, but the gateway's role there can change them. Give it insert and read rights only.":
+    "Les sceaux sont copiés dans une seconde base de données, mais le rôle de la passerelle peut les y modifier. Ne lui accordez que les droits d'insertion et de lecture.",
+  "The second database that keeps copies of the seals cannot be reached.":
+    "La seconde base de données qui conserve les copies des sceaux est injoignable.",
+  "Copied through {date}": "Copié jusqu'au {date}",
+  "{count} seals in the second database are missing here":
+    "{count} sceaux de la seconde base de données manquent ici",
+  "Compared with a copy the gateway could change.":
+    "Comparé à une copie que la passerelle pourrait modifier.",
+  "Not compared with the copy: the second database could not be reached.":
+    "Non comparé à la copie : la seconde base de données était injoignable.",
+  "Intact": "Intact",
+  "{count} rows checked": "{count} lignes vérifiées",
+  "Sealed": "Scellé",
+  "Latest seal": "Dernier sceau",
+  "Verification": "Vérification",
+  "Log integrity": "Intégrité des journaux",
+  "Exporting...": "Exportation...",
+  "Export format": "Format d'export",
+  "Could not export activity. Try again.": "Impossible d'exporter l'activité. Réessayez.",
+  "Logs are sealed in hash-chained batches once they settle. Verify to check that no sealed log was changed or deleted outside retention.":
+    "Les journaux sont scellés par lots chaînés par hachage une fois stabilisés. Vérifiez qu'aucun journal scellé n'a été modifié ou supprimé hors de la conservation.",
+  "Verifying…": "Vérification…",
+  "Verify logs": "Vérifier les journaux",
+  "Through {date}": "Jusqu'au {date}",
+  "{sealed} rows sealed, {waiting} waiting": "{sealed} lignes scellées, {waiting} en attente",
+  "Removed by retention before {date}": "Supprimés par la conservation avant le {date}",
+  "{count} rows removed with the demo data":
+    "{count} lignes supprimées avec les données de démonstration",
+  "{count} rows removed ({reason})": "{count} lignes supprimées ({reason})",
+  "Copy seal hash": "Copier le hachage du sceau",
   "Tags": "Étiquettes",
   "Edit tags": "Modifier les étiquettes",
   "e.g., team=risk, project=chatbot (comma-separated)":
@@ -709,6 +956,8 @@ export const fr: Record<string, string> = {
     "Les garde-fous et les règles d'approbation sont toujours vérifiés, ainsi que les listes d'outils de la clé pour les appels passant par le proxy MCP, et pour les appels d'outils natifs lorsque le paramètre « Appliquer aussi les listes d'outils aux appels d'outils natifs » de la clé est activé. Chaque correspondance est journalisée dans Activité comme « Bloquerait » ou « Nécessiterait une approbation ». Aucune demande d'approbation n'est créée. Les limites de débit s'appliquent toujours.",
   "Would block": "Bloquerait",
   "Would need approval": "Nécessiterait une approbation",
+  "Approved by reviewer": "Approuvé par le réviseur",
+  "Denied by reviewer": "Refusé par le réviseur",
   "{count} would block": "{count} bloqueraient",
   "{count} would need approval": "{count} nécessiteraient une approbation",
   "Also apply tool lists to native tool calls (hooks and SDK)":
@@ -1362,9 +1611,202 @@ export const fr: Record<string, string> = {
     "Impossible de joindre le serveur à cette adresse. La clé n'a pas été vérifiée.",
   "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.":
     "Le serveur a répondu, mais pas comme une API compatible OpenAI. Vérifiez l'URL de base, qui se termine généralement par /v1.",
+  // Spend limits (Settings → Budget) and spend by tag (Dashboard)
+  "{name} (revoked)": "{name} (révoquée)",
+  "Virtual key": "Clé virtuelle",
+  "Key tag": "Tag de clé",
+  "End user": "Utilisateur final",
+  "Enter a name": "Saisissez un nom",
+  "Names can be up to 100 characters": "Les noms peuvent comporter jusqu'à 100 caractères",
+  "Choose the virtual key": "Choisissez la clé virtuelle",
+  "Choose the tag name": "Choisissez le nom du tag",
+  "Choose the tag value": "Choisissez la valeur du tag",
+  "End users can be up to 256 characters":
+    "L'utilisateur final peut comporter jusqu'à 256 caractères",
+  "Enter a budget of at least 0.01": "Saisissez un budget d'au moins 0,01",
+  "Enter tokens as a whole number above 0":
+    "Saisissez les tokens sous forme de nombre entier supérieur à 0",
+  "Enter tokens per minute as a whole number above 0":
+    "Saisissez les tokens par minute sous forme de nombre entier supérieur à 0",
+  "Enter requests per minute as a whole number above 0":
+    "Saisissez les requêtes par minute sous forme de nombre entier supérieur à 0",
+  "Set at least one limit: budget, tokens, tokens per minute or requests per minute":
+    "Définissez au moins une limite : budget, tokens, tokens par minute ou requêtes par minute",
+  "Failed to save the spend limit": "Impossible d'enregistrer la limite de dépenses",
+  "Failed to delete the spend limit": "Impossible de supprimer la limite de dépenses",
+  "Key: {name}": "Clé : {name}",
+  "Tag: {name} = {value}": "Tag : {name} = {value}",
+  "End user: {name}": "Utilisateur final : {name}",
+  "Each end user": "Chaque utilisateur final",
+  "Budget: {value}": "Budget : {value}",
+  "Tokens: {value}": "Tokens : {value}",
+  "Tokens per minute: {value}": "Tokens par minute : {value}",
+  "Requests per minute: {value}": "Requêtes par minute : {value}",
+  "{used} of {cap}": "{used} sur {cap}",
+  "{used} of {cap} tokens": "{used} sur {cap} tokens",
+  "Applies to": "S'applique à",
+  "Period": "Période",
+  "Limits": "Limites",
+  "This period": "Cette période",
+  "Spend limits": "Limites de dépenses",
+  "Cap spend, tokens or request rates per virtual key, key tag or end user. Calls over a limit are refused; the Playground is not limited.":
+    "Plafonnez les dépenses, les tokens ou le débit de requêtes par clé virtuelle, tag de clé ou utilisateur final. Les appels au-delà d'une limite sont refusés ; le Playground n'est pas limité.",
+  "Add limit": "Ajouter une limite",
+  "Failed to load spend limits.": "Impossible de charger les limites de dépenses.",
+  "No spend limits yet.": "Aucune limite de dépenses pour l'instant.",
+  "Per minute only": "Par minute uniquement",
+  "Highest user": "Utilisateur le plus élevé",
+  "1 user": "1 utilisateur",
+  "{count} users": "{count} utilisateurs",
+  "Edit {name}": "Modifier {name}",
+  "Delete {name}": "Supprimer {name}",
+  "Edit spend limit": "Modifier la limite de dépenses",
+  "Add spend limit": "Ajouter une limite de dépenses",
+  "Applies to /v1 calls through virtual keys.":
+    "S'applique aux appels /v1 passés avec des clés virtuelles.",
+  "Save limit": "Enregistrer la limite",
+  "e.g., Search team monthly cap": "p. ex. plafond mensuel de l'équipe recherche",
+  "Select a virtual key": "Sélectionnez une clé virtuelle",
+  "Tag name": "Nom du tag",
+  "Select a tag": "Sélectionnez un tag",
+  "Tag value": "Valeur du tag",
+  "Select a value": "Sélectionnez une valeur",
+  "No virtual key has tags yet. Add tags to a key under Virtual keys.":
+    "Aucune clé virtuelle n'a encore de tags. Ajoutez des tags à une clé dans Clés virtuelles.",
+  "Counts calls from every key that carries this tag.":
+    "Compte les appels de toutes les clés qui portent ce tag.",
+  "End user (optional)": "Utilisateur final (facultatif)",
+  "Leave empty to limit each end user": "Laissez vide pour limiter chaque utilisateur final",
+  "Matches the user field the app sends with each call. Usage counts per key, so each app has its own allowance.":
+    "Correspond au champ user que l'application envoie avec chaque appel. L'utilisation est comptée par clé : chaque application a donc son propre quota.",
+  "Set at least one. Budget and tokens reset each period.":
+    "Définissez-en au moins une. Le budget et les tokens repartent à zéro à chaque période.",
+  "Max budget (USD)": "Budget max. (USD)",
+  "Tokens per minute": "Tokens par minute",
+  "Requests per minute": "Requêtes par minute",
+  "Delete spend limit": "Supprimer la limite de dépenses",
+  'Delete "{name}"? Calls it limited are no longer capped by it.':
+    "Supprimer « {name} » ? Les appels qu'elle limitait ne seront plus plafonnés par elle.",
+  "Delete limit": "Supprimer la limite",
+  "This takes effect at once and cannot be undone.":
+    "Cela prend effet immédiatement et ne peut pas être annulé.",
+  "Spend by tag": "Dépenses par tag",
+  "Spend grouped by the value of a tag. A call carries its key's tags and the metadata its app sends; the key's tags win.":
+    "Dépenses regroupées par valeur d'un tag. Un appel porte les tags de sa clé et les métadonnées envoyées par son application ; les tags de la clé l'emportent.",
+  "Tag": "Tag",
+  "Failed to load spend by tag.": "Impossible de charger les dépenses par tag.",
+  "No spend tagged {tag} in this period.": "Aucune dépense avec le tag {tag} sur cette période.",
+  "{count} req": "{count} req.",
+  "{count} tokens": "{count} tokens",
+  "Day": "Jour",
+  "Week": "Semaine",
+  "Month": "Mois",
+  "Tool roles": "Rôles d'outils",
+  "No role": "Aucun rôle",
+  "No role: the key's own tool lists apply with no risk ceiling.":
+    "Aucun rôle : les listes d'outils propres à la clé s'appliquent, sans plafond de risque.",
+  "Role #{id}": "Rôle n° {id}",
+  "Tool roles reach this tool only when their highest risk level is at or above this one.":
+    "Les rôles d'outils n'atteignent cet outil que si leur niveau de risque maximal est égal ou supérieur à celui-ci.",
+  "Would have been blocked by this key's tool roles":
+    "Aurait été bloqué par les rôles d'outils de cette clé",
+  "Would have been blocked: arguments did not match the tool's schema":
+    "Aurait été bloqué : les arguments ne correspondaient pas au schéma de l'outil",
+  "Add tool role": "Ajouter un rôle d'outils",
+  "Edit tool role": "Modifier le rôle d'outils",
+  "Delete tool role": "Supprimer le rôle d'outils",
+  "Highest risk level": "Niveau de risque maximal",
+  "Servers": "Serveurs",
+  "Delete role": "Supprimer le rôle",
+  "Reusable tool sets for agent keys. A tool is allowed when any of a key's roles grants it.":
+    "Ensembles d'outils réutilisables pour les clés d'agent. Un outil est autorisé dès que l'un des rôles d'une clé l'accorde.",
+  "No tool roles yet. A tool role is a reusable set of tools and a risk ceiling that you assign to agent keys.":
+    "Aucun rôle d'outils pour l'instant. Un rôle d'outils est un ensemble réutilisable d'outils et un plafond de risque que vous attribuez aux clés d'agent.",
+  "A tool is allowed when any of a key's roles grants it. A role never allows a tool above its risk level.":
+    "Un outil est autorisé dès que l'un des rôles d'une clé l'accorde. Un rôle n'autorise jamais un outil au-dessus de son niveau de risque.",
+  "Comma-separated. Bare names apply on every server; server-slug-tool targets one server; * at the end matches a prefix. Leave empty to allow every tool within the risk level.":
+    "Séparés par des virgules. Un nom simple s'applique sur chaque serveur ; serveur-slug-outil cible un seul serveur ; * à la fin correspond à un préfixe. Laissez vide pour autoriser tous les outils dans la limite du niveau de risque.",
+  "e.g., Support reader": "p. ex. Lecteur du support",
+  "What this role is for": "À quoi sert ce rôle",
+  "e.g., search, github-list_*": "p. ex. search, github-list_*",
+  "Failed to load tool roles. Please try again.":
+    "Impossible de charger les rôles d'outils. Veuillez réessayer.",
+  "Failed to save tool role": "Impossible d'enregistrer le rôle d'outils",
+  "Failed to delete tool role": "Impossible de supprimer le rôle d'outils",
+  'Are you sure you want to delete "{name}"?': "Voulez-vous vraiment supprimer « {name} » ?",
+  "These agent keys lose this role: {keys}.": "Ces clés d'agent perdent ce rôle : {keys}.",
+  "No agent key uses this role.": "Aucune clé d'agent n'utilise ce rôle.",
+  "An agent key left with no role has no risk ceiling, so its tool lists alone decide what it can call.":
+    "Une clé d'agent sans rôle n'a pas de plafond de risque : ses listes d'outils décident seules de ce qu'elle peut appeler.",
+  "Submit server": "Soumettre un serveur",
+  "Submit MCP server": "Soumettre un serveur MCP",
+  "An Admin reviews the server before agents can use it.":
+    "Un administrateur examine le serveur avant que les agents puissent l'utiliser.",
+  "Submitted for review. An Admin must approve it before agents can use it.":
+    "Soumis pour examen. Un administrateur doit l'approuver avant que les agents puissent l'utiliser.",
+  "Server approved": "Serveur approuvé",
+  "Server rejected": "Serveur rejeté",
+  "Submission withdrawn": "Soumission retirée",
+  "Could not approve the server": "Impossible d'approuver le serveur",
+  "Could not reject the server": "Impossible de rejeter le serveur",
+  "Could not withdraw the submission": "Impossible de retirer la soumission",
+  "Reject server": "Rejeter le serveur",
+  "Slug": "Identifiant (slug)",
+  "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.":
+    "Les agents voient les outils de ce serveur sous la forme {slug}-<outil>. Modifier l'identifiant les renomme pour chaque agent connecté.",
 };
 
 export const es: Record<string, string> = {
+  "Spend logs (prompts and responses)": "Registros de gasto (prompts y respuestas)",
+  "Agent Control logs": "Registros de Agent Control",
+  "Could not load log integrity": "No se pudo cargar la integridad de los registros",
+  "Verification did not finish. Try again.": "La verificación no terminó. Inténtelo de nuevo.",
+  "Verification failed": "La verificación falló",
+  "Not verified": "Sin verificar",
+  "Checking… {count} rows": "Comprobando… {count} filas",
+  "Changed": "Modificado",
+  "Logs from {from} to {to} no longer match their seal.":
+    "Los registros de {from} a {to} ya no coinciden con su sello.",
+  "Nothing sealed yet": "Aún no hay nada sellado",
+  "Sealed logs were deleted: seals kept in the second database are missing here.":
+    "Se eliminaron registros sellados: faltan aquí sellos guardados en la segunda base de datos.",
+  "Logs from {from} to {to} were rewritten: their seal differs from its copy.":
+    "Los registros del {from} al {to} se reescribieron: su sello difiere de su copia.",
+  "Matches the copy in the second database": "Coincide con la copia de la segunda base de datos",
+  "Seals are kept only in this database, so someone who can change it could rewrite logs and seals together. Set LOG_SEAL_ANCHOR_DATABASE_URL to keep a copy in a second database.":
+    "Los sellos solo se guardan en esta base de datos, así que alguien que pueda modificarla podría reescribir registros y sellos a la vez. Configure LOG_SEAL_ANCHOR_DATABASE_URL para guardar una copia en una segunda base de datos.",
+  "Seals are copied to a second database.": "Los sellos se copian en una segunda base de datos.",
+  "Seals are copied to a second database, but the gateway's role there can change them. Give it insert and read rights only.":
+    "Los sellos se copian en una segunda base de datos, pero el rol de la pasarela puede modificarlos allí. Concédale solo permisos de inserción y lectura.",
+  "The second database that keeps copies of the seals cannot be reached.":
+    "No se puede acceder a la segunda base de datos que guarda las copias de los sellos.",
+  "Copied through {date}": "Copiado hasta {date}",
+  "{count} seals in the second database are missing here":
+    "Faltan aquí {count} sellos de la segunda base de datos",
+  "Compared with a copy the gateway could change.":
+    "Comparado con una copia que la pasarela podría modificar.",
+  "Not compared with the copy: the second database could not be reached.":
+    "No comparado con la copia: no se pudo acceder a la segunda base de datos.",
+  "Intact": "Intacto",
+  "{count} rows checked": "{count} filas comprobadas",
+  "Sealed": "Sellado",
+  "Latest seal": "Último sello",
+  "Verification": "Verificación",
+  "Log integrity": "Integridad de los registros",
+  "Exporting...": "Exportando...",
+  "Export format": "Formato de exportación",
+  "Could not export activity. Try again.": "No se pudo exportar la actividad. Inténtelo de nuevo.",
+  "Logs are sealed in hash-chained batches once they settle. Verify to check that no sealed log was changed or deleted outside retention.":
+    "Los registros se sellan en lotes encadenados por hash cuando se estabilizan. Verifique que ningún registro sellado se haya modificado o eliminado fuera de la retención.",
+  "Verifying…": "Verificando…",
+  "Verify logs": "Verificar registros",
+  "Through {date}": "Hasta {date}",
+  "{sealed} rows sealed, {waiting} waiting": "{sealed} filas selladas, {waiting} en espera",
+  "Removed by retention before {date}": "Eliminados por la retención antes del {date}",
+  "{count} rows removed with the demo data":
+    "{count} filas eliminadas con los datos de demostración",
+  "{count} rows removed ({reason})": "{count} filas eliminadas ({reason})",
+  "Copy seal hash": "Copiar el hash del sello",
   "Tags": "Etiquetas",
   "Edit tags": "Editar etiquetas",
   "e.g., team=risk, project=chatbot (comma-separated)":
@@ -1393,6 +1835,8 @@ export const es: Record<string, string> = {
     "Las barreras de protección y las reglas de aprobación se siguen comprobando, y también las listas de herramientas de la clave en las llamadas a través del proxy MCP, y en las llamadas a herramientas nativas cuando la opción «Aplicar también las listas de herramientas a las llamadas nativas» de la clave está activada. Cada coincidencia se registra en Actividad como «Bloquearía» o «Requeriría aprobación». No se crean solicitudes de aprobación. Los límites de frecuencia siguen aplicándose.",
   "Would block": "Bloquearía",
   "Would need approval": "Requeriría aprobación",
+  "Approved by reviewer": "Aprobado por el revisor",
+  "Denied by reviewer": "Rechazado por el revisor",
   "{count} would block": "{count} se bloquearían",
   "{count} would need approval": "{count} requerirían aprobación",
   "Also apply tool lists to native tool calls (hooks and SDK)":
@@ -2045,4 +2489,145 @@ export const es: Record<string, string> = {
     "No se pudo contactar con el servidor en esta dirección. La clave no se comprobó.",
   "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.":
     "El servidor respondió, pero no como una API compatible con OpenAI. Compruebe la URL base, que suele terminar en /v1.",
+  // Spend limits (Settings → Budget) and spend by tag (Dashboard)
+  "{name} (revoked)": "{name} (revocada)",
+  "Virtual key": "Clave virtual",
+  "Key tag": "Etiqueta de clave",
+  "End user": "Usuario final",
+  "Enter a name": "Introduzca un nombre",
+  "Names can be up to 100 characters": "Los nombres pueden tener hasta 100 caracteres",
+  "Choose the virtual key": "Elija la clave virtual",
+  "Choose the tag name": "Elija el nombre de la etiqueta",
+  "Choose the tag value": "Elija el valor de la etiqueta",
+  "End users can be up to 256 characters": "El usuario final puede tener hasta 256 caracteres",
+  "Enter a budget of at least 0.01": "Introduzca un presupuesto de al menos 0,01",
+  "Enter tokens as a whole number above 0": "Introduzca los tokens como número entero mayor que 0",
+  "Enter tokens per minute as a whole number above 0":
+    "Introduzca los tokens por minuto como número entero mayor que 0",
+  "Enter requests per minute as a whole number above 0":
+    "Introduzca las solicitudes por minuto como número entero mayor que 0",
+  "Set at least one limit: budget, tokens, tokens per minute or requests per minute":
+    "Establezca al menos un límite: presupuesto, tokens, tokens por minuto o solicitudes por minuto",
+  "Failed to save the spend limit": "No se pudo guardar el límite de gasto",
+  "Failed to delete the spend limit": "No se pudo eliminar el límite de gasto",
+  "Key: {name}": "Clave: {name}",
+  "Tag: {name} = {value}": "Etiqueta: {name} = {value}",
+  "End user: {name}": "Usuario final: {name}",
+  "Each end user": "Cada usuario final",
+  "Budget: {value}": "Presupuesto: {value}",
+  "Tokens: {value}": "Tokens: {value}",
+  "Tokens per minute: {value}": "Tokens por minuto: {value}",
+  "Requests per minute: {value}": "Solicitudes por minuto: {value}",
+  "{used} of {cap}": "{used} de {cap}",
+  "{used} of {cap} tokens": "{used} de {cap} tokens",
+  "Applies to": "Se aplica a",
+  "Period": "Periodo",
+  "Limits": "Límites",
+  "This period": "Este periodo",
+  "Spend limits": "Límites de gasto",
+  "Cap spend, tokens or request rates per virtual key, key tag or end user. Calls over a limit are refused; the Playground is not limited.":
+    "Limite el gasto, los tokens o la tasa de solicitudes por clave virtual, etiqueta de clave o usuario final. Las llamadas que superan un límite se rechazan; el Playground no tiene límite.",
+  "Add limit": "Añadir límite",
+  "Failed to load spend limits.": "No se pudieron cargar los límites de gasto.",
+  "No spend limits yet.": "Aún no hay límites de gasto.",
+  "Per minute only": "Solo por minuto",
+  "Highest user": "Usuario más alto",
+  "1 user": "1 usuario",
+  "{count} users": "{count} usuarios",
+  "Edit {name}": "Editar {name}",
+  "Delete {name}": "Eliminar {name}",
+  "Edit spend limit": "Editar límite de gasto",
+  "Add spend limit": "Añadir límite de gasto",
+  "Applies to /v1 calls through virtual keys.":
+    "Se aplica a las llamadas /v1 realizadas con claves virtuales.",
+  "Save limit": "Guardar límite",
+  "e.g., Search team monthly cap": "p. ej., límite mensual del equipo de búsqueda",
+  "Select a virtual key": "Seleccione una clave virtual",
+  "Tag name": "Nombre de la etiqueta",
+  "Select a tag": "Seleccione una etiqueta",
+  "Tag value": "Valor de la etiqueta",
+  "Select a value": "Seleccione un valor",
+  "No virtual key has tags yet. Add tags to a key under Virtual keys.":
+    "Ninguna clave virtual tiene etiquetas todavía. Añada etiquetas a una clave en Claves virtuales.",
+  "Counts calls from every key that carries this tag.":
+    "Cuenta las llamadas de todas las claves que llevan esta etiqueta.",
+  "End user (optional)": "Usuario final (opcional)",
+  "Leave empty to limit each end user": "Déjelo vacío para limitar a cada usuario final",
+  "Matches the user field the app sends with each call. Usage counts per key, so each app has its own allowance.":
+    "Coincide con el campo user que la aplicación envía en cada llamada. El uso se cuenta por clave, así que cada aplicación tiene su propia asignación.",
+  "Set at least one. Budget and tokens reset each period.":
+    "Establezca al menos uno. El presupuesto y los tokens se reinician en cada periodo.",
+  "Max budget (USD)": "Presupuesto máx. (USD)",
+  "Tokens per minute": "Tokens por minuto",
+  "Requests per minute": "Solicitudes por minuto",
+  "Delete spend limit": "Eliminar límite de gasto",
+  'Delete "{name}"? Calls it limited are no longer capped by it.':
+    "¿Eliminar «{name}»? Las llamadas que limitaba dejarán de estar limitadas por él.",
+  "Delete limit": "Eliminar límite",
+  "This takes effect at once and cannot be undone.":
+    "Esto surte efecto de inmediato y no se puede deshacer.",
+  "Spend by tag": "Gasto por etiqueta",
+  "Spend grouped by the value of a tag. A call carries its key's tags and the metadata its app sends; the key's tags win.":
+    "Gasto agrupado por el valor de una etiqueta. Una llamada lleva las etiquetas de su clave y los metadatos que envía su aplicación; prevalecen las etiquetas de la clave.",
+  "Tag": "Etiqueta",
+  "Failed to load spend by tag.": "No se pudo cargar el gasto por etiqueta.",
+  "No spend tagged {tag} in this period.": "No hay gasto con la etiqueta {tag} en este periodo.",
+  "{count} req": "{count} sol.",
+  "{count} tokens": "{count} tokens",
+  "Day": "Día",
+  "Week": "Semana",
+  "Month": "Mes",
+  "Tool roles": "Roles de herramientas",
+  "No role": "Sin rol",
+  "No role: the key's own tool lists apply with no risk ceiling.":
+    "Sin rol: se aplican las listas de herramientas propias de la clave, sin límite de riesgo.",
+  "Role #{id}": "Rol n.º {id}",
+  "Tool roles reach this tool only when their highest risk level is at or above this one.":
+    "Los roles de herramientas solo alcanzan esta herramienta cuando su nivel de riesgo máximo es igual o superior a este.",
+  "Would have been blocked by this key's tool roles":
+    "Habría sido bloqueado por los roles de herramientas de esta clave",
+  "Would have been blocked: arguments did not match the tool's schema":
+    "Habría sido bloqueado: los argumentos no coincidían con el esquema de la herramienta",
+  "Add tool role": "Añadir rol de herramientas",
+  "Edit tool role": "Editar rol de herramientas",
+  "Delete tool role": "Eliminar rol de herramientas",
+  "Highest risk level": "Nivel de riesgo máximo",
+  "Servers": "Servidores",
+  "Delete role": "Eliminar rol",
+  "Reusable tool sets for agent keys. A tool is allowed when any of a key's roles grants it.":
+    "Conjuntos de herramientas reutilizables para claves de agente. Una herramienta está permitida cuando cualquiera de los roles de una clave la concede.",
+  "No tool roles yet. A tool role is a reusable set of tools and a risk ceiling that you assign to agent keys.":
+    "Aún no hay roles de herramientas. Un rol de herramientas es un conjunto reutilizable de herramientas y un techo de riesgo que se asigna a las claves de agente.",
+  "A tool is allowed when any of a key's roles grants it. A role never allows a tool above its risk level.":
+    "Una herramienta está permitida cuando cualquiera de los roles de una clave la concede. Un rol nunca permite una herramienta por encima de su nivel de riesgo.",
+  "Comma-separated. Bare names apply on every server; server-slug-tool targets one server; * at the end matches a prefix. Leave empty to allow every tool within the risk level.":
+    "Separadas por comas. Los nombres simples se aplican en todos los servidores; servidor-slug-herramienta apunta a un solo servidor; * al final coincide con un prefijo. Déjelo vacío para permitir todas las herramientas dentro del nivel de riesgo.",
+  "e.g., Support reader": "p. ej., Lector de soporte",
+  "What this role is for": "Para qué sirve este rol",
+  "e.g., search, github-list_*": "p. ej., search, github-list_*",
+  "Failed to load tool roles. Please try again.":
+    "No se pudieron cargar los roles de herramientas. Inténtelo de nuevo.",
+  "Failed to save tool role": "No se pudo guardar el rol de herramientas",
+  "Failed to delete tool role": "No se pudo eliminar el rol de herramientas",
+  'Are you sure you want to delete "{name}"?': "¿Seguro que quiere eliminar «{name}»?",
+  "These agent keys lose this role: {keys}.": "Estas claves de agente pierden este rol: {keys}.",
+  "No agent key uses this role.": "Ninguna clave de agente usa este rol.",
+  "An agent key left with no role has no risk ceiling, so its tool lists alone decide what it can call.":
+    "Una clave de agente sin rol no tiene techo de riesgo, así que solo sus listas de herramientas deciden qué puede llamar.",
+  "Submit server": "Enviar servidor",
+  "Submit MCP server": "Enviar servidor MCP",
+  "An Admin reviews the server before agents can use it.":
+    "Un administrador revisa el servidor antes de que los agentes puedan usarlo.",
+  "Submitted for review. An Admin must approve it before agents can use it.":
+    "Enviado para revisión. Un administrador debe aprobarlo antes de que los agentes puedan usarlo.",
+  "Server approved": "Servidor aprobado",
+  "Server rejected": "Servidor rechazado",
+  "Submission withdrawn": "Envío retirado",
+  "Could not approve the server": "No se pudo aprobar el servidor",
+  "Could not reject the server": "No se pudo rechazar el servidor",
+  "Could not withdraw the submission": "No se pudo retirar el envío",
+  "Reject server": "Rechazar servidor",
+  "Slug": "Slug",
+  "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.":
+    "Los agentes ven las herramientas de este servidor como {slug}-<herramienta>. Cambiar el slug las renombra para cada agente conectado.",
 };

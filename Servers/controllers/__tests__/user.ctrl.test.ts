@@ -21,6 +21,7 @@ jest.mock("bcrypt", () => ({
 jest.mock("../../utils/jwt.utils", () => ({
   generateToken: jest.fn().mockReturnValue("token"),
   generateOrganizationSelectionToken: jest.fn().mockReturnValue("selection-token"),
+  generateMfaToken: jest.fn().mockReturnValue("mfa-token"),
   getTokenPayload: jest.fn(),
   getRefreshTokenPayload: jest.fn().mockReturnValue({
     id: 1,
@@ -150,6 +151,12 @@ jest.mock("../../utils/organizationMember.utils", () => ({
 jest.mock("../../utils/superAdmin.utils", () => ({
   isUserSuperAdmin: jest.fn().mockResolvedValue(false),
 }));
+jest.mock("../../services/mfa.service", () => ({
+  evaluateLoginMfa: jest.fn().mockResolvedValue({ action: "continue" }),
+  verifyMfaLogin: jest.fn(),
+  startForcedMfaSetup: jest.fn(),
+  confirmForcedMfaSetup: jest.fn(),
+}));
 jest.mock("../../utils/roleMap", () => ({
   getRoleNameById: jest.fn().mockResolvedValue("Admin"),
 }));
@@ -258,6 +265,7 @@ import {
   deleteUserProfilePhoto,
   selectLoginOrganization,
   acceptInvitationAsExistingUser,
+  verifyLoginMfa,
   loginUserWithMicrosoft,
   loginUserWithOidc,
 } from "../user.ctrl";
@@ -287,6 +295,7 @@ import {
   updateOrganizationMemberRoleQuery,
 } from "../../utils/organizationMember.utils";
 import { isUserSuperAdmin } from "../../utils/superAdmin.utils";
+import { evaluateLoginMfa, verifyMfaLogin } from "../../services/mfa.service";
 import { getRoleNameById } from "../../utils/roleMap";
 import { generateUserTokens } from "../../utils/auth.utils";
 import { isSSOFeatureEnabled } from "../../utils/ssoConfig.utils";
@@ -320,6 +329,8 @@ const mockAddMember = addOrganizationMemberQuery as jest.MockedFunction<
   typeof addOrganizationMemberQuery
 >;
 const mockIsSuperAdmin = isUserSuperAdmin as jest.MockedFunction<typeof isUserSuperAdmin>;
+const mockEvaluateLoginMfa = evaluateLoginMfa as jest.MockedFunction<typeof evaluateLoginMfa>;
+const mockVerifyMfaLogin = verifyMfaLogin as jest.MockedFunction<typeof verifyMfaLogin>;
 const mockTokenPayload = getTokenPayload as jest.MockedFunction<typeof getTokenPayload>;
 const mockConsumeOneTimeToken = consumeOneTimeToken as jest.MockedFunction<
   typeof consumeOneTimeToken
@@ -671,6 +682,20 @@ describe("user.ctrl", () => {
       );
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({ data: { token: "token", isSuperAdmin: true } }),
+      );
+    });
+    it("should ask a pure super admin with MFA for a code before any session", async () => {
+      mockGetByEmail.mockResolvedValue(mockUser(buildUser()) as any);
+      mockOrganizations.mockResolvedValue([]);
+      mockIsSuperAdmin.mockResolvedValueOnce(true);
+      mockEvaluateLoginMfa.mockResolvedValueOnce({ action: "challenge" });
+      const req = createReq({ body: { email: "a@b.com", password: "pass" } });
+      const res = createRes();
+      await loginUser(req, res);
+      expect(generateUserTokens).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(202);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ requiresMfa: true }) }),
       );
     });
     it("should refuse a user with no organization and no super_admins row", async () => {
@@ -1326,6 +1351,19 @@ describe("user.ctrl", () => {
         res,
       );
       expect(res.status).toHaveBeenCalledWith(202);
+    });
+    it("should join but issue no session when the account has MFA", async () => {
+      mockGetByEmail.mockResolvedValue(mockUser(buildUser()) as any);
+      mockOrganizations.mockResolvedValueOnce([ACME]).mockResolvedValue([ACME, GLOBEX]);
+      mockEvaluateLoginMfa.mockResolvedValueOnce({ action: "challenge" });
+      const res = acceptRes();
+      await acceptInvitationAsExistingUser(acceptReq(), res);
+      expect(mockAddMember).toHaveBeenCalledWith(2, 1, 3, expect.anything());
+      expect(generateUserTokens).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(202);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { requiresSignIn: true } }),
+      );
     });
     it("should refuse a wrong password without joining", async () => {
       mockGetByEmail.mockResolvedValue(mockUser(buildUser()) as any);
@@ -2292,6 +2330,38 @@ describe("user.ctrl", () => {
       expect(res.status).toHaveBeenCalledWith(500);
       expect(JSON.stringify(res.json.mock.calls[0][0])).not.toContain("ms-internal-detail");
       spy.mockRestore();
+    });
+  });
+  describe("verifyLoginMfa", () => {
+    it("should issue a pure super admin's session after a valid code", async () => {
+      mockVerifyMfaLogin.mockResolvedValueOnce({
+        status: "ok",
+        user: mockUser(buildUser()) as any,
+      });
+      mockOrganizations.mockResolvedValue([]);
+      mockIsSuperAdmin.mockResolvedValueOnce(true);
+      const req = createReq({ body: { mfaToken: "t", code: "123456" } });
+      const res = createRes();
+      await verifyLoginMfa(req, res);
+      expect(generateUserTokens).toHaveBeenCalledWith(
+        expect.objectContaining({ roleName: "SuperAdmin", organizationId: null }),
+        res,
+      );
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { token: "token", isSuperAdmin: true } }),
+      );
+    });
+    it("should refuse a user with no organization and no super_admins row", async () => {
+      mockVerifyMfaLogin.mockResolvedValueOnce({
+        status: "ok",
+        user: mockUser(buildUser()) as any,
+      });
+      mockOrganizations.mockResolvedValue([]);
+      const req = createReq({ body: { mfaToken: "t", code: "123456" } });
+      const res = createRes();
+      await verifyLoginMfa(req, res);
+      expect(generateUserTokens).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(403);
     });
   });
 });

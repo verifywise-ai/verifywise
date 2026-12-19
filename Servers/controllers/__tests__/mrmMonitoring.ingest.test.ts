@@ -1,6 +1,10 @@
-import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals";
+import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 import { Request } from "express";
-import { MrmEvalStatus } from "../../domain.layer/enums/mrmMonitoring.enum";
+import {
+  MrmBreachAction,
+  MrmEvalStatus,
+  MrmThresholdSeverity,
+} from "../../domain.layer/enums/mrmMonitoring.enum";
 
 jest.mock("../../utils/mrmMonitoring.utils", () => ({
   createIngestionTokenQuery: jest.fn(),
@@ -67,7 +71,7 @@ jest.mock("../../utils/statusCode.utils", () => ({
     404: (data: any) => ({ message: "Not Found", data }),
     409: (data: any) => ({ message: "Conflict", data }),
     422: (data: any) => ({ message: "Unprocessable Entity", data }),
-    500: (data: any) => ({ message: "Internal Server Error", data }),
+    500: (error: any) => ({ message: "Internal Server Error", error }),
   },
 }));
 
@@ -85,11 +89,17 @@ jest.mock("../../database/db", () => ({
   },
 }));
 
-import * as monitoring from "../mrmMonitoring.ctrl";
+import { ingestMetrics } from "../mrmMonitoring.ctrl";
 import { sequelize } from "../../database/db";
-import { dispatchAlerts } from "../../utils/mrmAlerts.utils";
-import { getMrmOrgSettings } from "../../utils/mrmSettings.utils";
 import {
+  dispatchAlerts,
+  getAlertRecipientsUnion,
+  maybeAutoOpenFindingForBreach,
+} from "../../utils/mrmAlerts.utils";
+import { getMrmOrgSettings } from "../../utils/mrmSettings.utils";
+import { triggerRevalidation } from "../../utils/mrmRevalidation.utils";
+import {
+  flagModelForRevalidationQuery,
   ingestPointQuery,
   normalizeSegment,
   normalizeWindow,
@@ -104,6 +114,16 @@ const mockWindow = normalizeWindow as jest.MockedFunction<typeof normalizeWindow
 const mockSegment = normalizeSegment as jest.MockedFunction<typeof normalizeSegment>;
 const mockDispatch = dispatchAlerts as jest.MockedFunction<typeof dispatchAlerts>;
 const mockSettings = getMrmOrgSettings as jest.MockedFunction<typeof getMrmOrgSettings>;
+const mockFlag = flagModelForRevalidationQuery as jest.MockedFunction<
+  typeof flagModelForRevalidationQuery
+>;
+const mockRecipients = getAlertRecipientsUnion as jest.MockedFunction<
+  typeof getAlertRecipientsUnion
+>;
+const mockAutoFinding = maybeAutoOpenFindingForBreach as jest.MockedFunction<
+  typeof maybeAutoOpenFindingForBreach
+>;
+const mockTrigger = triggerRevalidation as jest.MockedFunction<typeof triggerRevalidation>;
 
 const AT = "2026-01-15T12:00:00.000Z";
 
@@ -139,11 +159,16 @@ describe("ingestMetrics", () => {
     mockSegment.mockImplementation((value?: string | null) =>
       value == null || value === "" ? "overall" : value,
     );
-    // Same-file call: this replaces the export only. An "ok" evaluation makes
-    // the real function return before it dispatches alerts.
-    jest.spyOn(monitoring, "handleBreaches").mockResolvedValue(undefined);
+    mockSettings.mockResolvedValue({
+      breach_auto_open_finding: false,
+      alert_email_enabled: false,
+    } as never);
+    mockRecipients.mockResolvedValue([10] as never);
+    mockAutoFinding.mockResolvedValue(undefined as never);
+    mockFlag.mockResolvedValue(undefined as never);
+    mockTrigger.mockResolvedValue(undefined as never);
+    mockDispatch.mockResolvedValue(undefined as never);
   });
-  afterEach(() => jest.restoreAllMocks());
 
   it("returns 200 for one valid point and forwards the token organization", async () => {
     mockResolve.mockResolvedValue(4 as never);
@@ -155,7 +180,7 @@ describe("ingestMetrics", () => {
     const req = createReq();
     const res = createRes();
 
-    await monitoring.ingestMetrics(req, res);
+    await ingestMetrics(req, res);
 
     expect(mockResolve).toHaveBeenCalledWith(1, "credit-model");
     expect(mockIngest).toHaveBeenCalledWith(
@@ -175,7 +200,7 @@ describe("ingestMetrics", () => {
     expect(tx.commit).toHaveBeenCalled();
     expect(tx.rollback).not.toHaveBeenCalled();
     expect(mockDispatch).not.toHaveBeenCalled();
-    expect(mockSettings).not.toHaveBeenCalled();
+    expect(mockFlag).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith({
       message: "OK",
@@ -193,11 +218,35 @@ describe("ingestMetrics", () => {
     });
   });
 
+  it("flags the model and dispatches an alert for a breach, using the token organization", async () => {
+    mockResolve.mockResolvedValue(4 as never);
+    mockIngest.mockResolvedValue({
+      duplicate: false,
+      metricId: 11,
+      evaluation: {
+        status: MrmEvalStatus.BREACH,
+        threshold: {
+          breach_action: MrmBreachAction.NOTIFY_FLAG_REVALIDATION,
+          severity: MrmThresholdSeverity.HIGH,
+        },
+      },
+    } as never);
+    const req = createReq();
+    const res = createRes();
+
+    await ingestMetrics(req, res);
+
+    expect(mockFlag).toHaveBeenCalledWith(1, 4, expect.stringContaining("accuracy"), tx);
+    expect(mockDispatch.mock.calls[0][0]).toBe(1);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json.mock.calls[0][0].data.results[0].status).toBe(MrmEvalStatus.BREACH);
+  });
+
   it("returns 400 when the model key is empty", async () => {
     const req = createReq({ params: { externalModelKey: "" } } as Partial<Request>);
     const res = createRes();
 
-    await monitoring.ingestMetrics(req, res);
+    await ingestMetrics(req, res);
 
     expect(mockResolve).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(400);
@@ -213,7 +262,7 @@ describe("ingestMetrics", () => {
     } as Partial<Request>);
     const res = createRes();
 
-    await monitoring.ingestMetrics(req, res);
+    await ingestMetrics(req, res);
 
     expect(mockResolve).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(422);
@@ -226,12 +275,91 @@ describe("ingestMetrics", () => {
     });
   });
 
+  it("returns 422 when the batch is empty", async () => {
+    const req = createReq({ body: { points: [] } } as Partial<Request>);
+    const res = createRes();
+
+    await ingestMetrics(req, res);
+
+    expect(mockIngest).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(422);
+    expect(res.json).toHaveBeenCalledWith({
+      message: "Unprocessable Entity",
+      data: { message: "points must contain at least one point", errors: [] },
+    });
+  });
+
+  it("returns 422 for a mixed batch and writes nothing", async () => {
+    const req = createReq({
+      body: {
+        points: [
+          { metric: "accuracy", value: 0.91, at: AT },
+          { metric: "accuracy", value: Number.NaN, at: AT },
+        ],
+      },
+    } as Partial<Request>);
+    const res = createRes();
+
+    await ingestMetrics(req, res);
+
+    expect(mockIngest).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(422);
+    expect(res.json.mock.calls[0][0].data.errors).toEqual([
+      { index: 1, errors: ["value is required and must be a finite number"] },
+    ]);
+  });
+
+  it("returns 200 for a duplicate point and does not dispatch", async () => {
+    mockResolve.mockResolvedValue(4 as never);
+    mockIngest.mockResolvedValue({
+      duplicate: true,
+      metricId: null,
+      evaluation: null,
+    } as never);
+    const req = createReq();
+    const res = createRes();
+
+    await ingestMetrics(req, res);
+
+    expect(mockDispatch).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({
+      message: "OK",
+      data: {
+        accepted: 0,
+        results: [
+          {
+            metric: "accuracy",
+            at: AT,
+            status: "duplicate",
+            duplicate: true,
+            pointId: null,
+          },
+        ],
+      },
+    });
+  });
+
+  it("returns 401 when the ingestion token is missing", async () => {
+    const req = createReq({ mrmIngestionToken: undefined } as Partial<Request>);
+    const res = createRes();
+
+    await ingestMetrics(req, res);
+
+    expect(mockResolve).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(res.json).toHaveBeenCalledWith({
+      message: "Unauthorized",
+      data: "Missing or invalid ingestion token",
+    });
+  });
+
   it("returns 404 when the external key does not resolve", async () => {
     mockResolve.mockResolvedValue(null as never);
     const req = createReq();
     const res = createRes();
 
-    await monitoring.ingestMetrics(req, res);
+    await ingestMetrics(req, res);
 
     expect(mockResolve).toHaveBeenCalledWith(1, "credit-model");
     expect(mockIngest).not.toHaveBeenCalled();
@@ -249,7 +377,7 @@ describe("ingestMetrics", () => {
     } as Partial<Request>);
     const res = createRes();
 
-    await monitoring.ingestMetrics(req, res);
+    await ingestMetrics(req, res);
 
     expect(sequelize.transaction).not.toHaveBeenCalled();
     expect(mockIngest).not.toHaveBeenCalled();
@@ -266,14 +394,14 @@ describe("ingestMetrics", () => {
     const req = createReq();
     const res = createRes();
 
-    await monitoring.ingestMetrics(req, res);
+    await ingestMetrics(req, res);
 
     expect(tx.rollback).toHaveBeenCalled();
     expect(tx.commit).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(500);
     expect(res.json).toHaveBeenCalledWith({
       message: "Internal Server Error",
-      data: "write failed",
+      error: "write failed",
     });
   });
 });

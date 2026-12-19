@@ -47,6 +47,7 @@ import { sectionTitleSx, useCardSx, GUARDRAIL_ACTION_COLORS, formatEntityType } 
 import { useUserGuideSidebarContext } from "../../../components/UserGuide/UserGuideSidebarContext";
 import MockDashboard from "./MockDashboard";
 import OnboardingOverlay from "./OnboardingOverlay";
+import SpendByTag from "./SpendByTag";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import { storageService } from "../../../../infrastructure/storage";
 import { seriesColor } from "../../../themes/chartTheme";
@@ -1101,6 +1102,8 @@ export default function SpendDashboardPage() {
           </Stack>
         </Box>
       )}
+      {/* Spend by key tag; stays mounted so a period switch keeps the chosen tag */}
+      <SpendByTag period={period} hidden={loading} />
       {/* Guardrails activity — redesigned */}
       {!loading && (
         <Box sx={cardSx}>

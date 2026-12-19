@@ -9,6 +9,7 @@ import { QueryTypes, type Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import * as approvalsService from "../../extensions/copilot-usage/approvals.service";
 import { lockConnection } from "../../extensions/copilot-usage/connection.service";
+import { hashKeyFor } from "../../extensions/copilot-usage/credentials.service";
 import { interactionHash } from "../../extensions/copilot-usage/hash";
 import type { RecognitionResult } from "../../extensions/copilot-usage/outcome";
 import {
@@ -89,6 +90,7 @@ describe("copilot usage: saving a step", () => {
   let org: number;
   let ctx: EngineRunContext;
   let people: PersonToRead[];
+  let hashKey: string;
   let prohibited: number;
   let approvable: number;
   let project: number;
@@ -121,6 +123,7 @@ describe("copilot usage: saving a step", () => {
   const save = (handled: HandledPrompt[], values: Partial<Parameters<typeof saveStep>[1]> = {}) =>
     saveStep(ctx, {
       tenantId: TENANT,
+      hashKey,
       person: people[0],
       handled,
       watermark: WATERMARK,
@@ -198,10 +201,12 @@ describe("copilot usage: saving a step", () => {
       { group_id: G2, name: "Two" },
     ]);
     const [one] = await listTeams(org);
+    hashKey = await hashKeyFor(org);
     await inTransaction(org, (transaction) =>
       refreshPeople({
         orgId: org,
         tenantId: TENANT,
+        hashKey,
         members: [{ team: one, userIds: [user(1), user(2), user(3)] }],
         now: COVERED,
         transaction,
@@ -224,6 +229,7 @@ describe("copilot usage: saving a step", () => {
     const saveEarlier = (given: HandledPrompt[], before: Date, handled: string[] = []) =>
       saveStep(ctx, {
         tenantId: TENANT,
+        hashKey,
         person: people[0],
         handled: given,
         earlier: { before, handled },
@@ -308,7 +314,7 @@ describe("copilot usage: saving a step", () => {
       expect(after.processed).toEqual([
         expect.objectContaining({
           organization_id: org,
-          interaction_hash: interactionHash(TENANT, people[0].userId, given.id),
+          interaction_hash: interactionHash(hashKey, TENANT, people[0].userId, given.id),
           handled_at: NOW,
         }),
       ]);

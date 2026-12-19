@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Box, Collapse, IconButton, Stack, Typography } from "@mui/material";
 import { ChevronDown, ChevronRight, History } from "lucide-react";
 import Alert from "../../../components/Alert";
@@ -30,6 +30,13 @@ export default function AIAppAssessmentHistory({ appId }: { appId: number }) {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [answering, setAnswering] = useState<IAiAppAssessment | null>(null);
   const [saved, setSaved] = useState(false);
+
+  // Auto-dismiss the saved toast after 3s, like the other AI app toasts.
+  useEffect(() => {
+    if (!saved) return;
+    const timer = setTimeout(() => setSaved(false), 3000);
+    return () => clearTimeout(timer);
+  }, [saved]);
 
   return (
     <Box sx={{ mt: "32px" }}>

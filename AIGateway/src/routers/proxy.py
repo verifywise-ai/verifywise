@@ -39,10 +39,11 @@ from services.proxy_service import (
     run_guardrails,
     get_guardrail_config,
 )
-from services import budget_alerts, lookup_cache, spend_writer
+from services import budget_alerts, lookup_cache, spend_limits, spend_writer
 from services.cache_service import generate_cache_key, check_cache, store_in_cache, is_cache_globally_enabled
 from services.cost_service import (
-    calculate_stream_cost, estimate_endpoint_prompt_cost, tool_definitions, whole_tokens,
+    calculate_stream_cost, estimate_endpoint_prompt_cost, estimate_endpoint_tokens,
+    tool_definitions, whole_tokens,
 )
 from services.llm_service import chat_completion, embedding, is_provider_timeout, stream_chat_completion
 
@@ -161,10 +162,15 @@ def _failed_call_cost(timed_out: bool, estimated_cost: float) -> tuple[float, Op
     and generated output it still bills. Such a call keeps its budget
     reservation, recorded as an estimated cost; recording 0 would let slow
     calls be repeated without ever counting against the budget.
+
+    A timed-out call is marked even when it is free (a custom server), so its
+    token reservation on the spend limits stays too.
     """
-    if timed_out and estimated_cost > 0:
+    if not timed_out:
+        return 0, None
+    if estimated_cost > 0:
         return estimated_cost, {"timed_out": True, "cost_estimated": True}
-    return 0, None
+    return 0, {"timed_out": True}
 
 
 def _response_text(message: Optional[dict]) -> Optional[str]:
@@ -217,15 +223,65 @@ def _spend_metadata(vk: dict, extra: Optional[dict] = None) -> dict:
 _settle_before_response: ContextVar[bool] = ContextVar("settle_before_response", default=False)
 
 
-def _budget_checked(vk: dict) -> None:
+def _budget_checked(vk: dict, limits_applied: bool = False) -> None:
     """Call once the organization budget check has passed. A call whose
-    estimate sits on a hard limit, or whose key has a budget, is settled
-    before its response: written later, the estimate would still count
-    against the caller's next request and the key's spend would lag a call
-    behind its limit."""
+    estimate sits on a hard limit, whose key has a budget, or that a spend
+    limit applies to is settled before its response: written later, the
+    estimate would still count against the caller's next request and the
+    spend would lag a call behind its limit."""
     _settle_before_response.set(
-        reserved_against_hard_limit() or vk.get("max_budget_usd") is not None
+        reserved_against_hard_limit() or vk.get("max_budget_usd") is not None or limits_applied
     )
+
+
+async def _reserve_call(vk: dict, estimated_cost: float, estimated_tokens: int, refusal: str) -> None:
+    """Apply the spend limits, then the organization budget, to a call.
+    Raises when either refuses; a budget refusal releases what the limits
+    reserved, so a refused call holds nothing."""
+    limits_applied = await spend_limits.check_call(vk, estimated_cost, estimated_tokens)
+    try:
+        allowed = await check_org_budget(vk["organization_id"], estimated_cost)
+    except BaseException:
+        await spend_limits.release_call()
+        raise
+    if not allowed:
+        await spend_limits.release_call()
+        raise HTTPException(status_code=402, detail=refusal)
+    _budget_checked(vk, limits_applied)
+
+
+async def _release_call(organization_id: int, estimated_cost: float) -> None:
+    """The call ended after _reserve_call and before the provider (a guardrail
+    blocked it, the cache lookup failed): give back its estimate everywhere.
+    Never raises, so the caller's own error is what the client sees."""
+    await spend_limits.release_call()   # never raises
+    try:
+        await reconcile_budget(organization_id, estimated_cost, 0)
+    except Exception as e:
+        logger.error(f"Failed to release the budget estimate of a refused call: {e}")
+
+
+async def _settle_cancelled(
+    estimated_cost: float, start_time: float, org_id: int, vk: dict, endpoint: dict,
+    agent_run_id: Optional[str] = None, stored_request: Optional[list] = None,
+) -> None:
+    """Settle a call cancelled while it waited for the provider (the client
+    went away, the server is stopping). The request was sent and the provider
+    usually finishes it, so like a timeout the call keeps its whole estimate:
+    settling at the prompt alone would let a client that always disconnects
+    run up output the caps never see. Runs detached: the cancellation reaches
+    every await here."""
+    await _finish_detached(_settle(
+        estimated_cost,
+        organization_id=org_id, endpoint_id=endpoint["id"],
+        virtual_key_id=vk["id"], provider=endpoint["provider"],
+        model=endpoint["model"], prompt_tokens=0, completion_tokens=0,
+        total_tokens=0, cost_usd=estimated_cost,
+        latency_ms=int((time.time() - start_time) * 1000),
+        metadata=_spend_metadata(vk, {"client_aborted": True, "cost_estimated": True}),
+        agent_run_id=agent_run_id,
+        request_messages=stored_request,
+    ))
 
 
 async def _settle(estimated_cost: float, **spend) -> None:
@@ -238,6 +294,17 @@ async def _settle(estimated_cost: float, **spend) -> None:
     (SPEND_LOG_ASYNC=false), is stopping, or its queue is full.
     """
     spend.setdefault("created_at", datetime.now(timezone.utc))
+    # Never raises. A no-op unless a spend limit applies, and then the call is
+    # settled here, before its response (_budget_checked).
+    call = spend.get("metadata") or {}
+    await spend_limits.settle_call(
+        spend.get("cost_usd") or 0,
+        # A cache hit never reached the provider: it costs nothing and uses no tokens.
+        0 if call.get("cache_hit") else (spend.get("total_tokens") or 0),
+        # The outcome is unknown: a timeout, or a non-streamed call cancelled
+        # after it was sent (_settle_cancelled).
+        keep_estimate=bool(call.get("timed_out") or (call.get("client_aborted") and call.get("cost_estimated"))),
+    )
     if not _settle_before_response.get() and spend_writer.submit(
         spend_writer.Settlement(spend, estimated_cost)
     ):
@@ -313,50 +380,64 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
     # Rate limit: per-endpoint + per-key
     await enforce_rate_limits(endpoint, vk)
 
-    # Cost estimation + budget check
+    # Cost estimation + spend limits + budget check
+    max_tokens = body.max_tokens or endpoint.get("max_tokens") or 4096
+    tools = tool_definitions(_tool_params(body))
     estimated_cost = estimate_endpoint_prompt_cost(
-        endpoint,
-        messages=body.messages,
-        max_tokens=body.max_tokens or endpoint.get("max_tokens") or 4096,
-        tools=tool_definitions(_tool_params(body)),
+        endpoint, messages=body.messages, max_tokens=max_tokens, tools=tools,
     )
-    if not await check_org_budget(org_id, estimated_cost):
-        raise HTTPException(status_code=402, detail="Organization budget limit exceeded")
-    _budget_checked(vk)
+    await _reserve_call(
+        vk, estimated_cost,
+        estimate_endpoint_tokens(endpoint, body.messages, max_tokens, tools),
+        "Organization budget limit exceeded",
+    )
 
-    # Guardrails (reuse the config fetched above)
-    scanned_messages = await run_guardrails(org_id, body.messages, endpoint["id"], config=_gr_config)
-
-    # --- Cache check (exact match, after guardrails for security) ---
+    # Everything between the reservation and the provider call: a guardrail
+    # block, a failed cache lookup or a client gone mid-way never reaches the
+    # provider, so the estimate is given back. A cache hit settles below.
     prompt_hash = None
     cache_hit = None
-    use_cache = (
-        endpoint.get("cache_enabled")
-        and not body.stream
-        and await is_cache_globally_enabled(org_id)
-    )
-    if use_cache:
-        # Include system prompt in hash — it affects the LLM response
-        cache_messages = scanned_messages
-        if endpoint.get("system_prompt"):
-            cache_messages = [{"role": "system", "content": endpoint["system_prompt"]}] + scanned_messages
-        prompt_hash = generate_cache_key(
-            model=endpoint["model"],
-            messages=cache_messages,
-            temperature=body.temperature if body.temperature is not None else endpoint.get("temperature"),
-            max_tokens=body.max_tokens or endpoint.get("max_tokens"),
-            top_p=body.top_p,
-            tool_params=_tool_params(body),
+    try:
+        # Guardrails (reuse the config fetched above)
+        scanned_messages = await run_guardrails(org_id, body.messages, endpoint["id"], config=_gr_config)
+
+        # --- Cache check (exact match, after guardrails for security) ---
+        use_cache = (
+            endpoint.get("cache_enabled")
+            and not body.stream
+            and await is_cache_globally_enabled(org_id)
         )
-        cache_hit = await check_cache(org_id, endpoint["id"], prompt_hash)
+        if use_cache:
+            # Include system prompt in hash — it affects the LLM response
+            cache_messages = scanned_messages
+            if endpoint.get("system_prompt"):
+                cache_messages = [{"role": "system", "content": endpoint["system_prompt"]}] + scanned_messages
+            prompt_hash = generate_cache_key(
+                model=endpoint["model"],
+                messages=cache_messages,
+                temperature=body.temperature if body.temperature is not None else endpoint.get("temperature"),
+                max_tokens=body.max_tokens or endpoint.get("max_tokens"),
+                top_p=body.top_p,
+                tool_params=_tool_params(body),
+            )
+            cache_hit = await check_cache(org_id, endpoint["id"], prompt_hash)
+
+        if cache_hit is not None:
+            cached_response = json.loads(cache_hit["response_body"])
+            # Capture request/response for the run drawer when the org opts in, so a
+            # served-from-cache call doesn't wrongly show "(body logging disabled)".
+            cache_resp_text = _response_text(_first_message(cached_response)) if capture_response else None
+        else:
+            # Build final messages (system prompt prepended if configured)
+            final_messages = scanned_messages
+            if endpoint.get("system_prompt"):
+                final_messages = [{"role": "system", "content": endpoint["system_prompt"]}] + scanned_messages
+            kwargs = _build_llm_kwargs(body, endpoint)
+    except BaseException:
+        await _release_call(org_id, estimated_cost)
+        raise
 
     if cache_hit is not None:
-        cached_response = json.loads(cache_hit["response_body"])
-
-        # Capture request/response for the run drawer when the org opts in, so a
-        # served-from-cache call doesn't wrongly show "(body logging disabled)".
-        cache_resp_text = _response_text(_first_message(cached_response)) if capture_response else None
-
         await _settle(
             estimated_cost,  # released in full: a cache hit is free
             organization_id=org_id,
@@ -380,13 +461,6 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
             content=cached_response,
             headers={"x-vw-cache": "HIT"},
         )
-
-    # Build final messages (system prompt prepended if configured)
-    final_messages = scanned_messages
-    if endpoint.get("system_prompt"):
-        final_messages = [{"role": "system", "content": endpoint["system_prompt"]}] + scanned_messages
-
-    kwargs = _build_llm_kwargs(body, endpoint)
 
     start_time = time.time()
 
@@ -421,6 +495,7 @@ async def _handle_completion(
     capture_response: bool = False,
 ):
     """Non-streaming completion with fallback support and optional cache store."""
+    answered = False
     try:
         result = await chat_completion(
             model=endpoint["model"],
@@ -429,6 +504,7 @@ async def _handle_completion(
             api_base=endpoint.get("api_base"),
             **kwargs,
         )
+        answered = True
 
         latency_ms = int((time.time() - start_time) * 1000)
         usage = result.get("usage", {})
@@ -509,6 +585,16 @@ async def _handle_completion(
             raise HTTPException(status_code=504, detail="LLM provider timed out")
         raise HTTPException(status_code=502, detail="LLM provider request failed")
 
+    except BaseException:
+        # Cancelled while waiting for the provider. After it answered, the
+        # call is settled above.
+        if not answered:
+            await _settle_cancelled(
+                estimated_cost, start_time, org_id, vk, endpoint,
+                agent_run_id=agent_run_id, stored_request=stored_request,
+            )
+        raise
+
 
 # Stream accounting still running after its response task ended. The set keeps
 # each task referenced until it is done.
@@ -561,8 +647,75 @@ async def _handle_stream(
     capture_response: bool = False,
 ):
     """Streaming completion — returns SSE response."""
+    started = False
+
+    async def _account(
+        completed: bool, failed: bool, billed: bool, acc: list[str], streamed_tool_calls: dict,
+        total_prompt: int, total_completion: int, total_cost: float, final_model: str,
+    ) -> None:
+        latency_ms = int((time.time() - start_time) * 1000)
+        metadata = _spend_metadata(vk)
+        client_aborted = not completed and not failed and not billed
+        if client_aborted:
+            metadata["client_aborted"] = True
+            # The provider's usage and cost come in the last chunks, which
+            # never arrived. It still bills the prompt and what it generated,
+            # so count the prompt and the text streamed so far, as for a
+            # provider that sends no usage. The prompt counts even when
+            # nothing was streamed yet: otherwise a client that always
+            # disconnects before the first token would never touch its budget.
+            try:
+                total_cost, usage = calculate_stream_cost(
+                    endpoint["model"], messages, _streamed_text(acc, streamed_tool_calls),
+                    tools=tool_definitions(kwargs),
+                )
+                total_prompt = usage["prompt_tokens"]
+                total_completion = usage["completion_tokens"]
+            except Exception as estimate_err:
+                logger.warning(f"Could not estimate the cost of a cut-off stream: {estimate_err}")
+            if endpoint.get("api_base"):
+                total_cost = 0.0  # a custom server is never priced
+            logger.info(
+                f"Client disconnected mid-stream: endpoint_id={endpoint['id']} "
+                f"completion_tokens={total_completion}"
+            )
+        await _settle(
+            estimated_cost,
+            organization_id=org_id, endpoint_id=endpoint["id"],
+            virtual_key_id=vk["id"], provider=endpoint["provider"],
+            model=final_model,
+            prompt_tokens=total_prompt, completion_tokens=total_completion,
+            total_tokens=total_prompt + total_completion,
+            cost_usd=total_cost, latency_ms=latency_ms,
+            metadata=metadata,
+            agent_run_id=agent_run_id,
+            request_messages=stored_request,
+            response_text=_response_text({
+                "content": "".join(acc) or None,
+                "tool_calls": _finished_tool_calls(streamed_tool_calls),
+            }) if capture_response else None,
+        )
+
+    async def _if_never_started() -> None:
+        # The client left before the generator first ran, so its finally never
+        # runs. The generator is what calls the provider: nothing was sent, so
+        # the whole estimate is given back.
+        if not started:
+            await _finish_detached(_settle(
+                estimated_cost,
+                organization_id=org_id, endpoint_id=endpoint["id"],
+                virtual_key_id=vk["id"], provider=endpoint["provider"],
+                model=endpoint["model"], prompt_tokens=0, completion_tokens=0,
+                total_tokens=0, cost_usd=0.0,
+                latency_ms=int((time.time() - start_time) * 1000),
+                metadata=_spend_metadata(vk, {"client_aborted": True}),
+                agent_run_id=agent_run_id,
+                request_messages=stored_request,
+            ))
 
     async def _stream_generator():
+        nonlocal started
+        started = True
         total_prompt = 0
         total_completion = 0
         total_cost = 0.0
@@ -632,54 +785,29 @@ async def _handle_stream(
             logger.error(f"Stream error: {e}")
             yield f"data: {json.dumps({'error': 'LLM provider stream failed'})}\n\n"
         finally:
-            latency_ms = int((time.time() - start_time) * 1000)
-            metadata = _spend_metadata(vk)
-            client_aborted = not completed and not failed and not billed
-            if client_aborted:
-                metadata["client_aborted"] = True
-                # The provider's usage and cost come in the last chunks, which
-                # never arrived. It still bills the prompt and what it
-                # generated, so count the prompt and the text streamed so far,
-                # as for a provider that sends no usage. The prompt counts even
-                # when nothing was streamed yet: otherwise a client that always
-                # disconnects before the first token would never touch its budget.
-                try:
-                    total_cost, usage = calculate_stream_cost(
-                        endpoint["model"], messages, _streamed_text(acc, streamed_tool_calls),
-                        tools=tool_definitions(kwargs),
-                    )
-                    total_prompt = usage["prompt_tokens"]
-                    total_completion = usage["completion_tokens"]
-                except Exception as estimate_err:
-                    logger.warning(f"Could not estimate the cost of a cut-off stream: {estimate_err}")
-                if endpoint.get("api_base"):
-                    total_cost = 0.0  # a custom server is never priced
-                logger.info(
-                    f"Client disconnected mid-stream: endpoint_id={endpoint['id']} "
-                    f"completion_tokens={total_completion}"
-                )
+            await _finish_detached(_account(
+                completed, failed, billed, acc, streamed_tool_calls,
+                total_prompt, total_completion, total_cost, final_model,
+            ))
 
-            async def _account():
-                await _settle(
-                    estimated_cost,
-                    organization_id=org_id, endpoint_id=endpoint["id"],
-                    virtual_key_id=vk["id"], provider=endpoint["provider"],
-                    model=final_model,
-                    prompt_tokens=total_prompt, completion_tokens=total_completion,
-                    total_tokens=total_prompt + total_completion,
-                    cost_usd=total_cost, latency_ms=latency_ms,
-                    metadata=metadata,
-                    agent_run_id=agent_run_id,
-                    request_messages=stored_request,
-                    response_text=_response_text({
-                        "content": "".join(acc) or None,
-                        "tool_calls": _finished_tool_calls(streamed_tool_calls),
-                    }) if capture_response else None,
-                )
+    return _AccountedStream(_stream_generator(), _if_never_started, media_type="text/event-stream")
 
-            await _finish_detached(_account())
 
-    return StreamingResponse(_stream_generator(), media_type="text/event-stream")
+class _AccountedStream(StreamingResponse):
+    """A streaming response that settles its call even when the client leaves
+    before the body generator first runs. Starlette then never starts the
+    generator (it is cancelled, or the first send fails), so the generator's
+    own finally, which settles every other stream, never runs."""
+
+    def __init__(self, content, if_never_started, **kwargs) -> None:
+        super().__init__(content, **kwargs)
+        self._if_never_started = if_never_started
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._if_never_started()
 
 
 def _merge_tool_call_deltas(
@@ -817,16 +945,16 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
         )
         scanned_texts.append(scanned[0].get("content", text_item))
 
-    # Cost estimation + budget
-    estimated_cost = estimate_endpoint_prompt_cost(
-        endpoint,
-        messages=[{"role": "user", "content": " ".join(scanned_texts)}],
+    # Cost estimation + spend limits + budget
+    embedded = [{"role": "user", "content": " ".join(scanned_texts)}]
+    estimated_cost = estimate_endpoint_prompt_cost(endpoint, messages=embedded)
+    await _reserve_call(
+        vk, estimated_cost, estimate_endpoint_tokens(endpoint, embedded, 0),
+        "Budget limit exceeded",
     )
-    if not await check_org_budget(org_id, estimated_cost):
-        raise HTTPException(status_code=402, detail="Budget limit exceeded")
-    _budget_checked(vk)
 
     start_time = time.time()
+    answered = False
 
     try:
         result = await embedding(
@@ -835,6 +963,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
             api_key=endpoint["decrypted_key"],
             api_base=endpoint.get("api_base"),
         )
+        answered = True
 
         latency_ms = int((time.time() - start_time) * 1000)
         openai_body = result["response"]
@@ -873,6 +1002,12 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
         if timed_out:
             raise HTTPException(status_code=504, detail="Embedding request timed out")
         raise HTTPException(status_code=502, detail="Embedding request failed")
+
+    except BaseException:
+        # Cancelled while waiting for the provider.
+        if not answered:
+            await _settle_cancelled(estimated_cost, start_time, org_id, vk, endpoint, agent_run_id=agent_run_id)
+        raise
 
 
 # ─── Models List ─────────────────────────────────────────────────────────────

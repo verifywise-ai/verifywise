@@ -1,46 +1,29 @@
-import {
-  Button,
-  Divider,
-  IconButton,
-  Stack,
-  Typography,
-  useTheme,
-  Box,
-  SelectChangeEvent,
-} from "@mui/material";
+import { Stack, Typography, useTheme, Box, SelectChangeEvent } from "@mui/material";
 import React, { Suspense, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { ReactComponent as Background } from "../../../assets/imgs/background-grid.svg";
 import Checkbox from "../../../components/Inputs/Checkbox";
+import { CustomizableButton } from "../../../components/button/customizable-button";
 import Field from "../../../components/Inputs/Field";
 import singleTheme from "../../../themes/v1SingleTheme";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { logEngine } from "../../../../application/tools/log.engine";
 import Alert from "../../../components/Alert";
 import { ENV_VARs } from "../../../../../env.vars";
 import {
+  confirmMfaSetup,
   loginUser,
   selectLoginOrganization,
+  startMfaSetup,
+  verifyMfaLogin,
+  type LoginSession,
   type OrganizationSelection,
 } from "../../../../application/repository/user.repository";
+import MfaEnrollmentDialog from "../../../components/Mfa/MfaEnrollmentDialog";
 import { checkOrganizationExists } from "../../../../application/repository/organization.repository";
 import { useStartLoginSession } from "../../../../application/hooks/useStartLoginSession";
-import {
-  CheckSsoStatus,
-  GetSsoOrgProviders,
-  type SsoOrgProviders,
-} from "../../../../application/repository/ssoConfig.repository";
-import { useSsoFeatureEnabled } from "../../../../application/hooks/useSsoFeatureEnabled";
-import { MicrosoftSignIn } from "../../../components/MicrosoftSignIn";
-import { SsoSignIn } from "../../../components/SsoSignIn";
-import { KeyRound } from "lucide-react";
-import {
-  OIDC_SSO_CALLBACK_PATH,
-  buildOidcAuthorizeUrl,
-  isSafeAuthorizationEndpoint,
-} from "../../../../application/utils/ssoAttempt";
 import Select from "../../../components/Inputs/Select";
-import { palette } from "../../../themes/palette";
+import SsoLoginSection from "./SsoLoginSection";
 
 // Animated loading component specifically for login
 const LoginLoadingOverlay: React.FC = () => {
@@ -131,6 +114,10 @@ interface FormValues {
 }
 
 // Initial state for the form
+/** Text buttons that read as links: bold, no side padding, aligned with the text around them. */
+const linkButtonSx = { fontSize: 13, fontWeight: 600, px: "4px", minWidth: 0 };
+const backToSignInSx = { ...linkButtonSx, alignSelf: "center" };
+
 const initialState: FormValues = {
   email: isDemoApp ? "verifywise@email.com" : "",
   password: isDemoApp ? "Verifywise#1" : "",
@@ -189,20 +176,39 @@ const loginErrorMessage = (error: LoginError): string => {
 
 const Login: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const startLoginSession = useStartLoginSession();
+  // Sent here after joining an organization with an account that has MFA.
+  const joinState = location.state as { email?: string; notice?: string } | null;
   // State for form values
-  const [values, setValues] = useState<FormValues>(initialState);
+  const [values, setValues] = useState<FormValues>(() =>
+    joinState?.email ? { ...initialState, email: joinState.email } : initialState,
+  );
   // A user in several organizations picks one after the password check.
   const [selection, setSelection] = useState<
     (OrganizationSelection & { rememberMe: boolean }) | null
   >(null);
   const [selectedOrgId, setSelectedOrgId] = useState<number | "">("");
+  const [mfaChallenge, setMfaChallenge] = useState<{
+    mfaToken: string;
+    rememberMe: boolean;
+  } | null>(null);
+  const [mfaSetup, setMfaSetup] = useState<{ mfaSetupToken: string; rememberMe: boolean } | null>(
+    null,
+  );
+  const [mfaCode, setMfaCode] = useState("");
+  const verifiedSessionRef = React.useRef<{
+    session: LoginSession | OrganizationSelection;
+    rememberMe: boolean;
+  } | null>(null);
 
-  const loginText = selection
-    ? "Choose an organization"
-    : isDemoApp
-      ? "Click on Sign in button directly to continue"
-      : "Log in to your account";
+  const loginText = mfaChallenge
+    ? "Two-factor authentication"
+    : selection
+      ? "Choose an organization"
+      : isDemoApp
+        ? "Click on Sign in button directly to continue"
+        : "Log in to your account";
 
   //disabled overlay state/modal
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -210,23 +216,8 @@ const Login: React.FC = () => {
     variant: "success" | "info" | "warning" | "error";
     title?: string;
     body: string;
-  } | null>(null);
+  } | null>(() => (joinState?.notice ? { variant: "info", body: joinState.notice } : null));
   const [showSetupBanner, setShowSetupBanner] = useState(false);
-  const ssoFeatureEnabled = useSsoFeatureEnabled();
-  const [ssoOrgs, setSsoOrgs] = useState<SsoOrgProviders[]>([]);
-  const [selectedSsoOrgId, setSelectedSsoOrgId] = useState<number | "">("");
-  const [ssoConfig, setSsoConfig] = useState<{
-    tenantId?: string;
-    clientId?: string;
-    organizationId?: number;
-  }>({});
-  const [oidcConfig, setOidcConfig] = useState<{
-    authorizationEndpoint?: string;
-    clientId?: string;
-    scopes?: string;
-    displayName?: string;
-    organizationId?: number;
-  }>({});
 
   useEffect(() => {
     checkOrganizationExists()
@@ -236,99 +227,10 @@ const Login: React.FC = () => {
       .catch(() => {});
   }, []);
 
-  useEffect(() => {
-    if (!ssoFeatureEnabled) return;
-    GetSsoOrgProviders()
-      .then((orgs) => {
-        setSsoOrgs(orgs || []);
-        const enabled = (orgs || []).filter((o) => o.providers.AzureAD || o.providers.OIDC);
-        if (enabled.length === 1) setSelectedSsoOrgId(enabled[0].id);
-      })
-      .catch(() => {});
-  }, [ssoFeatureEnabled]);
-
   const showSsoError = (message: string) => {
     setAlert({ variant: "error", body: message });
     setTimeout(() => setAlert(null), 5000);
   };
-
-  const selectedSsoOrg = ssoOrgs.find((o) => o.id === selectedSsoOrgId);
-  const microsoftEnabled = !!selectedSsoOrg?.providers.AzureAD;
-  const oidcEnabled = !!selectedSsoOrg?.providers.OIDC;
-
-  useEffect(() => {
-    if (!ssoFeatureEnabled) return;
-    if (!selectedSsoOrgId || !microsoftEnabled) {
-      setSsoConfig({});
-      return;
-    }
-    // A slow answer for a previously selected organization must not replace
-    // the current one's.
-    let cancelled = false;
-    const isStale = (status?: { organizationId?: number | string }) =>
-      cancelled ||
-      (status?.organizationId != null &&
-        Number(status.organizationId) !== Number(selectedSsoOrgId));
-    CheckSsoStatus(Number(selectedSsoOrgId), "AzureAD")
-      .then((status) => {
-        if (isStale(status)) return;
-        if (status?.isEnabled && status?.hasConfig) {
-          setSsoConfig({
-            tenantId: status.tenantId,
-            clientId: status.clientId,
-            organizationId: status.organizationId,
-          });
-        } else {
-          setSsoConfig({});
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setSsoConfig({});
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedSsoOrgId, microsoftEnabled, ssoFeatureEnabled]);
-
-  useEffect(() => {
-    if (!ssoFeatureEnabled) return;
-    if (!selectedSsoOrgId || !oidcEnabled) {
-      setOidcConfig({});
-      return;
-    }
-    let cancelled = false;
-    const isStale = (status?: { organizationId?: number | string }) =>
-      cancelled ||
-      (status?.organizationId != null &&
-        Number(status.organizationId) !== Number(selectedSsoOrgId));
-    CheckSsoStatus(Number(selectedSsoOrgId), "OIDC")
-      .then((status) => {
-        if (isStale(status)) return;
-        // A failed discovery comes back as { isEnabled: false, error }: no button.
-        if (
-          status?.isEnabled &&
-          status?.hasConfig &&
-          status.authorizationEndpoint &&
-          isSafeAuthorizationEndpoint(status.authorizationEndpoint)
-        ) {
-          setOidcConfig({
-            authorizationEndpoint: status.authorizationEndpoint,
-            clientId: status.clientId,
-            scopes: status.scopes,
-            displayName: status.displayName,
-            organizationId: status.organizationId,
-          });
-        } else {
-          setOidcConfig({});
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setOidcConfig({});
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedSsoOrgId, oidcEnabled, ssoFeatureEnabled]);
 
   // Handle changes in input fields
   const handleChange = (prop: keyof FormValues) => (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -359,6 +261,15 @@ const Login: React.FC = () => {
 
         if (response.status === 202) {
           const data = response.data.data;
+          if ("requiresMfa" in data) {
+            setMfaCode("");
+            setMfaChallenge({ mfaToken: data.mfaToken, rememberMe: values.rememberMe });
+            return;
+          }
+          if ("requiresMfaSetup" in data) {
+            setMfaSetup({ mfaSetupToken: data.mfaSetupToken, rememberMe: values.rememberMe });
+            return;
+          }
           if ("requiresOrganizationSelection" in data) {
             setSelection({ ...data, rememberMe: values.rememberMe });
             return;
@@ -370,6 +281,39 @@ const Login: React.FC = () => {
         setIsSubmitting(false);
         showError(loginErrorMessage(error));
       });
+  };
+
+  const handleVerifyMfa = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!mfaChallenge) return;
+    setIsSubmitting(true);
+    try {
+      const response = await verifyMfaLogin({
+        mfaToken: mfaChallenge.mfaToken,
+        code: mfaCode.replace(/\s+/g, ""),
+      });
+      const data = response.data.data;
+      setMfaChallenge(null);
+      if ("requiresOrganizationSelection" in data) {
+        setSelection({ ...data, rememberMe: mfaChallenge.rememberMe });
+      } else {
+        startLoginSession(data, mfaChallenge.rememberMe);
+      }
+    } catch (error) {
+      showError(loginErrorMessage(error as LoginError));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const finishMfaSetup = () => {
+    const verified = verifiedSessionRef.current;
+    if (!verified) return;
+    if ("requiresOrganizationSelection" in verified.session) {
+      setSelection({ ...verified.session, rememberMe: verified.rememberMe });
+    } else {
+      startLoginSession(verified.session, verified.rememberMe);
+    }
   };
 
   const handleSelectOrganization = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -438,7 +382,34 @@ const Login: React.FC = () => {
         }}
       />
 
-      <form onSubmit={selection ? handleSelectOrganization : handleSubmit}>
+      {mfaSetup && (
+        <MfaEnrollmentDialog
+          open
+          title="Two-factor authentication required"
+          onClose={() => setMfaSetup(null)}
+          enroll={async () => {
+            const res = await startMfaSetup({ mfaSetupToken: mfaSetup.mfaSetupToken });
+            return res.data.data;
+          }}
+          verify={async (code) => {
+            const res = await confirmMfaSetup({
+              mfaSetupToken: mfaSetup.mfaSetupToken,
+              code,
+            });
+            verifiedSessionRef.current = {
+              session: res.data.data,
+              rememberMe: mfaSetup.rememberMe,
+            };
+            return { recoveryCodes: res.data.data.recoveryCodes ?? [] };
+          }}
+          onVerified={finishMfaSetup}
+        />
+      )}
+      <form
+        onSubmit={
+          selection ? handleSelectOrganization : mfaChallenge ? handleVerifyMfa : handleSubmit
+        }
+      >
         <Stack
           className="reg-admin-form"
           sx={{
@@ -484,17 +455,49 @@ const Login: React.FC = () => {
                 Welcome to VerifyWise! To get started, log in with your superadmin credentials to
                 create an organization and invite users.
               </Typography>
-              <IconButton
-                disableRipple
+              <CustomizableButton
+                variant="text"
+                iconOnly
+                ariaLabel="Close banner"
+                size="small"
                 onClick={() => setShowSetupBanner(false)}
-                aria-label="Close banner"
-                sx={{ padding: 0 }}
               >
                 <X size={16} color={singleTheme.alertStyles.info.text} />
-              </IconButton>
+              </CustomizableButton>
             </Stack>
           )}
-          {selection ? (
+          {mfaChallenge ? (
+            <Stack sx={{ gap: theme.spacing(7.5) }}>
+              <Typography sx={{ fontSize: 13, color: "text.secondary", textAlign: "center" }}>
+                Enter the 6-digit code from your authenticator app, or one of your recovery codes.
+              </Typography>
+              <Field
+                label="Authentication or recovery code"
+                isRequired
+                placeholder="123456"
+                sx={fieldStyles}
+                value={mfaCode}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setMfaCode(e.target.value)}
+              />
+              <CustomizableButton
+                type="submit"
+                variant="contained"
+                text="Verify"
+                fullWidth
+                isDisabled={!mfaCode.trim()}
+                testId="button-login-verify"
+              />
+              <CustomizableButton
+                variant="text"
+                text="Back to sign in"
+                sx={backToSignInSx}
+                onClick={() => {
+                  setMfaChallenge(null);
+                  setMfaCode("");
+                }}
+              />
+            </Stack>
+          ) : selection ? (
             <Stack sx={{ gap: theme.spacing(7.5) }}>
               <Select
                 id="login-organization"
@@ -512,27 +515,20 @@ const Login: React.FC = () => {
                 getOptionValue={(option) => option._id}
                 sx={{ width: 360 }}
               />
-              <Button
+              <CustomizableButton
                 type="submit"
-                disableRipple
                 variant="contained"
-                disabled={!selectedOrgId}
-                sx={singleTheme.buttons.primary.contained}
-              >
-                Continue
-              </Button>
-              <Typography
-                sx={{
-                  color: singleTheme.buttons.primary.contained.backgroundColor,
-                  fontSize: 13,
-                  fontWeight: "bold",
-                  cursor: "pointer",
-                  textAlign: "center",
-                }}
+                text="Continue"
+                fullWidth
+                isDisabled={!selectedOrgId}
+                testId="button-login-continue"
+              />
+              <CustomizableButton
+                variant="text"
+                text="Back to sign in"
+                sx={backToSignInSx}
                 onClick={backToSignIn}
-              >
-                Back to sign in
-              </Typography>
+              />
             </Stack>
           ) : (
             <Stack sx={{ gap: theme.spacing(7.5) }}>
@@ -574,117 +570,31 @@ const Login: React.FC = () => {
                   }}
                   size="small"
                 />
-                <Typography
-                  sx={{
-                    color: singleTheme.buttons.primary.contained.backgroundColor,
-                    fontSize: 13,
-                    fontWeight: "bold",
-                    cursor: "pointer",
-                  }}
+                <CustomizableButton
+                  variant="text"
+                  text="Forgot password"
+                  sx={linkButtonSx}
+                  testId="button-login-forgot-password"
                   onClick={() => {
                     navigate("/forgot-password", {
                       state: { email: values.email },
                     });
                   }}
-                >
-                  Forgot password
-                </Typography>
+                />
               </Stack>
-              <Button
+              <CustomizableButton
                 type="submit"
-                disableRipple
                 variant="contained"
-                sx={singleTheme.buttons.primary.contained}
-              >
-                Sign in
-              </Button>
-              {ssoFeatureEnabled && (
-                <>
-                  {/* Divider with "or" */}
-                  <Stack sx={{ position: "relative", my: 4 }}>
-                    <Divider />
-                    <Typography
-                      sx={{
-                        position: "absolute",
-                        top: "50%",
-                        left: "50%",
-                        transform: "translate(-50%, -50%)",
-                        backgroundColor: palette.background.main,
-                        px: 2,
-                        fontSize: 14,
-                        color: theme.palette.text.secondary,
-                        fontWeight: 500,
-                      }}
-                    >
-                      or
-                    </Typography>
-                  </Stack>
-
-                  {/* Organization Selection - Always show */}
-                  <Select
-                    id="sso-organization"
-                    label="Organization"
-                    isRequired
-                    placeholder="Select your organization"
-                    value={selectedSsoOrgId}
-                    items={ssoOrgs.map((o) => ({
-                      _id: o.id,
-                      name:
-                        o.providers.AzureAD || o.providers.OIDC
-                          ? o.name
-                          : `${o.name} (SSO not enabled)`,
-                    }))}
-                    onChange={(e: any) =>
-                      setSelectedSsoOrgId(e.target.value ? Number(e.target.value) : "")
-                    }
-                    getOptionValue={(option) => option._id}
-                    disabled={ssoOrgs.length === 0}
-                    sx={{ width: 360 }}
-                  />
-
-                  {/* One button per sign-in method the organization has enabled */}
-                  {selectedSsoOrgId && (microsoftEnabled || !oidcEnabled) && (
-                    <MicrosoftSignIn
-                      isSubmitting={isSubmitting}
-                      setIsSubmitting={setIsSubmitting}
-                      tenantId={ssoConfig.tenantId}
-                      clientId={ssoConfig.clientId}
-                      organizationId={ssoConfig.organizationId ?? Number(selectedSsoOrgId)}
-                      text="Sign in with Microsoft"
-                      onError={showSsoError}
-                    />
-                  )}
-                  {selectedSsoOrgId && oidcEnabled && oidcConfig.authorizationEndpoint && (
-                    <SsoSignIn
-                      provider="OIDC"
-                      label={`Sign in with ${oidcConfig.displayName || "SSO"}`}
-                      icon={
-                        <KeyRound
-                          size={16}
-                          strokeWidth={1.5}
-                          style={{ position: "absolute", left: "20px" }}
-                        />
-                      }
-                      organizationId={oidcConfig.organizationId ?? Number(selectedSsoOrgId)}
-                      configured={!!oidcConfig.clientId}
-                      isSubmitting={isSubmitting}
-                      setIsSubmitting={setIsSubmitting}
-                      onError={showSsoError}
-                      buildAuthorizeUrl={(attempt, codeChallenge) =>
-                        buildOidcAuthorizeUrl({
-                          authorizationEndpoint: oidcConfig.authorizationEndpoint!,
-                          clientId: oidcConfig.clientId!,
-                          redirectUri: `${window.location.origin}${OIDC_SSO_CALLBACK_PATH}`,
-                          scopes: oidcConfig.scopes || "openid email profile",
-                          state: attempt.state,
-                          nonce: attempt.nonce,
-                          codeChallenge,
-                        })
-                      }
-                    />
-                  )}
-                </>
-              )}
+                text="Sign in"
+                fullWidth
+                testId="button-login-sign-in"
+              />
+              <SsoLoginSection
+                email={values.email}
+                isSubmitting={isSubmitting}
+                setIsSubmitting={setIsSubmitting}
+                onError={showSsoError}
+              />
             </Stack>
           )}
         </Stack>

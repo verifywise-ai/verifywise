@@ -7,6 +7,8 @@ import {
   deleteAITrustCentreSubprocessor,
   getAITrustCentreLogo,
   getAITrustCentreOverview,
+  getAITrustCentrePublicPage,
+  getAITrustCentrePublicResource,
   getAITrustCentreResources,
   getAITrustCentreSubprocessors,
   updateAITrustCentreOverview,
@@ -423,6 +425,29 @@ describe("Test AI Trust Centre Repository", () => {
       vi.mocked(apiServices.get).mockRejectedValueOnce(error);
 
       await expect(getAITrustCentreLogo("tenant-123")).rejects.toThrow("API Error");
+    });
+  });
+
+  describe("public page", () => {
+    it("fetches the page and leaves the error message to it", async () => {
+      const body = { data: { trustCentre: { info: { title: "Acme" } } } };
+      vi.mocked(apiServices.get).mockResolvedValue({ data: body, status: 200, statusText: "OK" });
+
+      expect(await getAITrustCentrePublicPage("abc123def4")).toEqual(body);
+      expect(apiServices.get).toHaveBeenCalledWith("/aiTrustCentre/abc123def4", {
+        suppressGlobalErrorToast: true,
+      });
+    });
+
+    it("downloads a resource as a blob", async () => {
+      const blob = new Blob(["x"]);
+      vi.mocked(apiServices.get).mockResolvedValue({ data: blob, status: 200, statusText: "OK" });
+
+      expect(await getAITrustCentrePublicResource("abc123def4", "5")).toBe(blob);
+      expect(apiServices.get).toHaveBeenCalledWith("/aiTrustCentre/abc123def4/resources/5", {
+        responseType: "blob",
+        suppressGlobalErrorToast: true,
+      });
     });
   });
 });

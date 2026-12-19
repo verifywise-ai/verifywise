@@ -11,6 +11,26 @@ interface ChangelogEntry {
 
 const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v2.8.1",
+    date: "December 16, 2026",
+    title: "Two-factor authentication, Copilot usage checks and AI Gateway spend limits",
+    summary:
+      "You can protect your sign-in with an authenticator app and recovery codes. A new extension checks Microsoft 365 Copilot prompts against your list of sensitive uses. The AI Gateway can cap spend per key, team or end user, and its logs are now tamper-evident. Policies can show what carries out each of their clauses.",
+    items: [
+      "Two-factor authentication: turn on codes from an authenticator app in Settings → Password, and keep 10 single-use recovery codes. A deployment can require it for Admins, who get 7 days by default to set it up",
+      "Microsoft 365 Copilot usage: a new extension checks the Copilot prompts of chosen teams against your list of sensitive uses, with your organization's LLM key. Each finding names the employees behind it, Admins are notified, and a finding can be dismissed with a reason. It is listed when the deployment has its Microsoft app credentials set",
+      "AI Gateway spend limits: cap spend or tokens per virtual key, per key tag such as a team, or per end user, by day, week or month. Tokens and requests per minute can be capped too",
+      "Tamper-evident gateway logs: spend, guardrail and Agent Control logs are sealed in hash-chained batches, and Admins and Auditors can check the chain in the gateway settings. A copy of every seal can be kept in a second database",
+      "Agent Control export: Admins and Auditors can export Agent Control activity as CSV or JSON from AI Gateway → Activity. Each row carries its seal",
+      "Policy clauses: list a policy's clauses and link each one to the guardrail, Agent Control key, Shadow AI rule, approval workflow or training that carries it out. The Carried out by column says whether a clause is enforced or written only",
+      "Organization use case templates: Admins keep their own templates in Settings → Use case templates and can add later template changes to the use cases built from them",
+      "Automations: a Send Teams message step posts to a Microsoft Teams channel through a Workflows webhook",
+      "MCP: Claude and ChatGPT connectors can sign in to the MCP server, and Admins see every MCP call in the call log under Settings → MCP",
+      "Sidebar: hovering a top-level item opens a card that says what the area is for and links to its guide article",
+      "OSFI E-23: each requirement shows the NIST AI RMF and ISO 42001 items it relates to, in the requirement drawer",
+    ],
+  },
+  {
     version: "v2.8.0",
     date: "December 8, 2026",
     title: "OpenID Connect sign-in, use case templates and evidence suggestions",

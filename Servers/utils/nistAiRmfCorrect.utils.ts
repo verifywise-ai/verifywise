@@ -1,5 +1,6 @@
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
+import { insertRows, idsInOrder } from "./insertRows.utils";
 import { NISTAIMRFSubcategoryModel } from "../domain.layer/frameworks/NIST-AI-RMF/nist_ai_rmf_subcategory.model";
 import { STATUSES } from "../types/status.type";
 import { demoDueDate } from "./demoSeedFields";
@@ -330,43 +331,38 @@ export const createNewSubcategoriesQuery = async (
     order_no: number;
   }>;
 
-  const subcategoryIds = [];
-
-  // Create implementation record for each struct subcategory
-  for (const [ctr, structSubcat] of structSubcategories.entries()) {
+  // One implementation record per struct subcategory, in one multi-row INSERT.
+  // The returned ids are put back in struct order, matched by meta id.
+  const rows = structSubcategories.map((structSubcat, ctr) => {
     const demo = NIST_AI_RMF_DEMO[`${structSubcat.function}-${structSubcat.subcategory_id}`];
-    const result = (await sequelize.query(
-      `INSERT INTO nist_ai_rmf_subcategories (
-        organization_id, subcategory_meta_id, projects_frameworks_id, implementation_description,
-        auditor_feedback, status, owner, reviewer, approver, due_date, is_demo, created_at
-      ) VALUES (
-        :organizationId, :subcategory_meta_id, :projects_frameworks_id, :implementation_description,
-        :auditor_feedback, :status, :owner, :reviewer, :approver, :due_date, :is_demo, NOW()
-      ) RETURNING id;`,
-      {
-        replacements: {
-          organizationId,
-          subcategory_meta_id: structSubcat.id,
-          projects_frameworks_id: projectFrameworkId,
-          implementation_description: enable_ai_data_insertion
-            ? (demo?.implementation_description ?? null)
-            : null,
-          auditor_feedback: enable_ai_data_insertion ? (demo?.auditor_feedback ?? null) : null,
-          // Walk STATUSES in order so the demo covers every status and looks the
-          // same on every seed; a real project starts at "Not started".
-          status: is_mock_data ? STATUSES[ctr % STATUSES.length] : "Not started",
-          owner: is_mock_data ? demoOwner : null,
-          reviewer: is_mock_data ? demoOwner : null,
-          approver: is_mock_data ? demoOwner : null,
-          due_date: is_mock_data ? demoDueDate(ctr) : null,
-          is_demo: isDemo,
-        },
-        transaction,
-      },
-    )) as [{ id: number }[], number];
-
-    subcategoryIds.push(result[0][0].id);
-  }
+    return {
+      organization_id: organizationId,
+      subcategory_meta_id: structSubcat.id,
+      projects_frameworks_id: projectFrameworkId,
+      implementation_description: enable_ai_data_insertion
+        ? (demo?.implementation_description ?? null)
+        : null,
+      auditor_feedback: enable_ai_data_insertion ? (demo?.auditor_feedback ?? null) : null,
+      // Walk STATUSES in order so the demo covers every status and looks the
+      // same on every seed; a real project starts at "Not started".
+      status: is_mock_data ? STATUSES[ctr % STATUSES.length] : "Not started",
+      owner: is_mock_data ? demoOwner : null,
+      reviewer: is_mock_data ? demoOwner : null,
+      approver: is_mock_data ? demoOwner : null,
+      due_date: is_mock_data ? demoDueDate(ctr) : null,
+      is_demo: isDemo,
+    };
+  });
+  const inserted = await insertRows("nist_ai_rmf_subcategories", rows, {
+    transaction,
+    returning: ["id", "subcategory_meta_id"],
+    sqlValues: { created_at: "NOW()" },
+  });
+  const subcategoryIds = idsInOrder(
+    inserted,
+    "subcategory_meta_id",
+    structSubcategories.map((structSubcat) => structSubcat.id),
+  );
 
   return subcategoryIds;
 };

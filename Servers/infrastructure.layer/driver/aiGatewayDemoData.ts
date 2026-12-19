@@ -253,6 +253,13 @@ export async function deleteAiGatewayDemoData(
   const marker = markerPredicate;
   const run = (sql: string, bind: unknown[]) => sequelize.query(sql, { bind, transaction });
 
+  // Sealed gateway logs may be deleted only with a reason (migration a0022):
+  // the guard keeps each removed sealed row's hash, so the log seals still
+  // verify and show the removal as demo data.
+  await sequelize.query(`SELECT set_config('verifywise.gateway_log_delete', 'demo_data', true)`, {
+    transaction,
+  });
+
   const endpointIds = `SELECT id FROM ai_gateway_endpoints
      WHERE organization_id = $1 AND slug = ANY($2::text[]) AND ${marker("created_at")}`;
   const vkIds = `SELECT id FROM ai_gateway_virtual_keys

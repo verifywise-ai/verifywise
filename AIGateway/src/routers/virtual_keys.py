@@ -10,7 +10,7 @@ from crud.virtual_keys import (
     revoke_virtual_key,
     update_virtual_key,
 )
-from utils.auth import get_org_id, get_role_id, get_user_id, require_admin
+from utils.auth import get_org_id, get_role_id, get_user_id, require_admin, require_internal_job
 from utils.endpoint_model import normalize_acl_models
 from utils.notifications import config_event, notify_config_change
 
@@ -312,6 +312,7 @@ async def delete_key(key_id: int, request: Request):
 @router.post("/reset-budgets", status_code=status.HTTP_200_OK)
 async def reset_all_virtual_key_budgets(request: Request):
     """Reset current_spend_usd to 0 for all virtual keys. Called by BullMQ monthly job."""
+    require_internal_job(request)
     from sqlalchemy import text
     from database.db import get_db
 
@@ -329,5 +330,13 @@ async def reset_all_virtual_key_budgets(request: Request):
                 SET current_spend_usd = 0, budget_reset_at = NOW(), updated_at = NOW()
             """)
         )
+        await db.commit()
+        # Spend limit usage of periods long over: a new period starts a new
+        # row (services/spend_limits.py), so old ones are only history. Kept
+        # two months, enough for the longest period (a month) and the one before.
+        await db.execute(text("""
+            DELETE FROM ai_gateway_spend_limit_usage
+            WHERE period_start < DATE_TRUNC('month', NOW()) - INTERVAL '1 month'
+        """))
         await db.commit()
     return {"data": {"reset": True}}

@@ -64,7 +64,7 @@ jest.mock("../../utils/statusCode.utils", () => ({
     403: (data: any) => ({ message: "Forbidden", data }),
     404: (data: any) => ({ message: "Not Found", data }),
     422: (data: any) => ({ message: "Unprocessable Entity", data }),
-    500: (data: any) => ({ message: "Internal Server Error", data }),
+    500: (error: any) => ({ message: "Internal Server Error", error }),
   },
 }));
 
@@ -116,7 +116,7 @@ const mockHash = hashIngestionToken as jest.MockedFunction<typeof hashIngestionT
 
 function createReq(overrides?: Partial<Request>): any {
   return {
-    userId: 1,
+    userId: 2,
     organizationId: 1,
     role: "Admin",
     t: (k: string) => k,
@@ -143,7 +143,7 @@ describe("mrmMonitoring ingestion tokens", () => {
   afterEach(() => jest.restoreAllMocks());
 
   describe("createIngestionToken", () => {
-    const created = { id: 8, name: "ci" };
+    const created = { id: 8, name: "ci", token_hash: "hash:plain-token" };
 
     it("returns 201 with the plaintext and stores only the hash", async () => {
       mockExists.mockResolvedValue(true as never);
@@ -160,13 +160,14 @@ describe("mrmMonitoring ingestion tokens", () => {
         name: "ci",
         model_inventory_id: 4,
         token_hash: "hash:plain-token",
-        created_by: 1,
+        created_by: 2,
       });
       expect(res.status).toHaveBeenCalledWith(201);
       expect(res.json).toHaveBeenCalledWith({
         message: "Created",
-        data: { ...created, token: "plain-token" },
+        data: { id: 8, name: "ci", token: "plain-token" },
       });
+      expect(res.json.mock.calls[0][0].data).not.toHaveProperty("token_hash");
     });
 
     it("returns 400 when the name is empty", async () => {
@@ -210,14 +211,14 @@ describe("mrmMonitoring ingestion tokens", () => {
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
         message: "Internal Server Error",
-        data: "write failed",
+        error: "write failed",
       });
     });
   });
 
   describe("getIngestionTokens", () => {
     it("returns 200 with no hash and no plaintext", async () => {
-      const row = { id: 8, name: "ci" };
+      const row = { id: 8, name: "ci", token_hash: "hash:stored" };
       mockList.mockResolvedValue([row] as never);
       const req = createReq();
       const res = createRes();
@@ -226,7 +227,10 @@ describe("mrmMonitoring ingestion tokens", () => {
 
       expect(mockList).toHaveBeenCalledWith(1);
       expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: [row] });
+      expect(res.json).toHaveBeenCalledWith({
+        message: "OK",
+        data: [{ id: 8, name: "ci" }],
+      });
       const body = res.json.mock.calls[0][0];
       expect(body.data[0]).not.toHaveProperty("token");
       expect(body.data[0]).not.toHaveProperty("token_hash");
@@ -242,13 +246,13 @@ describe("mrmMonitoring ingestion tokens", () => {
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
         message: "Internal Server Error",
-        data: "db down",
+        error: "db down",
       });
     });
   });
 
   describe("rotateIngestionToken", () => {
-    const rotated = { id: 5, name: "ci" };
+    const rotated = { id: 5, name: "ci", token_hash: "hash:plain-token" };
 
     it("returns 200 with the new plaintext and stores only the hash", async () => {
       mockRotate.mockResolvedValue(rotated as never);
@@ -261,8 +265,9 @@ describe("mrmMonitoring ingestion tokens", () => {
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith({
         message: "OK",
-        data: { ...rotated, token: "plain-token" },
+        data: { id: 5, name: "ci", token: "plain-token" },
       });
+      expect(res.json.mock.calls[0][0].data).not.toHaveProperty("token_hash");
     });
 
     it("returns 400 when the id is not a number", async () => {
@@ -295,7 +300,7 @@ describe("mrmMonitoring ingestion tokens", () => {
   });
 
   describe("revokeIngestionToken", () => {
-    const revoked = { id: 5, name: "ci" };
+    const revoked = { id: 5, name: "ci", token_hash: "hash:stored" };
 
     it("returns 200 and forwards organizationId 1", async () => {
       mockRevoke.mockResolvedValue(revoked as never);
@@ -306,8 +311,12 @@ describe("mrmMonitoring ingestion tokens", () => {
 
       expect(mockRevoke).toHaveBeenCalledWith(5, 1);
       expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: revoked });
+      expect(res.json).toHaveBeenCalledWith({
+        message: "OK",
+        data: { id: 5, name: "ci" },
+      });
       expect(res.json.mock.calls[0][0].data).not.toHaveProperty("token");
+      expect(res.json.mock.calls[0][0].data).not.toHaveProperty("token_hash");
     });
 
     it("returns 400 when the id is not a number", async () => {
@@ -348,7 +357,7 @@ describe("mrmMonitoring ingestion tokens", () => {
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
         message: "Internal Server Error",
-        data: "write failed",
+        error: "write failed",
       });
     });
   });

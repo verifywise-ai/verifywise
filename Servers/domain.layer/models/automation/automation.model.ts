@@ -111,44 +111,6 @@ export class AutomationModel extends Model<AutomationModel> implements IAutomati
   }
 
   /**
-   * Find automation by ID with relations
-   */
-  static async findAutomationById(id: number): Promise<AutomationModel | null> {
-    return await AutomationModel.findByPk(id, {
-      include: [
-        { model: AutomationTriggerModel, as: "trigger" },
-        { model: UserModel, as: "creator" },
-      ],
-    });
-  }
-
-  /**
-   * Find all automations by trigger
-   */
-  static async findByTrigger(trigger_id: number): Promise<AutomationModel[]> {
-    return await AutomationModel.findAll({
-      where: { trigger_id },
-      include: [
-        { model: AutomationTriggerModel, as: "trigger" },
-        { model: UserModel, as: "creator" },
-      ],
-    });
-  }
-
-  /**
-   * Find all active automations
-   */
-  static async findActiveAutomations(): Promise<AutomationModel[]> {
-    return await AutomationModel.findAll({
-      where: { is_active: true },
-      include: [
-        { model: AutomationTriggerModel, as: "trigger" },
-        { model: UserModel, as: "creator" },
-      ],
-    });
-  }
-
-  /**
    * Update automation
    */
   async updateAutomation(updateData: {

@@ -1,9 +1,8 @@
 import { getAllUsersQuery, getUserByIdQuery } from "../../utils/user.utils";
 import { projectVisibilitySql } from "../../utils/projectVisibility.utils";
 import { actingProjectViewer } from "./useCaseScope";
-import { getAllRolesQuery } from "../../utils/role.utils";
+import { getAllRolesForOrganizationQuery } from "../../utils/role.utils";
 import { getOrganizationByIdQuery } from "../../utils/organization.utils";
-import { getSubscription } from "../../utils/subscription.util";
 import { pendingInvitationToReplace, userInviteRefusal } from "../../utils/inviteRole.utils";
 import { inviteeRefusalQuery } from "../../utils/organizationMember.utils";
 import { createInvitationQuery } from "../../utils/invitation.utils";
@@ -27,7 +26,7 @@ const fetchUsers = async (
 
     // Filter by role if specified
     if (params.role) {
-      const roles = await getAllRolesQuery();
+      const roles = await getAllRolesForOrganizationQuery(organizationId);
       const roleId = roles.find((r) => r.name === params.role)?.id;
       if (roleId) {
         users = users.filter((u) => u.role_id === roleId);
@@ -88,7 +87,7 @@ const getUserDetail = async (
     )) as any[];
 
     // Get role name
-    const roles = await getAllRolesQuery();
+    const roles = await getAllRolesForOrganizationQuery(organizationId);
     const roleName = roles.find((r) => r.id === user.role_id)?.name || "Unknown";
 
     return {
@@ -188,9 +187,9 @@ const getUserProgress = async (
   }
 };
 
-const fetchRoles = async (_params: {}, _organizationId: number): Promise<any> => {
+const fetchRoles = async (_params: {}, organizationId: number): Promise<any> => {
   try {
-    const roles = await getAllRolesQuery();
+    const roles = await getAllRolesForOrganizationQuery(organizationId);
     return {
       roles: roles.map((r) => ({
         id: r.id,
@@ -293,31 +292,6 @@ const fetchInvitations = async (
     logger.error("Error fetching invitations:", error);
     throw new Error(
       `Failed to fetch invitations: ${error instanceof Error ? error.message : "Unknown error"}`,
-    );
-  }
-};
-
-const getSubscriptionInfo = async (_params: {}, organizationId: number): Promise<any> => {
-  try {
-    const subscriptions = await getSubscription();
-    const orgSubscription = subscriptions.find((s) => s.organization_id === organizationId);
-
-    if (!orgSubscription) {
-      return { message: "No subscription found for this organization" };
-    }
-
-    return {
-      id: orgSubscription.id,
-      organization_id: orgSubscription.organization_id,
-      tier_id: orgSubscription.tier_id,
-      status: orgSubscription.status,
-      start_date: orgSubscription.start_date,
-      end_date: orgSubscription.end_date,
-    };
-  } catch (error) {
-    logger.error("Error getting subscription info:", error);
-    throw new Error(
-      `Failed to get subscription info: ${error instanceof Error ? error.message : "Unknown error"}`,
     );
   }
 };
@@ -560,7 +534,6 @@ const availableAdminTools: any = {
   fetch_roles: fetchRoles,
   get_organization_detail: getOrganizationDetail,
   fetch_invitations: fetchInvitations,
-  get_subscription_info: getSubscriptionInfo,
   fetch_auto_drivers: fetchAutoDrivers,
   fetch_slack_webhooks: fetchSlackWebhooks,
   agent_send_invitation: agentSendInvitation,

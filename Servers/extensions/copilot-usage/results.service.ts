@@ -2,6 +2,7 @@ import { QueryTypes } from "sequelize";
 import { sequelize } from "../../database/db";
 import { decrypt } from "../../utils/encryption.utils";
 import { PROCESSED_DAYS } from "./copilotUsage.constants";
+import { hashKeyFor } from "./credentials.service";
 import { interactionHash, personHash } from "./hash";
 
 /**
@@ -47,12 +48,13 @@ export async function readPromptResults(
   now: Date = new Date(),
 ): Promise<PromptResult[]> {
   if (prompts.length === 0) return [];
+  const key = await hashKeyFor(orgId);
   const looked = prompts.map((prompt) => ({
     ...prompt,
     // As occurred_at is stored: Microsoft may give more digits than a Date keeps.
     typedAt: new Date(prompt.createdAt).toISOString(),
-    person: personHash(tenantId, prompt.userId),
-    hash: interactionHash(tenantId, prompt.userId, prompt.id),
+    person: personHash(key, tenantId, prompt.userId),
+    hash: interactionHash(key, tenantId, prompt.userId, prompt.id),
   }));
   const handled = await sequelize.query<{ interaction_hash: string; checked: boolean | null }>(
     `SELECT interaction_hash, checked FROM copilot_usage_processed

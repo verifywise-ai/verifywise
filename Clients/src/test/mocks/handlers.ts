@@ -48,7 +48,7 @@ import {
 } from "./data/aiDetection";
 import { mockFrameworks } from "./data/frameworks";
 import { mockInvitations } from "./data/invitations";
-import { mockSsoConfig, mockSsoStatus, mockSsoOrgs, mockUserPreferences } from "./data/settings";
+import { mockSsoConfig, mockSsoStatus, mockUserPreferences } from "./data/settings";
 
 /**
  * By-id lookup that also sees the other organization's record, the way a
@@ -1052,7 +1052,12 @@ export const handlers = [
   // relative to the axios baseURL. Both spellings are registered so the
   // handlers match however the URL resolves.
   http.get("/api/ssoConfig/check-status", () => HttpResponse.json({ data: mockSsoStatus })),
-  http.get("/api/ssoConfig/orgs", () => HttpResponse.json({ data: mockSsoOrgs })),
+  // Login page: lookup by email, no organization offered from a list.
+  http.get("/api/ssoConfig/login-mode", () =>
+    HttpResponse.json({ data: { mode: "discover", legacyOrganizations: [] } }),
+  ),
+  http.post("/api/ssoConfig/discover", () => HttpResponse.json({ data: { found: false } })),
+  http.post("/api/ssoConfig/send-options", () => HttpResponse.json({ data: {} })),
   // The backend registers /ssoConfig/enable and /ssoConfig/disable as literal
   // routes, so mirror them rather than using a ":action" catch-all that would
   // also answer paths the API does not serve.

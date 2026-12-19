@@ -21,6 +21,7 @@ import {
   scheduleAiGatewayRiskDetection,
   scheduleAiGatewayCacheCleanup,
   scheduleMcpGatewayCleanup,
+  scheduleAiGatewayLogSeal,
   scheduleProactiveRiskAnomalyDetection,
   scheduleProactiveComplianceScoreCheck,
   scheduleProactiveTaskOverdueCheck,
@@ -80,6 +81,7 @@ export async function addAllJobs(): Promise<void> {
   await safeSchedule("ai-gateway-risk-detection", scheduleAiGatewayRiskDetection);
   await safeSchedule("ai-gateway-cache-cleanup", scheduleAiGatewayCacheCleanup);
   await safeSchedule("mcp-gateway-cleanup", scheduleMcpGatewayCleanup);
+  await safeSchedule("ai-gateway-log-seal", scheduleAiGatewayLogSeal);
   await safeSchedule("proactive-risk-anomaly-detection", scheduleProactiveRiskAnomalyDetection);
   await safeSchedule("proactive-compliance-score-check", scheduleProactiveComplianceScoreCheck);
   await safeSchedule("proactive-task-overdue-check", scheduleProactiveTaskOverdueCheck);

@@ -3,7 +3,7 @@ jest.mock("../../services/automations/automationProducer", () => ({
   enqueueAutomationAction: jest.fn(),
 }));
 jest.mock("../customField.utils", () => ({
-  deleteAllCustomFieldValuesForEntityQuery: jest.fn().mockResolvedValue(undefined),
+  deleteAllCustomFieldValuesForEntitiesQuery: jest.fn().mockResolvedValue(undefined),
   fetchCustomFieldsForEntities: jest.fn(),
 }));
 jest.mock("../user.utils", () => ({

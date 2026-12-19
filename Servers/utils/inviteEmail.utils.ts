@@ -5,7 +5,11 @@ import { frontendBaseUrl } from "./frontendUrl.utils";
 import { sendEmail } from "../services/emailService";
 import { translate } from "./i18n.utils";
 import { getUserByEmailQuery } from "./user.utils";
+import { sequelize } from "../database/db";
+import { QueryTypes } from "sequelize";
+import { escapeHtml } from "./sanitization.utils";
 import { getUserLanguage } from "./userPreference.utils";
+import { isSSOFeatureEnabled } from "./ssoConfig.utils";
 
 interface InviteEmailParams {
   email: string;
@@ -53,6 +57,25 @@ const existingRecipient = async (
     return { hasAccount: true, lang: await getUserLanguage(userId) };
   } catch {
     return { hasAccount: true };
+  }
+};
+
+/**
+ * The sign-in page for the organization, when it has any enabled SSO config:
+ * an invitee whose organization uses single sign-on can use it instead of a
+ * password. A failed lookup means no link, never a failed invitation.
+ */
+const ssoLinkFor = async (organizationId: number): Promise<string | undefined> => {
+  if (!isSSOFeatureEnabled()) return undefined;
+  try {
+    const rows = await sequelize.query<{ id: number }>(
+      `SELECT id FROM sso_configurations
+        WHERE organization_id = :organizationId AND is_enabled = true LIMIT 1`,
+      { replacements: { organizationId }, type: QueryTypes.SELECT },
+    );
+    return rows.length > 0 ? `${frontendBaseUrl()}/login?sso_org=${organizationId}` : undefined;
+  } catch {
+    return undefined;
   }
 };
 
@@ -128,6 +151,8 @@ export const sendInviteEmail = async (params: InviteEmailParams): Promise<Invite
     },
   ).toString()}`;
 
+  const ssoLink = await ssoLinkFor(organizationId);
+
   try {
     const templatePath = path.resolve(__dirname, "../templates/account-creation-email.mjml");
     const template = await fs.readFile(templatePath, "utf8");
@@ -135,11 +160,24 @@ export const sendInviteEmail = async (params: InviteEmailParams): Promise<Invite
     const subject = recipient.hasAccount
       ? translate(lang, "Join an organization on VerifyWise")
       : translate(lang, "Create your account");
-    const info = await sendEmail(email, subject, template, {
-      name,
-      link,
-      ...(recipient.hasAccount ? joinCopy(lang, name) : inviteCopy(lang, name)),
-    });
+    // The ledger gets the address and subject only, never the signed link.
+    const info = await sendEmail(
+      email,
+      subject,
+      template,
+      {
+        name,
+        link,
+        ...(ssoLink
+          ? {
+              ssoLink,
+              ssoButtonHtml: `<p style="margin: 0 0 24px 0;"><a href="${escapeHtml(ssoLink)}" style="display: inline-block; padding: 11px 23px; border: 1px solid #D1D5D5; border-radius: 4px; color: #13715B; text-decoration: none; font-size: 14px; font-weight: 500;">Sign in with single sign-on</a></p>`,
+            }
+          : { ssoButtonHtml: "" }),
+        ...(recipient.hasAccount ? joinCopy(lang, name) : inviteCopy(lang, name)),
+      },
+      { organizationId },
+    );
 
     return { link, info };
   } catch (error) {

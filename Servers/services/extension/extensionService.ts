@@ -46,7 +46,7 @@ export class ExtensionService {
       configFieldsByExtId.set(ext.id, await ExtensionConfigFieldModel.findByExtensionId(ext.id));
     }
     return extensions
-      .filter((ext) => isExtensionAvailable(ext.key, organizationId))
+      .filter((ext) => isExtensionAvailable(ext.key))
       .map((ext) =>
         this.assemble(
           ext,
@@ -58,7 +58,7 @@ export class ExtensionService {
 
   static async getByKey(key: string, organizationId: number): Promise<Record<string, unknown>> {
     const extension = await ExtensionModel.findByKey(key);
-    if (!extension || !isExtensionAvailable(key, organizationId)) {
+    if (!extension || !isExtensionAvailable(key)) {
       throw new NotFoundException("Extension not found", "extension", key);
     }
     const [configFields, enablement] = await Promise.all([
@@ -75,7 +75,7 @@ export class ExtensionService {
     inputConfiguration: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     const extension = await ExtensionModel.findByKey(key);
-    if (!extension || !isExtensionAvailable(key, organizationId)) {
+    if (!extension || !isExtensionAvailable(key)) {
       throw new NotFoundException("Extension not found", "extension", key);
     }
     const configFields = await ExtensionConfigFieldModel.findByExtensionId(extension.id);
@@ -128,7 +128,7 @@ export class ExtensionService {
     inputConfiguration: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     const extension = await ExtensionModel.findByKey(key);
-    if (!extension || !isExtensionAvailable(key, organizationId)) {
+    if (!extension || !isExtensionAvailable(key)) {
       throw new NotFoundException("Extension not found", "extension", key);
     }
     const existing = await ExtensionEnablementModel.findByExtensionId(extension.id, organizationId);

@@ -65,7 +65,7 @@ jest.mock("../../utils/statusCode.utils", () => ({
     404: (data: any) => ({ message: "Not Found", data }),
     409: (data: any) => ({ message: "Conflict", data }),
     422: (data: any) => ({ message: "Unprocessable Entity", data }),
-    500: (data: any) => ({ message: "Internal Server Error", data }),
+    500: (error: any) => ({ message: "Internal Server Error", error }),
   },
 }));
 
@@ -112,7 +112,7 @@ const mockUpdate = updateThresholdQuery as jest.MockedFunction<typeof updateThre
 
 function createReq(overrides?: Partial<Request>): any {
   return {
-    userId: 1,
+    userId: 2,
     organizationId: 1,
     role: "Admin",
     t: (k: string) => k,
@@ -173,7 +173,7 @@ describe("mrmMonitoring thresholds", () => {
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
         message: "Internal Server Error",
-        data: "db down",
+        error: "db down",
       });
     });
   });
@@ -209,7 +209,7 @@ describe("mrmMonitoring thresholds", () => {
     });
 
     it("returns 404 when the query is falsy", async () => {
-      mockDelete.mockResolvedValue(null as never);
+      mockDelete.mockResolvedValue(false);
       const req = createReq({ params: { id: "7" } } as Partial<Request>);
       const res = createRes();
 
@@ -232,7 +232,7 @@ describe("mrmMonitoring thresholds", () => {
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
         message: "Internal Server Error",
-        data: "write failed",
+        error: "write failed",
       });
     });
   });
@@ -301,6 +301,50 @@ describe("mrmMonitoring thresholds", () => {
         message: "Bad Request",
         data: "The 'outside' operator requires numeric value_lo and value_hi",
       });
+    });
+
+    it("returns 400 when an outside threshold has equal bounds", async () => {
+      const req = createReq({
+        params: { modelId: "4" },
+        body: { metric: "accuracy", op: MrmThresholdOp.OUTSIDE, value_lo: 5, value_hi: 5 },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await createThreshold(req, res);
+
+      expect(mockExists).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: "value_lo must be less than value_hi for the 'outside' operator",
+      });
+    });
+
+    it("returns 201 for a valid outside threshold and stores a null value_num", async () => {
+      mockExists.mockResolvedValue(true as never);
+      mockCreate.mockResolvedValue(created as never);
+      const req = createReq({
+        params: { modelId: "4" },
+        body: { metric: "accuracy", op: MrmThresholdOp.OUTSIDE, value_lo: 1, value_hi: 10 },
+      } as Partial<Request>);
+      const res = createRes();
+
+      await createThreshold(req, res);
+
+      expect(mockCreate).toHaveBeenCalledWith(1, {
+        model_inventory_id: 4,
+        metric: "accuracy",
+        segment: null,
+        window: null,
+        op: MrmThresholdOp.OUTSIDE,
+        value_num: null,
+        value_lo: 1,
+        value_hi: 10,
+        severity: MrmThresholdSeverity.WARN,
+        breach_action: MrmBreachAction.NOTIFY,
+        active: true,
+      });
+      expect(res.status).toHaveBeenCalledWith(201);
     });
 
     it("returns 404 when the model is not in the organization", async () => {

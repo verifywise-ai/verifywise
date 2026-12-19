@@ -34,8 +34,8 @@ import {
 import { recordMultipleFieldChanges } from "../utils/useCaseChangeHistory.utils";
 import { recordEntityChange } from "../utils/changeHistory.base.utils";
 import {
-  hasPendingApprovalQuery,
   getApprovalStatusQuery,
+  getApprovalStatusesForEntitiesQuery,
   getPendingApprovalRequestIdQuery,
   withdrawApprovalRequestQuery,
   createPendingFrameworksForApprovedUseCase,
@@ -118,31 +118,25 @@ export async function getAllProjects(req: Request, res: Response): Promise<any> 
       req.organizationId!,
     )) as IProjectAttributes[];
 
-    // Add approval status fields to each project
-
-    await Promise.all(
-      projects.map(async (project) => {
-        if (project.id) {
-          // Check if project has a pending approval request
-          const hasPendingApproval = await hasPendingApprovalQuery(
-            project.id,
-            "use_case",
-            req.organizationId!,
-          );
-
-          // Get the approval status (pending, rejected, or null)
-          const approvalStatus = await getApprovalStatusQuery(
-            project.id,
-            "use_case",
-            req.organizationId!,
-          );
-
-          // Add approval status to project response
-          ((project as any).dataValues as any).has_pending_approval = hasPendingApproval;
-          ((project as any).dataValues as any).approval_status = approvalStatus;
-        }
-      }),
+    // Add approval status fields to each project (one batched query)
+    const projectIds = projects
+      .map((project) => project.id)
+      .filter((id): id is number => typeof id === "number");
+    const approvalStatuses = await getApprovalStatusesForEntitiesQuery(
+      projectIds,
+      "use_case",
+      req.organizationId!,
     );
+    for (const project of projects) {
+      if (project.id) {
+        const approval = approvalStatuses.get(project.id) ?? {
+          hasPending: false,
+          status: null,
+        };
+        ((project as any).dataValues as any).has_pending_approval = approval.hasPending;
+        ((project as any).dataValues as any).approval_status = approval.status;
+      }
+    }
 
     await logSuccess({
       eventType: "Read",
@@ -184,24 +178,18 @@ export async function getProjectById(req: Request, res: Response): Promise<any> 
     const project = await getProjectByIdQuery(projectId, req.organizationId!);
 
     if (project) {
-      // Check if project has a pending approval request
-      const hasPendingApproval = await hasPendingApprovalQuery(
-        projectId,
+      // Pending flag and latest approval status in one query
+      const approvalStatuses = await getApprovalStatusesForEntitiesQuery(
+        [projectId],
         "use_case",
         req.organizationId!,
       );
-
-      // Get the approval status (pending, rejected, or null)
-      const approvalStatus = await getApprovalStatusQuery(
-        projectId,
-        "use_case",
-        req.organizationId!,
-      );
+      const approval = approvalStatuses.get(projectId) ?? { hasPending: false, status: null };
 
       // Add approval status to project response
       // Must add to dataValues for Sequelize model serialization
-      ((project as any).dataValues as any).has_pending_approval = hasPendingApproval;
-      ((project as any).dataValues as any).approval_status = approvalStatus;
+      ((project as any).dataValues as any).has_pending_approval = approval.hasPending;
+      ((project as any).dataValues as any).approval_status = approval.status;
 
       await logSuccess({
         eventType: "Read",

@@ -110,6 +110,19 @@ describe("AIGateway - Settings", () => {
     });
   });
 
+  it("shows the spend limits section below the budget on the Budget tab", async () => {
+    mockParams = { tab: "budget" };
+    renderWithProviders(<AIGatewaySettingsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/No budget configured/)).toBeInTheDocument();
+    });
+    expect(screen.getByText("Spend limits")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockGet).toHaveBeenCalledWith("/ai-gateway/spend-limits");
+    });
+  });
+
   it("shows an API-keys empty state with tips by default", async () => {
     renderWithProviders(<AIGatewaySettingsPage />);
 

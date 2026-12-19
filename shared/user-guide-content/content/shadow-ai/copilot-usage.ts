@@ -15,8 +15,8 @@ export const copilotUsageContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      title: 'Pilot organizations only',
-      text: 'The page appears once an Admin has enabled the Copilot usage extension, which is open to pilot organizations. See [[Set up Microsoft 365 Copilot]](shadow-ai/copilot-setup).',
+      title: 'Needs the Copilot usage extension',
+      text: 'The page appears once an Admin has enabled the Copilot usage extension. See [[Set up Microsoft 365 Copilot]](shadow-ai/copilot-setup).',
     },
     {
       type: 'table',

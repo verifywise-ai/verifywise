@@ -27,8 +27,13 @@ jest.mock("../../utils/mrmAlerts.utils", () => ({
   getAlertRecipientsUnion: jest.fn(),
   maybeAutoOpenFindingForBreach: jest.fn(),
 }));
-jest.mock("../../utils/mrmMonitoring.utils");
-jest.mock("../../utils/mrmRevalidation.utils");
+jest.mock("../../utils/mrmMonitoring.utils", () => ({
+  flagModelForRevalidationQuery: jest.fn(),
+  getModelLabelQuery: jest.fn(),
+}));
+jest.mock("../../utils/mrmRevalidation.utils", () => ({
+  triggerRevalidation: jest.fn(),
+}));
 jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,
   default: { info: jest.fn(), error: jest.fn() },
@@ -181,6 +186,9 @@ describe("handleBreaches revalidation flag", () => {
       evaluation_id: 1,
     });
     expect(mockFlag.mock.invocationCallOrder[0]).toBeLessThan(
+      mockTrigger.mock.invocationCallOrder[0],
+    );
+    expect(tx.commit.mock.invocationCallOrder[0]).toBeLessThan(
       mockTrigger.mock.invocationCallOrder[0],
     );
   });

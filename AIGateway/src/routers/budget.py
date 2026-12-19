@@ -12,7 +12,7 @@ from sqlalchemy import text
 
 from crud.budget import get_budget, upsert_budget
 from database.db import get_db
-from utils.auth import get_org_id, require_admin
+from utils.auth import get_org_id, require_admin, require_internal_job
 
 logger = logging.getLogger("uvicorn")
 
@@ -71,6 +71,7 @@ async def upsert_org_budget(request: Request):
 @router.post("/reset")
 async def reset_all_budgets(request: Request):
     """Reset current_spend_usd to 0 for all budgets. Called by BullMQ monthly job."""
+    require_internal_job(request)
     async with get_db() as db:
         # Rows locked in organization order first, the order a spend batch
         # updates them in, so the two cannot deadlock.

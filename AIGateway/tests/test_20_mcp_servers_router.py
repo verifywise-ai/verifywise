@@ -36,6 +36,7 @@ def _row(**over):
         "id": 9, "name": "S", "slug": "s", "url": "https://a/mcp", "auth_type": "api_key",
         "auth_config": normalize_auth_config("api_key", {"header": "X-K", "key": "abcd1234wxyz"}, None),
         "is_active": True, "health_status": "unknown", "tool_count": 0, "last_discovery_error": None,
+        "approval_status": "active",
     }
     base.update(over)
     return base
@@ -45,10 +46,10 @@ def _row(**over):
 def fakes(monkeypatch):
     state = {"row": _row(), "saved": None, "discovery": []}
 
-    async def get_one(org_id, server_id):
+    async def get_one(org_id, server_id, **scope):
         return dict(state["row"])
 
-    async def get_all(org_id):
+    async def get_all(org_id, **scope):
         return [dict(state["row"])]
 
     async def create(org_id, data):
@@ -289,7 +290,10 @@ class TestToolList:
         seen = _capture_db(monkeypatch)
         await tools_crud.get_all_tools(1, active_servers_only=True)
         sql, params = seen[0]
-        assert "(:active_servers_only = false OR s.is_active = true)" in sql
+        assert (
+            "(:active_servers_only = false OR (s.is_active = true AND s.approval_status = 'active'))"
+            in sql
+        )
         assert params["active_servers_only"] is True
 
     async def test_catalog_keeps_every_server(self, monkeypatch):
@@ -305,24 +309,34 @@ from utils.safe_outbound_url import UnsafeOutboundUrlError
 
 
 class TestResolveToolOrdering:
-    async def test_prefers_active_server_on_name_collision(self, monkeypatch):
-        seen = _capture_db_for(monkeypatch, proxy_svc)
-        with pytest.raises(ValueError):
-            await proxy_svc.resolve_tool(1, "search")
-        sql = seen[0][0]
-        assert "organization_id = :org_id" in sql
-        # Active first, then the calling key's own servers, then the lowest id.
-        active = sql.index("s.is_active DESC")
-        preferred = sql.index("(s.id = ANY(CAST(:prefer_server_ids AS integer[]))) DESC")
-        lowest = sql.index("s.id ASC")
-        assert active < preferred < lowest
-        assert seen[0][1]["prefer_server_ids"] == []
+    """resolve_tool is one fixed query; collisions and the bare-name fallback
+    are settled in Python (tests/test_mcp_tool_roles_proxy.py)."""
 
-    async def test_binds_the_key_servers_as_the_preference(self, monkeypatch):
+    async def test_sql_filters_org_active_approved_and_the_three_name_forms(self, monkeypatch):
         seen = _capture_db_for(monkeypatch, proxy_svc)
-        with pytest.raises(ValueError):
-            await proxy_svc.resolve_tool(1, "search", prefer_server_ids=[4, 7])
-        assert seen[0][1]["prefer_server_ids"] == [4, 7]
+        with pytest.raises(ValueError, match="Tool not found: search"):
+            await proxy_svc.resolve_tool(1, "search", reachable=lambda _t: True)
+        sql, params = seen[0]
+        assert "t.organization_id = :org_id" in sql
+        assert "s.organization_id = :org_id" in sql
+        assert "s.is_active = true" in sql
+        assert "t.is_active = true" in sql
+        assert "s.approval_status = 'active'" in sql
+        assert "t.tool_name = :name" in sql
+        assert "s.slug || '-' || t.tool_name = :name" in sql
+        assert "LEFT(s.slug || '-' || t.tool_name, 55) = :short" in sql
+        # No hidden tie-break: a collision is never settled by server id.
+        assert "s.id ASC" not in sql
+        assert "LIMIT" not in sql
+        assert params == {"org_id": 1, "name": "search", "short": None}
+
+    async def test_short_bind_only_for_a_shortened_name(self, monkeypatch):
+        seen = _capture_db_for(monkeypatch, proxy_svc)
+        shortened = "x" * 55 + "_0123abcd"
+        for name in (shortened, "x" * 55 + "_0123ABCD", "x" * 54 + "_0123abcd", shortened + "\n"):
+            with pytest.raises(ValueError):
+                await proxy_svc.resolve_tool(1, name, reachable=lambda _t: True)
+        assert [p["short"] for _sql, p in seen] == ["x" * 55, None, None, None]
 
 
 def _capture_db_for(monkeypatch, module):
@@ -333,6 +347,7 @@ def _capture_db_for(monkeypatch, module):
         seen.append((str(stmt), params))
         result = MagicMock()
         result.mappings.return_value.fetchone.return_value = None
+        result.mappings.return_value.all.return_value = []
         return result
 
     db.execute = execute
@@ -356,8 +371,11 @@ class TestUnsafeServerUrlOnToolCall:
         async def noop(*_a, **_k):
             return None
 
-        async def resolve(_org, _name):
-            return {"id": 5, "server_id": 9, "url": "http://169.254.169.254/", "requires_approval": False}
+        async def resolve(_org, _name, **_kw):
+            return {
+                "id": 5, "tool_name": "search", "server_id": 9, "server_slug": "meta",
+                "url": "http://169.254.169.254/", "requires_approval": False,
+            }
 
         async def audit(**kwargs):
             audits.append(kwargs)
@@ -374,7 +392,6 @@ class TestUnsafeServerUrlOnToolCall:
 
         monkeypatch.setattr(proxy_router, "extract_agent_key", extract)
         monkeypatch.setattr(proxy_router, "resolve_tool", resolve)
-        monkeypatch.setattr(proxy_router, "enforce_tool_acls", lambda *_a, **_k: None)
         monkeypatch.setattr(proxy_router, "enforce_mcp_rate_limits", noop)
         monkeypatch.setattr(proxy_router, "scan_tool_input", noop)
         monkeypatch.setattr(proxy_router, "check_anomaly", noop)

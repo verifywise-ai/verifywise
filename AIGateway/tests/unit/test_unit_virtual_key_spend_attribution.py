@@ -436,8 +436,10 @@ async def test_the_reset_jobs_record_that_they_ran(monkeypatch):
     session = FakeSession()
     monkeypatch.setattr(budget_router, "get_db", make_get_db(session))
     monkeypatch.setattr(db_module, "get_db", make_get_db(session))
-    await budget_router.reset_all_budgets(None)
-    await vk_router.reset_all_virtual_key_budgets(None)
+    # Scheduled-job calls: no proxy marker header.
+    job = SimpleNamespace(headers={})
+    await budget_router.reset_all_budgets(job)
+    await vk_router.reset_all_virtual_key_budgets(job)
     updates = [" ".join(sql.split()) for sql, _ in session.queries if sql.strip().startswith("UPDATE")]
     # The time, not the month: the job runs on the Node clock.
     assert "SET current_spend_usd = 0, period_start = NOW()" in updates[0]

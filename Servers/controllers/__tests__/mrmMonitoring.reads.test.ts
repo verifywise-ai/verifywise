@@ -65,7 +65,7 @@ jest.mock("../../utils/statusCode.utils", () => ({
     404: (data: any) => ({ message: "Not Found", data }),
     409: (data: any) => ({ message: "Conflict", data }),
     422: (data: any) => ({ message: "Unprocessable Entity", data }),
-    500: (data: any) => ({ message: "Internal Server Error", data }),
+    500: (error: any) => ({ message: "Internal Server Error", error }),
   },
 }));
 
@@ -112,7 +112,7 @@ const mockBreaches = getBreachHistoryQuery as jest.MockedFunction<typeof getBrea
 
 function createReq(overrides?: Partial<Request>): any {
   return {
-    userId: 1,
+    userId: 2,
     organizationId: 1,
     role: "Admin",
     t: (k: string) => k,
@@ -162,7 +162,7 @@ describe("mrmMonitoring reads", () => {
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
         message: "Internal Server Error",
-        data: "db down",
+        error: "db down",
       });
     });
   });
@@ -221,7 +221,7 @@ describe("mrmMonitoring reads", () => {
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
         message: "Internal Server Error",
-        data: "write failed",
+        error: "write failed",
       });
     });
   });
@@ -283,7 +283,7 @@ describe("mrmMonitoring reads", () => {
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
         message: "Internal Server Error",
-        data: "db down",
+        error: "db down",
       });
     });
   });
@@ -354,7 +354,7 @@ describe("mrmMonitoring reads", () => {
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
         message: "Internal Server Error",
-        data: "db down",
+        error: "db down",
       });
     });
   });
@@ -419,7 +419,7 @@ describe("mrmMonitoring reads", () => {
       expect(res.status).toHaveBeenCalledWith(500);
       expect(res.json).toHaveBeenCalledWith({
         message: "Internal Server Error",
-        data: "db down",
+        error: "db down",
       });
     });
   });

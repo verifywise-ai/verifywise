@@ -51,7 +51,18 @@ const JoinOrganization: React.FC = () => {
       });
       setIsSubmitting(false);
       if (response.status === 202) {
-        startLoginSession(response.data.data, false);
+        const data = response.data.data;
+        if ("requiresSignIn" in data) {
+          // The account has MFA, so joining never signs it in: the login page asks for the code.
+          navigate("/login", {
+            state: {
+              email: invitation.email,
+              notice: "You joined the organization. Sign in to continue.",
+            },
+          });
+          return;
+        }
+        startLoginSession(data, false);
       }
     } catch (error) {
       setIsSubmitting(false);
