@@ -261,3 +261,40 @@ def test_garbage_file_does_not_crash(root):
 def test_usage_error(tmp_path):
     r = subprocess.run([sys.executable, str(SCRIPT)], capture_output=True, text=True)
     assert r.returncode == 2
+
+
+def test_relabelled_gateway_row_is_reported(root):
+    paths = build_seals(root)
+    lines = [json.loads(x) for x in paths[1].read_text().splitlines()]
+    lines[1]["id"] = 2  # row 1 now claims id 2; text and hash untouched
+    paths[1].write_text(jl(*lines))
+    build_manifest(root, [])
+    code, out = run(root)
+    assert code == 1
+    assert "row 2 id does not match its text" in out
+
+
+def test_relabelled_ledger_entry_is_reported(root):
+    p, lines = build_ledger(root, ids=(2, 5, 9))
+    lines[1]["id"] = 6
+    p.write_text(jl(*lines))
+    build_manifest(root, [])
+    code, out = run(root)
+    assert code == 1
+    assert "entry 6 id does not match its text" in out
+
+
+def test_seal_in_wrong_directory_is_reported(root):
+    build_seals(root, org=1)
+    moved = root / "gateway/spend/org-2"
+    moved.mkdir(parents=True)
+    (root / "gateway/spend/org-1/seal-0000000001.jsonl").rename(moved / "seal-0000000001.jsonl")
+    build_manifest(root, [])
+    code, out = run(root)
+    assert code == 1
+    assert "gateway/spend/org-2/seal-0000000001.jsonl: seal does not match its file name" in out
+    wrong_type = root / "gateway/guardrail/org-1"
+    wrong_type.mkdir(parents=True)
+    (root / "gateway/spend/org-1/seal-0000000002.jsonl").rename(wrong_type / "seal-0000000002.jsonl")
+    code, out = run(root)
+    assert "gateway/guardrail/org-1/seal-0000000002.jsonl: seal does not match its file name" in out

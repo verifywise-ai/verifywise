@@ -134,7 +134,7 @@ def verify_seal_file(root, rel, org, log_type, seq, report):
         or seal["log_type"] != log_type
         or seal["seq"] != seq
     ):
-        report.add(rel, "seal does not match the file name")
+        report.add(rel, "seal does not match its file name, organization and log type")
 
     pruned = seal.get("rows_pruned") is True
     row_hashes = []
@@ -161,6 +161,18 @@ def verify_seal_file(root, rel, org, log_type, seq, report):
         elif isinstance(row.get("text"), str):
             if sha256_text(row["text"]) != row_hash:
                 report.add(rel, "row %d text does not match its hash" % row_id)
+            else:
+                # The row text carries the row's id (a number) and, where the
+                # table has one, its organization: they must match the line
+                # and the seal, or the line has been relabelled.
+                try:
+                    inner = json.loads(row["text"])
+                except ValueError:
+                    inner = None
+                if not isinstance(inner, dict) or inner.get("id") != row_id:
+                    report.add(rel, "row %d id does not match its text" % row_id)
+                elif "organization_id" in inner and inner["organization_id"] != org:
+                    report.add(rel, "row %d belongs to another organization" % row_id)
         else:
             report.add(rel, "row %d has neither text nor a removal mark" % row_id)
         row_hashes.append(row_hash)
@@ -323,6 +335,11 @@ def verify_ledger(root, report):
                             report.add(
                                 rel,
                                 "entry %d previous hash does not match its text" % entry["id"],
+                            )
+                        elif inner.get("id") != str(entry["id"]):
+                            report.add(
+                                rel,
+                                "entry %d id does not match its text" % entry["id"],
                             )
         anchors = {cp["anchor_hash"] for cp in checkpoints.values()}
         previous = None

@@ -15,7 +15,7 @@
  */
 
 import { createHash } from "crypto";
-import { mkdtempSync, readFileSync, existsSync, statSync, rmSync } from "fs";
+import { mkdtempSync, readFileSync, existsSync, statSync, rmSync, cpSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { QueryTypes } from "sequelize";
@@ -281,6 +281,11 @@ describe("exportSealedLogs + recordLogExport", () => {
     firstDir = tempDir();
     first = await exportSealedLogs({ outDir: firstDir, maxSeals: 20000, now: new Date() });
     expect(readManifest(firstDir, first)).toEqual(first);
+
+    // Optional: keep this export so the standalone verify script can be run on it.
+    if (process.env.LOG_EXPORT_KEEP_DIR) {
+      cpSync(firstDir, process.env.LOG_EXPORT_KEEP_DIR, { recursive: true });
+    }
 
     // Every file in the manifest exists with that size and checksum.
     for (const f of first.files) {
