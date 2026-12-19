@@ -5,7 +5,7 @@ import {
   ledgerCheckpointObjectName,
   ledgerEntriesObjectName,
   manifestObjectName,
-  sanitizeErrorMessage,
+  failureMessage,
   sealObjectName,
   shortError,
 } from "../format";
@@ -93,9 +93,13 @@ describe("error messages", () => {
     expect(shortError("export failed", coded)).toBe("export failed: Error ENOSPC");
   });
 
-  it("strips URLs from a given failure message and cuts it to 500 characters", () => {
-    expect(sanitizeErrorMessage("upload to gs://bucket/x failed")).toBe("upload to <url> failed");
-    expect(sanitizeErrorMessage("a".repeat(900))).toHaveLength(500);
-    expect(sanitizeErrorMessage("  ")).toBe("failed");
+  it("records only the fixed text of a known step", () => {
+    expect(failureMessage("export")).toBe("Export from the database failed");
+    expect(failureMessage("upload")).toBe("Upload to the bucket failed");
+    expect(failureMessage("verify_upload")).toBe("Checking the uploaded files failed");
+    expect(failureMessage("record")).toBe("Recording the copy failed");
+    expect(failureMessage("upload to gs://secret-bucket/x failed")).toBe("The copy failed");
+    expect(failureMessage("toString")).toBe("The copy failed");
+    expect(failureMessage("")).toBe("The copy failed");
   });
 });

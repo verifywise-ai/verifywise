@@ -359,13 +359,18 @@ async function exportLedgerOrg(
 
     // Checkpoints past what was copied: their anchors start the copy's chain.
     // Rows they deleted entirely past the stored progress were never copied.
+    // The range then reaches at least the latest such checkpoint, so progress
+    // moves past it and these rows are counted once, even with no entry left.
     let rowsPruned = 0;
+    let checkpointThrough = 0;
     const latestByThrough = new Map<number, CheckpointRow>();
     for (const c of checkpoints) {
       const prunedThrough = Number(c.pruned_through_id);
       if (prunedThrough <= stored) continue;
       latestByThrough.set(prunedThrough, c);
-      if (Number(c.prev_through ?? 0) >= stored) rowsPruned += Number(c.rows_deleted);
+      checkpointThrough = Math.max(checkpointThrough, prunedThrough);
+      const prev = Number(c.prev_through ?? 0);
+      if (prev >= stored && prev < prunedThrough) rowsPruned += Number(c.rows_deleted);
     }
     for (const [prunedThrough, c] of latestByThrough) {
       await run.write(ledgerCheckpointObjectName(organizationId, prunedThrough), (file) =>
@@ -425,7 +430,7 @@ async function exportLedgerOrg(
       organizationId,
       logType: "audit_ledger",
       from: stored + 1,
-      through: last || stored,
+      through: Math.max(last || stored, checkpointThrough),
       rowsPruned,
     });
   });

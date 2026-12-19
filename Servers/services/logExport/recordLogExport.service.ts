@@ -6,20 +6,24 @@
  * without a gap (advanceProgress), so a retried or stale manifest never skips
  * anything. Advancing it is what lets the gateway's retention cleanup delete
  * those rows, so a failed run must never get here with a manifest: it records
- * only last_attempt_at and a short last_error.
+ * only last_attempt_at and a fixed last_error text for the step that failed.
  */
 import { promises as fs } from "fs";
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
-import { advanceProgress, sanitizeErrorMessage } from "./format";
-import { GATEWAY_LOG_TYPES, LOG_TYPES, Manifest, ManifestRange } from "./types";
+import { advanceProgress, failureMessage } from "./format";
+import { LOG_TYPES, Manifest, ManifestRange } from "./types";
 
 export { advanceProgress };
 
 export interface RecordOptions {
-  /** The run's manifest.json. May be empty when recording a failure. */
+  /** The run's manifest.json. Not read when recording a failure. */
   manifestPath: string;
-  /** Set when the run failed: records the attempt and this message only. */
+  /**
+   * Set when the run failed: the step code (export, upload, verify_upload,
+   * record). Only its fixed text is stored; any other value records a generic
+   * text. Progress never moves.
+   */
   error?: string;
 }
 
@@ -122,49 +126,26 @@ async function recordSuccess(manifest: Manifest): Promise<void> {
 }
 
 /**
- * Records a failed run on every organization and log type the copy covers:
- * rows already tracked, organizations with seals, and the manifest's ranges
- * when there is one. Progress and last_success_at stay as they are.
+ * Records a failed run on every organization and log type, so even a first
+ * copy that never succeeded shows the failure. A missing row is created with
+ * no progress; exported_through and last_success_at are never touched.
  */
-async function recordFailure(message: string, manifest: Manifest | null): Promise<void> {
-  const keys = manifest ? manifest.ranges.map((r) => [r.organizationId, r.logType]) : [];
+async function recordFailure(message: string): Promise<void> {
   await sequelize.query(
-    `WITH targets AS (
-       SELECT organization_id, log_type FROM ai_gateway_log_exports
-       UNION
-       SELECT DISTINCT organization_id, log_type FROM ai_gateway_log_seals
-        WHERE log_type IN (:gatewayTypes)
-       UNION
-       SELECT (k->>0)::int, k->>1 FROM jsonb_array_elements(CAST(:keys AS jsonb)) k
-     )
-     INSERT INTO ai_gateway_log_exports (organization_id, log_type, last_attempt_at, last_error)
-     SELECT t.organization_id, t.log_type, now(), :message
-       FROM targets t
-      WHERE EXISTS (SELECT 1 FROM organizations o WHERE o.id = t.organization_id)
+    `INSERT INTO ai_gateway_log_exports (organization_id, log_type, last_attempt_at, last_error)
+     SELECT o.id, t.log_type, now(), :message
+       FROM organizations o
+      CROSS JOIN unnest(ARRAY[:logTypes]::varchar[]) AS t(log_type)
      ON CONFLICT (organization_id, log_type) DO UPDATE SET
        last_attempt_at = EXCLUDED.last_attempt_at,
        last_error = EXCLUDED.last_error`,
-    {
-      replacements: {
-        gatewayTypes: [...GATEWAY_LOG_TYPES],
-        keys: JSON.stringify(keys),
-        message,
-      },
-    },
+    { replacements: { logTypes: [...LOG_TYPES], message } },
   );
 }
 
 export async function recordLogExport({ manifestPath, error }: RecordOptions): Promise<void> {
   if (error !== undefined) {
-    let manifest: Manifest | null = null;
-    if (manifestPath) {
-      try {
-        manifest = await readManifest(manifestPath);
-      } catch {
-        // A failed run may not have produced a usable manifest.
-      }
-    }
-    await recordFailure(sanitizeErrorMessage(error), manifest);
+    await recordFailure(failureMessage(error));
     return;
   }
   if (!manifestPath) throw new Error("manifest path is required");

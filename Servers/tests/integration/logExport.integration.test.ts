@@ -34,6 +34,8 @@ const sha256 = (s: string | Buffer) => createHash("sha256").update(s).digest("he
 let orgA: number;
 let orgB: number;
 const dirs: string[] = [];
+/** Organizations created by later cases, removed with A and B. */
+const extraOrgs: number[] = [];
 
 function tempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "vw-log-export-"));
@@ -251,11 +253,11 @@ afterAll(async () => {
         },
       );
       await sequelize.query(`DELETE FROM ai_gateway_spend_logs WHERE organization_id IN (:ids)`, {
-        replacements: { ids: [orgA, orgB] },
+        replacements: { ids: [orgA, orgB, ...extraOrgs] },
         transaction,
       });
       await sequelize.query(`DELETE FROM organizations WHERE id IN (:ids)`, {
-        replacements: { ids: [orgA, orgB] },
+        replacements: { ids: [orgA, orgB, ...extraOrgs] },
         transaction,
       });
     });
@@ -429,15 +431,84 @@ describe("exportSealedLogs + recordLogExport", () => {
     for (const r of ranges) expect(r.through).toBe(r.from - 1);
   });
 
+  it("counts a fully pruned ledger once and moves progress past its checkpoint", async () => {
+    const orgD = await createTestOrganization(`Log export D ${Date.now()}`);
+    extraOrgs.push(orgD);
+    const p1 = await insertLedgerRow(orgD, "14 months", "pruned 1", GENESIS_HASH);
+    const p2 = await insertLedgerRow(orgD, "14 months", "pruned 2", p1.hash);
+    await sequelize.transaction(async (transaction) => {
+      await sequelize.query(
+        `INSERT INTO audit_ledger_retention_checkpoints
+           (organization_id, pruned_through_id, anchor_hash, cutoff, rows_deleted)
+         VALUES (:org, :through, :anchor, now() - interval '13 months', 2)`,
+        { replacements: { org: orgD, through: p2.id, anchor: p2.hash }, transaction },
+      );
+      await sequelize.query(`SELECT set_config('verifywise.ledger_retention', 'on', true)`, {
+        transaction,
+      });
+      await sequelize.query(`DELETE FROM audit_ledger WHERE id IN (:ids)`, {
+        replacements: { ids: [p1.id, p2.id] },
+        transaction,
+      });
+    });
+    const checkpointPath = `ledger/org-${orgD}/checkpoint-${String(p2.id).padStart(10, "0")}.json`;
+
+    for (const round of [1, 2]) {
+      const dir = tempDir();
+      const now = new Date();
+      const m = await exportSealedLogs({ outDir: dir, maxSeals: 20000, now });
+      const range = m.ranges.find((r) => r.organizationId === orgD && r.logType === "audit_ledger");
+      const paths = m.files.map((f) => f.path).filter((p) => p.includes(`/org-${orgD}/`));
+      if (round === 1) {
+        expect(paths).toEqual([checkpointPath]);
+        expect(range).toMatchObject({ from: 1, through: p2.id, rowsPruned: 2 });
+      } else {
+        expect(paths).toEqual([]);
+        expect(range).toMatchObject({ from: p2.id + 1, through: p2.id, rowsPruned: 0 });
+      }
+      const stamp = now
+        .toISOString()
+        .replace(/\.\d{3}Z$/, "Z")
+        .replace(/[-:]/g, "");
+      await recordLogExport({ manifestPath: join(dir, "runs", stamp, "manifest.json") });
+      const row = await progress(orgD, "audit_ledger");
+      expect(Number(row.exported_through)).toBe(p2.id);
+      expect(row.rows_pruned_before_copy).toBe(2);
+    }
+  });
+
   it("records a failure without moving progress", async () => {
     const before = await progress(orgA, "spend");
-    await recordLogExport({ manifestPath: "", error: "upload to gs://secret-bucket/x failed" });
+    await recordLogExport({ manifestPath: "", error: "upload" });
     const after = await progress(orgA, "spend");
-    expect(after.last_error).toBe("upload to <url> failed");
+    expect(after.last_error).toBe("Upload to the bucket failed");
     expect(Number(after.exported_through)).toBe(3);
     expect(after.last_success_at).toEqual(before.last_success_at);
     expect(new Date(after.last_attempt_at).getTime()).toBeGreaterThanOrEqual(
       new Date(before.last_attempt_at).getTime(),
     );
+  });
+
+  it("records only fixed text, never the value given", async () => {
+    await recordLogExport({ manifestPath: "", error: "upload to gs://secret-bucket/x failed" });
+    expect((await progress(orgA, "spend")).last_error).toBe("The copy failed");
+  });
+
+  it("shows a first-ever failure on every organization and log type", async () => {
+    const orgC = await createTestOrganization(`Log export C ${Date.now()}`);
+    extraOrgs.push(orgC);
+    await recordLogExport({ manifestPath: "", error: "export" });
+    for (const logType of ["spend", "guardrail", "agent_control", "audit_ledger"]) {
+      const row = await progress(orgC, logType);
+      expect(row).toBeDefined();
+      expect(row.last_error).toBe("Export from the database failed");
+      expect(row.last_attempt_at).not.toBeNull();
+      expect(Number(row.exported_through)).toBe(0);
+      expect(row.last_success_at).toBeNull();
+      expect(row.rows_pruned_before_copy).toBe(0);
+    }
+    // Organizations with progress keep it.
+    expect(Number((await progress(orgA, "spend")).exported_through)).toBe(3);
+    expect((await progress(orgA, "spend")).last_success_at).not.toBeNull();
   });
 });

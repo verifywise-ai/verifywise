@@ -57,11 +57,22 @@ export function shortError(prefix: string, err: unknown): string {
   return `${prefix}: ${code !== null ? `${name} ${code}` : name}`.slice(0, MAX_ERROR_LENGTH);
 }
 
-/** A failure message given to the record step, without URLs, cut to 500 characters. */
-export function sanitizeErrorMessage(message: string): string {
-  const cleaned = message
-    .replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, "<url>")
-    .replace(/\s+/g, " ")
-    .trim();
-  return (cleaned || "failed").slice(0, MAX_ERROR_LENGTH);
+/**
+ * Steps of the nightly job a failure can be recorded for. Only these fixed
+ * texts ever reach last_error, never text from the job or an error.
+ */
+export const FAILURE_STEPS = {
+  export: "Export from the database failed",
+  upload: "Upload to the bucket failed",
+  verify_upload: "Checking the uploaded files failed",
+  record: "Recording the copy failed",
+} as const;
+export type FailureStep = keyof typeof FAILURE_STEPS;
+const UNKNOWN_FAILURE = "The copy failed";
+
+/** The last_error text for a failed step; any other value gets a generic text. */
+export function failureMessage(step: string): string {
+  return Object.prototype.hasOwnProperty.call(FAILURE_STEPS, step)
+    ? FAILURE_STEPS[step as FailureStep]
+    : UNKNOWN_FAILURE;
 }

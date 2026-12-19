@@ -7,10 +7,11 @@
  * advances ai_gateway_log_exports from the run's manifest. When a step
  * failed instead:
  *
- *   node dist/scripts/recordLogExport.js --failed "<message>" [--manifest <path>]
+ *   node dist/scripts/recordLogExport.js --failed <step>
  *
- * records the attempt and the message (URLs removed, 500 characters at most)
- * without moving progress. Exits non-zero with a short message on failure.
+ * with <step> one of export, upload, verify_upload, record, records the
+ * attempt and that step's fixed message (any other value: "The copy failed")
+ * on every organization and log type, without moving progress. Exits non-zero with a short message on failure.
  */
 import { sequelize } from "../database/db";
 import { recordLogExport } from "../services/logExport/recordLogExport.service";
@@ -27,7 +28,7 @@ async function main(): Promise<number> {
   const failed = argv.includes("--failed") ? (argValue(argv, "--failed") ?? "") : undefined;
   if (!manifestPath && failed === undefined) {
     process.stderr.write(
-      'usage: recordLogExport --manifest <path> | --failed "<message>" [--manifest <path>]\n',
+      "usage: recordLogExport --manifest <path> | --failed <export|upload|verify_upload|record>\n",
     );
     return 2;
   }
