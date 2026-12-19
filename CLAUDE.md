@@ -107,6 +107,10 @@ cd EvalServer/src && alembic upgrade head && uvicorn app:app --port 8000 --worke
 **Always work on a branch — never commit directly to `main`, `master`, or
 `develop`.** One branch per feature or fix.
 
+Pushes to `main`, `master` or `develop`, `gh pr merge`, destructive git
+commands (`reset --hard`, `clean`, `restore`, `checkout --`, `stash drop`) and
+`.env` reads are deny rules in `.claude/settings.json`. Change them there.
+
 ```bash
 # Branch naming
 feature/description    fix/description    docs/description
