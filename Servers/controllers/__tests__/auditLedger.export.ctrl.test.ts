@@ -419,6 +419,55 @@ describe("verifyAuditLedger", () => {
     });
   });
 
+  it("falls back to the newest checkpoint's cutoff when the copied entry was pruned", async () => {
+    process.env.LOG_EXPORT_ENABLED = "true";
+    (verifyChain as jest.MockedFunction<any>).mockResolvedValueOnce({
+      status: "intact",
+      totalEntries: 1,
+    });
+    query.mockResolvedValueOnce([
+      {
+        exported_through: "42",
+        last_success_at: new Date("2026-12-18T02:00:00.000Z"),
+        last_attempt_at: new Date("2026-12-18T02:00:00.000Z"),
+        last_error: null,
+        copied_through_time: null,
+        checkpoint_time: new Date("2025-11-18T00:00:00.000Z"),
+      },
+    ]);
+    const res = createRes();
+    await verifyAuditLedger(createReq(), res);
+    expect(query.mock.calls[0][0]).toContain("audit_ledger_retention_checkpoints");
+    expect(res.json.mock.calls[0][0].data.copy).toMatchObject({
+      exportedThrough: 42,
+      copiedThroughTime: "2025-11-18T00:00:00.000Z",
+    });
+  });
+
+  it("falls back to the last success when the copied entry was pruned and no checkpoint is found", async () => {
+    process.env.LOG_EXPORT_ENABLED = "true";
+    (verifyChain as jest.MockedFunction<any>).mockResolvedValueOnce({
+      status: "intact",
+      totalEntries: 1,
+    });
+    query.mockResolvedValueOnce([
+      {
+        exported_through: "42",
+        last_success_at: new Date("2026-12-18T02:00:00.000Z"),
+        last_attempt_at: new Date("2026-12-18T02:00:00.000Z"),
+        last_error: null,
+        copied_through_time: null,
+        checkpoint_time: null,
+      },
+    ]);
+    const res = createRes();
+    await verifyAuditLedger(createReq(), res);
+    expect(res.json.mock.calls[0][0].data.copy).toMatchObject({
+      exportedThrough: 42,
+      copiedThroughTime: "2026-12-18T02:00:00.000Z",
+    });
+  });
+
   it("reports an enabled copy with no progress before the first run", async () => {
     process.env.LOG_EXPORT_ENABLED = "true";
     (verifyChain as jest.MockedFunction<any>).mockResolvedValueOnce({

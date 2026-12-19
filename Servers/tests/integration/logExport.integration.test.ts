@@ -24,6 +24,7 @@ import { GENESIS_HASH, appendToAuditLedger, computeEntryHash } from "../../utils
 import { exportSealedLogs } from "../../services/logExport/exportSealedLogs.service";
 import { pruneAuditLedgerBatch } from "../../utils/auditLedgerRetention.utils";
 import { recordLogExport } from "../../services/logExport/recordLogExport.service";
+import { getLedgerCopyStatus } from "../../services/logExport/copyStatus.service";
 import { manifestObjectName } from "../../services/logExport/format";
 import type { Manifest } from "../../services/logExport/types";
 import { createTestOrganization } from "./helpers";
@@ -482,6 +483,23 @@ describe("exportSealedLogs + recordLogExport", () => {
       expect(Number(row.exported_through)).toBe(p2.id);
       expect(row.rows_pruned_before_copy).toBe(2);
     }
+
+    // The entry the copy reaches is gone: the status shows the checkpoint's
+    // cutoff instead of "nothing copied yet".
+    const [checkpoint] = await query<{ cutoff: Date }>(
+      `SELECT cutoff FROM audit_ledger_retention_checkpoints WHERE organization_id = :org`,
+      { org: orgD },
+    );
+    const wasEnabled = process.env.LOG_EXPORT_ENABLED;
+    process.env.LOG_EXPORT_ENABLED = "true";
+    try {
+      const status = await getLedgerCopyStatus(orgD);
+      expect(status.exportedThrough).toBe(p2.id);
+      expect(status.copiedThroughTime).toBe(new Date(checkpoint.cutoff).toISOString());
+    } finally {
+      if (wasEnabled === undefined) delete process.env.LOG_EXPORT_ENABLED;
+      else process.env.LOG_EXPORT_ENABLED = wasEnabled;
+    }
   });
 
   it("records a failure without moving progress", async () => {
@@ -530,7 +548,13 @@ describe("exportSealedLogs + recordLogExport", () => {
     const m = await exportSealedLogs({ outDir: dir, maxSeals: 20000, now });
     expect(
       m.ranges.find((r) => r.organizationId === orgA && r.logType === "agent_control"),
-    ).toEqual({ organizationId: orgA, logType: "agent_control", from: 1, through: 0, rowsPruned: 0 });
+    ).toEqual({
+      organizationId: orgA,
+      logType: "agent_control",
+      from: 1,
+      through: 0,
+      rowsPruned: 0,
+    });
     await recordLogExport({ manifestPath: join(dir, manifestObjectName(now)) });
 
     for (const logType of ["spend", "guardrail", "agent_control", "audit_ledger"]) {
