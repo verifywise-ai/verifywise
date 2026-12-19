@@ -76,7 +76,7 @@ When `LOG_EXPORT_ENABLED` is true, `prune_sealed_logs` never writes a checkpoint
 
 ### Verify script
 
-`scripts/verify-log-copy.py` (standard library only), run against a downloaded copy of the bucket; also linked from the guide.
+`AIGateway/scripts/verify_log_copy.py` (standard library only), run against a downloaded copy of the bucket; also linked from the guide.
 - Per seal file: `sha256(text) = row_hash` per row; `sha256(join(row_hash, ","))` = `batch_hash`; `seal_hash` recomputed with the `ai_gateway_log_seal_hash` formula; `prev_seal_hash` links to the previous file; seq gaps and `rows_pruned` seals reported.
 - Ledger: `sha256(text) = entry_hash`, each `prev_hash` links to the entry before it (from the checkpoint's anchor after a prune); id gaps reported.
 - Manifest checksums match the files.
