@@ -196,6 +196,8 @@ spec:
             {{- include "verifywise.logExportDbEnv" . | nindent 12 }}
             - name: LOG_EXPORT_MAX_SEALS
               value: {{ $le.maxSealsPerRun | quote }}
+            - name: LOG_EXPORT_MAX_LEDGER_ENTRIES
+              value: {{ $le.maxLedgerEntriesPerRun | quote }}
             volumeMounts:
             - { name: export, mountPath: /export }
             securityContext:

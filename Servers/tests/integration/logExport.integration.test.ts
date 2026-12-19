@@ -499,6 +499,59 @@ describe("exportSealedLogs + recordLogExport", () => {
     }
   });
 
+  it("spreads the ledger over runs under maxLedgerEntries and reaches the end", async () => {
+    // Catch every organization up first: the limit is shared by all of them.
+    const exportAndRecord = async (maxLedgerEntries?: number) => {
+      const dir = tempDir();
+      const now = new Date();
+      const m = await exportSealedLogs({ outDir: dir, maxSeals: 20000, maxLedgerEntries, now });
+      await recordLogExport({ manifestPath: join(dir, manifestObjectName(now)) });
+      return { dir, m };
+    };
+    await exportAndRecord();
+
+    const orgE = await createTestOrganization(`Log export E ${Date.now()}`);
+    extraOrgs.push(orgE);
+    const e1 = await insertLedgerRow(orgE, "3 hours", "first", GENESIS_HASH);
+    const e2 = await insertLedgerRow(orgE, "3 hours", "second", e1.hash);
+    const e3 = await insertLedgerRow(orgE, "3 hours", "third", e2.hash);
+
+    const copied: any[] = [];
+    const rangesE = [];
+    for (const expected of [[e1, e2], [e3]]) {
+      const { dir, m } = await exportAndRecord(2);
+      const range = m.ranges.find((r) => r.organizationId === orgE && r.logType === "audit_ledger");
+      rangesE.push(range);
+      const paths = m.files.map((f) => f.path).filter((p) => p.includes(`/org-${orgE}/`));
+      expect(paths).toHaveLength(1);
+      const lines = readLines(dir, paths[0]);
+      expect(lines.map((l) => l.id)).toEqual(expected.map((e) => e.id));
+      copied.push(...lines);
+      expect(Number((await progress(orgE, "audit_ledger")).exported_through)).toBe(
+        expected[expected.length - 1].id,
+      );
+    }
+    expect(rangesE).toEqual([
+      { organizationId: orgE, logType: "audit_ledger", from: 1, through: e2.id, rowsPruned: 0 },
+      {
+        organizationId: orgE,
+        logType: "audit_ledger",
+        from: e2.id + 1,
+        through: e3.id,
+        rowsPruned: 0,
+      },
+    ]);
+
+    // The two runs together hold the whole chain, each entry hashing to itself.
+    let prev = GENESIS_HASH;
+    for (const line of copied) {
+      expect(sha256(line.text)).toBe(line.entry_hash);
+      expect(line.prev_hash).toBe(prev);
+      prev = line.entry_hash;
+    }
+    expect(prev).toBe(e3.hash);
+  });
+
   it("records a failure without moving progress", async () => {
     const before = await progress(orgA, "spend");
     await recordLogExport({ manifestPath: "", error: "upload" });

@@ -15,6 +15,11 @@
  * - ledger/org-<id>/checkpoint-<pruned_through_id>.json: retention
  *   checkpoints, so a copy that starts after a prune still verifies.
  *
+ * Both parts have a per-run limit (maxSeals, maxLedgerEntries) shared by all
+ * organizations, so a first backfill spreads over several runs. An
+ * organization the limit cuts gets a range through the last whole seal or
+ * entry written; one the limit leaves with nothing gets no range.
+ *
  * It reads only; progress moves in recordLogExport, after the upload.
  */
 import { createHash } from "crypto";
@@ -45,10 +50,18 @@ const LEDGER_MIN_AGE_MS = 60 * 60 * 1000;
 const PENDING_HASH = "pending".padEnd(64, "0");
 const WRITE_CHUNK_BYTES = 1 << 20;
 
+/** Ledger entries one run copies at most when the caller sets no limit. */
+export const DEFAULT_MAX_LEDGER_ENTRIES = 200000;
+
 export interface ExportOptions {
   outDir: string;
   /** Stop after this many seals in this run (all organizations and types). */
   maxSeals: number;
+  /**
+   * Stop after this many audit ledger entries in this run (all organizations).
+   * Default DEFAULT_MAX_LEDGER_ENTRIES.
+   */
+  maxLedgerEntries?: number;
   now: Date;
 }
 
@@ -345,14 +358,19 @@ interface CheckpointRow {
 
 const iso = (d: Date | string): string => (d instanceof Date ? d.toISOString() : String(d));
 
+/**
+ * Exports one organization's ledger entries and checkpoints past `stored`,
+ * writing at most `budget` entries. Answers how many entries it wrote.
+ */
 async function exportLedgerOrg(
   run: ExportRun,
   organizationId: number,
   stored: number,
   hasProgressRow: boolean,
   cutoff: Date,
-): Promise<void> {
-  await snapshot(async (transaction) => {
+  budget: number,
+): Promise<number> {
+  return snapshot(async (transaction) => {
     // audit_ledger has row-level security under the app role.
     await select(
       `SELECT set_config('app.current_org', :org, true)`,
@@ -376,20 +394,81 @@ async function exportLedgerOrg(
       { org: organizationId },
       transaction,
     );
-    if (!any.found && !checkpoints.length && !hasProgressRow) return;
+    if (!any.found && !checkpoints.length && !hasProgressRow) return 0;
+
+    // Entries older than the cutoff, stopping at the first one that is not
+    // (ids and times are close to but not strictly in step), or once the
+    // run's budget is spent and another entry is waiting (`capped`).
+    let first = 0;
+    let last = 0;
+    let written = 0;
+    let capped = false;
+    const fill = async (file: ExportFile) => {
+      let cursor = stored;
+      for (;;) {
+        // One row past the budget tells a cut range from one that is done.
+        const limit = Math.min(LEDGER_PAGE_SIZE, budget - written + 1);
+        const rows = await select<Record<string, any>>(
+          `SELECT id, entry_type, user_id, occurred_at, event_type, entity_type, entity_id,
+                  action, field_name, old_value, new_value, description, entry_hash, prev_hash
+             FROM audit_ledger
+            WHERE organization_id = :org AND id > :cursor
+            ORDER BY id
+            LIMIT :limit`,
+          { org: organizationId, cursor, limit },
+          transaction,
+        );
+        for (const row of rows) {
+          const occurred =
+            row.occurred_at instanceof Date ? row.occurred_at : new Date(row.occurred_at);
+          if (occurred >= cutoff || trimHash(row.entry_hash) === PENDING_HASH) return;
+          if (written >= budget) {
+            capped = true;
+            return;
+          }
+          const id = Number(row.id);
+          await file.line({
+            id,
+            text: entryHashText(ledgerRowHashPayload(row)),
+            entry_hash: trimHash(row.entry_hash),
+            prev_hash: trimHash(row.prev_hash),
+          });
+          if (!first) first = id;
+          last = id;
+          written += 1;
+        }
+        if (rows.length < limit) return;
+        cursor = Number(rows[rows.length - 1].id);
+      }
+    };
+    // The name carries the first and last id, known once written.
+    await run.write(`ledger/org-${organizationId}/entries-partial.jsonl`, fill, () =>
+      last ? ledgerEntriesObjectName(organizationId, first, last) : null,
+    );
+
+    // No budget left for an organization with entries waiting: no range, so
+    // its status does not read as copied (like seals past maxSeals).
+    if (capped && !last) return 0;
 
     // Checkpoints past what was copied: their anchors start the copy's chain.
     // Rows they deleted entirely past the stored progress were never copied.
-    // The range then reaches at least the latest such checkpoint, so progress
+    // A complete range reaches at least the latest such checkpoint, so progress
     // moves past it and these rows are counted once, even with no entry left.
+    // A range the budget cut ends at its last entry, and takes only the
+    // checkpoints up to it: it never claims ids it did not write.
+    const pastStored = checkpoints.filter((c) => Number(c.pruned_through_id) > stored);
+    const latestCheckpoint = pastStored.reduce(
+      (max, c) => Math.max(max, Number(c.pruned_through_id)),
+      0,
+    );
+    const through = capped ? last : Math.max(last || stored, latestCheckpoint);
+
     let rowsPruned = 0;
-    let checkpointThrough = 0;
     const latestByThrough = new Map<number, CheckpointRow>();
-    for (const c of checkpoints) {
+    for (const c of pastStored) {
       const prunedThrough = Number(c.pruned_through_id);
-      if (prunedThrough <= stored) continue;
+      if (prunedThrough > through) continue;
       latestByThrough.set(prunedThrough, c);
-      checkpointThrough = Math.max(checkpointThrough, prunedThrough);
       const prev = Number(c.prev_through ?? 0);
       if (prev >= stored && prev < prunedThrough) rowsPruned += Number(c.rows_deleted);
     }
@@ -407,57 +486,19 @@ async function exportLedgerOrg(
       );
     }
 
-    // Entries older than the cutoff, stopping at the first one that is not
-    // (ids and times are close to but not strictly in step).
-    let first = 0;
-    let last = 0;
-    const fill = async (file: ExportFile) => {
-      let cursor = stored;
-      for (;;) {
-        const rows = await select<Record<string, any>>(
-          `SELECT id, entry_type, user_id, occurred_at, event_type, entity_type, entity_id,
-                  action, field_name, old_value, new_value, description, entry_hash, prev_hash
-             FROM audit_ledger
-            WHERE organization_id = :org AND id > :cursor
-            ORDER BY id
-            LIMIT :limit`,
-          { org: organizationId, cursor, limit: LEDGER_PAGE_SIZE },
-          transaction,
-        );
-        for (const row of rows) {
-          const occurred =
-            row.occurred_at instanceof Date ? row.occurred_at : new Date(row.occurred_at);
-          if (occurred >= cutoff || trimHash(row.entry_hash) === PENDING_HASH) return;
-          const id = Number(row.id);
-          await file.line({
-            id,
-            text: entryHashText(ledgerRowHashPayload(row)),
-            entry_hash: trimHash(row.entry_hash),
-            prev_hash: trimHash(row.prev_hash),
-          });
-          if (!first) first = id;
-          last = id;
-        }
-        if (rows.length < LEDGER_PAGE_SIZE) return;
-        cursor = Number(rows[rows.length - 1].id);
-      }
-    };
-    // The name carries the first and last id, known once written.
-    await run.write(`ledger/org-${organizationId}/entries-partial.jsonl`, fill, () =>
-      last ? ledgerEntriesObjectName(organizationId, first, last) : null,
-    );
-
     run.ranges.push({
       organizationId,
       logType: "audit_ledger",
       from: stored + 1,
-      through: Math.max(last || stored, checkpointThrough),
+      through,
       rowsPruned,
     });
+    return written;
   });
 }
 
-async function exportLedger(run: ExportRun, now: Date): Promise<void> {
+async function exportLedger(run: ExportRun, now: Date, maxEntries: number): Promise<void> {
+  let remaining = maxEntries;
   const cutoff = new Date(now.getTime() - LEDGER_MIN_AGE_MS);
   const orgs = await select<{ id: number; stored: string | number | null }>(
     `SELECT o.id, e.exported_through AS stored
@@ -468,12 +509,13 @@ async function exportLedger(run: ExportRun, now: Date): Promise<void> {
     {},
   );
   for (const org of orgs) {
-    await exportLedgerOrg(
+    remaining -= await exportLedgerOrg(
       run,
       Number(org.id),
       Number(org.stored ?? 0),
       org.stored !== null,
       cutoff,
+      remaining,
     );
   }
 }
@@ -487,16 +529,20 @@ async function exportLedger(run: ExportRun, now: Date): Promise<void> {
 export async function exportSealedLogs({
   outDir,
   maxSeals,
+  maxLedgerEntries = DEFAULT_MAX_LEDGER_ENTRIES,
   now,
 }: ExportOptions): Promise<Manifest> {
   if (!Number.isInteger(maxSeals) || maxSeals < 1) {
     throw new Error("maxSeals must be a positive whole number");
   }
+  if (!Number.isInteger(maxLedgerEntries) || maxLedgerEntries < 1) {
+    throw new Error("maxLedgerEntries must be a positive whole number");
+  }
   await fs.mkdir(outDir, { recursive: true });
   const run = new ExportRun(outDir);
 
   await exportGateway(run, maxSeals);
-  await exportLedger(run, now);
+  await exportLedger(run, now, maxLedgerEntries);
 
   const manifest: Manifest = {
     version: 1,

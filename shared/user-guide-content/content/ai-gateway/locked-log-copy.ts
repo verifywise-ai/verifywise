@@ -55,7 +55,7 @@ export const lockedLogCopyContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The first run starts with the first seal, so a deployment that has been running for a while gets its older logs copied too. One run copies at most 20,000 seals by default. The rest follow on later nights. The job only adds files to the bucket. It never replaces or deletes one.',
+      text: 'The first run starts with the first seal, so a deployment that has been running for a while gets its older logs copied too. One run copies at most 20,000 seals and 200,000 audit ledger entries by default. The rest follow on later nights. The job only adds files to the bucket. It never replaces or deletes one.',
     },
     {
       type: 'heading',
@@ -184,6 +184,7 @@ gcloud iam service-accounts add-iam-policy-binding \\
         { value: '`logExport.bucketUrl`', description: '`gs://bucket[/prefix]` or `s3://bucket[/prefix]`. Required when enabled.' },
         { value: '`logExport.schedule`', description: 'When the job runs. Default `30 2 * * *`. Only one run at a time.' },
         { value: '`logExport.maxSealsPerRun`', description: 'Most seals copied per run. Default `20000`.' },
+        { value: '`logExport.maxLedgerEntriesPerRun`', description: 'Most audit ledger entries copied per run, across organizations. Default `200000`.' },
         { value: '`logExport.createServiceAccount`, `logExport.serviceAccountName`', description: 'Have the chart create the service account (`verifywise-log-export` by default), or name one you already manage.' },
         { value: '`logExport.serviceAccountAnnotations`', description: 'The Workload Identity or IRSA annotation.' },
         { value: '`logExport.scratchSizeLimit`', description: 'Scratch space in the job\'s pod for the export. Default `20Gi`.' },

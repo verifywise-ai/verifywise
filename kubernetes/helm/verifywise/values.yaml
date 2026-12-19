@@ -120,6 +120,8 @@ logExport:
   schedule: "30 2 * * *"
   # Upper bound of seals copied per run; the rest follow on the next runs.
   maxSealsPerRun: 20000
+  # Upper bound of audit ledger entries copied per run, across organizations.
+  maxLedgerEntriesPerRun: 200000
   # Use an existing service account, or set createServiceAccount to have the
   # chart create one (named verifywise-log-export unless serviceAccountName is set).
   serviceAccountName: ""
