@@ -146,6 +146,7 @@ fine unasked; `gh pr create` is not.
 - **Minimum coverage:** 80%
 - **Frontend:** `cd Clients && npx vitest run` (Vitest — `npm run test` is `vitest watch` and never exits)
 - **Backend:** `cd Servers && npm run test` (Jest — this is `test:unit`; it *excludes* `tests/integration/`, which must be run separately)
+- **Changed files only:** `node scripts/claude/check.mjs` runs prettier, typecheck, eslint and the related tests of `Clients/` and `Servers/` against `origin/develop`. Claude Code's Stop and push hooks run it too (`docs/technical/guides/claude-checks.md`).
 
 ---
 

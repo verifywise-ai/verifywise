@@ -25,6 +25,29 @@
         ],
         "matcher": ""
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/claude-checks.mjs\"",
+            "timeout": 900
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/claude-checks.mjs\"",
+            "timeout": 900
+          }
+        ]
+      }
     ]
   },
   "permissions": {
@@ -60,7 +83,10 @@
       "Bash(git push * main*)",
       "Bash(git push *:develop*)",
       "Bash(git push *:master*)",
-      "Bash(git push *:main*)"
+      "Bash(git push *:main*)",
+      "Edit(/scripts/claude/check.mjs)",
+      "Edit(/.claude/hooks/**)",
+      "Edit(/.claude/settings.json)"
     ]
   }
 }
