@@ -255,6 +255,7 @@ An optional nightly copy of the sealed AI Gateway logs and the audit ledger into
 - Set `LOG_EXPORT_ENABLED` and `LOG_EXPORT_BUCKET_URL` on the backend, the worker and the AI Gateway (the worker runs the audit ledger cleanup).
 - The copy job reads the same database variables as the backend. The bucket has no key in any variable: the job uses the pod's service account (GKE Workload Identity or EKS IRSA) or the host's cloud identity.
 - On Helm these map to `logExport.enabled`, `logExport.bucketUrl` and `logExport.maxSealsPerRun`.
+- Helm only: `logExport.activeDeadlineSeconds` (default `21600`, 6 hours) stops a run that takes longer and counts it as failed. The job runs one at a time, so without it a hung upload would block every later run. Raise it if a large first copy needs more time.
 
 ```bash
 LOG_EXPORT_ENABLED=true

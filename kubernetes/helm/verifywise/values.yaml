@@ -136,6 +136,10 @@ logExport:
   # Scratch space for the export, kept in the pod.
   scratchSizeLimit: 20Gi
   backoffLimit: 2
+  # A run that takes longer than this (seconds) is stopped and counts as
+  # failed. With one run at a time, a hung upload would otherwise block every
+  # later run. Default 6 hours.
+  activeDeadlineSeconds: 21600
 
 # ---------------------------------------------------------------------------
 # Public frontend URL

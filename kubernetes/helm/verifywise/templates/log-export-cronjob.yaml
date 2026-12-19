@@ -170,6 +170,8 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: {{ $le.backoffLimit }}
+      # A hung run would otherwise block every later one (concurrencyPolicy: Forbid).
+      activeDeadlineSeconds: {{ $le.activeDeadlineSeconds | default 21600 | int }}
       template:
         metadata:
           labels:
