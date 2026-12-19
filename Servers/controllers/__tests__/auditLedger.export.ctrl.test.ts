@@ -449,7 +449,8 @@ describe("verifyAuditLedger", () => {
           copiedThroughTime: null,
           lastSuccessAt: null,
           lastAttemptAt: null,
-          lastError: "Could not read the copy status.",
+          lastError: null,
+          statusUnavailable: true,
         },
       },
     });

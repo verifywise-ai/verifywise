@@ -1321,6 +1321,7 @@ export const de: Record<string, string> = {
     "Entfernte Datensätze bleiben in Ihrem gesperrten Bucket. Die Bereinigung wartet auf die Kopie.",
   "Learn more": "Mehr erfahren",
   "Nothing copied yet.": "Noch nichts kopiert.",
+  "Could not read the copy status.": "Der Status der Kopie konnte nicht gelesen werden.",
 };
 
 export const fr: Record<string, string> = {
@@ -2632,6 +2633,7 @@ export const fr: Record<string, string> = {
     "Les enregistrements supprimés restent dans votre bucket verrouillé. Le nettoyage attend la copie.",
   "Learn more": "En savoir plus",
   "Nothing copied yet.": "Rien n'a encore été copié.",
+  "Could not read the copy status.": "Impossible de lire l'état de la copie.",
 };
 
 export const es: Record<string, string> = {
@@ -3937,4 +3939,5 @@ export const es: Record<string, string> = {
     "Los registros eliminados permanecen en su bucket bloqueado. La limpieza espera a la copia.",
   "Learn more": "Más información",
   "Nothing copied yet.": "Aún no se ha copiado nada.",
+  "Could not read the copy status.": "No se pudo leer el estado de la copia.",
 };

@@ -17,6 +17,8 @@ export interface LedgerCopyStatus {
   lastAttemptAt: string | null;
   /** A fixed text per failed step (never raw error output). */
   lastError: string | null;
+  /** Set when the status itself could not be read; the other fields are empty. */
+  statusUnavailable?: true;
 }
 
 export function isLogExportEnabled(): boolean {

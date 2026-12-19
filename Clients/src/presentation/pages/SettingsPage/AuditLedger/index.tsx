@@ -130,7 +130,8 @@ export default function AuditLedger() {
 
   const { t } = useTranslation();
   const lockedCopy = verifyResult?.copy;
-  const copyWarning = lockedCopy?.enabled ? lockedCopyWarning([lockedCopy]) : null;
+  const copyWarning =
+    lockedCopy?.enabled && !lockedCopy.statusUnavailable ? lockedCopyWarning([lockedCopy]) : null;
   const [isExporting, setIsExporting] = useState(false);
   // Cancels a running export when the page unmounts, so it neither keeps
   // streaming nor downloads a file after the user has left.
@@ -318,7 +319,9 @@ export default function AuditLedger() {
                 sx={{ fontSize: 13, color: theme.palette.text.secondary }}
                 data-testid="ledger-locked-copy"
               >
-                {lockedCopy.copiedThroughTime
+                {lockedCopy.statusUnavailable
+                  ? t("Could not read the copy status.")
+                  : lockedCopy.copiedThroughTime
                   ? fill(t("Copied to your locked bucket through {time}."), {
                       time: formatDate(new Date(lockedCopy.copiedThroughTime), {
                         includeTime: true,

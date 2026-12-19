@@ -106,15 +106,16 @@ export async function getAuditLedger(req: Request, res: Response): Promise<any> 
   }
 }
 
-// Shown as the last copy's failure, so a status read that fails never hides
-// the chain result.
+// A status read that fails never hides the chain result. The page says only
+// that the status could not be read: nothing is known about the copy itself.
 const COPY_STATUS_UNREADABLE: LedgerCopyStatus = {
   enabled: true,
   exportedThrough: 0,
   copiedThroughTime: null,
   lastSuccessAt: null,
   lastAttemptAt: null,
-  lastError: "Could not read the copy status.",
+  lastError: null,
+  statusUnavailable: true,
 };
 
 async function readLedgerCopyStatus(organizationId: number): Promise<LedgerCopyStatus> {

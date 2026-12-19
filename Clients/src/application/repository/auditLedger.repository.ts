@@ -55,6 +55,8 @@ export interface LedgerCopyStatus {
   lastSuccessAt: string | null;
   lastAttemptAt: string | null;
   lastError: string | null;
+  /** Set when the server could not read the copy's status. */
+  statusUnavailable?: boolean;
 }
 
 interface GetAuditLedgerParams {

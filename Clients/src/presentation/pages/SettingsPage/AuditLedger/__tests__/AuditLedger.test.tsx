@@ -279,6 +279,24 @@ describe("AuditLedger", () => {
         ),
       ).toBeInTheDocument();
     });
+
+    it("says only that the status could not be read, without a failed-copy warning", () => {
+      withCopy(
+        copy({
+          exportedThrough: 0,
+          copiedThroughTime: null,
+          lastSuccessAt: null,
+          lastAttemptAt: null,
+          statusUnavailable: true,
+        }),
+      );
+      renderWithProviders(<AuditLedger />);
+      expect(screen.getByTestId("ledger-locked-copy")).toHaveTextContent(
+        /^Could not read the copy status\.$/,
+      );
+      expect(screen.queryByText(/The last copy failed/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Database cleanup waits/)).not.toBeInTheDocument();
+    });
   });
 
   it("calls verify when the Verify chain button is clicked", () => {
