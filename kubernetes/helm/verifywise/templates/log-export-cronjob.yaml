@@ -37,9 +37,20 @@ data:
   upload.sh: |
     #!/bin/sh
     # Step 2 of the nightly locked copy: put the exported files into the bucket.
-    # Never replaces an object. An object that already exists is accepted as it
-    # is (writes are atomic, so it is complete). On any failure it writes the
-    # step code to /export/error.txt and exits 0; the record container reports it.
+    # Never replaces an object. Every object is size-checked against the local
+    # file, including one that was already in the bucket before this run: a
+    # run that failed its size check must not be accepted by the retry. A
+    # mismatch stops with verify_upload and no manifest is recorded, so the
+    # prune hold stays. A false failure only holds rows and shows a warning; a
+    # false success would let rows be deleted.
+    # Known limitation: if a seal file legitimately changed between a failed run
+    # and its retry (a row removed with a removal record), the object already in
+    # the bucket no longer matches and the copy stops until an operator steps
+    # in. Rows are kept, not lost. The operator inspects the object and, only if
+    # it is a stale partial copy and the bucket's lock allows it, deals with it
+    # in the cloud account. VerifyWise cannot change the bucket.
+    # On any failure it writes the step code to /export/error.txt and exits 0;
+    # the record container reports it.
     set -u
     EXPORT_DIR=/export
     ERROR_FILE="$EXPORT_DIR/error.txt"
@@ -56,6 +67,7 @@ data:
     if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
       exit 0
     fi
+    MANIFEST="$1"
 
     base="${BUCKET_URL%/}"
     case "$base" in
@@ -73,17 +85,15 @@ data:
 
     case "$base" in
       gs://*)
-        while IFS= read -r key; do
-          [ -n "$key" ] || continue
-          url="$base/$key"
-          if gcloud storage ls "$url" > /dev/null 2>&1; then
-            continue
+        put() {
+          url="$base/$1"
+          if ! gcloud storage ls "$url" > /dev/null 2>&1; then
+            gcloud storage cp --no-clobber "$EXPORT_DIR/$1" "$url" > /dev/null || stop upload
           fi
-          gcloud storage cp --no-clobber "$EXPORT_DIR/$key" "$url" > /dev/null || stop upload
-          want="$(wc -c < "$EXPORT_DIR/$key" | tr -d ' ')"
+          want="$(wc -c < "$EXPORT_DIR/$1" | tr -d ' ')"
           got="$(gcloud storage objects describe "$url" --format='value(size)')" || stop verify_upload
           [ "$got" = "$want" ] || stop verify_upload
-        done < "$LIST"
+        }
         ;;
       s3://*)
         rest="${base#s3://}"
@@ -92,22 +102,41 @@ data:
         case "$rest" in
           */*) prefix="${rest#*/}/" ;;
         esac
-        while IFS= read -r key; do
-          [ -n "$key" ] || continue
-          objkey="$prefix$key"
-          if out="$(aws s3api put-object --bucket "$bucket" --key "$objkey" --body "$EXPORT_DIR/$key" --if-none-match '*' 2>&1)"; then
-            want="$(wc -c < "$EXPORT_DIR/$key" | tr -d ' ')"
-            got="$(aws s3api head-object --bucket "$bucket" --key "$objkey" --query ContentLength --output text)" || stop verify_upload
-            [ "$got" = "$want" ] || stop verify_upload
-          else
+        put() {
+          objkey="$prefix$1"
+          if ! out="$(aws s3api put-object --bucket "$bucket" --key "$objkey" --body "$EXPORT_DIR/$1" --if-none-match '*' 2>&1)"; then
             case "$out" in
               *PreconditionFailed*|*"(412)"*) ;;
               *) stop upload ;;
             esac
           fi
-        done < "$LIST"
+          want="$(wc -c < "$EXPORT_DIR/$1" | tr -d ' ')"
+          got="$(aws s3api head-object --bucket "$bucket" --key "$objkey" --query ContentLength --output text)" || stop verify_upload
+          [ "$got" = "$want" ] || stop verify_upload
+        }
         ;;
     esac
+
+    while IFS= read -r key; do
+      [ -n "$key" ] || continue
+      case "$key" in
+        */manifest.json) ;;
+        *) put "$key" ;;
+      esac
+    done < "$LIST"
+
+    # Every file the manifest names must have been checked above. Only then is
+    # the manifest itself put in the bucket and recorded.
+    grep -o '"path": *"[^"]*"' "$MANIFEST" | sed 's/^"path": *"//; s/"$//' > "$LIST.paths" || true
+    while IFS= read -r path; do
+      [ -n "$path" ] || continue
+      grep -qxF -- "$path" "$LIST.data" || stop verify_upload
+    done < "$LIST.paths"
+
+    while IFS= read -r key; do
+      [ -n "$key" ] || continue
+      put "$key"
+    done < "$LIST.manifest"
     exit 0
   record.sh: |
     #!/bin/sh
@@ -178,11 +207,16 @@ spec:
             env:
             - name: BUCKET_URL
               value: {{ $le.bucketUrl | quote }}
+            # Composite uploads break size and hash checks on locked buckets.
+            - name: CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED
+              value: "False"
             volumeMounts:
             - { name: export, mountPath: /export }
             - { name: scripts, mountPath: /scripts, readOnly: true }
             securityContext:
               allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
           containers:
           - name: record
             image: {{ $backendImage | quote }}

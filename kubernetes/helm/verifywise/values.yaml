@@ -128,7 +128,8 @@ logExport:
   # IRSA: eks.amazonaws.com/role-arn: arn:aws:iam::<account>:role/<role>
   serviceAccountAnnotations: {}
   # Uploader images, chosen by the bucket scheme. The S3 upload needs an
-  # AWS CLI version that supports --if-none-match on put-object.
+  # AWS CLI version that supports --if-none-match on put-object. The cloud-sdk
+  # image is amd64 only, so the job needs an amd64 node.
   uploaderImage:
     gcs: google/cloud-sdk:596.0.1-slim
     s3: amazon/aws-cli:2.44.5

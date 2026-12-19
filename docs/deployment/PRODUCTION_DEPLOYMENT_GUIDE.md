@@ -439,13 +439,13 @@ crontab -e
 
 ## Locked copy of logs
 
-VerifyWise can copy its sealed AI Gateway logs and the audit ledger to a bucket you own once a night. If the bucket has a retention lock, the copies cannot be changed or deleted by anyone, including whoever runs VerifyWise, until the retention period ends. The copy only adds objects. It never replaces or deletes one, and an object that is already in the bucket is left as it is.
+VerifyWise can copy its sealed AI Gateway logs and the audit ledger to a bucket you own once a night. If the bucket has a retention lock, the copies cannot be changed or deleted by anyone, including whoever runs VerifyWise, until the retention period ends. The copy only adds objects. It never replaces or deletes one, and an object that is already in the bucket is left as it is, after its size is checked against the exported file.
 
 Each run has three steps: export the new files from the database, upload them, and record the result. Progress only moves forward after the upload has been checked, so a failed night is retried in full the next night. The error shows in the app.
 
 ### Prepare the bucket
 
-1. Create a bucket and turn on its retention lock: Bucket Lock with a retention policy on GCS, or Object Lock on S3 (create the bucket with Object Lock and set a default retention). Pick a retention period that fits your records policy; it cannot be shortened after you lock it.
+1. Create a bucket and turn on its retention lock: Bucket Lock with a retention policy on GCS, or Object Lock on S3 (create the bucket with Object Lock and set a default retention in **Compliance** mode; Governance mode can be bypassed by users who hold the bypass permission, so it does not give the same guarantee). Pick a retention period that fits your records policy; it cannot be shortened after you lock it.
 2. Give the identity that runs the job permission to create objects and read their metadata, and nothing else. On GCS that is `storage.objects.create` and `storage.objects.get` (and `storage.objects.list` for the exists check). On S3 it is `s3:PutObject` and `s3:GetObject`.
 
 ### Kubernetes (Helm)
@@ -469,7 +469,10 @@ The chart adds a CronJob named `log-export` (schedule `30 2 * * *` by default, o
 Compose has no scheduler, so run the three steps yourself, for example from the host's cron. Set `LOG_EXPORT_ENABLED=true` and `LOG_EXPORT_BUCKET_URL` in your env file first, then:
 
 ```bash
-# 1. Export into a scratch folder
+# 0. Start from an empty scratch folder every night
+rm -rf /var/lib/verifywise-export && mkdir -p /var/lib/verifywise-export
+
+# 1. Export into the scratch folder
 docker compose run --rm -v /var/lib/verifywise-export:/export backend \
   node dist/scripts/exportSealedLogs.js --out /export
 
@@ -481,7 +484,25 @@ docker compose run --rm -v /var/lib/verifywise-export:/export backend \
   sh -c 'node dist/scripts/recordLogExport.js --manifest /export/runs/*/manifest.json'
 ```
 
-Use a fresh, empty scratch folder each night. If a step fails, record the failure instead of step 3 so it shows in the app: `node dist/scripts/recordLogExport.js --failed upload` (also `export`, `verify_upload` or `record`). Compare file sizes against `manifest.json` after the upload if you want the same check the Helm job makes.
+For S3, replace step 2 with a file-by-file upload that refuses to replace an object, and put the manifest last:
+
+```bash
+cd /var/lib/verifywise-export
+for f in $(find . -type f ! -name manifest.json | sed 's|^\./||' | sort) $(find runs -name manifest.json); do
+  aws s3api put-object --bucket my-company-verifywise-logs --key "prod/$f" \
+    --body "$f" --if-none-match '*' > /dev/null || echo "not written (already there or failed): $f"
+done
+```
+
+Then check every object's size against the file in the scratch folder (`aws s3api head-object --query ContentLength`), including the ones that were already there, before step 3. If a size differs or a file named in `manifest.json` is missing, do not run step 3. Record the failure instead so it shows in the app: `node dist/scripts/recordLogExport.js --failed verify_upload` (also `export`, `upload` or `record`, for a failure in another step).
+
+The Helm job makes the same size check on every object, and it makes sure every file listed in `manifest.json` was uploaded before it records the copy.
+
+### When a copy stops on a size mismatch
+
+The job compares the size of every object in the bucket with the exported file, including objects that an earlier run already put there. If they differ, the run records `verify_upload`, nothing is marked as copied, and the rows stay in the database. This also happens if a seal file legitimately changed between a failed run and its retry (a row was removed with a removal record): the object in the bucket is then the old version, and the copy stops until an operator steps in. Rows are kept, not lost.
+
+Inspect the object in the bucket. Only if it is a stale partial copy, and the bucket's lock allows it, deal with it in your cloud account. VerifyWise cannot change the bucket.
 
 ---
 
