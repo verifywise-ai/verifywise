@@ -12,7 +12,8 @@ from typing import Optional
 
 from sqlalchemy import text
 
-from crud import log_seal_anchor
+from config import settings
+from crud import log_export, log_seal_anchor
 from crud.purge import PartialPurgeError
 from database.db import get_db
 
@@ -234,7 +235,8 @@ async def prune_sealed_logs(
     up to that seal are deleted in batches, each committed on its own with
     the 'retention' delete setting the guard trigger checks. A row older than
     the cutoff in a seal that also holds newer rows stays until the whole seal
-    is old enough.
+    is old enough. With LOG_EXPORT_ENABLED, no checkpoint goes past the last
+    seal the locked copy holds (crud/log_export.py): rows wait for the copy.
 
     Returns {"deleted", "batches", "capped"}; raises PartialPurgeError after a failure
     with the rows already deleted.
@@ -243,12 +245,18 @@ async def prune_sealed_logs(
     await seal_org(org_id, log_type, max_calls=PRUNE_SEAL_MAX_CALLS)
 
     async with get_db() as db:
+        max_seq = (
+            await log_export.exported_through(db, org_id, log_type)
+            if settings.log_export_enabled
+            else 2147483647
+        )
         target = (
             await db.execute(
                 text(
                     """
                     SELECT seq, through_id FROM ai_gateway_log_seals
                     WHERE organization_id = :org_id AND log_type = :log_type
+                      AND seq <= :max_seq
                       AND seq < COALESCE((
                           SELECT min(seq) FROM ai_gateway_log_seals
                           WHERE organization_id = :org_id AND log_type = :log_type
@@ -256,7 +264,7 @@ async def prune_sealed_logs(
                     ORDER BY seq DESC LIMIT 1
                     """
                 ),
-                {"org_id": org_id, "log_type": log_type, "cutoff": cutoff},
+                {"org_id": org_id, "log_type": log_type, "cutoff": cutoff, "max_seq": max_seq},
             )
         ).mappings().first()
         latest = (
@@ -357,8 +365,10 @@ async def _latest_checkpoint(db, org_id: int, log_type: str):
 
 
 async def get_status(org_id: int) -> dict:
-    """What is sealed per log type, without recomputing any hash, and how far
-    the copy in the second database reaches (see crud/log_seal_anchor.py)."""
+    """What is sealed per log type, without recomputing any hash, how far
+    the copy in the second database reaches (see crud/log_seal_anchor.py), and
+    how far the locked copy in the customer's bucket reaches
+    (crud/log_export.py)."""
     out = []
     async with get_db() as db:
         local_latest = {
@@ -375,9 +385,9 @@ async def get_status(org_id: int) -> dict:
                 )
             ).mappings().all()
         }
-        anchor = await log_seal_anchor.get_status(
-            org_id, {t: local_latest.get(t, 0) for t in LOG_TYPES}
-        )
+        latest_seq = {t: local_latest.get(t, 0) for t in LOG_TYPES}
+        anchor = await log_seal_anchor.get_status(org_id, latest_seq)
+        export = await log_export.export_status(org_id, latest_seq)
         for log_type in LOG_TYPES:
             last = (
                 await db.execute(
@@ -419,7 +429,7 @@ async def get_status(org_id: int) -> dict:
                     "copies_beyond": copied["beyond"] if copied else 0,
                 }
             )
-    return {"log_types": out, "copy": anchor["status"]}
+    return {"log_types": out, "copy": anchor["status"], "export": export}
 
 
 async def _removals(db, org_id: int, log_type: str) -> list[dict]:
