@@ -206,6 +206,9 @@ services:
       # Optional second database that keeps a copy of every log seal (set up
       # with AIGateway/scripts/log_seal_anchor.sql). Empty: off.
       - LOG_SEAL_ANCHOR_DATABASE_URL=${LOG_SEAL_ANCHOR_DATABASE_URL:-}
+      # The locked copy switch, which turns on the cleanup hold.
+      - LOG_EXPORT_ENABLED=${LOG_EXPORT_ENABLED:-false}
+      - LOG_EXPORT_BUCKET_URL=${LOG_EXPORT_BUCKET_URL:-}
     restart: unless-stopped
 
 volumes:
