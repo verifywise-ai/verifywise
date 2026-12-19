@@ -152,4 +152,5 @@ jobs:
             tests/test_provider_timeout.py \
             tests/test_db_pool_settings.py \
             tests/test_proxy_embeddings_shape.py \
+            tests/test_verify_log_copy.py \
             -v
