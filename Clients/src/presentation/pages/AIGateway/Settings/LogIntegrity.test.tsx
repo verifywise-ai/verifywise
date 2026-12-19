@@ -293,6 +293,40 @@ describe("locked copy in your bucket", () => {
     expect(screen.queryByText(/seals waiting/)).not.toBeInTheDocument();
   });
 
+  test("shows the last copy when a log type has no seals and no copy row", async () => {
+    respond({
+      spend: exported(),
+      guardrail: exported(),
+      agent_control: exported({
+        exported_through: 0,
+        latest_seq: 0,
+        last_success_at: null,
+        last_attempt_at: null,
+        copied_through_time: null,
+      }),
+    });
+    renderWithProviders(<LogIntegrity />);
+    expect(await screen.findByText(/^Last copy /)).toBeInTheDocument();
+  });
+
+  test("hides the last copy while a log type with seals was never copied", async () => {
+    respond({
+      spend: exported(),
+      guardrail: exported(),
+      agent_control: exported({
+        exported_through: 0,
+        latest_seq: 2,
+        waiting: 2,
+        last_success_at: null,
+        last_attempt_at: null,
+        copied_through_time: null,
+      }),
+    });
+    renderWithProviders(<LogIntegrity />);
+    expect(await screen.findByText("2 seals waiting")).toBeInTheDocument();
+    expect(screen.queryByText(/^Last copy /)).not.toBeInTheDocument();
+  });
+
   test("shows the seals still waiting for the copy", async () => {
     respond({ spend: exported({ latest_seq: 8, waiting: 5 }) });
     renderWithProviders(<LogIntegrity />);

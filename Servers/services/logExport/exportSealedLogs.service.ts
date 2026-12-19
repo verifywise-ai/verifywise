@@ -270,31 +270,52 @@ async function exportSeal(
 async function exportGateway(run: ExportRun, maxSeals: number): Promise<void> {
   let remaining = maxSeals;
   for (const logType of GATEWAY_LOG_TYPES) {
-    const targets = await select<{ organization_id: number; stored: string | number }>(
-      `SELECT s.organization_id, coalesce(max(e.exported_through), 0) AS stored
-         FROM ai_gateway_log_seals s
-         LEFT JOIN ai_gateway_log_exports e
-           ON e.organization_id = s.organization_id AND e.log_type = s.log_type
-        WHERE s.log_type = :logType
-        GROUP BY s.organization_id
-        ORDER BY s.organization_id`,
+    // Organizations with seals of this type, and those that already have a
+    // progress row (a failed run writes one for every organization). Like the
+    // ledger's hasProgressRow, the latter always get a range, empty when there
+    // is nothing new, so a successful run clears an earlier failure there.
+    const targets = await select<{
+      organization_id: number;
+      stored: string | number;
+      latest: string | number;
+    }>(
+      `WITH s AS (
+         SELECT organization_id, max(seq) AS latest
+           FROM ai_gateway_log_seals
+          WHERE log_type = :logType
+          GROUP BY organization_id
+       ), e AS (
+         SELECT organization_id, exported_through
+           FROM ai_gateway_log_exports
+          WHERE log_type = :logType
+       )
+       SELECT coalesce(s.organization_id, e.organization_id) AS organization_id,
+              coalesce(e.exported_through, 0) AS stored,
+              coalesce(s.latest, 0) AS latest
+         FROM s FULL JOIN e ON e.organization_id = s.organization_id
+        ORDER BY 1`,
       { logType },
     );
     for (const target of targets) {
-      if (remaining <= 0) return;
       const organizationId = Number(target.organization_id);
       const stored = Number(target.stored);
-      const seals = await select<SealRow>(
-        `SELECT seq, after_id, through_id, row_count,
-                extract(epoch FROM first_created_at)::text AS first_epoch,
-                extract(epoch FROM last_created_at)::text AS last_epoch,
-                batch_hash, prev_seal_hash, seal_hash, hash_version
-           FROM ai_gateway_log_seals
-          WHERE organization_id = :org AND log_type = :logType AND seq > :stored
-          ORDER BY seq
-          LIMIT :limit`,
-        { org: organizationId, logType, stored, limit: remaining },
-      );
+      const behind = Number(target.latest) > stored;
+      // Past the cap, an organization with seals still to copy gets no range:
+      // it is not caught up, so its status must not read as copied.
+      if (remaining <= 0 && behind) continue;
+      const seals = behind
+        ? await select<SealRow>(
+            `SELECT seq, after_id, through_id, row_count,
+                    extract(epoch FROM first_created_at)::text AS first_epoch,
+                    extract(epoch FROM last_created_at)::text AS last_epoch,
+                    batch_hash, prev_seal_hash, seal_hash, hash_version
+               FROM ai_gateway_log_seals
+              WHERE organization_id = :org AND log_type = :logType AND seq > :stored
+              ORDER BY seq
+              LIMIT :limit`,
+            { org: organizationId, logType, stored, limit: remaining },
+          )
+        : [];
       let through = stored;
       let rowsPruned = 0;
       for (const seal of seals) {

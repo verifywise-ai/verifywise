@@ -61,12 +61,16 @@ export default function LockedCopySection({ status, labels }: Props) {
       lastError: row.last_error,
     })),
   );
-  // The oldest success across log types: how current the whole copy is.
-  const successes = rows
+  // The oldest success across the log types the copy covers (a type the job
+  // has run for, or one with seals): how current the whole copy is. A type
+  // with neither has nothing to copy and does not hold the line back.
+  const covered = rows.filter(({ row }) => row.last_attempt_at || row.latest_seq > 0);
+  const successes = covered
     .map(({ row }) => row.last_success_at)
     .filter((v): v is string => Boolean(v))
     .sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
-  const lastCopy = successes.length === rows.length ? successes[0] : undefined;
+  const lastCopy =
+    covered.length > 0 && successes.length === covered.length ? successes[0] : undefined;
 
   return (
     <Stack gap="4px" data-testid="locked-copy-section">

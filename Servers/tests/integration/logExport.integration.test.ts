@@ -24,6 +24,7 @@ import { GENESIS_HASH, appendToAuditLedger, computeEntryHash } from "../../utils
 import { exportSealedLogs } from "../../services/logExport/exportSealedLogs.service";
 import { pruneAuditLedgerBatch } from "../../utils/auditLedgerRetention.utils";
 import { recordLogExport } from "../../services/logExport/recordLogExport.service";
+import { manifestObjectName } from "../../services/logExport/format";
 import type { Manifest } from "../../services/logExport/types";
 import { createTestOrganization } from "./helpers";
 
@@ -516,6 +517,30 @@ describe("exportSealedLogs + recordLogExport", () => {
     // Organizations with progress keep it.
     expect(Number((await progress(orgA, "spend")).exported_through)).toBe(3);
     expect((await progress(orgA, "spend")).last_success_at).not.toBeNull();
+  });
+
+  it("clears a failure on the next good run, also for a log type with no seals", async () => {
+    await recordLogExport({ manifestPath: "", error: "upload" });
+    const failed = await progress(orgA, "agent_control");
+    expect(failed.last_error).toBe("Upload to the bucket failed");
+    expect(failed.last_success_at).toBeNull();
+
+    const dir = tempDir();
+    const now = new Date();
+    const m = await exportSealedLogs({ outDir: dir, maxSeals: 20000, now });
+    expect(
+      m.ranges.find((r) => r.organizationId === orgA && r.logType === "agent_control"),
+    ).toEqual({ organizationId: orgA, logType: "agent_control", from: 1, through: 0, rowsPruned: 0 });
+    await recordLogExport({ manifestPath: join(dir, manifestObjectName(now)) });
+
+    for (const logType of ["spend", "guardrail", "agent_control", "audit_ledger"]) {
+      const row = await progress(orgA, logType);
+      expect(row.last_error).toBeNull();
+      expect(row.last_success_at).not.toBeNull();
+    }
+    const agentControl = await progress(orgA, "agent_control");
+    expect(Number(agentControl.exported_through)).toBe(0);
+    expect(Number((await progress(orgA, "spend")).exported_through)).toBe(3);
   });
 });
 
