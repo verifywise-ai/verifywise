@@ -241,6 +241,28 @@ SHADOW_AI_SYSLOG_TLS_KEY_FILE=/certs/syslog.key
 
 ---
 
+## Locked copy of logs
+
+An optional nightly copy of the sealed AI Gateway logs and the audit ledger into a bucket you own that has a retention lock (GCS Bucket Lock or S3 Object Lock). Off by default. See "Locked copy of logs" in the [production deployment guide](PRODUCTION_DEPLOYMENT_GUIDE.md).
+
+| Variable | Description | Default | Required |
+|----------|-------------|---------|----------|
+| `LOG_EXPORT_ENABLED` | Show the copy status in the app and the gateway | off | No |
+| `LOG_EXPORT_BUCKET_URL` | Target bucket, `gs://bucket[/prefix]` or `s3://bucket[/prefix]` | unset | When enabled |
+| `LOG_EXPORT_MAX_SEALS` | Most seals copied per run; the rest follow on later runs | `20000` | No |
+
+- Booleans are on only for the string `true`.
+- Set `LOG_EXPORT_ENABLED` and `LOG_EXPORT_BUCKET_URL` on both the backend and the AI Gateway.
+- The copy job reads the same database variables as the backend. The bucket has no key in any variable: the job uses the pod's service account (GKE Workload Identity or EKS IRSA) or the host's cloud identity.
+- On Helm these map to `logExport.enabled`, `logExport.bucketUrl` and `logExport.maxSealsPerRun`.
+
+```bash
+LOG_EXPORT_ENABLED=true
+LOG_EXPORT_BUCKET_URL=gs://my-company-verifywise-logs/prod
+```
+
+---
+
 ## Email configuration
 
 ### Provider selection

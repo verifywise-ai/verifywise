@@ -437,6 +437,54 @@ crontab -e
 
 ---
 
+## Locked copy of logs
+
+VerifyWise can copy its sealed AI Gateway logs and the audit ledger to a bucket you own once a night. If the bucket has a retention lock, the copies cannot be changed or deleted by anyone, including whoever runs VerifyWise, until the retention period ends. The copy only adds objects. It never replaces or deletes one, and an object that is already in the bucket is left as it is.
+
+Each run has three steps: export the new files from the database, upload them, and record the result. Progress only moves forward after the upload has been checked, so a failed night is retried in full the next night. The error shows in the app.
+
+### Prepare the bucket
+
+1. Create a bucket and turn on its retention lock: Bucket Lock with a retention policy on GCS, or Object Lock on S3 (create the bucket with Object Lock and set a default retention). Pick a retention period that fits your records policy; it cannot be shortened after you lock it.
+2. Give the identity that runs the job permission to create objects and read their metadata, and nothing else. On GCS that is `storage.objects.create` and `storage.objects.get` (and `storage.objects.list` for the exists check). On S3 it is `s3:PutObject` and `s3:GetObject`.
+
+### Kubernetes (Helm)
+
+With GKE Workload Identity, bind a Google service account to a Kubernetes service account, then enable the job:
+
+```bash
+helm upgrade --install verifywise ./kubernetes/helm/verifywise \
+  --set logExport.enabled=true \
+  --set logExport.bucketUrl=gs://my-company-verifywise-logs/prod \
+  --set logExport.createServiceAccount=true \
+  --set 'logExport.serviceAccountAnnotations.iam\.gke\.io/gcp-service-account=log-copy@my-project.iam.gserviceaccount.com'
+```
+
+For S3 on EKS use `s3://bucket/prefix` and the `eks.amazonaws.com/role-arn` annotation. Or point `logExport.serviceAccountName` at a service account you already manage.
+
+The chart adds a CronJob named `log-export` (schedule `30 2 * * *` by default, one run at a time) and sets `LOG_EXPORT_ENABLED` and `LOG_EXPORT_BUCKET_URL` on the backend and AI Gateway. No bucket credential is stored in values or Secrets. Check a run with `kubectl get jobs` and `kubectl logs job/<name> -c record`.
+
+### Docker Compose
+
+Compose has no scheduler, so run the three steps yourself, for example from the host's cron. Set `LOG_EXPORT_ENABLED=true` and `LOG_EXPORT_BUCKET_URL` in your env file first, then:
+
+```bash
+# 1. Export into a scratch folder
+docker compose run --rm -v /var/lib/verifywise-export:/export backend \
+  node dist/scripts/exportSealedLogs.js --out /export
+
+# 2. Upload without replacing anything (GCS shown; use your host's gcloud login)
+gcloud storage cp --no-clobber -r /var/lib/verifywise-export/* gs://my-company-verifywise-logs/prod/
+
+# 3. Record the copy, only after the upload succeeded
+docker compose run --rm -v /var/lib/verifywise-export:/export backend \
+  sh -c 'node dist/scripts/recordLogExport.js --manifest /export/runs/*/manifest.json'
+```
+
+Use a fresh, empty scratch folder each night. If a step fails, record the failure instead of step 3 so it shows in the app: `node dist/scripts/recordLogExport.js --failed upload` (also `export`, `verify_upload` or `record`). Compare file sizes against `manifest.json` after the upload if you want the same check the Helm job makes.
+
+---
+
 ## Health monitoring
 
 ### Health checks

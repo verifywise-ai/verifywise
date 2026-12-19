@@ -106,6 +106,37 @@ shadowAiSyslog:
   allowIpOnly: false
 
 # ---------------------------------------------------------------------------
+# Locked copy of sealed AI Gateway logs and the audit ledger
+# ---------------------------------------------------------------------------
+# A nightly CronJob copies new sealed log files and the audit ledger to a
+# bucket you own that has a retention lock (GCS Bucket Lock or S3 Object Lock).
+# Objects are only ever added, never replaced. Credentials come only from the
+# pod's service account (GKE Workload Identity or EKS IRSA); there are no key
+# values in this chart. Grant it write access (and no delete) on the bucket.
+logExport:
+  enabled: false
+  # gs://bucket[/prefix] or s3://bucket[/prefix]. Required when enabled.
+  bucketUrl: ""
+  schedule: "30 2 * * *"
+  # Upper bound of seals copied per run; the rest follow on the next runs.
+  maxSealsPerRun: 20000
+  # Use an existing service account, or set createServiceAccount to have the
+  # chart create one (named verifywise-log-export unless serviceAccountName is set).
+  serviceAccountName: ""
+  createServiceAccount: false
+  # Workload Identity: iam.gke.io/gcp-service-account: <name>@<project>.iam.gserviceaccount.com
+  # IRSA: eks.amazonaws.com/role-arn: arn:aws:iam::<account>:role/<role>
+  serviceAccountAnnotations: {}
+  # Uploader images, chosen by the bucket scheme. The S3 upload needs an
+  # AWS CLI version that supports --if-none-match on put-object.
+  uploaderImage:
+    gcs: google/cloud-sdk:596.0.1-slim
+    s3: amazon/aws-cli:2.44.5
+  # Scratch space for the export, kept in the pod.
+  scratchSizeLimit: 20Gi
+  backoffLimit: 2
+
+# ---------------------------------------------------------------------------
 # Public frontend URL
 # ---------------------------------------------------------------------------
 # The URL the user's browser hits (used in invite emails, notifications).

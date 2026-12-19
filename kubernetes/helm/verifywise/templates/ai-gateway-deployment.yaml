@@ -32,6 +32,12 @@ spec:
           name: http
           protocol: TCP
         env:
+        {{- if (.Values.logExport | default dict).enabled }}
+        - name: LOG_EXPORT_ENABLED
+          value: "true"
+        - name: LOG_EXPORT_BUCKET_URL
+          value: {{ .Values.logExport.bucketUrl | quote }}
+        {{- end }}
         - name: DB_HOST
           valueFrom:
             configMapKeyRef: { name: verifywise-config, key: DB_HOST }

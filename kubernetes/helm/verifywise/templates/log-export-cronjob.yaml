@@ -1,0 +1,207 @@
+{{- $le := .Values.logExport | default dict -}}
+{{- if $le.enabled }}
+{{- if not (or (hasPrefix "gs://" (toString ($le.bucketUrl | default ""))) (hasPrefix "s3://" (toString ($le.bucketUrl | default "")))) }}
+{{- fail "logExport.bucketUrl must start with gs:// or s3://" }}
+{{- end }}
+{{- $isGcs := hasPrefix "gs://" $le.bucketUrl }}
+{{- $uploaderImage := ternary $le.uploaderImage.gcs $le.uploaderImage.s3 $isGcs }}
+{{- $backendImage := printf "%s:%s" .Values.images.backend (include "verifywise.imageTag" .) }}
+{{- $saName := $le.serviceAccountName | default "" }}
+{{- if and $le.createServiceAccount (not $saName) }}
+{{- $saName = "verifywise-log-export" }}
+{{- end }}
+{{- if $le.createServiceAccount }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $saName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "verifywise.labels" . | nindent 4 }}
+    component: log-export
+  {{- with $le.serviceAccountAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+---
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: verifywise-log-export-scripts
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "verifywise.labels" . | nindent 4 }}
+    component: log-export
+data:
+  upload.sh: |
+    #!/bin/sh
+    # Step 2 of the nightly locked copy: put the exported files into the bucket.
+    # Never replaces an object. An object that already exists is accepted as it
+    # is (writes are atomic, so it is complete). On any failure it writes the
+    # step code to /export/error.txt and exits 0; the record container reports it.
+    set -u
+    EXPORT_DIR=/export
+    ERROR_FILE="$EXPORT_DIR/error.txt"
+    [ -f "$ERROR_FILE" ] && exit 0
+
+    stop() {
+      printf '%s' "$1" > "$ERROR_FILE"
+      printf 'upload stopped at step: %s\n' "$1" >&2
+      exit 0
+    }
+
+    # One manifest per run. Anything else is left for the record container.
+    set -- "$EXPORT_DIR"/runs/*/manifest.json
+    if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+      exit 0
+    fi
+
+    base="${BUCKET_URL%/}"
+    case "$base" in
+      gs://*|s3://*) ;;
+      *) stop upload ;;
+    esac
+
+    # Every file except error.txt; the manifest goes last, so a manifest in the
+    # bucket means the run's files are there.
+    LIST="$(mktemp)" || stop upload
+    (cd "$EXPORT_DIR" && find . -type f ! -name error.txt | sed 's|^\./||' | sort) > "$LIST" || stop upload
+    grep -v '/manifest.json$' "$LIST" > "$LIST.data" || true
+    grep '/manifest.json$' "$LIST" > "$LIST.manifest" || true
+    cat "$LIST.data" "$LIST.manifest" > "$LIST"
+
+    case "$base" in
+      gs://*)
+        while IFS= read -r key; do
+          [ -n "$key" ] || continue
+          url="$base/$key"
+          if gcloud storage ls "$url" > /dev/null 2>&1; then
+            continue
+          fi
+          gcloud storage cp --no-clobber "$EXPORT_DIR/$key" "$url" > /dev/null || stop upload
+          want="$(wc -c < "$EXPORT_DIR/$key" | tr -d ' ')"
+          got="$(gcloud storage objects describe "$url" --format='value(size)')" || stop verify_upload
+          [ "$got" = "$want" ] || stop verify_upload
+        done < "$LIST"
+        ;;
+      s3://*)
+        rest="${base#s3://}"
+        bucket="${rest%%/*}"
+        prefix=""
+        case "$rest" in
+          */*) prefix="${rest#*/}/" ;;
+        esac
+        while IFS= read -r key; do
+          [ -n "$key" ] || continue
+          objkey="$prefix$key"
+          if out="$(aws s3api put-object --bucket "$bucket" --key "$objkey" --body "$EXPORT_DIR/$key" --if-none-match '*' 2>&1)"; then
+            want="$(wc -c < "$EXPORT_DIR/$key" | tr -d ' ')"
+            got="$(aws s3api head-object --bucket "$bucket" --key "$objkey" --query ContentLength --output text)" || stop verify_upload
+            [ "$got" = "$want" ] || stop verify_upload
+          else
+            case "$out" in
+              *PreconditionFailed*|*"(412)"*) ;;
+              *) stop upload ;;
+            esac
+          fi
+        done < "$LIST"
+        ;;
+    esac
+    exit 0
+  record.sh: |
+    #!/bin/sh
+    # Step 3: record the copy, or the step that failed. Fails the pod on a failure.
+    set -u
+    if [ -f /export/error.txt ]; then
+      step="$(cat /export/error.txt)"
+      node dist/scripts/recordLogExport.js --failed "$step"
+      exit 1
+    fi
+    set -- /export/runs/*/manifest.json
+    if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+      node dist/scripts/recordLogExport.js --failed record
+      exit 1
+    fi
+    node dist/scripts/recordLogExport.js --manifest "$1" || exit 1
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: log-export
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "verifywise.labels" . | nindent 4 }}
+    component: log-export
+spec:
+  schedule: {{ $le.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: {{ $le.backoffLimit }}
+      template:
+        metadata:
+          labels:
+            {{- include "verifywise.selectorLabels" . | nindent 12 }}
+            component: log-export
+        spec:
+          restartPolicy: Never
+          {{- if $saName }}
+          serviceAccountName: {{ $saName }}
+          {{- end }}
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+          - name: export
+            image: {{ $backendImage | quote }}
+            imagePullPolicy: {{ .Values.images.pullPolicy }}
+            command: ["/bin/sh", "-c"]
+            args:
+            - node dist/scripts/exportSealedLogs.js --out /export || printf export > /export/error.txt; exit 0
+            env:
+            {{- include "verifywise.logExportDbEnv" . | nindent 12 }}
+            - name: LOG_EXPORT_MAX_SEALS
+              value: {{ $le.maxSealsPerRun | quote }}
+            volumeMounts:
+            - { name: export, mountPath: /export }
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+          - name: upload
+            image: {{ $uploaderImage | quote }}
+            imagePullPolicy: {{ .Values.images.pullPolicy }}
+            command: ["/bin/sh", "/scripts/upload.sh"]
+            env:
+            - name: BUCKET_URL
+              value: {{ $le.bucketUrl | quote }}
+            volumeMounts:
+            - { name: export, mountPath: /export }
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+            securityContext:
+              allowPrivilegeEscalation: false
+          containers:
+          - name: record
+            image: {{ $backendImage | quote }}
+            imagePullPolicy: {{ .Values.images.pullPolicy }}
+            command: ["/bin/sh", "/scripts/record.sh"]
+            env:
+            {{- include "verifywise.logExportDbEnv" . | nindent 12 }}
+            volumeMounts:
+            - { name: export, mountPath: /export, readOnly: true }
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+          volumes:
+          - name: export
+            emptyDir:
+              sizeLimit: {{ $le.scratchSizeLimit | quote }}
+          - name: scripts
+            configMap:
+              name: verifywise-log-export-scripts
+{{- end }}
