@@ -101,11 +101,33 @@ const TIME_COLUMN: Record<SiemTable, string> = {
   ai_gateway_mcp_audit_logs: "created_at",
 };
 
-const TRUNCATABLE_FIELDS = ["arguments", "metadata", "events"] as const;
+/** Fields of the line that are never cut: the common fields and the flags. */
+const PROTECTED_FIELDS = new Set([
+  "vw_event",
+  "schema_version",
+  "event_type",
+  "deployment",
+  "organization_id",
+  "source_table",
+  "source_id",
+  "occurred_at",
+  "severity",
+  "id",
+  "prompt_included",
+  "prompt_truncated",
+  "fields_truncated",
+]);
 
-function toIso(value: unknown): string {
+function toIso(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
   const d = value instanceof Date ? value : new Date(String(value));
-  return Number.isNaN(d.getTime()) ? String(value) : d.toISOString();
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function toNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
 }
 
 function cutBytes(text: string, maxBytes: number): string {
@@ -119,38 +141,54 @@ function cutBytes(text: string, maxBytes: number): string {
 
 const lineBytes = (event: Record<string, unknown>) => Buffer.byteLength(JSON.stringify(event));
 
-/** Replaces `field` with its serialized text cut until the whole line fits. */
-function shrinkField(event: Record<string, unknown>, field: string): void {
-  const text =
-    typeof event[field] === "string" ? (event[field] as string) : JSON.stringify(event[field]);
-  event[field] = "";
-  let budget = MAX_LINE_BYTES - lineBytes(event) - 16;
-  for (;;) {
-    event[field] = cutBytes(text, Math.max(0, budget));
-    const excess = lineBytes(event) - MAX_LINE_BYTES;
-    if (excess <= 0 || budget <= 0) return;
-    budget -= excess + 8;
+/** The cuttable field that takes the most bytes in the line, if any. */
+function largestField(event: Record<string, unknown>): string | undefined {
+  let best: string | undefined;
+  let bestSize = 0;
+  for (const [key, value] of Object.entries(event)) {
+    if (PROTECTED_FIELDS.has(key) || value === null || value === undefined) continue;
+    if (typeof value !== "string" && typeof value !== "object") continue;
+    const size = Buffer.byteLength(JSON.stringify(value));
+    if (size > bestSize) {
+      best = key;
+      bestSize = size;
+    }
   }
+  return best;
 }
 
-function fitLine(event: Record<string, unknown>, promptField: boolean): string {
-  let line = JSON.stringify(event);
-  if (Buffer.byteLength(line) <= MAX_LINE_BYTES) return line;
+/**
+ * Cuts only as much as the overflow needs, from the largest field first, so a
+ * huge `metadata` does not wipe a prompt that would have fitted. Flags are set
+ * before the cut so the line they add is counted.
+ */
+function fitLine(event: Record<string, unknown>): string {
+  for (let guard = 0; guard < 20; guard++) {
+    const excess = lineBytes(event) - MAX_LINE_BYTES;
+    if (excess <= 0) return JSON.stringify(event);
+    const field = largestField(event);
+    if (field === undefined) break;
+    if (field === "request_messages") event.prompt_truncated = true;
+    else event.fields_truncated = true;
+    const value = event[field];
+    const text = typeof value === "string" ? value : JSON.stringify(value);
+    const flagged = lineBytes(event) - MAX_LINE_BYTES;
+    // Escaping can make a cut byte cost up to six bytes, so cut with margin
+    // and let the loop tighten if the line is still over.
+    const cut = Math.max(0, Buffer.byteLength(text) - Math.max(flagged, 0) - 16 - guard * 64);
+    event[field] = cutBytes(text, cut);
+  }
+  return JSON.stringify(event);
+}
 
-  if (promptField && event.request_messages !== undefined) {
-    event.prompt_truncated = true;
-    shrinkField(event, "request_messages");
-    line = JSON.stringify(event);
-    if (Buffer.byteLength(line) <= MAX_LINE_BYTES) return line;
-  }
-  for (const field of TRUNCATABLE_FIELDS) {
-    if (event[field] === undefined || event[field] === null) continue;
-    event.fields_truncated = true;
-    shrinkField(event, field);
-    line = JSON.stringify(event);
-    if (Buffer.byteLength(line) <= MAX_LINE_BYTES) return line;
-  }
-  return line;
+/** Redacts each string content, keeping the array shape. */
+function redactMessages(messages: unknown): unknown {
+  if (!Array.isArray(messages)) return messages;
+  return messages.map((m) =>
+    m && typeof m === "object" && typeof (m as { content?: unknown }).content === "string"
+      ? { ...m, content: redactSensitiveInfo((m as { content: string }).content) }
+      : m,
+  );
 }
 
 function severityOf(source: SiemSource, row: Record<string, unknown>): "INFO" | "WARNING" {
@@ -176,7 +214,10 @@ export function buildEvent(
   const input = table === "audit_ledger" ? redactRowText(row) : row;
   const body: Record<string, unknown> = {};
   for (const column of SENT_COLUMNS[table]) {
-    if (input[column] !== undefined) body[column] = input[column];
+    if (input[column] === undefined) continue;
+    // The ledger's own event_type must not shadow the common event_type.
+    body[table === "audit_ledger" && column === "event_type" ? "ledger_event_type" : column] =
+      input[column];
   }
 
   if (body[timeColumn] !== undefined && body[timeColumn] !== null)
@@ -187,30 +228,29 @@ export function buildEvent(
     body.error_message = redactSensitiveInfo(body.error_message).slice(0, MAX_ERROR_CHARS);
   }
 
-  const event: Record<string, unknown> = {
+  const common: Record<string, unknown> = {
     vw_event: "audit",
     schema_version: 1,
     event_type: source,
     deployment: opts.deployment,
-    organization_id: Number(row.organization_id),
+    organization_id: toNumber(row.organization_id),
     source_table: table,
-    source_id: Number(row.id),
+    source_id: toNumber(row.id),
     occurred_at: toIso(row[timeColumn]),
     severity: severityOf(source, row),
-    ...body,
   };
+  // Common fields win: body goes in first, the common fields are laid over it.
+  const event: Record<string, unknown> = { ...body, ...common };
 
-  let promptField = false;
   if (table === "ai_gateway_spend_logs") {
     const messages = row.request_messages;
     if (opts.includePrompts && messages !== null && messages !== undefined) {
-      event.request_messages = messages;
+      event.request_messages = redactMessages(messages);
       event.prompt_included = true;
-      promptField = true;
     } else {
       event.prompt_included = false;
     }
   }
 
-  return fitLine(event, promptField);
+  return fitLine(event);
 }

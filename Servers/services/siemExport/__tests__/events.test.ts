@@ -183,4 +183,97 @@ describe("siem export event builders", () => {
       expect(SENT_COLUMNS[t].filter((c) => NEVER_SENT_COLUMNS[t].includes(c))).toEqual([]);
     }
   });
+  it("keeps the line under the limit for huge ledger and agent text fields", () => {
+    const ledger = buildEvent(
+      "audit_ledger",
+      { id: 1, organization_id: 1, occurred_at: new Date(), new_value: "z".repeat(400_000) },
+      OPTS,
+    );
+    expect(Buffer.byteLength(ledger)).toBeLessThanOrEqual(MAX_LINE_BYTES);
+    expect(parse(ledger).fields_truncated).toBe(true);
+    const agent = buildEvent(
+      "agent_action",
+      {
+        id: 1,
+        organization_id: 1,
+        created_at: new Date(),
+        result_summary: "r".repeat(400_000),
+        result_status: "success",
+      },
+      OPTS,
+    );
+    expect(Buffer.byteLength(agent)).toBeLessThanOrEqual(MAX_LINE_BYTES);
+    expect(parse(agent).fields_truncated).toBe(true);
+  });
+
+  it("common fields win over body columns", () => {
+    const ev = parse(
+      buildEvent(
+        "audit_ledger",
+        {
+          id: "7",
+          organization_id: "12",
+          occurred_at: new Date("2026-12-19T10:00:00Z"),
+          event_type: "user_login",
+        },
+        OPTS,
+      ),
+    );
+    expect(ev.event_type).toBe("audit_ledger");
+    expect(ev.ledger_event_type).toBe("user_login");
+    expect(ev.organization_id).toBe(12);
+    expect(ev.source_id).toBe(7);
+  });
+
+  it("keeps most of the prompt when metadata is the huge field", () => {
+    const content = "p".repeat(50_000);
+    const line = buildEvent(
+      "gateway_call",
+      spendRow({
+        request_messages: [{ role: "user", content }],
+        metadata: { m: "x".repeat(300_000) },
+      }),
+      { ...OPTS, includePrompts: true },
+    );
+    expect(Buffer.byteLength(line)).toBeLessThanOrEqual(MAX_LINE_BYTES);
+    const ev = parse(line);
+    expect(ev.request_messages).toEqual([{ role: "user", content }]);
+    expect(ev.fields_truncated).toBe(true);
+    expect(ev.prompt_truncated).toBeUndefined();
+  });
+
+  it("redacts secrets in prompt messages", () => {
+    const key = "sk-" + "abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+    const ev = parse(
+      buildEvent(
+        "gateway_call",
+        spendRow({
+          request_messages: [
+            { role: "user", content: `use ${key} please` },
+            { role: "user", content: [{ type: "image", url: "u" }] },
+          ],
+        }),
+        { ...OPTS, includePrompts: true },
+      ),
+    );
+    const messages = ev.request_messages as Array<{ content: unknown }>;
+    expect(JSON.stringify(messages)).not.toContain(key);
+    expect(messages).toHaveLength(2);
+    expect(messages[1].content).toEqual([{ type: "image", url: "u" }]);
+  });
+
+  it("accepts a Date occurred_at for the ledger and survives bad input", () => {
+    const ev = parse(
+      buildEvent(
+        "audit_ledger",
+        { id: 1, organization_id: 1, occurred_at: new Date("2026-12-19T10:00:00Z") },
+        OPTS,
+      ),
+    );
+    expect(ev.occurred_at).toBe("2026-12-19T10:00:00.000Z");
+    const bad = parse(buildEvent("audit_ledger", { id: "x", organization_id: null }, OPTS));
+    expect(bad.source_id).toBeNull();
+    expect(bad.organization_id).toBeNull();
+    expect(bad.occurred_at).toBeNull();
+  });
 });
