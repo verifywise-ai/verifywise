@@ -33,6 +33,29 @@ spec:
         - name: LOG_EXPORT_BUCKET_URL
           value: {{ .Values.logExport.bucketUrl | quote }}
         {{- end }}
+        {{- if (.Values.siemExport | default dict).enabled }}
+        - name: SIEM_EXPORT_ENABLED
+          value: "true"
+        - name: SIEM_EXPORT_STDOUT
+          value: {{ .Values.siemExport.stdout | default false | quote }}
+        - name: SIEM_EXPORT_OTLP_ENDPOINT
+          value: {{ .Values.siemExport.otlpEndpoint | default "" | quote }}
+        - name: SIEM_EXPORT_OTLP_HEADERS
+          valueFrom:
+            secretKeyRef: { name: {{ include "verifywise.secretName" . }}, key: SIEM_EXPORT_OTLP_HEADERS, optional: true }
+        - name: SIEM_EXPORT_INCLUDE_PROMPTS
+          value: {{ .Values.siemExport.includePrompts | default false | quote }}
+        - name: SIEM_EXPORT_LAG_SECONDS
+          value: {{ .Values.siemExport.lagSeconds | default 120 | quote }}
+        - name: SIEM_EXPORT_MAX_ROWS_PER_SOURCE
+          value: {{ .Values.siemExport.maxRowsPerSource | default 2000 | quote }}
+        - name: SIEM_EXPORT_MAX_ROWS_PER_RUN
+          value: {{ .Values.siemExport.maxRowsPerRun | default 20000 | quote }}
+        - name: SIEM_EXPORT_MAX_SECONDS_PER_RUN
+          value: {{ .Values.siemExport.maxSecondsPerRun | default 45 | quote }}
+        - name: SIEM_EXPORT_START_FROM
+          value: {{ .Values.siemExport.startFrom | default "newest" | quote }}
+        {{- end }}
         - name: NODE_ENV
           valueFrom:
             configMapKeyRef: { name: verifywise-config, key: NODE_ENV }

@@ -68,6 +68,8 @@ services:
       # See docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md, Locked copy of logs.
       - LOG_EXPORT_ENABLED=${LOG_EXPORT_ENABLED:-false}
       - LOG_EXPORT_BUCKET_URL=${LOG_EXPORT_BUCKET_URL:-}
+      # SIEM export switch, so the app can show its status (off by default).
+      # - SIEM_EXPORT_ENABLED=true
       - EVAL_SERVER_INTERNAL_KEY=${EVAL_SERVER_INTERNAL_KEY:?EVAL_SERVER_INTERNAL_KEY must be set in the env file before starting}
       - SUPERADMIN_EMAIL=$SUPERADMIN_EMAIL
       - SUPERADMIN_PASSWORD=${SUPERADMIN_PASSWORD:?SUPERADMIN_PASSWORD must be set in the env file before starting}
@@ -131,6 +133,18 @@ services:
       # See docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md, Locked copy of logs.
       - LOG_EXPORT_ENABLED=${LOG_EXPORT_ENABLED:-false}
       - LOG_EXPORT_BUCKET_URL=${LOG_EXPORT_BUCKET_URL:-}
+      # SIEM export of audit events (off by default). See
+      # docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md, Send audit events to your SIEM.
+      # - SIEM_EXPORT_ENABLED=true
+      # - SIEM_EXPORT_STDOUT=true
+      # - SIEM_EXPORT_OTLP_ENDPOINT=http://otel-collector:4318
+      # - SIEM_EXPORT_OTLP_HEADERS=${SIEM_EXPORT_OTLP_HEADERS:-}
+      # - SIEM_EXPORT_INCLUDE_PROMPTS=false
+      # - SIEM_EXPORT_LAG_SECONDS=120
+      # - SIEM_EXPORT_MAX_ROWS_PER_SOURCE=2000
+      # - SIEM_EXPORT_MAX_ROWS_PER_RUN=20000
+      # - SIEM_EXPORT_MAX_SECONDS_PER_RUN=45
+      # - SIEM_EXPORT_START_FROM=newest
       # Copilot usage: optional default Microsoft app for every organization. Without it, an
       # Admin adds the organization's own app registration in the app. Set all three or none.
       # The worker runs the syncs, so it needs the same values as the backend.
@@ -209,6 +223,11 @@ services:
       # The locked copy switch, which turns on the cleanup hold.
       - LOG_EXPORT_ENABLED=${LOG_EXPORT_ENABLED:-false}
       - LOG_EXPORT_BUCKET_URL=${LOG_EXPORT_BUCKET_URL:-}
+      # SIEM export of audit events (off by default; the worker does the export).
+      # - SIEM_EXPORT_ENABLED=true
+      # - SIEM_EXPORT_STDOUT=true
+      # - SIEM_EXPORT_OTLP=true
+      # - SIEM_EXPORT_INCLUDE_PROMPTS=false
     restart: unless-stopped
 
 volumes:
