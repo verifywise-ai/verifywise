@@ -53,9 +53,9 @@ The user picked 1 (2026-12-19), with prompts included as stored and sign-in even
 
 **Visibility lag.** Ids are taken when a row is inserted, but transactions commit in another order, so a cursor on `id` alone could skip a row that commits late. The job reads only rows older than the lag (default 2 minutes; the time column is `created_at` in the gateway tables and `occurred_at` in `audit_ledger`), and per source `id > exported_through`.
 
-**Pending ledger hashes.** A ledger entry is inserted with a `pending` hash and gets its real hash in the same transaction (`appendToAuditLedger`), so a committed row should never be pending. If one is found anyway, the job stops that organization's ledger cursor before it (as the locked copy export does) and reports it in `last_error`; it never sends a pending hash. A transaction open longer than the lag could still be skipped. The guide states the lag, and the job logs a warning when it finds a row with an id below its cursor that it never sent (checked once per run on the last lag window).
+**Pending ledger hashes.** A ledger entry is inserted with a `pending` hash and gets its real hash in the same transaction (`appendToAuditLedger`), so a committed row should never be pending. If one is found anyway, the job stops that organization's ledger cursor before it (as the locked copy export does) and reports it in `last_error`; it never sends a pending hash. A transaction open longer than the lag could still be skipped; the job cannot detect that after the fact, so the guide states the lag and the locked copy remains the complete record.
 
-**Agent Control rows change after they are written.** The tool result summary and outcome (after approval, after the agent's PostToolUse hook) are filled in later, and a row stops changing once it's sealed (24 hours). So each tool call produces two events: `agent_action` soon after the call (blocked calls and approval requests are already final at that point, which is what a security team alerts on), and `agent_action_final` once its seal exists, carrying the final status and outcome events. The final events use their own cursor over seal sequence numbers (`ai_gateway_seal_logs`, log type `agent_control`), reading the rows of each new seal. Approve and deny decisions are rows of their own (`approval_approved`, `approval_denied`) and go out as `agent_action` within minutes.
+**Agent Control rows change after they are written.** The tool result summary and outcome (after approval, after the agent's PostToolUse hook) are filled in later, and a row stops changing once it's sealed (24 hours). So each tool call produces two events: `agent_action` soon after the call (blocked calls and approval requests are already final at that point, which is what a security team alerts on), and `agent_action_final` once its seal exists, carrying the final status and outcome events. The final events use their own cursor over seal sequence numbers (`ai_gateway_log_seals`, log type `agent_control`; seal seq counts per organization), reading the rows of each new seal. Approve and deny decisions are rows of their own (`approval_approved`, `approval_denied`) and go out as `agent_action` within minutes.
 
 ### Event format
 
@@ -87,12 +87,12 @@ Each line stays under 256 KB (Cloud Logging's entry limit): longer `request_mess
 - **stdout output** writes with `process.stdout.write` (not the app logger, so the lines are not wrapped, redacted again or duplicated into our OTLP stream). It waits for the write to drain before advancing the cursor.
 - **OTLP output** (when `otlpEndpoint` is set) uses its own `LoggerProvider` and exporter, separate from the observability one, with the event as the log body and the common fields as attributes. The cursor advances only after `forceFlush()` succeeds. A failed flush records the error and leaves the cursor, so the batch is sent again next run (at least once; SIEMs deduplicate on `source_table` + `source_id` if needed).
 - Both outputs on: the cursor advances only when both succeeded.
-- **Starting point.** The first run with the export on records a deployment-wide start per source (`siem_export_start`: the newest id, or seal seq for `agent_action_final`, at that moment; 0 when `startFrom: beginning`). An organization or source with no progress row yet starts from that recorded point, never from "newest at the time it is first seen", so an organization created later loses nothing. History before the start is in the locked copy.
+- **Starting point.** The first run with the export on records a deployment-wide start per source (`ai_gateway_siem_export_start`: the newest row id at that moment, per source; `agent_action_final` uses the Agent Control row id and starts at the first seal whose `through_id` is above it; 0 when `startFrom: beginning`). An organization or source with no progress row yet starts from that recorded point, never from "newest at the time it is first seen", so an organization created later loses nothing. History before the start is in the locked copy.
 - **`agent_action_final`** runs on its own cursor and does not wait for the row's `agent_action` event. Rows of a seal that retention already deleted produce no event; the count is kept in the progress row and shown in the status.
 
-### Progress table (backend migration)
+### Progress tables (gateway migration, like the locked copy's `ai_gateway_log_exports`)
 
-`siem_export_start` (one row per source, see above) and `siem_export_progress`: one row per organization and source (`audit_ledger`, `gateway_call`, `guardrail_decision`, `agent_action`, `agent_action_final`): `exported_through` (row id, or seal seq for `agent_action_final`), `last_success_at`, `last_attempt_at`, `last_error` (short, English, no secrets), `rows_missing` (`agent_action_final` only). Registered in the tenant isolation registry like other org-scoped tables.
+`ai_gateway_siem_export_start` (one row per source, see above) and `ai_gateway_siem_export_progress`: one row per organization and source (`audit_ledger`, `gateway_call`, `guardrail_decision`, `agent_action`, `agent_action_final`): `exported_through` (row id, or seal seq for `agent_action_final`), `last_success_at`, `last_attempt_at`, `last_error` (short, English, no secrets), `rows_missing` (`agent_action_final` only). The progress table is listed in `Servers/scripts/orgScope/orgScopedTables.json` like `ai_gateway_log_exports`.
 
 ### Configuration (Helm)
 
@@ -114,7 +114,7 @@ Rendered into the worker Deployment as `SIEM_EXPORT_*` env vars (headers from th
 
 ### Status in the app
 
-- `GET /api/v1/siem-export/status` (Admin and Auditor, the organization's own rows only): `enabled`, outputs (`stdout`, `otlp` true/false, never the endpoint or headers), `includePrompts`, and per source `last_success_at`, `last_error`, rows waiting (count above the cursor, capped).
+- The AI Gateway's `GET /log-integrity` response (Admin and Auditor, the organization's own rows only, as today) gets a `siem` block: `enabled`, outputs (`stdout`, `otlp` true/false, never the endpoint or headers), `includePrompts`, and per source `last_success_at`, `last_error`, rows waiting (count above the cursor, capped).
 - **Log integrity card** (AI Gateway → Settings): a "SIEM export" section beside "Locked copy in your bucket".
   - Off: "Not set up. Whoever runs this deployment can send these events to your SIEM." + "Set up SIEM export" link to the guide.
   - On: "Sent through <time>", outputs ("Container logs", "OTLP collector"), "Prompts included" or "Prompts not included". A warning when the last success is more than 15 minutes old or the last run failed ("The last export failed: <error>. Events wait in the database and are sent when it recovers.").
@@ -139,5 +139,4 @@ Rendered into the worker Deployment as `SIEM_EXPORT_*` env vars (headers from th
 ## Left to the builder
 
 - Exact columns per event beyond the exclusions above; batch sizes; the 256 KB truncation method.
-- Where the status endpoint lives (new route file vs. an existing settings route), following `/api/v1` rules.
 - Whether `agent_action_final` reads rows per seal by id range (`after_id`, `through_id`) or joins; follow how `exportSealedLogs.ts` does it.
