@@ -97,6 +97,7 @@ import { guardrailsContent as aiGatewayGuardrailsContent } from './ai-gateway/gu
 import { aiGatewaySettingsContent } from './ai-gateway/settings';
 import { virtualKeysContent as aiGatewayVirtualKeysContent } from './ai-gateway/virtual-keys';
 import { logsContent as aiGatewayLogsContent } from './ai-gateway/logs';
+import { lockedLogCopyContent as aiGatewayLockedLogCopyContent } from './ai-gateway/locked-log-copy';
 // Prompts is hidden behind SHOW_AI_GATEWAY_PROMPTS in the app; its content is
 // unregistered here while the feature is hidden (see userGuideConfig.ts).
 // import { promptsContent as aiGatewayPromptsContent } from './ai-gateway/prompts';
@@ -243,6 +244,7 @@ export const articleContentMap: Record<string, ArticleContent> = {
   'ai-gateway/settings': aiGatewaySettingsContent,
   'ai-gateway/virtual-keys': aiGatewayVirtualKeysContent,
   'ai-gateway/logs': aiGatewayLogsContent,
+  'ai-gateway/locked-log-copy': aiGatewayLockedLogCopyContent,
   // Prompts feature hidden from the UI.
   // 'ai-gateway/prompts': aiGatewayPromptsContent,
   'ai-gateway/models': aiGatewayModelsContent,
