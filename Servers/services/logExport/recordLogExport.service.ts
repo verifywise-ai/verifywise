@@ -1,5 +1,5 @@
 /**
- * Record step of the locked log copy (RFI gap B4b): runs after the upload
+ * Record step of the locked log copy: runs after the upload
  * succeeded and advances ai_gateway_log_exports from the run's manifest.
  *
  * exported_through moves only along ranges that continue the stored value

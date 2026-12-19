@@ -1,5 +1,5 @@
 /**
- * Export step of the locked log copy (RFI gap B4b).
+ * Export step of the locked log copy.
  *
  * Writes, under `outDir`, everything not yet copied according to
  * ai_gateway_log_exports, plus `runs/<UTC time>/manifest.json`:

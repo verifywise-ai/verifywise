@@ -1,10 +1,10 @@
-# Locked log copy in the customer's bucket (RFI gap B4b)
+# Locked log copy in the customer's bucket
 
 Status: draft for approval, 2026-12-19 (revised after self-review). Size: medium (about 3 days).
 
 ## Why
 
-RFI 27.62, Q21, Q71 and Q84 ask for WORM storage of audit and AI logs, with permanent retention. Today the logs are tamper-evident (hash-chained seals, an optional second database holding seal hashes), but they live only in the database and retention can delete them. The prospect self-hosts in their own Google Cloud project (GKE + Cloud SQL), with no vendor access.
+Regulated customers need write-once (WORM) retention of their audit and AI logs: a copy that the vendor, and whoever runs the deployment, cannot alter or delete, kept for as long as their records policy says. Today the logs are tamper-evident (hash-chained seals, an optional second database holding seal hashes), but they live only in the database and retention can delete them. Tamper evidence shows that a record changed; it does not keep the original.
 
 ## Goals
 
@@ -19,7 +19,7 @@ RFI 27.62, Q21, Q71 and Q84 ask for WORM storage of audit and AI logs, with perm
 - No bucket settings in the app: the bucket is set in the Helm values by whoever runs the deployment. The app shows status only.
 - No per-organization buckets. One bucket per deployment.
 - No Docker Compose scheduling: the guide gives the commands; Helm is the supported path.
-- No SIEM forwarding (E3) and no separate raw-prompt store (B4c).
+- No SIEM forwarding and no separate raw-prompt store; those are separate pieces of work.
 - We never create, set or change the bucket's lock.
 
 ## Anti-goals
@@ -32,7 +32,7 @@ RFI 27.62, Q21, Q71 and Q84 ask for WORM storage of audit and AI logs, with perm
 
 1. **Nightly job in the Helm chart (chosen).** Exports sealed rows and the ledger to files and uploads them to the locked bucket. Off by default, switched on in Helm values. The records themselves end up in locked storage.
 2. **Seal hashes to a bucket, as an extension.** Reuses the second-database copy path. Rows stay only in the database, so it answers "WORM" weakly, and per-organization buckets need stored cloud credentials. Deferred.
-3. **Rely on SIEM forwarding (E3).** The prospect asked for both, so not enough alone.
+3. **Rely on SIEM forwarding.** A SIEM keeps a stream of events, not the sealed records that verify against the chain, so it does not give locked retention alone.
 
 The user picked 1 plus "keep indefinitely" (2026-12-19), agreed that 1 is a deployment switch rather than an extension, and that "keep indefinitely" belongs in Data retention.
 
@@ -97,7 +97,7 @@ When `LOG_EXPORT_ENABLED` is true, `prune_sealed_logs` never writes a checkpoint
 2. Bucket login through the pod's service account; no keys in Helm values.
 3. Upload with the stock `gcloud` / `aws` images; no new npm package.
 4. Rows removed with a record are copied as their hash only.
-5. Prompts and responses are copied as stored (full bodies when body logging is on); B4c will change that.
+5. Prompts and responses are copied as stored (full bodies when body logging is on); a separate raw-prompt store would change that.
 6. Helm only; Compose users get commands, not a scheduled job.
 
 ## Left to the builder

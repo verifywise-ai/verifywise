@@ -1,5 +1,5 @@
 /**
- * Step 1 of the nightly locked log copy (RFI gap B4b): export sealed AI
+ * Step 1 of the nightly locked log copy: export sealed AI
  * Gateway logs and the audit ledger that are not copied yet.
  *
  *   node dist/scripts/exportSealedLogs.js --out <dir>

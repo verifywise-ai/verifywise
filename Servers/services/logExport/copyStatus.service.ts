@@ -1,5 +1,5 @@
 /**
- * Status of the locked log copy (RFI gap B4b) for the app's own pages: the
+ * Status of the locked log copy for the app's own pages: the
  * audit ledger's progress row in ai_gateway_log_exports, and whether the
  * deployment switched the copy on (Helm logExport sets LOG_EXPORT_ENABLED on
  * the backend). The gateway reports its own log types itself.

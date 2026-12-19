@@ -1,5 +1,5 @@
 /**
- * Locked copy of sealed AI Gateway logs and the audit ledger (RFI gap B4b).
+ * Locked copy of sealed AI Gateway logs and the audit ledger.
  *
  * The export writes files plus a manifest; the job uploads them without
  * replacing anything, and only then does recordLogExport advance

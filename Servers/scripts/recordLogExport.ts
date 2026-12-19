@@ -1,5 +1,5 @@
 /**
- * Step 3 of the nightly locked log copy (RFI gap B4b), run only after the
+ * Step 3 of the nightly locked log copy, run only after the
  * upload succeeded:
  *
  *   node dist/scripts/recordLogExport.js --manifest <path>
