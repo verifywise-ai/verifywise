@@ -161,7 +161,7 @@ describe("DataRetention locked copy note", () => {
     });
     renderWithProviders(<DataRetention />);
     expect(await screen.findByTestId("retention-locked-copy")).toHaveTextContent(
-      "Removed records stay in your locked bucket. Cleanup waits for the copy.",
+      "Removed AI Gateway logs and audit records stay in your locked bucket. Cleanup waits for the copy.",
     );
     fireEvent.click(screen.getByText("Learn more"));
     expect(mockOpenGuide).toHaveBeenCalledWith("ai-gateway/locked-log-copy");

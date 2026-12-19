@@ -227,7 +227,7 @@ gcloud iam service-accounts add-iam-policy-binding \\
     },
     {
       type: 'paragraph',
-      text: 'The **Audit ledger** section in Settings shows the same for the ledger after you verify it: "Copied to your locked bucket through …", "Nothing copied yet." or the warning. **Data retention** in Settings adds a note while the copy is on: "Removed records stay in your locked bucket. Cleanup waits for the copy."',
+      text: 'The **Audit ledger** section in Settings shows the same for the ledger after you verify it: "Copied to your locked bucket through …", "Nothing copied yet." or the warning. **Data retention** in Settings adds a note while the copy is on: "Removed AI Gateway logs and audit records stay in your locked bucket. Cleanup waits for the copy."',
     },
     {
       type: 'heading',

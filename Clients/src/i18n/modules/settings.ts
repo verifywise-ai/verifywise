@@ -1317,8 +1317,8 @@ export const de: Record<string, string> = {
   "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
     "Die letzte Kopie ist fehlgeschlagen: {error}. Die Datenbankbereinigung wartet, bis die Kopie aufgeholt hat.",
   "Copied to your locked bucket through {time}.": "In Ihren gesperrten Bucket kopiert bis {time}.",
-  "Removed records stay in your locked bucket. Cleanup waits for the copy.":
-    "Entfernte Datensätze bleiben in Ihrem gesperrten Bucket. Die Bereinigung wartet auf die Kopie.",
+  "Removed AI Gateway logs and audit records stay in your locked bucket. Cleanup waits for the copy.":
+    "Entfernte AI-Gateway-Logs und Audit-Datensätze bleiben in Ihrem gesperrten Bucket. Die Bereinigung wartet auf die Kopie.",
   "Learn more": "Mehr erfahren",
   "Nothing copied yet.": "Noch nichts kopiert.",
   "Could not read the copy status.": "Der Status der Kopie konnte nicht gelesen werden.",
@@ -2629,8 +2629,8 @@ export const fr: Record<string, string> = {
     "La dernière copie a échoué : {error}. Le nettoyage de la base de données attend que la copie ait rattrapé son retard.",
   "Copied to your locked bucket through {time}.":
     "Copié dans votre bucket verrouillé jusqu'au {time}.",
-  "Removed records stay in your locked bucket. Cleanup waits for the copy.":
-    "Les enregistrements supprimés restent dans votre bucket verrouillé. Le nettoyage attend la copie.",
+  "Removed AI Gateway logs and audit records stay in your locked bucket. Cleanup waits for the copy.":
+    "Les journaux AI Gateway et les enregistrements d'audit supprimés restent dans votre bucket verrouillé. Le nettoyage attend la copie.",
   "Learn more": "En savoir plus",
   "Nothing copied yet.": "Rien n'a encore été copié.",
   "Could not read the copy status.": "Impossible de lire l'état de la copie.",
@@ -3935,8 +3935,8 @@ export const es: Record<string, string> = {
   "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
     "La última copia falló: {error}. La limpieza de la base de datos espera hasta que la copia se ponga al día.",
   "Copied to your locked bucket through {time}.": "Copiado en su bucket bloqueado hasta {time}.",
-  "Removed records stay in your locked bucket. Cleanup waits for the copy.":
-    "Los registros eliminados permanecen en su bucket bloqueado. La limpieza espera a la copia.",
+  "Removed AI Gateway logs and audit records stay in your locked bucket. Cleanup waits for the copy.":
+    "Los registros de AI Gateway y los registros de auditoría eliminados permanecen en su bucket bloqueado. La limpieza espera a la copia.",
   "Learn more": "Más información",
   "Nothing copied yet.": "Aún no se ha copiado nada.",
   "Could not read the copy status.": "No se pudo leer el estado de la copia.",

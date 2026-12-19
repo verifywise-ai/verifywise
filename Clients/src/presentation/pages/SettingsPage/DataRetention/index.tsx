@@ -50,7 +50,9 @@ function LockedCopyNote() {
       sx={{ fontSize: 13, color: theme.palette.text.secondary }}
       data-testid="retention-locked-copy"
     >
-      {t("Removed records stay in your locked bucket. Cleanup waits for the copy.")}{" "}
+      {t(
+        "Removed AI Gateway logs and audit records stay in your locked bucket. Cleanup waits for the copy.",
+      )}{" "}
       <VWLink onClick={() => openGuide(LOCKED_COPY_GUIDE)} testId="retention-locked-copy-guide">
         {t("Learn more")}
       </VWLink>
