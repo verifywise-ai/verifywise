@@ -1,6 +1,7 @@
 import { InMemoryLogRecordExporter } from "@opentelemetry/sdk-logs";
 import type { LogRecordExporter, ReadableLogRecord } from "@opentelemetry/sdk-logs";
 import { ExportResultCode } from "@opentelemetry/core";
+import { EventEmitter } from "events";
 import { createOutputs } from "../outputs";
 import { readSiemConfig } from "../config";
 
@@ -40,6 +41,38 @@ describe("stdout output", () => {
     drain();
     await p;
     expect(resolved).toBe(true);
+  });
+
+  describe("backpressure listeners", () => {
+    const setup = () => {
+      const em = new EventEmitter();
+      const [out] = createOutputs(base, {
+        write: () => false,
+        once: (e, cb) => em.once(e, cb),
+        off: (e, cb) => em.off(e, cb),
+      });
+      return { em, out };
+    };
+
+    it("removes the error listener after drain", async () => {
+      const { em, out } = setup();
+      const p = out.send(["a"]);
+      await new Promise((r) => setImmediate(r));
+      em.emit("drain");
+      await p;
+      expect(em.listenerCount("drain")).toBe(0);
+      expect(em.listenerCount("error")).toBe(0);
+    });
+
+    it("rejects on error and removes the drain listener", async () => {
+      const { em, out } = setup();
+      const p = out.send(["a"]);
+      await new Promise((r) => setImmediate(r));
+      em.emit("error", new Error("boom"));
+      await expect(p).rejects.toThrow("boom");
+      expect(em.listenerCount("drain")).toBe(0);
+      expect(em.listenerCount("error")).toBe(0);
+    });
   });
 });
 

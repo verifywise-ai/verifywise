@@ -20,6 +20,7 @@ export interface SiemOutput {
 export interface OutputDeps {
   write?: (chunk: string) => boolean;
   once?: (event: string, listener: (...args: unknown[]) => void) => unknown;
+  off?: (event: string, listener: (...args: unknown[]) => void) => unknown;
   exporter?: LogRecordExporter;
 }
 
@@ -29,6 +30,10 @@ function createStdoutOutput(deps: OutputDeps): SiemOutput {
     deps.once ??
     ((event: string, listener: (...args: unknown[]) => void) =>
       process.stdout.once(event, listener));
+  const off =
+    deps.off ??
+    ((event: string, listener: (...args: unknown[]) => void) =>
+      process.stdout.off(event, listener));
   return {
     name: "stdout",
     async send(lines) {
@@ -38,8 +43,16 @@ function createStdoutOutput(deps: OutputDeps): SiemOutput {
       }
       if (!needsDrain) return;
       await new Promise<void>((resolve, reject) => {
-        once("drain", () => resolve());
-        once("error", (err) => reject(err instanceof Error ? err : new Error("stdout error")));
+        const onDrain = () => {
+          off("error", onError);
+          resolve();
+        };
+        const onError = (err: unknown) => {
+          off("drain", onDrain);
+          reject(err instanceof Error ? err : new Error("stdout error"));
+        };
+        once("drain", onDrain);
+        once("error", onError);
       });
     },
     async shutdown() {},
