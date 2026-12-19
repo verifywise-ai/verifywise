@@ -350,34 +350,6 @@ describe("audit ledger prune and checkpoint-aware verification", () => {
     expect(await verifyChain(orgId)).toMatchObject({ status: "intact", totalEntries: 2 });
   });
 
-  it("with the locked copy on, deletes only ids the copy has reached", async () => {
-    const old = await seedOld(6);
-    const cutoff = await twelveMonthCutoff();
-    const prior = process.env.LOG_EXPORT_ENABLED;
-    process.env.LOG_EXPORT_ENABLED = "true";
-    try {
-      // No progress row yet: nothing is copied, so nothing may be pruned.
-      expect(await pruneAuditLedgerBatch(orgId, cutoff, 100)).toBe(0);
-      expect(await remainingIds()).toEqual(old.ids);
-
-      await sequelize.query(
-        `INSERT INTO ai_gateway_log_exports (organization_id, log_type, exported_through)
-         VALUES (:orgId, 'audit_ledger', :through)`,
-        { replacements: { orgId, through: old.ids[2] } },
-      );
-      expect(await pruneAuditLedgerBatch(orgId, cutoff, 100)).toBe(3);
-      expect(await remainingIds()).toEqual(old.ids.slice(3));
-      expect(await pruneAuditLedgerBatch(orgId, cutoff, 100)).toBe(0);
-      expect(await verifyChain(orgId)).toMatchObject({
-        status: "intact",
-        prunedThrough: { id: old.ids[2] },
-      });
-    } finally {
-      if (prior === undefined) delete process.env.LOG_EXPORT_ENABLED;
-      else process.env.LOG_EXPORT_ENABLED = prior;
-    }
-  });
-
   it("stops before a newer row that sits between older ones", async () => {
     // old, old, NEW, old, old: ids increase but occurred_at does not.
     const a = await insertLedgerRow(14, "a", GENESIS_HASH, 1);

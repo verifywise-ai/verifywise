@@ -462,7 +462,7 @@ helm upgrade --install verifywise ./kubernetes/helm/verifywise \
 
 For S3 on EKS use `s3://bucket/prefix` and the `eks.amazonaws.com/role-arn` annotation. Or point `logExport.serviceAccountName` at a service account you already manage.
 
-The chart adds a CronJob named `log-export` (schedule `30 2 * * *` by default, one run at a time) and sets `LOG_EXPORT_ENABLED` and `LOG_EXPORT_BUCKET_URL` on the backend and AI Gateway. No bucket credential is stored in values or Secrets. Check a run with `kubectl get jobs` and `kubectl logs job/<name> -c record`.
+The chart adds a CronJob named `log-export` (schedule `30 2 * * *` by default, one run at a time) and sets `LOG_EXPORT_ENABLED` and `LOG_EXPORT_BUCKET_URL` on the backend, worker and AI Gateway. Run the AI Gateway migrations (a0024 or later) before you turn the switch on; otherwise the audit ledger cleanup fails, safely, and deletes nothing. No bucket credential is stored in values or Secrets. Check a run with `kubectl get jobs` and `kubectl logs job/<name> -c record`.
 
 ### Docker Compose
 

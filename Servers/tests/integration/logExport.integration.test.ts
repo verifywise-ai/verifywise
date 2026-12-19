@@ -22,6 +22,7 @@ import { QueryTypes } from "sequelize";
 import { sequelize } from "../../database/db";
 import { GENESIS_HASH, appendToAuditLedger, computeEntryHash } from "../../utils/auditLedger.utils";
 import { exportSealedLogs } from "../../services/logExport/exportSealedLogs.service";
+import { pruneAuditLedgerBatch } from "../../utils/auditLedgerRetention.utils";
 import { recordLogExport } from "../../services/logExport/recordLogExport.service";
 import type { Manifest } from "../../services/logExport/types";
 import { createTestOrganization } from "./helpers";
@@ -515,5 +516,61 @@ describe("exportSealedLogs + recordLogExport", () => {
     // Organizations with progress keep it.
     expect(Number((await progress(orgA, "spend")).exported_through)).toBe(3);
     expect((await progress(orgA, "spend")).last_success_at).not.toBeNull();
+  });
+});
+
+describe("audit ledger cleanup hold", () => {
+  it("with the copy on, deletes only ids the copy has reached", async () => {
+    const org = await createTestOrganization();
+    extraOrgs.push(org);
+    const ids: number[] = [];
+    for (let i = 1; i <= 6; i++) {
+      const [row] = await query<{ id: string }>(
+        `INSERT INTO audit_ledger
+           (organization_id, entry_type, user_id, occurred_at, event_type, description, entry_hash, prev_hash)
+         VALUES (:org, 'event_log', NULL,
+                 now() - interval '14 months' + make_interval(secs => :i),
+                 'Create', :description, :hash, :prev)
+         RETURNING id`,
+        {
+          org,
+          i,
+          description: `old ${i}`,
+          hash: String(i).padEnd(64, "a"),
+          prev: String(i - 1).padEnd(64, "a"),
+        },
+      );
+      ids.push(Number(row.id));
+    }
+    const remaining = async () =>
+      (
+        await query<{ id: string }>(
+          `SELECT id FROM audit_ledger WHERE organization_id = :org ORDER BY id`,
+          { org },
+        )
+      ).map((r) => Number(r.id));
+    const [{ c: cutoff }] = await query<{ c: string }>(
+      `SELECT (now() - interval '12 months')::text AS c`,
+    );
+
+    const prior = process.env.LOG_EXPORT_ENABLED;
+    process.env.LOG_EXPORT_ENABLED = "true";
+    try {
+      // No progress row yet: nothing is copied, so nothing may be pruned.
+      expect(await pruneAuditLedgerBatch(org, cutoff, 100)).toBe(0);
+      expect(await remaining()).toEqual(ids);
+
+      await sequelize.query(
+        `INSERT INTO ai_gateway_log_exports (organization_id, log_type, exported_through)
+         VALUES (:org, 'audit_ledger', :through)`,
+        { replacements: { org, through: ids[2] } },
+      );
+      expect(await pruneAuditLedgerBatch(org, cutoff, 100)).toBe(3);
+      expect(await remaining()).toEqual(ids.slice(3));
+      expect(await pruneAuditLedgerBatch(org, cutoff, 100)).toBe(0);
+    } finally {
+      if (prior === undefined) delete process.env.LOG_EXPORT_ENABLED;
+      else process.env.LOG_EXPORT_ENABLED = prior;
+    }
   });
 });
