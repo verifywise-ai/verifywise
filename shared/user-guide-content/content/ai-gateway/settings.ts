@@ -207,6 +207,10 @@ export const aiGatewaySettingsContent: ArticleContent = {
       text: 'Verification detects logs changed or deleted through VerifyWise or by mistake. Seals are stored in the same database as the logs, so someone with full access to that database could rewrite both together. To catch that too, your administrator can set LOG_SEAL_ANCHOR_DATABASE_URL: every seal is then copied to a second database the gateway can only add to, and verification compares each seal with its copy. A seal is copied within 10 minutes of being made. The card says whether the copy is on.',
     },
     {
+      type: 'paragraph',
+      text: 'Your deployment can also copy the sealed logs every night to a locked bucket your organization owns, where they cannot be changed or deleted until the bucket\'s retention period ends. The "Locked copy in your bucket" section of the card shows how far the copy reaches. See [[Locked copy of your logs]](ai-gateway/locked-log-copy).',
+    },
+    {
       type: 'article-links',
       title: 'Related articles',
       items: [
@@ -233,6 +237,12 @@ export const aiGatewaySettingsContent: ArticleContent = {
           articleId: 'logs',
           title: 'Logs',
           description: 'Request and response body logging is controlled by settings on this page.',
+        },
+        {
+          collectionId: 'ai-gateway',
+          articleId: 'locked-log-copy',
+          title: 'Locked copy of your logs',
+          description: 'Set up and check the nightly copy of sealed logs to a locked bucket.',
         },
       ],
     },

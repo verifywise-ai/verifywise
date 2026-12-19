@@ -552,6 +552,8 @@ export const de: Record<string, string> = {
   "From {min} to {max} days.": "Von {min} bis {max} Tagen.",
   "Leave empty or enter 0 to keep indefinitely. Maximum {max}.":
     "Leer lassen oder 0 eingeben, um unbegrenzt aufzubewahren. Maximum {max}.",
+  "Enter 0 to keep indefinitely. Minimum {min}, maximum {max}.":
+    "0 eingeben, um unbegrenzt aufzubewahren. Minimum {min}, Maximum {max}.",
   "Retention settings could not be loaded.":
     "Die Aufbewahrungseinstellungen konnten nicht geladen werden.",
   "Extension": "Erweiterung",
@@ -1310,6 +1312,18 @@ export const de: Record<string, string> = {
     "Zu viele Prüfungen. Versuchen Sie es in einigen Minuten erneut.",
   "Could not load the email domains. Reload the page to try again.":
     "Die E-Mail-Domains konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
+  "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
+    "Keine Kopie in den letzten 36 Stunden. Die Datenbankbereinigung wartet, bis die Kopie aufgeholt hat.",
+  "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
+    "Die letzte Kopie ist fehlgeschlagen: {error}. Die Datenbankbereinigung wartet, bis die Kopie aufgeholt hat.",
+  "Copied to your locked bucket through {time}.": "In Ihren gesperrten Bucket kopiert bis {time}.",
+  "Removed AI Gateway logs and audit records stay in your locked bucket. Cleanup waits for the copy.":
+    "Entfernte AI-Gateway-Logs und Audit-Datensätze bleiben in Ihrem gesperrten Bucket. Die Bereinigung wartet auf die Kopie.",
+  "Learn more": "Mehr erfahren",
+  "Nothing copied yet.": "Noch nichts kopiert.",
+  "Copied to your locked bucket. Retention has since removed the newest copied entry.":
+    "In Ihren gesperrten Bucket kopiert. Die Aufbewahrung hat den neuesten kopierten Eintrag inzwischen entfernt.",
+  "Could not read the copy status.": "Der Status der Kopie konnte nicht gelesen werden.",
 };
 
 export const fr: Record<string, string> = {
@@ -1862,6 +1876,8 @@ export const fr: Record<string, string> = {
   "From {min} to {max} days.": "De {min} à {max} jours.",
   "Leave empty or enter 0 to keep indefinitely. Maximum {max}.":
     "Laissez vide ou saisissez 0 pour conserver indéfiniment. Maximum {max}.",
+  "Enter 0 to keep indefinitely. Minimum {min}, maximum {max}.":
+    "Saisissez 0 pour conserver indéfiniment. Minimum {min}, maximum {max}.",
   "Retention settings could not be loaded.":
     "Les paramètres de conservation n'ont pas pu être chargés.",
   "Extension": "Extension",
@@ -2609,6 +2625,19 @@ export const fr: Record<string, string> = {
     "Trop de vérifications. Réessayez dans quelques minutes.",
   "Could not load the email domains. Reload the page to try again.":
     "Impossible de charger les domaines e-mail. Rechargez la page pour réessayer.",
+  "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
+    "Aucune copie au cours des 36 dernières heures. Le nettoyage de la base de données attend que la copie ait rattrapé son retard.",
+  "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
+    "La dernière copie a échoué : {error}. Le nettoyage de la base de données attend que la copie ait rattrapé son retard.",
+  "Copied to your locked bucket through {time}.":
+    "Copié dans votre bucket verrouillé jusqu'au {time}.",
+  "Removed AI Gateway logs and audit records stay in your locked bucket. Cleanup waits for the copy.":
+    "Les journaux AI Gateway et les enregistrements d'audit supprimés restent dans votre bucket verrouillé. Le nettoyage attend la copie.",
+  "Learn more": "En savoir plus",
+  "Nothing copied yet.": "Rien n'a encore été copié.",
+  "Copied to your locked bucket. Retention has since removed the newest copied entry.":
+    "Copié dans votre bucket verrouillé. La conservation a depuis supprimé l'entrée copiée la plus récente.",
+  "Could not read the copy status.": "Impossible de lire l'état de la copie.",
 };
 
 export const es: Record<string, string> = {
@@ -3159,6 +3188,8 @@ export const es: Record<string, string> = {
   "From {min} to {max} days.": "De {min} a {max} días.",
   "Leave empty or enter 0 to keep indefinitely. Maximum {max}.":
     "Déjalo vacío o escribe 0 para conservar indefinidamente. Máximo {max}.",
+  "Enter 0 to keep indefinitely. Minimum {min}, maximum {max}.":
+    "Escribe 0 para conservar indefinidamente. Mínimo {min}, máximo {max}.",
   "Retention settings could not be loaded.": "No se pudo cargar la configuración de retención.",
   "Extension": "Extensión",
   "Configure and enable this extension.": "Configure y active esta extensión.",
@@ -3903,4 +3934,16 @@ export const es: Record<string, string> = {
     "Demasiadas comprobaciones. Inténtelo de nuevo en unos minutos.",
   "Could not load the email domains. Reload the page to try again.":
     "No se pudieron cargar los dominios de correo. Recargue la página para volver a intentarlo.",
+  "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
+    "Ninguna copia en las últimas 36 horas. La limpieza de la base de datos espera hasta que la copia se ponga al día.",
+  "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
+    "La última copia falló: {error}. La limpieza de la base de datos espera hasta que la copia se ponga al día.",
+  "Copied to your locked bucket through {time}.": "Copiado en su bucket bloqueado hasta {time}.",
+  "Removed AI Gateway logs and audit records stay in your locked bucket. Cleanup waits for the copy.":
+    "Los registros de AI Gateway y los registros de auditoría eliminados permanecen en su bucket bloqueado. La limpieza espera a la copia.",
+  "Learn more": "Más información",
+  "Nothing copied yet.": "Aún no se ha copiado nada.",
+  "Copied to your locked bucket. Retention has since removed the newest copied entry.":
+    "Copiado a su bucket bloqueado. La retención ha eliminado desde entonces la entrada copiada más reciente.",
+  "Could not read the copy status.": "No se pudo leer el estado de la copia.",
 };

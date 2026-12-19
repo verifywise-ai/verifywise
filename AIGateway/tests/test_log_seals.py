@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
+import crud.log_export as log_export
 import crud.log_seal_anchor as log_seal_anchor
 import crud.log_seals as log_seals
 import routers.log_integrity as log_integrity
@@ -216,6 +217,117 @@ async def test_prune_failure_carries_the_rows_already_deleted(monkeypatch, no_se
         await log_seals.prune_sealed_logs(5, "spend", CUTOFF, max_batches=5)
     assert exc.value.deleted == 1000
     assert str(exc.value) == "connection lost"
+
+
+async def test_prune_unchanged_when_export_off(monkeypatch, no_seal):
+    monkeypatch.setattr(log_seals.settings, "log_export_enabled", False)
+    db = _prune_db({"seq": 4, "through_id": 900}, None, [20])
+    _patch_db(monkeypatch, db)
+
+    out = await log_seals.prune_sealed_logs(5, "spend", CUTOFF, max_batches=10)
+
+    assert out == {"deleted": 20, "batches": 1, "capped": False}
+    assert not any("ai_gateway_log_exports" in s for s, _ in db.executed)
+    insert = next(p for s, p in db.executed if "INSERT INTO ai_gateway_log_prune_checkpoints" in s)
+    assert insert["seq"] == 4
+
+
+async def test_prune_with_export_on_targets_no_seal_past_the_copy(monkeypatch, no_seal):
+    monkeypatch.setattr(log_seals.settings, "log_export_enabled", True)
+    db = _prune_db({"seq": 2, "through_id": 300}, None, [5])
+    db.handlers.insert(0, ("FROM ai_gateway_log_exports", _result(scalar=2)))
+    _patch_db(monkeypatch, db)
+
+    await log_seals.prune_sealed_logs(5, "guardrail", CUTOFF, max_batches=10)
+
+    read = next(p for s, p in db.executed if "FROM ai_gateway_log_exports" in s)
+    assert read == {"org_id": 5, "log_type": "guardrail"}
+    target = next(p for s, p in db.executed if "SELECT seq, through_id FROM ai_gateway_log_seals" in s)
+    assert target["max_seq"] == 2
+
+
+async def test_prune_with_export_on_and_nothing_copied_deletes_nothing(monkeypatch, no_seal):
+    monkeypatch.setattr(log_seals.settings, "log_export_enabled", True)
+    # No progress row: nothing is copied, so no seal qualifies.
+    db = _prune_db(None, None, [])
+    db.handlers.insert(0, ("FROM ai_gateway_log_exports", _result(scalar=None)))
+    _patch_db(monkeypatch, db)
+
+    out = await log_seals.prune_sealed_logs(5, "spend", CUTOFF, max_batches=10)
+
+    assert out == {"deleted": 0, "batches": 0, "capped": False}
+    target = next(p for s, p in db.executed if "SELECT seq, through_id FROM ai_gateway_log_seals" in s)
+    assert target["max_seq"] == 0
+
+
+async def test_status_export_block_disabled(monkeypatch):
+    monkeypatch.setattr(log_export.settings, "log_export_enabled", False)
+    monkeypatch.setattr(log_export.settings, "log_export_bucket_url", "gs://ignored")
+    db = FakeDB([])
+    monkeypatch.setattr(log_export, "get_db", _db_cm(db))
+
+    out = await log_export.export_status(1, {"spend": 3, "guardrail": 0, "agent_control": 0})
+
+    assert out == {"enabled": False, "bucket_url": "", "log_types": {}}
+    assert db.executed == []
+
+
+async def test_status_export_block_waiting(monkeypatch):
+    monkeypatch.setattr(log_export.settings, "log_export_enabled", True)
+    monkeypatch.setattr(log_export.settings, "log_export_bucket_url", "gs://acme-logs")
+    success = datetime(2026, 12, 18, 2, 31, tzinfo=timezone.utc)
+    copied_at = datetime(2026, 12, 17, 23, 0, tzinfo=timezone.utc)
+    rows = [
+        {
+            "log_type": "spend",
+            "exported_through": 7,
+            "rows_pruned_before_copy": 4,
+            "last_success_at": success,
+            "last_attempt_at": success,
+            "last_error": None,
+            "copied_through_time": copied_at,
+        }
+    ]
+    db = FakeDB([("FROM ai_gateway_log_exports", _result(rows=rows))])
+    monkeypatch.setattr(log_export, "get_db", _db_cm(db))
+
+    out = await log_export.export_status(1, {"spend": 10, "guardrail": 2, "agent_control": 0})
+
+    assert out["enabled"] is True and out["bucket_url"] == "gs://acme-logs"
+    assert db.executed[0][1] == {"org_id": 1}
+    assert out["log_types"]["spend"] == {
+        "exported_through": 7,
+        "latest_seq": 10,
+        "waiting": 3,
+        "last_success_at": success.isoformat(),
+        "last_attempt_at": success.isoformat(),
+        "last_error": None,
+        "rows_pruned_before_copy": 4,
+        "copied_through_time": copied_at.isoformat(),
+    }
+    # A type the job has not recorded yet: nothing copied, every seal waits.
+    assert out["log_types"]["guardrail"] == {
+        "exported_through": 0,
+        "latest_seq": 2,
+        "waiting": 2,
+        "last_success_at": None,
+        "last_attempt_at": None,
+        "last_error": None,
+        "rows_pruned_before_copy": 0,
+        "copied_through_time": None,
+    }
+    assert set(out["log_types"]) == {"spend", "guardrail", "agent_control"}
+
+
+async def test_status_route_returns_the_export_block(monkeypatch):
+    export = {"enabled": False, "bucket_url": "", "log_types": {}}
+    monkeypatch.setattr(
+        log_seals,
+        "get_status",
+        AsyncMock(return_value={"log_types": [], "copy": "off", "export": export}),
+    )
+    out = await log_integrity.get_log_integrity(_request(role="Auditor"))
+    assert out == {"data": [], "copy": "off", "export": export}
 
 
 # ---------------------------------------------------------------------------

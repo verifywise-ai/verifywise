@@ -42,6 +42,11 @@ vi.mock("../../../../../application/hooks/useFormattedDate", () => ({
   default: () => (date: Date) => date.toISOString().slice(0, 10),
 }));
 
+const mockOpenGuide = vi.fn();
+vi.mock("../../../../components/UserGuide/UserGuideSidebarContext", () => ({
+  useUserGuideSidebarContext: () => ({ open: mockOpenGuide }),
+}));
+
 import DataRetention from "../index";
 import { ROW_TITLES } from "../retentionLabels";
 import { modulesForPath } from "../../../../../i18n/routeModules";
@@ -145,6 +150,33 @@ beforeEach(() => {
   mockUpdateShadow.mockResolvedValue({});
   mockUpdateFileOrg.mockResolvedValue({});
   mockSaveCopilot.mockResolvedValue({});
+});
+
+describe("DataRetention locked copy note", () => {
+  it("says removed records stay in the locked bucket and links the guide", async () => {
+    mockGetDataRetention.mockResolvedValue({
+      rows: buildRows(),
+      auditPrunedThrough: null,
+      lockedCopy: true,
+    });
+    renderWithProviders(<DataRetention />);
+    expect(await screen.findByTestId("retention-locked-copy")).toHaveTextContent(
+      "Removed AI Gateway logs and audit records stay in your locked bucket. Cleanup waits for the copy.",
+    );
+    fireEvent.click(screen.getByText("Learn more"));
+    expect(mockOpenGuide).toHaveBeenCalledWith("ai-gateway/locked-log-copy");
+  });
+
+  it("is not shown when the copy is off", async () => {
+    mockGetDataRetention.mockResolvedValue({
+      rows: buildRows(),
+      auditPrunedThrough: null,
+      lockedCopy: false,
+    });
+    renderWithProviders(<DataRetention />);
+    await waitFor(() => expect(screen.getAllByTestId(/^retention-row-/)).toHaveLength(10));
+    expect(screen.queryByTestId("retention-locked-copy")).not.toBeInTheDocument();
+  });
 });
 
 describe("DataRetention table", () => {

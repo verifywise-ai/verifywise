@@ -437,6 +437,196 @@ crontab -e
 
 ---
 
+## Locked copy of logs
+
+VerifyWise can copy its sealed AI Gateway logs and the audit ledger to a bucket you own once a night. If the bucket has a retention lock, the copies cannot be changed or deleted by anyone, including whoever runs VerifyWise, until the retention period ends. The copy only adds objects. It never replaces or deletes one, and an object that is already in the bucket is left as it is, after its size is checked against the exported file.
+
+Each run has three steps: export the new files from the database, upload them, and record the result. Progress only moves forward after the upload has been checked, so a failed night is retried in full the next night. The error shows in the app.
+
+### Prepare the bucket
+
+1. Create a bucket and turn on its retention lock: Bucket Lock with a retention policy on GCS, or Object Lock on S3 (create the bucket with Object Lock and set a default retention in **Compliance** mode; Governance mode can be bypassed by users who hold the bypass permission, so it does not give the same guarantee). Pick a retention period that fits your records policy; it cannot be shortened after you lock it.
+2. Give the identity that runs the job permission to create objects and read their metadata, and nothing else. On GCS that is `storage.objects.create` and `storage.objects.get` (and `storage.objects.list` for the exists check). On S3 it is `s3:PutObject` and `s3:GetObject`.
+
+### Kubernetes (Helm)
+
+With GKE Workload Identity, bind a Google service account to a Kubernetes service account, then enable the job:
+
+```bash
+helm upgrade --install verifywise ./kubernetes/helm/verifywise \
+  --set logExport.enabled=true \
+  --set logExport.bucketUrl=gs://my-company-verifywise-logs/prod \
+  --set logExport.createServiceAccount=true \
+  --set 'logExport.serviceAccountAnnotations.iam\.gke\.io/gcp-service-account=log-copy@my-project.iam.gserviceaccount.com'
+```
+
+For S3 on EKS use `s3://bucket/prefix` and the `eks.amazonaws.com/role-arn` annotation. Or point `logExport.serviceAccountName` at a service account you already manage.
+
+The chart adds a CronJob named `log-export` (schedule `30 2 * * *` by default, one run at a time) and sets `LOG_EXPORT_ENABLED` and `LOG_EXPORT_BUCKET_URL` on the backend, worker and AI Gateway. Run the AI Gateway migrations (a0024 or later) before you turn the switch on; otherwise the audit ledger cleanup fails, safely, and deletes nothing. No bucket credential is stored in values or Secrets. Check a run with `kubectl get jobs` and `kubectl logs job/<name> -c record`.
+
+### Docker Compose
+
+Compose has no scheduler, so run the copy from the host, for example from its cron. Set `LOG_EXPORT_ENABLED=true` and `LOG_EXPORT_BUCKET_URL` in your env file first. Then save the script for your provider (for example as `/usr/local/bin/verifywise-locked-copy`), set the three values at its top, and run it once a night. Do not split it into separate steps: the copy is recorded only after every file is in the bucket and checked, and that record is what lets cleanup delete rows.
+
+Each script does what the Helm job's upload step does (`kubernetes/helm/verifywise/templates/log-export-cronjob.yaml`, `upload.sh`): it empties the scratch folder and exports, uploads every data file without replacing an object, checks the size of every object against the local file (also objects an earlier run already put there), makes sure every file named in `manifest.json` was uploaded, uploads the manifest last, and only then records the copy. On any failure it records the step that failed (`export`, `upload`, `verify_upload` or `record`), so it shows in the app, and exits with a non-zero code. Progress does not move, and the next run tries again.
+
+GCS (uses the host's `gcloud` login):
+
+```sh
+#!/bin/sh
+set -eu
+
+COMPOSE_DIR=/opt/verifywise                  # folder with your docker-compose.yml
+EXPORT_DIR=/var/lib/verifywise-export        # scratch folder, emptied every run
+BUCKET_URL=gs://my-company-verifywise-logs/prod
+
+LIST="$(mktemp)"
+trap 'rm -f "$LIST" "$LIST".*' EXIT
+
+vw() {
+  (cd "$COMPOSE_DIR" && docker compose run --rm -T -v "$EXPORT_DIR:/export" backend "$@")
+}
+
+# Records the failed step so it shows in the app, then stops. Progress does not move.
+fail() {
+  echo "locked copy stopped at step: $1" >&2
+  vw node dist/scripts/recordLogExport.js --failed "$1" || true
+  exit 1
+}
+
+# Never replaces an object. An object that is already there (from an earlier
+# run that failed later) is kept, and its size must still match the local file.
+export CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED=False
+base="${BUCKET_URL%/}"
+put() {
+  url="$base/$1"
+  if ! gcloud storage ls "$url" > /dev/null 2>&1; then
+    gcloud storage cp --no-clobber "$EXPORT_DIR/$1" "$url" > /dev/null || fail upload
+  fi
+  want="$(wc -c < "$EXPORT_DIR/$1" | tr -d ' ')"
+  got="$(gcloud storage objects describe "$url" --format='value(size)')" || fail verify_upload
+  [ "$got" = "$want" ] || fail verify_upload
+}
+
+# 1. Empty the scratch folder, then export into it.
+mkdir -p "$EXPORT_DIR" || fail export
+find "$EXPORT_DIR" -mindepth 1 -delete || fail export
+vw node dist/scripts/exportSealedLogs.js --out /export || fail export
+
+cd "$EXPORT_DIR"
+set -- runs/*/manifest.json
+[ "$#" -eq 1 ] && [ -f "$1" ] || fail export
+MANIFEST="$1"
+find . -type f | sed 's|^\./||' | grep -v '/manifest\.json$' | sort > "$LIST.data" || fail upload
+
+# 2. Upload and size-check every data file.
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  put "$f"
+done < "$LIST.data"
+
+# Every file the manifest names must have been uploaded and checked above.
+grep -o '"path": *"[^"]*"' "$MANIFEST" | sed 's/^"path": *"//; s/"$//' > "$LIST.paths"
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  grep -qxF -- "$path" "$LIST.data" || fail verify_upload
+done < "$LIST.paths"
+
+# The manifest goes last: a manifest in the bucket means the run's files are there.
+put "$MANIFEST"
+
+# 3. Record the copy. Only now can cleanup delete the copied rows.
+vw node dist/scripts/recordLogExport.js --manifest "/export/$MANIFEST" || fail record
+```
+
+S3 (uses the host's AWS credentials):
+
+```sh
+#!/bin/sh
+set -eu
+
+COMPOSE_DIR=/opt/verifywise                  # folder with your docker-compose.yml
+EXPORT_DIR=/var/lib/verifywise-export        # scratch folder, emptied every run
+BUCKET_URL=s3://my-company-verifywise-logs/prod
+
+LIST="$(mktemp)"
+trap 'rm -f "$LIST" "$LIST".*' EXIT
+
+vw() {
+  (cd "$COMPOSE_DIR" && docker compose run --rm -T -v "$EXPORT_DIR:/export" backend "$@")
+}
+
+# Records the failed step so it shows in the app, then stops. Progress does not move.
+fail() {
+  echo "locked copy stopped at step: $1" >&2
+  vw node dist/scripts/recordLogExport.js --failed "$1" || true
+  exit 1
+}
+
+# Never replaces an object: --if-none-match '*' refuses to write over one, and
+# a 412 (PreconditionFailed) means it is already there from an earlier run. Its
+# size must still match the local file.
+rest="${BUCKET_URL#s3://}"
+rest="${rest%/}"
+bucket="${rest%%/*}"
+prefix=""
+case "$rest" in
+  */*) prefix="${rest#*/}/" ;;
+esac
+put() {
+  objkey="$prefix$1"
+  if ! out="$(aws s3api put-object --bucket "$bucket" --key "$objkey" \
+      --body "$EXPORT_DIR/$1" --if-none-match '*' 2>&1)"; then
+    case "$out" in
+      *PreconditionFailed*|*"(412)"*) ;;
+      *) fail upload ;;
+    esac
+  fi
+  want="$(wc -c < "$EXPORT_DIR/$1" | tr -d ' ')"
+  got="$(aws s3api head-object --bucket "$bucket" --key "$objkey" \
+      --query ContentLength --output text)" || fail verify_upload
+  [ "$got" = "$want" ] || fail verify_upload
+}
+
+# 1. Empty the scratch folder, then export into it.
+mkdir -p "$EXPORT_DIR" || fail export
+find "$EXPORT_DIR" -mindepth 1 -delete || fail export
+vw node dist/scripts/exportSealedLogs.js --out /export || fail export
+
+cd "$EXPORT_DIR"
+set -- runs/*/manifest.json
+[ "$#" -eq 1 ] && [ -f "$1" ] || fail export
+MANIFEST="$1"
+find . -type f | sed 's|^\./||' | grep -v '/manifest\.json$' | sort > "$LIST.data" || fail upload
+
+# 2. Upload and size-check every data file.
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  put "$f"
+done < "$LIST.data"
+
+# Every file the manifest names must have been uploaded and checked above.
+grep -o '"path": *"[^"]*"' "$MANIFEST" | sed 's/^"path": *"//; s/"$//' > "$LIST.paths"
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  grep -qxF -- "$path" "$LIST.data" || fail verify_upload
+done < "$LIST.paths"
+
+# The manifest goes last: a manifest in the bucket means the run's files are there.
+put "$MANIFEST"
+
+# 3. Record the copy. Only now can cleanup delete the copied rows.
+vw node dist/scripts/recordLogExport.js --manifest "/export/$MANIFEST" || fail record
+```
+
+### When a copy stops on a size mismatch
+
+The job compares the size of every object in the bucket with the exported file, including objects that an earlier run already put there. If they differ, the run records `verify_upload`, nothing is marked as copied, and the rows stay in the database. This also happens if a seal file legitimately changed between a failed run and its retry (a row was removed with a removal record): the object in the bucket is then the old version, and the copy stops until an operator steps in. Rows are kept, not lost.
+
+Inspect the object in the bucket. Only if it is a stale partial copy, and the bucket's lock allows it, deal with it in your cloud account. VerifyWise cannot change the bucket.
+
+---
+
 ## Health monitoring
 
 ### Health checks

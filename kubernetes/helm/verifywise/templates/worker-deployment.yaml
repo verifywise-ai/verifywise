@@ -27,6 +27,12 @@ spec:
         imagePullPolicy: {{ .Values.images.pullPolicy }}
         command: ["node", "dist/jobs/worker.js"]
         env:
+        {{- if (.Values.logExport | default dict).enabled }}
+        - name: LOG_EXPORT_ENABLED
+          value: "true"
+        - name: LOG_EXPORT_BUCKET_URL
+          value: {{ .Values.logExport.bucketUrl | quote }}
+        {{- end }}
         - name: NODE_ENV
           valueFrom:
             configMapKeyRef: { name: verifywise-config, key: NODE_ENV }

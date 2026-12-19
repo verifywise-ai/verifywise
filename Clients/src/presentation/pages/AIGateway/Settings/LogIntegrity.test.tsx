@@ -8,8 +8,14 @@ vi.mock("../../../../infrastructure/api/networkServices", () => ({
   },
 }));
 
+const mockOpenGuide = vi.fn();
+vi.mock("../../../components/UserGuide/UserGuideSidebarContext", () => ({
+  useUserGuideSidebarContext: () => ({ open: mockOpenGuide }),
+}));
+
 import { apiServices } from "../../../../infrastructure/api/networkServices";
 import LogIntegrity, { type LogTypeStatus } from "./LogIntegrity";
+import type { LogExportTypeStatus } from "./LockedCopySection";
 
 const mockGet = apiServices.get as unknown as ReturnType<typeof vi.fn>;
 const mockPost = apiServices.post as unknown as ReturnType<typeof vi.fn>;
@@ -221,4 +227,163 @@ test("verify says when the copy could not be checked", async () => {
 
   expect(await screen.findByText(/second database could not be reached/)).toBeInTheDocument();
   expect(screen.queryByText("Matches the copy in the second database")).not.toBeInTheDocument();
+});
+
+describe("locked copy in your bucket", () => {
+  const hoursAgo = (h: number) => new Date(Date.now() - h * 3600 * 1000).toISOString();
+
+  function exported(overrides: Partial<LogExportTypeStatus> = {}): LogExportTypeStatus {
+    return {
+      exported_through: 3,
+      latest_seq: 3,
+      waiting: 0,
+      last_success_at: hoursAgo(2),
+      last_attempt_at: hoursAgo(2),
+      last_error: null,
+      rows_pruned_before_copy: 0,
+      copied_through_time: "2026-12-14T10:00:00+00:00",
+      ...overrides,
+    };
+  }
+
+  function respond(logTypes: Record<string, LogExportTypeStatus>) {
+    mockGet.mockResolvedValue({
+      data: {
+        data: [status()],
+        copy: "off",
+        export: { enabled: true, bucket_url: "s3://acme-logs/verifywise", log_types: logTypes },
+      },
+    });
+  }
+
+  test("is not set up: says so and links the setup guide", async () => {
+    mockGet.mockResolvedValue({
+      data: {
+        data: [status()],
+        copy: "off",
+        export: { enabled: false, bucket_url: "", log_types: {} },
+      },
+    });
+    renderWithProviders(<LogIntegrity />);
+
+    expect(await screen.findByText("Locked copy in your bucket")).toBeInTheDocument();
+    expect(screen.getByText(/^Not set up\. Whoever runs this deployment/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Bucket: /)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Set up a locked copy"));
+    expect(mockOpenGuide).toHaveBeenCalledWith("ai-gateway/locked-log-copy");
+  });
+
+  test("is current: shows the bucket, each log type and the last copy, no warning", async () => {
+    respond({ spend: exported(), guardrail: exported(), agent_control: exported() });
+    renderWithProviders(<LogIntegrity />);
+
+    expect(await screen.findByText("Bucket: s3://acme-logs/verifywise")).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Spend logs \(prompts and responses\): copied through /),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^Guardrail logs: copied through /)).toBeInTheDocument();
+    expect(screen.getByText(/^Agent Control logs: copied through /)).toBeInTheDocument();
+    expect(screen.getByText(/^Last copy /)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The bucket's lock is set in your cloud account. VerifyWise cannot see or change it.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Database cleanup waits/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/seals waiting/)).not.toBeInTheDocument();
+  });
+
+  test("shows the last copy when a log type has no seals and no copy row", async () => {
+    respond({
+      spend: exported(),
+      guardrail: exported(),
+      agent_control: exported({
+        exported_through: 0,
+        latest_seq: 0,
+        last_success_at: null,
+        last_attempt_at: null,
+        copied_through_time: null,
+      }),
+    });
+    renderWithProviders(<LogIntegrity />);
+    expect(await screen.findByText(/^Last copy /)).toBeInTheDocument();
+  });
+
+  test("hides the last copy while a log type with seals was never copied", async () => {
+    respond({
+      spend: exported(),
+      guardrail: exported(),
+      agent_control: exported({
+        exported_through: 0,
+        latest_seq: 2,
+        waiting: 2,
+        last_success_at: null,
+        last_attempt_at: null,
+        copied_through_time: null,
+      }),
+    });
+    renderWithProviders(<LogIntegrity />);
+    expect(await screen.findByText("2 seals waiting")).toBeInTheDocument();
+    expect(screen.queryByText(/^Last copy /)).not.toBeInTheDocument();
+  });
+
+  test("shows the seals still waiting for the copy", async () => {
+    respond({ spend: exported({ latest_seq: 8, waiting: 5 }) });
+    renderWithProviders(<LogIntegrity />);
+    expect(await screen.findByText("5 seals waiting")).toBeInTheDocument();
+  });
+
+  test("warns when no copy succeeded in the last 36 hours", async () => {
+    respond({ spend: exported(), guardrail: exported({ last_success_at: hoursAgo(40) }) });
+    renderWithProviders(<LogIntegrity />);
+    expect(
+      await screen.findByText(
+        "No copy in the last 36 hours. Database cleanup waits until the copy catches up.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("warns when the job ran but never succeeded", async () => {
+    respond({
+      spend: exported({
+        last_success_at: null,
+        last_attempt_at: hoursAgo(1),
+        copied_through_time: null,
+      }),
+    });
+    renderWithProviders(<LogIntegrity />);
+    expect(await screen.findByText(/^No copy in the last 36 hours/)).toBeInTheDocument();
+    expect(screen.getByText(/: nothing copied yet$/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Last copy /)).not.toBeInTheDocument();
+  });
+
+  test("shows the last failure as stored", async () => {
+    respond({
+      spend: exported({ last_error: "upload to the bucket failed", last_attempt_at: hoursAgo(1) }),
+    });
+    renderWithProviders(<LogIntegrity />);
+    expect(
+      await screen.findByText(
+        "The last copy failed: upload to the bucket failed. Database cleanup waits until the copy catches up.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^No copy in the last 36 hours/)).not.toBeInTheDocument();
+  });
+
+  test("says how many records retention removed before the copy was switched on", async () => {
+    respond({ agent_control: exported({ rows_pruned_before_copy: 12 }) });
+    renderWithProviders(<LogIntegrity />);
+    expect(
+      await screen.findByText(
+        "12 records were removed by retention before the copy was switched on.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("is not shown when the gateway sends no export status", async () => {
+    mockGet.mockResolvedValue({ data: { data: [status()] } });
+    renderWithProviders(<LogIntegrity />);
+    await screen.findByText("Spend logs (prompts and responses)");
+    expect(screen.queryByText("Locked copy in your bucket")).not.toBeInTheDocument();
+  });
 });

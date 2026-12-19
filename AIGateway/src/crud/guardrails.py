@@ -288,17 +288,19 @@ def _validate_settings_input(data: dict) -> None:
     if data.get("mcp_audit_retention_days") is not None:
         value = data["mcp_audit_retention_days"]
         floor = settings.mcp_audit_retention_min_days
+        # 0 keeps the organization's logs indefinitely; the floor applies
+        # only to a period that deletes.
         if (
             isinstance(value, bool)
             or not isinstance(value, int)
-            or value < floor
-            or value > MAX_RETENTION_DAYS
+            or (value != 0 and (value < floor or value > MAX_RETENTION_DAYS))
         ):
             raise HTTPException(
                 status_code=400,
                 detail=(
                     "mcp_audit_retention_days must be an integer from "
-                    f"{floor} to {MAX_RETENTION_DAYS}, or null for the deployment default"
+                    f"{floor} to {MAX_RETENTION_DAYS}, 0 to keep indefinitely, "
+                    "or null for the deployment default"
                 ),
             )
 

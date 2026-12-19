@@ -72,6 +72,13 @@ class Settings(BaseSettings):
     # database cannot rewrite the logs and their seals unnoticed. Empty: off.
     log_seal_anchor_database_url: str = ""
 
+    # A nightly locked copy of the sealed logs in a bucket the customer owns
+    # (Helm logExport). LOG_EXPORT_ENABLED holds the database cleanup of these
+    # logs until the copy has the rows (crud/log_export.py), and the status
+    # shows LOG_EXPORT_BUCKET_URL. Off: cleanup runs as without the copy.
+    log_export_enabled: bool = False
+    log_export_bucket_url: str = ""
+
     # Per-organization monthly AI spend ceilings set by the deployment, which an
     # organization's own budget cannot raise (services/spend_quota.py).
     # AI_GATEWAY_QUOTA_TIERS: JSON of tier name to monthly ceiling in USD, e.g.
@@ -83,7 +90,7 @@ class Settings(BaseSettings):
     # assigned. Empty: such an organization's spend is counted but not capped.
     ai_gateway_default_quota_tier: str = ""
 
-    @field_validator("log_seal_anchor_database_url", mode="before")
+    @field_validator("log_seal_anchor_database_url", "log_export_bucket_url", mode="before")
     @classmethod
     def _trim_anchor_url(cls, value):
         return value.strip() if isinstance(value, str) else value

@@ -241,6 +241,30 @@ SHADOW_AI_SYSLOG_TLS_KEY_FILE=/certs/syslog.key
 
 ---
 
+## Locked copy of logs
+
+An optional nightly copy of the sealed AI Gateway logs and the audit ledger into a bucket you own that has a retention lock (GCS Bucket Lock or S3 Object Lock). Off by default. See "Locked copy of logs" in the [production deployment guide](PRODUCTION_DEPLOYMENT_GUIDE.md).
+
+| Variable | Description | Default | Required |
+|----------|-------------|---------|----------|
+| `LOG_EXPORT_ENABLED` | Show the copy status in the app and the gateway. Also turns on the cleanup hold: gateway log and audit ledger cleanup wait for the copy | off | No |
+| `LOG_EXPORT_BUCKET_URL` | Target bucket, `gs://bucket[/prefix]` or `s3://bucket[/prefix]` | unset | When enabled |
+| `LOG_EXPORT_MAX_SEALS` | Most seals copied per run; the rest follow on later runs | `20000` | No |
+| `LOG_EXPORT_MAX_LEDGER_ENTRIES` | Most audit ledger entries copied per run, across organizations; the rest follow on later runs | `200000` | No |
+
+- Set `LOG_EXPORT_ENABLED=true` to turn the copy on; `true` is the documented value. The backend, worker and AI Gateway also read `1`, `on`, `t`, `y` and `yes` (any case) as on, and everything else as off.
+- Set `LOG_EXPORT_ENABLED` and `LOG_EXPORT_BUCKET_URL` on the backend, the worker and the AI Gateway (the worker runs the audit ledger cleanup).
+- The copy job reads the same database variables as the backend. The bucket has no key in any variable: the job uses the pod's service account (GKE Workload Identity or EKS IRSA) or the host's cloud identity.
+- On Helm these map to `logExport.enabled`, `logExport.bucketUrl`, `logExport.maxSealsPerRun` and `logExport.maxLedgerEntriesPerRun`.
+- Helm only: `logExport.activeDeadlineSeconds` (default `21600`, 6 hours) stops a run that takes longer. Kubernetes counts it as failed, but the app records no failure for it; the Audit ledger page shows its 36-hour "no copy" warning instead. The job runs one at a time, so without it a hung upload would block every later run. Raise it if a large first copy needs more time.
+
+```bash
+LOG_EXPORT_ENABLED=true
+LOG_EXPORT_BUCKET_URL=gs://my-company-verifywise-logs/prod
+```
+
+---
+
 ## Email configuration
 
 ### Provider selection

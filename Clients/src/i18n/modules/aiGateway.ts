@@ -873,6 +873,23 @@ export const de: Record<string, string> = {
   "Slug": "Slug",
   "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.":
     "Agenten sehen die Tools dieses Servers als {slug}-<tool>. Eine Änderung des Slugs benennt sie für jeden verbundenen Agenten um.",
+  "Locked copy in your bucket": "Gesperrte Kopie in Ihrem Bucket",
+  "Not set up. Whoever runs this deployment can switch on a nightly copy of these logs to a locked bucket you own.":
+    "Nicht eingerichtet. Wer diese Installation betreibt, kann eine nächtliche Kopie dieser Protokolle in einen gesperrten Bucket einschalten, der Ihnen gehört.",
+  "Set up a locked copy": "Gesperrte Kopie einrichten",
+  "Bucket: {bucket}": "Bucket: {bucket}",
+  "{type}: copied through {time}": "{type}: kopiert bis {time}",
+  "{type}: nothing copied yet": "{type}: noch nichts kopiert",
+  "{count} seals waiting": "{count} Siegel ausstehend",
+  "Last copy {time}": "Letzte Kopie {time}",
+  "{count} records were removed by retention before the copy was switched on.":
+    "{count} Datensätze wurden durch die Aufbewahrung entfernt, bevor die Kopie eingeschaltet wurde.",
+  "The bucket's lock is set in your cloud account. VerifyWise cannot see or change it.":
+    "Die Sperre des Buckets wird in Ihrem Cloud-Konto festgelegt. VerifyWise kann sie weder sehen noch ändern.",
+  "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
+    "Keine Kopie in den letzten 36 Stunden. Die Datenbankbereinigung wartet, bis die Kopie aufgeholt hat.",
+  "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
+    "Die letzte Kopie ist fehlgeschlagen: {error}. Die Datenbankbereinigung wartet, bis die Kopie aufgeholt hat.",
 };
 
 export const fr: Record<string, string> = {
@@ -1754,6 +1771,23 @@ export const fr: Record<string, string> = {
   "Slug": "Identifiant (slug)",
   "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.":
     "Les agents voient les outils de ce serveur sous la forme {slug}-<outil>. Modifier l'identifiant les renomme pour chaque agent connecté.",
+  "Locked copy in your bucket": "Copie verrouillée dans votre bucket",
+  "Not set up. Whoever runs this deployment can switch on a nightly copy of these logs to a locked bucket you own.":
+    "Non configurée. La personne qui gère ce déploiement peut activer une copie nocturne de ces journaux vers un bucket verrouillé qui vous appartient.",
+  "Set up a locked copy": "Configurer une copie verrouillée",
+  "Bucket: {bucket}": "Bucket : {bucket}",
+  "{type}: copied through {time}": "{type} : copié jusqu'au {time}",
+  "{type}: nothing copied yet": "{type} : rien n'a encore été copié",
+  "{count} seals waiting": "{count} sceaux en attente",
+  "Last copy {time}": "Dernière copie {time}",
+  "{count} records were removed by retention before the copy was switched on.":
+    "{count} enregistrements ont été supprimés par la conservation avant l'activation de la copie.",
+  "The bucket's lock is set in your cloud account. VerifyWise cannot see or change it.":
+    "Le verrou du bucket est défini dans votre compte cloud. VerifyWise ne peut ni le voir ni le modifier.",
+  "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
+    "Aucune copie au cours des 36 dernières heures. Le nettoyage de la base de données attend que la copie ait rattrapé son retard.",
+  "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
+    "La dernière copie a échoué : {error}. Le nettoyage de la base de données attend que la copie ait rattrapé son retard.",
 };
 
 export const es: Record<string, string> = {
@@ -2630,4 +2664,21 @@ export const es: Record<string, string> = {
   "Slug": "Slug",
   "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.":
     "Los agentes ven las herramientas de este servidor como {slug}-<herramienta>. Cambiar el slug las renombra para cada agente conectado.",
+  "Locked copy in your bucket": "Copia bloqueada en su bucket",
+  "Not set up. Whoever runs this deployment can switch on a nightly copy of these logs to a locked bucket you own.":
+    "Sin configurar. Quien gestione este despliegue puede activar una copia nocturna de estos registros en un bucket bloqueado de su propiedad.",
+  "Set up a locked copy": "Configurar una copia bloqueada",
+  "Bucket: {bucket}": "Bucket: {bucket}",
+  "{type}: copied through {time}": "{type}: copiado hasta {time}",
+  "{type}: nothing copied yet": "{type}: aún no se ha copiado nada",
+  "{count} seals waiting": "{count} sellos pendientes",
+  "Last copy {time}": "Última copia {time}",
+  "{count} records were removed by retention before the copy was switched on.":
+    "{count} registros se eliminaron por la retención antes de activar la copia.",
+  "The bucket's lock is set in your cloud account. VerifyWise cannot see or change it.":
+    "El bloqueo del bucket se configura en su cuenta en la nube. VerifyWise no puede verlo ni cambiarlo.",
+  "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
+    "Ninguna copia en las últimas 36 horas. La limpieza de la base de datos espera hasta que la copia se ponga al día.",
+  "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
+    "La última copia falló: {error}. La limpieza de la base de datos espera hasta que la copia se ponga al día.",
 };
