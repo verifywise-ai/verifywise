@@ -322,12 +322,12 @@ export default function AuditLedger() {
                 {lockedCopy.statusUnavailable
                   ? t("Could not read the copy status.")
                   : lockedCopy.copiedThroughTime
-                  ? fill(t("Copied to your locked bucket through {time}."), {
-                      time: formatDate(new Date(lockedCopy.copiedThroughTime), {
-                        includeTime: true,
-                      }),
-                    })
-                  : t("Nothing copied yet.")}
+                    ? fill(t("Copied to your locked bucket through {time}."), {
+                        time: formatDate(new Date(lockedCopy.copiedThroughTime), {
+                          includeTime: true,
+                        }),
+                      })
+                    : t("Nothing copied yet.")}
               </Typography>
             ))}
 
