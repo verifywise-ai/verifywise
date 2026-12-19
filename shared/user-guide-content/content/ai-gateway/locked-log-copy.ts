@@ -65,7 +65,7 @@ export const lockedLogCopyContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'While the copy is on, the daily cleanup of AI Gateway logs never deletes a sealed batch that is not in the bucket yet. If the job stops, logs remain in the database and the status shows a warning. Audit ledger cleanup waits the same way: it never deletes an entry that is not in the bucket yet.',
+      text: 'Once the copy is on, a cleanup of AI Gateway logs that starts never deletes a sealed batch that is not in the bucket yet. If the job stops, logs remain in the database and the status shows a warning. Audit ledger cleanup waits the same way: it never deletes an entry that is not in the bucket yet. One exception: a cleanup that was already running when the copy was switched on can finish deleting its batch. Those rows count as removed before the copy, like the ones below.',
     },
     {
       type: 'paragraph',
