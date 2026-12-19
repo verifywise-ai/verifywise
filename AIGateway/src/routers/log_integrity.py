@@ -34,7 +34,13 @@ async def get_log_integrity(request: Request):
     require_admin_or_auditor(request)
     org_id = get_org_id(request)
     status = await log_seals.get_status(org_id)
-    siem = await siem_export.siem_status(org_id)
+    try:
+        siem = await siem_export.siem_status(org_id)
+    except Exception:
+        # The seals and the locked copy still show when the SIEM status cannot
+        # be read. It only reads the database when the export is on.
+        logger.exception("Could not read the SIEM export status of org %s", org_id)
+        siem = {"enabled": True, "status_unavailable": True}
     return {
         "data": status["log_types"],
         "copy": status["copy"],

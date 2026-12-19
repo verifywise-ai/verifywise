@@ -27,6 +27,20 @@ async def test_status_off_returns_only_enabled_false(monkeypatch):
     assert await siem_export.siem_status(1) == {"enabled": False}
 
 
+async def test_log_integrity_survives_an_unreadable_siem_status(monkeypatch):
+    export = {"enabled": False}
+    monkeypatch.setattr(
+        log_seals,
+        "get_status",
+        AsyncMock(return_value={"log_types": [], "copy": "off", "export": export}),
+    )
+    monkeypatch.setattr(siem_export, "siem_status", AsyncMock(side_effect=RuntimeError("no table")))
+    request = SimpleNamespace(headers={}, state=SimpleNamespace(organization_id=1, user_id=2, role="Auditor"))
+    out = await log_integrity.get_log_integrity(request)
+    assert out["siem"] == {"enabled": True, "status_unavailable": True}
+    assert out["data"] == [] and out["copy"] == "off" and out["export"] == export
+
+
 async def test_log_integrity_includes_siem(monkeypatch):
     siem = {"enabled": False}
     monkeypatch.setattr(
@@ -218,13 +232,51 @@ async def test_agent_action_final_waiting_counts_seals(conn, siem_on):
     assert _by_source(await siem_on.siem_status(org))["agent_action_final"]["waiting"] == 2
 
 
+async def _ledger_rows(conn, org, n):
+    return [
+        await conn.fetchval(
+            "INSERT INTO audit_ledger (organization_id, entry_type, entry_hash, prev_hash) "
+            "VALUES ($1, 'event', repeat('a', 64), repeat('b', 64)) RETURNING id",
+            org,
+        )
+        for _ in range(n)
+    ]
+
+
 @needs_db
-async def test_ledger_waiting_counts_org_rows(conn, siem_on):
-    org = await _org(conn)
+async def test_ledger_waiting_counts_own_org_rows(conn, siem_on):
+    one, two = await _org(conn), await _org(conn)
+    ids = await _ledger_rows(conn, one, 3)
+    await _ledger_rows(conn, two, 5)
+    for org in (one, two):
+        await conn.execute(
+            "INSERT INTO ai_gateway_siem_export_progress (organization_id, source, exported_through) "
+            "VALUES ($1, 'audit_ledger', $2)",
+            org,
+            ids[0] - 1,
+        )
+    assert _by_source(await siem_on.siem_status(one))["audit_ledger"]["waiting"] == 3
+    assert _by_source(await siem_on.siem_status(two))["audit_ledger"]["waiting"] == 5
+
+
+@needs_db
+async def test_ledger_waiting_under_row_level_security(conn, siem_on):
+    # The app role does not bypass RLS: without app.current_org the count is 0.
+    if not await conn.fetchval("SELECT 1 FROM pg_roles WHERE rolname = 'verifywise_app'"):
+        pytest.skip("role verifywise_app not in this database")
+    one, two = await _org(conn), await _org(conn)
+    ids = await _ledger_rows(conn, one, 3)
+    await _ledger_rows(conn, two, 5)
     await conn.execute(
         "INSERT INTO ai_gateway_siem_export_progress (organization_id, source, exported_through) "
-        "VALUES ($1, 'audit_ledger', 0)",
-        org,
+        "VALUES ($1, 'audit_ledger', $2)",
+        one,
+        ids[0] - 1,
     )
-    out = _by_source(await siem_on.siem_status(org))
-    assert out["audit_ledger"]["waiting"] == 0
+    await conn.execute("SET LOCAL ROLE verifywise_app")
+    try:
+        assert await conn.fetchval("SELECT count(*) FROM audit_ledger") == 0  # RLS is in force
+        out = _by_source(await siem_on.siem_status(one))
+    finally:
+        await conn.execute("RESET ROLE")
+    assert out["audit_ledger"]["waiting"] == 3
