@@ -211,6 +211,62 @@ describe("AuditLedger", () => {
     expect(screen.queryByTestId("ledger-pruned-note")).not.toBeInTheDocument();
   });
 
+  describe("locked copy", () => {
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3600 * 1000).toISOString();
+    const copy = (overrides: Record<string, unknown> = {}) => ({
+      enabled: true,
+      exportedThrough: 40,
+      copiedThroughTime: "2025-03-15T10:00:00Z",
+      lastSuccessAt: hoursAgo(2),
+      lastAttemptAt: hoursAgo(2),
+      lastError: null,
+      ...overrides,
+    });
+    const withCopy = (c: Record<string, unknown>) => {
+      mockHookState = {
+        ...defaultHookState,
+        verifyResult: { status: "intact", totalEntries: 5, copy: c },
+      };
+    };
+
+    it("says how far the copy in the locked bucket reaches", () => {
+      withCopy(copy());
+      renderWithProviders(<AuditLedger />);
+      expect(screen.getByTestId("ledger-locked-copy")).toHaveTextContent(
+        /^Copied to your locked bucket through .*2025.*\.$/,
+      );
+      expect(screen.queryByText(/Database cleanup waits/)).not.toBeInTheDocument();
+    });
+
+    it("shows nothing when the copy is off", () => {
+      withCopy(copy({ enabled: false }));
+      renderWithProviders(<AuditLedger />);
+      expect(screen.queryByTestId("ledger-locked-copy")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Database cleanup waits/)).not.toBeInTheDocument();
+    });
+
+    it("warns when no copy succeeded in the last 36 hours", () => {
+      withCopy(copy({ lastSuccessAt: hoursAgo(40) }));
+      renderWithProviders(<AuditLedger />);
+      expect(
+        screen.getByText(
+          "No copy in the last 36 hours. Database cleanup waits until the copy catches up.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId("ledger-locked-copy")).not.toBeInTheDocument();
+    });
+
+    it("shows the last failure as stored", () => {
+      withCopy(copy({ lastError: "upload to the bucket failed" }));
+      renderWithProviders(<AuditLedger />);
+      expect(
+        screen.getByText(
+          "The last copy failed: upload to the bucket failed. Database cleanup waits until the copy catches up.",
+        ),
+      ).toBeInTheDocument();
+    });
+  });
+
   it("calls verify when the Verify chain button is clicked", () => {
     renderWithProviders(<AuditLedger />);
     fireEvent.click(screen.getByText("Verify chain"));

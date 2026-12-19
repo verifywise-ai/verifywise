@@ -1312,6 +1312,14 @@ export const de: Record<string, string> = {
     "Zu viele Prüfungen. Versuchen Sie es in einigen Minuten erneut.",
   "Could not load the email domains. Reload the page to try again.":
     "Die E-Mail-Domains konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
+  "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
+    "Keine Kopie in den letzten 36 Stunden. Die Datenbankbereinigung wartet, bis die Kopie aufgeholt hat.",
+  "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
+    "Die letzte Kopie ist fehlgeschlagen: {error}. Die Datenbankbereinigung wartet, bis die Kopie aufgeholt hat.",
+  "Copied to your locked bucket through {time}.": "In Ihren gesperrten Bucket kopiert bis {time}.",
+  "Removed records stay in your locked bucket. Cleanup waits for the copy.":
+    "Entfernte Datensätze bleiben in Ihrem gesperrten Bucket. Die Bereinigung wartet auf die Kopie.",
+  "Learn more": "Mehr erfahren",
 };
 
 export const fr: Record<string, string> = {
@@ -2613,6 +2621,15 @@ export const fr: Record<string, string> = {
     "Trop de vérifications. Réessayez dans quelques minutes.",
   "Could not load the email domains. Reload the page to try again.":
     "Impossible de charger les domaines e-mail. Rechargez la page pour réessayer.",
+  "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
+    "Aucune copie au cours des 36 dernières heures. Le nettoyage de la base de données attend que la copie ait rattrapé son retard.",
+  "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
+    "La dernière copie a échoué : {error}. Le nettoyage de la base de données attend que la copie ait rattrapé son retard.",
+  "Copied to your locked bucket through {time}.":
+    "Copié dans votre bucket verrouillé jusqu'au {time}.",
+  "Removed records stay in your locked bucket. Cleanup waits for the copy.":
+    "Les enregistrements supprimés restent dans votre bucket verrouillé. Le nettoyage attend la copie.",
+  "Learn more": "En savoir plus",
 };
 
 export const es: Record<string, string> = {
@@ -3909,4 +3926,12 @@ export const es: Record<string, string> = {
     "Demasiadas comprobaciones. Inténtelo de nuevo en unos minutos.",
   "Could not load the email domains. Reload the page to try again.":
     "No se pudieron cargar los dominios de correo. Recargue la página para volver a intentarlo.",
+  "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
+    "Ninguna copia en las últimas 36 horas. La limpieza de la base de datos espera hasta que la copia se ponga al día.",
+  "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
+    "La última copia falló: {error}. La limpieza de la base de datos espera hasta que la copia se ponga al día.",
+  "Copied to your locked bucket through {time}.": "Copiado en su bucket bloqueado hasta {time}.",
+  "Removed records stay in your locked bucket. Cleanup waits for the copy.":
+    "Los registros eliminados permanecen en su bucket bloqueado. La limpieza espera a la copia.",
+  "Learn more": "Más información",
 };

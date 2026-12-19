@@ -47,6 +47,8 @@ export interface RetentionRow {
 export interface DataRetentionOverview {
   rows: RetentionRow[];
   auditPrunedThrough: { cutoff: string } | null;
+  /** The deployment copies logs to a locked bucket (Helm logExport); cleanup waits for it. */
+  lockedCopy?: boolean;
 }
 
 /** Keys the AI Gateway guardrail settings endpoint accepts as a partial update. */

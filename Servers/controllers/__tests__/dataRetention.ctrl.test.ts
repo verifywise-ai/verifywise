@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 jest.mock("../../utils/logger/logHelper", () => ({
   logProcessing: jest.fn<any>(),
@@ -6,6 +6,7 @@ jest.mock("../../utils/logger/logHelper", () => ({
   logFailure: jest.fn<any>().mockResolvedValue(undefined),
 }));
 jest.mock("../../utils/i18n.utils", () => ({ translateError: jest.fn(() => "err") }));
+jest.mock("../../database/db", () => ({ sequelize: { query: jest.fn() } }));
 jest.mock("../../utils/dataRetention.utils", () => ({
   AUDIT_RETENTION_MONTHS: [12, 24, 36, 60, 84, 120],
   countAuditRecordsBefore: jest.fn<any>(),
@@ -289,6 +290,28 @@ describe("dataRetention.ctrl", () => {
         "server_logs",
       ]);
       expect(body(res).auditPrunedThrough).toBeNull();
+    });
+
+    describe("lockedCopy", () => {
+      const saved = process.env.LOG_EXPORT_ENABLED;
+      afterEach(() => {
+        if (saved === undefined) delete process.env.LOG_EXPORT_ENABLED;
+        else process.env.LOG_EXPORT_ENABLED = saved;
+      });
+
+      it("is false when the deployment has not switched the locked copy on", async () => {
+        delete process.env.LOG_EXPORT_ENABLED;
+        const res = createRes();
+        await getDataRetention(createReq(), res);
+        expect(body(res).lockedCopy).toBe(false);
+      });
+
+      it("is true when LOG_EXPORT_ENABLED is true", async () => {
+        process.env.LOG_EXPORT_ENABLED = "true";
+        const res = createRes();
+        await getDataRetention(createReq(), res);
+        expect(body(res).lockedCopy).toBe(true);
+      });
     });
 
     it("keeps audit records indefinitely by default and deletes when a period is set", async () => {

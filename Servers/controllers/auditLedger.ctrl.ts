@@ -15,6 +15,7 @@ import {
   ledgerRowValues,
 } from "../utils/auditLedgerExport.utils";
 import { redactRowText } from "../utils/logger/redact";
+import { getLedgerCopyStatus } from "../services/logExport/copyStatus.service";
 import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper";
 
 import { translateError } from "../utils/i18n.utils";
@@ -112,7 +113,10 @@ export async function verifyAuditLedger(req: Request, res: Response): Promise<an
 
   try {
     const organizationId = req.organizationId!;
-    const result = await verifyChain(organizationId);
+    const [result, copy] = await Promise.all([
+      verifyChain(organizationId),
+      getLedgerCopyStatus(organizationId),
+    ]);
 
     await logSuccess({
       eventType: "Read",
@@ -123,7 +127,7 @@ export async function verifyAuditLedger(req: Request, res: Response): Promise<an
       organizationId: req.organizationId!,
     });
 
-    return res.status(200).json(STATUS_CODE[200](result));
+    return res.status(200).json(STATUS_CODE[200]({ ...result, copy }));
   } catch (error) {
     await logFailure({
       eventType: "Read",

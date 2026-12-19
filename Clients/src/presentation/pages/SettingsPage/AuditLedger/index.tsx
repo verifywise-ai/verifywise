@@ -45,6 +45,8 @@ import { exportAuditLedger } from "../../../../application/repository/auditLedge
 import { triggerBrowserDownload } from "../../../utils/browserDownload.utils";
 import { pageOfLabel } from "../../../components/Table/pageOfLabel";
 import { radiusPx, palette as vwPalette } from "../../../themes/palette";
+import LockedCopyWarning from "../../../components/LockedCopyWarning";
+import { lockedCopyWarning } from "../../../../application/utils/lockedCopyStatus";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const SelectorVertical = (props: any) => <ChevronsUpDown size={16} {...props} />;
@@ -127,6 +129,8 @@ export default function AuditLedger() {
   } = useAuditLedger();
 
   const { t } = useTranslation();
+  const lockedCopy = verifyResult?.copy;
+  const copyWarning = lockedCopy?.enabled ? lockedCopyWarning([lockedCopy]) : null;
   const [isExporting, setIsExporting] = useState(false);
   // Cancels a running export when the page unmounts, so it neither keeps
   // streaming nor downloads a file after the user has left.
@@ -304,6 +308,25 @@ export default function AuditLedger() {
               />
             </Stack>
           </Stack>
+
+          {/* Locked copy in the customer's bucket: shown after a verify, when switched on */}
+          {lockedCopy?.enabled &&
+            (copyWarning ? (
+              <LockedCopyWarning warning={copyWarning} />
+            ) : (
+              lockedCopy.copiedThroughTime && (
+                <Typography
+                  sx={{ fontSize: 13, color: theme.palette.text.secondary }}
+                  data-testid="ledger-locked-copy"
+                >
+                  {fill(t("Copied to your locked bucket through {time}."), {
+                    time: formatDate(new Date(lockedCopy.copiedThroughTime), {
+                      includeTime: true,
+                    }),
+                  })}
+                </Typography>
+              )
+            ))}
 
           {/* Filters row */}
           <Stack direction="row" justifyContent="space-between" alignItems="center">
