@@ -17,7 +17,7 @@
       {
         "hooks": [
           {
-            "command": "if [ -f .dfmt/last-recall.md ]; then echo '--- Previous session summary ---' \u0026\u0026 cat .dfmt/last-recall.md \u0026\u0026 echo '--- End of previous session ---'; fi",
+            "command": "if [ -f .dfmt/last-recall.md ]; then echo '--- Previous session summary ---' && cat .dfmt/last-recall.md && echo '--- End of previous session ---'; fi",
             "statusMessage": "Loading previous session summary...",
             "timeout": 10,
             "type": "command"
@@ -40,6 +40,27 @@
       "mcp__dfmt__dfmt_grep",
       "mcp__dfmt__dfmt_edit",
       "mcp__dfmt__dfmt_write"
+    ],
+    "deny": [
+      "Read(.env)",
+      "Read(.env.local)",
+      "Read(.env.production)",
+      "Read(.env.development)",
+      "Read(.env.prod)",
+      "Bash(git * --hard*)",
+      "Bash(git checkout -- *)",
+      "Bash(git stash drop*)",
+      "Bash(git stash clear*)",
+      "Bash(git clean *)",
+      "Bash(git restore *)",
+      "Bash(gh pr merge*)",
+      "Bash(gh api *merge*)",
+      "Bash(git push * develop*)",
+      "Bash(git push * master*)",
+      "Bash(git push * main*)",
+      "Bash(git push *:develop*)",
+      "Bash(git push *:master*)",
+      "Bash(git push *:main*)"
     ]
   }
 }
