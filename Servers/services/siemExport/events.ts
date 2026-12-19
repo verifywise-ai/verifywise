@@ -94,7 +94,7 @@ export const NEVER_SENT_COLUMNS: Record<SiemTable, readonly string[]> = {
   ai_gateway_mcp_audit_logs: ["result_response"],
 };
 
-const TIME_COLUMN: Record<SiemTable, string> = {
+export const TIME_COLUMN: Record<SiemTable, string> = {
   audit_ledger: "occurred_at",
   ai_gateway_spend_logs: "created_at",
   ai_gateway_guardrail_logs: "created_at",
