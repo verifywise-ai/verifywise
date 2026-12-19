@@ -552,6 +552,8 @@ export const de: Record<string, string> = {
   "From {min} to {max} days.": "Von {min} bis {max} Tagen.",
   "Leave empty or enter 0 to keep indefinitely. Maximum {max}.":
     "Leer lassen oder 0 eingeben, um unbegrenzt aufzubewahren. Maximum {max}.",
+  "Enter 0 to keep indefinitely. Minimum {min}, maximum {max}.":
+    "0 eingeben, um unbegrenzt aufzubewahren. Minimum {min}, Maximum {max}.",
   "Retention settings could not be loaded.":
     "Die Aufbewahrungseinstellungen konnten nicht geladen werden.",
   "Extension": "Erweiterung",
@@ -1862,6 +1864,8 @@ export const fr: Record<string, string> = {
   "From {min} to {max} days.": "De {min} à {max} jours.",
   "Leave empty or enter 0 to keep indefinitely. Maximum {max}.":
     "Laissez vide ou saisissez 0 pour conserver indéfiniment. Maximum {max}.",
+  "Enter 0 to keep indefinitely. Minimum {min}, maximum {max}.":
+    "Saisissez 0 pour conserver indéfiniment. Minimum {min}, maximum {max}.",
   "Retention settings could not be loaded.":
     "Les paramètres de conservation n'ont pas pu être chargés.",
   "Extension": "Extension",
@@ -3159,6 +3163,8 @@ export const es: Record<string, string> = {
   "From {min} to {max} days.": "De {min} a {max} días.",
   "Leave empty or enter 0 to keep indefinitely. Maximum {max}.":
     "Déjalo vacío o escribe 0 para conservar indefinidamente. Máximo {max}.",
+  "Enter 0 to keep indefinitely. Minimum {min}, maximum {max}.":
+    "Escribe 0 para conservar indefinidamente. Mínimo {min}, máximo {max}.",
   "Retention settings could not be loaded.": "No se pudo cargar la configuración de retención.",
   "Extension": "Extensión",
   "Configure and enable this extension.": "Configure y active esta extensión.",

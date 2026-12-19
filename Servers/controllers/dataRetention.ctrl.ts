@@ -203,11 +203,14 @@ export async function getDataRetention(req: Request, res: Response): Promise<any
     const agentUnavailable =
       gatewayUnavailable || deploymentAgentDays === null || agentMinDays === null;
     // The effective period the cleanup applies: an organization's own period
-    // is raised to the floor; the deployment default never is.
+    // is raised to the floor; the deployment default never is. An own period
+    // of 0 keeps the logs indefinitely and is never raised.
     const agentDays =
-      ownAgentDays !== null
-        ? Math.max(ownAgentDays, agentMinDays ?? 0)
-        : (deploymentAgentDays ?? 0);
+      ownAgentDays === 0
+        ? 0
+        : ownAgentDays !== null
+          ? Math.max(ownAgentDays, agentMinDays ?? 0)
+          : (deploymentAgentDays ?? 0);
 
     /** A row whose settings could not be read: shown as unavailable. */
     const unavailableRow = (

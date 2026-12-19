@@ -377,7 +377,8 @@ async def get_audit_log_by_id(org_id: int, log_id: int) -> dict | None:
 
 # Organizations with Agent Control logs and the period each is cut at: its
 # own value raised to the floor, or the deployment default. With a default of
-# 0 or less, organizations without their own period keep everything.
+# 0 or less, organizations without their own period keep everything; an
+# organization whose own period is 0 keeps everything too.
 _AUDIT_RETENTION_ORGS_SQL = """
     SELECT o.id AS organization_id,
            CASE WHEN s.mcp_audit_retention_days IS NULL THEN :default_days
@@ -385,6 +386,7 @@ _AUDIT_RETENTION_ORGS_SQL = """
     FROM organizations o
     LEFT JOIN ai_gateway_guardrail_settings s ON s.organization_id = o.id
     WHERE (s.mcp_audit_retention_days IS NOT NULL OR :default_days > 0)
+      AND s.mcp_audit_retention_days IS DISTINCT FROM 0
       AND EXISTS (SELECT 1 FROM ai_gateway_mcp_audit_logs l WHERE l.organization_id = o.id)
     ORDER BY o.id
 """

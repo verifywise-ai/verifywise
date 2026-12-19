@@ -248,6 +248,20 @@ describe("dataRetention.ctrl", () => {
       });
     });
 
+    it("keeps logs indefinitely when the organization's own period is 0, never raised to the floor", async () => {
+      mockGateway(
+        { mcp_audit_retention_days: 0 },
+        { mcp_audit_retention_days: 30, mcp_audit_retention_min_days: 7 },
+      );
+      const res = createRes();
+      await getDataRetention(createReq(), res);
+      expect(row(res, "agent_control_logs")).toMatchObject({
+        period: null,
+        automaticDeletion: "no",
+        usesDeploymentDefault: false,
+      });
+    });
+
     it("is unavailable when the gateway does not report the floor (older gateway)", async () => {
       mockGateway({}, { mcp_audit_retention_days: 30 });
       const res = createRes();
