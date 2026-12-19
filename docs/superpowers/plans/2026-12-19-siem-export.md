@@ -171,7 +171,7 @@ Behaviour the steps pin:
 - Test: `Clients/src/presentation/pages/AIGateway/Settings/__tests__/SiemExportSection.test.tsx`
 
 **Interfaces:**
-- Consumes the Task 1 `siem` block. Produces `export interface SiemStatus` (same fields, snake_case) and `SiemExportSection({ status }: { status: SiemStatus | null })`; renders nothing when `status` is null.
+- Consumes the Task 1 `siem` block. Produces `export interface SiemStatus` (same fields, snake_case) and `SiemExportSection({ status }: { status: SiemStatus | null })`; renders nothing when `status` is null. When the block is `{"enabled": true, "status_unavailable": true}` (the gateway could not read it), show "The SIEM export status could not be read." instead of the details.
 
 Copy (exact, sentence case): section title "SIEM export"; off: "Not set up. Whoever runs this deployment can send these events to your SIEM." + link button "Set up SIEM export" → `/user-guide/ai-gateway/siem-export`; on: "Sent through {time}", "{count} events waiting" when any source has `waiting > 0` ("10,000+" at the cap), (oldest `last_success_at` across sources; "Nothing sent yet" when all null), outputs "Container logs" / "OTLP collector", "Prompts included" / "Prompts not included"; warning when the oldest `last_success_at` is over 15 minutes old or any `last_error`: "The last export failed: {error}. Events wait in the database and are sent when it recovers." (`{error}` is one of Task 4's fixed English messages; translate those four strings too and map them by exact text, falling back to the raw text) (stale without error: "No events sent for {minutes} minutes."); per source with `rows_missing > 0`: "{count} Agent Control records were removed before their final state was sent."
 
