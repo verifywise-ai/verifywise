@@ -259,3 +259,95 @@ async def test_a_seal_waits_for_a_transaction_still_writing_the_logs(conn):
         assert time.monotonic() - started >= 4.5
     finally:
         await other.close()
+
+
+# Row text (migration a0024): the exact text each row hash covers, exported to
+# the locked copy so a reader can recompute the hash without the database.
+ROW_INSERTS = {
+    "spend": (
+        "ai_gateway_spend_logs",
+        """
+        INSERT INTO ai_gateway_spend_logs
+            (organization_id, model, provider, cost_usd, metadata, request_messages, response_text)
+        VALUES ($1, 'gpt-x', 'openai', 0.0123, '{"b": 1, "a": "é"}', '[{"role": "user", "content": "hi"}]', 'hello')
+        RETURNING id
+        """,
+    ),
+    "guardrail": (
+        "ai_gateway_guardrail_logs",
+        """
+        INSERT INTO ai_gateway_guardrail_logs
+            (organization_id, guardrail_type, action_taken, matched_text)
+        VALUES ($1, 'pii', 'blocked', 'match ü')
+        RETURNING id
+        """,
+    ),
+    "agent_control": (
+        "ai_gateway_mcp_audit_logs",
+        """
+        INSERT INTO ai_gateway_mcp_audit_logs
+            (organization_id, tool_name, result_status, arguments, metadata)
+        VALUES ($1, 'read_file', 'allowed', '{"path": "/tmp/x"}', '{"k": [1, 2]}')
+        RETURNING id
+        """,
+    ),
+}
+
+
+@pytest.mark.parametrize("log_type", sorted(ROW_INSERTS))
+async def test_row_text_hashes_to_row_hash(conn, log_type):
+    table, insert = ROW_INSERTS[log_type]
+    org = await _org(conn)
+    row_id = await conn.fetchval(insert, org)
+    text, text_hash, row_hash = await conn.fetchrow(
+        f"""
+        SELECT ai_gateway_log_row_text_{log_type}(t),
+               encode(sha256(convert_to(ai_gateway_log_row_text_{log_type}(t), 'UTF8')), 'hex'),
+               ai_gateway_log_row_hash_{log_type}(t)
+        FROM {table} t WHERE t.id = $1
+        """,
+        row_id,
+    )
+    assert f'"id": {row_id}' in text
+    assert text_hash == row_hash
+
+
+async def test_log_exports_table_check_rejects_unknown_type(conn):
+    org = await _org(conn)
+    for log_type in ("spend", "guardrail", "agent_control", "audit_ledger"):
+        await conn.execute(
+            "INSERT INTO ai_gateway_log_exports (organization_id, log_type) VALUES ($1, $2)",
+            org,
+            log_type,
+        )
+    row = await conn.fetchrow(
+        "SELECT * FROM ai_gateway_log_exports WHERE organization_id = $1 AND log_type = 'spend'", org
+    )
+    assert row["exported_through"] == 0 and row["rows_pruned_before_copy"] == 0
+    assert row["last_success_at"] is None and row["last_error"] is None
+    with pytest.raises(asyncpg.CheckViolationError):
+        async with conn.transaction():
+            await conn.execute(
+                "INSERT INTO ai_gateway_log_exports (organization_id, log_type) VALUES ($1, 'audit')",
+                org,
+            )
+
+
+async def test_mcp_audit_retention_zero_allowed(conn):
+    # 0 means keep Agent Control logs indefinitely.
+    org = await _org(conn)
+    await conn.execute(
+        "INSERT INTO ai_gateway_guardrail_settings (organization_id) VALUES ($1) ON CONFLICT DO NOTHING",
+        org,
+    )
+    await conn.execute(
+        "UPDATE ai_gateway_guardrail_settings SET mcp_audit_retention_days = 0 WHERE organization_id = $1",
+        org,
+    )
+    with pytest.raises(asyncpg.CheckViolationError):
+        async with conn.transaction():
+            await conn.execute(
+                "UPDATE ai_gateway_guardrail_settings SET mcp_audit_retention_days = -1 "
+                "WHERE organization_id = $1",
+                org,
+            )

@@ -38,6 +38,7 @@
   "ai_gateway_guardrail_logs",
   "ai_gateway_guardrail_settings",
   "ai_gateway_guardrails",
+  "ai_gateway_log_exports",
   "ai_gateway_log_prune_checkpoints",
   "ai_gateway_log_removals",
   "ai_gateway_log_seals",
