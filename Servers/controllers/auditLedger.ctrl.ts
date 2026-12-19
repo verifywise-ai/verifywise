@@ -112,6 +112,7 @@ const COPY_STATUS_UNREADABLE: LedgerCopyStatus = {
   enabled: true,
   exportedThrough: 0,
   copiedThroughTime: null,
+  copiedEntryPruned: false,
   lastSuccessAt: null,
   lastAttemptAt: null,
   lastError: null,

@@ -11,12 +11,10 @@ export interface LedgerCopyStatus {
   enabled: boolean;
   /** The last audit_ledger id the copy holds; 0 when nothing was copied. */
   exportedThrough: number;
-  /**
-   * occurred_at of that entry while it is still in the database. Once
-   * retention has deleted it, the cutoff of the newest retention checkpoint
-   * the copy covers, else the last successful copy's time.
-   */
+  /** occurred_at of that entry while it is still in the database; null once it is gone. */
   copiedThroughTime: string | null;
+  /** True when something was copied but retention has since deleted the entry at exportedThrough. */
+  copiedEntryPruned: boolean;
   lastSuccessAt: string | null;
   lastAttemptAt: string | null;
   /** A fixed text per failed step (never raw error output). */
@@ -37,6 +35,7 @@ export async function getLedgerCopyStatus(organizationId: number): Promise<Ledge
     enabled: false,
     exportedThrough: 0,
     copiedThroughTime: null,
+    copiedEntryPruned: false,
     lastSuccessAt: null,
     lastAttemptAt: null,
     lastError: null,
@@ -45,13 +44,7 @@ export async function getLedgerCopyStatus(organizationId: number): Promise<Ledge
 
   const [row] = (await sequelize.query(
     `SELECT e.exported_through, e.last_success_at, e.last_attempt_at, e.last_error,
-            al.occurred_at AS copied_through_time,
-            (SELECT c.cutoff
-               FROM audit_ledger_retention_checkpoints c
-              WHERE c.organization_id = e.organization_id
-                AND c.pruned_through_id <= e.exported_through
-              ORDER BY c.pruned_through_id DESC, c.id DESC
-              LIMIT 1) AS checkpoint_time
+            al.occurred_at AS copied_through_time
        FROM ai_gateway_log_exports e
        LEFT JOIN audit_ledger al
          ON al.organization_id = e.organization_id
@@ -65,20 +58,18 @@ export async function getLedgerCopyStatus(organizationId: number): Promise<Ledge
     last_attempt_at: Date | null;
     last_error: string | null;
     copied_through_time: Date | null;
-    checkpoint_time: Date | null;
   }>;
 
   if (!row) return { ...off, enabled: true };
   const exportedThrough = Number(row.exported_through);
   // The entry at exportedThrough can be gone (retention deleted it after the
-  // copy, or the copy started past a checkpoint): the copy still reaches it.
-  const copiedThroughTime =
-    row.copied_through_time ??
-    (exportedThrough > 0 ? (row.checkpoint_time ?? row.last_success_at) : null);
+  // copy). No time is guessed for it: the page says retention removed it.
+  const copiedEntryPruned = exportedThrough > 0 && row.copied_through_time == null;
   return {
     enabled: true,
     exportedThrough,
-    copiedThroughTime: iso(copiedThroughTime),
+    copiedThroughTime: iso(row.copied_through_time),
+    copiedEntryPruned,
     lastSuccessAt: iso(row.last_success_at),
     lastAttemptAt: iso(row.last_attempt_at),
     lastError: row.last_error,

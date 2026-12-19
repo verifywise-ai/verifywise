@@ -348,6 +348,7 @@ describe("verifyAuditLedger", () => {
     enabled: false,
     exportedThrough: 0,
     copiedThroughTime: null,
+    copiedEntryPruned: false,
     lastSuccessAt: null,
     lastAttemptAt: null,
     lastError: null,
@@ -413,13 +414,14 @@ describe("verifyAuditLedger", () => {
       enabled: true,
       exportedThrough: 42,
       copiedThroughTime: "2026-12-17T23:59:00.000Z",
+      copiedEntryPruned: false,
       lastSuccessAt: "2026-12-18T02:00:00.000Z",
       lastAttemptAt: "2026-12-18T02:00:00.000Z",
       lastError: null,
     });
   });
 
-  it("falls back to the newest checkpoint's cutoff when the copied entry was pruned", async () => {
+  it("guesses no time when the copied entry was pruned, and says so", async () => {
     process.env.LOG_EXPORT_ENABLED = "true";
     (verifyChain as jest.MockedFunction<any>).mockResolvedValueOnce({
       status: "intact",
@@ -432,39 +434,16 @@ describe("verifyAuditLedger", () => {
         last_attempt_at: new Date("2026-12-18T02:00:00.000Z"),
         last_error: null,
         copied_through_time: null,
-        checkpoint_time: new Date("2025-11-18T00:00:00.000Z"),
       },
     ]);
     const res = createRes();
     await verifyAuditLedger(createReq(), res);
-    expect(query.mock.calls[0][0]).toContain("audit_ledger_retention_checkpoints");
+    expect(query.mock.calls[0][0]).not.toContain("audit_ledger_retention_checkpoints");
     expect(res.json.mock.calls[0][0].data.copy).toMatchObject({
       exportedThrough: 42,
-      copiedThroughTime: "2025-11-18T00:00:00.000Z",
-    });
-  });
-
-  it("falls back to the last success when the copied entry was pruned and no checkpoint is found", async () => {
-    process.env.LOG_EXPORT_ENABLED = "true";
-    (verifyChain as jest.MockedFunction<any>).mockResolvedValueOnce({
-      status: "intact",
-      totalEntries: 1,
-    });
-    query.mockResolvedValueOnce([
-      {
-        exported_through: "42",
-        last_success_at: new Date("2026-12-18T02:00:00.000Z"),
-        last_attempt_at: new Date("2026-12-18T02:00:00.000Z"),
-        last_error: null,
-        copied_through_time: null,
-        checkpoint_time: null,
-      },
-    ]);
-    const res = createRes();
-    await verifyAuditLedger(createReq(), res);
-    expect(res.json.mock.calls[0][0].data.copy).toMatchObject({
-      exportedThrough: 42,
-      copiedThroughTime: "2026-12-18T02:00:00.000Z",
+      copiedThroughTime: null,
+      copiedEntryPruned: false,
+      copiedEntryPruned: true,
     });
   });
 
@@ -496,6 +475,7 @@ describe("verifyAuditLedger", () => {
           enabled: true,
           exportedThrough: 0,
           copiedThroughTime: null,
+          copiedEntryPruned: false,
           lastSuccessAt: null,
           lastAttemptAt: null,
           lastError: null,

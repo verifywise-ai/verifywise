@@ -1321,6 +1321,8 @@ export const de: Record<string, string> = {
     "Entfernte AI-Gateway-Logs und Audit-Datensätze bleiben in Ihrem gesperrten Bucket. Die Bereinigung wartet auf die Kopie.",
   "Learn more": "Mehr erfahren",
   "Nothing copied yet.": "Noch nichts kopiert.",
+  "Copied to your locked bucket. Retention has since removed the newest copied entry.":
+    "In Ihren gesperrten Bucket kopiert. Die Aufbewahrung hat den neuesten kopierten Eintrag inzwischen entfernt.",
   "Could not read the copy status.": "Der Status der Kopie konnte nicht gelesen werden.",
 };
 
@@ -2633,6 +2635,8 @@ export const fr: Record<string, string> = {
     "Les journaux AI Gateway et les enregistrements d'audit supprimés restent dans votre bucket verrouillé. Le nettoyage attend la copie.",
   "Learn more": "En savoir plus",
   "Nothing copied yet.": "Rien n'a encore été copié.",
+  "Copied to your locked bucket. Retention has since removed the newest copied entry.":
+    "Copié dans votre bucket verrouillé. La conservation a depuis supprimé l'entrée copiée la plus récente.",
   "Could not read the copy status.": "Impossible de lire l'état de la copie.",
 };
 
@@ -3939,5 +3943,7 @@ export const es: Record<string, string> = {
     "Los registros de AI Gateway y los registros de auditoría eliminados permanecen en su bucket bloqueado. La limpieza espera a la copia.",
   "Learn more": "Más información",
   "Nothing copied yet.": "Aún no se ha copiado nada.",
+  "Copied to your locked bucket. Retention has since removed the newest copied entry.":
+    "Copiado a su bucket bloqueado. La retención ha eliminado desde entonces la entrada copiada más reciente.",
   "Could not read the copy status.": "No se pudo leer el estado de la copia.",
 };

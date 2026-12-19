@@ -217,6 +217,7 @@ describe("AuditLedger", () => {
       enabled: true,
       exportedThrough: 40,
       copiedThroughTime: "2025-03-15T10:00:00Z",
+      copiedEntryPruned: false,
       lastSuccessAt: hoursAgo(2),
       lastAttemptAt: hoursAgo(2),
       lastError: null,
@@ -250,6 +251,15 @@ describe("AuditLedger", () => {
       renderWithProviders(<AuditLedger />);
       expect(screen.getByTestId("ledger-locked-copy")).toHaveTextContent("Nothing copied yet.");
       expect(screen.queryByText(/Database cleanup waits/)).not.toBeInTheDocument();
+    });
+
+    it("says retention removed the newest copied entry, without guessing a time", () => {
+      withCopy(copy({ copiedThroughTime: null, copiedEntryPruned: true }));
+      renderWithProviders(<AuditLedger />);
+      expect(screen.getByTestId("ledger-locked-copy")).toHaveTextContent(
+        "Copied to your locked bucket. Retention has since removed the newest copied entry.",
+      );
+      expect(screen.getByTestId("ledger-locked-copy")).not.toHaveTextContent("Nothing copied yet.");
     });
 
     it("shows nothing when the copy is off", () => {

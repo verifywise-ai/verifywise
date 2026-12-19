@@ -327,7 +327,11 @@ export default function AuditLedger() {
                           includeTime: true,
                         }),
                       })
-                    : t("Nothing copied yet.")}
+                    : lockedCopy.copiedEntryPruned
+                      ? t(
+                          "Copied to your locked bucket. Retention has since removed the newest copied entry.",
+                        )
+                      : t("Nothing copied yet.")}
               </Typography>
             ))}
 

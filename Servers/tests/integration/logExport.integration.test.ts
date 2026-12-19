@@ -484,18 +484,15 @@ describe("exportSealedLogs + recordLogExport", () => {
       expect(row.rows_pruned_before_copy).toBe(2);
     }
 
-    // The entry the copy reaches is gone: the status shows the checkpoint's
-    // cutoff instead of "nothing copied yet".
-    const [checkpoint] = await query<{ cutoff: Date }>(
-      `SELECT cutoff FROM audit_ledger_retention_checkpoints WHERE organization_id = :org`,
-      { org: orgD },
-    );
+    // The entry the copy reaches is gone: the status guesses no time, and
+    // says the entry was pruned.
     const wasEnabled = process.env.LOG_EXPORT_ENABLED;
     process.env.LOG_EXPORT_ENABLED = "true";
     try {
       const status = await getLedgerCopyStatus(orgD);
       expect(status.exportedThrough).toBe(p2.id);
-      expect(status.copiedThroughTime).toBe(new Date(checkpoint.cutoff).toISOString());
+      expect(status.copiedThroughTime).toBeNull();
+      expect(status.copiedEntryPruned).toBe(true);
     } finally {
       if (wasEnabled === undefined) delete process.env.LOG_EXPORT_ENABLED;
       else process.env.LOG_EXPORT_ENABLED = wasEnabled;

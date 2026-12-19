@@ -52,6 +52,8 @@ export interface LedgerCopyStatus {
   exportedThrough: number;
   /** When that entry was recorded, while it is still in the database. */
   copiedThroughTime: string | null;
+  /** Something was copied, but retention has since removed the newest copied entry. */
+  copiedEntryPruned: boolean;
   lastSuccessAt: string | null;
   lastAttemptAt: string | null;
   lastError: string | null;

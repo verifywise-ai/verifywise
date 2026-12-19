@@ -137,7 +137,8 @@ logExport:
   scratchSizeLimit: 20Gi
   backoffLimit: 2
   # A run that takes longer than this (seconds) is stopped and counts as
-  # failed. With one run at a time, a hung upload would otherwise block every
+  # failed in Kubernetes; the app records no failure for it and shows its
+  # 36-hour "no copy" warning instead. With one run at a time, a hung upload would otherwise block every
   # later run. Default 6 hours.
   activeDeadlineSeconds: 21600
 
