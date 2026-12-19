@@ -6,6 +6,7 @@
  */
 import { QueryTypes } from "sequelize";
 import { sequelize } from "../../database/db";
+import { isLogExportEnabled } from "../../utils/logExportSwitch.utils";
 
 export interface LedgerCopyStatus {
   enabled: boolean;
@@ -21,10 +22,6 @@ export interface LedgerCopyStatus {
   lastError: string | null;
   /** Set when the status itself could not be read; the other fields are empty. */
   statusUnavailable?: true;
-}
-
-export function isLogExportEnabled(): boolean {
-  return process.env.LOG_EXPORT_ENABLED === "true";
 }
 
 const iso = (value: Date | string | null | undefined): string | null =>

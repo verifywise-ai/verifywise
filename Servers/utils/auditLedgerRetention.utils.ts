@@ -1,6 +1,7 @@
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
 import { AUDIT_LEDGER_LOCK_NS } from "./auditLedgerConstants";
+import { isLogExportEnabled } from "./logExportSwitch.utils";
 
 export interface LedgerCheckpoint {
   pruned_through_id: number;
@@ -69,7 +70,7 @@ export async function pruneAuditLedgerBatch(
     // While the locked log copy is on, cleanup waits for it: read how far the copy has got
     // (inside the lock, so it cannot move under this batch) and never delete past it.
     // No progress row means nothing was copied yet, so nothing may be pruned.
-    const exportHold = process.env.LOG_EXPORT_ENABLED === "true";
+    const exportHold = isLogExportEnabled();
     let exportedThrough = 0;
     if (exportHold) {
       const [progress] = await q(

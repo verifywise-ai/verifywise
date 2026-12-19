@@ -28,7 +28,7 @@ import { COPILOT_USAGE_KEY } from "../extensions/copilot-usage/copilotUsage.cons
 import { readRetentionDays } from "../extensions/copilot-usage/settings.service";
 import { isExtensionEnabledForOrganization } from "../middleware/requireExtensionEnabled.middleware";
 import { requestHasPermission } from "../utils/rolePermissions.utils";
-import { isLogExportEnabled } from "../services/logExport/copyStatus.service";
+import { isLogExportEnabled } from "../utils/logExportSwitch.utils";
 import { getServerLogRetentionDays } from "../utils/logger/logRetention";
 import logger from "../utils/logger/fileLogger";
 import {

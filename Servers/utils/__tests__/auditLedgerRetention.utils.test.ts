@@ -138,6 +138,17 @@ describe("pruneAuditLedgerBatch", () => {
       expect((query.mock.calls[batch][1] as any).replacements.exportedThrough).toBe(5);
       expect(indexOfSql("DELETE FROM audit_ledger")).toBeGreaterThan(batch);
     });
+
+    it("holds for any spelling the AI Gateway reads as on", async () => {
+      process.env.LOG_EXPORT_ENABLED = "1";
+      answer([
+        ["ai_gateway_log_exports", []],
+        ["AS bound", [{ bound: 31 }]],
+        ["entry_hash", [{ id: 7, entry_hash: ANCHOR, n: 7 }]],
+      ]);
+      expect(await pruneAuditLedgerBatch(3, CUTOFF, 7)).toBe(0);
+      expect(indexOfSql("DELETE FROM audit_ledger")).toBe(-1);
+    });
   });
 
   it("does not read the copy's progress or cap candidates when the copy is off", async () => {

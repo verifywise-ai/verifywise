@@ -252,7 +252,7 @@ An optional nightly copy of the sealed AI Gateway logs and the audit ledger into
 | `LOG_EXPORT_MAX_SEALS` | Most seals copied per run; the rest follow on later runs | `20000` | No |
 | `LOG_EXPORT_MAX_LEDGER_ENTRIES` | Most audit ledger entries copied per run, across organizations; the rest follow on later runs | `200000` | No |
 
-- Booleans are on only for the string `true`.
+- Set `LOG_EXPORT_ENABLED=true` to turn the copy on; `true` is the documented value. The backend, worker and AI Gateway also read `1`, `on`, `t`, `y` and `yes` (any case) as on, and everything else as off.
 - Set `LOG_EXPORT_ENABLED` and `LOG_EXPORT_BUCKET_URL` on the backend, the worker and the AI Gateway (the worker runs the audit ledger cleanup).
 - The copy job reads the same database variables as the backend. The bucket has no key in any variable: the job uses the pod's service account (GKE Workload Identity or EKS IRSA) or the host's cloud identity.
 - On Helm these map to `logExport.enabled`, `logExport.bucketUrl`, `logExport.maxSealsPerRun` and `logExport.maxLedgerEntriesPerRun`.
