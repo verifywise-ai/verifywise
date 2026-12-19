@@ -44,6 +44,10 @@ export async function getLatestLedgerCheckpoint(
  * that appends take, so no append can interleave with the prune. The delete
  * trigger only accepts the delete because the checkpoint was inserted earlier
  * in this very transaction and the flag below is set.
+ *
+ * With LOG_EXPORT_ENABLED=true the batch never reaches past the copy's
+ * exported_through for the organization's audit_ledger (0 without a progress
+ * row), so a checkpoint is never ahead of what was copied.
  */
 export async function pruneAuditLedgerBatch(
   organizationId: number,
@@ -61,6 +65,21 @@ export async function pruneAuditLedgerBatch(
       ns: AUDIT_LEDGER_LOCK_NS,
       organizationId,
     });
+
+    // While the locked log copy is on, cleanup waits for it: read how far the copy has got
+    // (inside the lock, so it cannot move under this batch) and never delete past it.
+    // No progress row means nothing was copied yet, so nothing may be pruned.
+    const exportHold = process.env.LOG_EXPORT_ENABLED === "true";
+    let exportedThrough = 0;
+    if (exportHold) {
+      const [progress] = await q(
+        `SELECT exported_through FROM ai_gateway_log_exports
+          WHERE organization_id = :organizationId AND log_type = 'audit_ledger'`,
+        { organizationId },
+      );
+      exportedThrough = progress ? Number(progress.exported_through) : 0;
+      if (exportedThrough <= 0) return 0;
+    }
 
     // First id inside the retention period; with none, the newest id, so the newest row is kept.
     // occurred_at is not strictly monotonic with id, and the delete trigger rejects any row
@@ -82,9 +101,9 @@ export async function pruneAuditLedgerBatch(
          FROM audit_ledger s
         WHERE s.id = (SELECT MAX(id) FROM (
                         SELECT id FROM audit_ledger
-                         WHERE organization_id = :organizationId AND id < :bound
+                         WHERE organization_id = :organizationId AND id < :bound${exportHold ? " AND id <= :exportedThrough" : ""}
                          ORDER BY id ASC LIMIT :batchSize) b)`,
-      { organizationId, bound, batchSize },
+      { organizationId, bound, batchSize, ...(exportHold ? { exportedThrough } : {}) },
     );
     if (!last) return 0;
 

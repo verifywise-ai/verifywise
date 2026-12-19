@@ -65,7 +65,7 @@ export const lockedLogCopyContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'While the copy is on, the daily cleanup of AI Gateway logs never deletes a sealed batch that is not in the bucket yet. If the job stops, logs remain in the database and the status shows a warning. Audit ledger cleanup does not wait for the copy, but its shortest period is one year, so a working nightly copy has every entry long before then.',
+      text: 'While the copy is on, the daily cleanup of AI Gateway logs never deletes a sealed batch that is not in the bucket yet. If the job stops, logs remain in the database and the status shows a warning. Audit ledger cleanup waits the same way: it never deletes an entry that is not in the bucket yet.',
     },
     {
       type: 'paragraph',
