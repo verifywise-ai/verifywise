@@ -466,37 +466,158 @@ The chart adds a CronJob named `log-export` (schedule `30 2 * * *` by default, o
 
 ### Docker Compose
 
-Compose has no scheduler, so run the three steps yourself, for example from the host's cron. Set `LOG_EXPORT_ENABLED=true` and `LOG_EXPORT_BUCKET_URL` in your env file first, then:
+Compose has no scheduler, so run the copy from the host, for example from its cron. Set `LOG_EXPORT_ENABLED=true` and `LOG_EXPORT_BUCKET_URL` in your env file first. Then save the script for your provider (for example as `/usr/local/bin/verifywise-locked-copy`), set the three values at its top, and run it once a night. Do not split it into separate steps: the copy is recorded only after every file is in the bucket and checked, and that record is what lets cleanup delete rows.
 
-```bash
-# 0. Start from an empty scratch folder every night
-rm -rf /var/lib/verifywise-export && mkdir -p /var/lib/verifywise-export
+Each script does what the Helm job's upload step does (`kubernetes/helm/verifywise/templates/log-export-cronjob.yaml`, `upload.sh`): it empties the scratch folder and exports, uploads every data file without replacing an object, checks the size of every object against the local file (also objects an earlier run already put there), makes sure every file named in `manifest.json` was uploaded, uploads the manifest last, and only then records the copy. On any failure it records the step that failed (`export`, `upload`, `verify_upload` or `record`), so it shows in the app, and exits with a non-zero code. Progress does not move, and the next run tries again.
 
-# 1. Export into the scratch folder
-docker compose run --rm -v /var/lib/verifywise-export:/export backend \
-  node dist/scripts/exportSealedLogs.js --out /export
+GCS (uses the host's `gcloud` login):
 
-# 2. Upload without replacing anything (GCS shown; use your host's gcloud login)
-gcloud storage cp --no-clobber -r /var/lib/verifywise-export/* gs://my-company-verifywise-logs/prod/
+```sh
+#!/bin/sh
+set -eu
 
-# 3. Record the copy, only after the upload succeeded
-docker compose run --rm -v /var/lib/verifywise-export:/export backend \
-  sh -c 'node dist/scripts/recordLogExport.js --manifest /export/runs/*/manifest.json'
+COMPOSE_DIR=/opt/verifywise                  # folder with your docker-compose.yml
+EXPORT_DIR=/var/lib/verifywise-export        # scratch folder, emptied every run
+BUCKET_URL=gs://my-company-verifywise-logs/prod
+
+LIST="$(mktemp)"
+trap 'rm -f "$LIST" "$LIST".*' EXIT
+
+vw() {
+  (cd "$COMPOSE_DIR" && docker compose run --rm -T -v "$EXPORT_DIR:/export" backend "$@")
+}
+
+# Records the failed step so it shows in the app, then stops. Progress does not move.
+fail() {
+  echo "locked copy stopped at step: $1" >&2
+  vw node dist/scripts/recordLogExport.js --failed "$1" || true
+  exit 1
+}
+
+# Never replaces an object. An object that is already there (from an earlier
+# run that failed later) is kept, and its size must still match the local file.
+export CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED=False
+base="${BUCKET_URL%/}"
+put() {
+  url="$base/$1"
+  if ! gcloud storage ls "$url" > /dev/null 2>&1; then
+    gcloud storage cp --no-clobber "$EXPORT_DIR/$1" "$url" > /dev/null || fail upload
+  fi
+  want="$(wc -c < "$EXPORT_DIR/$1" | tr -d ' ')"
+  got="$(gcloud storage objects describe "$url" --format='value(size)')" || fail verify_upload
+  [ "$got" = "$want" ] || fail verify_upload
+}
+
+# 1. Empty the scratch folder, then export into it.
+mkdir -p "$EXPORT_DIR" || fail export
+find "$EXPORT_DIR" -mindepth 1 -delete || fail export
+vw node dist/scripts/exportSealedLogs.js --out /export || fail export
+
+cd "$EXPORT_DIR"
+set -- runs/*/manifest.json
+[ "$#" -eq 1 ] && [ -f "$1" ] || fail export
+MANIFEST="$1"
+find . -type f | sed 's|^\./||' | grep -v '/manifest\.json$' | sort > "$LIST.data" || fail upload
+
+# 2. Upload and size-check every data file.
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  put "$f"
+done < "$LIST.data"
+
+# Every file the manifest names must have been uploaded and checked above.
+grep -o '"path": *"[^"]*"' "$MANIFEST" | sed 's/^"path": *"//; s/"$//' > "$LIST.paths"
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  grep -qxF -- "$path" "$LIST.data" || fail verify_upload
+done < "$LIST.paths"
+
+# The manifest goes last: a manifest in the bucket means the run's files are there.
+put "$MANIFEST"
+
+# 3. Record the copy. Only now can cleanup delete the copied rows.
+vw node dist/scripts/recordLogExport.js --manifest "/export/$MANIFEST" || fail record
 ```
 
-For S3, replace step 2 with a file-by-file upload that refuses to replace an object, and put the manifest last:
+S3 (uses the host's AWS credentials):
 
-```bash
-cd /var/lib/verifywise-export
-for f in $(find . -type f ! -name manifest.json | sed 's|^\./||' | sort) $(find runs -name manifest.json); do
-  aws s3api put-object --bucket my-company-verifywise-logs --key "prod/$f" \
-    --body "$f" --if-none-match '*' > /dev/null || echo "not written (already there or failed): $f"
-done
+```sh
+#!/bin/sh
+set -eu
+
+COMPOSE_DIR=/opt/verifywise                  # folder with your docker-compose.yml
+EXPORT_DIR=/var/lib/verifywise-export        # scratch folder, emptied every run
+BUCKET_URL=s3://my-company-verifywise-logs/prod
+
+LIST="$(mktemp)"
+trap 'rm -f "$LIST" "$LIST".*' EXIT
+
+vw() {
+  (cd "$COMPOSE_DIR" && docker compose run --rm -T -v "$EXPORT_DIR:/export" backend "$@")
+}
+
+# Records the failed step so it shows in the app, then stops. Progress does not move.
+fail() {
+  echo "locked copy stopped at step: $1" >&2
+  vw node dist/scripts/recordLogExport.js --failed "$1" || true
+  exit 1
+}
+
+# Never replaces an object: --if-none-match '*' refuses to write over one, and
+# a 412 (PreconditionFailed) means it is already there from an earlier run. Its
+# size must still match the local file.
+rest="${BUCKET_URL#s3://}"
+rest="${rest%/}"
+bucket="${rest%%/*}"
+prefix=""
+case "$rest" in
+  */*) prefix="${rest#*/}/" ;;
+esac
+put() {
+  objkey="$prefix$1"
+  if ! out="$(aws s3api put-object --bucket "$bucket" --key "$objkey" \
+      --body "$EXPORT_DIR/$1" --if-none-match '*' 2>&1)"; then
+    case "$out" in
+      *PreconditionFailed*|*"(412)"*) ;;
+      *) fail upload ;;
+    esac
+  fi
+  want="$(wc -c < "$EXPORT_DIR/$1" | tr -d ' ')"
+  got="$(aws s3api head-object --bucket "$bucket" --key "$objkey" \
+      --query ContentLength --output text)" || fail verify_upload
+  [ "$got" = "$want" ] || fail verify_upload
+}
+
+# 1. Empty the scratch folder, then export into it.
+mkdir -p "$EXPORT_DIR" || fail export
+find "$EXPORT_DIR" -mindepth 1 -delete || fail export
+vw node dist/scripts/exportSealedLogs.js --out /export || fail export
+
+cd "$EXPORT_DIR"
+set -- runs/*/manifest.json
+[ "$#" -eq 1 ] && [ -f "$1" ] || fail export
+MANIFEST="$1"
+find . -type f | sed 's|^\./||' | grep -v '/manifest\.json$' | sort > "$LIST.data" || fail upload
+
+# 2. Upload and size-check every data file.
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  put "$f"
+done < "$LIST.data"
+
+# Every file the manifest names must have been uploaded and checked above.
+grep -o '"path": *"[^"]*"' "$MANIFEST" | sed 's/^"path": *"//; s/"$//' > "$LIST.paths"
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  grep -qxF -- "$path" "$LIST.data" || fail verify_upload
+done < "$LIST.paths"
+
+# The manifest goes last: a manifest in the bucket means the run's files are there.
+put "$MANIFEST"
+
+# 3. Record the copy. Only now can cleanup delete the copied rows.
+vw node dist/scripts/recordLogExport.js --manifest "/export/$MANIFEST" || fail record
 ```
-
-Then check every object's size against the file in the scratch folder (`aws s3api head-object --query ContentLength`), including the ones that were already there, before step 3. If a size differs or a file named in `manifest.json` is missing, do not run step 3. Record the failure instead so it shows in the app: `node dist/scripts/recordLogExport.js --failed verify_upload` (also `export`, `upload` or `record`, for a failure in another step).
-
-The Helm job makes the same size check on every object, and it makes sure every file listed in `manifest.json` was uploaded before it records the copy.
 
 ### When a copy stops on a size mismatch
 
