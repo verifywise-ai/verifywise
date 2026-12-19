@@ -5277,7 +5277,7 @@ export const frameworkEndpoints: Endpoint[] = [
     description: "Returns the framework metadata (id, key, framework_type, display_name, entity_types, hierarchy_type, adoption_levels) and the full structure tree with the project's implementation rows. Level 2 rows carry adoption_level (0-5 or null; always null unless adoption_levels is true). Generic endpoint for the bundled frameworks declared in Servers/structures.",
     requiresAuth: true,
     parameters: [
-      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28, 30 and 31)" },
       { name: 'projectId', in: 'path', type: 'integer', required: true, description: "Project (use case) id, or the organizational project id" },
     ],
     responses: [
@@ -5295,7 +5295,7 @@ export const frameworkEndpoints: Endpoint[] = [
     description: "Returns status counts for the framework's implementation rows in the given project.",
     requiresAuth: true,
     parameters: [
-      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28, 30 and 31)" },
       { name: 'projectFrameworkId', in: 'path', type: 'integer', required: true, description: "projects_frameworks row id linking the framework to the project" },
     ],
     responses: [
@@ -5313,7 +5313,7 @@ export const frameworkEndpoints: Endpoint[] = [
     description: "Returns the implementation row with its struct fields (title, summary, questions, evidence_examples), the ids of its linked risks (risks) and related_requirements: the requirements of other frameworks it relates to, as { group, items: [{ framework, code, title, strength (direct or partial), rationale }] }, written for the requirement's level 1 group. related_requirements is null for frameworks without mappings (today only OSFI E-23, id 26, has them).",
     requiresAuth: true,
     parameters: [
-      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28, 30 and 31)" },
       { name: 'level', in: 'path', type: 'string', required: true, description: "Implementation level: l2 (two-level frameworks) or l3 (leaf level of three-level frameworks)" },
       { name: 'id', in: 'path', type: 'integer', required: true, description: "Implementation row id" },
     ],
@@ -5332,7 +5332,7 @@ export const frameworkEndpoints: Endpoint[] = [
     description: "Multipart form. Fields: status, implementation_description, owner, reviewer, approver, due_date, auditor_feedback, adoption_level, risksMitigated (JSON array), risksDelete (JSON array), delete (JSON array of file ids to detach), user_id; attach evidence as file parts. adoption_level (0-5, empty to clear) is accepted only on level l2 of a framework with adoption levels (Saudi NAII, id 30); anywhere else, or outside 0-5, it is a 400.",
     requiresAuth: true,
     parameters: [
-      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28, 30 and 31)" },
       { name: 'level', in: 'path', type: 'string', required: true, description: "Implementation level: l2 (two-level frameworks) or l3 (leaf level of three-level frameworks)" },
       { name: 'id', in: 'path', type: 'integer', required: true, description: "Implementation row id" },
     ],
@@ -5365,7 +5365,7 @@ export const frameworkEndpoints: Endpoint[] = [
     description: "Returns the risks linked to one implementation row.",
     requiresAuth: true,
     parameters: [
-      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28, 30 and 31)" },
       { name: 'level', in: 'path', type: 'string', required: true, description: "Implementation level: l2 (two-level frameworks) or l3 (leaf level of three-level frameworks)" },
       { name: 'id', in: 'path', type: 'integer', required: true, description: "Implementation row id" },
     ],

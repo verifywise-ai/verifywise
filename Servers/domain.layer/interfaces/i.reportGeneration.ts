@@ -539,7 +539,7 @@ export interface PolicyManagerSectionData {
   }>;
 }
 
-// Bundled framework requirements (Compliance & Governance group, framework ids 5-28 and 30)
+// Bundled framework requirements (Compliance & Governance group, framework ids 5-28, 30 and 31)
 export interface FrameworkRequirementRow {
   implId: number;
   level: 2 | 3;

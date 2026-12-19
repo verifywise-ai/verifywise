@@ -11738,7 +11738,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11772,7 +11772,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11806,7 +11806,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11849,7 +11849,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11924,7 +11924,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
