@@ -249,6 +249,10 @@ function stateOf(tree) {
     .filter(Boolean);
   if (!diff && others.length === 0) return null; // nothing in Clients/ or Servers/
   const h = createHash("sha256").update(diff).update(head);
+  // Whether node_modules is there: after `npm ci` (the advice for "could not
+  // run") the state is new and is checked again.
+  for (const part of APP)
+    h.update(`nm-${part}=${existsSync(join(tree, part, "node_modules"))}`);
   for (const f of [
     CHECK,
     join(tree, "Clients/package-lock.json"),
@@ -262,7 +266,12 @@ function stateOf(tree) {
   }
   return { key: h.digest("hex").slice(0, 20) };
 }
-const mark = (kind, key) => join(STATE, `${kind}-${key}`);
+// A pass holds for every session. The other markers belong to one session and
+// one hook (push or stop): a failure seen at Stop, or in another session, does
+// not let a push through.
+const SESSION = String(input.session_id || "nosession").replace(/[^\w-]/g, "");
+const mark = (kind, key) =>
+  join(STATE, kind === "pass" ? `pass-${key}` : `${kind}-${key}-${SESSION}`);
 const seen = (kind, key) => existsSync(mark(kind, key));
 const note = (kind, key) =>
   writeFileSync(mark(kind, key), new Date().toISOString(), { mode: 0o600 });
@@ -332,7 +341,7 @@ if (input.hook_event_name === "PreToolUse") {
       );
     }
     if (seen("pass", st.key)) continue;
-    if (seen("fail", st.key) || seen("cannot", st.key)) {
+    if (seen("pushfail", st.key) || seen("pushcannot", st.key)) {
       notes.push(
         `push of a state that did not pass the checks in ${tree}; it was pushed again without a change. Run: cd ${tree} && node scripts/claude/check.mjs`,
       );
@@ -344,12 +353,12 @@ if (input.hook_event_name === "PreToolUse") {
       continue;
     }
     if (r.status === 1) {
-      note("fail", st.key);
+      note("pushfail", st.key);
       block(
         `Push blocked: the checks of the work to push fail in ${tree}. Fix them, commit, and push again. If a failure is not caused by your change, say so to the operator with the evidence; the same state goes through the second time.\n\n${lastLines(r.out)}`,
       );
     }
-    if (!/no time left/.test(r.out)) note("cannot", st.key);
+    if (!/no time left/.test(r.out)) note("pushcannot", st.key);
     block(
       `Push blocked: the checks could not run in ${tree}. If node_modules is missing, run \`npm ci\` in Clients/ and Servers/, then push again. If it cannot be fixed, tell the operator; the same state goes through the second time.\n\n${lastLines(r.out, 12)}`,
     );
@@ -429,7 +438,7 @@ for (const tree of touched) {
     continue;
   }
   if (!st || seen("pass", st.key)) continue;
-  if (seen("fail", st.key) || seen("cannot", st.key)) {
+  if (seen("stopfail", st.key) || seen("stopcannot", st.key)) {
     notes.push(
       `Claude stopped with a change that does not pass the checks in ${tree}. Run: cd ${tree} && node scripts/claude/check.mjs`,
     );
@@ -447,13 +456,13 @@ for (const tree of touched) {
     continue;
   }
   if (r.status === 1) {
-    note("fail", st.key);
+    note("stopfail", st.key);
     writeFileSync(countFile, String(count + 1), { mode: 0o600 });
     block(
       `Stop hook: the checks of your change fail in ${tree}. Fix them before you end the turn. If a failure is not caused by your change, say so to the operator with the evidence, and stop; the same state goes through the next time.\n\n${lastLines(r.out)}`,
     );
   }
-  if (!/no time left/.test(r.out)) note("cannot", st.key);
+  if (!/no time left/.test(r.out)) note("stopcannot", st.key);
   notes.push(`checks could not run in ${tree}: ${lastLines(r.out, 3)}`);
 }
 allow();

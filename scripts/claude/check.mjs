@@ -51,7 +51,7 @@ function run(cmd, argv, cwd) {
       child = spawn(cmd, argv, {
         cwd,
         detached: true,
-        env: { ...process.env, CI: "true", FORCE_COLOR: "0" },
+        env: { ...process.env, CI: "true", TZ: "UTC", FORCE_COLOR: "0" },
       });
     } catch (e) {
       return resolve({ status: null, out: String(e.message) });

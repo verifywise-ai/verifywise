@@ -35,6 +35,10 @@ you push; it is also the quickest way to see what CI will say.
 - **The same state the second time goes through**, with a note to the user:
   Claude decided the failure is not its to fix and must say why. A pass is
   remembered by a hash of the change, so a state is checked once.
+- A pass holds for every session. A fail, a "could not run" and the
+  uncommitted-files block belong to one session and one hook (Stop or push), so
+  a fail seen at Stop does not let a push through. Whether `node_modules` exists
+  is part of the state, so after `npm ci` the check runs again.
 - State: `~/.cache/claude-checks` (mode 0700). `CLAUDE_CHECKS_OFF=1` turns the
   hooks off.
 
