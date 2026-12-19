@@ -181,7 +181,7 @@ export const assessmentsContent: ArticleContent = {
           collectionId: 'compliance',
           articleId: 'adding-frameworks',
           title: 'Adding frameworks',
-          description: 'All 29 built-in frameworks and how to add them',
+          description: 'All 30 built-in frameworks and how to add them',
         },
         {
           collectionId: 'compliance',
