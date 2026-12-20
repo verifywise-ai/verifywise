@@ -49,7 +49,7 @@ spec:
           value: {{ .Values.siemExport.includePrompts | default false | quote }}
         {{- /* The worker's lag, so the card counts as waiting only what the
         worker would already send. No `default`: it would turn 0 into 120. */}}
-        {{- if hasKey .Values.siemExport "lagSeconds" }}
+        {{- if and (hasKey .Values.siemExport "lagSeconds") (ne (toString .Values.siemExport.lagSeconds) "") }}
         - name: SIEM_EXPORT_LAG_SECONDS
           value: {{ .Values.siemExport.lagSeconds | quote }}
         {{- end }}

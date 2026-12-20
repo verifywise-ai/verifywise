@@ -48,12 +48,14 @@ export const SEND_FLOOR_MS = 10_000;
  * before one with a lower id (several writers, an async log writer), so the
  * read stops at the first row that is not settled: a lower id that is still
  * uncommitted would otherwise be passed by the cursor and never sent. xmin is
- * a 32-bit transaction id; age() compares the two around wraparound, and a
- * frozen row's age is the largest possible.
+ * a 32-bit transaction id; age() compares the two around wraparound. Freezing
+ * keeps a row's original xmin (PostgreSQL 9.4+), so a row more than about 2^31
+ * transactions old has a negative age: it is settled too, or the read would
+ * stop at it for good.
  */
-export const SETTLED = `age(xmin) > (SELECT age(
+export const SETTLED = `(age(xmin) > (SELECT age(
     (pg_snapshot_xmin(pg_current_snapshot())::text::bigint % 4294967296)::text::xid
-  )) AS siem_settled`;
+  )) OR age(xmin) < 0) AS siem_settled`;
 
 const OUTPUT_ERROR: Record<SiemOutput["name"], string> = {
   stdout: "Could not send to the container log output",
