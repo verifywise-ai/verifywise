@@ -890,6 +890,30 @@ export const de: Record<string, string> = {
     "Keine Kopie in den letzten 36 Stunden. Die Datenbankbereinigung wartet, bis die Kopie aufgeholt hat.",
   "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
     "Die letzte Kopie ist fehlgeschlagen: {error}. Die Datenbankbereinigung wartet, bis die Kopie aufgeholt hat.",
+  "SIEM export": "SIEM-Export",
+  "Not set up. Whoever runs this deployment can send these events to your SIEM.":
+    "Nicht eingerichtet. Wer diese Installation betreibt, kann diese Ereignisse an Ihr SIEM senden.",
+  "Set up SIEM export": "SIEM-Export einrichten",
+  "The SIEM export status could not be read.":
+    "Der Status des SIEM-Exports konnte nicht gelesen werden.",
+  "Sent through {time}": "Gesendet bis {time}",
+  "Nothing sent yet": "Noch nichts gesendet",
+  "{count} events waiting": "{count} Ereignisse ausstehend",
+  "Container logs": "Container-Logs",
+  "OTLP collector": "OTLP-Collector",
+  "Prompts included": "Prompts enthalten",
+  "Prompts not included": "Prompts nicht enthalten",
+  "{count} Agent Control records were removed before their final state was sent.":
+    "{count} Agent-Control-Datensätze wurden entfernt, bevor ihr Endzustand gesendet wurde.",
+  "The last export failed: {error}. Events wait in the database and are sent when it recovers.":
+    "Der letzte Export ist fehlgeschlagen: {error}. Ereignisse bleiben in der Datenbank und werden gesendet, sobald der Export wieder funktioniert.",
+  "No events sent for {minutes} minutes.":
+    "Seit {minutes} Minuten wurden keine Ereignisse gesendet.",
+  "Could not send to the container log output": "Senden an die Container-Log-Ausgabe nicht möglich",
+  "Could not send to the OTLP collector": "Senden an den OTLP-Collector nicht möglich",
+  "Stopped at a ledger entry whose hash was not finished":
+    "Angehalten bei einem Ledger-Eintrag, dessen Hash nicht abgeschlossen war",
+  "Could not read the {source} records": "Die Datensätze von {source} konnten nicht gelesen werden",
 };
 
 export const fr: Record<string, string> = {
@@ -1788,6 +1812,29 @@ export const fr: Record<string, string> = {
     "Aucune copie au cours des 36 dernières heures. Le nettoyage de la base de données attend que la copie ait rattrapé son retard.",
   "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
     "La dernière copie a échoué : {error}. Le nettoyage de la base de données attend que la copie ait rattrapé son retard.",
+  "SIEM export": "Export SIEM",
+  "Not set up. Whoever runs this deployment can send these events to your SIEM.":
+    "Non configuré. La personne qui exploite ce déploiement peut envoyer ces événements vers votre SIEM.",
+  "Set up SIEM export": "Configurer l'export SIEM",
+  "The SIEM export status could not be read.": "Impossible de lire l'état de l'export SIEM.",
+  "Sent through {time}": "Envoyé jusqu'à {time}",
+  "Nothing sent yet": "Rien n'a encore été envoyé",
+  "{count} events waiting": "{count} événements en attente",
+  "Container logs": "Journaux du conteneur",
+  "OTLP collector": "Collecteur OTLP",
+  "Prompts included": "Prompts inclus",
+  "Prompts not included": "Prompts non inclus",
+  "{count} Agent Control records were removed before their final state was sent.":
+    "{count} enregistrements Agent Control ont été supprimés avant l'envoi de leur état final.",
+  "The last export failed: {error}. Events wait in the database and are sent when it recovers.":
+    "Le dernier export a échoué : {error}. Les événements restent dans la base de données et sont envoyés dès que l'export fonctionne de nouveau.",
+  "No events sent for {minutes} minutes.": "Aucun événement envoyé depuis {minutes} minutes.",
+  "Could not send to the container log output":
+    "Envoi vers la sortie des journaux du conteneur impossible",
+  "Could not send to the OTLP collector": "Envoi vers le collecteur OTLP impossible",
+  "Stopped at a ledger entry whose hash was not finished":
+    "Arrêt sur une entrée du registre dont le hash n'était pas finalisé",
+  "Could not read the {source} records": "Impossible de lire les enregistrements {source}",
 };
 
 export const es: Record<string, string> = {
@@ -2681,4 +2728,28 @@ export const es: Record<string, string> = {
     "Ninguna copia en las últimas 36 horas. La limpieza de la base de datos espera hasta que la copia se ponga al día.",
   "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
     "La última copia falló: {error}. La limpieza de la base de datos espera hasta que la copia se ponga al día.",
+  "SIEM export": "Exportación a SIEM",
+  "Not set up. Whoever runs this deployment can send these events to your SIEM.":
+    "No configurado. Quien administra esta instalación puede enviar estos eventos a su SIEM.",
+  "Set up SIEM export": "Configurar la exportación a SIEM",
+  "The SIEM export status could not be read.":
+    "No se pudo leer el estado de la exportación a SIEM.",
+  "Sent through {time}": "Enviado hasta {time}",
+  "Nothing sent yet": "Aún no se ha enviado nada",
+  "{count} events waiting": "{count} eventos en espera",
+  "Container logs": "Registros del contenedor",
+  "OTLP collector": "Colector OTLP",
+  "Prompts included": "Prompts incluidos",
+  "Prompts not included": "Prompts no incluidos",
+  "{count} Agent Control records were removed before their final state was sent.":
+    "{count} registros de Agent Control se eliminaron antes de enviar su estado final.",
+  "The last export failed: {error}. Events wait in the database and are sent when it recovers.":
+    "La última exportación falló: {error}. Los eventos permanecen en la base de datos y se envían cuando se recupera.",
+  "No events sent for {minutes} minutes.": "No se han enviado eventos en {minutes} minutos.",
+  "Could not send to the container log output":
+    "No se pudo enviar a la salida de registros del contenedor",
+  "Could not send to the OTLP collector": "No se pudo enviar al colector OTLP",
+  "Stopped at a ledger entry whose hash was not finished":
+    "Detenido en una entrada del libro mayor cuyo hash no estaba terminado",
+  "Could not read the {source} records": "No se pudieron leer los registros de {source}",
 };
