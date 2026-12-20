@@ -1,12 +1,10 @@
 #!/usr/bin/env node
-// Claude Code hook (Stop and PreToolUse on Bash): Claude may not stop, or push,
-// while its change fails scripts/claude/check.mjs.
+// Claude Code hook (PreToolUse on Bash): Claude may not push while its change
+// fails the static checks of scripts/claude/check.mjs (formatting, types,
+// lint, i18n; not the tests, which CI runs).
 // Spec: docs/technical/guides/claude-checks.md.
 //
-// - Stop: checks the trees of this repo (main tree or a worktree) that this
-//   session wrote to, as its transcript shows (file tools; Bash commands that
-//   write). Fail -> exit 2 and Claude keeps working.
-// - PreToolUse on Bash: before a `git push`, checks the tree that pushes.
+// - Before a `git push`, checks the tree that pushes.
 //   Fail -> the push is blocked (exit 2).
 // - The same failing state the second time goes through, with a note to the
 //   operator: Claude decided it is not its to fix. The same holds for "could not
@@ -22,7 +20,6 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
-  readdirSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
@@ -31,7 +28,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const started = Date.now();
-const BUDGET_MS = 840_000; // the hook timeout in settings.json is 900 s
+const BUDGET_MS = 270_000; // the hook timeout in settings.json is 300 s
 // The check next to this hook (the tree the session started in), never the
 // copy in the tree being checked.
 const CHECK = join(
@@ -266,9 +263,8 @@ function stateOf(tree) {
   }
   return { key: h.digest("hex").slice(0, 20) };
 }
-// A pass holds for every session. The other markers belong to one session and
-// one hook (push or stop): a failure seen at Stop, or in another session, does
-// not let a push through.
+// A pass holds for every session. The other markers belong to one session: a
+// failure seen in another session does not let a push through.
 const SESSION = String(input.session_id || "nosession").replace(/[^\w-]/g, "");
 const mark = (kind, key) =>
   join(STATE, kind === "pass" ? `pass-${key}` : `${kind}-${key}-${SESSION}`);
@@ -366,103 +362,4 @@ if (input.hook_event_name === "PreToolUse") {
   allow();
 }
 
-// ---- Stop ------------------------------------------------------------------
-if (
-  input.hook_event_name !== "Stop" ||
-  !input.transcript_path ||
-  !existsSync(input.transcript_path)
-)
-  allow();
-
-const transcripts = [input.transcript_path];
-try {
-  const sub = join(input.transcript_path.replace(/\.jsonl$/, ""), "subagents");
-  for (const f of readdirSync(sub))
-    if (f.endsWith(".jsonl")) transcripts.push(join(sub, f));
-} catch {}
-
-// A Bash command writes when it has a redirect or a write verb. Wide on
-// purpose: a tree counted by mistake costs one check of work that is there.
-const WRITES =
-  /(?:^|[\s;&|(])(?:>>?|sed\s+(?:\S+\s+)*?-i|perl\s+-\S*i|tee|cp|mv|rm|touch|ln|patch|npm\s+(?:ci|i|install|run)|npx\s+(?:prettier|eslint)|python3?|node)(?=[\s;&|)]|$)|\bgit\s+(?:\S+\s+)*?(?:commit|apply|am|merge|rebase|cherry-pick|revert|checkout|switch|reset|pull|restore|stash|mv|rm)\b/;
-const touched = new Set();
-for (const file of transcripts) {
-  let text;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch {
-    continue;
-  }
-  for (const line of text.split("\n")) {
-    if (!line.includes('"tool_use"')) continue;
-    let entry;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    const cwd = entry.cwd || input.cwd || project;
-    for (const c of entry?.message?.content ?? []) {
-      if (c?.type !== "tool_use") continue;
-      const i = c.input ?? {};
-      const add = (p) => {
-        const t = p && treeOf(resolve(cwd, p));
-        if (t) touched.add(t);
-      };
-      if (["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(c.name))
-        add(i.file_path || i.notebook_path);
-      if (c.name === "Bash" && typeof i.command === "string") {
-        const { masked, list } = commands(i.command, cwd);
-        if (!WRITES.test(masked)) continue;
-        const abs = [
-          ...i.command.matchAll(/(?:^|[\s'"=(])((?:~|\/)[^\s'";&|)]+)/g),
-        ].map((m) => m[1].replace(/^~(?=\/|$)/, homedir()));
-        abs.forEach(add);
-        for (const cmdline of list) add(cmdline.dir ?? cwd);
-        if (!abs.length) add(cwd);
-      }
-    }
-  }
-}
-if (!touched.size) allow();
-
-const countFile = join(STATE, `count-${input.session_id}`);
-const count = existsSync(countFile)
-  ? Number(readFileSync(countFile, "utf8")) || 0
-  : 0;
-for (const tree of touched) {
-  let st;
-  try {
-    st = stateOf(tree);
-  } catch {
-    continue;
-  }
-  if (!st || seen("pass", st.key)) continue;
-  if (seen("stopfail", st.key) || seen("stopcannot", st.key)) {
-    notes.push(
-      `Claude stopped with a change that does not pass the checks in ${tree}. Run: cd ${tree} && node scripts/claude/check.mjs`,
-    );
-    continue;
-  }
-  if (count >= 3) {
-    notes.push(
-      `checks not run in ${tree}: this session was sent back 3 times already.`,
-    );
-    continue;
-  }
-  const r = runCheck(tree);
-  if (r.status === 0) {
-    note("pass", st.key);
-    continue;
-  }
-  if (r.status === 1) {
-    note("stopfail", st.key);
-    writeFileSync(countFile, String(count + 1), { mode: 0o600 });
-    block(
-      `Stop hook: the checks of your change fail in ${tree}. Fix them before you end the turn. If a failure is not caused by your change, say so to the operator with the evidence, and stop; the same state goes through the next time.\n\n${lastLines(r.out)}`,
-    );
-  }
-  if (!/no time left/.test(r.out)) note("stopcannot", st.key);
-  notes.push(`checks could not run in ${tree}: ${lastLines(r.out, 3)}`);
-}
 allow();

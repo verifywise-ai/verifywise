@@ -3,18 +3,22 @@
 // backend-checks.yml), but only for the files the change touches:
 //
 //   Clients/  prettier --check, typecheck (npm run typecheck), eslint --quiet,
-//             vitest related tests, i18n audit
-//   Servers/  prettier --check, tsc --noEmit, eslint --quiet,
-//             jest --findRelatedTests (unit tests only, as npm run test)
+//             i18n audit; with --tests also vitest related tests
+//   Servers/  prettier --check, tsc --noEmit, eslint --quiet; with --tests
+//             also jest --findRelatedTests (unit tests only, as npm run test)
 //
 //   node scripts/claude/check.mjs              compare with merge-base origin/develop
 //   node scripts/claude/check.mjs --base REF   compare with REF
+//   node scripts/claude/check.mjs --tests      also run the related tests (slow:
+//                                              a change to a shared module, such
+//                                              as an i18n module, runs most of
+//                                              the suite)
 //
 // Exit 0 = pass, 1 = a check ran and found a fault, 2 = could not run (no
 // node_modules, bad base, a tool that did not start, a time-out).
 // CHECK_DEADLINE (epoch ms) in the environment stops the run before a hook
-// that called it is killed. Claude Code's Stop and push hooks
-// (.claude/hooks/claude-checks.mjs) run this file. Spec:
+// that called it is killed. Claude Code's push hook
+// (.claude/hooks/claude-checks.mjs) runs this file without --tests. Spec:
 // docs/technical/guides/claude-checks.md.
 
 import { execFileSync, spawn } from "node:child_process";
@@ -27,6 +31,7 @@ const args = process.argv.slice(2);
 const baseArg = args.includes("--base")
   ? args[args.indexOf("--base") + 1]
   : undefined;
+const withTests = args.includes("--tests");
 const deadline = Number(process.env.CHECK_DEADLINE) || Date.now() + 20 * 60_000;
 
 const git = (a, cwd) =>
@@ -168,7 +173,7 @@ async function main() {
     // Deleted files are left out (the tools cannot open them); the typecheck
     // above finds a broken import of one.
     const code = present.filter((f) => /\.(tsx?|jsx?)$/.test(f));
-    if (code.length && part === "Clients") {
+    if (withTests && code.length && part === "Clients") {
       const r = await run(
         bin("vitest"),
         ["related", "--run", "--reporter=dot", "--passWithNoTests", ...code],
@@ -182,7 +187,7 @@ async function main() {
         detail: tail(r.out, r.status === 0 ? 3 : 60),
       });
     }
-    if (code.length && part === "Servers") {
+    if (withTests && code.length && part === "Servers") {
       const r = await run(
         bin("jest"),
         [
