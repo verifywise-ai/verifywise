@@ -374,6 +374,21 @@ test("ends the run before a send with too little time left, without a failure", 
   expect(p.last_attempt_at).toEqual(new Date("2026-12-18T00:00:00Z"));
 });
 
+test("a send still working at the run's deadline ends the run without a failure", async () => {
+  progressAt("gateway_call", 10);
+  db.tables.ai_gateway_spend_logs = [spend(11)];
+  // A slow but healthy collector: the send outlasts the 1 s run.
+  const { out } = output(() => new Promise<void>(() => undefined));
+  const result = await run([out], { maxSecondsPerRun: 1 });
+  expect(out.send).toHaveBeenCalledTimes(1);
+  expect(result.errors).toBe(0);
+  expect(result.sent.gateway_call).toBe(0);
+  expect(db.marked).toBe(0);
+  const p = db.progress.get(key(ORG, "gateway_call"))!;
+  expect(p.exported_through).toBe(10);
+  expect(p.last_error).toBeNull();
+});
+
 test("sends when exactly the floor is left", async () => {
   progressAt("gateway_call", 10);
   db.tables.ai_gateway_spend_logs = [spend(11)];

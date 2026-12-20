@@ -19,8 +19,9 @@
  * - `last_success_at` is the time a batch was last sent or the cursor last
  *   moved. Recording the starting point of a new organization is not a send.
  * - A send starts only with at least `SEND_FLOOR_MS` of the run left; with
- *   less, the run ends and the rest goes next run, so a send is never cut short
- *   by the run's own deadline.
+ *   less, the run ends and the rest goes next run. A send still working at the
+ *   run's deadline ends the run the same way: no error is recorded and the
+ *   batch goes again next run (an output's own timeout is a failure).
  * - `last_error` is read by Admins and Auditors of every organization: it only
  *   ever holds one of the fixed messages below. Error details go to the worker
  *   log.
@@ -262,34 +263,50 @@ async function readSeals(org: number, cursor: number, limit: number): Promise<Ba
 
 // ---------------------------------------------------------------- send
 
-/** Rejects once `ms` have passed; the send itself is left to finish or fail. */
+/** The run's own deadline passed while a send was still working. */
+class RunDeadline extends Error {}
+
+/** Rejects with `RunDeadline` once `ms` have passed; the send itself is left to finish or fail. */
 function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), Math.max(0, ms));
+    timer = setTimeout(() => reject(new RunDeadline(`timed out after ${ms} ms`)), Math.max(0, ms));
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-/** Sends to every output; answers the fixed message of the first that failed. */
+type SendResult = { kind: "sent" } | { kind: "failed"; message: string } | { kind: "outOfTime" };
+
+/**
+ * Sends to every output. The first output that fails answers its fixed
+ * message. A send still working when the run's deadline passes is not a
+ * failure: the outputs have their own request timeouts, so the run ends, the
+ * cursor stays, and the batch goes again next run with no error recorded.
+ */
 async function sendAll(
   outputs: SiemOutput[],
   lines: string[],
   deadline: number,
   org: number,
   source: SiemSource,
-): Promise<string | null> {
+): Promise<SendResult> {
   for (const output of outputs) {
     try {
       await within(output.send(lines), deadline - Date.now());
     } catch (err) {
+      if (err instanceof RunDeadline) {
+        logger.warn(
+          `SIEM export: the run ended while the ${output.name} output was sending for organization ${org}, ${source}; the batch goes again next run`,
+        );
+        return { kind: "outOfTime" };
+      }
       logger.error(
         `SIEM export: the ${output.name} output failed for organization ${org}, ${source}: ${errorText(err)}`,
       );
-      return OUTPUT_ERROR[output.name];
+      return { kind: "failed", message: OUTPUT_ERROR[output.name] };
     }
   }
-  return null;
+  return { kind: "sent" };
 }
 
 // ---------------------------------------------------------------- record
@@ -514,10 +531,11 @@ async function exportTarget(
       // Too little of the run left: end it before sending rather than cut the
       // send short and record a failure for a send that may still succeed.
       if (ctx.deadline - Date.now() < ctx.sendFloorMs) return { kind: "outOfTime" };
-      const failure = await sendAll(ctx.outputs, lines, ctx.deadline, org, source);
-      if (failure) {
-        await recordFailureSafely(org, source, cursor, ctx.now(), failure);
-        return { kind: "outputFailed", message: failure };
+      const send = await sendAll(ctx.outputs, lines, ctx.deadline, org, source);
+      if (send.kind === "outOfTime") return { kind: "outOfTime" };
+      if (send.kind === "failed") {
+        await recordFailureSafely(org, source, cursor, ctx.now(), send.message);
+        return { kind: "outputFailed", message: send.message };
       }
     }
 

@@ -631,7 +631,7 @@ Inspect the object in the bucket. Only if it is a stale partial copy, and the bu
 
 VerifyWise can send its audit events to your security information and event management system (SIEM): the audit ledger, AI Gateway model calls and guardrail decisions, and Agent Control tool calls and approval decisions. A worker job runs every minute and writes one JSON line per event to the worker's stdout. It can also send the same events as OTLP logs to a collector you run. Events reach the SIEM about two minutes after they are written (`lagSeconds`). A row also waits until every transaction that writes to the database and started before it has finished (on the whole database server, not only VerifyWise), so a long-running write transaction delays the export until it ends.
 
-Delivery is at least once. If an output fails, the batch is sent again on the next run, so a SIEM that needs exact counts should deduplicate on `source_table` and `source_id`. The export holds nothing back from database cleanup: if it is down for longer than the retention period, the SIEM misses those rows. If the [locked copy of logs](#locked-copy-of-logs) is set up, it still has them.
+Delivery is at least once. If an output fails, the batch is sent again on the next run, so a SIEM that needs exact counts should deduplicate on `event_type`, `source_table` and `source_id` (`agent_action` and `agent_action_final` share a row). The export holds nothing back from database cleanup: if it is down for longer than the retention period, the SIEM misses those rows. If the [locked copy of logs](#locked-copy-of-logs) is set up, it still has them.
 
 **Use this only on a deployment that serves one customer.** The export is a deployment switch, not an organization setting. Every organization's events go to the same SIEM, so on a shared deployment one customer's events would reach another party.
 
@@ -644,7 +644,11 @@ helm upgrade --install verifywise ./kubernetes/helm/verifywise \
   --set siemExport.enabled=true
 ```
 
-That writes JSON lines to the worker's stdout, which GKE Cloud Logging, the Datadog agent, Fluent Bit or an OTel Collector DaemonSet already collect. To send OTLP as well:
+That writes JSON lines to the worker's stdout, which GKE Cloud Logging, the Datadog agent, Fluent Bit or an OTel Collector DaemonSet already collect.
+
+A line can be up to 256,000 bytes, and events with prompts (`includePrompts`) or large Agent Control arguments often pass 16 KB. The container runtime splits stdout lines longer than 16 KB into partial records (containerd's `max_container_log_line_size`, Docker's json-file driver). Check that your log collector joins partial records back into one line, for example Fluent Bit's `cri` or `docker` multiline parser or the OTel Collector's `container` parser. Otherwise the SIEM gets fragments that are not valid JSON. OTLP output has no such limit, so use it for large events.
+
+To send OTLP as well:
 
 ```bash
 helm upgrade --install verifywise ./kubernetes/helm/verifywise \

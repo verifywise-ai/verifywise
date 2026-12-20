@@ -213,7 +213,7 @@ export const siemExportContent: ArticleContent = {
       ],
       rows: [
         { value: '`siemExport.enabled`', description: 'Turns the export on. Default `false`.' },
-        { value: '`siemExport.stdout`', description: 'JSON lines on the worker\'s container log output. Default `true`.' },
+        { value: '`siemExport.stdout`', description: 'JSON lines on the worker\'s container log output. Default `true`. Lines over 16 KB are split by the container runtime, so your log collector must join partial lines; OTLP has no such limit.' },
         { value: '`siemExport.otlpEndpoint`', description: 'OTLP logs endpoint. Empty means no OTLP output.' },
         { value: '`siemExport.otlpHeaders`', description: 'Headers for the OTLP endpoint, as `name=value,name2=value2`.' },
         { value: '`siemExport.includePrompts`', description: 'Send prompts as stored. Default `false`.' },
