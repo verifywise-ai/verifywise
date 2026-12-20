@@ -271,7 +271,7 @@ An optional job that sends the audit events of every organization on the deploym
 
 | Variable | Description | Default | Required |
 |----------|-------------|---------|----------|
-| `SIEM_EXPORT_ENABLED` | Turn the export on. Set it on the worker (which runs the job), the backend and the AI Gateway (so the app can show the status) | off | No |
+| `SIEM_EXPORT_ENABLED` | Turn the export on. Required on the backend (schedules the job), the worker (runs it) and the AI Gateway (shows the status). With it on the worker only, no job is scheduled and nothing reports an error | off | No |
 | `SIEM_EXPORT_STDOUT` | Write one JSON line per event to the worker's stdout | `true` | No |
 | `SIEM_EXPORT_OTLP_ENDPOINT` | OTLP logs endpoint, for example `http://otel-collector:4318`. Empty: no OTLP output | unset | No |
 | `SIEM_EXPORT_OTLP_HEADERS` | Headers for the OTLP endpoint, `name=value,name2=value2`. Treat it as a secret | unset | No |
@@ -282,7 +282,7 @@ An optional job that sends the audit events of every organization on the deploym
 | `SIEM_EXPORT_MAX_SECONDS_PER_RUN` | Stop a run after this many seconds; the rest follow on the next run | `45` | No |
 | `SIEM_EXPORT_START_FROM` | Where the first run starts: `newest` (only events after the switch) or `beginning` | `newest` | No |
 
-- The worker reads all ten variables. The AI Gateway reads `SIEM_EXPORT_ENABLED`, `SIEM_EXPORT_STDOUT`, `SIEM_EXPORT_INCLUDE_PROMPTS` and `SIEM_EXPORT_OTLP` (`true` when an OTLP endpoint is set). The backend reads `SIEM_EXPORT_ENABLED`.
+- The worker reads all ten variables. The AI Gateway reads `SIEM_EXPORT_ENABLED`, `SIEM_EXPORT_STDOUT`, `SIEM_EXPORT_INCLUDE_PROMPTS` and `SIEM_EXPORT_OTLP` (`true` when an OTLP endpoint is set). The backend reads `SIEM_EXPORT_ENABLED` to schedule the job.
 - With the export on, at least one output is needed: `SIEM_EXPORT_STDOUT=true` or an OTLP endpoint.
 - On Helm these map to the `siemExport` values (`enabled`, `stdout`, `otlpEndpoint`, `otlpHeaders`, `includePrompts`, `lagSeconds`, `maxRowsPerSource`, `maxRowsPerRun`, `maxSecondsPerRun`, `startFrom`). The chart stores `otlpHeaders` in its secret as `SIEM_EXPORT_OTLP_HEADERS`, and the worker reads it from there.
 - Every organization on the deployment is exported to the same place. Use it only on a deployment that serves one customer.

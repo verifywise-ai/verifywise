@@ -68,7 +68,8 @@ services:
       # See docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md, Locked copy of logs.
       - LOG_EXPORT_ENABLED=${LOG_EXPORT_ENABLED:-false}
       - LOG_EXPORT_BUCKET_URL=${LOG_EXPORT_BUCKET_URL:-}
-      # SIEM export switch, so the app can show its status (off by default).
+      # SIEM export switch (off by default). Required on the backend (schedules the
+      # job), the worker (runs it) and ai_gateway (status). Set it on all three.
       # - SIEM_EXPORT_ENABLED=true
       - EVAL_SERVER_INTERNAL_KEY=${EVAL_SERVER_INTERNAL_KEY:?EVAL_SERVER_INTERNAL_KEY must be set in the env file before starting}
       - SUPERADMIN_EMAIL=$SUPERADMIN_EMAIL

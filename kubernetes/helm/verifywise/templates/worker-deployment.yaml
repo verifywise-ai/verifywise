@@ -46,7 +46,7 @@ spec:
         - name: SIEM_EXPORT_INCLUDE_PROMPTS
           value: {{ .Values.siemExport.includePrompts | default false | quote }}
         - name: SIEM_EXPORT_LAG_SECONDS
-          value: {{ .Values.siemExport.lagSeconds | default 120 | quote }}
+          value: {{ .Values.siemExport.lagSeconds | quote }}
         - name: SIEM_EXPORT_MAX_ROWS_PER_SOURCE
           value: {{ .Values.siemExport.maxRowsPerSource | default 2000 | quote }}
         - name: SIEM_EXPORT_MAX_ROWS_PER_RUN

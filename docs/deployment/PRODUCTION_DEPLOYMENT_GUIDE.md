@@ -653,6 +653,8 @@ helm upgrade --install verifywise ./kubernetes/helm/verifywise \
   --set siemExport.otlpHeaders='Authorization=Bearer <token>'
 ```
 
+To send several headers (`name=value,name2=value2`), escape each comma for `--set` (`\,`) or put the value in a values file. If you manage the secret yourself (`secrets.create: false`), add `SIEM_EXPORT_OTLP_HEADERS` to it by hand: the worker's reference is optional, so a missing key fails silently and the headers are not sent.
+
 The values are:
 
 | Value | Default | Meaning |
@@ -668,7 +670,7 @@ The values are:
 | `siemExport.maxSecondsPerRun` | `45` | Stop a run after this long |
 | `siemExport.startFrom` | `newest` | `newest` or `beginning` for the first run |
 
-The chart sets all ten `SIEM_EXPORT_*` variables on the worker, `SIEM_EXPORT_ENABLED` on the backend, and the enabled, stdout, OTLP and prompts switches on the AI Gateway.
+The chart sets all ten `SIEM_EXPORT_*` variables on the worker, `SIEM_EXPORT_ENABLED` on the backend (it schedules the job), and the enabled, stdout, OTLP and prompts switches on the AI Gateway.
 
 ### Docker Compose
 
@@ -712,6 +714,8 @@ For Datadog, replace the exporter with `datadog` and its `api` key.
 ### Database timeout
 
 Each run holds a Postgres advisory lock inside one transaction for up to `maxSecondsPerRun` (45 seconds by default), so only one worker replica exports at a time. If your database sets `idle_in_transaction_session_timeout` below that, raise it or lower `maxSecondsPerRun`.
+
+The lock only works on a direct connection. If a pooler in transaction mode (for example PgBouncer) sits between the worker and Postgres, it can hand the lock to another connection and break it. Point the worker at the database directly, or use session pooling.
 
 ---
 
