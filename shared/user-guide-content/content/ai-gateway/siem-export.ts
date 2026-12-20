@@ -40,7 +40,7 @@ export const siemExportContent: ArticleContent = {
         { event: '`gateway_call`', source: 'AI Gateway spend logs', content: 'Each model call: provider, model, tokens, cost, latency, status code, and the redacted error message if the call failed.' },
         { event: '`guardrail_decision`', source: 'AI Gateway guardrail logs', content: 'Each guardrail decision: which guardrail, the entity type, the action taken and how long it ran.' },
         { event: '`agent_action`', source: 'Agent Control logs', content: 'Each tool call by an agent, sent when the call is logged: the tool, its arguments, the result status and the rule that matched.' },
-        { event: '`agent_action_final`', source: 'Agent Control logs', content: 'The same call again, sent once its log is sealed, about 24 hours later. It carries the final result.' },
+        { event: '`agent_action_final`', source: 'Agent Control logs', content: 'The same call again, sent once its log is sealed, after a day. It carries the final result.' },
       ],
     },
     {
@@ -74,7 +74,7 @@ export const siemExportContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Prompts are not sent by default, even for an organization that logs them. The person who runs the deployment turns them on with `includePrompts`. They are then sent as they are stored, which means they are masked only as far as your organization\'s guardrail masking rules go. A prompt that no rule masks reaches the SIEM in clear text. Check your masking rules before you switch it on.',
+      text: 'Prompts are not sent by default, even for an organization that logs them. The person who runs the deployment turns them on with `siemExport.includePrompts`. They are then sent as they are stored, which means they are masked only as far as your organization\'s guardrail masking rules go. A prompt that no rule masks reaches the SIEM in clear text. Check your masking rules before you switch it on.',
     },
     {
       type: 'paragraph',
@@ -128,7 +128,7 @@ export const siemExportContent: ArticleContent = {
     {
       type: 'code',
       language: 'json',
-      code: `{"id":1042,"organization_id":3,"occurred_at":"2026-12-19T09:14:07.000Z","user_id":12,"ledger_event_type":"update","action":"update","entity_type":"risk","entity_id":88,"field_name":"severity","entry_type":"change","description":"Risk severity changed","old_value":"Medium","new_value":"High","entry_hash":"3f2a...","prev_hash":"9c1e...","vw_event":"audit","schema_version":1,"event_type":"audit_ledger","deployment":"verifywise-prod","source_table":"audit_ledger","source_id":1042,"severity":"INFO"}`,
+      code: `{"id":1042,"organization_id":3,"occurred_at":"2026-12-19T09:14:07.000Z","user_id":12,"ledger_event_type":null,"action":"updated","entity_type":"incident","entity_id":88,"field_name":"severity","entry_type":"change_history","description":null,"old_value":"Medium","new_value":"High","entry_hash":"3f2a...","prev_hash":"9c1e...","vw_event":"audit","schema_version":1,"event_type":"audit_ledger","deployment":"verifywise-prod","source_table":"audit_ledger","source_id":1042,"severity":"INFO"}`,
     },
     {
       type: 'paragraph',
@@ -171,7 +171,7 @@ export const siemExportContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'At least once', text: 'A batch is sent to every output before it records progress. If an output fails, the batch is sent again on the next run, so a line can arrive twice. After a failed OTLP flush, or a crash between sending and recording progress, duplicates are possible. Deduplicate on `source_table` and `source_id` together with `event_type`.' },
-        { bold: 'In order, with a lag', text: 'Rows are sent in id order per organization and source, once they are older than two minutes (`lagSeconds`).' },
+        { bold: 'In order, with a lag', text: 'Rows are sent in id order per organization and source, once they are older than two minutes (`siemExport.lagSeconds`).' },
         { bold: 'Only new events at first', text: 'The first run sends only events written after the export was switched on. Sending the full history is opt-in (`startFrom: beginning`). Older records are in the locked copy anyway.' },
         { bold: 'Limits per run', text: 'One run sends at most 2,000 rows per organization and source and 20,000 rows overall, and stops after 45 seconds. If more is waiting, the rest follows on later runs. Only one run happens at a time.' },
         { bold: 'No cleanup hold', text: 'The export does not stop log or ledger cleanup. If it is down for longer than your retention period, the SIEM misses those rows. The locked copy of your logs keeps the complete record.' },
