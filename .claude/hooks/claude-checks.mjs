@@ -28,7 +28,8 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const started = Date.now();
-const BUDGET_MS = 270_000; // the hook timeout in settings.json is 300 s
+const BUDGET_MS = 840_000; // the hook timeout in settings.json is 900 s
+const NO_TIME = "no time left in this hook";
 // The check next to this hook (the tree the session started in), never the
 // copy in the tree being checked.
 const CHECK = join(
@@ -275,7 +276,7 @@ const note = (kind, key) =>
 function runCheck(tree) {
   const deadline = started + BUDGET_MS;
   if (deadline - Date.now() < 30_000)
-    return { status: 2, out: "no time left in this hook" };
+    return { status: 2, out: NO_TIME };
   const r = spawnSync(process.execPath, [CHECK], {
     cwd: tree,
     encoding: "utf8",
@@ -354,7 +355,9 @@ if (input.hook_event_name === "PreToolUse") {
         `Push blocked: the checks of the work to push fail in ${tree}. Fix them, commit, and push again. If a failure is not caused by your change, say so to the operator with the evidence; the same state goes through the second time.\n\n${lastLines(r.out)}`,
       );
     }
-    if (!/no time left/.test(r.out)) note("pushcannot", st.key);
+    // Only the hook's own budget is retried; a timeout inside check.mjs is a
+    // state that could not be checked, and the same push goes through next time.
+    if (r.out !== NO_TIME) note("pushcannot", st.key);
     block(
       `Push blocked: the checks could not run in ${tree}. If node_modules is missing, run \`npm ci\` in Clients/ and Servers/, then push again. If it cannot be fixed, tell the operator; the same state goes through the second time.\n\n${lastLines(r.out, 12)}`,
     );

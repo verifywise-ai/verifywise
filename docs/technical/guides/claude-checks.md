@@ -26,7 +26,8 @@ through `translations.ts` and `useTranslation`) runs most of the Clients suite.
 ## The hook
 
 `.claude/hooks/claude-checks.mjs`, set in `.claude/settings.json` as a
-PreToolUse hook on Bash (timeout 300 s):
+PreToolUse hook on Bash (timeout 900 s; the checks take about 30 s, the
+rest is headroom for a cold or busy machine):
 
 - Before a `git push`, it runs `check.mjs` (no tests) in the tree that pushes.
   A fail blocks the push. Uncommitted files under `Clients/` or `Servers/`
