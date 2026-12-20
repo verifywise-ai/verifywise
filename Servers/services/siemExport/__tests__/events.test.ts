@@ -57,6 +57,39 @@ describe("siem export event builders", () => {
     expect(on.prompt_included).toBe(true);
   });
 
+  it("redacts string content and the text of content parts", () => {
+    const key = "sk-" + "abcdefghijklmnopqrstuvwxyz0123456789ABCD";
+    const messages = [
+      { role: "system", content: `use ${key}` },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: `my key is ${key}` },
+          { type: "image_url", image_url: { url: "https://example.com/a.png" } },
+        ],
+      },
+      { role: "assistant", content: null },
+    ];
+    const ev = parse(
+      buildEvent("gateway_call", spendRow({ request_messages: messages }), {
+        ...OPTS,
+        includePrompts: true,
+      }),
+    );
+    const out = ev.request_messages as {
+      role: string;
+      content: string | { type: string; text?: string; image_url?: unknown }[] | null;
+    }[];
+    expect(JSON.stringify(out)).not.toContain(key);
+    expect(out[0].content).toContain("use ");
+    const parts = out[1].content as { type: string; text?: string; image_url?: unknown }[];
+    expect(parts).toHaveLength(2);
+    expect(parts[0].type).toBe("text");
+    expect(parts[0].text).toContain("my key is ");
+    expect(parts[1]).toEqual(messages[1].content[1]);
+    expect(out[2].content).toBeNull();
+  });
+
   it("marks prompt not included when none was stored", () => {
     const ev = parse(
       buildEvent("gateway_call", spendRow({ request_messages: null }), {

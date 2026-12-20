@@ -181,14 +181,26 @@ function fitLine(event: Record<string, unknown>): string {
   return JSON.stringify(event);
 }
 
-/** Redacts each string content, keeping the array shape. */
+/** A content part `{ type: "text", text }` with its text redacted; other parts as they are. */
+function redactPart(part: unknown): unknown {
+  return part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"
+    ? { ...part, text: redactSensitiveInfo((part as { text: string }).text) }
+    : part;
+}
+
+/**
+ * Redacts each message's content, keeping the array shape: string content,
+ * and the text of each part when content is an array of parts.
+ */
 function redactMessages(messages: unknown): unknown {
   if (!Array.isArray(messages)) return messages;
-  return messages.map((m) =>
-    m && typeof m === "object" && typeof (m as { content?: unknown }).content === "string"
-      ? { ...m, content: redactSensitiveInfo((m as { content: string }).content) }
-      : m,
-  );
+  return messages.map((m) => {
+    if (!m || typeof m !== "object") return m;
+    const content = (m as { content?: unknown }).content;
+    if (typeof content === "string") return { ...m, content: redactSensitiveInfo(content) };
+    if (Array.isArray(content)) return { ...m, content: content.map(redactPart) };
+    return m;
+  });
 }
 
 function severityOf(source: SiemSource, row: Record<string, unknown>): "INFO" | "WARNING" {
