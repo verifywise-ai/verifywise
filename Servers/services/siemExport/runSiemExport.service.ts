@@ -289,13 +289,26 @@ async function recordProgress(
 }
 
 /** Keeps the cursor; only the attempt and the fixed message are recorded. */
+/**
+ * Keeps the cursor; only the attempt and the fixed message are recorded. With
+ * no known cursor (`null`) only an existing progress row is updated, so a
+ * failure never pins a wrong starting point.
+ */
 async function recordFailure(
   org: number,
   source: SiemSource,
-  cursor: number,
+  cursor: number | null,
   at: Date,
   error: string,
 ) {
+  if (cursor === null) {
+    await sequelize.query(
+      `UPDATE ai_gateway_siem_export_progress SET last_attempt_at = :at, last_error = :error
+        WHERE organization_id = :org AND source = :source`,
+      { replacements: { org, source, at, error } },
+    );
+    return;
+  }
   await sequelize.query(
     `INSERT INTO ai_gateway_siem_export_progress
        (organization_id, source, exported_through, last_attempt_at, last_error)
@@ -307,7 +320,178 @@ async function recordFailure(
   );
 }
 
+/** A failure write that fails is logged; the run goes on. */
+async function recordFailureSafely(
+  org: number,
+  source: SiemSource,
+  cursor: number | null,
+  at: Date,
+  error: string,
+) {
+  try {
+    await recordFailure(org, source, cursor, at, error);
+  } catch (err) {
+    logger.error(
+      `SIEM export: could not record the failure of ${source} for organization ${org}: ${errorText(err)}`,
+    );
+  }
+}
+
+const UPSERT_FAILURE = `
+  ON CONFLICT (organization_id, source) DO UPDATE SET
+    last_attempt_at = EXCLUDED.last_attempt_at,
+    last_error = EXCLUDED.last_error`;
+
+/**
+ * After an output failed, records its message for every organization of the
+ * source that has rows waiting, cursor unchanged. Reads no rows and builds no
+ * events, so it costs one statement per source (one per organization for the
+ * ledger, which row-level security scopes per organization).
+ */
+async function markWaiting(
+  source: SiemSource,
+  startId: number,
+  cutoff: Date,
+  at: Date,
+  error: string,
+): Promise<number> {
+  const table = SOURCE_TABLE[source];
+  if (table === "audit_ledger") {
+    const waiting = await sequelize.transaction({ readOnly: true }, async (transaction) => {
+      const orgs = await select<{ id: number; cursor: string }>(
+        `SELECT o.id, coalesce(p.exported_through, :startId) AS cursor
+           FROM organizations o
+           LEFT JOIN ai_gateway_siem_export_progress p
+             ON p.organization_id = o.id AND p.source = 'audit_ledger'`,
+        { startId },
+        transaction,
+      );
+      const found: { org: number; cursor: number }[] = [];
+      for (const o of orgs) {
+        const org = Number(o.id);
+        await scopeToOrganization(org, transaction);
+        const [row] = await select<{ found: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM audit_ledger
+                           WHERE organization_id = :org AND id > :cursor
+                             AND occurred_at < :cutoff) AS found`,
+          { org, cursor: Number(o.cursor), cutoff },
+          transaction,
+        );
+        if (row?.found) found.push({ org, cursor: Number(o.cursor) });
+      }
+      return found;
+    });
+    for (const w of waiting) await recordFailure(w.org, source, w.cursor, at, error);
+    return waiting.length;
+  }
+
+  const sql =
+    source === "agent_action_final"
+      ? `INSERT INTO ai_gateway_siem_export_progress
+           (organization_id, source, exported_through, last_attempt_at, last_error)
+         SELECT o.id, :source,
+                coalesce(p.exported_through,
+                         (SELECT coalesce(max(s.seq), 0) FROM ai_gateway_log_seals s
+                           WHERE s.organization_id = o.id AND s.log_type = 'agent_control'
+                             AND s.through_id <= :startId)),
+                :at, :error
+           FROM organizations o
+           LEFT JOIN ai_gateway_siem_export_progress p
+             ON p.organization_id = o.id AND p.source = :source
+          WHERE EXISTS (SELECT 1 FROM ai_gateway_log_seals s
+                         WHERE s.organization_id = o.id AND s.log_type = 'agent_control'
+                           AND CASE WHEN p.exported_through IS NULL THEN s.through_id > :startId
+                                    ELSE s.seq > p.exported_through END)
+         ${UPSERT_FAILURE}
+         RETURNING organization_id`
+      : `INSERT INTO ai_gateway_siem_export_progress
+           (organization_id, source, exported_through, last_attempt_at, last_error)
+         SELECT o.id, :source, coalesce(p.exported_through, :startId), :at, :error
+           FROM organizations o
+           LEFT JOIN ai_gateway_siem_export_progress p
+             ON p.organization_id = o.id AND p.source = :source
+          WHERE EXISTS (SELECT 1 FROM ${table} t
+                         WHERE t.organization_id = o.id
+                           AND t.id > coalesce(p.exported_through, :startId)
+                           AND t.created_at < :cutoff)
+         ${UPSERT_FAILURE}
+         RETURNING organization_id`;
+  const [rows] = (await sequelize.query(sql, {
+    replacements: { source, startId, cutoff, at, error },
+  })) as [unknown[], unknown];
+  return rows.length;
+}
+
 // ---------------------------------------------------------------- run
+
+type Step =
+  { kind: "done"; sent: number; error: boolean } | { kind: "outputFailed"; message: string };
+
+/**
+ * One organization and source: read, build, send, record. Any error other
+ * than a failed send is recorded as the source's fixed read message, so one
+ * bad row or write never stops the run.
+ */
+async function exportTarget(
+  source: SiemSource,
+  target: { id: number; exported_through: string | null },
+  ctx: {
+    config: SiemConfig;
+    outputs: SiemOutput[];
+    deployment: string;
+    now: () => Date;
+    startId: number;
+    cutoff: Date;
+    deadline: number;
+    limit: number;
+  },
+): Promise<Step> {
+  const org = Number(target.id);
+  const hasProgress = target.exported_through !== null;
+  let cursor: number | null = hasProgress ? Number(target.exported_through) : null;
+  try {
+    if (cursor === null) cursor = await initialCursor(source, org, ctx.startId);
+    const batch =
+      source === "agent_action_final"
+        ? await readSeals(org, cursor, ctx.limit)
+        : await readRows(source, org, cursor, ctx.limit, ctx.cutoff, ctx.config.includePrompts);
+
+    const changed = batch.through !== cursor || batch.rows.length > 0 || batch.pending;
+    // Nothing new: an existing cursor needs no write; a new one is pinned.
+    if (!changed && hasProgress) return { kind: "done", sent: 0, error: false };
+
+    const lines = batch.rows.map((row) =>
+      buildEvent(source, row, {
+        includePrompts: ctx.config.includePrompts,
+        deployment: ctx.deployment,
+      }),
+    );
+    if (lines.length) {
+      const failure = await sendAll(ctx.outputs, lines, ctx.deadline, org, source);
+      if (failure) {
+        await recordFailureSafely(org, source, cursor, ctx.now(), failure);
+        return { kind: "outputFailed", message: failure };
+      }
+    }
+
+    if (batch.pending) {
+      logger.warn(
+        `SIEM export: organization ${org} has a ledger entry with a pending hash after id ${batch.through}`,
+      );
+    }
+    await recordProgress(org, source, ctx.now(), {
+      through: batch.through,
+      missing: batch.missing,
+      success: !batch.pending || lines.length > 0,
+      error: batch.pending ? PENDING_ERROR : null,
+    });
+    return { kind: "done", sent: lines.length, error: batch.pending };
+  } catch (err) {
+    logger.error(`SIEM export: ${source} of organization ${org} failed: ${errorText(err)}`);
+    await recordFailureSafely(org, source, cursor, ctx.now(), readError(source));
+    return { kind: "done", sent: 0, error: true };
+  }
+}
 
 export async function runSiemExport(
   config: SiemConfig,
@@ -330,8 +514,9 @@ export async function runSiemExport(
     const starts = await ensureStart(config.startFrom);
     let remaining = config.maxRowsPerRun;
     let errors = 0;
+    let outputFailure: string | null = null;
 
-    for (const source of SIEM_SOURCES) {
+    sources: for (const source of SIEM_SOURCES) {
       // Organizations that went longest without a successful batch go first.
       const targets = await select<{ id: number; exported_through: string | null }>(
         `SELECT o.id, p.exported_through
@@ -342,59 +527,40 @@ export async function runSiemExport(
         { source },
       );
       for (const target of targets) {
-        if (remaining <= 0 || Date.now() >= deadline) return { skipped: false, sent, errors };
-        const org = Number(target.id);
-        const hasProgress = target.exported_through !== null;
-        const cursor = hasProgress
-          ? Number(target.exported_through)
-          : await initialCursor(source, org, starts[source]);
-        const limit = Math.min(config.maxRowsPerSource, remaining);
+        if (remaining <= 0 || Date.now() >= deadline) break sources;
+        const step = await exportTarget(source, target, {
+          config,
+          outputs,
+          deployment,
+          now,
+          startId: starts[source],
+          cutoff,
+          deadline,
+          limit: Math.min(config.maxRowsPerSource, remaining),
+        });
+        if (step.kind === "outputFailed") {
+          errors += 1;
+          outputFailure = step.message;
+          break sources;
+        }
+        if (step.error) errors += 1;
+        sent[source] += step.sent;
+        remaining -= step.sent;
+      }
+    }
 
-        let batch: Batch;
+    // An output that failed is likely down for every organization: send
+    // nothing more this run, and show the failure to every organization with
+    // rows waiting rather than only to the few tried before the budget ran out.
+    if (outputFailure) {
+      for (const source of SIEM_SOURCES) {
         try {
-          batch =
-            source === "agent_action_final"
-              ? await readSeals(org, cursor, limit)
-              : await readRows(source, org, cursor, limit, cutoff, config.includePrompts);
+          await markWaiting(source, starts[source], cutoff, now(), outputFailure);
         } catch (err) {
           logger.error(
-            `SIEM export: could not read ${source} of organization ${org}: ${errorText(err)}`,
-          );
-          errors += 1;
-          await recordFailure(org, source, cursor, now(), readError(source));
-          continue;
-        }
-
-        const changed = batch.through !== cursor || batch.rows.length > 0 || batch.pending;
-        // Nothing new: an existing cursor needs no write; a new one is pinned.
-        if (!changed && hasProgress) continue;
-
-        const lines = batch.rows.map((row) =>
-          buildEvent(source, row, { includePrompts: config.includePrompts, deployment }),
-        );
-        if (lines.length) {
-          const failure = await sendAll(outputs, lines, deadline, org, source);
-          if (failure) {
-            errors += 1;
-            await recordFailure(org, source, cursor, now(), failure);
-            continue;
-          }
-          sent[source] += lines.length;
-          remaining -= lines.length;
-        }
-
-        if (batch.pending) {
-          errors += 1;
-          logger.warn(
-            `SIEM export: organization ${org} has a ledger entry with a pending hash after id ${batch.through}`,
+            `SIEM export: could not mark the organizations waiting on ${source}: ${errorText(err)}`,
           );
         }
-        await recordProgress(org, source, now(), {
-          through: batch.through,
-          missing: batch.missing,
-          success: !batch.pending || lines.length > 0,
-          error: batch.pending ? PENDING_ERROR : null,
-        });
       }
     }
     return { skipped: false, sent, errors };

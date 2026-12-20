@@ -22,6 +22,7 @@ import {
   runSiemExport,
   SIEM_EXPORT_LOCK_NS,
 } from "../../services/siemExport/runSiemExport.service";
+import * as events from "../../services/siemExport/events";
 import { NEVER_SENT_COLUMNS, SENT_COLUMNS } from "../../services/siemExport/events";
 import type { SiemConfig } from "../../services/siemExport/config";
 import type { SiemOutput } from "../../services/siemExport/outputs";
@@ -503,5 +504,94 @@ describe("runSiemExport", () => {
     const rest = capture();
     await runSiemExport(config(), [rest.output], "test", later);
     expect(of(rest.lines, orgF, "gateway_call").map((l) => l.source_id)).toEqual(ids.slice(3));
+  });
+
+  it("marks every organization with rows waiting once an output fails", async () => {
+    const waiting = [await newOrg("G"), await newOrg("H"), await newOrg("I")];
+    const spendIds: number[] = [];
+    for (const org of waiting) spendIds.push(await insertSpend(org));
+    const guardrailId = await insertGuardrail(waiting[1]);
+
+    let calls = 0;
+    const down: SiemOutput = {
+      name: "otlp",
+      send: () => {
+        calls += 1;
+        return Promise.reject(new Error("connect ECONNREFUSED 10.0.0.5:4318"));
+      },
+      async shutdown() {},
+    };
+    const result = await runSiemExport(config(), [down], "test", later);
+    // Nothing more is sent in the run once the output failed.
+    expect(calls).toBe(1);
+    expect(result.errors).toBeGreaterThan(0);
+    for (const [i, org] of waiting.entries()) {
+      const row = await progress(org, "gateway_call");
+      expect({ org, error: row?.last_error }).toEqual({ org, error: OTLP_MESSAGE });
+      expect(Number(row?.exported_through)).toBeLessThan(spendIds[i]);
+    }
+    const guardrail = await progress(waiting[1], "guardrail_decision");
+    expect(guardrail?.last_error).toBe(OTLP_MESSAGE);
+    expect(Number(guardrail?.exported_through)).toBeLessThan(guardrailId);
+    // Organizations with nothing waiting are left alone.
+    expect((await progress(waiting[0], "guardrail_decision"))?.last_error ?? null).toBeNull();
+
+    const { lines, output } = capture();
+    await runSiemExport(config(), [output], "test", later);
+    for (const [i, org] of waiting.entries()) {
+      expect(of(lines, org, "gateway_call").map((l) => l.source_id)).toEqual([spendIds[i]]);
+      expect((await progress(org, "gateway_call"))?.last_error).toBeNull();
+    }
+  });
+
+  it("marks every waiting organization when the output hangs past the budget", async () => {
+    const waiting = [await newOrg("L"), await newOrg("M"), await newOrg("N")];
+    const spendIds: number[] = [];
+    for (const org of waiting) spendIds.push(await insertSpend(org));
+    const hung: SiemOutput = {
+      name: "stdout",
+      send: () => new Promise<void>(() => undefined),
+      async shutdown() {},
+    };
+    await runSiemExport(config({ maxSecondsPerRun: 1 }), [hung], "test", later);
+    for (const [i, org] of waiting.entries()) {
+      const row = await progress(org, "gateway_call");
+      expect({ org, error: row?.last_error }).toEqual({ org, error: STDOUT_MESSAGE });
+      expect(Number(row?.exported_through)).toBeLessThan(spendIds[i]);
+    }
+    await runSiemExport(config(), [capture().output], "test", later);
+    for (const org of waiting) {
+      expect((await progress(org, "gateway_call"))?.last_error).toBeNull();
+    }
+  });
+
+  it("records a fixed message for one organization whose rows cannot be built", async () => {
+    const broken = await newOrg("J");
+    const fine = await newOrg("K");
+    const brokenId = await insertSpend(broken);
+    const fineId = await insertSpend(fine);
+
+    const original = events.buildEvent;
+    const spy = jest.spyOn(events, "buildEvent").mockImplementation((source, row, opts) => {
+      if (Number(row.organization_id) === broken) throw new Error("bad row 10.0.0.5");
+      return original(source, row, opts);
+    });
+    try {
+      const { lines, output } = capture();
+      const result = await runSiemExport(config(), [output], "test", later);
+      expect(result.errors).toBeGreaterThan(0);
+      expect(of(lines, fine, "gateway_call").map((l) => l.source_id)).toEqual([fineId]);
+      expect(of(lines, broken)).toHaveLength(0);
+      const row = await progress(broken, "gateway_call");
+      expect(row?.last_error).toBe("Could not read the gateway_call records");
+      expect(Number(row?.exported_through)).toBeLessThan(brokenId);
+    } finally {
+      spy.mockRestore();
+    }
+
+    const { lines, output } = capture();
+    await runSiemExport(config(), [output], "test", later);
+    expect(of(lines, broken, "gateway_call").map((l) => l.source_id)).toEqual([brokenId]);
+    expect((await progress(broken, "gateway_call"))?.last_error).toBeNull();
   });
 });
