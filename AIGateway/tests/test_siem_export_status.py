@@ -94,15 +94,19 @@ def siem_on(conn, monkeypatch):
     monkeypatch.setattr(siem_export.settings, "siem_export_stdout", True)
     monkeypatch.setattr(siem_export.settings, "siem_export_otlp", False)
     monkeypatch.setattr(siem_export.settings, "siem_export_include_prompts", False)
+    # Rows written in the test's transaction are as old as its now(): with no
+    # lag they count as waiting. The lag tests set their own.
+    monkeypatch.setattr(siem_export.settings, "siem_export_lag_seconds", 0)
     return siem_export
 
 
-async def _spend_logs(conn, org, n):
+async def _spend_logs(conn, org, n, age=timedelta(0)):
     return [
         await conn.fetchval(
-            "INSERT INTO ai_gateway_spend_logs (organization_id, model, provider) "
-            "VALUES ($1, 'm', 'p') RETURNING id",
+            "INSERT INTO ai_gateway_spend_logs (organization_id, model, provider, created_at) "
+            "VALUES ($1, 'm', 'p', now() - $2::interval) RETURNING id",
             org,
+            age,
         )
         for _ in range(n)
     ]
@@ -160,14 +164,49 @@ async def test_status_counts_waiting_rows(conn, siem_on):
 
 
 @needs_db
+async def test_waiting_counts_only_rows_older_than_the_lag(conn, siem_on, monkeypatch):
+    monkeypatch.setattr(siem_export.settings, "siem_export_lag_seconds", 120)
+    org = await _org(conn)
+    old = await _spend_logs(conn, org, 2, age=timedelta(minutes=30))
+    await _spend_logs(conn, org, 3, age=timedelta(seconds=30))
+    await conn.execute(
+        "INSERT INTO ai_gateway_siem_export_progress (organization_id, source, exported_through) "
+        "VALUES ($1, 'gateway_call', $2)",
+        org,
+        old[0] - 1,
+    )
+    out = _by_source(await siem_on.siem_status(org))["gateway_call"]
+    assert out["waiting"] == 2
+    first = await conn.fetchval("SELECT created_at FROM ai_gateway_spend_logs WHERE id = $1", old[0])
+    assert out["oldest_waiting_at"] == first.isoformat()
+
+
+@needs_db
+async def test_nothing_waiting_has_no_oldest_time(conn, siem_on, monkeypatch):
+    monkeypatch.setattr(siem_export.settings, "siem_export_lag_seconds", 120)
+    org = await _org(conn)
+    ids = await _spend_logs(conn, org, 2, age=timedelta(seconds=10))
+    await conn.execute(
+        "INSERT INTO ai_gateway_siem_export_progress (organization_id, source, exported_through) "
+        "VALUES ($1, 'gateway_call', $2)",
+        org,
+        ids[0] - 1,
+    )
+    out = _by_source(await siem_on.siem_status(org))["gateway_call"]
+    assert out["waiting"] == 0
+    assert out["oldest_waiting_at"] is None
+
+
+@needs_db
 async def test_waiting_without_progress_counts_from_start_id(conn, siem_on):
     org = await _org(conn)
     ids = await _spend_logs(conn, org, 4)
-    # No start row recorded yet: nothing to count.
+    # No start row recorded yet: nothing to count. Start rows are
+    # deployment-wide and may be left by another run; the test's transaction
+    # rolls the delete back.
+    await conn.execute("DELETE FROM ai_gateway_siem_export_start WHERE source = 'gateway_call'")
     assert _by_source(await siem_on.siem_status(org))["gateway_call"]["waiting"] is None
 
-    # Start rows are deployment-wide; keep the test's own row, restore nothing.
-    await conn.execute("DELETE FROM ai_gateway_siem_export_start WHERE source = 'gateway_call'")
     await conn.execute(
         "INSERT INTO ai_gateway_siem_export_start (source, start_id) VALUES ('gateway_call', $1)",
         ids[0],

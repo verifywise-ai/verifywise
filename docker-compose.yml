@@ -229,6 +229,8 @@ services:
       # - SIEM_EXPORT_STDOUT=true
       # - SIEM_EXPORT_OTLP=true
       # - SIEM_EXPORT_INCLUDE_PROMPTS=false
+      # Same value as the worker's, so the status counts waiting events the same way.
+      # - SIEM_EXPORT_LAG_SECONDS=120
     restart: unless-stopped
 
 volumes:

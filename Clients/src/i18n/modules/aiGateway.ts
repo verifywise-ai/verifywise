@@ -913,7 +913,17 @@ export const de: Record<string, string> = {
   "Could not send to the OTLP collector": "Senden an den OTLP-Collector nicht möglich",
   "Stopped at a ledger entry whose hash was not finished":
     "Angehalten bei einem Ledger-Eintrag, dessen Hash nicht abgeschlossen war",
-  "Could not read the {source} records": "Die Datensätze von {source} konnten nicht gelesen werden",
+  "Could not read the {source} records": "Die Datensätze ({source}) konnten nicht gelesen werden",
+  "Up to date": "Auf dem neuesten Stand",
+  "The export has not run yet. If this stays, ask whoever runs the deployment to check the worker log.":
+    "Der Export ist noch nicht gelaufen. Wenn das so bleibt, bitten Sie die Person, die diese Installation betreibt, das Worker-Log zu prüfen.",
+  "Events have waited more than 15 minutes and nothing has been sent yet.":
+    "Ereignisse warten seit mehr als 15 Minuten und es wurde noch nichts gesendet.",
+  "audit ledger": "Audit-Ledger",
+  "gateway call": "Gateway-Aufrufe",
+  "guardrail decision": "Guardrail-Entscheidungen",
+  "Agent Control action": "Agent-Control-Aktionen",
+  "Agent Control final state": "Agent-Control-Endzustände",
 };
 
 export const fr: Record<string, string> = {
@@ -1834,7 +1844,17 @@ export const fr: Record<string, string> = {
   "Could not send to the OTLP collector": "Envoi vers le collecteur OTLP impossible",
   "Stopped at a ledger entry whose hash was not finished":
     "Arrêt sur une entrée du registre dont le hash n'était pas finalisé",
-  "Could not read the {source} records": "Impossible de lire les enregistrements {source}",
+  "Could not read the {source} records": "Impossible de lire les enregistrements ({source})",
+  "Up to date": "À jour",
+  "The export has not run yet. If this stays, ask whoever runs the deployment to check the worker log.":
+    "L'export ne s'est pas encore exécuté. Si cela persiste, demandez à la personne qui exploite ce déploiement de consulter le journal du worker.",
+  "Events have waited more than 15 minutes and nothing has been sent yet.":
+    "Des événements attendent depuis plus de 15 minutes et rien n'a encore été envoyé.",
+  "audit ledger": "registre d'audit",
+  "gateway call": "appels au gateway",
+  "guardrail decision": "décisions des garde-fous",
+  "Agent Control action": "actions Agent Control",
+  "Agent Control final state": "états finaux Agent Control",
 };
 
 export const es: Record<string, string> = {
@@ -2751,5 +2771,15 @@ export const es: Record<string, string> = {
   "Could not send to the OTLP collector": "No se pudo enviar al colector OTLP",
   "Stopped at a ledger entry whose hash was not finished":
     "Detenido en una entrada del libro mayor cuyo hash no estaba terminado",
-  "Could not read the {source} records": "No se pudieron leer los registros de {source}",
+  "Could not read the {source} records": "No se pudieron leer los registros ({source})",
+  "Up to date": "Al día",
+  "The export has not run yet. If this stays, ask whoever runs the deployment to check the worker log.":
+    "La exportación aún no se ha ejecutado. Si sigue así, pida a quien administra esta instalación que revise el registro del worker.",
+  "Events have waited more than 15 minutes and nothing has been sent yet.":
+    "Hay eventos esperando desde hace más de 15 minutos y aún no se ha enviado nada.",
+  "audit ledger": "registro de auditoría",
+  "gateway call": "llamadas al gateway",
+  "guardrail decision": "decisiones de guardrails",
+  "Agent Control action": "acciones de Agent Control",
+  "Agent Control final state": "estados finales de Agent Control",
 };

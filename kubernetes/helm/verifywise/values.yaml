@@ -163,7 +163,8 @@ siemExport:
   otlpHeaders: ""
   # Send prompts as stored (after the organization's guardrail masking).
   includePrompts: false
-  # Wait this long before sending a row, so a late commit is not skipped.
+  # Wait this long before sending a row, so a late commit is not skipped. The
+  # AI Gateway gets it too: its status counts only rows older than this.
   lagSeconds: 120
   # Per organization and source, per run.
   maxRowsPerSource: 2000

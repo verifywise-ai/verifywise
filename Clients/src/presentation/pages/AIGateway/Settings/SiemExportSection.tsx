@@ -4,6 +4,12 @@
  * how far it has sent and whether the last run failed. The gateway's log
  * integrity status carries it as `siem`; when the deployment has not switched
  * it on, the section says so and links the setup guide.
+ *
+ * Each source is judged on its own: an idle source keeps an old success time
+ * and must not make the export look stale. The gateway counts `waiting` the
+ * way the worker sends (rows older than the lag) and gives the time of the
+ * first waiting row, so a backlog that has only just become sendable does not
+ * warn either.
  */
 import { Box, Stack, Typography } from "@mui/material";
 import Alert from "../../../components/Alert";
@@ -21,7 +27,9 @@ export interface SiemSourceStatus {
   last_attempt_at: string | null;
   last_error: string | null;
   rows_missing: number;
-  waiting: number;
+  /** Null until the worker has recorded where the source starts. */
+  waiting: number | null;
+  oldest_waiting_at?: string | null;
 }
 
 export interface SiemStatus {
@@ -35,18 +43,31 @@ export interface SiemStatus {
 
 export const SIEM_EXPORT_GUIDE = "ai-gateway/siem-export";
 
-/** Idle organizations do not refresh their success time, so this only counts with events waiting. */
+/**
+ * A source warns once its events have waited this long and it has sent
+ * nothing for as long. Idle sources do not refresh their success time, so the
+ * success time alone never warns.
+ */
 export const SIEM_STALE_MS = 15 * 60 * 1000;
 
 /** The gateway stops counting waiting rows here. */
 const WAITING_CAP = 10000;
+
+const ageMs = (iso: string) => Date.now() - new Date(iso).getTime();
+
+/** A source with events waiting that the export has not moved for a while. */
+function isStale(s: SiemSourceStatus): boolean {
+  if (!s.waiting) return false;
+  if (s.oldest_waiting_at && ageMs(s.oldest_waiting_at) <= SIEM_STALE_MS) return false;
+  return !s.last_success_at || ageMs(s.last_success_at) > SIEM_STALE_MS;
+}
 
 export default function SiemExportSection({ status }: { status: SiemStatus | null }) {
   return status ? <SiemExportBody status={status} /> : null;
 }
 
 function SiemExportBody({ status }: { status: SiemStatus }) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const formatDate = useFormattedDate();
   const { open: openGuide } = useUserGuideSidebarContext();
   const lineSx = { fontSize: 13 };
@@ -59,11 +80,22 @@ function SiemExportBody({ status }: { status: SiemStatus }) {
       "Stopped at a ledger entry whose hash was not finished",
     ),
   };
+  const sourceNames: Record<string, string> = {
+    audit_ledger: t("audit ledger"),
+    gateway_call: t("gateway call"),
+    guardrail_decision: t("guardrail decision"),
+    agent_action: t("Agent Control action"),
+    agent_action_final: t("Agent Control final state"),
+  };
   const errorText = (raw: string): string => {
     if (fixedErrors[raw]) return fixedErrors[raw];
     const read = /^Could not read the (\S+) records$/.exec(raw);
-    return read ? fill(t("Could not read the {source} records"), { source: read[1] }) : raw;
+    if (read && sourceNames[read[1]]) {
+      return fill(t("Could not read the {source} records"), { source: sourceNames[read[1]] });
+    }
+    return raw;
   };
+  const formatCount = (n: number) => n.toLocaleString(lang);
 
   let body;
   if (!status.enabled) {
@@ -83,16 +115,34 @@ function SiemExportBody({ status }: { status: SiemStatus }) {
     body = <Typography sx={subtleSx}>{t("The SIEM export status could not be read.")}</Typography>;
   } else {
     const sources = status.sources ?? [];
-    const successes = sources
+    // No start recorded for any source: the worker has not run once.
+    const notRun = sources.every((s) => s.waiting === null && !s.last_success_at);
+    const pending = sources.filter((s) => (s.waiting ?? 0) > 0);
+    const oldestSuccess = pending
       .map((s) => s.last_success_at)
       .filter((v): v is string => Boolean(v))
-      .sort((a, b) => new Date(a).getTime() - new Date(b).getTime());
-    const oldest = successes[0];
-    const waiting = sources.reduce((sum, s) => sum + s.waiting, 0);
-    const capped = sources.some((s) => s.waiting >= WAITING_CAP);
+      .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())[0];
+    const waiting = pending.reduce((sum, s) => sum + (s.waiting ?? 0), 0);
+    const capped = pending.some((s) => (s.waiting ?? 0) >= WAITING_CAP);
     const failed = sources.find((s) => s.last_error);
-    const ageMs = oldest ? Date.now() - new Date(oldest).getTime() : 0;
-    const stale = !failed && waiting > 0 && ageMs > SIEM_STALE_MS;
+    // The stale source that has gone longest without a send, never-sent first.
+    const stale = failed
+      ? undefined
+      : sources
+          .filter(isStale)
+          .sort(
+            (a, b) =>
+              (a.last_success_at ? new Date(a.last_success_at).getTime() : 0) -
+              (b.last_success_at ? new Date(b.last_success_at).getTime() : 0),
+          )[0];
+    let headline: string;
+    if (notRun || (pending.length > 0 && !oldestSuccess)) headline = t("Nothing sent yet");
+    else if (pending.length === 0) headline = t("Up to date");
+    else {
+      headline = fill(t("Sent through {time}"), {
+        time: formatDate(oldestSuccess, { includeTime: true }),
+      });
+    }
     const outputs = [
       status.stdout ? t("Container logs") : null,
       status.otlp ? t("OTLP collector") : null,
@@ -100,15 +150,18 @@ function SiemExportBody({ status }: { status: SiemStatus }) {
 
     body = (
       <>
-        <Typography sx={lineSx}>
-          {oldest
-            ? fill(t("Sent through {time}"), { time: formatDate(oldest, { includeTime: true }) })
-            : t("Nothing sent yet")}
-        </Typography>
+        <Typography sx={lineSx}>{headline}</Typography>
+        {notRun && (
+          <Typography sx={subtleSx}>
+            {t(
+              "The export has not run yet. If this stays, ask whoever runs the deployment to check the worker log.",
+            )}
+          </Typography>
+        )}
         {waiting > 0 && (
           <Typography sx={subtleSx}>
             {fill(t("{count} events waiting"), {
-              count: capped ? "10,000+" : waiting.toLocaleString(),
+              count: capped ? `${formatCount(WAITING_CAP)}+` : formatCount(waiting),
             })}
           </Typography>
         )}
@@ -122,7 +175,7 @@ function SiemExportBody({ status }: { status: SiemStatus }) {
             <Typography key={s.source} sx={subtleSx}>
               {fill(
                 t("{count} Agent Control records were removed before their final state was sent."),
-                { count: s.rows_missing.toLocaleString() },
+                { count: formatCount(s.rows_missing) },
               )}
             </Typography>
           ))}
@@ -145,9 +198,13 @@ function SiemExportBody({ status }: { status: SiemStatus }) {
           <Box sx={{ mt: "4px" }}>
             <Alert
               variant="warning"
-              body={fill(t("No events sent for {minutes} minutes."), {
-                minutes: String(Math.floor(ageMs / 60000)),
-              })}
+              body={
+                stale.last_success_at
+                  ? fill(t("No events sent for {minutes} minutes."), {
+                      minutes: formatCount(Math.floor(ageMs(stale.last_success_at) / 60000)),
+                    })
+                  : t("Events have waited more than 15 minutes and nothing has been sent yet.")
+              }
               inline
               hasIcon
             />
