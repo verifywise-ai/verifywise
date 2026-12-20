@@ -629,9 +629,9 @@ Inspect the object in the bucket. Only if it is a stale partial copy, and the bu
 
 ## Send audit events to your SIEM
 
-VerifyWise can send its audit events to your security information and event management system (SIEM): the audit ledger, AI Gateway model calls and guardrail decisions, and Agent Control tool calls and approval decisions. A worker job runs every minute and writes one JSON line per event to the worker's stdout. It can also send the same events as OTLP logs to a collector you run. Events reach the SIEM about two minutes after they are written (`lagSeconds`).
+VerifyWise can send its audit events to your security information and event management system (SIEM): the audit ledger, AI Gateway model calls and guardrail decisions, and Agent Control tool calls and approval decisions. A worker job runs every minute and writes one JSON line per event to the worker's stdout. It can also send the same events as OTLP logs to a collector you run. Events reach the SIEM about two minutes after they are written (`lagSeconds`). A row also waits until every database transaction that started before it has finished, so a long-running transaction delays the export until it ends.
 
-Delivery is at least once. If an output fails, the batch is sent again on the next run, so a SIEM that needs exact counts should deduplicate on `source_table` and `source_id`. The export holds nothing back from database cleanup: if it is down for longer than the retention period, the SIEM misses those rows. The locked copy of logs keeps the complete record.
+Delivery is at least once. If an output fails, the batch is sent again on the next run, so a SIEM that needs exact counts should deduplicate on `source_table` and `source_id`. The export holds nothing back from database cleanup: if it is down for longer than the retention period, the SIEM misses those rows. If the [locked copy of logs](#locked-copy-of-logs) is set up, it still has them.
 
 **Use this only on a deployment that serves one customer.** The export is a deployment switch, not an organization setting. Every organization's events go to the same SIEM, so on a shared deployment one customer's events would reach another party.
 
@@ -670,7 +670,9 @@ The values are:
 | `siemExport.maxSecondsPerRun` | `45` | Stop a run after this long |
 | `siemExport.startFrom` | `newest` | `newest` or `beginning` for the first run |
 
-The chart sets all ten `SIEM_EXPORT_*` variables on the worker, `SIEM_EXPORT_ENABLED` on the backend (it schedules the job), and the enabled, stdout, OTLP and prompts switches on the AI Gateway.
+The chart sets all ten `SIEM_EXPORT_*` variables on the worker, `SIEM_EXPORT_ENABLED` on the backend (it schedules the job), and the enabled, stdout, OTLP and prompts switches and `lagSeconds` on the AI Gateway (its status counts an event as waiting only once it is older than the lag).
+
+The backend gets only `SIEM_EXPORT_ENABLED`, so it schedules the job even when another value is wrong (for example an OTLP endpoint that is not a URL). Only the worker checks the full settings: it logs `SIEM export failed: <reason>` every minute and sends nothing. If the log integrity card shows events waiting and nothing sent, check the worker log first.
 
 ### Docker Compose
 

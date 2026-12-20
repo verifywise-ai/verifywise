@@ -171,10 +171,10 @@ export const siemExportContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'At least once', text: 'A batch is sent to every output before it records progress. If an output fails, the batch is sent again on the next run, so a line can arrive twice. After a failed OTLP flush, or a crash between sending and recording progress, duplicates are possible. Deduplicate on `source_table` and `source_id` together with `event_type`.' },
-        { bold: 'In order, with a lag', text: 'Rows are sent in id order per organization and source, once they are older than two minutes (`siemExport.lagSeconds`).' },
+        { bold: 'In order, with a lag', text: 'Rows are sent in id order per organization and source, once they are older than two minutes (`siemExport.lagSeconds`). A row also waits until every database transaction that started before it has finished, so a long-running transaction holds the export back until it ends. Without this, a row whose transaction committed late could be skipped.' },
         { bold: 'Only new events at first', text: 'The first run sends only events written after the export was switched on. Sending the full history is opt-in (`startFrom: beginning`). Older records are in the locked copy anyway.' },
         { bold: 'Limits per run', text: 'One run sends at most 2,000 rows per organization and source and 20,000 rows overall, and stops after 45 seconds. If more is waiting, the rest follows on later runs. Only one run happens at a time.' },
-        { bold: 'No cleanup hold', text: 'The export does not stop log or ledger cleanup. If it is down for longer than your retention period, the SIEM misses those rows. The locked copy of your logs keeps the complete record.' },
+        { bold: 'No cleanup hold', text: 'The export does not stop log or ledger cleanup. If it is down for longer than your retention period, the SIEM misses those rows. If the locked copy of your logs is set up, it still has them.' },
       ],
     },
     {
@@ -217,14 +217,14 @@ export const siemExportContent: ArticleContent = {
         { value: '`siemExport.otlpEndpoint`', description: 'OTLP logs endpoint. Empty means no OTLP output.' },
         { value: '`siemExport.otlpHeaders`', description: 'Headers for the OTLP endpoint, as `name=value,name2=value2`.' },
         { value: '`siemExport.includePrompts`', description: 'Send prompts as stored. Default `false`.' },
-        { value: '`siemExport.lagSeconds`', description: 'How long a row waits before it is sent. Default `120`.' },
+        { value: '`siemExport.lagSeconds`', description: 'How long a row waits before it is sent. The AI Gateway gets it too, so the card counts the same events as waiting. Default `120`.' },
         { value: '`siemExport.maxRowsPerSource`, `siemExport.maxRowsPerRun`, `siemExport.maxSecondsPerRun`', description: 'Limits per run. Defaults `2000`, `20000` and `45`.' },
         { value: '`siemExport.startFrom`', description: '`newest` or `beginning`, for the first run. Default `newest`.' },
       ],
     },
     {
       type: 'paragraph',
-      text: 'On Docker Compose, the same settings are `SIEM_EXPORT_*` environment variables. `SIEM_EXPORT_ENABLED` must be set to `true` on the backend (it schedules the job), the worker (it runs the job) and the AI Gateway (it shows the status). If it is set on the worker only, nothing is scheduled. The full steps, including how to keep OTLP headers in a secret you manage yourself, are in the "Send audit events to your SIEM" section of the production deployment guide.',
+      text: 'On Docker Compose, the same settings are `SIEM_EXPORT_*` environment variables. `SIEM_EXPORT_ENABLED` must be set to `true` on the backend (it schedules the job), the worker (it runs the job) and the AI Gateway (it shows the status). If it is set on the worker only, nothing is scheduled. Set `SIEM_EXPORT_LAG_SECONDS` on the AI Gateway as well if you change it on the worker. The backend checks only the on switch, so a wrong value elsewhere (an OTLP endpoint that is not a URL, for example) still gets the job scheduled, and the error shows only in the worker log, as `SIEM export failed` every minute. The full steps, including how to keep OTLP headers in a secret you manage yourself, are in the "Send audit events to your SIEM" section of the production deployment guide.',
     },
     {
       type: 'heading',
@@ -292,8 +292,8 @@ service:
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Sent through', text: 'The time up to which events have been sent, taken from the slowest source. "Nothing sent yet" appears before the first successful run.' },
-        { bold: 'Events waiting', text: 'How many events are ready and not yet sent. The count stops at "10,000+".' },
+        { bold: 'Up to date or sent through', text: '"Up to date" when no events are waiting. Otherwise "Sent through" and the time of the last send, taken from the slowest of the sources that have events waiting. "Nothing sent yet" appears when none of them has sent anything. Before the export has run for the first time, the card also says so.' },
+        { bold: 'Events waiting', text: 'How many events are older than the lag and not yet sent. The count stops at "10,000+".' },
         { bold: 'Outputs', text: 'Container logs, OTLP collector, or both.' },
         { bold: 'Prompts included or not included', text: 'Whether prompts are in the events.' },
         { bold: 'Agent Control records removed', text: 'A count of Agent Control records that retention removed before their final state was sent. Those `agent_action_final` events cannot be sent. The `agent_action` events were already sent.' },
@@ -306,8 +306,8 @@ service:
     {
       type: 'bullet-list',
       items: [
-        { text: 'The last run failed. The warning names one of four fixed reasons: "Could not send to the container log output", "Could not send to the OTLP collector", "Could not read the (source) records", or "Stopped at a ledger entry whose hash was not finished". Events wait in the database and are sent when it recovers. Details are in the worker log, not on the card.' },
-        { text: 'Events are waiting and nothing has been sent for more than 15 minutes. A quiet organization with nothing waiting does not trigger this.' },
+        { text: 'The last run failed. The warning names one of four fixed reasons: "Could not send to the container log output", "Could not send to the OTLP collector", "Could not read the (source) records" (for example "Could not read the audit ledger records"), or "Stopped at a ledger entry whose hash was not finished". Events wait in the database and are sent when it recovers. Details are in the worker log, not on the card.' },
+        { text: 'Events of one source have waited for more than 15 minutes and that source has sent nothing in the last 15 minutes, or nothing at all. Each source is judged on its own, so a source that is simply quiet, with nothing waiting, never triggers this, however long ago it last sent.' },
       ],
     },
     {

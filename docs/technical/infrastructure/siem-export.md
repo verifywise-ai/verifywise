@@ -17,16 +17,16 @@ User-facing article: `shared/user-guide-content/content/ai-gateway/siem-export.t
 | Status UI | `Clients/src/presentation/pages/AIGateway/Settings/SiemExportSection.tsx`, on the Log integrity card |
 | Tables | `ai_gateway_siem_export_progress`, `ai_gateway_siem_export_start` (gateway migration `a0025_siem_export`) |
 
-`SIEM_EXPORT_ENABLED` is read by three processes: the backend (`scheduleSiemExport`; when false it removes a leftover `siem_export` job scheduler), the worker (runs the job) and the AI Gateway (status). With it on the worker alone, nothing is scheduled.
+`SIEM_EXPORT_ENABLED` is read by three processes: the backend (`scheduleSiemExport`; when false it removes a leftover `siem_export` job scheduler), the worker (runs the job) and the AI Gateway (status). With it on the worker alone, nothing is scheduled. Under Helm the backend gets only that switch, so it schedules the job whatever the other values are; the worker validates the full settings every run and logs `SIEM export failed: <reason>` when they are wrong. That log line is the only place a configuration error shows. The worker logs a run only when it sent something or recorded an error.
 
 ## Run
 
 The job runs every minute. One run:
 
 1. Takes `pg_try_advisory_xact_lock` inside a transaction held for the whole run. A run that cannot take it does nothing, so two replicas never export at once. This needs a direct database connection (a transaction-mode pooler breaks it), and `idle_in_transaction_session_timeout` must exceed `maxSecondsPerRun`.
-2. For each organization and source, reads rows after the cursor in id order, only rows older than `lagSeconds`, stopping at the first row too recent. Ledger reads also stop before an entry whose hash is not finished.
-3. Builds one line per row and writes the batch to every output.
-4. Moves that organization's cursor in `ai_gateway_siem_export_progress` only after every output took the batch.
+2. For each organization and source, reads rows after the cursor in id order, only rows older than `lagSeconds`, stopping at the first row too recent. Reads also stop at the first row whose inserting transaction is not older than the oldest transaction still open (`SETTLED`: `age(xmin)` against `pg_snapshot_xmin(pg_current_snapshot())`). Without it a higher id that committed first (the gateway's async log writer, several replicas) would move the cursor past a lower id still uncommitted, which would then never be sent. The cost: a long-running transaction holds the export back until it ends. Ledger reads also stop before an entry whose hash is not finished.
+3. Builds one line per row and writes the batch to every output. A send starts only if at least `SEND_FLOOR_MS` (10 s, or half of `maxSecondsPerRun` if that is shorter) of the run is left; otherwise the run ends there, with no failure recorded, and the rest goes next run.
+4. Moves that organization's cursor in `ai_gateway_siem_export_progress` only after every output took the batch, and sets `last_success_at`. Pinning a new organization's starting point is not a success: `last_success_at` stays empty until something is sent. A source that reads cleanly with nothing new clears an earlier `last_error`.
 
 Limits are per organization and source (`maxRowsPerSource`) and per run (`maxRowsPerRun`, `maxSecondsPerRun`), shared fairly across organizations.
 
@@ -60,7 +60,7 @@ Redaction: spend `error_message` goes through `redactSensitiveInfo` and is cut t
 
 ### Prompts
 
-`request_messages` is sent only when `SIEM_EXPORT_INCLUDE_PROMPTS=true` and the row has one. Each message's string content goes through `redactSensitiveInfo`, which only covers patterns that function knows, so the organization's guardrail masking is what actually limits exposure. Spend events carry `prompt_included` (`true` only when the line has `request_messages`).
+`request_messages` is sent only when `SIEM_EXPORT_INCLUDE_PROMPTS=true` and the row has one. Each message's string content, and the `text` of each part when content is an array of parts, goes through `redactSensitiveInfo`, which only covers patterns that function knows, so the organization's guardrail masking is what actually limits exposure. Spend events carry `prompt_included` (`true` only when the line has `request_messages`).
 
 ### Size limit
 
@@ -69,18 +69,23 @@ A line is at most 256,000 bytes (`MAX_LINE_BYTES`, Cloud Logging's entry limit).
 ## Outputs
 
 - stdout (`SIEM_EXPORT_STDOUT`, default true): one line per event on the worker's stdout.
-- OTLP (`SIEM_EXPORT_OTLP_ENDPOINT`, optional `SIEM_EXPORT_OTLP_HEADERS`): one log record per event, body is the event object, resource `service.name` is `verifywise-siem-export`, severity from the event.
+- OTLP (`SIEM_EXPORT_OTLP_ENDPOINT`, optional `SIEM_EXPORT_OTLP_HEADERS`): one log record per event, body is the event object, resource `service.name` is `verifywise-siem-export`, severity from the event. Requests are gzip-compressed and carry at most 500 records and about 4 MB of event lines (`OTLP_CHUNK_RECORDS`, `OTLP_CHUNK_BYTES`), so a full batch stays under collector and proxy size limits. The first failed request fails the send; requests already accepted are sent again with the batch.
 
 Config rejects an enabled export with no output. Header values may hold tokens, so config errors name the variable only.
 
 ## Delivery
 
-At least once. A failed output leaves the cursor, so the batch is sent again; a crash between write and cursor update can also duplicate. Consumers deduplicate on `event_type` + `source_table` + `source_id`. There is no cleanup hold: retention can delete a row the export has not sent if the export is down longer than the retention period; the locked copy (`docs/technical/domains/data-retention.md`) keeps the complete record.
+At least once. A failed output leaves the cursor, so the batch is sent again; a crash between write and cursor update can also duplicate. Consumers deduplicate on `event_type` + `source_table` + `source_id`. There is no cleanup hold: retention can delete a row the export has not sent if the export is down longer than the retention period. If the locked copy (`docs/technical/domains/data-retention.md`) is set up, it still has those rows.
 
 ## Status
 
-`last_error` is shown to Admins and Auditors of every organization, so it only ever holds one of four fixed messages: "Could not send to the container log output", "Could not send to the OTLP collector", "Could not read the {source} records", "Stopped at a ledger entry whose hash was not finished". Details go to the worker log. The card warns on a failed last run, and when events wait and nothing was sent for over 15 minutes. It also shows a count of Agent Control records removed before their final state was sent (`rows_missing`). If the gateway cannot read the status it returns `status_unavailable`.
+`last_error` is shown to Admins and Auditors of every organization, so it only ever holds one of four fixed messages: "Could not send to the container log output", "Could not send to the OTLP collector", "Could not read the {source} records", "Stopped at a ledger entry whose hash was not finished". Details go to the worker log.
+
+The gateway counts `waiting` per source the way the worker would send: rows above the cursor older than `SIEM_EXPORT_LAG_SECONDS` (set on the gateway too), every seal above the cursor for `agent_action_final`. It also returns `oldest_waiting_at`, the time of the first of them. The card judges each source on its own:
+
+- Headline: "Up to date" when no source has events waiting; otherwise "Sent through" the oldest `last_success_at` among the sources with events waiting, or "Nothing sent yet" when none of them has sent. Before the worker has run once (no start rows, `waiting` null everywhere) it says "Nothing sent yet" and that the export has not run.
+- Warning: on a failed last run; and when a source's events have waited over 15 minutes (`oldest_waiting_at`) and that source sent nothing in the last 15 minutes, or never. An idle source with nothing waiting never warns, however old its last success. It also shows a count of Agent Control records removed before their final state was sent (`rows_missing`). If the gateway cannot read the status it returns `status_unavailable`.
 
 ## Tests
 
-Unit: `Servers/services/siemExport/__tests__/` and `Servers/services/automations/__tests__/siemExportSchedule.test.ts`. Integration (local-only, scratch database, like the log export): `Servers/tests/integration/siemExport.integration.test.ts`.
+Unit: `Servers/services/siemExport/__tests__/` (`runSiemExport.test.ts` covers the run's delivery rules with `sequelize` mocked, so they run in CI) and `Servers/services/automations/__tests__/siemExportSchedule.test.ts`. Integration (local-only, scratch database, like the log export): `Servers/tests/integration/siemExport.integration.test.ts`.

@@ -276,13 +276,14 @@ An optional job that sends the audit events of every organization on the deploym
 | `SIEM_EXPORT_OTLP_ENDPOINT` | OTLP logs endpoint, for example `http://otel-collector:4318`. Empty: no OTLP output | unset | No |
 | `SIEM_EXPORT_OTLP_HEADERS` | Headers for the OTLP endpoint, `name=value,name2=value2`. Treat it as a secret | unset | No |
 | `SIEM_EXPORT_INCLUDE_PROMPTS` | Send prompts as stored, after the organization's guardrail masking | off | No |
-| `SIEM_EXPORT_LAG_SECONDS` | Wait this long before sending a row | `120` | No |
+| `SIEM_EXPORT_LAG_SECONDS` | Wait this long before sending a row. Set the same value on the AI Gateway, which counts an event as waiting only once it is older than this | `120` | No |
 | `SIEM_EXPORT_MAX_ROWS_PER_SOURCE` | Most rows sent per organization and source, per run | `2000` | No |
 | `SIEM_EXPORT_MAX_ROWS_PER_RUN` | Most rows sent per run, across everything | `20000` | No |
 | `SIEM_EXPORT_MAX_SECONDS_PER_RUN` | Stop a run after this many seconds; the rest follow on the next run | `45` | No |
 | `SIEM_EXPORT_START_FROM` | Where the first run starts: `newest` (only events after the switch) or `beginning` | `newest` | No |
 
-- The worker reads all ten variables. The AI Gateway reads `SIEM_EXPORT_ENABLED`, `SIEM_EXPORT_STDOUT`, `SIEM_EXPORT_INCLUDE_PROMPTS` and `SIEM_EXPORT_OTLP` (`true` when an OTLP endpoint is set). The backend reads `SIEM_EXPORT_ENABLED` to schedule the job.
+- The worker reads all ten variables. The AI Gateway reads `SIEM_EXPORT_ENABLED`, `SIEM_EXPORT_STDOUT`, `SIEM_EXPORT_INCLUDE_PROMPTS`, `SIEM_EXPORT_LAG_SECONDS` and `SIEM_EXPORT_OTLP` (`true` when an OTLP endpoint is set). The backend reads `SIEM_EXPORT_ENABLED` to schedule the job.
+- Under Helm the backend gets only `SIEM_EXPORT_ENABLED`, so a wrong value elsewhere (an OTLP endpoint that is not a URL, a lag that is not a number) does not stop the job from being scheduled. The worker checks the settings on every run and logs `SIEM export failed: <reason>`; the worker log is the only place that error shows.
 - With the export on, at least one output is needed: `SIEM_EXPORT_STDOUT=true` or an OTLP endpoint.
 - On Helm these map to the `siemExport` values (`enabled`, `stdout`, `otlpEndpoint`, `otlpHeaders`, `includePrompts`, `lagSeconds`, `maxRowsPerSource`, `maxRowsPerRun`, `maxSecondsPerRun`, `startFrom`). The chart stores `otlpHeaders` in its secret as `SIEM_EXPORT_OTLP_HEADERS`, and the worker reads it from there.
 - Every organization on the deployment is exported to the same place. Use it only on a deployment that serves one customer.
