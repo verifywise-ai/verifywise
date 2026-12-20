@@ -1,6 +1,6 @@
 # Servers — Backend Development Guide
 
-> **Last Updated:** 2026-12-18
+> **Last Updated:** 2026-12-19
 
 ---
 
@@ -333,6 +333,7 @@ Read the relevant file BEFORE implementing changes in that area:
 | Adding a new framework                            | `docs/technical/guides/adding-new-framework.md`              |
 | Extensions (catalog, gate, config)                | `docs/technical/infrastructure/extensions.md`                |
 | Extension sync engine (providers, runs, schedule) | `docs/technical/infrastructure/extensions.md#scheduled-sync` |
+| SIEM export job (scheduled audit event stream to the operator's SIEM) | `docs/technical/infrastructure/siem-export.md` |
 | API conventions                                   | `docs/technical/guides/api-conventions.md`                   |
 | Code style (short version)                        | `docs/technical/guides/code-style.md`                        |
 | Detailed backend coding standards                 | `CodeRules/04-backend/`                                      |
