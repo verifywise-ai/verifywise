@@ -11,9 +11,16 @@
  *   lose nothing.
  * - Rows go out only once older than the lag, in id order, stopping at the
  *   first row that is too recent (ids and times are close to but not strictly
- *   in step) and, in the ledger, before a pending hash.
+ *   in step), at the first row whose transaction is not older than every
+ *   transaction still open (a lower id may still commit; see `SETTLED`) and,
+ *   in the ledger, before a pending hash.
  * - The cursor moves only after every output took the batch. A failure leaves
  *   it, so the batch is sent again next run (at least once).
+ * - `last_success_at` is the time a batch was last sent or the cursor last
+ *   moved. Recording the starting point of a new organization is not a send.
+ * - A send starts only with at least `SEND_FLOOR_MS` of the run left; with
+ *   less, the run ends and the rest goes next run, so a send is never cut short
+ *   by the run's own deadline.
  * - `last_error` is read by Admins and Auditors of every organization: it only
  *   ever holds one of the fixed messages below. Error details go to the worker
  *   log.
@@ -31,6 +38,22 @@ import { SIEM_SOURCES, SiemSource, SiemTable, SOURCE_TABLE } from "./types";
 export const SIEM_EXPORT_LOCK_NS = 9103;
 
 const PENDING_HASH = "pending".padEnd(64, "0");
+
+/** A send needs at least this much of the run left (or half the run, if shorter). */
+export const SEND_FLOOR_MS = 10_000;
+
+/**
+ * Selected with every row: true when the row's inserting transaction is older
+ * than the oldest transaction still open. A row with a higher id can commit
+ * before one with a lower id (several writers, an async log writer), so the
+ * read stops at the first row that is not settled: a lower id that is still
+ * uncommitted would otherwise be passed by the cursor and never sent. xmin is
+ * a 32-bit transaction id; age() compares the two around wraparound, and a
+ * frozen row's age is the largest possible.
+ */
+export const SETTLED = `age(xmin) > (SELECT age(
+    (pg_snapshot_xmin(pg_current_snapshot())::text::bigint % 4294967296)::text::xid
+  )) AS siem_settled`;
 
 const OUTPUT_ERROR: Record<SiemOutput["name"], string> = {
   stdout: "Could not send to the container log output",
@@ -156,7 +179,10 @@ async function initialCursor(source: SiemSource, org: number, startId: number): 
 
 // ---------------------------------------------------------------- read
 
-/** Rows up to the first one still inside the lag (and, in the ledger, pending). */
+/**
+ * Rows up to the first one still inside the lag, whose transaction is not
+ * settled (`SETTLED`) or, in the ledger, whose hash is pending.
+ */
 function takeSettled(table: SiemTable, rows: Row[], cutoff: Date, cursor: number): Batch {
   const timeColumn = TIME_COLUMN[table];
   const taken: Row[] = [];
@@ -164,6 +190,7 @@ function takeSettled(table: SiemTable, rows: Row[], cutoff: Date, cursor: number
   for (const row of rows) {
     const time = row[timeColumn];
     if (time !== null && time !== undefined && new Date(time as string) >= cutoff) break;
+    if (row.siem_settled === false) break;
     if (table === "audit_ledger" && String(row.entry_hash ?? "").trim() === PENDING_HASH) {
       pending = true;
       break;
@@ -183,7 +210,7 @@ async function readRows(
   includePrompts: boolean,
 ): Promise<Batch> {
   const table = SOURCE_TABLE[source] as SiemTable;
-  const sql = `SELECT ${columnList(table, includePrompts)} FROM ${table}
+  const sql = `SELECT ${columnList(table, includePrompts)}, ${SETTLED} FROM ${table}
                 WHERE organization_id = :org AND id > :cursor
                 ORDER BY id
                 LIMIT :limit`;
@@ -288,7 +315,6 @@ async function recordProgress(
   );
 }
 
-/** Keeps the cursor; only the attempt and the fixed message are recorded. */
 /**
  * Keeps the cursor; only the attempt and the fixed message are recorded. With
  * no known cursor (`null`) only an existing progress row is updated, so a
@@ -317,6 +343,15 @@ async function recordFailure(
        last_attempt_at = EXCLUDED.last_attempt_at,
        last_error = EXCLUDED.last_error`,
     { replacements: { org, source, cursor, at, error } },
+  );
+}
+
+/** A source that read cleanly and had nothing new: an earlier message is over. */
+async function clearError(org: number, source: SiemSource, at: Date) {
+  await sequelize.query(
+    `UPDATE ai_gateway_siem_export_progress SET last_error = NULL, last_attempt_at = :at
+      WHERE organization_id = :org AND source = :source`,
+    { replacements: { org, source, at } },
   );
 }
 
@@ -425,7 +460,9 @@ async function markWaiting(
 // ---------------------------------------------------------------- run
 
 type Step =
-  { kind: "done"; sent: number; error: boolean } | { kind: "outputFailed"; message: string };
+  | { kind: "done"; sent: number; error: boolean }
+  | { kind: "outputFailed"; message: string }
+  | { kind: "outOfTime" };
 
 /**
  * One organization and source: read, build, send, record. Any error other
@@ -434,7 +471,7 @@ type Step =
  */
 async function exportTarget(
   source: SiemSource,
-  target: { id: number; exported_through: string | null },
+  target: { id: number; exported_through: string | null; last_error: string | null },
   ctx: {
     config: SiemConfig;
     outputs: SiemOutput[];
@@ -443,6 +480,7 @@ async function exportTarget(
     startId: number;
     cutoff: Date;
     deadline: number;
+    sendFloorMs: number;
     limit: number;
   },
 ): Promise<Step> {
@@ -457,8 +495,12 @@ async function exportTarget(
         : await readRows(source, org, cursor, ctx.limit, ctx.cutoff, ctx.config.includePrompts);
 
     const changed = batch.through !== cursor || batch.rows.length > 0 || batch.pending;
-    // Nothing new: an existing cursor needs no write; a new one is pinned.
-    if (!changed && hasProgress) return { kind: "done", sent: 0, error: false };
+    // Nothing new: an existing cursor needs no write, except to clear the
+    // message of an earlier failure that is over; a new cursor is pinned.
+    if (!changed && hasProgress) {
+      if (target.last_error) await clearError(org, source, ctx.now());
+      return { kind: "done", sent: 0, error: false };
+    }
 
     const lines = batch.rows.map((row) =>
       buildEvent(source, row, {
@@ -467,6 +509,9 @@ async function exportTarget(
       }),
     );
     if (lines.length) {
+      // Too little of the run left: end it before sending rather than cut the
+      // send short and record a failure for a send that may still succeed.
+      if (ctx.deadline - Date.now() < ctx.sendFloorMs) return { kind: "outOfTime" };
       const failure = await sendAll(ctx.outputs, lines, ctx.deadline, org, source);
       if (failure) {
         await recordFailureSafely(org, source, cursor, ctx.now(), failure);
@@ -482,7 +527,8 @@ async function exportTarget(
     await recordProgress(org, source, ctx.now(), {
       through: batch.through,
       missing: batch.missing,
-      success: !batch.pending || lines.length > 0,
+      // Pinning a new organization's starting point sends nothing.
+      success: lines.length > 0 || (hasProgress && batch.through !== cursor),
       error: batch.pending ? PENDING_ERROR : null,
     });
     return { kind: "done", sent: lines.length, error: batch.pending };
@@ -509,7 +555,9 @@ export async function runSiemExport(
     );
     if (!held?.locked) return { skipped: true, sent, errors: 0 };
 
-    const deadline = Date.now() + config.maxSecondsPerRun * 1000;
+    const budgetMs = config.maxSecondsPerRun * 1000;
+    const deadline = Date.now() + budgetMs;
+    const sendFloorMs = Math.min(SEND_FLOOR_MS, budgetMs / 2);
     const cutoff = new Date(now().getTime() - config.lagSeconds * 1000);
     const starts = await ensureStart(config.startFrom);
     let remaining = config.maxRowsPerRun;
@@ -518,8 +566,12 @@ export async function runSiemExport(
 
     sources: for (const source of SIEM_SOURCES) {
       // Organizations that went longest without a successful batch go first.
-      const targets = await select<{ id: number; exported_through: string | null }>(
-        `SELECT o.id, p.exported_through
+      const targets = await select<{
+        id: number;
+        exported_through: string | null;
+        last_error: string | null;
+      }>(
+        `SELECT o.id, p.exported_through, p.last_error
            FROM organizations o
            LEFT JOIN ai_gateway_siem_export_progress p
              ON p.organization_id = o.id AND p.source = :source
@@ -536,8 +588,10 @@ export async function runSiemExport(
           startId: starts[source],
           cutoff,
           deadline,
+          sendFloorMs,
           limit: Math.min(config.maxRowsPerSource, remaining),
         });
+        if (step.kind === "outOfTime") break sources;
         if (step.kind === "outputFailed") {
           errors += 1;
           outputFailure = step.message;

@@ -558,9 +558,11 @@ async function handleSiemExportJob(): Promise<void> {
     if (!config.enabled) return;
     if (!siemOutputs) siemOutputs = createOutputs(config);
     const result = await runSiemExport(config, siemOutputs, getDeploymentName());
-    logger.info(
-      `SIEM export: sent ${JSON.stringify(result.sent)}, ${result.errors} errors, skipped ${result.skipped}`,
-    );
+    // Runs every minute: log only a run that sent something or recorded an error.
+    const sent = Object.values(result.sent).reduce((sum, n) => sum + n, 0);
+    if (sent > 0 || result.errors > 0) {
+      logger.info(`SIEM export: sent ${JSON.stringify(result.sent)}, ${result.errors} errors`);
+    }
   } catch (err) {
     logger.error(`SIEM export failed: ${err instanceof Error ? err.message : "unexpected error"}`);
   }

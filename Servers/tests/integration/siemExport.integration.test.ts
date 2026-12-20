@@ -343,6 +343,65 @@ describe("runSiemExport", () => {
     expect(of(second.lines, orgA, "gateway_call").map((l) => l.source_id)).toEqual([recent]);
   });
 
+  it("holds back rows behind a transaction that is still open", async () => {
+    const org = await newOrg("xmin");
+    const open = await sequelize.transaction();
+    let early: number;
+    try {
+      const [row] = await sequelize.query(
+        `INSERT INTO ai_gateway_spend_logs (organization_id, model, provider, created_at)
+         VALUES (:org, 'gpt-x', 'openai', now() - interval '1 hour') RETURNING id`,
+        { replacements: { org }, type: QueryTypes.SELECT, transaction: open },
+      );
+      early = Number((row as { id: string }).id);
+      // Commits first with the higher id, like an async writer on another replica.
+      const late = await insertSpend(org);
+      expect(late).toBeGreaterThan(early);
+
+      const held = capture();
+      await runSiemExport(config(), [held.output], "test", later);
+      expect(of(held.lines, org, "gateway_call")).toEqual([]);
+      expect(Number((await progress(org, "gateway_call"))?.exported_through)).toBeLessThan(early);
+    } catch (err) {
+      await open.rollback();
+      throw err;
+    }
+    await open.commit();
+
+    const { lines, output } = capture();
+    await runSiemExport(config(), [output], "test", later);
+    const sent = of(lines, org, "gateway_call").map((l) => l.source_id);
+    expect(sent[0]).toBe(early);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("pins a new organization's start without a success time", async () => {
+    const org = await newOrg("pin");
+    await runSiemExport(config(), [capture().output], "test", later);
+    const row = await progress(org, "gateway_call");
+    expect(row).toBeDefined();
+    expect(row?.last_success_at).toBeNull();
+    expect(row?.last_attempt_at).not.toBeNull();
+
+    const id = await insertSpend(org);
+    const { lines, output } = capture();
+    await runSiemExport(config(), [output], "test", later);
+    expect(of(lines, org, "gateway_call").map((l) => l.source_id)).toEqual([id]);
+    expect((await progress(org, "gateway_call"))?.last_success_at).not.toBeNull();
+  });
+
+  it("clears an old error once the source reads cleanly with nothing new", async () => {
+    const org = await newOrg("clear");
+    await runSiemExport(config(), [capture().output], "test", later);
+    await sequelize.query(
+      `UPDATE ai_gateway_siem_export_progress SET last_error = :error
+        WHERE organization_id = :org AND source = 'guardrail_decision'`,
+      { replacements: { org, error: "Could not read the guardrail_decision records" } },
+    );
+    await runSiemExport(config(), [capture().output], "test", later);
+    expect((await progress(org, "guardrail_decision"))?.last_error).toBeNull();
+  });
+
   it("keeps the cursor when the output fails", async () => {
     const before = Number((await progress(orgA, "gateway_call"))?.exported_through);
     const id = await insertSpend(orgA);
