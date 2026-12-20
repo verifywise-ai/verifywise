@@ -20,8 +20,8 @@
  *   moved. Recording the starting point of a new organization is not a send.
  * - A send starts only with at least `SEND_FLOOR_MS` of the run left; with
  *   less, the run ends and the rest goes next run. A send still working at the
- *   run's deadline ends the run the same way: no error is recorded and the
- *   batch goes again next run (an output's own timeout is a failure).
+ *   run's deadline ends the run the same way, with no error recorded; a second
+ *   cut at the same cursor records the output's failure for that target only.
  * - `last_error` is read by Admins and Auditors of every organization: it only
  *   ever holds one of the fixed messages below. Error details go to the worker
  *   log.
@@ -275,13 +275,28 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-type SendResult = { kind: "sent" } | { kind: "failed"; message: string } | { kind: "outOfTime" };
+type SendResult =
+  { kind: "sent" } | { kind: "failed"; message: string } | { kind: "outOfTime"; message: string };
+
+/**
+ * Organization and source -> the cursor its last send was cut at by the run's
+ * deadline. A second cut at the same cursor means the batch cannot be sent
+ * within a run (a stalled or very slow output), so it is recorded as that
+ * output's failure instead of being retried silently forever. Per worker
+ * process; a restart only allows one more silent cut.
+ */
+const deadlineCuts = new Map<string, number>();
+
+/** Test hook: forget the deadline cuts of earlier runs. */
+export function resetDeadlineCuts(): void {
+  deadlineCuts.clear();
+}
 
 /**
  * Sends to every output. The first output that fails answers its fixed
- * message. A send still working when the run's deadline passes is not a
- * failure: the outputs have their own request timeouts, so the run ends, the
- * cursor stays, and the batch goes again next run with no error recorded.
+ * message. A send still working when the run's deadline passes is not by
+ * itself a failure: the run ends, the cursor stays, and the batch goes again
+ * next run (see `deadlineCuts` for a send that is cut every time).
  */
 async function sendAll(
   outputs: SiemOutput[],
@@ -298,7 +313,7 @@ async function sendAll(
         logger.warn(
           `SIEM export: the run ended while the ${output.name} output was sending for organization ${org}, ${source}; the batch goes again next run`,
         );
-        return { kind: "outOfTime" };
+        return { kind: "outOfTime", message: OUTPUT_ERROR[output.name] };
       }
       logger.error(
         `SIEM export: the ${output.name} output failed for organization ${org}, ${source}: ${errorText(err)}`,
@@ -532,7 +547,19 @@ async function exportTarget(
       // send short and record a failure for a send that may still succeed.
       if (ctx.deadline - Date.now() < ctx.sendFloorMs) return { kind: "outOfTime" };
       const send = await sendAll(ctx.outputs, lines, ctx.deadline, org, source);
-      if (send.kind === "outOfTime") return { kind: "outOfTime" };
+      const cutKey = `${org}:${source}`;
+      if (send.kind === "outOfTime") {
+        if (deadlineCuts.get(cutKey) !== cursor) {
+          deadlineCuts.set(cutKey, cursor);
+          return { kind: "outOfTime" };
+        }
+        // Cut twice at the same cursor: this target is stuck. Show it on this
+        // target only; the output is not down for everyone.
+        deadlineCuts.delete(cutKey);
+        await recordFailureSafely(org, source, cursor, ctx.now(), send.message);
+        return { kind: "done", sent: 0, error: true };
+      }
+      deadlineCuts.delete(cutKey);
       if (send.kind === "failed") {
         await recordFailureSafely(org, source, cursor, ctx.now(), send.message);
         return { kind: "outputFailed", message: send.message };

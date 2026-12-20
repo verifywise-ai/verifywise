@@ -16,7 +16,7 @@ jest.mock("../../../utils/logger/fileLogger", () => ({
 import { sequelize } from "../../../database/db";
 import { readSiemConfig, SiemConfig } from "../config";
 import type { SiemOutput } from "../outputs";
-import { runSiemExport, SEND_FLOOR_MS } from "../runSiemExport.service";
+import { resetDeadlineCuts, runSiemExport, SEND_FLOOR_MS } from "../runSiemExport.service";
 import { SiemSource } from "../types";
 
 type Row = Record<string, unknown>;
@@ -198,6 +198,7 @@ function progressAt(source: SiemSource, exported_through: number, over: Partial<
 const ids = (lines: string[]) => lines.map((l) => JSON.parse(l).source_id as number);
 
 beforeEach(() => {
+  resetDeadlineCuts();
   db = {
     lockFree: true,
     starts: {
@@ -387,6 +388,20 @@ test("a send still working at the run's deadline ends the run without a failure"
   const p = db.progress.get(key(ORG, "gateway_call"))!;
   expect(p.exported_through).toBe(10);
   expect(p.last_error).toBeNull();
+});
+
+test("a send cut at the deadline twice at the same cursor fails that target only", async () => {
+  progressAt("gateway_call", 10);
+  db.tables.ai_gateway_spend_logs = [spend(11)];
+  const { out } = output(() => new Promise<void>(() => undefined));
+  await run([out], { maxSecondsPerRun: 1 });
+  expect(db.progress.get(key(ORG, "gateway_call"))!.last_error).toBeNull();
+  const result = await run([out], { maxSecondsPerRun: 1 });
+  expect(result.errors).toBe(1);
+  expect(db.marked).toBe(0);
+  const p = db.progress.get(key(ORG, "gateway_call"))!;
+  expect(p.exported_through).toBe(10);
+  expect(p.last_error).toBe("Could not send to the OTLP collector");
 });
 
 test("sends when exactly the floor is left", async () => {
