@@ -70,6 +70,9 @@ if DB_NAME:
         _seal,
         conn,
     )
+else:
+    # Stand-ins so the module loads; every test that needs them is skipped.
+    _Result = _ConnSession = object
 
 
 class _AllResult(_Result):

@@ -29,19 +29,56 @@ SOURCES = (
     "agent_action_final",
 )
 
-# Source -> the table whose rows are counted, by id, and its time column.
-# agent_action_final counts Agent Control seals instead (its cursor is a seal
-# seq).
-_SOURCE_TABLES = {
-    "audit_ledger": ("audit_ledger", "occurred_at"),
-    "gateway_call": ("ai_gateway_spend_logs", "created_at"),
-    "guardrail_decision": ("ai_gateway_guardrail_logs", "created_at"),
-    "agent_action": ("ai_gateway_mcp_audit_logs", "created_at"),
-}
-
 # Rows are counted with LIMIT WAITING_CAP + 1 so a long backlog stays cheap,
 # and reported as at most WAITING_CAP.
 WAITING_CAP = 10000
+
+
+def _lagged(table: str, time_column: str) -> tuple[str, str]:
+    """Count and first-row queries for a log table: rows of the organization
+    above the cursor and older than the lag."""
+    return (
+        "SELECT count(*) FROM (SELECT 1 FROM " + table
+        + " WHERE organization_id = :org_id AND id > :cursor"
+        " AND " + time_column + " <= now() - make_interval(secs => :lag)"
+        " LIMIT :cap) waiting",
+        "SELECT " + time_column + " FROM " + table
+        + " WHERE organization_id = :org_id AND id > :cursor"
+        " AND " + time_column + " <= now() - make_interval(secs => :lag)"
+        " ORDER BY id LIMIT 1",
+    )
+
+
+def _seals(column: str) -> tuple[str, str]:
+    """Count and first-row queries for Agent Control seals above the cursor."""
+    return (
+        "SELECT count(*) FROM (SELECT 1 FROM ai_gateway_log_seals"
+        " WHERE organization_id = :org_id AND log_type = 'agent_control'"
+        " AND " + column + " > :cursor LIMIT :cap) waiting",
+        "SELECT created_at FROM ai_gateway_log_seals"
+        " WHERE organization_id = :org_id AND log_type = 'agent_control'"
+        " AND " + column + " > :cursor ORDER BY seq LIMIT 1",
+    )
+
+
+# (source, has a progress row) -> (count query, first-row query). Built once
+# from fixed table and column names; only values are bound per call.
+# agent_action_final counts Agent Control seals: its cursor is a seal seq with
+# a progress row, a row id (the seal's through_id) from the start row without.
+_QUERIES = {
+    **{
+        (source, has): _lagged(table, time_column)
+        for source, (table, time_column) in {
+            "audit_ledger": ("audit_ledger", "occurred_at"),
+            "gateway_call": ("ai_gateway_spend_logs", "created_at"),
+            "guardrail_decision": ("ai_gateway_guardrail_logs", "created_at"),
+            "agent_action": ("ai_gateway_mcp_audit_logs", "created_at"),
+        }.items()
+        for has in (True, False)
+    },
+    ("agent_action_final", True): _seals("seq"),
+    ("agent_action_final", False): _seals("through_id"),
+}
 
 
 def _iso(value) -> Optional[str]:
@@ -56,37 +93,18 @@ async def _waiting(
     the source."""
     if cursor is None:
         return None, None
-    params = {"org_id": org_id, "cursor": cursor}
-    if source == "agent_action_final":
-        # The cursor is a seal seq with a progress row, a row id (the seal's
-        # through_id) from the start row without one.
-        column = "seq" if has_progress else "through_id"
-        where = f"""
-            FROM ai_gateway_log_seals
-            WHERE organization_id = :org_id AND log_type = 'agent_control'
-              AND {column} > :cursor
-        """
-        time_column, order = "created_at", "seq"
-    else:
-        table, time_column = _SOURCE_TABLES[source]
-        where = f"""
-            FROM {table}
-            WHERE organization_id = :org_id AND id > :cursor
-              AND {time_column} <= now() - make_interval(secs => :lag)
-        """
-        order = "id"
-        params["lag"] = float(settings.siem_export_lag_seconds)
-    count = (
-        await db.execute(
-            text(f"SELECT count(*) FROM (SELECT 1 {where} LIMIT {WAITING_CAP + 1}) waiting"), params
-        )
-    ).scalar()
+    count_sql, first_sql = _QUERIES[(source, has_progress)]
+    params = {
+        "org_id": org_id,
+        "cursor": cursor,
+        "cap": WAITING_CAP + 1,
+        "lag": float(settings.siem_export_lag_seconds),
+    }
+    count = (await db.execute(text(count_sql), params)).scalar()
     count = min(int(count or 0), WAITING_CAP)
     if not count:
         return 0, None
-    first = (
-        await db.execute(text(f"SELECT {time_column} {where} ORDER BY {order} LIMIT 1"), params)
-    ).scalar()
+    first = (await db.execute(text(first_sql), params)).scalar()
     return count, _iso(first)
 
 
