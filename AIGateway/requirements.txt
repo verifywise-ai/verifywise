@@ -1,11 +1,11 @@
 # Core
 fastapi>=0.165.2
-uvicorn>=0.54.0
+uvicorn>=0.58.0
 python-dotenv>=1.2.4
 pydantic>=2.14.4
 pydantic-settings>=2.16.2
 redis>=8.2.0
-cryptography>=51.0.0
+cryptography>=51.0.1
 httpx>=0.29.0
 boto3>=1.44.18,<2
 
@@ -46,16 +46,16 @@ mcp>=2.3.0
 # Security pins (transitive deps)
 # filelock: CVE-2026-112940 / GHSA-v4x8-3wr5-3wq8 (high), CVE-2026-112913,
 # CVE-2026-112907 — vulnerable range >=3.20.4,<=4.2.0, fixed in 4.2.1.
-# litellm 1.113.2 allows filelock>=3.16.1,<5; stay on the newest 4.5.x patch
-# (re-validated against litellm 1.113.2 on 2026-12-14).
-filelock>=4.5.0,<4.5.1
+# litellm 1.113.2 allows filelock>=3.16.1,<5; stay on the newest 4.6.x patch
+# (re-validated against litellm 1.113.2 on 2026-12-21).
+filelock>=4.6.2,<4.6.3
 
 # Observability — OpenTelemetry metrics + logs (pushed to central OTLP collector)
 # Requires fastapi>=0.165.2 (PR #16881): 1.46.0 made opentelemetry._logs.get_logger()
 # keyword-only, and FastAPI 0.165.0-0.165.1 called it positionally. All three OTel
 # packages must be bumped together because opentelemetry-sdk pins opentelemetry-api==X.Y.Z.
-opentelemetry-api>=1.46.1,<1.47
-opentelemetry-sdk>=1.46.1,<1.47
+opentelemetry-api>=1.46.2,<1.47
+opentelemetry-sdk>=1.46.2,<1.47
 opentelemetry-exporter-otlp-proto-http>=1.46.1,<1.47
 # LoggingHandler lives here since 1.46 removed it from the SDK. 0.67b is the
 # release line that goes with 1.46.
