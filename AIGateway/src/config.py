@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     # gateway's 504 and a fallback endpoint has no time left to answer.
     llm_request_timeout_seconds: float = Field(default=240.0, gt=0)
 
+    # Let a Vertex AI provider key without a service account key use the
+    # gateway's own Google Cloud identity (VERTEX_SERVER_IDENTITY_ENABLED).
+    # With it on, the Admins of every organization on the deployment can call
+    # Vertex AI as the gateway, so it is meant for single-organization
+    # deployments. Turning it off stops existing keys of that kind.
+    vertex_server_identity_enabled: bool = False
+
     # MCP Gateway
     mcp_tool_cache_ttl_seconds: int = 300
     mcp_session_ttl_seconds: int = 3600
