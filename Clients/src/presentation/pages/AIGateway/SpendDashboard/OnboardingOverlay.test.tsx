@@ -191,6 +191,52 @@ describe("OnboardingOverlay", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("does not offer Google Vertex AI in onboarding", async () => {
+    const withoutVertex = mockGet.getMockImplementation()!;
+    mockGet.mockImplementation((url: string) =>
+      url.includes("/ai-gateway/providers")
+        ? Promise.resolve({
+            data: {
+              data: {
+                providers: ["openai", "vertex_ai"],
+                models: {
+                  openai: [{ id: "gpt-4o", provider: "openai", mode: "chat" }],
+                  vertex_ai: [
+                    { id: "vertex_ai/gemini-3.5-flash", provider: "vertex_ai", mode: "chat" },
+                  ],
+                },
+              },
+            },
+          })
+        : withoutVertex(url),
+    );
+    const { unmount } = renderWithProviders(
+      <OnboardingOverlay
+        setupStatus={noneComplete}
+        onGetStarted={onGetStarted}
+        onStepCompleted={onStepCompleted}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Add a provider API key"));
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+    expect(screen.getByRole("option", { name: "OpenAI" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Google Vertex AI" })).not.toBeInTheDocument();
+    unmount();
+
+    renderWithProviders(
+      <OnboardingOverlay
+        setupStatus={noneComplete}
+        onGetStarted={onGetStarted}
+        onStepCompleted={onStepCompleted}
+      />,
+    );
+    fireEvent.click(screen.getByText("Create an endpoint"));
+    fireEvent.mouseDown((await screen.findAllByRole("combobox"))[0]);
+    expect(await screen.findByRole("option", { name: "openai" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Google Vertex AI" })).not.toBeInTheDocument();
+  });
+
   it("creates an API key and calls onStepCompleted", async () => {
     mockPost.mockImplementation((url: string) => {
       if (url.includes("/keys/verify")) return Promise.resolve({ data: { data: { valid: true } } });

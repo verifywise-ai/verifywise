@@ -29,6 +29,7 @@ import { validateApiKeyFormat } from "../../../../application/utils/apiKeyValida
 import {
   API_KEY_PROVIDERS,
   CUSTOM_OPENAI_PROVIDER,
+  VERTEX_PROVIDER,
   useGatewayModels,
   slugify,
   GATEWAY_URL,
@@ -40,8 +41,11 @@ import {
   KEY_DISPLAY_BG,
 } from "../shared";
 
-/** Onboarding covers hosted providers only; a custom server is set up in Settings. */
-const ONBOARDING_KEY_PROVIDERS = API_KEY_PROVIDERS.filter((p) => p._id !== CUSTOM_OPENAI_PROVIDER);
+/** Providers whose key is more than one value; they are set up in Settings. */
+const SETTINGS_ONLY_PROVIDERS = new Set([CUSTOM_OPENAI_PROVIDER, VERTEX_PROVIDER]);
+const ONBOARDING_KEY_PROVIDERS = API_KEY_PROVIDERS.filter(
+  (p) => !SETTINGS_ONLY_PROVIDERS.has(p._id),
+);
 
 // Spinner keyframes for loading state
 const spinKeyframes = `@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`;
@@ -415,7 +419,7 @@ export default function OnboardingOverlay({
   });
   const { providerItems, getModelsForProvider } = useGatewayModels();
   const gatewayProviders = useMemo(
-    () => providerItems.filter((p) => p._id !== CUSTOM_OPENAI_PROVIDER),
+    () => providerItems.filter((p) => !SETTINGS_ONLY_PROVIDERS.has(p._id)),
     [providerItems],
   );
   const [endpointError, setEndpointError] = useState("");
