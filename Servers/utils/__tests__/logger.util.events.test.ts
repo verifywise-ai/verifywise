@@ -10,7 +10,9 @@ import { getEventsQuery } from "../logger.util";
 // Rows written before logEvent redacted (direct callers appending
 // `${error.message}`) must not be served raw to the org's members.
 describe("getEventsQuery", () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
 
   it("redacts stored descriptions on the way out and keeps the other fields", async () => {
     mockQuery.mockResolvedValueOnce([{ count: "3" }]).mockResolvedValueOnce([

@@ -29,7 +29,7 @@ const WatchTowerEvents = () => {
             borderRadius: theme.shape.borderRadius,
           }}
         >
-          Failed to load events. Please try again later.
+          An error occurred. Please try again later
         </Typography>
       )}
 
