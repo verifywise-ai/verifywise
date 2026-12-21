@@ -118,6 +118,7 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 async function newestId(source: SiemSource): Promise<number> {
   const table = SOURCE_TABLE[source];
   if (table !== "audit_ledger") {
+    // org-scope: the export is deployment-wide and starts at the newest row of any organization
     const [row] = await select<{ id: string | null }>(`SELECT max(id) AS id FROM ${table}`);
     return Number(row?.id ?? 0);
   }
