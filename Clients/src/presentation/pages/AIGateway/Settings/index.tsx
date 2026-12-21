@@ -1594,6 +1594,7 @@ export default function AIGatewaySettingsPage() {
                 value={keyForm.api_key}
                 onChange={(e) => setKeyForm((p) => withServiceAccountKey(p, e.target.value))}
                 autoComplete="off"
+                spellCheck={false}
                 multiline
                 minRows={4}
                 maxRows={8}

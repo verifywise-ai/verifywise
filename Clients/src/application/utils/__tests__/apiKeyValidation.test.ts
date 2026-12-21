@@ -98,7 +98,8 @@ describe("validateApiKeyFormat", () => {
   });
 
   describe("Google Vertex AI", () => {
-    const account = { type: "service_account", project_id: "my-project", private_key: "SECRET" };
+    const accountType = "service_account";
+    const account = { type: accountType, project_id: "my-project", private_key: "SECRET" };
 
     it("accepts an empty key, which means the gateway's own identity", () => {
       expect(validateApiKeyFormat("vertex_ai", "")).toEqual({ valid: true });

@@ -472,8 +472,9 @@ describe("AIGateway - Settings", () => {
   });
 
   describe("Google Vertex AI key", () => {
+    const accountType = "service_account";
     const serviceAccount = JSON.stringify({
-      type: "service_account",
+      type: accountType,
       project_id: "pasted-project",
       client_email: "gateway@pasted-project.iam.gserviceaccount.com",
       private_key: "-----BEGIN PRIVATE KEY-----\nSECRET\n-----END PRIVATE KEY-----\n",
@@ -536,6 +537,14 @@ describe("AIGateway - Settings", () => {
         expect(screen.queryByLabelText(/^Project ID/)).not.toBeInTheDocument();
       });
       expect(screen.queryByText("Google accepted the key.")).not.toBeInTheDocument();
+    });
+
+    it("keeps the browser's spellcheck and autofill away from the private key", async () => {
+      await openVertexForm();
+      const key = screen.getByLabelText(/^Service account key/);
+      expect(key).toHaveAttribute("spellcheck", "false");
+      expect(key).toHaveAttribute("autocomplete", "off");
+      expect(screen.getByLabelText(/^Project ID/)).not.toHaveAttribute("spellcheck");
     });
 
     it("fills an empty project ID from the pasted key", async () => {
