@@ -124,6 +124,15 @@ keys first (as `a0019` does), because the old code would route them wrongly, the
   Such calls fail today as well, because `google-auth` is not installed.
 - Before the call, if LiteLLM's entry for the model has `supported_regions` without the key's region,
   the call is refused with an error naming the model and region. Nothing is sent.
+- **Cloud Storage links.** Google opens a `gs://` link with the project's own access, not the caller's, so
+  chat messages and embedding input that hold one in any field are refused (400), and so are file IDs
+  that LiteLLM would decode into another address. Text may mention a link. There is no opt-in. Nothing is
+  sent, no budget is held and no fallback endpoint is tried.
+- **Gemini embeddings.** `gemini-embedding*` models take one input per call, so a request with several
+  becomes one call per input: at most five at a time, under one provider timeout, and the first failure
+  cancels the rest and fails the request. Vectors keep the input order; tokens and cost are summed. More
+  than 100 inputs are refused (400). Other embedding models keep one batch call. Token IDs are refused on
+  all Vertex embedding models, which take text only.
 - Every caller passes `vertex=endpoint.get("vertex")`: `routers/proxy.py` (three places),
   `routers/prompts.py`, `services/tenant_proxy.py` (chat, stream, embedding).
 - LiteLLM keeps the credentials object in process memory (a bounded cache) to reuse its token. A deleted
