@@ -180,12 +180,14 @@ async def chat_completions(request: Request, body: CompletionRequest):
 async def embeddings(request: Request, body: EmbeddingRequest):
     api_key = _get_provider_key(request)
 
-    result = await embedding(
-        model=body.model,
-        input_text=body.input,
-        api_key=api_key,
-    )
-    return result
+    try:
+        return await embedding(
+            model=body.model,
+            input_text=body.input,
+            api_key=api_key,
+        )
+    except VertexConfigError as error:
+        return _provider_error(ProviderCallError(error), api_key)
 
 
 @router.post("/v1/cost-estimate")
