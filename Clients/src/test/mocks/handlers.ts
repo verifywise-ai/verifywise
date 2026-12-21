@@ -3,7 +3,7 @@ import { mockProjects, createMockProject } from "./data/projects";
 import { mockRisks, createMockRisk } from "./data/risks";
 import { mockVendors, createMockVendor } from "./data/vendors";
 import { mockAssessments, createMockAssessment } from "./data/assessments";
-import { mockLoginResponse } from "./data/auth";
+import { mockLoginResponse, mockSessionClaims } from "./data/auth";
 import { mockTasks, createMockTask } from "./data/tasks";
 import { mockUsers, createMockUser } from "./data/users";
 import { mockFiles, mockFilePagination } from "./data/files";
@@ -99,8 +99,11 @@ export const handlers = [
     const body = (await request.json()) as Record<string, unknown>;
     return HttpResponse.json({ data: createMockUser(body as any) }, { status: 201 });
   }),
+  http.get("/api/v1/auth/session", () => HttpResponse.json({ data: mockSessionClaims })),
+  http.delete("/api/v1/auth/session", () => HttpResponse.json({ data: { message: "Logged out" } })),
+  http.post("/api/users/logout", () => HttpResponse.json({ data: { message: "Logged out" } })),
   http.post("/api/users/refresh-token", () =>
-    HttpResponse.json({ data: { token: "refreshed-mock-jwt-token" } }),
+    HttpResponse.json({ data: { token: "refreshed-mock-jwt-token", organizationId: 1 } }),
   ),
   http.get("/api/users/check/exists", ({ request }) => {
     const url = new URL(request.url);

@@ -46,6 +46,7 @@ import uiSlice from "../../redux/ui/uiSlice";
 import fileSlice from "../../redux/file/fileSlice";
 import { apiServices } from "../../../infrastructure/api/networkServices";
 import { showAlert } from "../../../infrastructure/api/customAxios";
+import { fakeSession } from "../../../test/mocks/crossOrgGuard";
 
 // ---- Helpers ----
 
@@ -55,7 +56,8 @@ function createTestStore(authToken = "mock-token") {
     preloadedState: {
       auth: {
         isLoading: false,
-        authToken,
+        session: authToken ? fakeSession(1, 1, "Admin") : null,
+        isSessionChecked: true,
         user: "test@test.com",
         userExists: true,
         success: null,

@@ -2,14 +2,14 @@ import { useEffect, useState, useMemo, useCallback } from "react";
 import { useSelector } from "react-redux";
 import { getProjectProgressData } from "../repository/project.repository";
 import { ProjectStatus, defaultProjectStatus } from "../../domain/types/projectStatus.types";
+import type { RootState } from "../redux/store";
 
 const useProjectStatus = ({ userId }: { userId: number | null }) => {
   const [projectStatus, setProjectStatus] = useState<ProjectStatus>(defaultProjectStatus);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | boolean>(false);
 
-  // Get auth token from Redux store
-  const authToken = useSelector((state: { auth: { authToken: string } }) => state.auth.authToken);
+  const isAuthenticated = useSelector((state: RootState) => Boolean(state.auth?.session));
 
   const fetchProjectStatus = useCallback(
     async (signal: AbortSignal) => {
@@ -57,8 +57,8 @@ const useProjectStatus = ({ userId }: { userId: number | null }) => {
       return;
     }
 
-    // Only fetch project status if user is logged in (authToken exists)
-    if (!authToken) {
+    // Only fetch project status if a session exists
+    if (!isAuthenticated) {
       setLoading(false);
       setError("User not authenticated");
       return;
@@ -71,7 +71,7 @@ const useProjectStatus = ({ userId }: { userId: number | null }) => {
     fetchProjectStatus(controller.signal);
 
     return () => controller.abort();
-  }, [userId, authToken, fetchProjectStatus]);
+  }, [userId, isAuthenticated, fetchProjectStatus]);
 
   // Memoize the returned object to prevent unnecessary re-renders
   const memoizedProjectStatus = useMemo(

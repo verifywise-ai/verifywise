@@ -7,6 +7,7 @@ import uiReducer from "../../redux/ui/uiSlice";
 import fileReducer from "../../redux/file/fileSlice";
 import { queryClient } from "../../config/queryClient";
 import useLogout from "../useLogout";
+import { fakeSession } from "../../../test/mocks/crossOrgGuard";
 import React from "react";
 
 const mockNavigate = vi.fn();
@@ -22,7 +23,8 @@ function createWrapper() {
     preloadedState: {
       auth: {
         isLoading: false,
-        authToken: "some-token",
+        session: fakeSession(1, 1, "Admin"),
+        isSessionChecked: true,
         user: "user-data",
         userExists: true,
         success: true,
@@ -79,7 +81,7 @@ describe("useLogout", () => {
 
     // Auth state should be cleared
     const authState = store.getState().auth;
-    expect(authState.authToken).toBe("");
+    expect(authState.session).toBeNull();
     expect(authState.user).toBe("");
     expect(authState.expirationDate).toBeNull();
 

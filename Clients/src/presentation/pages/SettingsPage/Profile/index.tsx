@@ -9,8 +9,6 @@ import isEmail from "validator/lib/isEmail";
 import { logEngine } from "../../../../application/tools/log.engine";
 import ConfirmationModal from "../../../components/Dialogs/ConfirmationModal";
 import Alert from "../../../components/Alert";
-import { store } from "../../../../application/redux/store";
-import { extractUserToken } from "../../../../application/tools/extractToken";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import { Save as SaveIcon, Trash2 as DeleteIcon } from "lucide-react";
 import CustomizableSkeleton from "../../../components/Skeletons";
@@ -45,10 +43,7 @@ import SettingsCard, {
  * @returns {JSX.Element} The rendered component.
  */
 const ProfileForm: React.FC = () => {
-  const state = store.getState();
-  const userData = extractUserToken(state.auth.authToken);
-  const { id } = userData || {};
-  const { userRoleName } = useAuth();
+  const { userId: id, userRoleName } = useAuth();
   const isAdmin = userRoleName === "Admin";
 
   // State management
@@ -323,9 +318,7 @@ const ProfileForm: React.FC = () => {
       const response = await deleteUserById({ userId: Number(id) });
 
       if (response?.status === 202) {
-        // Auth tokens live in redux-persist (persist:root). Use the logout
-        // flow to clear application state rather than removing non-existent
-        // localStorage keys.
+        // Revoke the session cookie and clear in-memory and cached state.
         logout();
 
         showAlert("success", "Success", "Account deleted successfully.");

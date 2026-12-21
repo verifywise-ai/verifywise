@@ -151,9 +151,10 @@ describe("VWQuestion", () => {
     vi.mocked(useAuth).mockReturnValue({
       userId: 1,
       userRoleName: "Admin",
-      token: "test-token",
+      session: null,
       userToken: null,
       organizationId: 1,
+      tenantId: null,
       isAuthenticated: true,
       isSuperAdmin: false,
     });
@@ -367,9 +368,10 @@ describe("VWQuestion", () => {
     vi.mocked(useAuth).mockReturnValue({
       userId: 1,
       userRoleName: "Auditor",
-      token: "test-token",
+      session: null,
       userToken: null,
       organizationId: 1,
+      tenantId: null,
       isAuthenticated: true,
       isSuperAdmin: false,
     });

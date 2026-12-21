@@ -150,9 +150,11 @@ export function fakeCopilotUsageApi(routes: Record<string, Answer>): Call[] {
 
 export const routesOf = (calls: Call[]) => calls.map(({ route }) => route);
 
-/** A token useAuth can read: user 1, an Admin of organization 1. */
-export const ADMIN_TOKEN = [
-  "e30",
-  btoa(JSON.stringify({ id: 1, organizationId: 1, roleName: "Admin" })),
-  "signature",
-].join(".");
+/** Session claims for user 1, an Admin of organization 1. */
+export const ADMIN_SESSION = {
+  id: 1,
+  roleName: "Admin",
+  organizationId: 1,
+  tenantId: "tenant-1",
+  isSuperAdmin: false,
+};

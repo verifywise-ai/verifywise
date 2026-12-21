@@ -12,9 +12,17 @@ vi.mock("../../../application/redux/store", () => ({
   persistor: { flush: vi.fn(() => Promise.resolve()) },
 }));
 
+const sessionClaims = {
+  id: 1,
+  roleName: "Admin",
+  organizationId: 1,
+  tenantId: "tenant-1",
+  isSuperAdmin: false,
+};
+
 vi.mock("../../../application/redux/auth/authSlice", () => ({
   clearAuthState: vi.fn(() => ({ type: "auth/clearAuthState" })),
-  setAuthToken: vi.fn((token: string) => ({ type: "auth/setAuthToken", payload: token })),
+  setSession: vi.fn((claims: unknown) => ({ type: "auth/setSession", payload: claims })),
 }));
 
 vi.mock("../../../i18n/domTranslator", () => ({
@@ -42,17 +50,30 @@ describe("customAxios", () => {
     vi.mocked(translateKey).mockImplementation((key: string) => key);
     setShowAlertCallback(null as any);
     mockStore.getState.mockReturnValue({
-      auth: { authToken: "test-token" },
+      auth: { session: sessionClaims },
     } as any);
   });
 
   describe("request interceptor", () => {
-    it("adds Authorization header when token exists", async () => {
+    it("sends cookies with credentials and marks session requests without adding a Bearer header", async () => {
+      expect(CustomAxios.defaults.withCredentials).toBe(true);
       const config = await (CustomAxios.interceptors.request as any).handlers[0].fulfilled({
         headers: {} as any,
         url: "/some-endpoint",
       });
-      expect(config.headers.Authorization).toBe("Bearer test-token");
+      expect(config.headers.Authorization).toBeUndefined();
+      expect(config._sentWithSession).toBe(true);
+    });
+
+    it("echoes the csrfToken cookie on state-changing requests", async () => {
+      document.cookie = "csrfToken=test-csrf-123; path=/";
+      const config = await (CustomAxios.interceptors.request as any).handlers[0].fulfilled({
+        method: "post",
+        headers: {} as any,
+        url: "/some-endpoint",
+      });
+      expect(config.headers["x-csrf-token"]).toBe("test-csrf-123");
+      document.cookie = "csrfToken=; Max-Age=0; path=/";
     });
 
     it("does not add Authorization header for reset-password endpoint", async () => {
@@ -71,12 +92,8 @@ describe("customAxios", () => {
       expect(config.headers.Authorization).toBeUndefined();
     });
 
-    it("sets withCredentials for login endpoint", async () => {
-      const config = await (CustomAxios.interceptors.request as any).handlers[0].fulfilled({
-        headers: {} as any,
-        url: "/users/login",
-      });
-      expect(config.withCredentials).toBe(true);
+    it("sends withCredentials on the shared instance for login endpoint", () => {
+      expect(CustomAxios.defaults.withCredentials).toBe(true);
     });
 
     it("sends the user's local date, for days the server records for them", async () => {
@@ -347,7 +364,7 @@ describe("customAxios", () => {
         writable: true,
         value: { href: "", assign: vi.fn() },
       });
-      mockStore.getState.mockReturnValue({ auth: { authToken: "token" } } as any);
+      mockStore.getState.mockReturnValue({ auth: { session: sessionClaims } } as any);
       const callback = vi.fn();
       setShowAlertCallback(callback);
 
@@ -384,7 +401,7 @@ describe("customAxios", () => {
         writable: true,
         value: { href: "", assign: vi.fn() },
       });
-      mockStore.getState.mockReturnValue({ auth: { authToken: "token" } } as any);
+      mockStore.getState.mockReturnValue({ auth: { session: sessionClaims } } as any);
       const callback = vi.fn();
       setShowAlertCallback(callback);
 
@@ -414,7 +431,7 @@ describe("customAxios", () => {
     });
 
     it("keeps the session on a 401 to a request sent with an emailed link's token", async () => {
-      mockStore.getState.mockReturnValue({ auth: { authToken: "token" } } as any);
+      mockStore.getState.mockReturnValue({ auth: { session: sessionClaims } } as any);
       const callback = vi.fn();
       setShowAlertCallback(callback);
 
@@ -477,7 +494,7 @@ describe("customAxios", () => {
         writable: true,
         value: { href: "", assign: mockAssign },
       });
-      mockStore.getState.mockReturnValue({ auth: { authToken: "token" } } as any);
+      mockStore.getState.mockReturnValue({ auth: { session: sessionClaims } } as any);
     });
 
     afterEach(() => {
@@ -538,7 +555,7 @@ describe("customAxios", () => {
       vi.useFakeTimers();
       const alert = vi.fn();
       setShowAlertCallback(alert);
-      mockStore.getState.mockReturnValue({ auth: { authToken: "" } } as any);
+      mockStore.getState.mockReturnValue({ auth: { session: null } } as any);
       const error = {
         config: { url: "/test", headers: {} },
         response: {
@@ -699,9 +716,6 @@ describe("customAxios", () => {
     });
 
     describe("refresh for another organization", () => {
-      // Only the payload is read client-side.
-      const tokenFor = (organizationId: number | null, id = 7) =>
-        `header.${btoa(JSON.stringify({ id, organizationId }))}.signature`;
       const retried = vi.fn(async (config: any) => ({
         data: "retried",
         status: 200,
@@ -717,23 +731,29 @@ describe("customAxios", () => {
 
       beforeEach(() => {
         retried.mockClear();
-        mockStore.getState.mockReturnValue({ auth: { authToken: tokenFor(4) } } as any);
+        mockStore.getState.mockReturnValue({
+          auth: { session: { ...sessionClaims, id: 7, organizationId: 4 } },
+        } as any);
       });
 
-      it("retries with the new token when the organization is unchanged", async () => {
-        const newToken = tokenFor(4);
+      it("refreshes the cookie and retries the request without a Bearer header when unchanged", async () => {
+        const refreshed = { ...sessionClaims, id: 7, organizationId: 4 };
         vi.spyOn(CustomAxios, "post").mockResolvedValueOnce({
           status: 200,
-          data: { data: { token: newToken, organizationId: 4 } },
+          data: { data: { token: "new-jwt", organizationId: 4 } },
+        });
+        vi.spyOn(CustomAxios, "get").mockResolvedValueOnce({
+          status: 200,
+          data: { data: refreshed },
         });
 
         const response = await rejected(expiredRequest());
 
         expect(response.data).toBe("retried");
-        expect(retried.mock.calls[0][0].headers.Authorization).toBe(`Bearer ${newToken}`);
+        expect(retried.mock.calls[0][0].headers?.Authorization).toBeUndefined();
         expect(mockStore.dispatch).toHaveBeenCalledWith({
-          type: "auth/setAuthToken",
-          payload: newToken,
+          type: "auth/setSession",
+          payload: refreshed,
         });
         expect(mockAssign).not.toHaveBeenCalled();
       });
@@ -742,10 +762,14 @@ describe("customAxios", () => {
         vi.useFakeTimers();
         const alert = vi.fn();
         setShowAlertCallback(alert);
-        const newToken = tokenFor(5);
+        const refreshed = { ...sessionClaims, id: 7, organizationId: 5 };
         vi.spyOn(CustomAxios, "post").mockResolvedValueOnce({
           status: 200,
-          data: { data: { token: newToken, organizationId: 5 } },
+          data: { data: { token: "new-jwt", organizationId: 5 } },
+        });
+        vi.spyOn(CustomAxios, "get").mockResolvedValueOnce({
+          status: 200,
+          data: { data: refreshed },
         });
 
         await expect(rejected(expiredRequest())).rejects.toThrow(
@@ -757,8 +781,8 @@ describe("customAxios", () => {
         expect(retried).not.toHaveBeenCalled();
         expect(queryClient.getQueryData(["projects"])).toBeUndefined();
         expect(mockStore.dispatch).toHaveBeenCalledWith({
-          type: "auth/setAuthToken",
-          payload: newToken,
+          type: "auth/setSession",
+          payload: refreshed,
         });
         expect(alert).toHaveBeenCalledWith(
           expect.objectContaining({ title: "Organization changed" }),
@@ -773,10 +797,14 @@ describe("customAxios", () => {
         vi.useFakeTimers();
         const alert = vi.fn();
         setShowAlertCallback(alert);
-        const newToken = tokenFor(4, 8);
+        const refreshed = { ...sessionClaims, id: 8, organizationId: 4 };
         vi.spyOn(CustomAxios, "post").mockResolvedValueOnce({
           status: 200,
-          data: { data: { token: newToken, organizationId: 4 } },
+          data: { data: { token: "new-jwt", organizationId: 4 } },
+        });
+        vi.spyOn(CustomAxios, "get").mockResolvedValueOnce({
+          status: 200,
+          data: { data: refreshed },
         });
 
         await expect(rejected(expiredRequest())).rejects.toThrow(
@@ -794,10 +822,22 @@ describe("customAxios", () => {
       });
 
       it("treats a pure super admin's refresh (no organization) as unchanged", async () => {
-        mockStore.getState.mockReturnValue({ auth: { authToken: tokenFor(null) } } as any);
+        const refreshed = {
+          ...sessionClaims,
+          id: 7,
+          roleName: "SuperAdmin",
+          organizationId: null,
+          tenantId: null,
+          isSuperAdmin: true,
+        };
+        mockStore.getState.mockReturnValue({ auth: { session: refreshed } } as any);
         vi.spyOn(CustomAxios, "post").mockResolvedValueOnce({
           status: 200,
-          data: { data: { token: tokenFor(null), organizationId: null } },
+          data: { data: { token: "new-jwt", organizationId: null } },
+        });
+        vi.spyOn(CustomAxios, "get").mockResolvedValueOnce({
+          status: 200,
+          data: { data: refreshed },
         });
 
         const response = await rejected(expiredRequest());
@@ -833,7 +873,7 @@ describe("customAxios", () => {
   describe("after the session was cleared", () => {
     const rejected = (CustomAxios.interceptors.response as any).handlers[0].rejected;
     const requestFulfilled = (CustomAxios.interceptors.request as any).handlers[0].fulfilled;
-    const loggedOut = () => mockStore.getState.mockReturnValue({ auth: { authToken: "" } } as any);
+    const loggedOut = () => mockStore.getState.mockReturnValue({ auth: { session: null } } as any);
     // The auth middleware's answer to a request without a token.
     const tokenNotFound = (detail = "Token not found") => ({
       config: { url: "/projects", headers: {} },
