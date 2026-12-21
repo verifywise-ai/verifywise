@@ -33,7 +33,9 @@ test.describe("Reporting journey: generate → download", () => {
     const projectsRes = await page.request.get("/api/projects");
     const projectsBody = await projectsRes.json();
     const projects = projectsBody?.data?.projects ?? projectsBody?.data ?? [];
-    const project = projects.find((p: { project_title: string }) => p.project_title === projectName);
+    const project = projects.find(
+      (p: { project_title: string }) => p.project_title === projectName,
+    );
     if (!project) throw new Error(`Project "${projectName}" not found via API`);
     const projectId = project.id as number;
     const csrfToken = (await page.context().cookies()).find((c) => c.name === "csrfToken")?.value;
@@ -51,7 +53,9 @@ test.describe("Reporting journey: generate → download", () => {
     });
     const generateBody = await generateRes.json().catch(() => ({}));
     if (!generateRes.ok()) {
-      throw new Error(`generate-report failed: ${generateRes.status()} ${JSON.stringify(generateBody)}`);
+      throw new Error(
+        `generate-report failed: ${generateRes.status()} ${JSON.stringify(generateBody)}`,
+      );
     }
     const runId = generateBody?.data?.runId ?? generateBody?.runId;
     expect(runId).toBeGreaterThan(0);

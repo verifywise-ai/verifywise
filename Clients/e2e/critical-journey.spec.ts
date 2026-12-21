@@ -19,7 +19,9 @@ test.describe("Critical end-to-end journey", () => {
     const projectsRes = await page.request.get("/api/projects");
     const projectsBody = await projectsRes.json();
     const projects = projectsBody?.data?.projects ?? projectsBody?.data ?? [];
-    const project = projects.find((p: { project_title: string }) => p.project_title === projectName);
+    const project = projects.find(
+      (p: { project_title: string }) => p.project_title === projectName,
+    );
     if (!project) throw new Error(`Project "${projectName}" not found via API`);
 
     const riskRes = await page.request.post("/api/projectRisks", {

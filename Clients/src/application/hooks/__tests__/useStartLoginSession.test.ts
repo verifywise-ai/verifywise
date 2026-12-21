@@ -4,11 +4,13 @@ const navigate = vi.fn();
 const dispatch = vi.fn();
 vi.mock("react-router", () => ({ useNavigate: () => navigate }));
 vi.mock("react-redux", () => ({ useDispatch: () => dispatch }));
-const startSession = vi.fn();
+const { startSession } = vi.hoisted(() => ({ startSession: vi.fn() }));
 vi.mock("../../utils/clearSession", () => ({ startSession }));
-const logEngine = vi.fn();
+const { logEngine, getAuthSession } = vi.hoisted(() => ({
+  logEngine: vi.fn(),
+  getAuthSession: vi.fn(),
+}));
 vi.mock("../../tools/log.engine", () => ({ logEngine }));
-const getAuthSession = vi.fn();
 vi.mock("../../repository/auth.repository", () => ({ getAuthSession }));
 
 import { useStartLoginSession } from "../useStartLoginSession";
