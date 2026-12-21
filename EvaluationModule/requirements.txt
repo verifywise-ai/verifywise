@@ -7,7 +7,7 @@ pydantic>=2.14.4
 pyyaml>=6.0.4
 
 # Machine learning and fairness
-scikit-learn>=1.9.1
+scikit-learn>=1.10.0
 fairlearn>=0.15.0
 
 # Deep learning and transformers
