@@ -40,7 +40,7 @@ from services.proxy_service import (
     run_guardrails,
 )
 from services import budget_alerts
-from utils.vertex import VertexConfigError
+from utils.vertex import VertexConfigError, VertexRequestError, check_embedding_input, check_messages
 
 logger = logging.getLogger("uvicorn")
 
@@ -418,6 +418,8 @@ async def tenant_chat_completion(
     final_messages = await build_final_messages(
         organization_id, endpoint, scanned_messages, metadata
     )
+    if endpoint.get("vertex"):
+        check_messages(final_messages)
 
     # Cost estimation + budget
     estimated_cost = 0.0
@@ -495,6 +497,19 @@ async def tenant_chat_completion(
 
 # ─── Streaming Chat Completion ────────────────────────────────────────────────
 
+async def check_before_stream(
+    organization_id: int, endpoint_slug: str, messages: list[dict], role_id: Optional[int] = None,
+) -> None:
+    """Refuse a request Vertex AI must not get while the answer can still be a
+    400: tenant_stream_completion runs after the response has started. Only a
+    refused message costs a look at the endpoint."""
+    try:
+        check_messages(messages)
+    except VertexRequestError:
+        if (await resolve_endpoint(organization_id, endpoint_slug, role_id)).get("vertex"):
+            raise
+
+
 async def tenant_stream_completion(
     organization_id: int,
     endpoint_slug: str,
@@ -522,6 +537,8 @@ async def tenant_stream_completion(
     final_messages = await build_final_messages(
         organization_id, endpoint, scanned_messages, metadata
     )
+    if endpoint.get("vertex"):
+        check_messages(final_messages)
 
     # Cost estimation + budget
     estimated_cost = 0.0
@@ -639,6 +656,9 @@ async def tenant_embedding(
             organization_id, [{"role": "user", "content": input_data}], endpoint["id"]
         )
         final_input = msgs[0].get("content", input_data)
+
+    if endpoint.get("vertex"):
+        check_embedding_input(final_input)
 
     # Cost estimation + budget
     cost_text = " ".join(final_input) if isinstance(final_input, list) else final_input

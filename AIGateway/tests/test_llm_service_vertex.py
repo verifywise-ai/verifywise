@@ -437,6 +437,10 @@ def _google_answers(request: httpx.Request) -> httpx.Response:
         ]
         text = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=text)
+    if "embedContent" in url:
+        return httpx.Response(200, json={
+            "embedding": {"values": [0.2]}, "usageMetadata": {"promptTokenCount": 1000, "totalTokenCount": 1000},
+        })
     if "predict" in url:
         return httpx.Response(200, json={"predictions": [
             {"embeddings": {"values": [0.1], "statistics": {"token_count": 1000}}},

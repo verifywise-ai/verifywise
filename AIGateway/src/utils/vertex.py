@@ -10,12 +10,13 @@ No database or router imports: routers, resolvers and llm_service all use this.
 
 import json
 import re
-from typing import Optional
+from typing import Iterator, Optional
 
 import litellm
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
+from fastapi import HTTPException
 
 VERTEX_PROVIDER = "vertex_ai"
 # The "type" of a Google service account key, the only kind accepted
@@ -24,6 +25,8 @@ GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
 MAX_SERVICE_ACCOUNT_LENGTH = 20_000
 MAX_LOCATION_LENGTH = 40
 CALL_FAILED = "The Vertex AI call failed."
+STORAGE_LINK_REFUSED = "Cloud Storage links (gs://) are not allowed on Google Vertex AI endpoints."
+FILE_ID_REFUSED = "Encoded file IDs are not allowed on Google Vertex AI endpoints."
 
 _OPTIONAL_FIELDS = ("project_id", "private_key_id", "client_id")
 _PROJECT = re.compile(r"(?:[a-z0-9.-]+:)?[a-z][a-z0-9-]{4,28}[a-z0-9]")
@@ -34,10 +37,20 @@ _MODEL = re.compile(
 )
 # Key material this long in an error text is a leak; shorter runs also occur by chance
 _LEAK_LENGTH = 16
+# Message fields whose text goes to the model as text, never as a file to open
+_TEXT_FIELDS = frozenset({"content", "text", "thinking", "reasoning_content", "refusal"})
 
 
 class VertexConfigError(ValueError):
     """A Vertex setting that cannot be used. The message is safe to show."""
+
+
+class VertexRequestError(HTTPException):
+    """A caller's request that must not go to Vertex AI: a 400, not a failed
+    provider call, so there is no fallback. The message is safe to show."""
+
+    def __init__(self, detail: str):
+        super().__init__(status_code=400, detail=detail)
 
 
 def _parse_service_account(raw) -> dict:
@@ -145,6 +158,71 @@ def resolves_to_vertex(model: str) -> bool:
     except Exception:
         provider = model
     return str(provider or "").startswith(VERTEX_PROVIDER)
+
+
+def _has_storage_link(value: str) -> bool:
+    """LiteLLM looks for "gs://" anywhere in a media address, not only at its start."""
+    lowered = value.lower()
+    return "gs://" in lowered or lowered.strip().startswith("gs:")
+
+
+def _is_encoded_file_id(value: str) -> bool:
+    """Whether LiteLLM would decode this file ID, which can hold any address, a gs:// link included."""
+    # Loads LiteLLM's proxy package, as LiteLLM itself does on the first chat call
+    from litellm.proxy.openai_files_endpoints.common_utils import (
+        is_base64_encoded_unified_file_id,
+        is_model_embedded_id,
+    )
+
+    return bool(is_base64_encoded_unified_file_id(value) or is_model_embedded_id(value))
+
+
+def _strings(value) -> Iterator[tuple[Optional[str], str]]:
+    """Every string in a JSON value with its field name (None for a list item)."""
+    pending = [(None, value)]
+    while pending:
+        field, item = pending.pop()
+        if isinstance(item, str):
+            yield field, item
+        elif isinstance(item, dict):
+            source = item.get("source")
+            if item.get("type") == "document" and isinstance(source, dict) and source.get("type") == "text":
+                # A document given as plain text
+                item = {**item, "source": {k: v for k, v in source.items() if k != "data"}}
+            # A tool call's arguments are the model's own output, sent back as data
+            pending.extend((key, inner) for key, inner in item.items() if key != "arguments")
+        elif isinstance(item, (list, tuple)):
+            pending.extend((None, inner) for inner in item)
+
+
+def check_messages(messages) -> None:
+    """Refuse chat messages that make Google open a Cloud Storage object.
+
+    Google opens a gs:// link with the project's own access, not the caller's.
+    Every field is checked, not only the ones LiteLLM reads links from today.
+    Text may mention a link.
+    """
+    for field, value in _strings(messages):
+        if field in _TEXT_FIELDS:
+            continue
+        if _has_storage_link(value):
+            raise VertexRequestError(STORAGE_LINK_REFUSED)
+        if field == "file_id" and _is_encoded_file_id(value):
+            raise VertexRequestError(FILE_ID_REFUSED)
+
+
+def check_embedding_input(value) -> None:
+    """Refuse embedding input that makes Google open a Cloud Storage object.
+
+    Here LiteLLM also turns a text that starts with gs:// into a file.
+    """
+    for field, item in _strings(value):
+        if field is None or field in _TEXT_FIELDS:
+            refused = item.lstrip()[:5].lower() == "gs://"
+        else:
+            refused = _has_storage_link(item)
+        if refused:
+            raise VertexRequestError(STORAGE_LINK_REFUSED)
 
 
 def safe_error_text(text: str, credentials: Optional[str]) -> str:

@@ -46,6 +46,7 @@ from services.cost_service import (
     tool_definitions, whole_tokens,
 )
 from services.llm_service import chat_completion, embedding, is_provider_timeout, stream_chat_completion
+from utils.vertex import VertexRequestError, check_embedding_input, check_messages
 
 logger = logging.getLogger("uvicorn")
 
@@ -400,6 +401,9 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
     try:
         # Guardrails (reuse the config fetched above)
         scanned_messages = await run_guardrails(org_id, body.messages, endpoint["id"], config=_gr_config)
+        # The system prompt added below is text
+        if endpoint.get("vertex"):
+            check_messages(scanned_messages)
 
         # --- Cache check (exact match, after guardrails for security) ---
         use_cache = (
@@ -551,6 +555,11 @@ async def _handle_completion(
             )
 
         return JSONResponse(content=result, headers={"x-vw-cache": "MISS" if _prompt_hash else "DISABLED"})
+
+    except VertexRequestError:
+        # Refused before it was sent, as when the fallback is on Vertex AI
+        await _release_call(org_id, estimated_cost)
+        raise
 
     except Exception as e:
         latency_ms = int((time.time() - start_time) * 1000)
@@ -946,6 +955,9 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
             org_id, [{"role": "user", "content": text_item}], endpoint["id"],
         )
         scanned_texts.append(scanned[0].get("content", text_item))
+
+    if endpoint.get("vertex"):
+        check_embedding_input(scanned_texts)
 
     # Cost estimation + spend limits + budget
     embedded = [{"role": "user", "content": " ".join(scanned_texts)}]

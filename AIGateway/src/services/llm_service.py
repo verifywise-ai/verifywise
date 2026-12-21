@@ -15,6 +15,8 @@ from services.cost_service import _safe_cost, calculate_stream_cost, tool_defini
 from utils.vertex import (
     VERTEX_PROVIDER,
     VertexConfigError,
+    check_embedding_input,
+    check_messages,
     is_free_model,
     is_vertex_model,
     region_problem,
@@ -248,6 +250,8 @@ async def chat_completion(
             "usage": {"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30}
         }
     """
+    if vertex is not None:
+        check_messages(messages)
     params = _model_params(kwargs, extra_params)
     call_kwargs = {
         "messages": messages,
@@ -310,6 +314,8 @@ async def embedding(
     api_base: str | None = None,
     vertex: dict | None = None,
 ) -> dict:
+    if vertex is not None:
+        check_embedding_input(input_text)
     client = _custom_client(api_key, api_base) if api_base else None
     call_kwargs = {
         "input": input_text,
@@ -371,6 +377,8 @@ async def stream_chat_completion(
     With vertex the call goes to Google Vertex AI, and extra_params are checked,
     as in chat_completion.
     """
+    if vertex is not None:
+        check_messages(messages)
     params = _model_params(kwargs, extra_params)
     client = _custom_client(api_key, api_base) if api_base else None
     call_kwargs = dict(
