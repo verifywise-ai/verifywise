@@ -1,4 +1,4 @@
-import { describe, it, expect, jest } from "@jest/globals";
+import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 
 const mockQuery = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.mock("../../database/db", () => ({
@@ -10,8 +10,10 @@ import { getEventsQuery } from "../logger.util";
 // Rows written before logEvent redacted (direct callers appending
 // `${error.message}`) must not be served raw to the org's members.
 describe("getEventsQuery", () => {
+  beforeEach(() => jest.clearAllMocks());
+
   it("redacts stored descriptions on the way out and keeps the other fields", async () => {
-    mockQuery.mockResolvedValue([
+    mockQuery.mockResolvedValueOnce([{ count: "3" }]).mockResolvedValueOnce([
       {
         id: 1,
         event_type: "Error",
@@ -23,9 +25,9 @@ describe("getEventsQuery", () => {
       { id: 3, event_type: "Update", description: null, user_id: 5 },
     ]);
 
-    const events = (await getEventsQuery(7)) as Array<Record<string, unknown>>;
+    const result = await getEventsQuery(7);
 
-    expect(events).toEqual([
+    expect(result.events).toEqual([
       {
         id: 1,
         event_type: "Error",
@@ -36,5 +38,21 @@ describe("getEventsQuery", () => {
       { id: 2, event_type: "Create", description: "Created vendor Acme", user_id: 5 },
       { id: 3, event_type: "Update", description: null, user_id: 5 },
     ]);
+    expect(result).toMatchObject({ total: 3, limit: 50, offset: 0, hasMore: false });
+  });
+
+  it("applies LIMIT/OFFSET pagination and deterministic ordering", async () => {
+    mockQuery
+      .mockResolvedValueOnce([{ count: "120" }])
+      .mockResolvedValueOnce([{ id: 10, event_type: "Read", description: "ok" }]);
+
+    const result = await getEventsQuery(7, { limit: 25, offset: 50 });
+
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+    const [sql, options] = mockQuery.mock.calls[1] as [string, any];
+    expect(sql).toContain("ORDER BY timestamp DESC, id DESC");
+    expect(sql).toContain("LIMIT :limit OFFSET :offset");
+    expect(options.replacements).toEqual({ organization_id: 7, limit: 25, offset: 50 });
+    expect(result).toMatchObject({ total: 120, limit: 25, offset: 50, hasMore: true });
   });
 });

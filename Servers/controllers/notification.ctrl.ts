@@ -10,6 +10,7 @@ import {
 } from "../utils/notification.utils";
 import { INotificationFilters, NotificationType } from "../domain.layer/interfaces/i.notification";
 import { logStructured } from "../utils/logger/fileLogger";
+import { parseLimitOffset } from "../utils/pagination.utils";
 
 // Store active SSE connections
 // Key: `${organizationId}:${userId}`
@@ -179,12 +180,11 @@ export const getNotifications = async (req: Request, res: Response): Promise<Res
       is_read:
         req.query.is_read === "true" ? true : req.query.is_read === "false" ? false : undefined,
       type: req.query.type as NotificationType | undefined,
-      limit: req.query.limit ? parseInt(req.query.limit as string, 10) : 50,
-      offset: req.query.offset ? parseInt(req.query.offset as string, 10) : 0,
+      ...parseLimitOffset(req.query, { defaultLimit: 50, maxLimit: 100 }),
     };
 
-    const notifications = await getNotificationsQuery(userId, organizationId, filters);
-    return res.status(200).json(STATUS_CODE[200](notifications));
+    const result = await getNotificationsQuery(userId, organizationId, filters);
+    return res.status(200).json(STATUS_CODE[200](result));
   } catch (error) {
     logStructured(
       "error",

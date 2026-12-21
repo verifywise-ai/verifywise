@@ -13721,9 +13721,36 @@ paths:
       security:
         -
           bearerAuth: []
+      parameters:
+        -
+          in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 200
+          description: 'Page size (default 50, max 200)'
+        -
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: 'Number of rows to skip'
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {events: {type: array, items: {type: object}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}, hasMore: {type: boolean}}}
         '401':
           description: Unauthorized
         '500':
@@ -22630,9 +22657,50 @@ paths:
       security:
         -
           bearerAuth: []
+      parameters:
+        -
+          in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 100
+          description: 'Page size (default 50, max 100)'
+        -
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: 'Number of rows to skip'
+        -
+          in: query
+          name: is_read
+          required: false
+          schema:
+            type: boolean
+          description: 'Filter by read state'
+        -
+          in: query
+          name: type
+          required: false
+          schema:
+            type: string
+          description: 'Filter by notification type'
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {notifications: {type: array, items: {type: object}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}, hasMore: {type: boolean}}}
         '401':
           description: Unauthorized
         '500':
@@ -25684,6 +25752,51 @@ paths:
         -
           bearerAuth: []
       description: 'Requires role: Admin or SuperAdmin'
+      parameters:
+        -
+          in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 200
+          description: 'Page size (default 50, max 200)'
+        -
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: 'Number of rows to skip'
+        -
+          in: query
+          name: entity_type
+          required: false
+          schema:
+            type: string
+          description: 'Filter by entity type'
+        -
+          in: query
+          name: entry_type
+          required: false
+          schema:
+            type: string
+            enum:
+              - event_log
+              - change_history
+              - notification
+          description: 'Filter by ledger entry type'
+        -
+          in: query
+          name: user_name
+          required: false
+          schema:
+            type: string
+          description: 'Filter entries by user first or last name across the whole ledger'
       responses:
         '200':
           description: Success

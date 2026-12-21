@@ -314,7 +314,13 @@ export const getNotificationsQuery = async (
   userId: number,
   organizationId: number,
   filters: INotificationFilters = {},
-): Promise<INotificationJSON[]> => {
+): Promise<{
+  notifications: INotificationJSON[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}> => {
   const whereConditions: string[] = ["organization_id = :organizationId", "user_id = :userId"];
   const replacements: Record<string, any> = { organizationId, userId };
 
@@ -356,15 +362,15 @@ export const getNotificationsQuery = async (
     replacements.to_date = filters.to_date;
   }
 
-  const limit = filters.limit || 50;
-  const offset = filters.offset || 0;
+  const limit = Math.min(Math.max(filters.limit || 50, 1), 100);
+  const offset = Math.max(filters.offset || 0, 0);
   replacements.limit = limit;
   replacements.offset = offset;
 
-  const result = await sequelize.query<INotification>(
-    `SELECT * FROM notifications
+  const result = await sequelize.query<INotification & { total_count: string }>(
+    `SELECT *, COUNT(*) OVER()::text AS total_count FROM notifications
      WHERE ${whereConditions.join(" AND ")}
-     ORDER BY created_at DESC
+     ORDER BY created_at DESC, id DESC
      LIMIT :limit OFFSET :offset`,
     {
       replacements,
@@ -372,7 +378,18 @@ export const getNotificationsQuery = async (
     },
   );
 
-  return result.map(toJSON);
+  const total = parseInt(result[0]?.total_count ?? "0", 10);
+  const notifications = result.map((row) => {
+    const { total_count: _totalCount, ...notification } = row;
+    return toJSON(notification as INotification);
+  });
+  return {
+    notifications,
+    total,
+    limit,
+    offset,
+    hasMore: offset + notifications.length < total,
+  };
 };
 
 /**

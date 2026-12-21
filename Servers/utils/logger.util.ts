@@ -12,19 +12,38 @@ import { redactRowText } from "./logger/redact";
  * error text, and every org member can read this list.
  *
  * @param {number} organizationId - Organization ID for tenant isolation
- * @returns {Promise<any[]>} Array of event logs
+ * @param {{ limit: number; offset: number }} pagination - Page size (default 50, capped) and offset
+ * @returns {Promise<{ events: any[]; total: number; limit: number; offset: number; hasMore: boolean }>}
  */
-export const getEventsQuery = async (organizationId: number) => {
+export const getEventsQuery = async (
+  organizationId: number,
+  { limit = 50, offset = 0 }: { limit?: number; offset?: number } = {},
+) => {
+  const replacements = { organization_id: organizationId, limit, offset };
+  const [countRow] = (await sequelize.query(
+    `SELECT COUNT(*)::text AS count FROM event_logs WHERE organization_id = :organization_id`,
+    { replacements, type: QueryTypes.SELECT },
+  )) as Array<{ count: string }>;
+  const total = parseInt(countRow?.count ?? "0", 10);
+
   const events = (await sequelize.query(
     `SELECT * FROM event_logs
      WHERE organization_id = :organization_id
-     ORDER BY timestamp DESC`,
+     ORDER BY timestamp DESC, id DESC
+     LIMIT :limit OFFSET :offset`,
     {
-      replacements: { organization_id: organizationId },
+      replacements,
       type: QueryTypes.SELECT,
     },
   )) as Array<Record<string, unknown>>;
-  return events.map(redactRowText);
+  const redacted = events.map(redactRowText);
+  return {
+    events: redacted,
+    total,
+    limit,
+    offset,
+    hasMore: offset + redacted.length < total,
+  };
 };
 
 /**

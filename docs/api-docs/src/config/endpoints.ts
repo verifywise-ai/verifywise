@@ -2031,6 +2031,13 @@ export const auditEndpoints: Endpoint[] = [
     summary: "Get Audit Ledger",
     description: "Requires role: Admin or SuperAdmin",
     requiresAuth: true,
+    parameters: [
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "Page size (default 50, max 200)" },
+      { name: 'offset', in: 'query', type: 'integer', required: false, description: "Number of rows to skip" },
+      { name: 'entity_type', in: 'query', type: 'string', required: false, description: "Filter by entity type" },
+      { name: 'entry_type', in: 'query', type: 'string', required: false, description: "Filter by ledger entry type" },
+      { name: 'user_name', in: 'query', type: 'string', required: false, description: "Filter entries by user first or last name across the whole ledger" },
+    ],
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
@@ -8554,6 +8561,12 @@ export const notificationEndpoints: Endpoint[] = [
     path: '/notifications',
     summary: "Get Notifications",
     requiresAuth: true,
+    parameters: [
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "Page size (default 50, max 100)" },
+      { name: 'offset', in: 'query', type: 'integer', required: false, description: "Number of rows to skip" },
+      { name: 'is_read', in: 'query', type: 'boolean', required: false, description: "Filter by read state" },
+      { name: 'type', in: 'query', type: 'string', required: false, description: "Filter by notification type" },
+    ],
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
@@ -11741,6 +11754,10 @@ export const systemEndpoints: Endpoint[] = [
     path: '/logger/events',
     summary: "Get Events",
     requiresAuth: true,
+    parameters: [
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "Page size (default 50, max 200)" },
+      { name: 'offset', in: 'query', type: 'integer', required: false, description: "Number of rows to skip" },
+    ],
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },

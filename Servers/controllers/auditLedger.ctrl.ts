@@ -23,6 +23,7 @@ import logger from "../utils/logger/fileLogger";
 import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper";
 
 import { translateError } from "../utils/i18n.utils";
+import { parseLimitOffset } from "../utils/pagination.utils";
 const INVALID_ENTRY_TYPE = `entry_type must be one of: ${LEDGER_ENTRY_TYPES.join(", ")}`;
 
 export async function getAuditLedger(req: Request, res: Response): Promise<any> {
@@ -36,8 +37,7 @@ export async function getAuditLedger(req: Request, res: Response): Promise<any> 
 
   try {
     const organizationId = req.organizationId!;
-    const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 50, 1), 200);
-    const offset = Math.max(parseInt(req.query.offset as string) || 0, 0);
+    const { limit, offset } = parseLimitOffset(req.query);
 
     // A repeated param (an array) counts as no filter.
     const entryType = typeof req.query.entry_type === "string" ? req.query.entry_type : "";
@@ -48,6 +48,7 @@ export async function getAuditLedger(req: Request, res: Response): Promise<any> 
       ...ledgerFilterReplacements(organizationId, {
         entityType: typeof req.query.entity_type === "string" ? req.query.entity_type : "",
         entryType,
+        userName: typeof req.query.user_name === "string" ? req.query.user_name.slice(0, 100) : "",
       }),
       limit,
       offset,
