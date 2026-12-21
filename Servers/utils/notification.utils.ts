@@ -321,44 +321,44 @@ export const getNotificationsQuery = async (
   offset: number;
   hasMore: boolean;
 }> => {
-  const whereConditions: string[] = ["organization_id = :organizationId", "user_id = :userId"];
+  const extraConditions: string[] = [];
   const replacements: Record<string, any> = { organizationId, userId };
 
   if (filters.type) {
     if (Array.isArray(filters.type)) {
       const typeList = filters.type.map((_, i) => `:type_${i}`).join(", ");
-      whereConditions.push(`type IN (${typeList})`);
+      extraConditions.push(`type IN (${typeList})`);
       filters.type.forEach((t, i) => {
         replacements[`type_${i}`] = t;
       });
     } else {
-      whereConditions.push("type = :type");
+      extraConditions.push("type = :type");
       replacements.type = filters.type;
     }
   }
 
   if (filters.entity_type) {
-    whereConditions.push("entity_type = :entity_type");
+    extraConditions.push("entity_type = :entity_type");
     replacements.entity_type = filters.entity_type;
   }
 
   if (filters.entity_id) {
-    whereConditions.push("entity_id = :entity_id");
+    extraConditions.push("entity_id = :entity_id");
     replacements.entity_id = filters.entity_id;
   }
 
   if (filters.is_read !== undefined) {
-    whereConditions.push("is_read = :is_read");
+    extraConditions.push("is_read = :is_read");
     replacements.is_read = filters.is_read;
   }
 
   if (filters.from_date) {
-    whereConditions.push("created_at >= :from_date");
+    extraConditions.push("created_at >= :from_date");
     replacements.from_date = filters.from_date;
   }
 
   if (filters.to_date) {
-    whereConditions.push("created_at <= :to_date");
+    extraConditions.push("created_at <= :to_date");
     replacements.to_date = filters.to_date;
   }
 
@@ -369,7 +369,8 @@ export const getNotificationsQuery = async (
 
   const result = await sequelize.query<INotification & { total_count: string }>(
     `SELECT *, COUNT(*) OVER()::text AS total_count FROM notifications
-     WHERE ${whereConditions.join(" AND ")}
+     WHERE organization_id = :organizationId AND user_id = :userId
+       ${extraConditions.length > 0 ? `AND ${extraConditions.join(" AND ")}` : ""}
      ORDER BY created_at DESC, id DESC
      LIMIT :limit OFFSET :offset`,
     {
