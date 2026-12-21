@@ -9,6 +9,7 @@
 
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
+import { invalidateAuthContext } from "./authContext.utils";
 
 export interface UserOrganization {
   organization_id: number;
@@ -48,6 +49,7 @@ export const addOrganizationMemberQuery = async (
      VALUES (:organizationId, :userId, :roleId)`,
     { replacements: { organizationId, userId, roleId }, transaction },
   );
+  transaction.afterCommit(() => invalidateAuthContext(userId, organizationId));
 };
 
 export const updateOrganizationMemberRoleQuery = async (
@@ -61,6 +63,7 @@ export const updateOrganizationMemberRoleQuery = async (
      WHERE organization_id = :organizationId AND user_id = :userId`,
     { replacements: { organizationId, userId, roleId }, transaction },
   );
+  transaction.afterCommit(() => invalidateAuthContext(userId, organizationId));
 };
 
 /**

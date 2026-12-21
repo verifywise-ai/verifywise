@@ -42,6 +42,7 @@ import { formatEntityFieldChanges, recordEntityFieldChangeBulk } from "./changeH
 import { runInSavepoint } from "../config/changeHistory.config";
 import logger, { logStructuredError } from "./logger/fileLogger";
 import { revokeUserOrganizationTokens } from "./refreshToken.utils";
+import { invalidateAllAuthContextsForUser } from "./authContext.utils";
 
 /**
  * Retrieves all users from the database.
@@ -682,6 +683,7 @@ export const removeUserFromOrganizationQuery = async (
      RETURNING id`,
     { replacements: { id }, type: QueryTypes.SELECT, transaction },
   )) as { id: number }[];
+  transaction.afterCommit(() => invalidateAllAuthContextsForUser(id));
   return { removed: true, accountDeleted: deleted.length > 0 };
 };
 
@@ -713,6 +715,9 @@ export const deleteUserAccountQuery = async (
     type: QueryTypes.SELECT,
     transaction,
   })) as { id: number }[];
+  if (deleted.length > 0) {
+    transaction.afterCommit(() => invalidateAllAuthContextsForUser(id));
+  }
   return deleted.length > 0;
 };
 

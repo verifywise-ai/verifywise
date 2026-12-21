@@ -8,8 +8,8 @@ process.env.API_TOKEN_HASH_SECRET = "test-api-token-hash-secret";
 jest.mock("../../utils/jwt.utils", () => ({
   getTokenPayload: jest.fn(),
 }));
-jest.mock("../../utils/user.utils", () => ({
-  getUserByIdQuery: jest.fn(),
+jest.mock("../../utils/authContext.utils", () => ({
+  getCachedAuthContext: jest.fn(),
 }));
 jest.mock("../../tools/getTenantHash", () => ({
   getTenantHash: jest.fn(),
@@ -30,14 +30,7 @@ jest.mock("../../utils/context/context", () => ({
     run: jest.fn((_ctx: any, cb: () => void) => cb()),
   },
 }));
-jest.mock("../../utils/roleMap", () => ({
-  getRoleNameById: jest.fn(),
-  hasRoleId: jest.fn(),
-  invalidateRoleMapCache: jest.fn(),
-}));
-jest.mock("../../utils/superAdmin.utils", () => ({
-  isUserSuperAdmin: jest.fn().mockResolvedValue(false),
-}));
+
 jest.mock("../../mcp/oauth", () => ({
   activeGrantForAccessToken: jest.fn(),
 }));
@@ -49,21 +42,17 @@ import authenticateJWT, { authenticateJWTForMcp } from "../auth.middleware";
 import { activeGrantForAccessToken } from "../../mcp/oauth";
 import { touchGrantLastUsedQuery } from "../../utils/mcpOAuth.utils";
 import { getTokenPayload } from "../../utils/jwt.utils";
-import { getUserByIdQuery } from "../../utils/user.utils";
-import { isUserSuperAdmin } from "../../utils/superAdmin.utils";
+import { getCachedAuthContext } from "../../utils/authContext.utils";
 import { getTenantHash } from "../../tools/getTenantHash";
 import { isValidTenantHash } from "../../utils/security.utils";
-import { getRoleNameById } from "../../utils/roleMap";
 import { getActiveApiTokenByHashQuery, touchApiTokenLastUsedQuery } from "../../utils/tokens.utils";
 import { asyncLocalStorage } from "../../utils/context/context";
 
 // Cast mocks for type safety
 const mockGetTokenPayload = getTokenPayload as jest.MockedFunction<typeof getTokenPayload>;
-const mockIsUserSuperAdmin = isUserSuperAdmin as jest.MockedFunction<typeof isUserSuperAdmin>;
-const mockGetUserById = getUserByIdQuery as jest.MockedFunction<typeof getUserByIdQuery>;
+const mockGetAuthContext = getCachedAuthContext as jest.MockedFunction<typeof getCachedAuthContext>;
 const mockGetTenantHash = getTenantHash as jest.MockedFunction<typeof getTenantHash>;
 const mockIsValidTenantHash = isValidTenantHash as jest.MockedFunction<typeof isValidTenantHash>;
-const mockGetRoleNameById = getRoleNameById as jest.MockedFunction<typeof getRoleNameById>;
 const mockGetActiveApiToken = getActiveApiTokenByHashQuery as jest.MockedFunction<
   typeof getActiveApiTokenByHashQuery
 >;
@@ -97,8 +86,12 @@ const validPayload = {
 
 function setupValidMocks() {
   mockGetTokenPayload.mockReturnValue(validPayload as any);
-  mockGetUserById.mockResolvedValue({ id: 1, role_id: 1 } as any);
-  mockGetRoleNameById.mockResolvedValue("Admin");
+  mockGetAuthContext.mockResolvedValue({
+    id: 1,
+    role_id: 1,
+    role_name: "Admin",
+    is_super_admin: false,
+  });
   mockIsValidTenantHash.mockReturnValue(true);
   mockGetTenantHash.mockReturnValue("a1b2c3d4e5");
 }
@@ -124,7 +117,7 @@ describe("authenticateJWT middleware", () => {
 
       await authenticateJWT(req as Request, res as Response, next);
 
-      expect(mockGetRoleNameById).toHaveBeenCalledWith(1);
+      expect(mockGetAuthContext).toHaveBeenCalledWith(1, 10);
       expect(next).toHaveBeenCalled();
     });
   });
@@ -229,15 +222,19 @@ describe("authenticateJWT middleware", () => {
 
       await authenticateJWT(req as Request, res as Response, next);
 
-      expect(mockGetUserById).toHaveBeenCalledWith(1, null, 10);
+      expect(mockGetAuthContext).toHaveBeenCalledWith(1, 10);
       expect(next).toHaveBeenCalled();
     });
 
     it("should return 403 when user does not belong to organization", async () => {
       mockGetTokenPayload.mockReturnValue(validPayload as any);
       // Not a member of org 10, but the account exists.
-      mockGetUserById.mockImplementation((async (_id: number, _tx: unknown, orgId?: number) =>
-        orgId === undefined ? { id: 1 } : undefined) as any);
+      mockGetAuthContext.mockResolvedValue({
+        id: 1,
+        role_id: null,
+        role_name: null,
+        is_super_admin: false,
+      });
       const req = createReq("Bearer valid-token");
       const res = createRes();
 
@@ -253,7 +250,7 @@ describe("authenticateJWT middleware", () => {
 
     it("should return 401 when the account no longer exists", async () => {
       mockGetTokenPayload.mockReturnValue(validPayload as any);
-      mockGetUserById.mockResolvedValue(undefined as any);
+      mockGetAuthContext.mockResolvedValue(null);
       const req = createReq("Bearer valid-token");
       const res = createRes();
 
@@ -277,7 +274,7 @@ describe("authenticateJWT middleware", () => {
       await authenticateJWT(req as Request, res as Response, next);
 
       expect(res.status).toHaveBeenCalledWith(401);
-      expect(mockGetUserById).not.toHaveBeenCalled();
+      expect(mockGetAuthContext).not.toHaveBeenCalled();
       expect(next).not.toHaveBeenCalled();
     });
   });
@@ -287,14 +284,18 @@ describe("authenticateJWT middleware", () => {
 
     it("authenticates a user with a super_admins row, without an organization", async () => {
       mockGetTokenPayload.mockReturnValue(pureSuperAdminPayload as any);
-      mockGetUserById.mockResolvedValue({ id: 1 } as any);
-      mockIsUserSuperAdmin.mockResolvedValueOnce(true);
+      mockGetAuthContext.mockResolvedValue({
+        id: 1,
+        role_id: null,
+        role_name: null,
+        is_super_admin: true,
+      });
       const req = createReq("Bearer super-admin") as any;
       const res = createRes();
 
       await authenticateJWT(req as Request, res as Response, next);
 
-      expect(mockGetUserById).toHaveBeenCalledWith(1);
+      expect(mockGetAuthContext).toHaveBeenCalledWith(1, null);
       expect(req.isSuperAdmin).toBe(true);
       expect(req.organizationId).toBeUndefined();
       expect(next).toHaveBeenCalled();
@@ -302,8 +303,12 @@ describe("authenticateJWT middleware", () => {
 
     it("refuses a token without an organization for a user with no super_admins row", async () => {
       mockGetTokenPayload.mockReturnValue(pureSuperAdminPayload as any);
-      mockGetUserById.mockResolvedValue({ id: 1 } as any);
-      mockIsUserSuperAdmin.mockResolvedValueOnce(false);
+      mockGetAuthContext.mockResolvedValue({
+        id: 1,
+        role_id: null,
+        role_name: null,
+        is_super_admin: false,
+      });
       const req = createReq("Bearer no-org") as any;
       const res = createRes();
 
@@ -318,8 +323,12 @@ describe("authenticateJWT middleware", () => {
     it("should return 403 when role has changed since token was issued", async () => {
       mockGetTokenPayload.mockReturnValue(validPayload as any);
       // Token says Admin, but DB now resolves role_id 3 to "Editor"
-      mockGetUserById.mockResolvedValue({ id: 1, role_id: 3 } as any);
-      mockGetRoleNameById.mockResolvedValue("Editor");
+      mockGetAuthContext.mockResolvedValue({
+        id: 1,
+        role_id: 3,
+        role_name: "Editor",
+        is_super_admin: false,
+      });
       const req = createReq("Bearer role-changed");
       const res = createRes();
 
@@ -334,8 +343,12 @@ describe("authenticateJWT middleware", () => {
 
     it("should return 403 when the role id has been deleted (lookup returns undefined)", async () => {
       mockGetTokenPayload.mockReturnValue(validPayload as any);
-      mockGetUserById.mockResolvedValue({ id: 1, role_id: 99 } as any);
-      mockGetRoleNameById.mockResolvedValue(undefined);
+      mockGetAuthContext.mockResolvedValue({
+        id: 1,
+        role_id: 99,
+        role_name: null,
+        is_super_admin: false,
+      });
       const req = createReq("Bearer stale-role");
       const res = createRes();
 
@@ -394,7 +407,12 @@ describe("authenticateJWT middleware", () => {
 
     it("should authenticate when the api_token hash is found and active", async () => {
       mockGetTokenPayload.mockReturnValue(apiTokenPayload as any);
-      mockGetUserById.mockResolvedValue({ id: 1, role_id: 1 } as any);
+      mockGetAuthContext.mockResolvedValue({
+        id: 1,
+        role_id: 1,
+        role_name: "Admin",
+        is_super_admin: false,
+      });
       mockGetTenantHash.mockReturnValue("a1b2c3d4e5");
       // Token row exists, not revoked
       mockGetActiveApiToken.mockResolvedValue({ id: 7, revoked: false } as any);
@@ -418,7 +436,12 @@ describe("authenticateJWT middleware", () => {
 
     it("should touch last_used_at on a successful api_token request", async () => {
       mockGetTokenPayload.mockReturnValue(apiTokenPayload as any);
-      mockGetUserById.mockResolvedValue({ id: 1, role_id: 1 } as any);
+      mockGetAuthContext.mockResolvedValue({
+        id: 1,
+        role_id: 1,
+        role_name: "Admin",
+        is_super_admin: false,
+      });
       mockGetTenantHash.mockReturnValue("a1b2c3d4e5");
       mockGetActiveApiToken.mockResolvedValue({ id: 7, revoked: false } as any);
       mockTouchApiToken.mockResolvedValue(undefined as any);
@@ -434,7 +457,12 @@ describe("authenticateJWT middleware", () => {
 
     it("should return 401 when the api_token hash is not found (revoked or deleted)", async () => {
       mockGetTokenPayload.mockReturnValue(apiTokenPayload as any);
-      mockGetUserById.mockResolvedValue({ id: 1, role_id: 1 } as any);
+      mockGetAuthContext.mockResolvedValue({
+        id: 1,
+        role_id: 1,
+        role_name: "Admin",
+        is_super_admin: false,
+      });
       // No active row for this hash
       mockGetActiveApiToken.mockResolvedValue(null as any);
 
@@ -452,7 +480,12 @@ describe("authenticateJWT middleware", () => {
       // This is the core regression: a correctly-signed, unexpired JWT must
       // still be rejected once its api_tokens row no longer exists.
       mockGetTokenPayload.mockReturnValue(apiTokenPayload as any);
-      mockGetUserById.mockResolvedValue({ id: 1, role_id: 1 } as any);
+      mockGetAuthContext.mockResolvedValue({
+        id: 1,
+        role_id: 1,
+        role_name: "Admin",
+        is_super_admin: false,
+      });
       mockGetActiveApiToken.mockResolvedValue(null as any);
 
       const req = createReq("Bearer signed-but-revoked") as any;
@@ -527,7 +560,12 @@ describe("authenticateJWT middleware", () => {
       setupValidMocks();
       mockGetTokenPayload.mockReturnValue(mcpPayload as any);
       mockActiveGrant.mockResolvedValue({ id: 11 } as any);
-      mockGetRoleNameById.mockResolvedValue("Editor");
+      mockGetAuthContext.mockResolvedValue({
+        id: 1,
+        role_id: 2,
+        role_name: "Editor",
+        is_super_admin: false,
+      });
       const res = createRes();
 
       await authenticateJWTForMcp(createReq("Bearer mcp") as Request, res as Response, next);
