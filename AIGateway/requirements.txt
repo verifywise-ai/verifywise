@@ -48,7 +48,7 @@ mcp>=2.3.0
 # CVE-2026-112907 — vulnerable range >=3.20.4,<=4.2.0, fixed in 4.2.1.
 # litellm 1.113.2 allows filelock>=3.16.1,<5; stay on the newest 4.5.x patch
 # (re-validated against litellm 1.113.2 on 2026-12-14).
-filelock>=4.5.0,<4.5.1
+filelock>=4.6.2,<4.6.3
 
 # Observability — OpenTelemetry metrics + logs (pushed to central OTLP collector)
 # Requires fastapi>=0.165.2 (PR #16881): 1.46.0 made opentelemetry._logs.get_logger()
