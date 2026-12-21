@@ -18,6 +18,8 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 VERTEX_PROVIDER = "vertex_ai"
+# The "type" of a Google service account key, the only kind accepted
+SERVICE_ACCOUNT_TYPE = "service_account"
 GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
 MAX_SERVICE_ACCOUNT_LENGTH = 20_000
 MAX_LOCATION_LENGTH = 40
@@ -50,8 +52,8 @@ def _parse_service_account(raw) -> dict:
         account = None
     if not isinstance(account, dict):
         raise VertexConfigError("The service account key must be the JSON key file's content.")
-    if account.get("type") != "service_account":
-        raise VertexConfigError("The key must be a service account key (type service_account).")
+    if account.get("type") != SERVICE_ACCOUNT_TYPE:
+        raise VertexConfigError(f"The key must be a service account key (type {SERVICE_ACCOUNT_TYPE}).")
     for field in ("client_email", "private_key"):
         value = account.get(field)
         if not isinstance(value, str) or not value.strip():
@@ -72,7 +74,7 @@ def clean_service_account(raw: str) -> str:
     if not _is_rsa_key(account["private_key"]):
         raise VertexConfigError("The private key in the service account key cannot be read.")
     cleaned = {
-        "type": "service_account",
+        "type": SERVICE_ACCOUNT_TYPE,
         "private_key": account["private_key"],
         "client_email": account["client_email"],
         "token_uri": GOOGLE_TOKEN_URI,

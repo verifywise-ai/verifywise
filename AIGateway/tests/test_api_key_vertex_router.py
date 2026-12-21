@@ -28,16 +28,16 @@ import crud.api_keys as crud_module
 import routers.api_keys as router
 import services.vertex_auth as vertex_auth
 from utils.encryption import decrypt, encrypt
-from utils.vertex import clean_service_account
+from utils.vertex import SERVICE_ACCOUNT_TYPE, clean_service_account
 
 pytestmark = pytest.mark.asyncio
 
-PEM = rsa.generate_private_key(65537, 2048).private_bytes(
+PEM = rsa.generate_private_key(65537, 3072).private_bytes(
     serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
 ).decode()
 EMAIL = "gw@proj-one.iam.gserviceaccount.com"
 RAW_KEY = json.dumps({
-    "type": "service_account", "project_id": "proj-one", "private_key_id": "kid", "private_key": PEM,
+    "type": SERVICE_ACCOUNT_TYPE, "project_id": "proj-one", "private_key_id": "kid", "private_key": PEM,
     "client_email": EMAIL, "client_id": "1", "token_uri": "https://evil.example/token",
     "universe_domain": "evil.example",
 })

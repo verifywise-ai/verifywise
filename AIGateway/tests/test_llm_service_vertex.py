@@ -32,13 +32,18 @@ import services.llm_service as llm_service  # noqa: E402
 import services.proxy_service as proxy_service  # noqa: E402
 import services.tenant_proxy as tenant_proxy  # noqa: E402
 from utils.encryption import encrypt  # noqa: E402
-from utils.vertex import VertexConfigError, clean_service_account, resolves_to_vertex  # noqa: E402
+from utils.vertex import (  # noqa: E402
+    SERVICE_ACCOUNT_TYPE,
+    VertexConfigError,
+    clean_service_account,
+    resolves_to_vertex,
+)
 
-PEM = rsa.generate_private_key(65537, 2048).private_bytes(
+PEM = rsa.generate_private_key(65537, 3072).private_bytes(
     serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption(),
 ).decode()
 STORED = clean_service_account(json.dumps({
-    "type": "service_account", "project_id": "key-project", "private_key_id": "kid",
+    "type": SERVICE_ACCOUNT_TYPE, "project_id": "key-project", "private_key_id": "kid",
     "private_key": PEM, "client_email": "gw@key-project.iam.gserviceaccount.com",
 }))
 VERTEX = {"project": "proj-two", "location": "northamerica-northeast1", "credentials": STORED}
@@ -610,8 +615,16 @@ async def test_a_vertex_timeout_is_still_a_timeout(network, monkeypatch):
         raise httpx.ReadTimeout("slow", request=request)
 
     network.answer = slow
-    failures = await _failures(_fresh_vertex("us-central1"))
-    assert all(llm_service.is_provider_timeout(f) for f in failures[1:])
+    vertex = _fresh_vertex("us-central1")
+    with pytest.raises(llm_service.ProviderCallError) as plain_chat:
+        await llm_service.chat_completion(GEMINI, MESSAGES, "", vertex=vertex)
+    with_fallbacks, stream, embedding = await _failures(vertex)
+    for failure in (plain_chat.value, stream, embedding):
+        assert llm_service.is_provider_timeout(failure)
+    # With fallback_models LiteLLM raises a plain Exception of its own once every
+    # model failed, for every provider, so a timeout is no longer recognisable.
+    # Only the internal completions route passes them, and it never has a Vertex key.
+    assert not llm_service.is_provider_timeout(with_fallbacks)
 
 
 # ─── extra_params cannot change where a call goes ────────────────────────────

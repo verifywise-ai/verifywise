@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from utils import vertex  # noqa: E402
-from utils.vertex import VertexConfigError  # noqa: E402
+from utils.vertex import SERVICE_ACCOUNT_TYPE, VertexConfigError  # noqa: E402
 
 
 def _pem(key, encryption=None) -> str:
@@ -28,13 +28,13 @@ def _pem(key, encryption=None) -> str:
     ).decode()
 
 
-RSA_KEY = rsa.generate_private_key(65537, 2048)
+RSA_KEY = rsa.generate_private_key(65537, 3072)
 PEM = _pem(RSA_KEY)
 
 
 def _account(**over) -> dict:
     account = {
-        "type": "service_account",
+        "type": SERVICE_ACCOUNT_TYPE,
         "project_id": "proj-one",
         "private_key_id": "kid",
         "private_key": PEM,
@@ -75,7 +75,7 @@ def test_clean_service_account_leaves_out_missing_or_odd_optional_fields():
 @pytest.mark.parametrize("raw", [
     None, 5, "", "   ", "not json", "[]", '"text"', "null", "{", "[" * 5000,
     "/etc/passwd", "~/key.json",
-    json.dumps({"type": "service_account"}),
+    json.dumps({"type": SERVICE_ACCOUNT_TYPE}),
     json.dumps(_account(type="external_account")),
     json.dumps(_account(type="authorized_user")),
     json.dumps(_account(type="impersonated_service_account")),
@@ -97,7 +97,7 @@ def test_clean_service_account_refuses(raw):
 def test_clean_service_account_refuses_an_encrypted_or_non_rsa_key():
     for pem in (
         _pem(RSA_KEY, serialization.BestAvailableEncryption(b"pw")),
-        _pem(ec.generate_private_key(ec.SECP256R1())),
+        _pem(ec.generate_private_key(ec.SECP384R1())),
     ):
         with pytest.raises(VertexConfigError):
             vertex.clean_service_account(json.dumps(_account(private_key=pem)))
