@@ -237,6 +237,44 @@ describe("OnboardingOverlay", () => {
     expect(screen.queryByRole("option", { name: "Google Vertex AI" })).not.toBeInTheDocument();
   });
 
+  it("offers no Vertex AI key while no provider is chosen", async () => {
+    const base = mockGet.getMockImplementation() as (url: string) => unknown;
+    const key = (id: number, key_name: string, provider: string) => ({
+      id,
+      key_name,
+      provider,
+      is_active: true,
+    });
+    mockGet.mockImplementation((url: string) =>
+      url.includes("/ai-gateway/keys")
+        ? Promise.resolve({
+            data: {
+              data: [
+                key(1, "Prod key", "openai"),
+                key(2, "Google Cloud", "vertex_ai"),
+                key(3, "Lab server", "custom_openai"),
+              ],
+            },
+          })
+        : base(url),
+    );
+    renderWithProviders(
+      <OnboardingOverlay
+        setupStatus={noneComplete}
+        onGetStarted={onGetStarted}
+        onStepCompleted={onStepCompleted}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Create an endpoint"));
+    await waitFor(() => {
+      fireEvent.mouseDown(screen.getAllByRole("combobox")[2]);
+      expect(screen.getByRole("option", { name: "Prod key (openai)" })).toBeInTheDocument();
+    });
+    expect(screen.getByRole("option", { name: "Lab server (custom_openai)" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /vertex_ai/ })).not.toBeInTheDocument();
+  });
+
   it("creates an API key and calls onStepCompleted", async () => {
     mockPost.mockImplementation((url: string) => {
       if (url.includes("/keys/verify")) return Promise.resolve({ data: { data: { valid: true } } });

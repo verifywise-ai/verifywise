@@ -455,7 +455,11 @@ export default function OnboardingOverlay({
       .get<Record<string, any>>("/ai-gateway/keys")
       .then((res) => {
         if (cancelled) return;
-        const keys = (res?.data?.data || []).filter((k: { is_active: boolean }) => k.is_active);
+        // No Vertex AI model can be chosen here, so its keys are left out as well
+        const keys = (res?.data?.data || []).filter(
+          (k: { is_active: boolean; provider: string }) =>
+            k.is_active && k.provider !== VERTEX_PROVIDER,
+        );
         setAvailableKeys(
           keys.map((k: { id: number; key_name: string; provider: string }) => ({
             _id: String(k.id),
