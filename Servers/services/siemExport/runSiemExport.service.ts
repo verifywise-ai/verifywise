@@ -20,8 +20,10 @@
  *   moved. Recording the starting point of a new organization is not a send.
  * - A send starts only with at least `SEND_FLOOR_MS` of the run left; with
  *   less, the run ends and the rest goes next run. A send still working at the
- *   run's deadline ends the run the same way, with no error recorded; a second
- *   cut at the same cursor records the output's failure for that target only.
+ *   run's deadline is an output failure if it was the run's first send (it had
+ *   nearly the whole budget). After earlier sends it ends the run with no error
+ *   recorded; a second cut at the same cursor records the output's failure for
+ *   that target only.
  * - `last_error` is read by Admins and Auditors of every organization: it only
  *   ever holds one of the fixed messages below. Error details go to the worker
  *   log.
@@ -294,9 +296,8 @@ export function resetDeadlineCuts(): void {
 
 /**
  * Sends to every output. The first output that fails answers its fixed
- * message. A send still working when the run's deadline passes is not by
- * itself a failure: the run ends, the cursor stays, and the batch goes again
- * next run (see `deadlineCuts` for a send that is cut every time).
+ * message. A send still working when the run's deadline passes answers
+ * `outOfTime`; `exportTarget` decides whether that is a failure.
  */
 async function sendAll(
   outputs: SiemOutput[],
@@ -311,7 +312,7 @@ async function sendAll(
     } catch (err) {
       if (err instanceof RunDeadline) {
         logger.warn(
-          `SIEM export: the run ended while the ${output.name} output was sending for organization ${org}, ${source}; the batch goes again next run`,
+          `SIEM export: the run ended while the ${output.name} output was sending for organization ${org}, ${source}; the cursor stays`,
         );
         return { kind: "outOfTime", message: OUTPUT_ERROR[output.name] };
       }
@@ -515,6 +516,8 @@ async function exportTarget(
     cutoff: Date;
     deadline: number;
     sendFloorMs: number;
+    /** Nothing was sent yet in this run. */
+    firstSend: boolean;
     limit: number;
   },
 ): Promise<Step> {
@@ -549,6 +552,13 @@ async function exportTarget(
       const send = await sendAll(ctx.outputs, lines, ctx.deadline, org, source);
       const cutKey = `${org}:${source}`;
       if (send.kind === "outOfTime") {
+        // The run's first send had nearly the whole budget: the output hangs
+        // (stdout has no timeout of its own) or cannot take a batch in a run.
+        if (ctx.firstSend) {
+          deadlineCuts.delete(cutKey);
+          await recordFailureSafely(org, source, cursor, ctx.now(), send.message);
+          return { kind: "outputFailed", message: send.message };
+        }
         if (deadlineCuts.get(cutKey) !== cursor) {
           deadlineCuts.set(cutKey, cursor);
           return { kind: "outOfTime" };
@@ -636,6 +646,7 @@ export async function runSiemExport(
           cutoff,
           deadline,
           sendFloorMs,
+          firstSend: remaining === config.maxRowsPerRun,
           limit: Math.min(config.maxRowsPerSource, remaining),
         });
         if (step.kind === "outOfTime") break sources;

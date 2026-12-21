@@ -375,29 +375,38 @@ test("ends the run before a send with too little time left, without a failure", 
   expect(p.last_attempt_at).toEqual(new Date("2026-12-18T00:00:00Z"));
 });
 
-test("a send still working at the run's deadline ends the run without a failure", async () => {
-  progressAt("gateway_call", 10);
-  db.tables.ai_gateway_spend_logs = [spend(11)];
-  // A slow but healthy collector: the send outlasts the 1 s run.
-  const { out } = output(() => new Promise<void>(() => undefined));
-  const result = await run([out], { maxSecondsPerRun: 1 });
-  expect(out.send).toHaveBeenCalledTimes(1);
-  expect(result.errors).toBe(0);
-  expect(result.sent.gateway_call).toBe(0);
-  expect(db.marked).toBe(0);
-  const p = db.progress.get(key(ORG, "gateway_call"))!;
-  expect(p.exported_through).toBe(10);
-  expect(p.last_error).toBeNull();
-});
+/** Takes the audit_ledger batch, then never finishes a later send. */
+const slowAfterFirst = () => {
+  let sends = 0;
+  return output(() => (sends++ === 0 ? Promise.resolve() : new Promise<void>(() => undefined)));
+};
 
-test("a send cut at the deadline twice at the same cursor fails that target only", async () => {
+test("a run's first send still working at the deadline is an output failure for everyone", async () => {
   progressAt("gateway_call", 10);
   db.tables.ai_gateway_spend_logs = [spend(11)];
   const { out } = output(() => new Promise<void>(() => undefined));
-  await run([out], { maxSecondsPerRun: 1 });
-  expect(db.progress.get(key(ORG, "gateway_call"))!.last_error).toBeNull();
   const result = await run([out], { maxSecondsPerRun: 1 });
   expect(result.errors).toBe(1);
+  expect(db.marked).toBeGreaterThan(0);
+  const p = db.progress.get(key(ORG, "gateway_call"))!;
+  expect(p.exported_through).toBe(10);
+  expect(p.last_error).toBe("Could not send to the OTLP collector");
+});
+
+test("a later send cut at the deadline is silent once, then fails that target only", async () => {
+  progressAt("audit_ledger", 10);
+  progressAt("gateway_call", 10);
+  db.tables.audit_ledger = [ledger(11)];
+  db.tables.ai_gateway_spend_logs = [spend(11)];
+  const first = await run([slowAfterFirst().out], { maxSecondsPerRun: 1 });
+  expect(first.sent.audit_ledger).toBe(1);
+  expect(first.errors).toBe(0);
+  expect(db.progress.get(key(ORG, "gateway_call"))!.last_error).toBeNull();
+
+  db.tables.audit_ledger = [ledger(12)];
+  const second = await run([slowAfterFirst().out], { maxSecondsPerRun: 1 });
+  expect(second.sent.audit_ledger).toBe(1);
+  expect(second.errors).toBe(1);
   expect(db.marked).toBe(0);
   const p = db.progress.get(key(ORG, "gateway_call"))!;
   expect(p.exported_through).toBe(10);
