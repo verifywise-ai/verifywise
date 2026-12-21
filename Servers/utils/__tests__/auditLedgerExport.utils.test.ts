@@ -34,6 +34,8 @@ describe("fetchAuditLedgerBatch", () => {
       organizationId: 7,
       entityType: "",
       entryType: "",
+      userName: "",
+      userNamePattern: "%%",
       afterId: 42,
       limit: EXPORT_BATCH_SIZE,
     });
@@ -61,12 +63,24 @@ describe("ledger filter", () => {
       organizationId: 2,
       entityType: "",
       entryType: "",
+      userName: "",
+      userNamePattern: "%%",
     });
     expect(ledgerFilterReplacements(2, { entityType: "vendor", entryType: "event_log" })).toEqual({
       organizationId: 2,
       entityType: "vendor",
       entryType: "event_log",
+      userName: "",
+      userNamePattern: "%%",
     });
+  });
+
+  it("builds a wildcard user-name filter without leaking raw LIKE wildcards", () => {
+    expect(ledgerFilterReplacements(2, { userName: "Ada_%" })).toMatchObject({
+      userName: "Ada_%",
+      userNamePattern: "%Ada%",
+    });
+    expect(LEDGER_FILTER_SQL).toContain("u.name ILIKE :userNamePattern");
   });
 });
 

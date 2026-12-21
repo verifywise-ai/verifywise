@@ -15,16 +15,14 @@ describe("Event logs tenant isolation", () => {
 
     const ownerList = await owner.request.get("/api/logger/events");
     expect(ownerList.status).toBe(200);
-    const ownerItems = Array.isArray(ownerList.body)
-      ? ownerList.body
-      : (ownerList.body?.data ?? []);
+    const ownerItems = ownerList.body?.data?.events ?? [];
     expect(ownerItems.length).toBeGreaterThan(0);
+    expect(ownerList.body?.data?.total).toBeGreaterThan(0);
 
     const attackerList = await attacker.request.get("/api/logger/events");
     expect(attackerList.status).toBe(200);
-    const attackerItems = Array.isArray(attackerList.body)
-      ? attackerList.body
-      : (attackerList.body?.data ?? []);
+    const attackerItems = attackerList.body?.data?.events ?? [];
     expect(attackerItems.length).toBe(0);
+    expect(attackerList.body?.data?.total).toBe(0);
   });
 });
