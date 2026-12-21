@@ -145,6 +145,35 @@ logExport:
   activeDeadlineSeconds: 21600
 
 # ---------------------------------------------------------------------------
+# SIEM export (off by default)
+# ---------------------------------------------------------------------------
+# A worker job every minute sends the audit events of every organization on
+# this deployment to the SIEM of whoever runs it: JSON lines on the worker's
+# stdout and, optionally, OTLP logs to a collector. Use it for a deployment
+# that serves one customer: every organization's events go to the same place.
+# See "Send audit events to your SIEM" in docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md.
+siemExport:
+  enabled: false
+  # JSON lines on the worker's stdout.
+  stdout: true
+  # OTLP logs endpoint, for example http://otel-collector:4318. Empty: off.
+  otlpEndpoint: ""
+  # Headers for the OTLP endpoint, "name=value,name2=value2". Stored in the
+  # chart secret (SIEM_EXPORT_OTLP_HEADERS) and read by the worker from there.
+  otlpHeaders: ""
+  # Send prompts as stored (after the organization's guardrail masking).
+  includePrompts: false
+  # Wait this long before sending a row, so a late commit is not skipped. The
+  # AI Gateway gets it too: its status counts only rows older than this.
+  lagSeconds: 120
+  # Per organization and source, per run.
+  maxRowsPerSource: 2000
+  maxRowsPerRun: 20000
+  maxSecondsPerRun: 45
+  # Where the first run starts: newest (nothing before the switch) or beginning.
+  startFrom: newest
+
+# ---------------------------------------------------------------------------
 # Public frontend URL
 # ---------------------------------------------------------------------------
 # The URL the user's browser hits (used in invite emails, notifications).

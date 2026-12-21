@@ -38,6 +38,22 @@ spec:
         - name: LOG_EXPORT_BUCKET_URL
           value: {{ .Values.logExport.bucketUrl | quote }}
         {{- end }}
+        {{- if (.Values.siemExport | default dict).enabled }}
+        - name: SIEM_EXPORT_ENABLED
+          value: "true"
+        - name: SIEM_EXPORT_STDOUT
+          value: {{ .Values.siemExport.stdout | default false | quote }}
+        - name: SIEM_EXPORT_OTLP
+          value: {{ if .Values.siemExport.otlpEndpoint }}"true"{{ else }}"false"{{ end }}
+        - name: SIEM_EXPORT_INCLUDE_PROMPTS
+          value: {{ .Values.siemExport.includePrompts | default false | quote }}
+        {{- /* The worker's lag, so the card counts as waiting only what the
+        worker would already send. No `default`: it would turn 0 into 120. */}}
+        {{- if and (hasKey .Values.siemExport "lagSeconds") (ne (toString .Values.siemExport.lagSeconds) "") }}
+        - name: SIEM_EXPORT_LAG_SECONDS
+          value: {{ .Values.siemExport.lagSeconds | quote }}
+        {{- end }}
+        {{- end }}
         - name: DB_HOST
           valueFrom:
             configMapKeyRef: { name: verifywise-config, key: DB_HOST }

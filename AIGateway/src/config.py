@@ -79,6 +79,17 @@ class Settings(BaseSettings):
     log_export_enabled: bool = False
     log_export_bucket_url: str = ""
 
+    # SIEM export of audit events (the backend worker's job, Helm siemExport).
+    # The gateway only reports it: GET /log-integrity shows these switches and
+    # how far the export has got (crud/siem_export.py). Off: nothing is read.
+    siem_export_enabled: bool = False
+    siem_export_stdout: bool = True
+    siem_export_otlp: bool = False
+    siem_export_include_prompts: bool = False
+    # Same value as the worker's: a row counts as waiting only once it is older
+    # than this, as the worker sends it no sooner.
+    siem_export_lag_seconds: int = Field(default=120, ge=0)
+
     # Per-organization monthly AI spend ceilings set by the deployment, which an
     # organization's own budget cannot raise (services/spend_quota.py).
     # AI_GATEWAY_QUOTA_TIERS: JSON of tier name to monthly ceiling in USD, e.g.

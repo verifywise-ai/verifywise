@@ -627,6 +627,104 @@ Inspect the object in the bucket. Only if it is a stale partial copy, and the bu
 
 ---
 
+## Send audit events to your SIEM
+
+VerifyWise can send its audit events to your security information and event management system (SIEM): the audit ledger, AI Gateway model calls and guardrail decisions, and Agent Control tool calls and approval decisions. A worker job runs every minute and writes one JSON line per event to the worker's stdout. It can also send the same events as OTLP logs to a collector you run. Events reach the SIEM about two minutes after they are written (`lagSeconds`). A row also waits until every transaction that writes to the database and started before it has finished (on the whole database server, not only VerifyWise), so a long-running write transaction delays the export until it ends.
+
+Delivery is at least once. If an output fails, the batch is sent again on the next run, so a SIEM that needs exact counts should deduplicate on `event_type`, `source_table` and `source_id` (`agent_action` and `agent_action_final` share a row). The export holds nothing back from database cleanup: if it is down for longer than the retention period, the SIEM misses those rows. If the [locked copy of logs](#locked-copy-of-logs) is set up, it still has them.
+
+**Use this only on a deployment that serves one customer.** The export is a deployment switch, not an organization setting. Every organization's events go to the same SIEM, so on a shared deployment one customer's events would reach another party.
+
+Prompts are not sent unless you set `includePrompts`. When you do, they are sent as stored, so they are redacted only as far as the organization's guardrail masking rules go.
+
+### Kubernetes (Helm)
+
+```bash
+helm upgrade --install verifywise ./kubernetes/helm/verifywise \
+  --set siemExport.enabled=true
+```
+
+That writes JSON lines to the worker's stdout, which GKE Cloud Logging, the Datadog agent, Fluent Bit or an OTel Collector DaemonSet already collect.
+
+A line can be up to 256,000 bytes, and events with prompts (`includePrompts`) or large Agent Control arguments often pass 16 KB. The container runtime splits stdout lines longer than 16 KB into partial records (containerd's `max_container_log_line_size`, Docker's json-file driver). Check that your log collector joins partial records back into one line, for example Fluent Bit's `cri` or `docker` multiline parser or the OTel Collector's `container` parser. Otherwise the SIEM gets fragments that are not valid JSON. OTLP output has no such limit, so use it for large events.
+
+To send OTLP as well:
+
+```bash
+helm upgrade --install verifywise ./kubernetes/helm/verifywise \
+  --set siemExport.enabled=true \
+  --set siemExport.otlpEndpoint=http://otel-collector:4318 \
+  --set siemExport.otlpHeaders='Authorization=Bearer <token>'
+```
+
+To send several headers (`name=value,name2=value2`), escape each comma for `--set` (`\,`) or put the value in a values file. If you manage the secret yourself (`secrets.create: false`), add `SIEM_EXPORT_OTLP_HEADERS` to it by hand: the worker's reference is optional, so a missing key fails silently and the headers are not sent.
+
+The values are:
+
+| Value | Default | Meaning |
+|-------|---------|---------|
+| `siemExport.enabled` | `false` | Turn the export on |
+| `siemExport.stdout` | `true` | JSON lines on the worker's stdout |
+| `siemExport.otlpEndpoint` | empty | OTLP logs endpoint; empty means no OTLP output |
+| `siemExport.otlpHeaders` | empty | OTLP headers, `name=value,name2=value2`; kept in the chart secret, not in the Deployment |
+| `siemExport.includePrompts` | `false` | Send prompts as stored |
+| `siemExport.lagSeconds` | `120` | Wait before sending a row |
+| `siemExport.maxRowsPerSource` | `2000` | Per organization and source, per run |
+| `siemExport.maxRowsPerRun` | `20000` | Across everything, per run |
+| `siemExport.maxSecondsPerRun` | `45` | Stop a run after this long |
+| `siemExport.startFrom` | `newest` | `newest` or `beginning` for the first run |
+
+The chart sets all ten `SIEM_EXPORT_*` variables on the worker, `SIEM_EXPORT_ENABLED` on the backend (it schedules the job), and the enabled, stdout, OTLP and prompts switches and `lagSeconds` on the AI Gateway (its status counts an event as waiting only once it is older than the lag).
+
+The backend gets only `SIEM_EXPORT_ENABLED`, so it schedules the job even when another value is wrong (for example an OTLP endpoint that is not a URL). Only the worker checks the full settings: it logs `SIEM export failed: <reason>` every minute and sends nothing. If the log integrity card shows events waiting and nothing sent, check the worker log first.
+
+### Docker Compose
+
+Uncomment the `SIEM_EXPORT_*` lines on the `worker`, `backend` and `ai_gateway` services in `docker-compose.yml`, and set `SIEM_EXPORT_OTLP_HEADERS` in your env file if the endpoint needs headers. The variables are listed in the [configuration reference](CONFIGURATION_REFERENCE.md#siem-export).
+
+### Cloud Logging sink
+
+On GKE, container stdout is already in Cloud Logging. Route the audit events to Pub/Sub with a sink, then read from the topic with your SIEM (Splunk, Chronicle or another):
+
+```bash
+gcloud logging sinks create verifywise-audit \
+  pubsub.googleapis.com/projects/my-project/topics/verifywise-audit \
+  --log-filter='jsonPayload.vw_event="audit"'
+```
+
+Grant the sink's writer identity the Pub/Sub Publisher role on the topic.
+
+### OTel Collector example
+
+For OTLP output, run a collector that accepts OTLP and forwards to your SIEM. This one sends to Splunk HEC:
+
+```yaml
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+exporters:
+  splunk_hec:
+    token: "<hec-token>"
+    endpoint: "https://splunk.example.com:8088/services/collector"
+service:
+  pipelines:
+    logs:
+      receivers: [otlp]
+      exporters: [splunk_hec]
+```
+
+For Datadog, replace the exporter with `datadog` and its `api` key.
+
+### Database timeout
+
+Each run holds a Postgres advisory lock inside one transaction for up to `maxSecondsPerRun` (45 seconds by default), so only one worker replica exports at a time. If your database sets `idle_in_transaction_session_timeout` below that, raise it or lower `maxSecondsPerRun`.
+
+The lock only works on a direct connection. If a pooler in transaction mode (for example PgBouncer) sits between the worker and Postgres, it can hand the lock to another connection and break it. Point the worker at the database directly, or use session pooling.
+
+---
+
 ## Health monitoring
 
 ### Health checks
