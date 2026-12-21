@@ -241,7 +241,7 @@ describe.each(LANGS)("SIEM export card in %s", (lang) => {
     const error = tr(lang, "Could not read the {source} records", {
       source: tr(lang, "audit ledger"),
     });
-    expect(screen.getByText(new RegExp(error.replace(/[()]/g, "\\$&")))).toBeInTheDocument();
+    expect(screen.getByText(error, { exact: false })).toBeInTheDocument();
     expect(screen.queryByText(/audit_ledger/)).not.toBeInTheDocument();
   });
 
