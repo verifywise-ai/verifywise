@@ -2205,6 +2205,10 @@ async function logoutUser(req: Request, res: Response): Promise<any> {
  * cookie that JavaScript cannot read.
  */
 async function getAuthSession(req: Request, res: Response): Promise<Response> {
+  const orgFlags =
+    req.userId && req.organizationId
+      ? await getOrganizationLoginFlags(req.userId, req.organizationId)
+      : null;
   return res.status(200).json(
     STATUS_CODE[200]({
       id: req.userId,
@@ -2212,6 +2216,8 @@ async function getAuthSession(req: Request, res: Response): Promise<Response> {
       organizationId: req.organizationId ?? null,
       tenantId: req.tenantHash ?? null,
       isSuperAdmin: req.isSuperAdmin === true,
+      onboardingStatus: orgFlags?.onboardingStatus ?? "completed",
+      isOrgCreator: orgFlags?.isOrgCreator ?? false,
     }),
   );
 }

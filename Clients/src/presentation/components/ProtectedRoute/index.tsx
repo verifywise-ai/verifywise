@@ -82,7 +82,7 @@ const ProtectedRoute = ({
         data-testid="session-loading"
         sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "100vh" }}
       >
-        <CircularProgress aria-label="Loading session" />
+        <CircularProgress aria-label="Loading" />
       </Box>
     );
   }

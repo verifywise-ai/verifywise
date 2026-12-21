@@ -11,6 +11,8 @@ export interface SessionClaims {
   organizationId: number | null;
   tenantId: string | null;
   isSuperAdmin: boolean;
+  onboardingStatus?: string;
+  isOrgCreator?: boolean;
 }
 
 const initialState = {
@@ -132,6 +134,10 @@ const authSlice = createSlice({
       state.session = action.payload;
       state.isSessionChecked = true;
       state.isSuperAdmin = action.payload?.isSuperAdmin ?? false;
+      if (action.payload?.onboardingStatus !== undefined) {
+        state.onboardingStatus = action.payload.onboardingStatus;
+      }
+      state.isOrgCreator = action.payload?.isOrgCreator ?? false;
     },
     setExpiration: (state, action: PayloadAction<number | null>) => {
       state.expirationDate = action.payload;
