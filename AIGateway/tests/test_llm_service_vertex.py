@@ -173,11 +173,9 @@ async def test_guard_refuses_vertex_without_a_vertex_key(calls, model):
     assert calls == []
 
 
-async def test_guard_covers_fallback_models_and_the_provider_argument(calls):
+async def test_guard_covers_fallback_models(calls):
     with pytest.raises(llm_service.ProviderCallError):
         await llm_service.chat_completion("gpt-4o", MESSAGES, "k", fallback_models=["gpt-4o-mini", "gemini-2.5-flash"])
-    with pytest.raises(llm_service.ProviderCallError):
-        await llm_service.chat_completion("gpt-4o", MESSAGES, "k", custom_llm_provider="vertex_ai")
     assert calls == []
 
 
@@ -614,3 +612,144 @@ async def test_a_vertex_timeout_is_still_a_timeout(network, monkeypatch):
     network.answer = slow
     failures = await _failures(_fresh_vertex("us-central1"))
     assert all(llm_service.is_provider_timeout(f) for f in failures[1:])
+
+
+# ─── extra_params cannot change where a call goes ────────────────────────────
+
+OPENAI = "openai/gpt-4o"
+ORDINARY_PARAMS = {
+    "response_format": {"type": "json_object"}, "seed": 7, "stop": ["END"], "reasoning_effort": "low",
+    "top_k": 5, "presence_penalty": 0.1, "logit_bias": {"1": 2},
+}
+# The first four reached Vertex AI through real LiteLLM (model_list as well as
+# fallbacks makes the call there); api_base and base_url sent the caller's key
+# to the address. The rest are LiteLLM's other routing and credential arguments.
+ROUTING_PARAMS = [
+    {"fallbacks": [GEMINI]},
+    {"fallbacks": [{"model": "gemini-2.5-flash", "vertex_project": "p", "vertex_location": "us-east1"}]},
+    {"context_window_fallback_dict": {OPENAI: GEMINI, "gpt-4o": GEMINI}},
+    {"model_list": [{"model_name": OPENAI, "litellm_params": {"model": GEMINI}}]},
+    {"api_base": "https://us-central1-aiplatform.googleapis.com/v1"},
+    {"base_url": "https://us-central1-aiplatform.googleapis.com/v1"},
+    {"fallbacks": [{"model": "gemini-2.5-flash", "vertex_credentials": "/etc/key.json"}]},
+    {"custom_llm_provider": "vertex_ai"},
+    {"vertex": IDENTITY},
+    {"vertex_project": "p"},
+    {"vertex_credentials": "/etc/key.json"},
+    {"content_policy_fallbacks": [{OPENAI: [GEMINI]}]},
+    {"extra_body": {"model": GEMINI}},
+    {"extra_headers": {"authorization": "x"}},
+    {"litellm_params": {"model": GEMINI}},
+    {"kwargs": {"fallbacks": [GEMINI]}},
+    {"metadata": {"fallbacks": [GEMINI]}},
+    {"litellm_credential_name": "x"},
+    {"deployment_id": GEMINI},
+    {"model": GEMINI},
+    {"fallback_models": [GEMINI]},
+    {"stream": True},
+]
+
+
+@pytest.fixture
+def host_identity(network, monkeypatch):
+    """A gateway host that has a Google Cloud identity; counts who asks for it.
+    The other provider answers that the prompt is too long, so that every kind
+    of fallback LiteLLM knows would be tried."""
+    import google.auth
+
+    credentials = MagicMock(token="host-token", expired=False, quota_project_id=None)
+    find = MagicMock(return_value=(credentials, "host-project"))
+    monkeypatch.setattr(google.auth, "default", find)
+
+    def answer(request):
+        if "aiplatform" in request.url.host:
+            return _google_answers(request)
+        return httpx.Response(400, json={"error": {
+            "message": "This model's maximum context length is 10 tokens.",
+            "type": "invalid_request_error", "code": "context_length_exceeded",
+        }})
+
+    network.answer = answer
+    network.identity = find
+    return network
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("extra", ROUTING_PARAMS, ids=lambda extra: next(iter(extra)))
+async def test_extra_params_cannot_route_a_call(host_identity, extra, stream):
+    """Past the route's own check: llm_service refuses by itself, both as
+    extra_params and, where it is not one of its own arguments, as a keyword."""
+    async def call(**kwargs):
+        if stream:
+            return await _drain(llm_service.stream_chat_completion(OPENAI, MESSAGES, "k", **kwargs))
+        return await llm_service.chat_completion(OPENAI, MESSAGES, "k", **kwargs)
+
+    with pytest.raises(llm_service.UnsupportedParameterError):
+        await call(extra_params=extra)
+    if not set(extra) & {"api_base", "vertex", "model", "fallback_models", "stream"}:
+        with pytest.raises(llm_service.UnsupportedParameterError):
+            await call(**extra)
+
+    request = SimpleNamespace(headers={"x-provider-key": "k"})
+    body = completions_router.CompletionRequest(
+        model=OPENAI, messages=MESSAGES, stream=stream, extra_params=extra,
+    )
+    with pytest.raises(HTTPException) as exc:
+        await completions_router.chat_completions(request, body)
+    assert exc.value.status_code == 400
+    assert next(iter(extra)) in exc.value.detail
+
+    assert host_identity.sent == []
+    host_identity.identity.assert_not_called()
+    assert host_identity.refreshed == 0
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_ordinary_extra_params_pass_through(calls, stream):
+    request = SimpleNamespace(headers={"x-provider-key": "k"})
+    body = completions_router.CompletionRequest(
+        model=OPENAI, messages=MESSAGES, stream=stream, temperature=0.9,
+        extra_params={**ORDINARY_PARAMS, "temperature": 0.2},
+    )
+    response = await completions_router.chat_completions(request, body)
+    expected = {
+        "model": OPENAI, "messages": MESSAGES, "api_key": "k", "timeout": TIMEOUT, "drop_params": True,
+        # extra_params win over the named fields, as before
+        **ORDINARY_PARAMS, "temperature": 0.2,
+    }
+    if stream:
+        await _drain_response(response)
+        expected.update(stream=True, stream_options={"include_usage": True})
+    else:
+        expected["num_retries"] = 0
+    assert calls == [expected]
+
+
+async def test_values_of_allowed_params_do_not_route_a_call(host_identity):
+    hostile = {"model": GEMINI, "fallbacks": [GEMINI], "custom_llm_provider": "vertex_ai", "vertex_project": "p"}
+    for name in sorted(llm_service.MODEL_PARAMS):
+        for value in (hostile, [hostile]):
+            for call in (
+                lambda: llm_service.chat_completion(OPENAI, MESSAGES, "k", extra_params={name: value}),
+                lambda: _drain(llm_service.stream_chat_completion(OPENAI, MESSAGES, "k", extra_params={name: value})),
+            ):
+                try:
+                    await call()
+                except Exception:
+                    pass
+    assert host_identity.sent  # some of them did reach the other provider
+    assert [r.url for r in host_identity.sent if "googleapis" in r.url.host] == []
+    host_identity.identity.assert_not_called()
+
+
+async def test_fallback_models_still_work(host_identity):
+    with pytest.raises(llm_service.ProviderCallError):
+        await llm_service.chat_completion(OPENAI, MESSAGES, "k", fallback_models=["openai/gpt-4o-mini"])
+    assert [json.loads(r.content)["model"] for r in host_identity.sent] == ["gpt-4o", "gpt-4o-mini"]
+
+
+async def test_embedding_takes_no_extra_params(host_identity):
+    for extra in ({"fallbacks": [GEMINI]}, {"extra_params": {"fallbacks": [GEMINI]}}):
+        with pytest.raises(TypeError):
+            await llm_service.embedding("text-embedding-3-small", ["a"], "k", **extra)
+    assert host_identity.sent == []

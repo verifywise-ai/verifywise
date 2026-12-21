@@ -9,7 +9,9 @@ from pydantic import BaseModel
 from services.cost_service import estimate_prompt_cost
 from services.llm_service import (
     ProviderCallError,
+    UnsupportedParameterError,
     chat_completion,
+    check_model_params,
     embedding,
     stream_chat_completion,
 )
@@ -137,11 +139,11 @@ async def chat_completions(request: Request, body: CompletionRequest):
         kwargs["tool_choice"] = body.tool_choice
     if body.top_p is not None:
         kwargs["top_p"] = body.top_p
-    if body.extra_params:
-        # A project, region and credentials only come from a stored provider key
-        if any(name.startswith("vertex") for name in body.extra_params):
-            raise HTTPException(status_code=400, detail="extra_params cannot set Vertex AI parameters")
-        kwargs.update(body.extra_params)
+    try:
+        # llm_service checks them too; a stream could no longer answer 400 there
+        check_model_params(body.extra_params or {})
+    except UnsupportedParameterError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
     if body.stream:
         return StreamingResponse(
@@ -149,6 +151,7 @@ async def chat_completions(request: Request, body: CompletionRequest):
                 model=body.model,
                 messages=body.messages,
                 api_key=api_key,
+                extra_params=body.extra_params,
                 **kwargs,
             ),
             media_type="text/event-stream",
@@ -161,12 +164,15 @@ async def chat_completions(request: Request, body: CompletionRequest):
             api_key=api_key,
             num_retries=body.num_retries,
             fallback_models=body.fallback_models,
+            extra_params=body.extra_params,
             **kwargs,
         )
     except ProviderCallError as failure:
         return _provider_error(failure, api_key)
     # With fallbacks another model may have answered, so what it dropped is unknown
-    result["dropped_params"] = [] if body.fallback_models else _dropped_params(body.model, kwargs)
+    result["dropped_params"] = (
+        [] if body.fallback_models else _dropped_params(body.model, {**kwargs, **(body.extra_params or {})})
+    )
     return result
 
 

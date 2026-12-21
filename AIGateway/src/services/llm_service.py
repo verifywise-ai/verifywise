@@ -32,6 +32,28 @@ class ProviderCallError(Exception):
         self.cause = cause
 
 
+# The parameters a caller may add to a chat call: what the model should do, never
+# where the call goes. LiteLLM takes hundreds of other arguments, and some of them
+# (fallbacks, model_list, context_window_fallback_dict, base_url) add a second
+# call or change its model, address or credentials, past the checks made here.
+# So this is a list of what is allowed, and a new LiteLLM argument stays refused.
+MODEL_PARAMS = frozenset({
+    "temperature", "top_p", "top_k", "min_p", "n", "stop", "seed",
+    "max_tokens", "max_completion_tokens",
+    "presence_penalty", "frequency_penalty", "repetition_penalty",
+    "logit_bias", "logprobs", "top_logprobs",
+    "response_format", "reasoning_effort", "thinking", "verbosity",
+    "modalities", "audio", "prediction", "web_search_options",
+    "tools", "tool_choice", "parallel_tool_calls", "functions", "function_call",
+    "user", "safety_identifier", "service_tier", "store",
+    "prompt_cache_key", "prompt_cache_retention", "safety_settings",
+})
+
+
+class UnsupportedParameterError(ValueError):
+    """A call parameter outside MODEL_PARAMS. The message is safe to show."""
+
+
 class VertexCallError(Exception):
     """A failed Vertex AI call, with an error text free of key material."""
 
@@ -137,10 +159,18 @@ def _provider_route(
     return {"model": model, "api_key": api_key}
 
 
-def _refuse_vertex_override(kwargs: dict, api_base: str | None) -> None:
-    """custom_llm_provider would send any model name to Vertex AI."""
-    if not api_base and str(kwargs.get("custom_llm_provider") or "").startswith(VERTEX_PROVIDER):
-        raise VertexConfigError("Vertex AI needs a Google Vertex AI key.")
+def check_model_params(params: dict) -> None:
+    """Refuse a parameter that is not in MODEL_PARAMS."""
+    refused = sorted(str(name) for name in params if name not in MODEL_PARAMS)
+    if refused:
+        raise UnsupportedParameterError(f"Unsupported model parameters: {', '.join(refused)}")
+
+
+def _model_params(kwargs: dict, extra_params: dict | None) -> dict:
+    """The model parameters of a call, checked; extra_params win over the named ones."""
+    params = {**kwargs, **(extra_params or {})}
+    check_model_params(params)
+    return _plain_numbers(params)
 
 
 @contextmanager
@@ -193,6 +223,7 @@ async def chat_completion(
     fallback_models: list[str] | None = None,
     api_base: str | None = None,
     vertex: dict | None = None,
+    extra_params: dict | None = None,
     **kwargs,
 ) -> dict:
     """
@@ -202,6 +233,7 @@ async def chat_completion(
     base URL and costs $0; without it the LiteLLM kwargs carry no api_base.
     With vertex (a resolved endpoint's project, region and credentials) it goes
     to Google Vertex AI; api_key is not used.
+    kwargs and extra_params (a caller's own dict) may only hold MODEL_PARAMS.
 
     Returns:
         {
@@ -212,6 +244,7 @@ async def chat_completion(
             "usage": {"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30}
         }
     """
+    params = _model_params(kwargs, extra_params)
     call_kwargs = {
         "messages": messages,
         "num_retries": num_retries,
@@ -219,11 +252,10 @@ async def chat_completion(
         # Silently drop any parameters the target model does not support
         # (e.g. temperature for o1/o3 reasoning models, max_tokens for some providers).
         "drop_params": True,
-        **_plain_numbers(kwargs),
+        **params,
     }
     client = _custom_client(api_key, api_base) if api_base else None
     try:
-        _refuse_vertex_override(kwargs, api_base)
         call_kwargs.update(_provider_route(model, api_key, api_base, client, vertex))
         if fallback_models:
             call_kwargs["fallbacks"] = [
@@ -315,6 +347,7 @@ async def stream_chat_completion(
     api_key: str,
     api_base: str | None = None,
     vertex: dict | None = None,
+    extra_params: dict | None = None,
     **kwargs,
 ) -> AsyncIterator[str]:
     """
@@ -328,9 +361,10 @@ async def stream_chat_completion(
     but the cost is always $0. stream_options is not sent there (some servers
     reject it), so usage comes from the server's own chunk or the estimate.
 
-    With vertex the call goes to Google Vertex AI, as in chat_completion.
+    With vertex the call goes to Google Vertex AI, and extra_params are checked,
+    as in chat_completion.
     """
-    _refuse_vertex_override(kwargs, api_base)
+    params = _model_params(kwargs, extra_params)
     client = _custom_client(api_key, api_base) if api_base else None
     call_kwargs = dict(
         messages=messages,
@@ -339,14 +373,14 @@ async def stream_chat_completion(
         drop_params=True,
         # Per read for a stream: the wait for the first and for each next chunk.
         timeout=settings.llm_request_timeout_seconds,
-        **_plain_numbers(kwargs),
+        **params,
     )
     call_kwargs.update(_provider_route(model, api_key, api_base, client, vertex))
     if client is not None:
         del call_kwargs["stream_options"]
     try:
         with _vertex_errors(model, vertex):
-            async for chunk in _stream_and_bill(model, messages, call_kwargs, api_base, vertex, kwargs):
+            async for chunk in _stream_and_bill(model, messages, call_kwargs, api_base, vertex, params):
                 yield chunk
     finally:
         if client is not None:
