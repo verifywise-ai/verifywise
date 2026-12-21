@@ -221,6 +221,11 @@ services:
       # Optional second database that keeps a copy of every log seal (set up
       # with AIGateway/scripts/log_seal_anchor.sql). Empty: off.
       - LOG_SEAL_ANCHOR_DATABASE_URL=${LOG_SEAL_ANCHOR_DATABASE_URL:-}
+      # Lets a Google Vertex AI key without a service account key use the gateway's
+      # own Google Cloud identity. Admins of every organization on this deployment
+      # can then call Vertex AI as the gateway, so keep it for single-organization
+      # deployments.
+      - VERTEX_SERVER_IDENTITY_ENABLED=${VERTEX_SERVER_IDENTITY_ENABLED:-false}
       # The locked copy switch, which turns on the cleanup hold.
       - LOG_EXPORT_ENABLED=${LOG_EXPORT_ENABLED:-false}
       - LOG_EXPORT_BUCKET_URL=${LOG_EXPORT_BUCKET_URL:-}
