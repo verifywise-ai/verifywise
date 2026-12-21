@@ -610,6 +610,8 @@ export const de: Record<string, string> = {
   "Live updates": "Live-Aktualisierungen",
   "Lower values are more focused, higher values are more creative":
     "Niedrigere Werte sind fokussierter, höhere Werte sind kreativer",
+  "Create the endpoint for your key on the Endpoints page.":
+    "Erstellen Sie den Endpunkt für Ihren Schlüssel auf der Seite „Endpunkte“.",
   "No API keys available. Complete step 1 first.":
     "Keine API-Schlüssel verfügbar. Schritt 1 zuerst abschließen.",
   "No API keys available. Go to Settings to add one first.":
@@ -716,6 +718,7 @@ export const de: Record<string, string> = {
   "This setting applies to both AI Gateway log types.":
     "Diese Einstellung gilt für beide Protokolltypen des AI Gateway.",
   "Delete records": "Datensätze löschen",
+  "Failed to create API key": "API-Schlüssel konnte nicht erstellt werden",
   "Failed to save settings": "Einstellungen konnten nicht gespeichert werden",
   "Edit prompt messages, test with variables, and publish versions.":
     "Prompt-Nachrichten bearbeiten, mit Variablen testen und Versionen veröffentlichen.",
@@ -1575,6 +1578,8 @@ export const fr: Record<string, string> = {
   "Live updates": "Mises à jour en direct",
   "Lower values are more focused, higher values are more creative":
     "Les valeurs basses sont plus ciblées, les valeurs élevées sont plus créatives",
+  "Create the endpoint for your key on the Endpoints page.":
+    "Créez le point de terminaison de votre clé sur la page Points de terminaison.",
   "No API keys available. Complete step 1 first.":
     "Aucune clé API disponible. Terminez d'abord l'étape 1.",
   "No API keys available. Go to Settings to add one first.":
@@ -1681,6 +1686,7 @@ export const fr: Record<string, string> = {
   "This setting applies to both AI Gateway log types.":
     "Ce paramètre s'applique aux deux types de journaux de l'AI Gateway.",
   "Delete records": "Supprimer les enregistrements",
+  "Failed to create API key": "Impossible de créer la clé API",
   "Failed to save settings": "Impossible d'enregistrer les paramètres",
   "Edit prompt messages, test with variables, and publish versions.":
     "Modifiez les messages du prompt, testez avec des variables et publiez des versions.",
@@ -2538,6 +2544,8 @@ export const es: Record<string, string> = {
   "Live updates": "Actualizaciones en directo",
   "Lower values are more focused, higher values are more creative":
     "Los valores más bajos son más enfocados, los más altos son más creativos",
+  "Create the endpoint for your key on the Endpoints page.":
+    "Cree el endpoint para su clave en la página Endpoints.",
   "No API keys available. Complete step 1 first.":
     "No hay claves de API disponibles. Complete primero el paso 1.",
   "No API keys available. Go to Settings to add one first.":
@@ -2645,6 +2653,7 @@ export const es: Record<string, string> = {
   "This setting applies to both AI Gateway log types.":
     "Este ajuste se aplica a ambos tipos de registros del AI Gateway.",
   "Delete records": "Eliminar registros",
+  "Failed to create API key": "No se pudo crear la clave de API",
   "Failed to save settings": "No se pudo guardar la configuración",
   "Edit prompt messages, test with variables, and publish versions.":
     "Edite los mensajes del prompt, pruebe con variables y publique versiones.",

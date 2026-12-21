@@ -237,7 +237,7 @@ describe("OnboardingOverlay", () => {
     expect(screen.queryByRole("option", { name: "Google Vertex AI" })).not.toBeInTheDocument();
   });
 
-  it("offers no Vertex AI key while no provider is chosen", async () => {
+  it("offers no key of a provider set up in Settings while no provider is chosen", async () => {
     const base = mockGet.getMockImplementation() as (url: string) => unknown;
     const key = (id: number, key_name: string, provider: string) => ({
       id,
@@ -271,8 +271,44 @@ describe("OnboardingOverlay", () => {
       fireEvent.mouseDown(screen.getAllByRole("combobox")[2]);
       expect(screen.getByRole("option", { name: "Prod key (openai)" })).toBeInTheDocument();
     });
-    expect(screen.getByRole("option", { name: "Lab server (custom_openai)" })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /vertex_ai/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("option", { name: /vertex_ai|custom_openai/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["Google Vertex AI", [{ provider: "vertex_ai", is_active: true }], true],
+    ["custom server", [{ provider: "custom_openai", is_active: true }], true],
+    ["inactive Vertex AI", [{ provider: "vertex_ai", is_active: false }], false],
+  ])("points to the Endpoints page when there is only a %s key", async (_name, rows, pointed) => {
+    const base = mockGet.getMockImplementation() as (url: string) => unknown;
+    const keys = rows.map((row, i) => ({ id: i + 1, key_name: `Key ${i}`, ...row }));
+    mockGet.mockImplementation((url: string) =>
+      url.includes("/ai-gateway/keys") ? Promise.resolve({ data: { data: keys } }) : base(url),
+    );
+    renderWithProviders(
+      <OnboardingOverlay
+        setupStatus={{ ...noneComplete, hasApiKey: true }}
+        onGetStarted={onGetStarted}
+        onStepCompleted={onStepCompleted}
+      />,
+    );
+    fireEvent.click(screen.getByText("Create an endpoint"));
+
+    const stepOne = "No API keys available. Complete step 1 first.";
+    if (!pointed) {
+      expect(await screen.findByText(stepOne)).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Go to Endpoints" })).not.toBeInTheDocument();
+      return;
+    }
+    expect(await screen.findByRole("link", { name: "Go to Endpoints" })).toHaveAttribute(
+      "href",
+      "/ai-gateway/endpoints",
+    );
+    expect(
+      screen.getByText("Create the endpoint for your key on the Endpoints page."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(stepOne)).not.toBeInTheDocument();
   });
 
   it("creates an API key and calls onStepCompleted", async () => {
