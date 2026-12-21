@@ -11,7 +11,7 @@ scikit-learn>=1.9.1
 fairlearn>=0.15.0
 
 # Deep learning and transformers
-torch>=2.15.0,<3.0.0
+torch>=2.16.0,<3.0.0
 transformers>=5.17.0
 sentence-transformers>=6.3.0
 # huggingface-hub 1.16.3+ (and the whole 2.x line, e.g. 2.4.0) requires click>=8.4.2,
