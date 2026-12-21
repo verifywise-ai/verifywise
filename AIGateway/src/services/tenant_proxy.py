@@ -642,6 +642,9 @@ async def tenant_embedding(
     """Proxy a tenant-authenticated embedding request."""
     endpoint = await resolve_endpoint(organization_id, endpoint_slug, role_id)
 
+    if endpoint.get("vertex"):
+        check_embedding_input(endpoint["model"], input_data)
+
     # Guardrails on input
     if isinstance(input_data, list):
         scanned_items = []
@@ -656,9 +659,6 @@ async def tenant_embedding(
             organization_id, [{"role": "user", "content": input_data}], endpoint["id"]
         )
         final_input = msgs[0].get("content", input_data)
-
-    if endpoint.get("vertex"):
-        check_embedding_input(final_input)
 
     # Cost estimation + budget
     cost_text = " ".join(final_input) if isinstance(final_input, list) else final_input

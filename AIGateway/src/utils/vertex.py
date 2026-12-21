@@ -27,6 +27,10 @@ MAX_LOCATION_LENGTH = 40
 CALL_FAILED = "The Vertex AI call failed."
 STORAGE_LINK_REFUSED = "Cloud Storage links (gs://) are not allowed on Google Vertex AI endpoints."
 FILE_ID_REFUSED = "Encoded file IDs are not allowed on Google Vertex AI endpoints."
+TOKENS_REFUSED = "Google Vertex AI embedding models take text, not token IDs."
+# Each input is a call of its own on the models that take one input per call
+MAX_SINGLE_INPUTS = 100
+TOO_MANY_INPUTS = f"Send at most {MAX_SINGLE_INPUTS} texts per request to this model."
 
 _OPTIONAL_FIELDS = ("project_id", "private_key_id", "client_id")
 _PROJECT = re.compile(r"(?:[a-z0-9.-]+:)?[a-z][a-z0-9-]{4,28}[a-z0-9]")
@@ -211,10 +215,21 @@ def check_messages(messages) -> None:
             raise VertexRequestError(FILE_ID_REFUSED)
 
 
-def check_embedding_input(value) -> None:
-    """Refuse embedding input that makes Google open a Cloud Storage object.
+def takes_one_embedding_input(model: str) -> bool:
+    """Whether a Vertex embedding call must hold one input.
 
-    Here LiteLLM also turns a text that starts with gs:// into a file.
+    Google takes one text per call for gemini-embedding-001, and answers a
+    gemini-embedding-2 call with one vector however many inputs it holds.
+    """
+    return model.startswith(f"{VERTEX_PROVIDER}/gemini-embedding")
+
+
+def check_embedding_input(model: str, value) -> None:
+    """Refuse embedding input that Vertex AI must not or cannot take.
+
+    A Cloud Storage object is not opened, as in check_messages; here LiteLLM
+    also turns a text that starts with gs:// into a file. Token IDs reach
+    Google as numbers where it expects text.
     """
     for field, item in _strings(value):
         if field is None or field in _TEXT_FIELDS:
@@ -223,6 +238,11 @@ def check_embedding_input(value) -> None:
             refused = _has_storage_link(item)
         if refused:
             raise VertexRequestError(STORAGE_LINK_REFUSED)
+    if isinstance(value, list):
+        if any(isinstance(item, (int, list)) for item in value):
+            raise VertexRequestError(TOKENS_REFUSED)
+        if len(value) > MAX_SINGLE_INPUTS and takes_one_embedding_input(model):
+            raise VertexRequestError(TOO_MANY_INPUTS)
 
 
 def safe_error_text(text: str, credentials: Optional[str]) -> str:

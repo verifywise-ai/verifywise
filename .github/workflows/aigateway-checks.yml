@@ -151,6 +151,7 @@ jobs:
             tests/test_endpoint_vertex_provider.py \
             tests/test_llm_service_vertex.py \
             tests/test_vertex_storage_links.py \
+            tests/test_vertex_gemini_embeddings.py \
             tests/test_change_history_columns.py \
             tests/test_proxy_auth.py \
             tests/test_proxy_stream_abort.py \

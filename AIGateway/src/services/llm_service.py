@@ -22,9 +22,13 @@ from utils.vertex import (
     region_problem,
     resolves_to_vertex,
     safe_error_text,
+    takes_one_embedding_input,
 )
 
 logger = logging.getLogger("uvicorn")
+
+# Calls at a time for an embedding request that is split into one call per input
+EMBEDDING_CONCURRENCY = 5
 
 
 class ProviderCallError(Exception):
@@ -307,6 +311,37 @@ async def chat_completion(
     return result
 
 
+async def _embed_batches(batches: list, call_kwargs: dict) -> list:
+    """LiteLLM's response to each batch, in order. The first failure cancels the other calls."""
+    slots = asyncio.Semaphore(EMBEDDING_CONCURRENCY)
+
+    async def embed(batch):
+        async with slots:
+            return await litellm.aembedding(input=batch, **call_kwargs)
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(embed(batch)) for batch in batches]
+    except ExceptionGroup as failed:
+        raise failed.exceptions[0] from None
+    return [task.result() for task in tasks]
+
+
+def _merged_embeddings(bodies: list[dict]) -> dict:
+    """One OpenAI embeddings body for calls that held one input each."""
+    first, *others = bodies
+    if not others:
+        return first
+    usage = {
+        **first["usage"],
+        **{name: sum(body["usage"][name] for body in bodies) for name in ("prompt_tokens", "total_tokens")},
+        # Describes a single call
+        "prompt_tokens_details": None,
+    }
+    data = [{**body["data"][0], "index": index} for index, body in enumerate(bodies)]
+    return {**first, "data": data, "usage": usage}
+
+
 async def embedding(
     model: str,
     input_text: list[str],
@@ -315,29 +350,31 @@ async def embedding(
     vertex: dict | None = None,
 ) -> dict:
     if vertex is not None:
-        check_embedding_input(input_text)
+        check_embedding_input(model, input_text)
     client = _custom_client(api_key, api_base) if api_base else None
+    # One call holds every input, unless the model takes one at a time
+    split = vertex is not None and isinstance(input_text, list) and takes_one_embedding_input(model)
+    batches = [[item] for item in input_text] if split and len(input_text) > 1 else [input_text]
     call_kwargs = {
-        "input": input_text,
         "timeout": settings.llm_request_timeout_seconds,
         **_provider_route(model, api_key, api_base, client, vertex),
     }
     try:
         with _vertex_errors(model, vertex):
-            response = await _within_deadline(litellm.aembedding(**call_kwargs), model)
+            responses = await _within_deadline(_embed_batches(batches, call_kwargs), model)
     finally:
         if client is not None:
             await client.close()
     cost = 0.0
     if not api_base:
         try:
-            cost = _response_cost(response, model, vertex)
+            cost = sum(_response_cost(response, model, vertex) for response in responses)
         except Exception:
             cost = 0.0
     cost = _safe_cost(cost)
     _warn_if_unpriced(model, vertex, cost)
     return {
-        "response": response.model_dump(),
+        "response": _merged_embeddings([response.model_dump() for response in responses]),
         "cost_usd": cost,
         "model": model,
     }

@@ -957,7 +957,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
         scanned_texts.append(scanned[0].get("content", text_item))
 
     if endpoint.get("vertex"):
-        check_embedding_input(scanned_texts)
+        check_embedding_input(endpoint["model"], scanned_texts)
 
     # Cost estimation + spend limits + budget
     embedded = [{"role": "user", "content": " ".join(scanned_texts)}]
