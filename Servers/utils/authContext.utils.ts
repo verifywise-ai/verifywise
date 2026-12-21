@@ -154,6 +154,21 @@ export async function getCachedAuthContext(
   return request;
 }
 
+/**
+ * Runs `fn` after the transaction commits, or immediately when no real
+ * Sequelize transaction is present (e.g. lightweight unit-test mocks).
+ */
+export function afterCommitOrNow(
+  transaction: { afterCommit?: (fn: () => void) => void } | undefined,
+  fn: () => void,
+): void {
+  if (transaction && typeof transaction.afterCommit === "function") {
+    transaction.afterCommit(fn);
+  } else {
+    fn();
+  }
+}
+
 /** Invalidate the cached context for one (user, organization) pair. */
 export function invalidateAuthContext(userId: number, organizationId: number | null): void {
   const key = cacheKey(userId, organizationId);
