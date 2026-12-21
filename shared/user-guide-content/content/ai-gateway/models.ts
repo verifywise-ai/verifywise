@@ -105,7 +105,11 @@ export const aiGatewayModelsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each row in the model table has an **Add** button on the right side. Clicking it opens the Endpoints page with the **Add endpoint** form filled in with that provider and model. If you have exactly one active API key for the provider, it is selected too. Give the endpoint a name and click **Create endpoint**. Models an endpoint cannot use, such as embedding models or models from a provider you cannot add a key for, open an empty form with a note saying so.',
+      text: 'Each row in the model table has an **Add** button on the right side. Clicking it opens the Endpoints page with the **Add endpoint** form filled in with that provider and model. If you have exactly one active API key for the provider, it is selected too. Give the endpoint a name and click **Create endpoint**. Models an endpoint cannot use, such as models from a provider you cannot add a key for, open an empty form with a note saying so. Embedding models work here only for Google Vertex AI.',
+    },
+    {
+      type: 'paragraph',
+      text: 'The catalog lists Google Vertex AI models under several provider names that start with vertex_ai, such as vertex_ai-anthropic_models. One Google Vertex AI key covers them all, and **Add** picks that provider for you. Endpoints can use the Gemini, Claude and Google text embedding models among them.',
     },
     {
       type: 'callout',
@@ -185,7 +189,7 @@ export const aiGatewayModelsContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      text: 'Cost estimates are based on published per-token pricing from each provider. Actual costs may differ if your provider offers volume discounts, committed use pricing or if token counts vary from your estimates.',
+      text: 'Cost estimates are based on published per-token pricing from each provider. Actual costs may differ if your provider offers volume discounts, committed use pricing or if token counts vary from your estimates. Google also charges more for some Vertex AI models in regional and multi-region locations, which the estimate does not include.',
     },
     {
       type: 'heading',
@@ -286,7 +290,7 @@ export const aiGatewayModelsContent: ArticleContent = {
       items: [
         { title: 'OpenAI', description: 'GPT-4o, GPT-4o Mini, o1, o3 and more' },
         { title: 'Anthropic', description: 'Claude Opus, Sonnet, Haiku families' },
-        { title: 'Google', description: 'Gemini Pro, Flash, Nano models' },
+        { title: 'Google', description: 'Gemini Pro, Flash, Nano models, also on Vertex AI' },
         { title: 'Mistral', description: 'Mistral Large, Medium, Small' },
         { title: 'xAI', description: 'Grok models' },
         { title: 'Meta', description: 'Llama models via various hosts' },
@@ -298,7 +302,7 @@ export const aiGatewayModelsContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      text: 'Browsing the model catalog doesn\'t require provider API keys. Keys are only needed when you create an endpoint and start routing requests through the gateway. Some providers in the catalog, such as Azure OpenAI and Amazon Bedrock, can\'t be used for endpoints yet because they need more than an API key.',
+      text: 'Browsing the model catalog doesn\'t require provider API keys. Keys are only needed when you create an endpoint and start routing requests through the gateway. Some providers in the catalog, such as Azure OpenAI and Amazon Bedrock, can\'t be used for endpoints yet.',
     },
     {
       type: 'heading',

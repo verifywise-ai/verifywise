@@ -23,7 +23,7 @@ export const endpointsContent: ArticleContent = {
       items: [
         { text: 'Click "Add endpoint" in the top right' },
         { text: 'Enter a display name (e.g., "Production GPT-4o"). A URL-safe slug is generated automatically.' },
-        { text: 'Select a provider, then a model. The model list shows the chat models for that provider.' },
+        { text: 'Select a provider, then a model. The model list shows the chat models for that provider and, for Google Vertex AI, its text embedding models too.' },
         { text: 'Select an API key to authenticate with the provider. If no keys are available, add one in Settings first.' },
         { text: 'Optionally set max tokens, temperature, system prompt and rate limit (RPM).' },
         { text: 'Optionally select a fallback endpoint (used if the primary provider is down).' },
@@ -111,15 +111,16 @@ export const endpointsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'An endpoint uses a stored provider API key, so it can call models from these providers. The model dropdown lists the chat models available for the selected provider:',
+      text: 'An endpoint uses a stored provider API key, so it can call models from these providers. The model dropdown lists the models available for the selected provider:',
     },
     {
       type: 'bullet-list',
       items: [
         { bold: 'Direct providers', text: 'OpenAI, Anthropic, Google Gemini, Mistral, xAI, Cohere' },
         { bold: 'Aggregators', text: 'OpenRouter, Together AI' },
+        { bold: 'Google Cloud', text: 'Google Vertex AI, for Gemini, Claude and Google text embedding models' },
         { bold: 'Your own server', text: 'Any server that speaks the OpenAI API, such as vLLM, through the Custom (OpenAI-compatible) provider' },
-        { bold: 'Not supported yet', text: 'AWS Bedrock, Azure OpenAI and Google Vertex AI, which need cloud credentials as well as a key' },
+        { bold: 'Not supported yet', text: 'AWS Bedrock and Azure OpenAI' },
       ],
     },
     {
@@ -127,6 +128,35 @@ export const endpointsContent: ArticleContent = {
       variant: 'tip',
       title: 'Model format',
       text: 'Models follow the LiteLLM format: "provider/model-name" (e.g., "openai/gpt-4o", "anthropic/claude-sonnet-4-20250514"). For OpenRouter, use "openrouter/provider/model" (e.g., "openrouter/meta-llama/llama-3.3-70b-instruct").',
+    },
+    {
+      type: 'heading',
+      id: 'vertex-ai',
+      level: 3,
+      text: 'Using Google Vertex AI',
+    },
+    {
+      type: 'ordered-list',
+      items: [
+        { text: 'Add a Google Vertex AI key with your project and region. See [[Settings]](ai-gateway/settings) for the Google Cloud steps.' },
+        { text: 'Create an endpoint, choose Google Vertex AI as the provider and pick a Gemini, Claude or text embedding model.' },
+        { text: 'Select the key. The endpoint calls the model in that key\'s project and region.' },
+        { text: 'For a chat model, send a test message from the Playground.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'Chat completions, with or without streaming, and embeddings work through virtual keys. Guardrails, budgets, rate limits, role access, logs and fallback endpoints apply as they do for other providers. Other Vertex AI models, such as Llama, Mistral, tuned models and models you deployed yourself, can\'t be used. LLM Evals does not use Google Vertex AI keys.',
+    },
+    {
+      type: 'paragraph',
+      text: 'If the first request fails, check three things in Google Cloud: the service account has the Vertex AI User role (`roles/aiplatform.user`), the model is offered in the key\'s region and, for Claude, the model is enabled in Model Garden.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: 'Cost can differ from your invoice',
+      text: 'The gateway calculates cost from list prices. Google charges more for some models in regional and multi-region locations, so the logged cost can be lower than your invoice there. Budgets and spend limits count the logged cost.',
     },
     {
       type: 'heading',
