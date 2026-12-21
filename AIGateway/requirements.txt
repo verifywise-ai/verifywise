@@ -55,7 +55,7 @@ filelock>=4.5.0,<4.5.1
 # keyword-only, and FastAPI 0.165.0-0.165.1 called it positionally. All three OTel
 # packages must be bumped together because opentelemetry-sdk pins opentelemetry-api==X.Y.Z.
 opentelemetry-api>=1.46.1,<1.47
-opentelemetry-sdk>=1.46.1,<1.47
+opentelemetry-sdk>=1.46.2,<1.47
 opentelemetry-exporter-otlp-proto-http>=1.46.1,<1.47
 # LoggingHandler lives here since 1.46 removed it from the SDK. 0.67b is the
 # release line that goes with 1.46.
