@@ -19,7 +19,14 @@ function wrapper({ children }: PropsWithChildren) {
     preloadedState: {
       auth: {
         isLoading: false,
-        authToken: "test-token",
+        session: {
+          id: 1,
+          roleName: "Admin",
+          organizationId: 1,
+          tenantId: "tenant-1",
+          isSuperAdmin: false,
+        },
+        isSessionChecked: true,
         user: "",
         userExists: false,
         success: null,
@@ -108,7 +115,7 @@ describe("usePlaygroundRuntime", () => {
       expect.stringContaining("/api/ai-gateway/chat/stream"),
       expect.objectContaining({
         method: "POST",
-        headers: expect.objectContaining({ Authorization: "Bearer test-token" }),
+        credentials: "include",
       }),
     );
   });

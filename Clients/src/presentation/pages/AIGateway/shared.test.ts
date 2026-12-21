@@ -32,12 +32,6 @@ vi.mock("../../../infrastructure/api/networkServices", () => ({
   },
 }));
 
-const mockGetAuthToken = vi.fn(() => "test-token");
-
-vi.mock("../../../application/redux/auth/getAuthToken", () => ({
-  getAuthToken: () => mockGetAuthToken(),
-}));
-
 describe("AIGateway shared utilities", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -557,7 +551,7 @@ describe("AIGateway shared utilities", () => {
         "/api/ai-gateway/prompts/test",
         expect.objectContaining({
           method: "POST",
-          headers: expect.objectContaining({ Authorization: "Bearer test-token" }),
+          credentials: "include",
         }),
       );
     });

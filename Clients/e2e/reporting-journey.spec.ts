@@ -21,15 +21,6 @@ import { analyzeCriticalAndSeriousViolations, summarizeViolations } from "./help
 const REPORT_POLL_INTERVAL_MS = 2_000;
 const REPORT_POLL_TIMEOUT_MS = 90_000;
 
-async function readAuthToken(page: import("@playwright/test").Page): Promise<string> {
-  return page.evaluate(() => {
-    const raw = localStorage.getItem("persist:root");
-    if (!raw) throw new Error("No persist:root in localStorage");
-    const auth = JSON.parse(JSON.parse(raw).auth);
-    return auth.authToken as string;
-  });
-}
-
 test.describe("Reporting journey: generate → download", () => {
   test("generated report run appears in the list and downloads as a file", async ({
     projectPage: page,
@@ -39,48 +30,30 @@ test.describe("Reporting journey: generate → download", () => {
     // generation ran long, the test was killed mid-poll and the retry's setup
     // deleted the org under it (seen as "poll run failed: 401").
     test.setTimeout(REPORT_POLL_TIMEOUT_MS + 60_000);
-    const token = await readAuthToken(page);
-
-    const { projectId } = await page.evaluate(
-      async ({ token, name }) => {
-        const res = await fetch("/api/projects", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const body = await res.json();
-        const projects = body?.data?.projects ?? body?.data ?? [];
-        const project = projects.find((p: { project_title: string }) => p.project_title === name);
-        if (!project) throw new Error(`Project "${name}" not found via API`);
-        return { projectId: project.id as number };
-      },
-      { token, name: projectName },
-    );
+    const projectsRes = await page.request.get("/api/projects");
+    const projectsBody = await projectsRes.json();
+    const projects = projectsBody?.data?.projects ?? projectsBody?.data ?? [];
+    const project = projects.find((p: { project_title: string }) => p.project_title === projectName);
+    if (!project) throw new Error(`Project "${projectName}" not found via API`);
+    const projectId = project.id as number;
+    const csrfToken = (await page.context().cookies()).find((c) => c.name === "csrfToken")?.value;
 
     // --- 1. Enqueue generation through the real v2 endpoint ---
     const reportName = `E2E Journey Report ${Date.now()}`;
-    const generateResponse = await page.evaluate(
-      async ({ token, projectId, reportName }) => {
-        const res = await fetch("/api/reporting/v2/generate-report", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            projectId,
-            reportName,
-            reportType: ["all"],
-            format: "pdf",
-          }),
-        });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error(`generate-report failed: ${res.status} ${JSON.stringify(body)}`);
-        }
-        return body;
+    const generateRes = await page.request.post("/api/reporting/v2/generate-report", {
+      headers: csrfToken ? { "x-csrf-token": csrfToken } : undefined,
+      data: {
+        projectId,
+        reportName,
+        reportType: ["all"],
+        format: "pdf",
       },
-      { token, projectId, reportName },
-    );
-    const runId = generateResponse?.data?.runId ?? generateResponse?.runId;
+    });
+    const generateBody = await generateRes.json().catch(() => ({}));
+    if (!generateRes.ok()) {
+      throw new Error(`generate-report failed: ${generateRes.status()} ${JSON.stringify(generateBody)}`);
+    }
+    const runId = generateBody?.data?.runId ?? generateBody?.runId;
     expect(runId).toBeGreaterThan(0);
 
     // --- 2. Poll the run until it reaches a terminal, downloadable state ---
@@ -88,16 +61,9 @@ test.describe("Reporting journey: generate → download", () => {
     let run: any;
     do {
       await page.waitForTimeout(REPORT_POLL_INTERVAL_MS);
-      run = await page.evaluate(
-        async ({ token, runId }) => {
-          const res = await fetch(`/api/reporting/runs/${runId}`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (!res.ok) throw new Error(`poll run failed: ${res.status}`);
-          return (await res.json()).data;
-        },
-        { token, runId },
-      );
+      const pollRes = await page.request.get(`/api/reporting/runs/${runId}`);
+      if (!pollRes.ok()) throw new Error(`poll run failed: ${pollRes.status()}`);
+      run = (await pollRes.json()).data;
     } while (
       Date.now() < deadline &&
       run &&
