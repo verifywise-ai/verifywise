@@ -22,6 +22,7 @@ import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import HTTPException
+from google.auth import compute_engine
 from google.auth.exceptions import DefaultCredentialsError, RefreshError, TransportError
 
 import crud.api_keys as crud_module
@@ -49,6 +50,7 @@ NO_IDENTITY_ALLOWED = (
 ACCEPTED = "Google accepted the key. Access to the project and models is checked on the first request."
 UNREACHABLE = "Could not reach Google. The key was not checked."
 NO_IDENTITY = "The gateway has no Google Cloud identity."
+IDENTITY_REFUSED = "Google refused the gateway's own Google Cloud identity."
 
 
 def _request(body=None, role="Admin"):
@@ -393,6 +395,54 @@ async def test_verify_a_host_without_a_service_account(identity, monkeypatch):
     assert await vertex_auth.check_credentials(None) == {"valid": False, "message": NO_IDENTITY}
     credentials.refresh.side_effect = TransportError("unreachable")
     assert await vertex_auth.check_credentials(None) == {"valid": True, "message": UNREACHABLE}
+
+
+def _metadata_answers(monkeypatch, info, token):
+    """Real google-auth credentials of a Google Cloud host; each reply is (status, body) or None
+    when the metadata server does not answer. `info` describes the identity, `token` is its token."""
+    def request(self, method, url, **kwargs):
+        reply = token if "/token" in url else info
+        if reply is None:
+            raise requests.ConnectionError("no answer")
+        response = requests.Response()
+        response.status_code, body = reply
+        response._content = body.encode()
+        response.headers["content-type"] = "application/json"
+        return response
+
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    monkeypatch.setattr(requests.Session, "request", request)
+    monkeypatch.setattr(
+        vertex_auth.google.auth, "default", lambda **kw: (compute_engine.Credentials(), "proj-one"),
+    )
+
+
+INFO = (200, json.dumps({"email": EMAIL, "scopes": [], "aliases": ["default"]}))
+
+
+@pytest.mark.parametrize("info, token, message", [
+    ((404, "no service account"), None, NO_IDENTITY),
+    # GKE: a Kubernetes service account that may not act as the Google one, or a missing one
+    (INFO, (403, "Unable to generate access token; IAM returned 403 Forbidden"), IDENTITY_REFUSED),
+    (INFO, (404, "Unable to generate access token; IAM returned 404 Not Found"), IDENTITY_REFUSED),
+])
+async def test_verify_a_metadata_identity(monkeypatch, info, token, message):
+    _metadata_answers(monkeypatch, info, token)
+    assert await vertex_auth.check_credentials(None) == {"valid": False, "message": message}
+
+
+@pytest.mark.parametrize("token", [None, (503, "try later")])
+async def test_an_identity_whose_token_could_not_be_asked_for_is_not_refused(monkeypatch, token):
+    _metadata_answers(monkeypatch, INFO, token)
+    assert await vertex_auth.check_credentials(None) == {"valid": True, "message": UNREACHABLE}
+
+
+async def test_verify_an_identity_google_turns_down(monkeypatch):
+    # Application default credentials from a file: Google answers with an OAuth error
+    credentials = MagicMock()
+    credentials.refresh.side_effect = RefreshError("invalid_grant", {"error": "invalid_grant"})
+    monkeypatch.setattr(vertex_auth.google.auth, "default", lambda **kw: (credentials, None))
+    assert await vertex_auth.check_credentials(None) == {"valid": False, "message": IDENTITY_REFUSED}
 
 
 async def test_no_key_material_in_logs_or_answers(crud, google, caplog):
