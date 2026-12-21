@@ -732,6 +732,28 @@ export const de: Record<string, string> = {
     "Der Server unter dieser Adresse war nicht erreichbar. Der Schlüssel wurde nicht geprüft.",
   "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.":
     "Der Server hat geantwortet, aber nicht als OpenAI-kompatible API. Prüfen Sie die Basis-URL, die meist auf /v1 endet.",
+  // Google Vertex AI keys; the last messages are the gateway's own (AIGateway/src/utils/vertex.py, routers/api_keys.py)
+  "Google Vertex AI": "Google Vertex AI",
+  "Project ID": "Projekt-ID",
+  "Region": "Region",
+  "Service account key (JSON)": "Dienstkontoschlüssel (JSON)",
+  "Leave empty to use the gateway's own Google Cloud identity, if your deployment allows it.":
+    "Leer lassen, um die eigene Google-Cloud-Identität des Gateways zu verwenden, sofern Ihre Installation dies zulässt.",
+  "Gateway identity": "Identität des Gateways",
+  "Key name, project ID and region are required":
+    "Schlüsselname, Projekt-ID und Region sind erforderlich",
+  "This is not a service account key. Paste the whole content of the JSON key file.":
+    "Dies ist kein Dienstkontoschlüssel. Fügen Sie den gesamten Inhalt der JSON-Schlüsseldatei ein.",
+  "{model} can't be used for an endpoint. Google Vertex AI endpoints use Gemini and Claude chat models and Google text embedding models.":
+    "{model} kann nicht für einen Endpunkt verwendet werden. Endpunkte für Google Vertex AI verwenden Gemini- und Claude-Chatmodelle sowie Text-Embedding-Modelle von Google.",
+  "Could not reach Google. The key was not checked.":
+    "Google war nicht erreichbar. Der Schlüssel wurde nicht geprüft.",
+  "Enter a service account key. This deployment does not allow the gateway's own Google Cloud identity.":
+    "Geben Sie einen Dienstkontoschlüssel ein. Diese Installation lässt die eigene Google-Cloud-Identität des Gateways nicht zu.",
+  "The gateway has no Google Cloud identity.": "Das Gateway hat keine Google-Cloud-Identität.",
+  "Enter a valid Google Cloud project ID.": "Geben Sie eine gültige Google-Cloud-Projekt-ID ein.",
+  "Enter a valid Google Cloud region, such as us-central1 or global.":
+    "Geben Sie eine gültige Google-Cloud-Region ein, zum Beispiel us-central1 oder global.",
   // Spend limits (Settings → Budget) and spend by tag (Dashboard)
   "{name} (revoked)": "{name} (widerrufen)",
   "Virtual key": "Virtueller Schlüssel",
@@ -1662,6 +1684,28 @@ export const fr: Record<string, string> = {
     "Impossible de joindre le serveur à cette adresse. La clé n'a pas été vérifiée.",
   "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.":
     "Le serveur a répondu, mais pas comme une API compatible OpenAI. Vérifiez l'URL de base, qui se termine généralement par /v1.",
+  // Google Vertex AI keys; the last messages are the gateway's own (AIGateway/src/utils/vertex.py, routers/api_keys.py)
+  "Google Vertex AI": "Google Vertex AI",
+  "Project ID": "ID du projet",
+  "Region": "Région",
+  "Service account key (JSON)": "Clé de compte de service (JSON)",
+  "Leave empty to use the gateway's own Google Cloud identity, if your deployment allows it.":
+    "Laissez vide pour utiliser la propre identité Google Cloud de la passerelle, si votre déploiement l'autorise.",
+  "Gateway identity": "Identité de la passerelle",
+  "Key name, project ID and region are required":
+    "Le nom de la clé, l'ID du projet et la région sont obligatoires",
+  "This is not a service account key. Paste the whole content of the JSON key file.":
+    "Ce n'est pas une clé de compte de service. Collez tout le contenu du fichier de clé JSON.",
+  "{model} can't be used for an endpoint. Google Vertex AI endpoints use Gemini and Claude chat models and Google text embedding models.":
+    "{model} ne peut pas être utilisé pour un point de terminaison. Les points de terminaison Google Vertex AI utilisent les modèles de chat Gemini et Claude et les modèles d'embedding de texte de Google.",
+  "Could not reach Google. The key was not checked.":
+    "Impossible de joindre Google. La clé n'a pas été vérifiée.",
+  "Enter a service account key. This deployment does not allow the gateway's own Google Cloud identity.":
+    "Saisissez une clé de compte de service. Ce déploiement n'autorise pas la propre identité Google Cloud de la passerelle.",
+  "The gateway has no Google Cloud identity.": "La passerelle n'a pas d'identité Google Cloud.",
+  "Enter a valid Google Cloud project ID.": "Saisissez un ID de projet Google Cloud valide.",
+  "Enter a valid Google Cloud region, such as us-central1 or global.":
+    "Saisissez une région Google Cloud valide, par exemple us-central1 ou global.",
   // Spend limits (Settings → Budget) and spend by tag (Dashboard)
   "{name} (revoked)": "{name} (révoquée)",
   "Virtual key": "Clé virtuelle",
@@ -2590,6 +2634,28 @@ export const es: Record<string, string> = {
     "No se pudo contactar con el servidor en esta dirección. La clave no se comprobó.",
   "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.":
     "El servidor respondió, pero no como una API compatible con OpenAI. Compruebe la URL base, que suele terminar en /v1.",
+  // Google Vertex AI keys; the last messages are the gateway's own (AIGateway/src/utils/vertex.py, routers/api_keys.py)
+  "Google Vertex AI": "Google Vertex AI",
+  "Project ID": "ID del proyecto",
+  "Region": "Región",
+  "Service account key (JSON)": "Clave de cuenta de servicio (JSON)",
+  "Leave empty to use the gateway's own Google Cloud identity, if your deployment allows it.":
+    "Déjelo vacío para usar la propia identidad de Google Cloud de la pasarela, si su instalación lo permite.",
+  "Gateway identity": "Identidad de la pasarela",
+  "Key name, project ID and region are required":
+    "El nombre de la clave, el ID del proyecto y la región son obligatorios",
+  "This is not a service account key. Paste the whole content of the JSON key file.":
+    "Esto no es una clave de cuenta de servicio. Pegue todo el contenido del archivo de clave JSON.",
+  "{model} can't be used for an endpoint. Google Vertex AI endpoints use Gemini and Claude chat models and Google text embedding models.":
+    "{model} no se puede usar para un endpoint. Los endpoints de Google Vertex AI usan modelos de chat Gemini y Claude y modelos de embeddings de texto de Google.",
+  "Could not reach Google. The key was not checked.":
+    "No se pudo conectar con Google. La clave no se comprobó.",
+  "Enter a service account key. This deployment does not allow the gateway's own Google Cloud identity.":
+    "Introduzca una clave de cuenta de servicio. Esta instalación no permite la propia identidad de Google Cloud de la pasarela.",
+  "The gateway has no Google Cloud identity.": "La pasarela no tiene identidad de Google Cloud.",
+  "Enter a valid Google Cloud project ID.": "Introduzca un ID de proyecto de Google Cloud válido.",
+  "Enter a valid Google Cloud region, such as us-central1 or global.":
+    "Introduzca una región de Google Cloud válida, por ejemplo us-central1 o global.",
   // Spend limits (Settings → Budget) and spend by tag (Dashboard)
   "{name} (revoked)": "{name} (revocada)",
   "Virtual key": "Clave virtual",

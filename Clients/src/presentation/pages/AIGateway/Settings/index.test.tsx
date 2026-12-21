@@ -471,6 +471,208 @@ describe("AIGateway - Settings", () => {
     expect(screen.getByText(/No key/)).toBeInTheDocument();
   });
 
+  describe("Google Vertex AI key", () => {
+    const serviceAccount = JSON.stringify({
+      type: "service_account",
+      project_id: "pasted-project",
+      client_email: "gateway@pasted-project.iam.gserviceaccount.com",
+      private_key: "-----BEGIN PRIVATE KEY-----\nSECRET\n-----END PRIVATE KEY-----\n",
+    });
+
+    // The development request log must not print a private key
+    const unlogged = { omitBodyFromLog: true };
+
+    function mockVerify(result: Record<string, unknown>) {
+      mockPost.mockImplementation((url: string) =>
+        Promise.resolve({ data: url.includes("/keys/verify") ? { data: result } : {} }),
+      );
+    }
+
+    function selectProvider(name: string) {
+      fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+      fireEvent.click(screen.getByRole("option", { name }));
+    }
+
+    function type(label: RegExp, value: string) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+
+    const submit = () => fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+
+    async function openVertexForm() {
+      renderWithProviders(<AIGatewaySettingsPage />);
+      fireEvent.click(await screen.findByRole("button", { name: "Add key" }));
+      type(/^Key name/, "Vertex key");
+      selectProvider("Google Vertex AI");
+    }
+
+    it("sends the trimmed project and region with the key, to verify and to save", async () => {
+      mockVerify({ valid: true, message: "Google accepted the key." });
+      await openVertexForm();
+      expect(screen.queryByLabelText(/^API key/)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Base URL/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText(/^Service account key \(JSON\)/).tagName).toBe("TEXTAREA");
+
+      type(/^Project ID/, " my-project ");
+      type(/^Region/, " us-central1 ");
+      type(/^Service account key/, `\n${serviceAccount}\n`);
+      submit();
+
+      const request = {
+        provider: "vertex_ai",
+        vertex_project: "my-project",
+        vertex_location: "us-central1",
+        api_key: serviceAccount,
+      };
+      await waitFor(() => {
+        expect(mockPost).toHaveBeenCalledWith(
+          "/ai-gateway/keys",
+          { key_name: "Vertex key", ...request },
+          unlogged,
+        );
+      });
+      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys/verify", request, unlogged);
+      await waitFor(() => {
+        expect(screen.queryByLabelText(/^Project ID/)).not.toBeInTheDocument();
+      });
+      expect(screen.queryByText("Google accepted the key.")).not.toBeInTheDocument();
+    });
+
+    it("fills an empty project ID from the pasted key", async () => {
+      await openVertexForm();
+      type(/^Service account key/, serviceAccount);
+      expect(screen.getByLabelText(/^Project ID/)).toHaveValue("pasted-project");
+    });
+
+    it("keeps a project ID the user entered", async () => {
+      await openVertexForm();
+      type(/^Project ID/, "my-project");
+      type(/^Service account key/, serviceAccount);
+      expect(screen.getByLabelText(/^Project ID/)).toHaveValue("my-project");
+    });
+
+    it("sends no api_key at all when the key is left empty", async () => {
+      mockVerify({ valid: true });
+      await openVertexForm();
+      expect(
+        screen.getByText(
+          "Leave empty to use the gateway's own Google Cloud identity, if your deployment allows it.",
+        ),
+      ).toBeInTheDocument();
+      type(/^Project ID/, "my-project");
+      type(/^Region/, "global");
+      type(/^Service account key/, "  ");
+      submit();
+
+      await waitFor(() => {
+        expect(mockPost).toHaveBeenCalledWith(
+          "/ai-gateway/keys",
+          {
+            key_name: "Vertex key",
+            provider: "vertex_ai",
+            vertex_project: "my-project",
+            vertex_location: "global",
+          },
+          unlogged,
+        );
+      });
+    });
+
+    it("shows why the gateway's own identity is refused and saves nothing", async () => {
+      const refused =
+        "Enter a service account key. This deployment does not allow the gateway's own Google Cloud identity.";
+      mockPost.mockRejectedValue(
+        new CustomException("Request failed with status code 400", 400, { detail: refused }),
+      );
+      await openVertexForm();
+      type(/^Project ID/, "my-project");
+      type(/^Region/, "global");
+      submit();
+
+      expect(await screen.findByText(refused)).toBeInTheDocument();
+      expect(mockPost).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["project ID", /^Region/, "global"],
+      ["region", /^Project ID/, "my-project"],
+    ])("requires a %s", async (_name, filledLabel, value) => {
+      await openVertexForm();
+      type(filledLabel, value);
+      submit();
+      expect(
+        await screen.findByText("Key name, project ID and region are required"),
+      ).toBeInTheDocument();
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("refuses another kind of key without calling the gateway or quoting it", async () => {
+      await openVertexForm();
+      type(/^Project ID/, "my-project");
+      type(/^Region/, "global");
+      type(/^Service account key/, "AIzaSECRET");
+      submit();
+      const error = await screen.findByText(/This is not a service account key/);
+      expect(error.textContent).not.toContain("SECRET");
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("tells the user when Google could not be reached", async () => {
+      const unreachable = "Could not reach Google. The key was not checked.";
+      mockVerify({ valid: true, message: unreachable });
+      await openVertexForm();
+      type(/^Region/, "us-central1");
+      type(/^Service account key/, serviceAccount);
+      submit();
+      expect(await screen.findByText(unreachable)).toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Project ID/)).not.toBeInTheDocument();
+    });
+
+    it("drops the pasted key when the provider changes", async () => {
+      // A custom server takes any key: a private key left in the form would be sent to it
+      await openVertexForm();
+      type(/^Service account key/, serviceAccount);
+      selectProvider("Custom (OpenAI-compatible)");
+      expect(screen.getByLabelText(/^API key/)).toHaveValue("");
+
+      type(/^API key/, "server-token");
+      selectProvider("Google Vertex AI");
+      expect(screen.getByLabelText(/^Service account key/)).toHaveValue("");
+    });
+
+    it("lists the project, the region and whose identity the key uses", async () => {
+      const vertexRow = { provider: "vertex_ai", vertex_project: "my-project" };
+      mockLoad({
+        keys: [
+          makeApiKey({
+            ...vertexRow,
+            id: 4,
+            key_name: "With key",
+            vertex_location: "us-central1",
+            masked_key: "gateway@my-project.iam.gserviceaccount.com",
+          }),
+          makeApiKey({
+            ...vertexRow,
+            id: 5,
+            key_name: "Without key",
+            vertex_location: "global",
+            masked_key: "",
+          }),
+        ],
+      });
+      renderWithProviders(<AIGatewaySettingsPage />);
+
+      const withKey = (await screen.findByText("With key")).parentElement;
+      expect(withKey).toHaveTextContent(
+        "vertex_ai · my-project · us-central1 · gateway@my-project.iam.gserviceaccount.com",
+      );
+      expect(screen.getByText("Without key").parentElement).toHaveTextContent(
+        "vertex_ai · my-project · global · Gateway identity",
+      );
+      expect(screen.queryByText(/No key/)).not.toBeInTheDocument();
+    });
+  });
+
   it("deletes an API key after confirming", async () => {
     mockLoad({ keys: [makeApiKey()] });
     renderWithProviders(<AIGatewaySettingsPage />);

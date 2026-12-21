@@ -32,9 +32,13 @@ import {
   useGatewayModels,
   slugify,
   endpointModelValue,
+  gatewayProviderId,
   CUSTOM_OPENAI_PROVIDER,
+  VERTEX_PROVIDER,
 } from "../shared";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
+import { useTranslation } from "../../../../application/hooks/useTranslation";
+import { fill } from "../../../../i18n/fill";
 import CustomizableSkeleton from "../../../components/Skeletons";
 import { SHOW_AI_GATEWAY_PROMPTS } from "../../../../application/config/featureFlags";
 import {
@@ -83,6 +87,7 @@ const EMPTY_FORM: EndpointForm = {
 };
 
 export default function EndpointsPage() {
+  const { t } = useTranslation();
   const formatDate = useFormattedDate();
   const cardSx = useCardSx();
   const [endpoints, setEndpoints] = useState<any[]>([]);
@@ -177,7 +182,7 @@ export default function EndpointsPage() {
     next.delete("provider");
     setSearchParams(next, { replace: true });
 
-    const provider = addProvider || "";
+    const provider = gatewayProviderId(addProvider || "");
     const model = endpointModelValue(provider, addModel);
     // A catalog that failed, or came back empty without an error (the gateway
     // answers 200 with no providers when it cannot build the list), says
@@ -201,11 +206,16 @@ export default function EndpointsPage() {
           }
         : { ...EMPTY_FORM },
     );
-    setFormError(
-      usable || !catalogKnown
-        ? ""
-        : `${addModel} can't be used for an endpoint. Endpoints use chat models from the providers listed here.`,
-    );
+    const unusableText =
+      provider === VERTEX_PROVIDER
+        ? fill(
+            t(
+              "{model} can't be used for an endpoint. Google Vertex AI endpoints use Gemini and Claude chat models and Google text embedding models.",
+            ),
+            { model: addModel },
+          )
+        : `${addModel} can't be used for an endpoint. Endpoints use chat models from the providers listed here.`;
+    setFormError(usable || !catalogKnown ? "" : unusableText);
     setIsModalOpen(true);
   }, [
     addModel,
@@ -218,6 +228,7 @@ export default function EndpointsPage() {
     apiKeys,
     searchParams,
     setSearchParams,
+    t,
   ]);
 
   const openEditModal = (ep: any) => {

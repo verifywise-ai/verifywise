@@ -192,7 +192,7 @@ describe("OnboardingOverlay", () => {
   });
 
   it("does not offer Google Vertex AI in onboarding", async () => {
-    const withoutVertex = mockGet.getMockImplementation()!;
+    const withoutVertex = mockGet.getMockImplementation() as (url: string) => unknown;
     mockGet.mockImplementation((url: string) =>
       url.includes("/ai-gateway/providers")
         ? Promise.resolve({
