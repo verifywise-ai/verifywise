@@ -370,7 +370,9 @@ describe("AIGateway - Endpoints", () => {
 
       await waitFor(() => {
         expect(
-          screen.getByText(/text-embedding-3-small can't be used for an endpoint/),
+          screen.getByText(
+            "text-embedding-3-small can't be used for an endpoint. From the model catalog, endpoints use chat and completion models of the providers listed here, and Google text embedding models on Vertex AI.",
+          ),
         ).toBeInTheDocument();
       });
       expect(screen.getAllByRole("combobox")[0]).not.toHaveTextContent("openai");

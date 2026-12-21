@@ -732,7 +732,7 @@ export const de: Record<string, string> = {
     "Der Server unter dieser Adresse war nicht erreichbar. Der Schlüssel wurde nicht geprüft.",
   "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.":
     "Der Server hat geantwortet, aber nicht als OpenAI-kompatible API. Prüfen Sie die Basis-URL, die meist auf /v1 endet.",
-  // Google Vertex AI keys; the last messages are the gateway's own (AIGateway/src/utils/vertex.py, routers/api_keys.py)
+  // Google Vertex AI keys; the last messages are the gateway's own (AIGateway/src/utils/vertex.py, routers/api_keys.py, services/vertex_auth.py, services/proxy_service.py)
   "Google Vertex AI": "Google Vertex AI",
   "Project ID": "Projekt-ID",
   "Region": "Region",
@@ -751,6 +751,19 @@ export const de: Record<string, string> = {
   "Enter a service account key. This deployment does not allow the gateway's own Google Cloud identity.":
     "Geben Sie einen Dienstkontoschlüssel ein. Diese Installation lässt die eigene Google-Cloud-Identität des Gateways nicht zu.",
   "The gateway has no Google Cloud identity.": "Das Gateway hat keine Google-Cloud-Identität.",
+  "{model} can't be used for an endpoint. From the model catalog, endpoints use chat and completion models of the providers listed here, and Google text embedding models on Vertex AI.":
+    "{model} kann nicht für einen Endpunkt verwendet werden. Aus dem Modellkatalog verwenden Endpunkte Chat- und Completion-Modelle der hier aufgeführten Anbieter sowie Text-Embedding-Modelle von Google auf Vertex AI.",
+  "Google refused the gateway's own Google Cloud identity.":
+    "Google hat die eigene Google-Cloud-Identität des Gateways abgelehnt.",
+  "Invalid API key — authentication failed":
+    "Ungültiger API-Schlüssel: Authentifizierung fehlgeschlagen",
+  "The service account key has no client_email.": "Im Dienstkontoschlüssel fehlt client_email.",
+  "The service account key has no private_key.": "Im Dienstkontoschlüssel fehlt private_key.",
+  "The private key in the service account key cannot be read.":
+    "Der private Schlüssel im Dienstkontoschlüssel kann nicht gelesen werden.",
+  "The service account key is too long.": "Der Dienstkontoschlüssel ist zu lang.",
+  "The stored service account key cannot be read.":
+    "Der gespeicherte Dienstkontoschlüssel kann nicht gelesen werden.",
   "Enter a valid Google Cloud project ID.": "Geben Sie eine gültige Google-Cloud-Projekt-ID ein.",
   "Enter a valid Google Cloud region, such as us-central1 or global.":
     "Geben Sie eine gültige Google-Cloud-Region ein, zum Beispiel us-central1 oder global.",
@@ -1684,7 +1697,7 @@ export const fr: Record<string, string> = {
     "Impossible de joindre le serveur à cette adresse. La clé n'a pas été vérifiée.",
   "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.":
     "Le serveur a répondu, mais pas comme une API compatible OpenAI. Vérifiez l'URL de base, qui se termine généralement par /v1.",
-  // Google Vertex AI keys; the last messages are the gateway's own (AIGateway/src/utils/vertex.py, routers/api_keys.py)
+  // Google Vertex AI keys; the last messages are the gateway's own (AIGateway/src/utils/vertex.py, routers/api_keys.py, services/vertex_auth.py, services/proxy_service.py)
   "Google Vertex AI": "Google Vertex AI",
   "Project ID": "ID du projet",
   "Region": "Région",
@@ -1703,6 +1716,20 @@ export const fr: Record<string, string> = {
   "Enter a service account key. This deployment does not allow the gateway's own Google Cloud identity.":
     "Saisissez une clé de compte de service. Ce déploiement n'autorise pas la propre identité Google Cloud de la passerelle.",
   "The gateway has no Google Cloud identity.": "La passerelle n'a pas d'identité Google Cloud.",
+  "{model} can't be used for an endpoint. From the model catalog, endpoints use chat and completion models of the providers listed here, and Google text embedding models on Vertex AI.":
+    "{model} ne peut pas être utilisé pour un point de terminaison. Dans le catalogue de modèles, les points de terminaison utilisent les modèles de chat et de complétion des fournisseurs listés ici, ainsi que les modèles d'embedding de texte de Google sur Vertex AI.",
+  "Google refused the gateway's own Google Cloud identity.":
+    "Google a refusé la propre identité Google Cloud de la passerelle.",
+  "Invalid API key — authentication failed": "Clé API non valide : échec de l'authentification",
+  "The service account key has no client_email.":
+    "La clé de compte de service ne contient pas de client_email.",
+  "The service account key has no private_key.":
+    "La clé de compte de service ne contient pas de private_key.",
+  "The private key in the service account key cannot be read.":
+    "La clé privée contenue dans la clé de compte de service est illisible.",
+  "The service account key is too long.": "La clé de compte de service est trop longue.",
+  "The stored service account key cannot be read.":
+    "La clé de compte de service enregistrée est illisible.",
   "Enter a valid Google Cloud project ID.": "Saisissez un ID de projet Google Cloud valide.",
   "Enter a valid Google Cloud region, such as us-central1 or global.":
     "Saisissez une région Google Cloud valide, par exemple us-central1 ou global.",
@@ -2634,7 +2661,7 @@ export const es: Record<string, string> = {
     "No se pudo contactar con el servidor en esta dirección. La clave no se comprobó.",
   "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.":
     "El servidor respondió, pero no como una API compatible con OpenAI. Compruebe la URL base, que suele terminar en /v1.",
-  // Google Vertex AI keys; the last messages are the gateway's own (AIGateway/src/utils/vertex.py, routers/api_keys.py)
+  // Google Vertex AI keys; the last messages are the gateway's own (AIGateway/src/utils/vertex.py, routers/api_keys.py, services/vertex_auth.py, services/proxy_service.py)
   "Google Vertex AI": "Google Vertex AI",
   "Project ID": "ID del proyecto",
   "Region": "Región",
@@ -2653,6 +2680,20 @@ export const es: Record<string, string> = {
   "Enter a service account key. This deployment does not allow the gateway's own Google Cloud identity.":
     "Introduzca una clave de cuenta de servicio. Esta instalación no permite la propia identidad de Google Cloud de la pasarela.",
   "The gateway has no Google Cloud identity.": "La pasarela no tiene identidad de Google Cloud.",
+  "{model} can't be used for an endpoint. From the model catalog, endpoints use chat and completion models of the providers listed here, and Google text embedding models on Vertex AI.":
+    "{model} no se puede usar para un endpoint. Del catálogo de modelos, los endpoints usan modelos de chat y de completado de los proveedores que aparecen aquí, y modelos de embeddings de texto de Google en Vertex AI.",
+  "Google refused the gateway's own Google Cloud identity.":
+    "Google rechazó la propia identidad de Google Cloud de la pasarela.",
+  "Invalid API key — authentication failed": "Clave de API no válida: error de autenticación",
+  "The service account key has no client_email.":
+    "La clave de cuenta de servicio no tiene client_email.",
+  "The service account key has no private_key.":
+    "La clave de cuenta de servicio no tiene private_key.",
+  "The private key in the service account key cannot be read.":
+    "No se puede leer la clave privada de la clave de cuenta de servicio.",
+  "The service account key is too long.": "La clave de cuenta de servicio es demasiado larga.",
+  "The stored service account key cannot be read.":
+    "No se puede leer la clave de cuenta de servicio guardada.",
   "Enter a valid Google Cloud project ID.": "Introduzca un ID de proyecto de Google Cloud válido.",
   "Enter a valid Google Cloud region, such as us-central1 or global.":
     "Introduzca una región de Google Cloud válida, por ejemplo us-central1 o global.",

@@ -206,15 +206,16 @@ export default function EndpointsPage() {
           }
         : { ...EMPTY_FORM },
     );
-    const unusableText =
+    const unusableText = fill(
       provider === VERTEX_PROVIDER
-        ? fill(
-            t(
-              "{model} can't be used for an endpoint. Google Vertex AI endpoints use Gemini and Claude chat models and Google text embedding models.",
-            ),
-            { model: addModel },
+        ? t(
+            "{model} can't be used for an endpoint. Google Vertex AI endpoints use Gemini and Claude chat models and Google text embedding models.",
           )
-        : `${addModel} can't be used for an endpoint. Endpoints use chat models from the providers listed here.`;
+        : t(
+            "{model} can't be used for an endpoint. From the model catalog, endpoints use chat and completion models of the providers listed here, and Google text embedding models on Vertex AI.",
+          ),
+      { model: addModel },
+    );
     setFormError(usable || !catalogKnown ? "" : unusableText);
     setIsModalOpen(true);
   }, [
