@@ -44,6 +44,9 @@ import AIGatewaySettingsPage from "./index";
 
 const mockGet = apiServices.get as unknown as ReturnType<typeof vi.fn>;
 const mockPost = apiServices.post as unknown as ReturnType<typeof vi.fn>;
+
+// The key form shows a failure itself, so there is no toast
+const shownInForm = { suppressGlobalErrorToast: true };
 const mockPut = apiServices.put as unknown as ReturnType<typeof vi.fn>;
 const mockDelete = apiServices.delete as unknown as ReturnType<typeof vi.fn>;
 
@@ -193,15 +196,17 @@ describe("AIGateway - Settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add key" }));
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys/verify", {
-        provider: "openai",
-        api_key: "sk-abcdefghijklmnopqrstuvwxyz",
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys/verify",
+        { provider: "openai", api_key: "sk-abcdefghijklmnopqrstuvwxyz" },
+        shownInForm,
+      );
     });
     await waitFor(() => {
       expect(mockPost).toHaveBeenCalledWith(
         "/ai-gateway/keys",
         expect.objectContaining({ provider: "openai" }),
+        shownInForm,
       );
     });
   });
@@ -233,7 +238,33 @@ describe("AIGateway - Settings", () => {
     await waitFor(() => {
       expect(screen.getByText("Key rejected by provider")).toBeInTheDocument();
     });
-    expect(mockPost).not.toHaveBeenCalledWith("/ai-gateway/keys", expect.anything());
+    expect(mockPost.mock.calls.map(([url]) => url)).toEqual(["/ai-gateway/keys/verify"]);
+  });
+
+  it.each([
+    ["a client error", new CustomException("x", 400, { detail: "Bad key" }), "Bad key"],
+    ["a server error", new CustomException("x", 500, {}), "Failed to create API key"],
+    ["an expired session", new CustomException("x", 401, {}), "Failed to create API key"],
+    ["a network error", new Error("Network Error"), "Failed to create API key"],
+  ])("shows %s in the form, for the check and for the save", async (_name, error, text) => {
+    mockPost.mockRejectedValue(error);
+    renderWithProviders(<AIGatewaySettingsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add key" }));
+    fireEvent.change(screen.getByLabelText(/^Key name/), { target: { value: "Test key" } });
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+    fireEvent.click(screen.getByRole("option", { name: "OpenAI" }));
+    fireEvent.change(screen.getByLabelText(/^API key/), {
+      target: { value: "sk-abcdefghijklmnopqrstuvwxyz" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+
+    mockPost.mockResolvedValueOnce({ data: { data: { valid: true } } });
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenLastCalledWith("/ai-gateway/keys", expect.anything(), shownInForm);
+    });
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it("shows base URL field and optional key for custom provider", async () => {
@@ -265,17 +296,22 @@ describe("AIGateway - Settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add key" }));
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys/verify", {
-        provider: "custom_openai",
-        api_base: "http://10.0.0.5:8000/v1",
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys/verify",
+        { provider: "custom_openai", api_base: "http://10.0.0.5:8000/v1" },
+        shownInForm,
+      );
     });
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys", {
-        key_name: "Lab vLLM",
-        provider: "custom_openai",
-        api_base: "http://10.0.0.5:8000/v1",
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys",
+        {
+          key_name: "Lab vLLM",
+          provider: "custom_openai",
+          api_base: "http://10.0.0.5:8000/v1",
+        },
+        shownInForm,
+      );
     });
   });
 
@@ -306,6 +342,7 @@ describe("AIGateway - Settings", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/ai-gateway/keys",
         expect.objectContaining({ provider: "custom_openai" }),
+        shownInForm,
       );
     });
     await waitFor(() => {
@@ -340,6 +377,7 @@ describe("AIGateway - Settings", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/ai-gateway/keys",
         expect.objectContaining({ provider: "openai" }),
+        shownInForm,
       );
     });
     await waitFor(() => {
@@ -373,6 +411,7 @@ describe("AIGateway - Settings", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/ai-gateway/keys",
         expect.objectContaining({ provider: "custom_openai" }),
+        shownInForm,
       );
     });
     await waitFor(() => {
@@ -442,11 +481,15 @@ describe("AIGateway - Settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add key" }));
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys", {
-        key_name: "Test key",
-        provider: "openai",
-        api_key: "sk-abcdefghijklmnopqrstuvwxyz",
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys",
+        {
+          key_name: "Test key",
+          provider: "openai",
+          api_key: "sk-abcdefghijklmnopqrstuvwxyz",
+        },
+        shownInForm,
+      );
     });
   });
 
@@ -481,7 +524,7 @@ describe("AIGateway - Settings", () => {
     });
 
     // The development request log must not print a private key
-    const unlogged = { omitBodyFromLog: true };
+    const unlogged = { ...shownInForm, omitBodyFromLog: true };
 
     function mockVerify(result: Record<string, unknown>) {
       mockPost.mockImplementation((url: string) =>
@@ -557,6 +600,26 @@ describe("AIGateway - Settings", () => {
       await openVertexForm();
       type(/^Project ID/, "my-project");
       type(/^Service account key/, serviceAccount);
+      expect(screen.getByLabelText(/^Project ID/)).toHaveValue("my-project");
+    });
+
+    it("replaces the project ID of the key that was pasted before", async () => {
+      await openVertexForm();
+      type(/^Service account key/, serviceAccount);
+      const other = serviceAccount.replace(/pasted-project/g, "other-project");
+      type(/^Service account key/, other);
+      expect(screen.getByLabelText(/^Project ID/)).toHaveValue("other-project");
+      // Also when the field is emptied first
+      type(/^Service account key/, "");
+      type(/^Service account key/, serviceAccount);
+      expect(screen.getByLabelText(/^Project ID/)).toHaveValue("pasted-project");
+    });
+
+    it("keeps a project ID typed after a key was pasted", async () => {
+      await openVertexForm();
+      type(/^Service account key/, serviceAccount);
+      type(/^Project ID/, "my-project");
+      type(/^Service account key/, serviceAccount.replace(/pasted-project/g, "other-project"));
       expect(screen.getByLabelText(/^Project ID/)).toHaveValue("my-project");
     });
 

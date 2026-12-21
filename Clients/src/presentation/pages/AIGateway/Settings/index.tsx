@@ -101,12 +101,18 @@ function withProvider(form: KeyForm, provider: string): KeyForm {
   return { ...form, provider, ...(vertexChanged ? { api_key: "" } : {}) };
 }
 
-/** The form after a service account key change: the key fills an empty project ID. */
+/**
+ * The form after a service account key change. The project ID follows the key
+ * while it is empty or still the previous key's; one the user typed stays.
+ */
 function withServiceAccountKey(form: KeyForm, apiKey: string): KeyForm {
-  const project = form.vertex_project.trim()
-    ? form.vertex_project
-    : serviceAccountProjectId(apiKey);
-  return { ...form, api_key: apiKey, vertex_project: project };
+  const project = form.vertex_project.trim();
+  const followsKey = !project || project === serviceAccountProjectId(form.api_key);
+  return {
+    ...form,
+    api_key: apiKey,
+    vertex_project: followsKey ? serviceAccountProjectId(apiKey) : form.vertex_project,
+  };
 }
 
 /** What is missing before the key can be checked, or "" when the form is complete. */
@@ -141,11 +147,15 @@ function buildKeyRequest(form: KeyForm) {
   return { provider: form.provider, api_key: form.api_key };
 }
 
-/** Sends a key request; the development request log leaves out a service account key. */
+/**
+ * Sends a key request. The form shows a failure itself, so there is no toast, and
+ * the development request log leaves out a service account key.
+ */
 function postKey(path: string, body: { provider: string; key_name?: string }) {
-  return body.provider === VERTEX_PROVIDER
-    ? apiServices.post<Record<string, any>>(path, body, { omitBodyFromLog: true })
-    : apiServices.post<Record<string, any>>(path, body);
+  return apiServices.post<Record<string, any>>(path, body, {
+    suppressGlobalErrorToast: true,
+    ...(body.provider === VERTEX_PROVIDER ? { omitBodyFromLog: true } : {}),
+  });
 }
 
 const SEVERITY_COLORS: Record<string, string> = {
