@@ -1,10 +1,12 @@
 import crypto from "crypto";
 import { Response } from "express";
 import { Transaction } from "sequelize";
-import { generateToken, generateRefreshToken, THIRTY_DAYS_MS } from "./jwt.utils";
+import { generateToken, generateRefreshToken, ONE_HOUR_MS, THIRTY_DAYS_MS } from "./jwt.utils";
 import { storeRefreshToken } from "./refreshToken.utils";
 import { generateCsrfToken } from "../middleware/csrf.middleware";
 import { getTenantHash } from "../tools/getTenantHash";
+
+export const ACCESS_COOKIE_NAME = "access_token";
 
 export interface UserTokenData {
   id: number;
@@ -69,6 +71,16 @@ export async function generateUserTokens(
     familyId: family,
     expiresAt: refreshExpiresAt,
     transaction,
+  });
+
+  // Set access token as a short-lived httpOnly cookie so browser JS never
+  // needs to store or attach it. Scoped to / so it reaches every /api route.
+  res.cookie(ACCESS_COOKIE_NAME, accessToken, {
+    httpOnly: true,
+    path: "/",
+    expires: new Date(Date.now() + ONE_HOUR_MS),
+    secure: process.env.NODE_ENV === "production",
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
   });
 
   // Set refresh token as httpOnly cookie

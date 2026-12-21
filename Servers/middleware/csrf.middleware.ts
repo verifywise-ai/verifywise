@@ -2,16 +2,17 @@ import crypto from "crypto";
 import { NextFunction, Request, Response } from "express";
 import { THIRTY_DAYS_MS } from "../utils/jwt.utils";
 import { STATUS_CODE } from "../utils/statusCode.utils";
+import { ACCESS_COOKIE_NAME } from "../utils/auth.utils";
 
 /**
  * Double-submit-cookie CSRF protection.
  *
- * The API is primarily authenticated with Bearer JWTs in the Authorization
- * header, which is inherently CSRF-immune. The only cookie-authenticated
- * flow is the refresh-token flow (`refresh_token` httpOnly cookie, path
- * `/api/users`). For those requests we require the client to echo a
- * non-httpOnly `csrfToken` cookie back in the `x-csrf-token` header —
- * something a cross-site attacker cannot do.
+ * Requests authenticated with Bearer JWTs in the Authorization header are
+ * inherently CSRF-immune. Browser sessions are authenticated by httpOnly
+ * cookies (`access_token` on `/` and `refresh_token` on `/api/users`), so any
+ * state-changing request carrying either cookie must echo the non-httpOnly
+ * `csrfToken` cookie back in the `x-csrf-token` header — something a
+ * cross-site attacker cannot do.
  */
 
 export const CSRF_COOKIE_NAME = "csrfToken";
@@ -25,7 +26,11 @@ const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const CSRF_EXEMPT_PATHS = new Set([
   "/api/users/login",
   "/api/users/login/select-organization",
+  "/api/users/login/mfa",
+  "/api/users/login/mfa-setup/enroll",
+  "/api/users/login/mfa-setup/verify",
   "/api/users/login-microsoft",
+  "/api/users/login-oidc",
   "/api/users/register",
   "/api/users/invitations/accept",
   "/api/users/reset-password",
@@ -73,7 +78,7 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction):
   }
 
   // Only cookie-authenticated flows are CSRF-exposed; Bearer-only clients pass.
-  if (!req.cookies?.[REFRESH_COOKIE_NAME]) {
+  if (!req.cookies?.[REFRESH_COOKIE_NAME] && !req.cookies?.[ACCESS_COOKIE_NAME]) {
     return next();
   }
 

@@ -4,6 +4,7 @@ import { describe, it, expect, jest, beforeAll, beforeEach } from "@jest/globals
 jest.mock("../jwt.utils", () => ({
   generateToken: jest.fn(),
   generateRefreshToken: jest.fn(),
+  ONE_HOUR_MS: 3600 * 1000,
   THIRTY_DAYS_MS: 30 * 24 * 3600 * 1000,
 }));
 jest.mock("../refreshToken.utils", () => ({
@@ -144,11 +145,37 @@ describe("auth.utils", () => {
       const before = Date.now();
       await generateUserTokens(userData, res);
 
-      const cookieCall = res.cookie.mock.calls[0];
+      const cookieCall = res.cookie.mock.calls.find((args: any[]) => args[0] === "refresh_token")!;
       const cookieOptions = cookieCall[2];
       const thirtyDaysMs = 30 * 24 * 3600 * 1000;
 
       expect(cookieOptions.expires.getTime()).toBeGreaterThanOrEqual(before + thirtyDaysMs - 1000);
+    });
+
+    it("should set the access token as an httpOnly root-scoped cookie with a 1h expiry", async () => {
+      process.env.NODE_ENV = "development";
+      const res = createMockRes();
+      const before = Date.now();
+      await generateUserTokens(userData, res);
+
+      const call = res.cookie.mock.calls.find((args: any[]) => args[0] === "access_token");
+      expect(call).toBeDefined();
+      expect(call![1]).toBe("access-token-123");
+      expect(call![2]).toEqual(
+        expect.objectContaining({ httpOnly: true, path: "/", sameSite: "lax", secure: false }),
+      );
+      expect(call![2].expires.getTime()).toBeGreaterThanOrEqual(before + 3600 * 1000 - 1000);
+      expect(call![2].expires.getTime()).toBeLessThanOrEqual(Date.now() + 3600 * 1000 + 1000);
+    });
+
+    it("should mark the access_token cookie Secure and SameSite=None in production", async () => {
+      process.env.NODE_ENV = "production";
+      const res = createMockRes();
+      await generateUserTokens(userData, res);
+      process.env.NODE_ENV = "development";
+
+      const call = res.cookie.mock.calls.find((args: any[]) => args[0] === "access_token");
+      expect(call![2]).toEqual(expect.objectContaining({ sameSite: "none", secure: true }));
     });
   });
 });
