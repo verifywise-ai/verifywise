@@ -14,6 +14,7 @@ from services.llm_service import (
     stream_chat_completion,
 )
 from utils.redaction import redact_secrets
+from utils.vertex import VertexConfigError
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -72,6 +73,8 @@ def _provider_error(failure: ProviderCallError, api_key: str) -> JSONResponse:
     # LiteLLM's exceptions don't share one base class (most derive from the openai package's)
     if type(exc).__module__ == litellm.exceptions.__name__:
         message = redact_secrets(str(exc), api_key)[:ERROR_MESSAGE_LIMIT]
+    elif isinstance(exc, VertexConfigError):
+        message = str(exc)
     else:
         message = "The provider call failed"
     return JSONResponse(
@@ -135,6 +138,9 @@ async def chat_completions(request: Request, body: CompletionRequest):
     if body.top_p is not None:
         kwargs["top_p"] = body.top_p
     if body.extra_params:
+        # A project, region and credentials only come from a stored provider key
+        if any(name.startswith("vertex") for name in body.extra_params):
+            raise HTTPException(status_code=400, detail="extra_params cannot set Vertex AI parameters")
         kwargs.update(body.extra_params)
 
     if body.stream:

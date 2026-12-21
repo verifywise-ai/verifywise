@@ -1,5 +1,7 @@
 import asyncio
 import json
+import logging
+from contextlib import contextmanager
 from decimal import Decimal
 from typing import AsyncIterator
 
@@ -10,6 +12,16 @@ from openai import AsyncOpenAI
 
 from config import settings
 from services.cost_service import _safe_cost, calculate_stream_cost, tool_definitions, whole_tokens
+from utils.vertex import (
+    VERTEX_PROVIDER,
+    VertexConfigError,
+    is_vertex_model,
+    region_problem,
+    resolves_to_vertex,
+    safe_error_text,
+)
+
+logger = logging.getLogger("uvicorn")
 
 
 class ProviderCallError(Exception):
@@ -18,6 +30,10 @@ class ProviderCallError(Exception):
     def __init__(self, cause: Exception):
         super().__init__(str(cause))
         self.cause = cause
+
+
+class VertexCallError(Exception):
+    """A failed Vertex AI call, with an error text free of key material."""
 
 
 # Only what a provider call raises. The builtin TimeoutError is left out on
@@ -81,6 +97,85 @@ def _custom_server(model: str, api_key: str, api_base: str, client: AsyncOpenAI)
     }
 
 
+def _vertex_route(model: str, vertex: dict) -> dict:
+    """Routing kwargs for Google Vertex AI (a resolved endpoint's `vertex`).
+
+    There is no api_key: LiteLLM exchanges the service account key for a token
+    and renews it, or uses the gateway's own Google Cloud identity when no
+    credentials are given.
+    """
+    if not is_vertex_model(model):
+        # LiteLLM would look for another provider's key in the environment
+        raise VertexConfigError(f"The model {model} cannot be used with a Google Vertex AI key.")
+    problem = region_problem(model, vertex["location"])
+    if problem:
+        raise VertexConfigError(problem)
+    route = {
+        "model": model,
+        "vertex_project": vertex["project"],
+        "vertex_location": vertex["location"],
+    }
+    if vertex["credentials"] is not None:
+        route["vertex_credentials"] = vertex["credentials"]
+    return route
+
+
+def _provider_route(
+    model: str, api_key: str, api_base: str | None, client: AsyncOpenAI | None, vertex: dict | None,
+) -> dict:
+    """The model and credential kwargs of a provider call.
+
+    A model LiteLLM would send to Vertex AI is refused without a Vertex key:
+    it would go out under the gateway's own Google Cloud identity.
+    """
+    if client is not None:
+        return _custom_server(model, api_key, api_base, client)
+    if vertex is not None:
+        return _vertex_route(model, vertex)
+    if resolves_to_vertex(model):
+        raise VertexConfigError(f"The model {model} needs a Google Vertex AI key.")
+    return {"model": model, "api_key": api_key}
+
+
+def _refuse_vertex_override(kwargs: dict, api_base: str | None) -> None:
+    """custom_llm_provider would send any model name to Vertex AI."""
+    if not api_base and str(kwargs.get("custom_llm_provider") or "").startswith(VERTEX_PROVIDER):
+        raise VertexConfigError("Vertex AI needs a Google Vertex AI key.")
+
+
+@contextmanager
+def _vertex_errors(model: str, vertex: dict | None):
+    """Replace what a failed Vertex AI call raises, so that neither the text nor
+    a chained exception can carry the private key into a log or a response."""
+    try:
+        yield
+    except Exception as exc:
+        if vertex is None:
+            raise
+        if isinstance(exc, _TIMEOUT_ERRORS):
+            raise litellm.Timeout(
+                message="The provider did not answer in time", model=model, llm_provider=VERTEX_PROVIDER,
+            ) from None
+        raise VertexCallError(safe_error_text(str(exc), vertex["credentials"])) from None
+
+
+def _response_cost(response, model: str, vertex: dict | None) -> float:
+    """LiteLLM's price of a response; raises when it has none.
+
+    A Vertex response names its model in a form LiteLLM cannot always price
+    (a dated Claude model), so there the endpoint's own name is given.
+    """
+    if vertex is None:
+        return litellm.completion_cost(completion_response=response)
+    try:
+        cost = _safe_cost(litellm.completion_cost(completion_response=response, model=model))
+    except Exception:
+        cost = 0.0
+    if not cost:
+        logger.warning("No price for the Vertex AI model %s: its cost is recorded as $0", model)
+    return cost
+
+
 def _plain_numbers(kwargs: dict) -> dict:
     """
     The provider-call parameters with every Decimal as a float. An endpoint's
@@ -97,6 +192,7 @@ async def chat_completion(
     num_retries: int = 0,
     fallback_models: list[str] | None = None,
     api_base: str | None = None,
+    vertex: dict | None = None,
     **kwargs,
 ) -> dict:
     """
@@ -104,6 +200,8 @@ async def chat_completion(
 
     With api_base (a custom OpenAI-compatible server) the call goes to that
     base URL and costs $0; without it the LiteLLM kwargs carry no api_base.
+    With vertex (a resolved endpoint's project, region and credentials) it goes
+    to Google Vertex AI; api_key is not used.
 
     Returns:
         {
@@ -115,9 +213,7 @@ async def chat_completion(
         }
     """
     call_kwargs = {
-        "model": model,
         "messages": messages,
-        "api_key": api_key,
         "num_retries": num_retries,
         "timeout": settings.llm_request_timeout_seconds,
         # Silently drop any parameters the target model does not support
@@ -126,19 +222,21 @@ async def chat_completion(
         **_plain_numbers(kwargs),
     }
     client = _custom_client(api_key, api_base) if api_base else None
-    if client is not None:
-        call_kwargs.update(_custom_server(model, api_key, api_base, client))
-
-    if fallback_models:
-        call_kwargs["fallbacks"] = [
-            _custom_server(m, api_key, api_base, client) if client is not None else {"model": m, "api_key": api_key}
-            for m in fallback_models
-        ]
+    try:
+        _refuse_vertex_override(kwargs, api_base)
+        call_kwargs.update(_provider_route(model, api_key, api_base, client, vertex))
+        if fallback_models:
+            call_kwargs["fallbacks"] = [
+                _provider_route(m, api_key, api_base, client, vertex) for m in fallback_models
+            ]
+    except VertexConfigError as exc:
+        raise ProviderCallError(exc) from exc
 
     # Only the provider call counts as a provider failure; a bug in the bookkeeping below
     # must surface as the gateway's own error
     try:
-        response = await _within_deadline(litellm.acompletion(**call_kwargs), model)
+        with _vertex_errors(model, vertex):
+            response = await _within_deadline(litellm.acompletion(**call_kwargs), model)
     except Exception as exc:
         raise ProviderCallError(exc) from exc
     finally:
@@ -151,7 +249,7 @@ async def chat_completion(
         cost = 0.0
     else:
         try:
-            cost = litellm.completion_cost(completion_response=response)
+            cost = _response_cost(response, model, vertex)
         except Exception:
             # Model not in LiteLLM cost DB (e.g., OpenRouter models) — use upstream cost if available
             cost = getattr(response, "_hidden_params", {}).get("response_cost") or 0.0
@@ -173,23 +271,24 @@ async def embedding(
     input_text: list[str],
     api_key: str,
     api_base: str | None = None,
+    vertex: dict | None = None,
 ) -> dict:
-    call_kwargs = {
-        "model": model, "input": input_text, "api_key": api_key,
-        "timeout": settings.llm_request_timeout_seconds,
-    }
     client = _custom_client(api_key, api_base) if api_base else None
-    if client is not None:
-        call_kwargs.update(_custom_server(model, api_key, api_base, client))
+    call_kwargs = {
+        "input": input_text,
+        "timeout": settings.llm_request_timeout_seconds,
+        **_provider_route(model, api_key, api_base, client, vertex),
+    }
     try:
-        response = await _within_deadline(litellm.aembedding(**call_kwargs), model)
+        with _vertex_errors(model, vertex):
+            response = await _within_deadline(litellm.aembedding(**call_kwargs), model)
     finally:
         if client is not None:
             await client.close()
     cost = 0.0
     if not api_base:
         try:
-            cost = litellm.completion_cost(completion_response=response)
+            cost = _response_cost(response, model, vertex)
         except Exception:
             cost = 0.0
     return {
@@ -215,6 +314,7 @@ async def stream_chat_completion(
     messages: list[dict],
     api_key: str,
     api_base: str | None = None,
+    vertex: dict | None = None,
     **kwargs,
 ) -> AsyncIterator[str]:
     """
@@ -227,11 +327,13 @@ async def stream_chat_completion(
     With api_base (a custom OpenAI-compatible server) usage is still counted
     but the cost is always $0. stream_options is not sent there (some servers
     reject it), so usage comes from the server's own chunk or the estimate.
+
+    With vertex the call goes to Google Vertex AI, as in chat_completion.
     """
+    _refuse_vertex_override(kwargs, api_base)
+    client = _custom_client(api_key, api_base) if api_base else None
     call_kwargs = dict(
-        model=model,
         messages=messages,
-        api_key=api_key,
         stream=True,
         stream_options={"include_usage": True},
         drop_params=True,
@@ -239,13 +341,13 @@ async def stream_chat_completion(
         timeout=settings.llm_request_timeout_seconds,
         **_plain_numbers(kwargs),
     )
-    client = _custom_client(api_key, api_base) if api_base else None
+    call_kwargs.update(_provider_route(model, api_key, api_base, client, vertex))
     if client is not None:
-        call_kwargs.update(_custom_server(model, api_key, api_base, client))
         del call_kwargs["stream_options"]
     try:
-        async for chunk in _stream_and_bill(model, messages, call_kwargs, api_base, kwargs):
-            yield chunk
+        with _vertex_errors(model, vertex):
+            async for chunk in _stream_and_bill(model, messages, call_kwargs, api_base, vertex, kwargs):
+                yield chunk
     finally:
         if client is not None:
             await client.close()
@@ -256,6 +358,7 @@ async def _stream_and_bill(
     messages: list[dict],
     call_kwargs: dict,
     api_base: str | None,
+    vertex: dict | None,
     kwargs: dict,
 ) -> AsyncIterator[str]:
     response = await litellm.acompletion(**call_kwargs)
@@ -294,7 +397,7 @@ async def _stream_and_bill(
         if not api_base:
             try:
                 # completion_cost can return NaN (not raise); _safe_cost coerces it.
-                cost = _safe_cost(litellm.completion_cost(completion_response=last_chunk))
+                cost = _safe_cost(_response_cost(last_chunk, model, vertex))
             except Exception:
                 pass
         if cost == 0.0 and not api_base:

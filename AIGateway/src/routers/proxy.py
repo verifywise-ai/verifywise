@@ -502,6 +502,7 @@ async def _handle_completion(
             messages=messages,
             api_key=endpoint["decrypted_key"],
             api_base=endpoint.get("api_base"),
+            vertex=endpoint.get("vertex"),
             **kwargs,
         )
         answered = True
@@ -736,6 +737,7 @@ async def _handle_stream(
                 messages=messages,
                 api_key=endpoint["decrypted_key"],
                 api_base=endpoint.get("api_base"),
+                vertex=endpoint.get("vertex"),
                 **kwargs,
             ):
                 yield chunk_str
@@ -962,6 +964,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
             input_text=scanned_texts if isinstance(body.input, list) else scanned_texts[0],
             api_key=endpoint["decrypted_key"],
             api_base=endpoint.get("api_base"),
+            vertex=endpoint.get("vertex"),
         )
         answered = True
 
