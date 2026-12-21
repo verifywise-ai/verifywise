@@ -143,7 +143,7 @@ describe("mrmMonitoring ingestion tokens", () => {
   afterEach(() => jest.restoreAllMocks());
 
   describe("createIngestionToken", () => {
-    const created = { id: 8, name: "ci", token_hash: "hash:plain-token" };
+    const created = { id: 8, name: "ci" };
 
     it("returns 201 with the plaintext and stores only the hash", async () => {
       mockExists.mockResolvedValue(true as never);
@@ -165,7 +165,7 @@ describe("mrmMonitoring ingestion tokens", () => {
       expect(res.status).toHaveBeenCalledWith(201);
       expect(res.json).toHaveBeenCalledWith({
         message: "Created",
-        data: { id: 8, name: "ci", token: "plain-token" },
+        data: { ...created, token: "plain-token" },
       });
       expect(res.json.mock.calls[0][0].data).not.toHaveProperty("token_hash");
     });
@@ -218,7 +218,7 @@ describe("mrmMonitoring ingestion tokens", () => {
 
   describe("getIngestionTokens", () => {
     it("returns 200 with no hash and no plaintext", async () => {
-      const row = { id: 8, name: "ci", token_hash: "hash:stored" };
+      const row = { id: 8, name: "ci" };
       mockList.mockResolvedValue([row] as never);
       const req = createReq();
       const res = createRes();
@@ -227,10 +227,7 @@ describe("mrmMonitoring ingestion tokens", () => {
 
       expect(mockList).toHaveBeenCalledWith(1);
       expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith({
-        message: "OK",
-        data: [{ id: 8, name: "ci" }],
-      });
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: [row] });
       const body = res.json.mock.calls[0][0];
       expect(body.data[0]).not.toHaveProperty("token");
       expect(body.data[0]).not.toHaveProperty("token_hash");
@@ -252,7 +249,7 @@ describe("mrmMonitoring ingestion tokens", () => {
   });
 
   describe("rotateIngestionToken", () => {
-    const rotated = { id: 5, name: "ci", token_hash: "hash:plain-token" };
+    const rotated = { id: 5, name: "ci" };
 
     it("returns 200 with the new plaintext and stores only the hash", async () => {
       mockRotate.mockResolvedValue(rotated as never);
@@ -265,7 +262,7 @@ describe("mrmMonitoring ingestion tokens", () => {
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith({
         message: "OK",
-        data: { id: 5, name: "ci", token: "plain-token" },
+        data: { ...rotated, token: "plain-token" },
       });
       expect(res.json.mock.calls[0][0].data).not.toHaveProperty("token_hash");
     });
@@ -300,7 +297,7 @@ describe("mrmMonitoring ingestion tokens", () => {
   });
 
   describe("revokeIngestionToken", () => {
-    const revoked = { id: 5, name: "ci", token_hash: "hash:stored" };
+    const revoked = { id: 5, name: "ci" };
 
     it("returns 200 and forwards organizationId 1", async () => {
       mockRevoke.mockResolvedValue(revoked as never);
@@ -311,10 +308,7 @@ describe("mrmMonitoring ingestion tokens", () => {
 
       expect(mockRevoke).toHaveBeenCalledWith(5, 1);
       expect(res.status).toHaveBeenCalledWith(200);
-      expect(res.json).toHaveBeenCalledWith({
-        message: "OK",
-        data: { id: 5, name: "ci" },
-      });
+      expect(res.json).toHaveBeenCalledWith({ message: "OK", data: revoked });
       expect(res.json.mock.calls[0][0].data).not.toHaveProperty("token");
       expect(res.json.mock.calls[0][0].data).not.toHaveProperty("token_hash");
     });

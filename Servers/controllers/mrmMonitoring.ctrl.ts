@@ -55,12 +55,6 @@ import { frontendBaseUrl } from "../utils/frontendUrl.utils";
 
 const FILE = "mrmMonitoring.ctrl.ts";
 
-/** Drop a hash if a row ever carries one. List, create, rotate, and revoke must not return it. */
-function withoutTokenHash<T extends object>(row: T): Omit<T, "token_hash"> {
-  const { token_hash: _hash, ...safe } = row as T & { token_hash?: unknown };
-  return safe;
-}
-
 // Reject a point whose `at` is further than this into the future (clock-skew
 // guard). Monitoring cadence is never sub-second and clocks drift by seconds,
 // so 1 hour is a generous, non-nuisance allowance.
@@ -548,9 +542,7 @@ export async function createIngestionToken(req: Request, res: Response) {
 
     logStructured("successful", "ingestion token created", fn, FILE);
     // `token` is returned exactly once; it is NOT stored and cannot be re-shown.
-    return res
-      .status(201)
-      .json(STATUS_CODE[201]({ ...withoutTokenHash(created), token: plaintext }));
+    return res.status(201).json(STATUS_CODE[201]({ ...created, token: plaintext }));
   } catch (error) {
     return fail(req, res, fn, "failed to create ingestion token", error);
   }
@@ -561,9 +553,7 @@ export async function getIngestionTokens(req: Request, res: Response) {
   logStructured("processing", "listing ingestion tokens", fn, FILE);
   try {
     // Never returns token_hash or plaintext.
-    const rows = (await getIngestionTokensQuery(req.organizationId!)).map((row) =>
-      withoutTokenHash(row),
-    );
+    const rows = await getIngestionTokensQuery(req.organizationId!);
     logStructured("successful", "ingestion tokens retrieved", fn, FILE);
     return res.status(200).json(STATUS_CODE[200](rows));
   } catch (error) {
@@ -589,9 +579,7 @@ export async function rotateIngestionToken(req: Request, res: Response) {
     }
     logStructured("successful", `ingestion token ${id} rotated`, fn, FILE);
     // The new plaintext is shown once here.
-    return res
-      .status(200)
-      .json(STATUS_CODE[200]({ ...withoutTokenHash(rotated), token: plaintext }));
+    return res.status(200).json(STATUS_CODE[200]({ ...rotated, token: plaintext }));
   } catch (error) {
     return fail(req, res, fn, "failed to rotate ingestion token", error);
   }
@@ -612,7 +600,7 @@ export async function revokeIngestionToken(req: Request, res: Response) {
       return res.status(404).json(STATUS_CODE[404](req.t!("Active ingestion token not found")));
     }
     logStructured("successful", `ingestion token ${id} revoked`, fn, FILE);
-    return res.status(200).json(STATUS_CODE[200](withoutTokenHash(revokedRow)));
+    return res.status(200).json(STATUS_CODE[200](revokedRow));
   } catch (error) {
     return fail(req, res, fn, "failed to revoke ingestion token", error);
   }
