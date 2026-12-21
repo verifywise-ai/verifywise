@@ -80,6 +80,7 @@ const EventsTable: React.FC<IEventsTableProps> = ({
   users = [],
   isLoading,
   paginated = true,
+  serverPagination,
 }) => {
   const formatDate = useFormattedDate();
   const theme = useTheme();
@@ -114,16 +115,33 @@ const EventsTable: React.FC<IEventsTableProps> = ({
     }));
   }, [users]);
 
-  const handleChangePage = useCallback((_: unknown, newPage: number) => {
-    setPage(newPage);
-  }, []);
+  const activePage = serverPagination ? serverPagination.page : page;
+  const activeRowsPerPage = serverPagination ? serverPagination.rowsPerPage : rowsPerPage;
 
-  const handleChangeRowsPerPage = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
-    const newRowsPerPage = parseInt(event.target.value, 10);
-    setRowsPerPage(newRowsPerPage);
-    setPaginationRowCount("eventTracker", newRowsPerPage);
-    setPage(0);
-  }, []);
+  const handleChangePage = useCallback(
+    (_: unknown, newPage: number) => {
+      if (serverPagination) {
+        serverPagination.onPageChange(newPage);
+      } else {
+        setPage(newPage);
+      }
+    },
+    [serverPagination],
+  );
+
+  const handleChangeRowsPerPage = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      const newRowsPerPage = parseInt(event.target.value, 10);
+      if (serverPagination) {
+        serverPagination.onRowsPerPageChange(event);
+      } else {
+        setRowsPerPage(newRowsPerPage);
+        setPaginationRowCount("eventTracker", newRowsPerPage);
+        setPage(0);
+      }
+    },
+    [serverPagination],
+  );
 
   // Sorting handlers
   const handleSort = useCallback((columnId: string) => {
@@ -275,7 +293,13 @@ const EventsTable: React.FC<IEventsTableProps> = ({
     () => (
       <TableBody>
         {sortedData?.length > 0 ? (
-          sortedData.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage).map((event) => (
+          (serverPagination
+            ? sortedData
+            : sortedData.slice(
+                activePage * activeRowsPerPage,
+                activePage * activeRowsPerPage + activeRowsPerPage,
+              )
+          ).map((event) => (
             <TableRow
               key={event.id}
               sx={{
@@ -370,7 +394,7 @@ const EventsTable: React.FC<IEventsTableProps> = ({
         )}
       </TableBody>
     ),
-    [sortedData, page, rowsPerPage, formattedUsers, formatDate],
+    [sortedData, activePage, activeRowsPerPage, serverPagination, formattedUsers, formatDate],
   );
 
   if (isLoading) {
@@ -417,16 +441,16 @@ const EventsTable: React.FC<IEventsTableProps> = ({
           <TableBody>
             <TableRow>
               <TablePagination
-                count={sortedData?.length ?? 0}
-                page={page}
+                count={serverPagination ? serverPagination.totalCount : (sortedData?.length ?? 0)}
+                page={activePage}
                 onPageChange={handleChangePage}
-                rowsPerPage={rowsPerPage}
-                rowsPerPageOptions={[5, 10, 15, 25]}
+                rowsPerPage={activeRowsPerPage}
+                rowsPerPageOptions={[5, 10, 15, 25, 50]}
                 onRowsPerPageChange={handleChangeRowsPerPage}
                 ActionsComponent={(props) => <TablePaginationActions {...props} />}
                 labelRowsPerPage="Rows per page"
                 labelDisplayedRows={({ page, count }) =>
-                  pageOfLabel(page + 1, Math.max(0, Math.ceil(count / rowsPerPage)))
+                  pageOfLabel(page + 1, Math.max(0, Math.ceil(count / activeRowsPerPage)))
                 }
                 slotProps={{
                   select: {

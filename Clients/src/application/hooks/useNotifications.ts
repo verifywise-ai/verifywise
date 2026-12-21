@@ -223,10 +223,10 @@ export const useNotifications = (options: UseNotificationsOptions = {}): UseNoti
 
     setIsLoadingMore(true);
     try {
-      const response = await apiServices.get<{ data: Notification[] }>(
-        `/notifications?limit=${PAGE_SIZE}&offset=${currentOffset}`,
-      );
-      const moreNotifications: Notification[] = response.data.data;
+      const response = await apiServices.get<{
+        data: { notifications: Notification[]; total: number; hasMore: boolean };
+      }>(`/notifications?limit=${PAGE_SIZE}&offset=${currentOffset}`);
+      const { notifications: moreNotifications, total } = response.data.data;
 
       // Append to existing notifications, avoiding duplicates
       setNotifications((prev) => {
@@ -234,6 +234,7 @@ export const useNotifications = (options: UseNotificationsOptions = {}): UseNoti
         const newNotifications = moreNotifications.filter((n) => !existingIds.has(n.id));
         return [...prev, ...newNotifications];
       });
+      setTotalCount(total);
     } catch (error) {
       console.error("Failed to load more notifications:", error);
     } finally {

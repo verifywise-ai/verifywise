@@ -108,6 +108,14 @@ export interface IEventsTableProps {
   users?: IUser[];
   isLoading?: boolean;
   paginated?: boolean;
+  /** When provided, rows are already server-paginated and no client slice is applied. */
+  serverPagination?: {
+    totalCount: number;
+    page: number;
+    rowsPerPage: number;
+    onPageChange: (page: number) => void;
+    onRowsPerPageChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  };
 }
 
 export interface IColumn {

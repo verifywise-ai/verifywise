@@ -27,6 +27,13 @@ export function useAuditLedger() {
   const [verifyResult, setVerifyResult] = useState<VerifyResult | null>(null);
   const [isVerifying, setIsVerifying] = useState(false);
 
+  // Debounce the user-name search so typing does not fire a query per keystroke.
+  const [debouncedUserName, setDebouncedUserName] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedUserName(filters.searchUser.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [filters.searchUser]);
+
   const fetchEntries = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -36,6 +43,7 @@ export function useAuditLedger() {
       };
       if (filters.entity_type) params.entity_type = filters.entity_type;
       if (filters.entry_type) params.entry_type = filters.entry_type;
+      if (debouncedUserName) params.user_name = debouncedUserName;
 
       const data = await getAuditLedger(params);
       setEntries(data.entries);
@@ -47,7 +55,7 @@ export function useAuditLedger() {
     } finally {
       setIsLoading(false);
     }
-  }, [page, rowsPerPage, filters.entity_type, filters.entry_type]);
+  }, [page, rowsPerPage, filters.entity_type, filters.entry_type, debouncedUserName]);
 
   useEffect(() => {
     fetchEntries();
@@ -88,16 +96,8 @@ export function useAuditLedger() {
     }
   }, []);
 
-  // Client-side user name filter
-  const filteredEntries = filters.searchUser
-    ? entries.filter((e) => {
-        const fullName = `${e.user_name ?? ""} ${e.user_surname ?? ""}`.toLowerCase();
-        return fullName.includes(filters.searchUser.toLowerCase());
-      })
-    : entries;
-
   return {
-    entries: filteredEntries,
+    entries,
     total,
     isLoading,
     filters,

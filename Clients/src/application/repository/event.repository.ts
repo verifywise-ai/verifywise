@@ -11,3 +11,19 @@ export async function getAllEvents({ routeUrl }: RequestParams): Promise<any> {
   const response = await apiServices.get(routeUrl);
   return response;
 }
+
+export interface EventsPage {
+  events: Array<Record<string, any>>;
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}
+
+/** Fetches one server-paginated page of the organization's event logs. */
+export async function getEventsPage(limit: number, offset: number): Promise<EventsPage> {
+  const response = await apiServices.get<{ data: EventsPage }>(
+    `/logger/events?limit=${limit}&offset=${offset}`,
+  );
+  return response.data.data;
+}

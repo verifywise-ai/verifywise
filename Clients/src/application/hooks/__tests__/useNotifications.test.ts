@@ -352,7 +352,15 @@ describe("useNotifications", () => {
         { ...mockNotification, id: 3, title: "Third" },
       ];
       vi.mocked(apiServices.get).mockResolvedValueOnce({
-        data: { data: pageNotifications },
+        data: {
+          data: {
+            notifications: pageNotifications,
+            total: 3,
+            limit: 10,
+            offset: 1,
+            hasMore: false,
+          },
+        },
       } as any);
 
       await act(() => result.current.loadMore());
@@ -406,7 +414,15 @@ describe("useNotifications", () => {
       });
 
       vi.mocked(apiServices.get).mockResolvedValueOnce({
-        data: { data: [mockNotification, { ...mockNotification, id: 2 }] },
+        data: {
+          data: {
+            notifications: [mockNotification, { ...mockNotification, id: 2 }],
+            total: 2,
+            limit: 10,
+            offset: 1,
+            hasMore: false,
+          },
+        },
       } as any);
 
       await act(() => result.current.loadMore());
