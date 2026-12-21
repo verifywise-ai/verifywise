@@ -105,14 +105,30 @@ def is_vertex_model(model: str) -> bool:
     return isinstance(model, str) and _MODEL.fullmatch(model) is not None
 
 
+def _catalog_entries(model: str) -> list[dict]:
+    """LiteLLM's entries for a Vertex model; it lists some without the provider prefix."""
+    names = (model, model.removeprefix(f"{VERTEX_PROVIDER}/"))
+    return [litellm.model_cost[name] for name in names if litellm.model_cost.get(name)]
+
+
+def is_free_model(model: str) -> bool:
+    """Whether LiteLLM lists the model with a price of zero, as opposed to no price."""
+    prices = [
+        entry.get(field) for entry in _catalog_entries(model)
+        for field in ("input_cost_per_token", "output_cost_per_token")
+    ]
+    known = [price for price in prices if price is not None]
+    return bool(known) and not any(known)
+
+
 def region_problem(model: str, location: str) -> Optional[str]:
     """Why the model cannot be called in this region, or None.
 
     LiteLLM silently sends such a call to another region, so it is refused
-    instead. Its list holds some Vertex models without the provider prefix.
+    instead.
     """
-    for name in (model, model.removeprefix(f"{VERTEX_PROVIDER}/")):
-        regions = (litellm.model_cost.get(name) or {}).get("supported_regions")
+    for entry in _catalog_entries(model):
+        regions = entry.get("supported_regions")
         if regions and location not in regions:
             return f"The model {model} is not offered in the region {location}."
     return None

@@ -539,6 +539,58 @@ async def test_a_vertex_model_without_a_price_costs_zero_and_is_logged(network, 
     assert len(warnings) == 2 and "vertex_ai/gemini-99-new" in warnings[0]
 
 
+def _price_warnings(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if "No price" in r.getMessage()]
+
+
+async def test_no_price_warning_when_the_stream_is_priced_from_its_tokens(network, caplog, monkeypatch):
+    monkeypatch.setattr(llm_service.litellm, "completion_cost", MagicMock(side_effect=ValueError("no price")))
+    chunks = await _drain(llm_service.stream_chat_completion(
+        GEMINI, MESSAGES, "", vertex=_fresh_vertex("us-central1"),
+    ))
+    assert _final(chunks)["cost_usd"] == pytest.approx(0.0028)
+    assert _price_warnings(caplog) == []
+
+
+@pytest.mark.parametrize("model, vertex, warnings", [
+    ("vertex_ai/gemini-99-new", VERTEX, 1),
+    (GEMINI, VERTEX, 0),
+    ("openai/gpt-99-new", None, 0),
+])
+async def test_a_stream_without_usage_warns_once_about_a_missing_price(caplog, monkeypatch, model, vertex, warnings):
+    async def call(**kwargs):
+        async def chunks():
+            delta = SimpleNamespace(content="hello there", tool_calls=None, function_call=None)
+            yield SimpleNamespace(choices=[SimpleNamespace(delta=delta)], usage=None, model_dump=dict)
+        return chunks()
+
+    monkeypatch.setattr(llm_service.litellm, "acompletion", call)
+    final = _final(await _drain(llm_service.stream_chat_completion(model, MESSAGES, "", vertex=vertex)))
+    assert final["usage"]["completion_tokens"] > 0
+    assert (final["cost_usd"] == 0) is (model != GEMINI)
+    assert len(_price_warnings(caplog)) == warnings
+
+
+async def test_a_vertex_model_listed_as_free_is_not_reported(network, caplog, monkeypatch):
+    model = "vertex_ai/gemini-free"
+    monkeypatch.setitem(litellm.model_cost, model, {
+        "litellm_provider": "vertex_ai-language-models", "mode": "chat",
+        "input_cost_per_token": 0, "output_cost_per_token": 0,
+    })
+    vertex = _fresh_vertex("us-central1")
+    assert (await llm_service.chat_completion(model, MESSAGES, "", vertex=vertex))["cost_usd"] == 0
+    assert _final(await _drain(llm_service.stream_chat_completion(model, MESSAGES, "", vertex=vertex)))["cost_usd"] == 0
+    assert _price_warnings(caplog) == []
+
+
+async def test_an_embedding_without_a_price_is_logged_once(network, caplog):
+    result = await llm_service.embedding(
+        "vertex_ai/text-embedding-99", ["a"], "", vertex=_fresh_vertex("us-central1"),
+    )
+    assert result["cost_usd"] == 0
+    assert len(_price_warnings(caplog)) == 1
+
+
 async def test_a_name_litellm_cannot_place_never_reaches_google(network):
     """The guard lets a name LiteLLM cannot resolve pass: check that sending it fails before the network."""
     names = {name for name, info in litellm.model_cost.items()

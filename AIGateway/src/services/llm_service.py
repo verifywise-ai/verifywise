@@ -15,6 +15,7 @@ from services.cost_service import _safe_cost, calculate_stream_cost, tool_defini
 from utils.vertex import (
     VERTEX_PROVIDER,
     VertexConfigError,
+    is_free_model,
     is_vertex_model,
     region_problem,
     resolves_to_vertex,
@@ -197,13 +198,16 @@ def _response_cost(response, model: str, vertex: dict | None) -> float:
     """
     if vertex is None:
         return litellm.completion_cost(completion_response=response)
-    try:
-        cost = _safe_cost(litellm.completion_cost(completion_response=response, model=model))
-    except Exception:
-        cost = 0.0
-    if not cost:
+    return litellm.completion_cost(completion_response=response, model=model)
+
+
+def _warn_if_unpriced(model: str, vertex: dict | None, cost: float) -> None:
+    """Log a Vertex call recorded as $0, unless LiteLLM lists its model as free.
+
+    Call it once, with the cost that is recorded.
+    """
+    if vertex is not None and not cost and not is_free_model(model):
         logger.warning("No price for the Vertex AI model %s: its cost is recorded as $0", model)
-    return cost
 
 
 def _plain_numbers(kwargs: dict) -> dict:
@@ -288,6 +292,7 @@ async def chat_completion(
 
     # completion_cost can return NaN (not raise) for models it can't price.
     cost = _safe_cost(cost)
+    _warn_if_unpriced(model, vertex, cost)
     result = response.model_dump()
     result["cost_usd"] = cost
     result["usage"] = {
@@ -323,9 +328,11 @@ async def embedding(
             cost = _response_cost(response, model, vertex)
         except Exception:
             cost = 0.0
+    cost = _safe_cost(cost)
+    _warn_if_unpriced(model, vertex, cost)
     return {
         "response": response.model_dump(),
-        "cost_usd": _safe_cost(cost),
+        "cost_usd": cost,
         "model": model,
     }
 
@@ -451,5 +458,7 @@ async def _stream_and_bill(
         if api_base:
             cost = 0.0  # the estimated counts stay; a custom server is never priced
 
+    if usage:  # an empty stream costs nothing, priced or not
+        _warn_if_unpriced(model, vertex, cost)
     yield f"data: {json.dumps({'cost_usd': cost, 'usage': usage})}\n\n"
     yield "data: [DONE]\n\n"
