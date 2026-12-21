@@ -729,17 +729,17 @@ The lock only works on a direct connection. If a pooler in transaction mode (for
 
 The AI Gateway can call Google Vertex AI with a service account key that a user pastes in **AI Gateway > Settings**. That needs no deployment setting. If the gateway runs on Google Cloud, it can use its own identity instead, so no key is created or stored. This is off by default.
 
-**Use this only on a deployment with one organization.** With the switch on, Admins of every organization on the deployment can call Vertex AI as the gateway, in any project its identity has access to.
+**Use this only on a deployment with one organization.** With the switch on, Admins (and custom roles with the LLM keys permission) of every organization on the deployment can call Vertex AI as the gateway, in any project its identity has access to.
 
 ### GKE (Helm)
 
 These steps use Workload Identity Federation for GKE. The examples assume the project `my-project`, the namespace `verifywise` and the name `vw-ai-gateway` for both service accounts.
 
 1. Check that Workload Identity Federation for GKE is on. Autopilot clusters always have it. On a Standard cluster, turn it on for the cluster (`--workload-pool=my-project.svc.id.goog`) and for every node pool the gateway can run on (`--workload-metadata=GKE_METADATA`).
-2. Enable the API, then create a Google service account with the Vertex AI User role (`roles/aiplatform.user`, called Agent Platform User in newer Google Cloud pages):
+2. Enable the APIs (Vertex AI, and IAM Service Account Credentials for the linked service account), then create a Google service account with the Vertex AI User role (`roles/aiplatform.user`, called Agent Platform User in newer Google Cloud pages):
 
    ```bash
-   gcloud services enable aiplatform.googleapis.com --project my-project
+   gcloud services enable aiplatform.googleapis.com iamcredentials.googleapis.com --project my-project
    gcloud iam service-accounts create vw-ai-gateway --project my-project
    gcloud projects add-iam-policy-binding my-project \
      --member "serviceAccount:vw-ai-gateway@my-project.iam.gserviceaccount.com" \
@@ -767,9 +767,11 @@ These steps use Workload Identity Federation for GKE. The examples assume the pr
    ```
 
 5. To use Claude, enable the model for the project in Model Garden.
-6. In VerifyWise, an Admin adds a Google Vertex AI key with a project ID and a region, and leaves **Service account key (JSON)** empty. The key list shows "Gateway identity".
+6. In VerifyWise, an Admin (or a custom role with the LLM keys permission) adds a Google Vertex AI key with a project ID and a region, and leaves **Service account key (JSON)** empty. The key list shows "Gateway identity".
 
-If saving the key fails with "The gateway has no Google Cloud identity.", check steps 1, 3 and 4. Access to the project and its models is checked only on the first request.
+If saving the key fails with "The gateway has no Google Cloud identity.", check steps 1, 3 and 4. If it fails with "Google refused the gateway's own Google Cloud identity.", check steps 2 and 3.
+
+A key that saves does not prove that the pod uses `vw-ai-gateway`: on a Standard cluster without the GKE metadata server, the node's own service account may answer instead. Access to the project and its models is checked only on the first request. If that request fails, check steps 1 to 3 as well.
 
 ### Docker Compose
 

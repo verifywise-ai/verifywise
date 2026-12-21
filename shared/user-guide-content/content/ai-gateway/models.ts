@@ -290,7 +290,7 @@ export const aiGatewayModelsContent: ArticleContent = {
       items: [
         { title: 'OpenAI', description: 'GPT-4o, GPT-4o Mini, o1, o3 and more' },
         { title: 'Anthropic', description: 'Claude Opus, Sonnet, Haiku families' },
-        { title: 'Google', description: 'Gemini Pro, Flash, Nano models, also on Vertex AI' },
+        { title: 'Google', description: 'Gemini models, also on Vertex AI' },
         { title: 'Mistral', description: 'Mistral Large, Medium, Small' },
         { title: 'xAI', description: 'Grok models' },
         { title: 'Meta', description: 'Llama models via various hosts' },

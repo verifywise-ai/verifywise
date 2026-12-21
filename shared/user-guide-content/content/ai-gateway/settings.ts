@@ -79,7 +79,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'If your deployment allows it, an Admin can leave the service account key empty. The gateway then uses its own Google Cloud identity, and the key list shows "Gateway identity". This is off by default. Whoever runs your deployment turns it on.',
+      text: 'If your deployment allows it, Admins, and custom roles with the LLM keys permission, can leave the service account key empty. The gateway then uses its own Google Cloud identity, and the key list shows "Gateway identity". This is off by default. Whoever runs your deployment turns it on.',
     },
     {
       type: 'heading',

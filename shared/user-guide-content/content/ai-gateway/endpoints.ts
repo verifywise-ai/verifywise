@@ -150,7 +150,7 @@ export const endpointsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'If the first request fails, check three things in Google Cloud: the service account has the Vertex AI User role (`roles/aiplatform.user`), the model is offered in the key\'s region and, for Claude, the model is enabled in Model Garden.',
+      text: 'If the first request fails, check four things in Google Cloud: the Vertex AI API is enabled in the project, the service account has the Vertex AI User role (`roles/aiplatform.user`), the model is offered in the key\'s region and, for Claude, the model is enabled in Model Garden.',
     },
     {
       type: 'callout',
