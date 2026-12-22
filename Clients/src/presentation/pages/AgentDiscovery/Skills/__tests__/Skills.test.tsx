@@ -14,7 +14,7 @@ import {
   refused,
   shownDate,
   skillDetail,
-  TOKEN,
+  SESSION,
 } from "./skillFixtures";
 
 // The page header's help icon reads this context.
@@ -65,7 +65,7 @@ function mount({
         <Route path="*" element={null} />
       </Routes>
     </>,
-    { route, preloadedAuth: { authToken: TOKEN } },
+    { route, preloadedAuth: { session: SESSION } },
   );
 }
 

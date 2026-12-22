@@ -11,8 +11,7 @@ import PageTour from "../../components/PageTour";
 import AITrustCenterSteps from "./AITrustCenterSteps";
 import { aiTrustCenterTabPanelStyle, aiTrustCenterPreviewButtonStyle } from "./styles";
 import { CustomizableButton } from "../../components/button/customizable-button";
-import { extractUserToken } from "../../../application/tools/extractToken";
-import { useSelector } from "react-redux";
+import { useAuth } from "../../../application/hooks/useAuth";
 import { PageHeaderExtended } from "../../components/Layout/PageHeaderExtended";
 import { useNavigate, useParams } from "react-router";
 import TabBar from "../../components/TabBar";
@@ -28,9 +27,7 @@ const AITrustCenter: React.FC = () => {
 
   const handleTabChange = (_: React.SyntheticEvent, newValue: string) =>
     navigate(`/ai-trust-center/${newValue}`);
-  const authToken = useSelector((state: { auth: { authToken: string } }) => state.auth.authToken);
-  const userToken = extractUserToken(authToken);
-  const tenantHash = userToken?.tenantId;
+  const { tenantId: tenantHash } = useAuth();
 
   // Fetch data for tab counts
   const { data: resources, isLoading: resourcesLoading } = useAITrustCentreResourcesQuery();
@@ -40,7 +37,7 @@ const AITrustCenter: React.FC = () => {
   const handlePreviewMode = () => {
     try {
       if (!tenantHash) {
-        console.error("Tenant hash not found in token");
+        console.error("Tenant hash not found in session");
         return;
       }
       // Open the public page in a new tab

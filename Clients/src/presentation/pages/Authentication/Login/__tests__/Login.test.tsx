@@ -91,7 +91,7 @@ describe("Login Page", () => {
     await user.click(screen.getByRole("button", { name: /sign in/i }));
 
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/"));
-    expect(store.getState().auth.authToken).toBe("new-token");
+    expect(store.getState().auth.session?.id).toBe(1);
     expect(queryClient.getQueryData(["projects"])).toBeUndefined();
   });
 
@@ -130,7 +130,7 @@ describe("Login Page", () => {
 
       expect(await screen.findByText("Choose an organization")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /continue/i })).toBeDisabled();
-      expect(store.getState().auth.authToken).toBeFalsy();
+      expect(store.getState().auth.session).toBeNull();
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
@@ -152,7 +152,7 @@ describe("Login Page", () => {
         organizationId: 7,
       });
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/"));
-      expect(store.getState().auth.authToken).toBe("globex-token");
+      expect(store.getState().auth.session?.id).toBe(1);
     });
 
     it("goes back to sign in when the selection has expired", async () => {
@@ -196,7 +196,7 @@ describe("Login Page", () => {
       await user.click(screen.getByRole("button", { name: /sign in/i }));
 
       expect(await screen.findByText("Two-factor authentication")).toBeInTheDocument();
-      expect(store.getState().auth.authToken).toBeFalsy();
+      expect(store.getState().auth.session).toBeNull();
 
       await user.type(screen.getByPlaceholderText("123456"), "123456");
       await user.click(screen.getByRole("button", { name: /^verify$/i }));
@@ -206,7 +206,7 @@ describe("Login Page", () => {
         code: "123456",
       });
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/"));
-      expect(store.getState().auth.authToken).toBe("mfa-session-token");
+      expect(store.getState().auth.session?.id).toBe(1);
     });
 
     it("shows an error and does not start a session on an invalid TOTP code", async () => {
@@ -221,7 +221,7 @@ describe("Login Page", () => {
       await user.click(screen.getByRole("button", { name: /^verify$/i }));
 
       expect(await screen.findByText("Invalid code")).toBeInTheDocument();
-      expect(store.getState().auth.authToken).toBeFalsy();
+      expect(store.getState().auth.session).toBeNull();
       expect(mockNavigate).not.toHaveBeenCalled();
     });
   });

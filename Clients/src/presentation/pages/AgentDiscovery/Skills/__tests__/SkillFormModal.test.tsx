@@ -5,7 +5,7 @@ import { AlertHost } from "../../../../../test/AlertHost";
 import { server } from "../../../../../test/mocks/server";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import { SkillFormModal, type SkillFormModalProps } from "../SkillFormModal";
-import { baseHandlers, draftVersion, ok, refused, skillDetail, TOKEN } from "./skillFixtures";
+import { baseHandlers, draftVersion, ok, refused, skillDetail, SESSION } from "./skillFixtures";
 
 const SKILL_MD = "---\nname: pdf-forms\ndescription: Fill in PDF forms\n---\n# Forms";
 const NAME_TAKEN = "Another approved or retired skill already uses this name";
@@ -44,7 +44,7 @@ function mount(edit?: Pick<EditProps, "skill" | "version">) {
         <SkillFormModal open {...handlers} />
       )}
     </>,
-    { preloadedAuth: { authToken: TOKEN } },
+    { preloadedAuth: { session: SESSION } },
   );
   return { onSaved };
 }

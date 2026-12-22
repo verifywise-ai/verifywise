@@ -27,7 +27,7 @@ import { PolicyFormData } from "../../types/interfaces/i.policy";
 import { PolicyManagerModel } from "../../../domain/models/Common/policy/policyManager.model";
 import { checkStringValidation } from "../../../application/validations/stringValidation";
 import { useFormValidation } from "../../../application/hooks/useFormValidation";
-import { store } from "../../../application/redux/store";
+import CustomAxios from "../../../infrastructure/api/customAxios";
 import { PageBreadcrumbs } from "../../components/breadcrumbs/PageBreadcrumbs";
 import { usePolicyFindReplace } from "./PolicyEditor/usePolicyFindReplace";
 import { usePolicyEditorContent } from "./PolicyEditor/usePolicyEditorContent";
@@ -426,18 +426,15 @@ export default function PolicyEditorPage() {
     const timeout = setTimeout(() => controller.abort(), 30000);
 
     try {
-      const token = store.getState().auth.authToken;
-      const response = await fetch(`/api/policies/${policy.id}/export/${format}`, {
-        method: "GET",
-        headers: { Authorization: `Bearer ${token}` },
+      const response = await CustomAxios.get<Blob>(`/policies/${policy.id}/export/${format}`, {
+        responseType: "blob",
         signal: controller.signal,
       });
 
       clearTimeout(timeout);
-      if (!response.ok) throw new Error(`Export failed (${response.status})`);
 
-      const blob = await response.blob();
-      const contentDisposition = response.headers.get("Content-Disposition");
+      const blob = response.data;
+      const contentDisposition = response.headers["content-disposition"] as string | undefined;
       const filename = filenameFromContentDisposition(
         contentDisposition,
         policyDownloadFallbackName(formData.title, format),

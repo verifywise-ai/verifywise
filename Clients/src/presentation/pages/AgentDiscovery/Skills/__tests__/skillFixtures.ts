@@ -7,12 +7,15 @@ import type {
 } from "../../../../../domain/interfaces/i.agentSkill";
 import { UserDateFormat } from "../../../../../domain/enums/userDateFormat.enum";
 import { displayFormattedDate } from "../../../../tools/isoDateToString";
+import type { SessionClaims } from "../../../../../application/redux/auth/authSlice";
 
-export const TOKEN = [
-  "e30",
-  btoa(JSON.stringify({ id: 1, organizationId: 1, roleName: "Custom" })),
-  "signature",
-].join(".");
+export const SESSION: SessionClaims = {
+  id: 1,
+  roleName: "Custom",
+  organizationId: 1,
+  tenantId: null,
+  isSuperAdmin: false,
+};
 
 /** A date as the screens show it: the day depends on the time zone of the machine. */
 export const shownDate = (iso: string) => displayFormattedDate(iso, UserDateFormat.DD_MM_YYYY_DASH);

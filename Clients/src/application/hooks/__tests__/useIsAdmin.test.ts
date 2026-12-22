@@ -6,20 +6,16 @@ import uiReducer from "../../redux/ui/uiSlice";
 import fileReducer from "../../redux/file/fileSlice";
 import { useIsAdmin, useUserRole } from "../useIsAdmin";
 import React from "react";
+import { fakeSession } from "../../../test/mocks/crossOrgGuard";
 
-function fakeJwt(payload: Record<string, unknown>): string {
-  const header = btoa(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-  const body = btoa(JSON.stringify(payload));
-  return `${header}.${body}.fake-signature`;
-}
-
-function createWrapper(authToken: string) {
+function createWrapper(roleName: string | null) {
   const store = configureStore({
     reducer: { auth: authReducer, ui: uiReducer, files: fileReducer },
     preloadedState: {
       auth: {
         isLoading: false,
-        authToken,
+        session: roleName ? fakeSession(1, 1, roleName) : null,
+        isSessionChecked: true,
         user: "",
         userExists: false,
         success: null,
@@ -38,24 +34,22 @@ function createWrapper(authToken: string) {
 
 describe("useIsAdmin", () => {
   it("should return true for Admin role", () => {
-    const token = fakeJwt({ id: "1", roleName: "Admin" });
     const { result } = renderHook(() => useIsAdmin(), {
-      wrapper: createWrapper(token),
+      wrapper: createWrapper("Admin"),
     });
     expect(result.current).toBe(true);
   });
 
   it.each(["Reviewer", "Editor", "Auditor"])("should return false for %s role", (role) => {
-    const token = fakeJwt({ id: "1", roleName: role });
     const { result } = renderHook(() => useIsAdmin(), {
-      wrapper: createWrapper(token),
+      wrapper: createWrapper(role),
     });
     expect(result.current).toBe(false);
   });
 
-  it("should return false when no token", () => {
+  it("should return false when signed out", () => {
     const { result } = renderHook(() => useIsAdmin(), {
-      wrapper: createWrapper(""),
+      wrapper: createWrapper(null),
     });
     expect(result.current).toBe(false);
   });
@@ -63,19 +57,18 @@ describe("useIsAdmin", () => {
 
 describe("useUserRole", () => {
   it.each(["Admin", "Reviewer", "Editor", "Auditor"])(
-    "should return %s for matching token",
+    "should return %s for matching session",
     (role) => {
-      const token = fakeJwt({ id: "1", roleName: role });
       const { result } = renderHook(() => useUserRole(), {
-        wrapper: createWrapper(token),
+        wrapper: createWrapper(role),
       });
       expect(result.current).toBe(role);
     },
   );
 
-  it("should return null when no token", () => {
+  it("should return null when signed out", () => {
     const { result } = renderHook(() => useUserRole(), {
-      wrapper: createWrapper(""),
+      wrapper: createWrapper(null),
     });
     expect(result.current).toBeNull();
   });

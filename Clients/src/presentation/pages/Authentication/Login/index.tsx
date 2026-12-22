@@ -274,7 +274,7 @@ const Login: React.FC = () => {
             setSelection({ ...data, rememberMe: values.rememberMe });
             return;
           }
-          startLoginSession(data, values.rememberMe);
+          await startLoginSession(data, values.rememberMe);
         }
       })
       .catch((error: LoginError) => {
@@ -297,7 +297,7 @@ const Login: React.FC = () => {
       if ("requiresOrganizationSelection" in data) {
         setSelection({ ...data, rememberMe: mfaChallenge.rememberMe });
       } else {
-        startLoginSession(data, mfaChallenge.rememberMe);
+        await startLoginSession(data, mfaChallenge.rememberMe);
       }
     } catch (error) {
       showError(loginErrorMessage(error as LoginError));
@@ -306,13 +306,13 @@ const Login: React.FC = () => {
     }
   };
 
-  const finishMfaSetup = () => {
+  const finishMfaSetup = async () => {
     const verified = verifiedSessionRef.current;
     if (!verified) return;
     if ("requiresOrganizationSelection" in verified.session) {
       setSelection({ ...verified.session, rememberMe: verified.rememberMe });
     } else {
-      startLoginSession(verified.session, verified.rememberMe);
+      await startLoginSession(verified.session, verified.rememberMe);
     }
   };
 
@@ -325,11 +325,11 @@ const Login: React.FC = () => {
       selectionToken: selection.selectionToken,
       organizationId: selectedOrgId,
     })
-      .then((response) => {
-        setIsSubmitting(false);
+      .then(async (response) => {
         if (response.status === 202) {
-          startLoginSession(response.data.data, selection.rememberMe);
+          await startLoginSession(response.data.data, selection.rememberMe);
         }
+        setIsSubmitting(false);
       })
       .catch((error: LoginError) => {
         setIsSubmitting(false);

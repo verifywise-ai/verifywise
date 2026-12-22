@@ -1,20 +1,22 @@
 /**
  * @file customAxios.ts
  * @description This file sets up a custom Axios instance with default configurations, including base URL, timeout, and headers.
- * It also includes request and response interceptors to handle authorization tokens and error responses.
+ * It also includes request and response interceptors to handle cookie sessions and error responses.
  *
  * The custom Axios instance is configured with:
  * - A base URL that defaults to "http://localhost:3000" but can be overridden by the environment variable `REACT_APP_BASE_URL`.
  * - A timeout limit of 120,000 milliseconds for requests.
  * - Default headers for "Content-Type" and "Accept" set to "application/json".
+ * - `withCredentials: true` so the httpOnly `access_token` / `refresh_token` cookies are sent.
  *
  * The request interceptor:
- * - Retrieves the authorization token from the Redux store.
- * - Adds the token to the request headers if it exists.
+ * - Leaves caller-supplied `Authorization` headers (emailed invite/reset links) intact.
+ * - Marks requests with `_sentWithSession` when an in-memory session exists.
+ * - Adds the `x-csrf-token` header from the non-httpOnly `csrfToken` cookie.
  *
  * The response interceptor:
  * - Handles specific HTTP status codes such as 401 (Unauthorized), 403 (Forbidden), and 500 (Server Error).
- * - Handles 406 status code by attempting to refresh the token and retrying the original request.
+ * - Handles 406 status code by refreshing the session cookie and retrying the original request.
  * - Surfaces translated error toasts for 4xx/5xx and network failures, consuming the
  *   standardized `{ message, data }` error envelope.
  *
@@ -24,23 +26,22 @@
 import axios, { AxiosError } from "axios";
 import { store } from "../../application/redux/store";
 import { ENV_VARs } from "../../../env.vars";
-import { setAuthToken } from "../../application/redux/auth/authSlice";
+import { setSession, type SessionClaims } from "../../application/redux/auth/authSlice";
 import {
   clearSession,
   endSessionAndReload,
   reloadSession,
   startSession,
 } from "../../application/utils/clearSession";
-import { extractUserToken } from "../../application/tools/extractToken";
 import { storageService } from "../storage";
 import { CLIENT_DATE_HEADER, clientDate } from "./clientDate";
+import { getCsrfHeaders } from "./csrf";
 import { AlertProps } from "../../presentation/types/alert.types";
 import { translateKey } from "../../i18n/domTranslator";
 import type {
   ApiErrorEnvelope,
   ApiSuccessEnvelope,
   QueuedRequest,
-  RefreshTokenResponse,
   RetriableRequestConfig,
 } from "./api.types";
 
@@ -53,18 +54,6 @@ const SESSION_ENDED_STATUSES = [400, 401, 406];
 
 /** How long the "Session Expired" message stays up before the reload. */
 const SESSION_EXPIRED_RELOAD_DELAY_MS = 1500;
-
-/** A token's organization; null for a pure super admin. */
-const organizationOf = (token: string | null | undefined) => {
-  const organizationId = token ? extractUserToken(token)?.organizationId : null;
-  return organizationId === null || organizationId === undefined ? null : Number(organizationId);
-};
-
-/** A token's user; null when the token cannot be read. */
-const userOf = (token: string | null | undefined) => {
-  const id = token ? extractUserToken(token)?.id : null;
-  return id === null || id === undefined ? null : Number(id);
-};
 
 /**
  * The auth middleware's 403 details that end the session, as the server
@@ -91,11 +80,11 @@ let isLoggingOut = false;
 
 /**
  * True if this caller should end the session: none is ending yet, and there
- * is still a token. Responses that land after the session was cleared (the
- * page is reloading) are ignored.
+ * is still an in-memory session. Responses that land after the session was
+ * cleared (or before a signed-out bootstrap) are ignored.
  */
 const claimLogout = () => {
-  if (isLoggingOut || !store.getState()?.auth?.authToken) return false;
+  if (isLoggingOut || !store.getState()?.auth?.session) return false;
   isLoggingOut = true;
   return true;
 };
@@ -160,7 +149,7 @@ const getEnvelopeErrorMessage = (data: ApiErrorEnvelope): string | undefined => 
 const ENDPOINTS_WITH_CUSTOM_ERROR_UI = ["/users/login", "/users/invitations/accept"];
 
 // Endpoints authorized by the token in an emailed link (invitation, password
-// reset), which the page sends itself, not by the session token.
+// reset), which the page sends itself, not by the session cookie.
 const LINK_TOKEN_ENDPOINTS = [
   "/users/reset-password",
   "/users/register",
@@ -176,20 +165,25 @@ const TOKEN_NOT_FOUND_DETAILS = ["Token not found", "Token nicht gefunden", "Jet
 
 /**
  * True for a failure that only says the session is over, once it has been
- * cleared (logout, forced logout): a request sent with the old session token
- * that lands afterwards, or a query refetching after the cache was emptied,
- * which goes out with no token and gets the auth middleware's "Token not
- * found". These are not shown, and do not try to refresh the token. Errors
- * from requests sent while signed out (login, registration, password reset)
- * are not affected.
+ * cleared (logout, forced logout): a request sent with the old session cookie
+ * that lands afterwards, a bootstrap check for a signed-out visitor, or a
+ * query refetching after the cache was emptied, which gets the auth
+ * middleware's "Token not found". These are not shown, and do not try to
+ * refresh the token. Errors from requests sent while signed out (login,
+ * registration, password reset) are not affected.
  */
 const isAfterSessionCleared = (
   error: AxiosError,
   request: RetriableRequestConfig | undefined,
   detail: string | undefined,
 ) => {
-  if (store.getState()?.auth?.authToken) return false;
+  if (store.getState()?.auth?.session) return false;
   if (request?._sentWithSession) return true;
+  if (request?.url?.includes("/v1/auth/session") && !request._skipSessionRefresh) {
+    // Not 406: on a page load that is an expired access token, and the refresh
+    // cookie can still restore the session.
+    return error.response?.status === 400 || error.response?.status === 401;
+  }
   return (
     error.response?.status === 400 &&
     !isLinkTokenEndpoint(request?.url) &&
@@ -258,8 +252,8 @@ const CustomAxios = axios.create({
     "Content-Type": "application/json",
     "Accept": "application/json",
   },
-  // Don't send credentials by default
-  withCredentials: false,
+  // Send the httpOnly access/refresh cookies on every app API request.
+  withCredentials: true,
 });
 
 // Flag to prevent multiple refresh token requests
@@ -267,31 +261,24 @@ let isRefreshing = false;
 // Store pending requests that should be retried after token refresh
 let failedQueue: QueuedRequest[] = [];
 
-const processQueue = (error: unknown, token: string | null = null) => {
+const processQueue = (error: unknown) => {
   failedQueue.forEach((prom) => {
     if (error) {
       prom.reject(error);
     } else {
-      prom.resolve(token);
+      prom.resolve();
     }
   });
   failedQueue = [];
 };
 
-// Read a cookie value by name (used for the non-httpOnly CSRF cookie).
-const getCookieValue = (name: string): string | null => {
-  const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
-  return match ? decodeURIComponent(match[1]) : null;
-};
-
-// Request interceptor to handle both authorization token and credentials
+// Request interceptor to mark session requests and attach CSRF + locale headers
 CustomAxios.interceptors.request.use(
   (config) => {
-    // Add authorization token
+    // Caller-supplied Authorization headers (emailed invite/reset tokens) are
+    // left untouched; the access JWT itself lives in an httpOnly cookie.
     const state = store.getState();
-    const token = state.auth.authToken;
-    if (token && !isLinkTokenEndpoint(config.url)) {
-      config.headers.Authorization = `Bearer ${token}`;
+    if (state.auth?.session && !isLinkTokenEndpoint(config.url)) {
       (config as RetriableRequestConfig)._sentWithSession = true;
     }
 
@@ -302,25 +289,12 @@ CustomAxios.interceptors.request.use(
 
     config.headers[CLIENT_DATE_HEADER] = clientDate();
 
-    // Enable credentials for auth-related endpoints
-    if (
-      config.url?.includes("/users/login") ||
-      config.url?.includes("/users/refresh-token") ||
-      config.url?.includes("/users/invitations/accept")
-    ) {
-      config.withCredentials = true;
-    }
-
     // Double-submit-cookie CSRF: echo the csrfToken cookie in the header so
-    // cookie-authenticated state-changing requests (refresh-token, logout)
-    // pass the server-side CSRF middleware. Harmless on all other requests.
-    try {
-      const csrfToken = getCookieValue("csrfToken");
-      if (csrfToken) {
-        config.headers["x-csrf-token"] = csrfToken;
-      }
-    } catch {
-      // document.cookie unavailable in sandboxed contexts.
+    // cookie-authenticated state-changing requests pass the server-side CSRF
+    // middleware. Harmless on all other requests.
+    const csrfHeaders = getCsrfHeaders(config.method);
+    if (csrfHeaders["x-csrf-token"]) {
+      config.headers["x-csrf-token"] = csrfHeaders["x-csrf-token"];
     }
 
     return config;
@@ -388,7 +362,7 @@ CustomAxios.interceptors.response.use(
     // hammering the refresh endpoint.
     if (error.response?.status === 429 && originalRequest.url === "/users/refresh-token") {
       isRefreshing = false;
-      processQueue(error, null);
+      processQueue(error);
       if (showAlertCallback) {
         showAlertCallback({
           variant: "warning",
@@ -412,13 +386,14 @@ CustomAxios.interceptors.response.use(
     if (
       error.response?.status === 406 &&
       !originalRequest._retry &&
+      !originalRequest._skipSessionRefresh &&
       !originalRequest.url?.includes("/users/login") &&
       !isLinkTokenEndpoint(originalRequest.url)
     ) {
       // If this is the refresh token request itself returning 406
       if (originalRequest.url === "/users/refresh-token") {
-        // Show alert using the callback
-        if (showAlertCallback) {
+        // Show alert using the callback only when an in-memory session existed.
+        if (showAlertCallback && store.getState()?.auth?.session) {
           showAlertCallback({
             variant: "warning",
             title: "Session Expired",
@@ -430,12 +405,9 @@ CustomAxios.interceptors.response.use(
 
       // For other APIs returning 406, try to refresh the token
       if (isRefreshing) {
-        return new Promise<string | null>((resolve, reject) => {
+        return new Promise<void>((resolve, reject) => {
           failedQueue.push({ resolve, reject });
-        }).then((token) => {
-          originalRequest.headers.Authorization = `Bearer ${token}`;
-          return CustomAxios(originalRequest);
-        });
+        }).then(() => CustomAxios(originalRequest));
         // A failed refresh rejects the queue; the request that ran the
         // refresh has already cleared the session.
       }
@@ -444,29 +416,38 @@ CustomAxios.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const response = await CustomAxios.post<ApiSuccessEnvelope<RefreshTokenResponse>>(
-          `/users/refresh-token`,
-          {},
-          { withCredentials: true },
-        );
+        const response = await CustomAxios.post(`/users/refresh-token`, {}, {
+          withCredentials: true,
+          // On a page load with no session yet, a failed refresh just leads
+          // to the login page.
+          suppressGlobalErrorToast: !store.getState()?.auth?.session,
+        } as RetriableRequestConfig);
 
         if (response.status === 200) {
-          const newToken = response.data.data.token;
-          // The refresh cookie is shared by every tab: a login in another tab
-          // moved this browser's session to another organization, or to
-          // another user. This tab's screens and cache are the old session's,
-          // so reload into the new one instead of retrying.
-          const currentToken = store.getState().auth.authToken;
-          const userChanged = userOf(currentToken) !== userOf(newToken);
-          if (userChanged || organizationOf(currentToken) !== response.data.data.organizationId) {
+          // Read the claims of the rotated cookie so we never store the raw JWT
+          // in Redux. Comparing them detects a login in another tab that moved
+          // this browser to another user or organization.
+          const sessionResponse = await CustomAxios.get<ApiSuccessEnvelope<SessionClaims>>(
+            "/v1/auth/session",
+            {
+              suppressGlobalErrorToast: true,
+              _skipSessionRefresh: true,
+            } as RetriableRequestConfig,
+          );
+          const refreshedSession = sessionResponse.data.data;
+          const currentSession = store.getState().auth.session;
+          const userChanged = currentSession?.id !== refreshedSession.id;
+          const orgChanged = currentSession?.organizationId !== refreshedSession.organizationId;
+
+          if (currentSession && (userChanged || orgChanged)) {
             const switched = new Error(
               userChanged
                 ? "Session moved to another account"
                 : "Session moved to another organization",
             );
-            processQueue(switched, null);
+            processQueue(switched);
             if (claimLogout()) {
-              startSession(store.dispatch, newToken);
+              startSession(store.dispatch, refreshedSession, { notifyTabs: false });
               if (showAlertCallback) {
                 showAlertCallback({
                   variant: "info",
@@ -482,13 +463,12 @@ CustomAxios.interceptors.response.use(
             }
             return Promise.reject(switched);
           }
-          store.dispatch(setAuthToken(newToken));
-          originalRequest.headers.Authorization = `Bearer ${newToken}`;
-          processQueue(null, newToken);
+          store.dispatch(setSession(refreshedSession));
+          processQueue(null);
           return CustomAxios(originalRequest);
         }
       } catch (refreshError: unknown) {
-        processQueue(refreshError, null);
+        processQueue(refreshError);
         // The refresh token is expired, revoked or missing: end the session.
         // A 5xx or network failure leaves it for the next request to retry.
         const status = axios.isAxiosError(refreshError) ? refreshError.response?.status : undefined;
@@ -501,7 +481,7 @@ CustomAxios.interceptors.response.use(
               body: "Please login again to continue.",
             });
           }
-          // Drop the token now, so retries and clicks in the meantime cannot
+          // Drop the session now, so retries and clicks in the meantime cannot
           // start another refresh; only the reload waits, so the message
           // can be read.
           clearSession(store.dispatch);

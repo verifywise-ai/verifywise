@@ -8079,6 +8079,8 @@ tags:
   -
     name: 'v1: V1/Ai Detection Repositories'
   -
+    name: 'v1: V1/Auth'
+  -
     name: 'v1: V1/Change Notices'
   -
     name: 'v1: V1/Copilot Usage'
@@ -33706,6 +33708,20 @@ paths:
       tags:
         - 'v1: Agent skills'
       operationId: restoreAgentSkill
+      security:
+        -
+          bearerAuth: []
+  /v1/auth/session:
+    get:
+      summary: 'Get Auth Session'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Auth'
+      operationId: getAuthSession
       security:
         -
           bearerAuth: []

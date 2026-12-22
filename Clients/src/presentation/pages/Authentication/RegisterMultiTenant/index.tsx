@@ -23,6 +23,7 @@ import { useDispatch } from "react-redux";
 import { setUserExists, setExpiration } from "../../../../application/redux/auth/authSlice";
 import { discardToken, startSession } from "../../../../application/utils/clearSession";
 import { CreateMyOrganization } from "../../../../application/repository/organization.repository";
+import { getAuthSession } from "../../../../application/repository/auth.repository";
 import useUsers from "../../../../application/hooks/useUsers";
 import { RAW_KEYS } from "../../../../infrastructure/storage";
 
@@ -159,11 +160,11 @@ const RegisterMultiTenant: React.FC = () => {
         message: "Organization and account created successfully.",
         users,
       });
-      const token = response.data.data.token;
       const organizationName =
         response.data.data.organization?.name || `${values.name}'s Organization`;
       const expirationDate = Date.now() + 30 * 24 * 60 * 60 * 1000; // 30 days
-      startSession(dispatch, token);
+      const session = await getAuthSession();
+      startSession(dispatch, session);
       dispatch(setExpiration(expirationDate));
       // Store organization name and clear the flag so the modal shows on first login
       localStorage.setItem(RAW_KEYS.initialOrgName, organizationName);

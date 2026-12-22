@@ -219,17 +219,48 @@ class TestNames:
     async def test_bare_name_ambiguous_is_refused(self, fakes):
         fakes.tools.append(_tool(5, "confluence", "search", 10))
 
-        body = _body(await proxy.mcp_jsonrpc(_call("search")))
+        response = await proxy.mcp_jsonrpc(_call("search"))
+        body = _body(response)
 
         assert body["error"]["code"] == -32602
         assert body["error"]["message"] == (
             "Tool name 'search' is on more than one server; call one of: confluence-search, jira-search"
         )
+        raw = response.body.decode()
+        for leak in ("Traceback", "AmbiguousToolName", "ValueError"):
+            assert leak not in raw
         assert fakes.forwarded == []
         (audit,) = fakes.audits
         assert audit["result_status"] == "error"
         assert audit["tool_name"] == "search"
         assert audit["server_id"] is None
+
+    @pytest.mark.parametrize(
+        ("exc", "expected_code", "expected_message"),
+        [
+            (ValueError("secret internal detail"), -32602, "Invalid params"),
+            (RuntimeError("db password=xyz\nTraceback (most recent call last)"), -32603, "Internal error"),
+        ],
+    )
+    async def test_unexpected_exceptions_do_not_leak_details_or_stack_traces(
+        self, fakes, monkeypatch, exc, expected_code, expected_message
+    ):
+        async def fail_resolve(*args, **kwargs):
+            raise exc
+
+        monkeypatch.setattr(proxy, "resolve_tool", fail_resolve)
+
+        response = await proxy.mcp_jsonrpc(_call("search"))
+        body = _body(response)
+        raw = response.body.decode()
+
+        assert body["error"] == {"code": expected_code, "message": expected_message}
+        for leak in ("secret", "db password", "Traceback", type(exc).__name__):
+            assert leak not in raw
+        assert fakes.forwarded == []
+        (audit,) = fakes.audits
+        assert audit["result_status"] == "error"
+        assert audit["result_summary"] == str(exc)
 
     async def test_bare_name_resolves_to_only_reachable_server(self, fakes):
         fakes.tools.append(_tool(5, "confluence", "search", 10))

@@ -14,7 +14,7 @@ import {
   publicVersion,
   refused,
   skillDetail,
-  TOKEN,
+  SESSION,
 } from "./skillFixtures";
 
 const inReview = (changes: Partial<SkillInsiderVersion> = {}) =>
@@ -47,7 +47,7 @@ function mount(skill: SkillDetail, answer: () => Response = () => ok(skill)) {
       onDecided={onDecided}
       reload={reload}
     />,
-    { preloadedAuth: { authToken: TOKEN } },
+    { preloadedAuth: { session: SESSION } },
   );
 }
 

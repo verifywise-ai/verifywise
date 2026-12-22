@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useTheme } from "@mui/material";
 import { PROVIDER_ICONS } from "../../components/ProviderIcons";
 import { apiServices } from "../../../infrastructure/api/networkServices";
+import { getCsrfHeaders } from "../../../infrastructure/api/csrf";
 import palette from "../../themes/palette";
 import { palette as vwPalette } from "../../themes/palette";
 
@@ -542,8 +543,6 @@ export interface StreamPromptTestResult {
 
 // Raw fetch is intentional here — Axios does not support SSE streaming.
 // See: https://github.com/axios/axios/issues/1474
-import { getAuthToken } from "../../../application/redux/auth/getAuthToken";
-
 export async function streamPromptTest(
   opts: StreamPromptTestOptions,
 ): Promise<StreamPromptTestResult> {
@@ -551,9 +550,10 @@ export async function streamPromptTest(
 
   const response = await fetch(`/api/ai-gateway/prompts/test`, {
     method: "POST",
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
-      "Authorization": `Bearer ${getAuthToken()}`,
+      ...getCsrfHeaders("POST"),
     },
     body: JSON.stringify({
       content: opts.messages,

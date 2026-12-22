@@ -5,11 +5,9 @@
  * Express /api/ai-gateway/chat/stream endpoint (OpenAI-compatible SSE).
  */
 
-import { useRef } from "react";
 import { useLocalRuntime, type ChatModelAdapter } from "@assistant-ui/react";
-import { useSelector } from "react-redux";
-import { RootState } from "../../../../application/redux/store";
 import { ENV_VARs } from "../../../../../env.vars";
+import { getCsrfHeaders } from "../../../../infrastructure/api/csrf";
 
 interface PlaygroundConfig {
   endpointSlug: string;
@@ -29,10 +27,6 @@ const getStreamUrl = (): string => {
 };
 
 export function usePlaygroundRuntime(configRef: React.RefObject<PlaygroundConfig>) {
-  const authToken = useSelector((state: RootState) => state.auth.authToken);
-  const tokenRef = useRef(authToken);
-  tokenRef.current = authToken;
-
   const adapter: ChatModelAdapter = {
     async *run({ messages, abortSignal }) {
       const config = configRef.current;
@@ -52,9 +46,10 @@ export function usePlaygroundRuntime(configRef: React.RefObject<PlaygroundConfig
 
       const response = await fetch(getStreamUrl(), {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${tokenRef.current}`,
+          ...getCsrfHeaders("POST"),
         },
         body: JSON.stringify({
           endpoint_slug: config.endpointSlug,
