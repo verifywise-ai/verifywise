@@ -33040,13 +33040,3 @@ paths:
       security:
         -
           bearerAuth: []
-    delete:
-      summary: 'Logout User'
-      responses:
-        '200':
-          description: Success
-        '500':
-          description: 'Internal server error'
-      tags:
-        - 'v1: V1/Auth'
-      operationId: v1_auth_logoutUser

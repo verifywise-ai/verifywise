@@ -7,6 +7,7 @@ import uiReducer from "../../redux/ui/uiSlice";
 import fileReducer from "../../redux/file/fileSlice";
 import { queryClient } from "../../config/queryClient";
 import useLogout from "../useLogout";
+import { apiServices } from "../../../infrastructure/api/networkServices";
 import { fakeSession } from "../../../test/mocks/crossOrgGuard";
 import React from "react";
 
@@ -103,5 +104,36 @@ describe("useLogout", () => {
 
     expect(queryClient.getQueryData(["projects"])).toBeUndefined();
     expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+  });
+
+  it.each([
+    ["the server cannot be reached", new Error("Network Error")],
+    ["the server fails", { status: 503 }],
+  ])("stays signed in when %s: the session cookies are still there", async (_name, error) => {
+    const post = vi.spyOn(apiServices, "post").mockRejectedValueOnce(error);
+    const { Wrapper, store } = createWrapper();
+    const { result } = renderHook(() => useLogout(), { wrapper: Wrapper });
+
+    await act(async () => {
+      await result.current();
+    });
+
+    expect(store.getState().auth.session).not.toBeNull();
+    expect(mockAssign).not.toHaveBeenCalled();
+    post.mockRestore();
+  });
+
+  it("finishes the logout when the server says the session is already gone", async () => {
+    const post = vi.spyOn(apiServices, "post").mockRejectedValueOnce({ status: 401 });
+    const { Wrapper, store } = createWrapper();
+    const { result } = renderHook(() => useLogout(), { wrapper: Wrapper });
+
+    await act(async () => {
+      await result.current();
+    });
+
+    expect(store.getState().auth.session).toBeNull();
+    expect(mockAssign).toHaveBeenCalledWith("/login");
+    post.mockRestore();
   });
 });

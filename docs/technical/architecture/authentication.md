@@ -168,9 +168,9 @@ payload could read it). On page load, `ProtectedRoute` calls
 httpOnly cookie. State-changing requests carrying `access_token` or
 `refresh_token` cookies must echo the non-httpOnly `csrfToken` cookie in the
 `x-csrf-token` header (verified with `crypto.timingSafeEqual`), unless they send
-a Bearer token and no `refresh_token` cookie. When the API is on another
-hostname the page cannot read that cookie, so it uses the `csrfToken` returned
-by `GET /api/v1/auth/session`. Multi-tab
+a Bearer token and no `refresh_token` cookie. The page reads that cookie with
+`document.cookie`, so the app and the API must be reached on the same hostname
+(any port); an API on a different hostname is not supported. Multi-tab
 logout/login events are synchronized via a `BroadcastChannel` (with a
 non-sensitive `localStorage` event marker fallback).
 

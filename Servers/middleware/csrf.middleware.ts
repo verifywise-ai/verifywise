@@ -2,7 +2,7 @@ import crypto from "crypto";
 import { NextFunction, Request, Response } from "express";
 import { THIRTY_DAYS_MS } from "../utils/jwt.utils";
 import { STATUS_CODE } from "../utils/statusCode.utils";
-import { ACCESS_COOKIE_NAME } from "../utils/auth.utils";
+import { accessCookieOf, bearerTokenOf } from "../utils/requestToken.utils";
 import { sessionCookieSecurity } from "../utils/sessionCookie.utils";
 
 /**
@@ -83,8 +83,7 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction):
   // wins over the access_token cookie in the auth middleware, and a cross-site
   // page cannot send one, so an API client in a browser that also holds a
   // session passes. The refresh_token cookie is read whatever the header says.
-  const sentBearerToken = Boolean(req.headers.authorization?.split(" ")[1]);
-  const usesAccessCookie = Boolean(req.cookies?.[ACCESS_COOKIE_NAME]) && !sentBearerToken;
+  const usesAccessCookie = Boolean(accessCookieOf(req)) && !bearerTokenOf(req);
   if (!req.cookies?.[REFRESH_COOKIE_NAME] && !usesAccessCookie) {
     return next();
   }

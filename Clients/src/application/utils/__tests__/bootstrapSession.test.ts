@@ -7,7 +7,7 @@ const { getAuthSession, clearSession } = vi.hoisted(() => ({
 vi.mock("../../repository/auth.repository", () => ({ getAuthSession }));
 vi.mock("../clearSession", () => ({ clearSession }));
 
-import { setSession } from "../../redux/auth/authSlice";
+import { clearAuthState, setSession } from "../../redux/auth/authSlice";
 import { RAW_KEYS } from "../../../infrastructure/storage/storageKeys";
 import { fakeSession } from "../../../test/mocks/crossOrgGuard";
 import { bootstrapSession } from "../bootstrapSession";
@@ -32,11 +32,27 @@ describe("bootstrapSession", () => {
     expect(localStorage.getItem(RAW_KEYS.advisorLlmKey)).toBe("3");
   });
 
-  it("clears local state when there is no session", async () => {
-    getAuthSession.mockRejectedValue(new Error("Token not found"));
+  it.each([400, 401, 403, 406])(
+    "clears local state when the server answers %s: there is no session",
+    async (status) => {
+      getAuthSession.mockRejectedValue({ response: { status } });
 
-    await expect(bootstrapSession(vi.fn())).resolves.toBe(false);
+      await expect(bootstrapSession(vi.fn())).resolves.toBe(false);
 
-    expect(clearSession).toHaveBeenCalledTimes(1);
+      expect(clearSession).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    ["the server cannot be reached", new Error("Network Error")],
+    ["the server is restarting", { response: { status: 503 } }],
+  ])("keeps what the session saved when %s", async (_name, error) => {
+    getAuthSession.mockRejectedValue(error);
+    const dispatch = vi.fn();
+
+    await expect(bootstrapSession(dispatch)).resolves.toBe(false);
+
+    expect(clearSession).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledWith(clearAuthState());
   });
 });

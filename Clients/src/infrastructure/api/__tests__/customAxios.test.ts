@@ -76,19 +76,6 @@ describe("customAxios", () => {
       document.cookie = "csrfToken=; Max-Age=0; path=/";
     });
 
-    it("falls back to the session's CSRF token when the cookie is on another hostname", async () => {
-      document.cookie = "csrfToken=; Max-Age=0; path=/";
-      mockStore.getState.mockReturnValue({
-        auth: { session: { ...sessionClaims, csrfToken: "from-session" } },
-      } as any);
-      const config = await (CustomAxios.interceptors.request as any).handlers[0].fulfilled({
-        method: "post",
-        headers: {} as any,
-        url: "/some-endpoint",
-      });
-      expect(config.headers["x-csrf-token"]).toBe("from-session");
-    });
-
     it("does not add Authorization header for reset-password endpoint", async () => {
       const config = await (CustomAxios.interceptors.request as any).handlers[0].fulfilled({
         headers: {} as any,
@@ -913,7 +900,7 @@ describe("customAxios", () => {
     );
 
     describe("on a page load, before the session is known", () => {
-      const claims = { ...sessionClaims, csrfToken: "csrf-1" };
+      const claims = { ...sessionClaims };
       const expiredSessionCheck = (adapter?: unknown) => ({
         config: {
           url: "/v1/auth/session",

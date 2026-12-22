@@ -42,7 +42,7 @@ import {
 } from "../utils/tokens.utils";
 import { rlsEnforcement } from "./rls.middleware";
 import { isUserSuperAdmin } from "../utils/superAdmin.utils";
-import { ACCESS_COOKIE_NAME } from "../utils/auth.utils";
+import { bearerTokenOf, requestTokenOf } from "../utils/requestToken.utils";
 import { activeGrantForAccessToken } from "../mcp/oauth";
 import { touchGrantLastUsedQuery } from "../utils/mcpOAuth.utils";
 
@@ -124,13 +124,7 @@ async function authenticate(
 
   // Prefer an explicit Bearer header (API clients, API tokens, MCP); fall
   // back to the httpOnly access_token cookie set for browser sessions.
-  const bearerToken = req.headers.authorization?.split(" ")[1];
-  const cookieToken =
-    typeof req.cookies?.[ACCESS_COOKIE_NAME] === "string" &&
-    req.cookies[ACCESS_COOKIE_NAME].length > 0
-      ? req.cookies[ACCESS_COOKIE_NAME]
-      : undefined;
-  const token = bearerToken || cookieToken;
+  const token = requestTokenOf(req);
 
   if (!token) {
     return res.status(400).json(
@@ -175,7 +169,7 @@ async function authenticate(
 
     // Ambient cookie auth is only for browser session JWTs. API tokens and
     // MCP access tokens must always be presented explicitly in a header.
-    if (!bearerToken && cookieToken && decoded.type !== undefined) {
+    if (!bearerTokenOf(req) && decoded.type !== undefined) {
       return res.status(401).json(STATUS_CODE[401]({ message: req.t!("Unauthorized **") }));
     }
 

@@ -2220,9 +2220,6 @@ async function getAuthSession(req: Request, res: Response): Promise<Response> {
       isSuperAdmin: req.isSuperAdmin === true,
       onboardingStatus: orgFlags?.onboardingStatus ?? "completed",
       isOrgCreator: orgFlags?.isOrgCreator ?? false,
-      // The page cannot read the csrfToken cookie when the API is on another
-      // hostname. Other sites cannot read this response (CORS allowlist).
-      csrfToken: req.cookies?.csrfToken ?? null,
     }),
   );
 }

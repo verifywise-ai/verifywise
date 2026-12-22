@@ -100,7 +100,6 @@ export const handlers = [
     return HttpResponse.json({ data: createMockUser(body as any) }, { status: 201 });
   }),
   http.get("/api/v1/auth/session", () => HttpResponse.json({ data: mockSessionClaims })),
-  http.delete("/api/v1/auth/session", () => HttpResponse.json({ data: { message: "Logged out" } })),
   http.post("/api/users/logout", () => HttpResponse.json({ data: { message: "Logged out" } })),
   http.post("/api/users/refresh-token", () =>
     HttpResponse.json({ data: { token: "refreshed-mock-jwt-token", organizationId: 1 } }),

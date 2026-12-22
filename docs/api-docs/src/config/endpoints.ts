@@ -13434,17 +13434,6 @@ export const v1V1authEndpoints: Endpoint[] = [
     ],
     tag: "v1: V1/Auth",
   },
-  {
-    method: 'DELETE',
-    path: '/v1/auth/session',
-    summary: "Logout User",
-    requiresAuth: false,
-    responses: [
-      { status: 200, description: "Success" },
-      { status: 500, description: "Internal server error" },
-    ],
-    tag: "v1: V1/Auth",
-  },
 ];
 
 // v1: V1/Change Notices endpoints
