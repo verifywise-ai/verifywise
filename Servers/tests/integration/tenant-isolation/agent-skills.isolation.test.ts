@@ -7,10 +7,20 @@
  * mcp-call-logs-rls-policies.test.ts.
  */
 
+const mockEmail = jest.fn().mockResolvedValue(undefined);
+jest.mock("../../../services/notificationService", () => ({
+  notificationService: { sendEmailWithTemplate: (...args: unknown[]) => mockEmail(...args) },
+}));
+
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../../database/db";
-import { cleanupDatabase, seedTwoOrgsAndUsers, type TwoOrgsSeed } from "../helpers";
+import { cleanupDatabase, createTestUser, seedTwoOrgsAndUsers, type TwoOrgsSeed } from "../helpers";
+import { createTestApp, testRequest } from "../setup";
 import { makeRequest, seedTwoTenantContexts, type TenantContext } from "./tenantIsolation.harness";
+import {
+  notifyReviewApproved,
+  notifyReviewRejected,
+} from "../../../services/inAppNotification.service";
 
 jest.setTimeout(60_000);
 
@@ -286,5 +296,65 @@ describe("Agent skills routes across organizations", () => {
   it("lets two organizations approve the same name", async () => {
     await seedApproved(owner, "Shared name");
     await seedApproved(attacker, "Shared name");
+  });
+
+  describe("decision notice, stored by the real notifier", () => {
+    const notifiers = [jest.mocked(notifyReviewApproved), jest.mocked(notifyReviewRejected)];
+
+    beforeAll(() => {
+      // ../setup stubs this service; put the real functions back for these tests.
+      const actual = jest.requireActual("../../../services/inAppNotification.service");
+      notifiers[0].mockImplementation(actual.notifyReviewApproved);
+      notifiers[1].mockImplementation(actual.notifyReviewRejected);
+    });
+    afterAll(() => notifiers.forEach((notifier) => notifier.mockResolvedValue(undefined)));
+
+    it.each([
+      ["approve", { revision: 2 }, "review_approved"],
+      ["send-back", { revision: 2, note: "Name the source." }, "review_rejected"],
+    ])("stores one row after %s, for the submitter only", async (decision, payload, type) => {
+      await sequelize.query(`DELETE FROM notifications`);
+      mockEmail.mockClear();
+      const email = `skill-submitter-${decision}-${Date.now()}@test.com`;
+      const submitterId = await createTestUser(owner.orgId, 3, email, "Password123!");
+      // Also a member of the other organization, where the notice must not appear.
+      await sequelize.query(
+        `INSERT INTO organization_members (organization_id, user_id, role_id)
+         VALUES (:orgId, :submitterId, 3)`,
+        { replacements: { orgId: attacker.orgId, submitterId } },
+      );
+      const submitter = testRequest(
+        await createTestApp({
+          bypassAuth: true,
+          mockUser: { userId: submitterId, organizationId: owner.orgId, role: "Editor" },
+        }),
+      );
+      const created = await submitter.post(BASE).send({ name: `Notice ${decision}`, ...body });
+      expect(created.status).toBe(201);
+      const { id, versions } = created.body.data;
+      const version = `${BASE}/${id}/versions/${versions[0].id}`;
+      expect((await submitter.post(`${version}/submit`).send({ revision: 1 })).status).toBe(200);
+
+      const decided = await owner.request.post(`${version}/${decision}`).send(payload);
+      expect(decided.status).toBe(200);
+
+      // Every row there is: none for the decider or anyone in the other organization.
+      const stored = await sequelize.query(
+        `SELECT organization_id, user_id, type, entity_type, entity_id, action_url
+           FROM notifications`,
+        { type: QueryTypes.SELECT },
+      );
+      expect(stored).toEqual([
+        {
+          organization_id: owner.orgId,
+          user_id: submitterId,
+          type,
+          entity_type: "agent_skill",
+          entity_id: id,
+          action_url: `/agent-discovery/skills/${id}`,
+        },
+      ]);
+      expect(mockEmail.mock.calls.map(([to]) => to)).toEqual([email]);
+    });
   });
 });
