@@ -30,7 +30,7 @@ export const mcpToolsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Tool name', text: 'The name exposed by the MCP server (e.g., `search`, `run_query`, `get_weather`).' },
-        { bold: 'State', text: 'A tool that needs your attention shows "New", "Changed", "Changed, running" or "Rejected" next to its name. An approved tool shows nothing.' },
+        { bold: 'State', text: 'A tool that needs your attention shows "New", "Changed", "Changed, running" or "Rejected" next to its name. A tool an Admin approved shows nothing. "Accepted at upgrade" means the tool was already in use when definition checks were turned on.' },
         { bold: 'Risk level badge', text: 'Color-coded: green for low, amber for medium, red for high and a separate badge for critical.' },
         { bold: 'Description', text: 'The approved description. A tool that was never approved shows a dash.' },
         { bold: 'Approval', text: 'A toggle that shows whether the tool needs human sign-off before it runs. Click it to turn approval on or off.' },
@@ -58,7 +58,7 @@ export const mcpToolsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Characters that are normally invisible in the server\'s text are shown as a code such as <U+200B>. Sometimes the screen warns that the definition differs in a way the comparison cannot show. The two versions can then look identical, raw text included. This happens with number formatting, for example 1 and 1.0. Approve only if you trust the server. Otherwise click **Reject**.',
+      text: 'Characters that are normally invisible in the server\'s text are shown as a code such as <U+200B>. Sometimes the screen warns that the definition differs in a way it cannot show. The two versions can then look identical, raw text included. This happens with number formatting, for example 1 and 1.0. Approve only if you trust the server. Otherwise click **Reject**.',
     },
     {
       type: 'paragraph',
@@ -77,6 +77,7 @@ export const mcpToolsContent: ArticleContent = {
         { bold: 'Changed', text: 'The server now offers something else than you approved. Agents cannot see or call it.' },
         { bold: 'Changed, running', text: 'The server is set to alert. Agents keep getting the approved description and parameters until you decide.' },
         { bold: 'Rejected', text: 'An Admin rejected what the server offers. Agents cannot see or call it. **Approve anyway** undoes this.' },
+        { bold: 'Accepted at upgrade', text: 'The tool was already in use when definition checks were turned on, and nobody reviewed its definition. Agents can use it as before.' },
       ],
     },
     {

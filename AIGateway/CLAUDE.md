@@ -37,7 +37,7 @@ Express Backend (proxy)  →  FastAPI (AIGateway)
 | Services | `src/services/` (proxy, guardrail, cache, cost, llm, risk_conditions) |
 | CRUD | `src/crud/` (tool roles: `crud/mcp_tool_roles.py`) |
 | MCP tool roles router | `src/routers/mcp_tool_roles.py` (`/mcp/tool-roles`, Admin writes) |
-| MCP tool definitions | `src/services/mcp_tool_definitions.py` (compared fields, hash, review state; pure), `src/services/mcp_tool_review.py`, `src/crud/mcp_tool_definitions.py`: a new or changed tool is held until an Admin approves it (server `on_tool_change` `hold` / `alert`, migration `a0027`); `docs/technical/domains/agent-control.md`, "Tool definition checks" |
+| MCP tool definitions | `src/services/mcp_tool_definitions.py` (compared fields, hash, review state, and what a discovery accepts: `MAX_TOOL_LIST_BYTES`, `MAX_TOOLS_PER_SERVER`, `MAX_DEFINITION_BYTES`, `MAX_TOOL_NAME_LENGTH`; pure), `src/services/mcp_tool_review.py`, `src/crud/mcp_tool_definitions.py`: a new or changed tool is held until an Admin approves it (server `on_tool_change` `hold` / `alert`, migration `a0027`); `docs/technical/domains/agent-control.md`, "Tool definition checks" |
 | MCP tool check | `src/services/mcp_tool_check.py` + `src/routers/mcp_tool_check.py` (`POST /internal/mcp/tool-check`, backend job every 10 minutes, one run at a time under a session advisory lock) and the Admin notices |
 | MCP tool names | `src/services/mcp_tool_names.py`: `<server slug>-<tool>` exposed names (over 64 characters: first 55 + `_` + 8 hex of sha256), allow/block entry matching |
 | MCP tool access | `src/services/mcp_tool_access.py`: the one access check for `tools/list` and `tools/call` (key lists, then roles with a risk ceiling; unknown risk counts as critical) |

@@ -225,7 +225,7 @@ export const mcpServersContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'A change is announced once. After a notice about a server, the next one waits 24 hours, unless an Admin has decided on every new and changed tool there.',
+      text: 'A change is announced once. After a notice about a server, the next one waits 24 hours, unless an Admin has decided on every new and changed tool there. A notice about a discovery that an Admin started does not start this wait.',
     },
     {
       type: 'heading',
@@ -309,6 +309,10 @@ export const mcpServersContent: ArticleContent = {
     {
       type: 'paragraph',
       text: 'The gateway also checks every approved, active server every 10 minutes, once an Admin\'s discovery has succeeded for it (or it had tools before the upgrade). If a check fails, tool states stay as they were and the server shows as Unhealthy. Addresses under example domains such as example.com are not checked.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Discovery fails, and the tools stay as they were, if the server\'s tool list is larger than 5 MB, has more than 1000 tools or has a tool definition larger than 256 KB. If a server suddenly lists no tools, the regular check also leaves its tools as they are until an Admin runs **Discover tools**.',
     },
     {
       type: 'heading',
