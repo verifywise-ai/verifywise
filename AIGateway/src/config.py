@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     # gateway's 504 and a fallback endpoint has no time left to answer.
     llm_request_timeout_seconds: float = Field(default=240.0, gt=0)
 
+    # Let a Vertex AI provider key without a service account key use the
+    # gateway's own Google Cloud identity (VERTEX_SERVER_IDENTITY_ENABLED).
+    # With it on, the Admins of every organization on the deployment can call
+    # Vertex AI as the gateway, so it is meant for single-organization
+    # deployments. Turning it off stops existing keys of that kind.
+    vertex_server_identity_enabled: bool = False
+
     # MCP Gateway
     mcp_tool_cache_ttl_seconds: int = 300
     mcp_session_ttl_seconds: int = 3600
@@ -78,6 +85,17 @@ class Settings(BaseSettings):
     # shows LOG_EXPORT_BUCKET_URL. Off: cleanup runs as without the copy.
     log_export_enabled: bool = False
     log_export_bucket_url: str = ""
+
+    # SIEM export of audit events (the backend worker's job, Helm siemExport).
+    # The gateway only reports it: GET /log-integrity shows these switches and
+    # how far the export has got (crud/siem_export.py). Off: nothing is read.
+    siem_export_enabled: bool = False
+    siem_export_stdout: bool = True
+    siem_export_otlp: bool = False
+    siem_export_include_prompts: bool = False
+    # Same value as the worker's: a row counts as waiting only once it is older
+    # than this, as the worker sends it no sooner.
+    siem_export_lag_seconds: int = Field(default=120, ge=0)
 
     # Per-organization monthly AI spend ceilings set by the deployment, which an
     # organization's own budget cannot raise (services/spend_quota.py).

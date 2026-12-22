@@ -262,12 +262,16 @@ export function ProviderIcon({ provider, size = 16 }: { provider: string; size?:
 export const CUSTOM_OPENAI_PROVIDER = "custom_openai";
 export const CUSTOM_OPENAI_PROVIDER_NAME = "Custom (OpenAI-compatible)";
 
+/** Provider id of Google Vertex AI (Gemini, Claude and Google text embeddings on Google Cloud). */
+export const VERTEX_PROVIDER = "vertex_ai";
+export const VERTEX_PROVIDER_NAME = "Google Vertex AI";
+
 /**
  * Providers an API key can be stored for. Must match VALID_PROVIDERS in
  * AIGateway/src/routers/api_keys.py, which rejects anything else. The custom
- * provider takes a base URL and an optional key; the others work with a single
- * API key. Providers that need an API version or cloud credentials (Azure
- * OpenAI, AWS Bedrock) are not supported yet.
+ * provider takes a base URL and an optional key, Vertex AI a project, a region
+ * and a service account key; the others work with a single API key. Azure OpenAI
+ * and AWS Bedrock, which need other settings, are not supported yet.
  */
 export const API_KEY_PROVIDERS = [
   { _id: "openai", name: "OpenAI" },
@@ -278,10 +282,25 @@ export const API_KEY_PROVIDERS = [
   { _id: "openrouter", name: "OpenRouter" },
   { _id: "together_ai", name: "Together AI" },
   { _id: "cohere", name: "Cohere" },
+  { _id: VERTEX_PROVIDER, name: VERTEX_PROVIDER_NAME },
   { _id: CUSTOM_OPENAI_PROVIDER, name: CUSTOM_OPENAI_PROVIDER_NAME },
 ];
 
 const API_KEY_PROVIDER_IDS = new Set(API_KEY_PROVIDERS.map((p) => p._id));
+
+/** Providers whose id is not what the user should read. */
+const PROVIDER_ITEM_NAMES: Record<string, string> = {
+  [CUSTOM_OPENAI_PROVIDER]: CUSTOM_OPENAI_PROVIDER_NAME,
+  [VERTEX_PROVIDER]: VERTEX_PROVIDER_NAME,
+};
+
+/**
+ * The gateway provider of a catalog provider. LiteLLM spreads Vertex AI models
+ * over groups such as "vertex_ai-anthropic_models"; one key serves them all.
+ */
+export function gatewayProviderId(catalogProvider: string): string {
+  return catalogProvider.startsWith(`${VERTEX_PROVIDER}-`) ? VERTEX_PROVIDER : catalogProvider;
+}
 
 type ModelItem = { _id: string; name: string };
 const NO_MODEL_ITEMS: ModelItem[] = [];
@@ -294,6 +313,21 @@ const NO_MODEL_ITEMS: ModelItem[] = [];
 export function endpointModelValue(provider: string, modelId: string): string {
   const prefix = `${provider}/`;
   return modelId.startsWith(prefix) ? modelId : `${prefix}${modelId}`;
+}
+
+// Must match _MODEL in AIGateway/src/utils/vertex.py, which refuses any other Vertex model.
+const VERTEX_MODEL =
+  /^vertex_ai\/(?:gemini-|claude-|text-embedding-|text-multilingual-embedding-)[a-z0-9.@-]+$/;
+
+/** Whether an endpoint of this provider can use the catalog model. */
+function isEndpointModel(provider: string, model: { id: string; mode: string }): boolean {
+  if (provider === VERTEX_PROVIDER) {
+    return (
+      (model.mode === "chat" || model.mode === "embedding") &&
+      VERTEX_MODEL.test(endpointModelValue(provider, model.id))
+    );
+  }
+  return model.mode === "chat" || model.mode === "completion";
 }
 
 // The catalog never lists a custom server and its model names are typed by the
@@ -323,19 +357,20 @@ export function useGatewayModels() {
       const res = await apiServices.get<Record<string, any>>("/ai-gateway/providers", { signal });
       const data = res?.data?.data;
       if (!signal?.aborted && data) {
-        // Filter to chat-capable providers, sort alphabetically
-        const allProviders: string[] = (data.providers || []).sort();
+        const allProviders: string[] = data.providers || [];
         const allModels: Record<string, { id: string; provider: string; mode: string }[]> =
           data.models || {};
 
-        // Only keep providers that an API key can be stored for and that have chat models
+        // Only keep providers that an API key can be stored for and that have usable models
         const filtered: Record<string, { id: string; mode: string }[]> = {};
         for (const p of allProviders) {
-          if (!API_KEY_PROVIDER_IDS.has(p) || p === CUSTOM_OPENAI_PROVIDER) continue;
-          const models = (allModels[p] || [])
-            .filter((m: any) => m.mode === "chat" || m.mode === "completion")
-            .sort((a: any, b: any) => a.id.localeCompare(b.id));
-          if (models.length > 0) filtered[p] = models;
+          const provider = gatewayProviderId(p);
+          if (!API_KEY_PROVIDER_IDS.has(provider) || provider === CUSTOM_OPENAI_PROVIDER) continue;
+          const models = (allModels[p] || []).filter((m) => isEndpointModel(provider, m));
+          if (models.length > 0) filtered[provider] = [...(filtered[provider] ?? []), ...models];
+        }
+        for (const models of Object.values(filtered)) {
+          models.sort((a, b) => a.id.localeCompare(b.id));
         }
 
         // The custom server comes after the catalog providers, with no models
@@ -387,7 +422,7 @@ export function useGatewayModels() {
     () =>
       providers.map((p) => ({
         _id: p,
-        name: p === CUSTOM_OPENAI_PROVIDER ? CUSTOM_OPENAI_PROVIDER_NAME : p,
+        name: PROVIDER_ITEM_NAMES[p] ?? p,
       })),
     [providers],
   );

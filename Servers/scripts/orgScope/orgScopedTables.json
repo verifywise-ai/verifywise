@@ -57,6 +57,7 @@
   "ai_gateway_prompts",
   "ai_gateway_risk_settings",
   "ai_gateway_risk_suggestions",
+  "ai_gateway_siem_export_progress",
   "ai_gateway_spend_limits",
   "ai_gateway_spend_logs",
   "ai_gateway_virtual_keys",

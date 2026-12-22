@@ -1,5 +1,5 @@
-import styled from "styled-components";
 import { Radio, RadioProps } from "@mui/material";
+import { styled } from "@mui/material/styles";
 import { styles } from "./styles";
 import { border as borderPalette } from "../../../themes/palette";
 

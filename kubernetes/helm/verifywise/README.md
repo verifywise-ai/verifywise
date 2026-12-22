@@ -174,6 +174,8 @@ Highlights:
 | `aiGateway.dbPoolSize` / `aiGateway.dbMaxOverflow` | Database connections per gateway process | `5` / `10` |
 | `aiGateway.lookupCacheTtlSeconds` | Seconds a gateway process may reuse a key, endpoint or guardrail configuration it has read; `0` turns the cache off | `30` |
 | `aiGateway.spendLogAsync` | Write spend rows after the response, in batches | `true` |
+| `aiGateway.vertexServerIdentity` | Let Google Vertex AI keys use the gateway's own Google Cloud identity. Only for a deployment with one organization | `false` |
+| `aiGateway.serviceAccountName` | Existing Kubernetes service account for the gateway pod (GKE Workload Identity) | `""` |
 | `persistence.postgres.size` | Postgres PVC size | `10Gi` |
 | `persistence.postgres.storageClass` | Empty = cluster default | `""` |
 | `secrets.create` | Chart creates the Secret | `true` |

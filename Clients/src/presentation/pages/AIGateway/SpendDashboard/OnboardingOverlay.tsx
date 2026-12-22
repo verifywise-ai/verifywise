@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { Link } from "react-router";
 import { Box, Typography, Stack, IconButton } from "@mui/material";
 import {
   Check,
@@ -29,6 +30,7 @@ import { validateApiKeyFormat } from "../../../../application/utils/apiKeyValida
 import {
   API_KEY_PROVIDERS,
   CUSTOM_OPENAI_PROVIDER,
+  VERTEX_PROVIDER,
   useGatewayModels,
   slugify,
   GATEWAY_URL,
@@ -40,8 +42,11 @@ import {
   KEY_DISPLAY_BG,
 } from "../shared";
 
-/** Onboarding covers hosted providers only; a custom server is set up in Settings. */
-const ONBOARDING_KEY_PROVIDERS = API_KEY_PROVIDERS.filter((p) => p._id !== CUSTOM_OPENAI_PROVIDER);
+/** Providers whose key is more than one value; they are set up in Settings. */
+const SETTINGS_ONLY_PROVIDERS = new Set([CUSTOM_OPENAI_PROVIDER, VERTEX_PROVIDER]);
+const ONBOARDING_KEY_PROVIDERS = API_KEY_PROVIDERS.filter(
+  (p) => !SETTINGS_ONLY_PROVIDERS.has(p._id),
+);
 
 // Spinner keyframes for loading state
 const spinKeyframes = `@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`;
@@ -415,7 +420,7 @@ export default function OnboardingOverlay({
   });
   const { providerItems, getModelsForProvider } = useGatewayModels();
   const gatewayProviders = useMemo(
-    () => providerItems.filter((p) => p._id !== CUSTOM_OPENAI_PROVIDER),
+    () => providerItems.filter((p) => !SETTINGS_ONLY_PROVIDERS.has(p._id)),
     [providerItems],
   );
   const [endpointError, setEndpointError] = useState("");
@@ -423,6 +428,8 @@ export default function OnboardingOverlay({
   const [availableKeys, setAvailableKeys] = useState<
     { _id: string; name: string; provider: string }[]
   >([]);
+  // Whether there is an active key this step cannot use
+  const [hasSettingsOnlyKey, setHasSettingsOnlyKey] = useState(false);
   const keysForProvider = availableKeys.filter(
     (k) => !endpointForm.provider || k.provider === endpointForm.provider,
   );
@@ -447,11 +454,19 @@ export default function OnboardingOverlay({
     if (activeModal !== "endpoint") return;
     let cancelled = false;
     setAvailableKeys([]);
+    setHasSettingsOnlyKey(false);
     apiServices
       .get<Record<string, any>>("/ai-gateway/keys")
       .then((res) => {
         if (cancelled) return;
-        const keys = (res?.data?.data || []).filter((k: { is_active: boolean }) => k.is_active);
+        const activeKeys = (res?.data?.data || []).filter(
+          (k: { is_active: boolean }) => k.is_active,
+        );
+        // Their models cannot be chosen here, so these keys are left out as well
+        const keys = activeKeys.filter(
+          (k: { provider: string }) => !SETTINGS_ONLY_PROVIDERS.has(k.provider),
+        );
+        setHasSettingsOnlyKey(keys.length < activeKeys.length);
         setAvailableKeys(
           keys.map((k: { id: number; key_name: string; provider: string }) => ({
             _id: String(k.id),
@@ -885,9 +900,21 @@ export default function OnboardingOverlay({
                 border: `1px solid ${palette.border.light}`,
               }}
             >
-              <Typography sx={{ fontSize: 12, lineHeight: 1.5, color: palette.text.tertiary }}>
-                No API keys available. Complete step 1 first.
-              </Typography>
+              {availableKeys.length === 0 && hasSettingsOnlyKey ? (
+                <Typography sx={{ fontSize: 12, lineHeight: 1.5, color: palette.text.tertiary }}>
+                  <span>Create the endpoint for your key on the Endpoints page.</span>{" "}
+                  <Link
+                    to="/ai-gateway/endpoints"
+                    style={{ color: vwPalette.brand.primary, fontWeight: 500 }}
+                  >
+                    Go to Endpoints
+                  </Link>
+                </Typography>
+              ) : (
+                <Typography sx={{ fontSize: 12, lineHeight: 1.5, color: palette.text.tertiary }}>
+                  No API keys available. Complete step 1 first.
+                </Typography>
+              )}
             </Stack>
           )}
           {endpointError && (

@@ -29,6 +29,7 @@ import palette from "../../../themes/palette";
 import { sectionTitleSx, useCardSx } from "../shared";
 import MCPTable from "../MCPTable";
 import LockedCopySection, { type LogExportStatus } from "./LockedCopySection";
+import SiemExportSection, { type SiemStatus } from "./SiemExportSection";
 
 export type LogType = "spend" | "guardrail" | "agent_control";
 
@@ -88,6 +89,7 @@ export default function LogIntegrity() {
   const [status, setStatus] = useState<LogTypeStatus[] | null>(null);
   const [copy, setCopy] = useState<CopyStatus>("off");
   const [exportStatus, setExportStatus] = useState<LogExportStatus | null>(null);
+  const [siemStatus, setSiemStatus] = useState<SiemStatus | null>(null);
   const [hidden, setHidden] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [verifying, setVerifying] = useState(false);
@@ -106,10 +108,12 @@ export default function LogIntegrity() {
         data: LogTypeStatus[];
         copy?: CopyStatus;
         export?: LogExportStatus;
+        siem?: SiemStatus;
       }>("/ai-gateway/log-integrity");
       setStatus(Array.isArray(res.data?.data) ? res.data.data : []);
       setCopy(res.data?.copy ?? "off");
       setExportStatus(res.data?.export ?? null);
+      setSiemStatus(res.data?.siem ?? null);
       setLoadError("");
     } catch (err: unknown) {
       const code = (err as { response?: { status?: number } })?.response?.status;
@@ -391,6 +395,8 @@ export default function LogIntegrity() {
         )}
 
         {exportStatus && <LockedCopySection status={exportStatus} labels={labels} />}
+
+        <SiemExportSection status={siemStatus} />
       </Stack>
     </Box>
   );

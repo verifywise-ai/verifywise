@@ -12,6 +12,7 @@ from services.llm_service import stream_chat_completion
 from services.proxy_service import resolve_endpoint_for_key
 from utils.auth import get_org_id, get_user_id, require_admin
 from utils.notifications import config_event, notify_config_change
+from utils.vertex import check_messages
 
 
 router = APIRouter(prefix="/prompts")
@@ -394,6 +395,9 @@ async def test_prompt(request: Request, body: TestPromptRequest):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
+    if endpoint.get("vertex"):
+        check_messages(resolved_content)
+
     # Stream the LLM response
     async def _stream():
         try:
@@ -402,6 +406,7 @@ async def test_prompt(request: Request, body: TestPromptRequest):
                 messages=resolved_content,
                 api_key=endpoint["decrypted_key"],
                 api_base=endpoint.get("api_base"),
+                vertex=endpoint.get("vertex"),
             ):
                 yield chunk_str
         except Exception as e:
