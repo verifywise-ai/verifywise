@@ -60,7 +60,7 @@ export const ledgerFilterReplacements = (
   entityType: filters.entityType ?? "",
   entryType: filters.entryType ?? "",
   userName: filters.userName ?? "",
-  userNamePattern: `%${(filters.userName ?? "").replace(/[%_]/g, "")}%`,
+  userNamePattern: `%${(filters.userName ?? "").replace(/[\\%_]/g, "\\$&")}%`,
 });
 
 /** One batch of the org's ledger after `afterId`, oldest first. */

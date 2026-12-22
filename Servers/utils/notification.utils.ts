@@ -307,6 +307,9 @@ export const createBulkNotificationsQuery = async (
   return created;
 };
 
+/** The most notifications one query returns, whatever the caller asks for. */
+export const NOTIFICATIONS_MAX_ROWS = 1000;
+
 /**
  * Get notifications for a user with filters
  */
@@ -362,7 +365,7 @@ export const getNotificationsQuery = async (
     replacements.to_date = filters.to_date;
   }
 
-  const limit = Math.min(Math.max(filters.limit || 50, 1), 100);
+  const limit = Math.min(Math.max(filters.limit || 50, 1), NOTIFICATIONS_MAX_ROWS);
   const offset = Math.max(filters.offset || 0, 0);
   replacements.limit = limit;
   replacements.offset = offset;
@@ -379,7 +382,17 @@ export const getNotificationsQuery = async (
     },
   );
 
-  const total = parseInt(result[0]?.total_count ?? "0", 10);
+  // The window count rides on the rows, so a page past the end has none.
+  let total = parseInt(result[0]?.total_count ?? "0", 10);
+  if (result.length === 0 && offset > 0) {
+    const [countRow] = await sequelize.query<{ count: string }>(
+      `SELECT COUNT(*)::text AS count FROM notifications
+       WHERE organization_id = :organizationId AND user_id = :userId
+         ${extraConditions.length > 0 ? `AND ${extraConditions.join(" AND ")}` : ""}`,
+      { replacements, type: QueryTypes.SELECT },
+    );
+    total = parseInt(countRow?.count ?? "0", 10);
+  }
   const notifications = result.map((row) => {
     const { total_count: _totalCount, ...notification } = row;
     return toJSON(notification as INotification);

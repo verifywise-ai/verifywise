@@ -1,15 +1,10 @@
 import { apiServices } from "../../infrastructure/api/networkServices";
-import { RequestParams } from "../../domain/interfaces/i.requestParams";
 
-/**
- * Retrieves all events from the server.
- *
- * @returns {Promise<Event[]>} A promise that resolves to an array of events.
- * @throws Will throw an error if the request fails.
- */
-export async function getAllEvents({ routeUrl }: RequestParams): Promise<any> {
-  const response = await apiServices.get(routeUrl);
-  return response;
+export type EventSortBy = "id" | "event_type" | "description" | "user" | "timestamp";
+
+export interface EventsSort {
+  sortBy: EventSortBy;
+  sortDir: "asc" | "desc";
 }
 
 export interface EventsPage {
@@ -20,10 +15,21 @@ export interface EventsPage {
   hasMore: boolean;
 }
 
-/** Fetches one server-paginated page of the organization's event logs. */
-export async function getEventsPage(limit: number, offset: number): Promise<EventsPage> {
-  const response = await apiServices.get<{ data: EventsPage }>(
-    `/logger/events?limit=${limit}&offset=${offset}`,
-  );
+/**
+ * Fetches one page of the organization's event logs. The server sorts, so a
+ * sort covers every event and not just the page on screen; without one the
+ * newest come first.
+ */
+export async function getEventsPage(
+  limit: number,
+  offset: number,
+  sort?: EventsSort,
+): Promise<EventsPage> {
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (sort) {
+    query.set("sort_by", sort.sortBy);
+    query.set("sort_dir", sort.sortDir);
+  }
+  const response = await apiServices.get<{ data: EventsPage }>(`/v1/event-logs?${query}`);
   return response.data.data;
 }

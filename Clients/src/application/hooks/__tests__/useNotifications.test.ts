@@ -365,7 +365,7 @@ describe("useNotifications", () => {
 
       await act(() => result.current.loadMore());
 
-      expect(apiServices.get).toHaveBeenCalledWith("/notifications?limit=10&offset=1");
+      expect(apiServices.get).toHaveBeenCalledWith("/v1/notifications?limit=10&offset=1");
       await waitFor(() => {
         expect(result.current.notifications).toHaveLength(3);
         expect(result.current.hasMore).toBe(false);

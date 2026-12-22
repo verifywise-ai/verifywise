@@ -225,7 +225,7 @@ export const useNotifications = (options: UseNotificationsOptions = {}): UseNoti
     try {
       const response = await apiServices.get<{
         data: { notifications: Notification[]; total: number; hasMore: boolean };
-      }>(`/notifications?limit=${PAGE_SIZE}&offset=${currentOffset}`);
+      }>(`/v1/notifications?limit=${PAGE_SIZE}&offset=${currentOffset}`);
       const { notifications: moreNotifications, total } = response.data.data;
 
       // Append to existing notifications, avoiding duplicates

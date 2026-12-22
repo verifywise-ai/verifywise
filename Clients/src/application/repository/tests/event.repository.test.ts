@@ -1,47 +1,40 @@
 import { apiServices } from "../../../infrastructure/api/networkServices";
-import { getAllEvents } from "../event.repository";
+import { getEventsPage } from "../event.repository";
 
 vi.mock("../../../infrastructure/api/networkServices", () => {
   return {
     apiServices: {
       get: vi.fn(),
-      post: vi.fn(),
-      patch: vi.fn(),
-      put: vi.fn(),
-      delete: vi.fn(),
     },
   };
 });
 
+const page = { events: [{ id: 1 }], total: 45, limit: 10, offset: 20, hasMore: true };
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(apiServices.get).mockResolvedValue({ data: { data: page } } as any);
 });
 
-describe("Test Event Repository", () => {
-  describe("getAllEvents", () => {
-    it("should call get with routeUrl and return full response", async () => {
-      const routeUrl = "/events";
-      const mockResponse = {
-        status: 200,
-        statusText: "OK",
-        data: [{ id: 1, name: "Event A" }],
-      };
+describe("getEventsPage", () => {
+  it("reads one page from the v1 endpoint and returns it", async () => {
+    await expect(getEventsPage(10, 20)).resolves.toEqual(page);
 
-      vi.mocked(apiServices.get).mockResolvedValue(mockResponse);
+    expect(apiServices.get).toHaveBeenCalledWith("/v1/event-logs?limit=10&offset=20");
+  });
 
-      const response = await getAllEvents({ routeUrl });
+  it("asks the server to sort", async () => {
+    await getEventsPage(25, 0, { sortBy: "user", sortDir: "asc" });
 
-      expect(apiServices.get).toHaveBeenCalledWith(routeUrl);
-      expect(response).toEqual(mockResponse);
-    });
+    expect(apiServices.get).toHaveBeenCalledWith(
+      "/v1/event-logs?limit=25&offset=0&sort_by=user&sort_dir=asc",
+    );
+  });
 
-    it("should rethrow when get fails", async () => {
-      const routeUrl = "/events";
-      const error = new Error("Network error");
+  it("rethrows when the request fails", async () => {
+    const error = new Error("Network error");
+    vi.mocked(apiServices.get).mockRejectedValue(error);
 
-      vi.mocked(apiServices.get).mockRejectedValue(error);
-
-      await expect(getAllEvents({ routeUrl })).rejects.toThrow(error);
-    });
+    await expect(getEventsPage(10, 0)).rejects.toThrow(error);
   });
 });

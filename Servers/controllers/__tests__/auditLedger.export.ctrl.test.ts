@@ -111,6 +111,17 @@ describe("auditLedger.ctrl - exportAuditLedger", () => {
     expect(res.end).toHaveBeenCalled();
   });
 
+  it("exports only the searched user's entries, like the list on screen", async () => {
+    fetchBatch.mockResolvedValueOnce([]);
+    await exportAuditLedger(createReq({ user_name: "  ada " }), createRes());
+
+    expect(fetchBatch).toHaveBeenCalledWith(
+      2,
+      { entityType: "", entryType: "", userName: "ada" },
+      0,
+    );
+  });
+
   it("passes filters and pages by keyset across batches", async () => {
     fetchBatch.mockResolvedValueOnce(makeRows(1, 1000)).mockResolvedValueOnce(makeRows(1001, 3));
     const res = createRes();
@@ -120,13 +131,13 @@ describe("auditLedger.ctrl - exportAuditLedger", () => {
     expect(fetchBatch).toHaveBeenNthCalledWith(
       1,
       2,
-      { entityType: "vendor", entryType: "event_log" },
+      { entityType: "vendor", entryType: "event_log", userName: "" },
       0,
     );
     expect(fetchBatch).toHaveBeenNthCalledWith(
       2,
       2,
-      { entityType: "vendor", entryType: "event_log" },
+      { entityType: "vendor", entryType: "event_log", userName: "" },
       1000,
     );
     expect(res.end).toHaveBeenCalledTimes(1);
@@ -276,7 +287,7 @@ describe("auditLedger.ctrl - exportAuditLedger", () => {
   it("treats a repeated filter param as no filter", async () => {
     fetchBatch.mockResolvedValueOnce(makeRows(1, 1));
     await exportAuditLedger(createReq({ entity_type: ["vendor", "policy"] }), createRes());
-    expect(fetchBatch).toHaveBeenCalledWith(2, { entityType: "", entryType: "" }, 0);
+    expect(fetchBatch).toHaveBeenCalledWith(2, { entityType: "", entryType: "", userName: "" }, 0);
   });
 });
 

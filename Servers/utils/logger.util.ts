@@ -4,6 +4,35 @@ import * as fs from "fs";
 import * as path from "path";
 import { redactRowText } from "./logger/redact";
 
+/** Columns the event list can be sorted by, with the SQL each one orders on. */
+const EVENT_SORT_SQL = {
+  id: ["el.id"],
+  event_type: ["el.event_type::text"],
+  description: ["LOWER(el.description)"],
+  user: ["LOWER(u.name)", "LOWER(u.surname)", "el.user_id"],
+  timestamp: ["el.timestamp"],
+} as const;
+
+export type EventSortBy = keyof typeof EVENT_SORT_SQL;
+
+export const isEventSortBy = (value: unknown): value is EventSortBy =>
+  typeof value === "string" && Object.prototype.hasOwnProperty.call(EVENT_SORT_SQL, value);
+
+export interface EventsQueryOptions {
+  limit?: number;
+  offset?: number;
+  sortBy?: EventSortBy;
+  sortDir?: "asc" | "desc";
+}
+
+export interface EventsPage {
+  events: Array<Record<string, unknown>>;
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}
+
 /**
  * Get event logs for an organization
  *
@@ -12,13 +41,12 @@ import { redactRowText } from "./logger/redact";
  * error text, and every org member can read this list.
  *
  * @param {number} organizationId - Organization ID for tenant isolation
- * @param {{ limit: number; offset: number }} pagination - Page size (default 50, capped) and offset
- * @returns {Promise<{ events: any[]; total: number; limit: number; offset: number; hasMore: boolean }>}
+ * @param options - Page size, offset and sort; the default is newest first
  */
 export const getEventsQuery = async (
   organizationId: number,
-  { limit = 50, offset = 0 }: { limit?: number; offset?: number } = {},
-) => {
+  { limit = 50, offset = 0, sortBy = "timestamp", sortDir = "desc" }: EventsQueryOptions = {},
+): Promise<EventsPage> => {
   const replacements = { organization_id: organizationId, limit, offset };
   const [countRow] = (await sequelize.query(
     `SELECT COUNT(*)::text AS count FROM event_logs WHERE organization_id = :organization_id`,
@@ -26,10 +54,15 @@ export const getEventsQuery = async (
   )) as Array<{ count: string }>;
   const total = parseInt(countRow?.count ?? "0", 10);
 
+  // Both come from fixed lists, never from the request text.
+  const direction = sortDir === "asc" ? "ASC" : "DESC";
+  const orderBy = EVENT_SORT_SQL[sortBy].map((column) => `${column} ${direction}`).join(", ");
+
   const events = (await sequelize.query(
-    `SELECT * FROM event_logs
-     WHERE organization_id = :organization_id
-     ORDER BY timestamp DESC, id DESC
+    `SELECT el.* FROM event_logs el
+     LEFT JOIN users u ON u.id = el.user_id
+     WHERE el.organization_id = :organization_id
+     ORDER BY ${orderBy}, el.id DESC
      LIMIT :limit OFFSET :offset`,
     {
       replacements,

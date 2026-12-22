@@ -75,11 +75,12 @@ describe("ledger filter", () => {
     });
   });
 
-  it("builds a wildcard user-name filter without leaking raw LIKE wildcards", () => {
+  it("searches for the typed text literally: LIKE wildcards are escaped", () => {
     expect(ledgerFilterReplacements(2, { userName: "Ada_%" })).toMatchObject({
       userName: "Ada_%",
-      userNamePattern: "%Ada%",
+      userNamePattern: "%Ada\\_\\%%",
     });
+    expect(ledgerFilterReplacements(2, { userName: "a\\b" }).userNamePattern).toBe("%a\\\\b%");
     expect(LEDGER_FILTER_SQL).toContain("u.name ILIKE :userNamePattern");
   });
 });

@@ -24,6 +24,10 @@ import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper
 
 import { translateError } from "../utils/i18n.utils";
 import { parseLimitOffset } from "../utils/pagination.utils";
+/** The user name search of the list and the export; anything but one string is no filter. */
+const ledgerUserNameParam = (value: unknown): string =>
+  typeof value === "string" ? value.trim().slice(0, 100) : "";
+
 const INVALID_ENTRY_TYPE = `entry_type must be one of: ${LEDGER_ENTRY_TYPES.join(", ")}`;
 
 export async function getAuditLedger(req: Request, res: Response): Promise<any> {
@@ -48,7 +52,7 @@ export async function getAuditLedger(req: Request, res: Response): Promise<any> 
       ...ledgerFilterReplacements(organizationId, {
         entityType: typeof req.query.entity_type === "string" ? req.query.entity_type : "",
         entryType,
-        userName: typeof req.query.user_name === "string" ? req.query.user_name.slice(0, 100) : "",
+        userName: ledgerUserNameParam(req.query.user_name),
       }),
       limit,
       offset,
@@ -204,6 +208,7 @@ export async function exportAuditLedger(req: Request, res: Response): Promise<an
   // A repeated param arrives as an array; treat anything but one string as no filter.
   const entityType = typeof req.query.entity_type === "string" ? req.query.entity_type : "";
   const entryType = typeof req.query.entry_type === "string" ? req.query.entry_type : "";
+  const userName = ledgerUserNameParam(req.query.user_name);
 
   if (entryType && !isLedgerEntryType(entryType)) {
     return res.status(400).json(STATUS_CODE[400](INVALID_ENTRY_TYPE));
@@ -218,7 +223,7 @@ export async function exportAuditLedger(req: Request, res: Response): Promise<an
 
   try {
     const organizationId = req.organizationId!;
-    const filters = { entityType, entryType };
+    const filters = { entityType, entryType, userName };
     let started = false;
     let afterId = 0;
     let count = 0;
@@ -258,6 +263,7 @@ export async function exportAuditLedger(req: Request, res: Response): Promise<an
       const filterNote = [
         entityType && `entity_type=${entityType.slice(0, 100)}`,
         entryType && `entry_type=${entryType}`,
+        userName && `user_name=${userName}`,
       ]
         .filter(Boolean)
         .join(", ");

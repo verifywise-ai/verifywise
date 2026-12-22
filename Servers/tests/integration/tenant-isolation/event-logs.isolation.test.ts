@@ -13,16 +13,24 @@ describe("Event logs tenant isolation", () => {
     const { owner, attacker } = await seedTwoTenantContexts();
     await createTestEventLog(owner.orgId, owner.userId);
 
+    // The legacy list is a plain array; the v1 list is a page with a total.
     const ownerList = await owner.request.get("/api/logger/events");
     expect(ownerList.status).toBe(200);
-    const ownerItems = ownerList.body?.data?.events ?? [];
-    expect(ownerItems.length).toBeGreaterThan(0);
-    expect(ownerList.body?.data?.total).toBeGreaterThan(0);
+    expect(Array.isArray(ownerList.body?.data)).toBe(true);
+    expect(ownerList.body.data.length).toBeGreaterThan(0);
+
+    const ownerPage = await owner.request.get("/api/v1/event-logs?sort_by=user&sort_dir=asc");
+    expect(ownerPage.status).toBe(200);
+    expect(ownerPage.body?.data?.events?.length).toBeGreaterThan(0);
+    expect(ownerPage.body?.data?.total).toBeGreaterThan(0);
 
     const attackerList = await attacker.request.get("/api/logger/events");
     expect(attackerList.status).toBe(200);
-    const attackerItems = attackerList.body?.data?.events ?? [];
-    expect(attackerItems.length).toBe(0);
-    expect(attackerList.body?.data?.total).toBe(0);
+    expect(attackerList.body?.data).toEqual([]);
+
+    const attackerPage = await attacker.request.get("/api/v1/event-logs");
+    expect(attackerPage.status).toBe(200);
+    expect(attackerPage.body?.data?.events).toEqual([]);
+    expect(attackerPage.body?.data?.total).toBe(0);
   });
 });

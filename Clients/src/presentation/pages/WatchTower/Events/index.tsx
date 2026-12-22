@@ -11,10 +11,12 @@ const WatchTowerEvents = () => {
     totalCount,
     page,
     rowsPerPage,
+    sort,
     isLoading,
     error,
     handleChangePage,
     handleChangeRowsPerPage,
+    handleChangeSort,
   } = useEvents();
 
   return (
@@ -42,6 +44,8 @@ const WatchTowerEvents = () => {
           totalCount,
           page,
           rowsPerPage,
+          sort,
+          onSortChange: handleChangeSort,
           onPageChange: (nextPage) => handleChangePage(null, nextPage),
           onRowsPerPageChange: handleChangeRowsPerPage,
         }}

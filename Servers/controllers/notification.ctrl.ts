@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import {
+  NOTIFICATIONS_MAX_ROWS,
   getNotificationsQuery,
   getNotificationSummaryQuery,
   markNotificationAsReadQuery,
@@ -168,7 +169,11 @@ const startCleanupInterval = (): void => {
  * Get notifications for the current user
  * GET /api/notifications
  */
-export const getNotifications = async (req: Request, res: Response): Promise<Response> => {
+const listNotifications = async (
+  req: Request,
+  res: Response,
+  shape: "array" | "page",
+): Promise<Response> => {
   const { userId, organizationId } = req;
 
   if (!userId || !organizationId) {
@@ -180,11 +185,15 @@ export const getNotifications = async (req: Request, res: Response): Promise<Res
       is_read:
         req.query.is_read === "true" ? true : req.query.is_read === "false" ? false : undefined,
       type: req.query.type as NotificationType | undefined,
-      ...parseLimitOffset(req.query, { defaultLimit: 50, maxLimit: 100 }),
+      // The legacy list never capped limit; it now stops at the query's bound.
+      ...parseLimitOffset(req.query, {
+        defaultLimit: 50,
+        maxLimit: shape === "page" ? 100 : NOTIFICATIONS_MAX_ROWS,
+      }),
     };
 
     const result = await getNotificationsQuery(userId, organizationId, filters);
-    return res.status(200).json(STATUS_CODE[200](result));
+    return res.status(200).json(STATUS_CODE[200](shape === "page" ? result : result.notifications));
   } catch (error) {
     logStructured(
       "error",
@@ -195,6 +204,14 @@ export const getNotifications = async (req: Request, res: Response): Promise<Res
     return res.status(500).json(STATUS_CODE[500](req.t!("Failed to fetch notifications")));
   }
 };
+
+/** GET /api/notifications: the legacy contract (ADR 0001), a plain array. */
+export const getNotifications = (req: Request, res: Response): Promise<Response> =>
+  listNotifications(req, res, "array");
+
+/** GET /api/v1/notifications: the same list as one page with its total. */
+export const getNotificationsPage = (req: Request, res: Response): Promise<Response> =>
+  listNotifications(req, res, "page");
 
 /**
  * Get notification summary (for bell icon)

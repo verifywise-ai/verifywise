@@ -8056,6 +8056,8 @@ tags:
   -
     name: 'v1: Intake submissions'
   -
+    name: 'v1: Notifications'
+  -
     name: 'v1: Policies'
   -
     name: 'v1: Risk import'
@@ -8063,6 +8065,8 @@ tags:
     name: 'v1: Shadow AI'
   -
     name: 'v1: Super Admin'
+  -
+    name: 'v1: System'
   -
     name: 'v1: Use Case Settings'
   -
@@ -13728,10 +13732,10 @@ paths:
           required: false
           schema:
             type: integer
-            default: 50
+            default: 1000
             minimum: 1
-            maximum: 200
-          description: 'Page size (default 50, max 200)'
+            maximum: 1000
+          description: 'Number of events to return (default and max 1000)'
         -
           in: query
           name: offset
@@ -13750,11 +13754,12 @@ paths:
                 type: object
                 properties:
                   message: {type: string}
-                  data: {type: object, properties: {events: {type: array, items: {type: object}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}, hasMore: {type: boolean}}}
+                  data: {type: array, items: {type: object}}
         '401':
           description: Unauthorized
         '500':
           description: 'Internal server error'
+      description: 'Legacy list: a plain array, newest first, of at most 1000 events per request. Use GET /v1/event-logs for pages with a total and sorting.'
   /logger/logs:
     get:
       tags:
@@ -22666,8 +22671,8 @@ paths:
             type: integer
             default: 50
             minimum: 1
-            maximum: 100
-          description: 'Page size (default 50, max 100)'
+            maximum: 1000
+          description: 'Number of notifications to return (default 50, max 1000)'
         -
           in: query
           name: offset
@@ -22700,11 +22705,12 @@ paths:
                 type: object
                 properties:
                   message: {type: string}
-                  data: {type: object, properties: {notifications: {type: array, items: {type: object}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}, hasMore: {type: boolean}}}
+                  data: {type: array, items: {type: object}}
         '401':
           description: Unauthorized
         '500':
           description: 'Internal server error'
+      description: 'Legacy list: a plain array, newest first. Use GET /v1/notifications for pages with a total.'
   /notifications/summary:
     get:
       tags:
@@ -25847,6 +25853,13 @@ paths:
               - event_log
               - change_history
           description: 'Only entries of this kind'
+        -
+          name: user_name
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 'Only entries of users whose first or last name contains this text'
       responses:
         '200':
           description: 'CSV file attachment (audit-ledger-YYYY-MM-DD.csv)'
@@ -33137,3 +33150,126 @@ paths:
       tags:
         - 'SSO Config'
       operationId: sendSSOOptions
+  /v1/event-logs:
+    get:
+      summary: 'Get one page of event logs'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {events: {type: array, items: {type: object}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}, hasMore: {type: boolean}}}
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: System'
+      operationId: getEventsPage
+      security:
+        -
+          bearerAuth: []
+      description: 'One page of the organization''s event logs with the total. The server sorts, so a sort covers every event; without one the newest come first.'
+      parameters:
+        -
+          in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 200
+          description: 'Page size (default 50, max 200)'
+        -
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: 'Number of rows to skip'
+        -
+          in: query
+          name: sort_by
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+              - event_type
+              - description
+              - user
+              - timestamp
+            default: timestamp
+          description: 'Column to sort by; user sorts by the user''s name'
+        -
+          in: query
+          name: sort_dir
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+            default: desc
+          description: 'Sort direction'
+  /v1/notifications:
+    get:
+      summary: 'Get one page of notifications'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {notifications: {type: array, items: {type: object}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}, hasMore: {type: boolean}}}
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Notifications'
+      operationId: getNotificationsPage
+      security:
+        -
+          bearerAuth: []
+      description: 'One page of the signed-in user''s notifications with the total, newest first.'
+      parameters:
+        -
+          in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 100
+          description: 'Page size (default 50, max 100)'
+        -
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: 'Number of rows to skip'
+        -
+          in: query
+          name: is_read
+          required: false
+          schema:
+            type: boolean
+          description: 'Filter by read state'
+        -
+          in: query
+          name: type
+          required: false
+          schema:
+            type: string
+          description: 'Filter by notification type'

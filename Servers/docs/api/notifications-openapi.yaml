@@ -74,8 +74,8 @@ paths:
             type: integer
             default: 50
             minimum: 1
-            maximum: 100
-          description: Maximum number of notifications to return (default 50, max 100).
+            maximum: 1000
+          description: Maximum number of notifications to return (default 50, max 1000).
         - name: offset
           in: query
           required: false
@@ -86,7 +86,10 @@ paths:
           description: Number of notifications to skip (for pagination).
       responses:
         "200":
-          description: Paginated list of notifications
+          description: >-
+            List of notifications, newest first. This legacy endpoint answers a
+            plain array; GET /api/v1/notifications takes the same parameters and
+            answers one page as { notifications, total, limit, offset, hasMore }.
           content:
             application/json:
               schema:
@@ -97,21 +100,9 @@ paths:
                     type: string
                     example: OK
                   data:
-                    type: object
-                    required: [notifications, total, limit, offset, hasMore]
-                    properties:
-                      notifications:
-                        type: array
-                        items:
-                          $ref: "#/components/schemas/NotificationJSON"
-                      total:
-                        type: integer
-                      limit:
-                        type: integer
-                      offset:
-                        type: integer
-                      hasMore:
-                        type: boolean
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/NotificationJSON"
         "401":
           description: Unauthorized
           content:

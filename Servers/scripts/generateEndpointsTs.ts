@@ -135,6 +135,8 @@ function tagToVarName(tag: string): string {
     // this registry stays stable when a tag gains its version prefix.
     "v1: Shadow AI": "shadowAi",
     "v1: Super Admin": "superAdmin",
+    "v1: System": "system",
+    "v1: Notifications": "notification",
     "v1: Vendors": "vendor",
     "v1: Vendor Research": "vendorResearch",
     "v1: Vendor Risk Findings": "vendorRiskFindings",

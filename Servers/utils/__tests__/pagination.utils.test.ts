@@ -14,9 +14,12 @@ describe("parseLimitOffset", () => {
     });
   });
 
-  it("clamps non-positive limits to 1 and negative offsets to 0", () => {
+  it("clamps negative limits to 1 and negative offsets to 0", () => {
     expect(parseLimitOffset({ limit: "-5", offset: "-10" })).toEqual({ limit: 1, offset: 0 });
-    expect(parseLimitOffset({ limit: "0", offset: "abc" })).toEqual({ limit: 1, offset: 0 });
+  });
+
+  it("reads a limit of 0 as the default, as the endpoints always have", () => {
+    expect(parseLimitOffset({ limit: "0", offset: "abc" })).toEqual({ limit: 50, offset: 0 });
   });
 
   it("parses valid page windows", () => {

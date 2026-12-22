@@ -33,7 +33,7 @@ describe("useEvents", () => {
     expect(result.current.isLoading).toBe(true);
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
-    expect(mockGetEventsPage).toHaveBeenCalledWith(10, 0);
+    expect(mockGetEventsPage).toHaveBeenCalledWith(10, 0, undefined);
     expect(result.current.events).toHaveLength(1);
     expect(result.current.totalCount).toBe(45);
   });
@@ -44,7 +44,7 @@ describe("useEvents", () => {
 
     act(() => result.current.handleChangePage(null, 2));
 
-    await waitFor(() => expect(mockGetEventsPage).toHaveBeenLastCalledWith(10, 20));
+    await waitFor(() => expect(mockGetEventsPage).toHaveBeenLastCalledWith(10, 20, undefined));
   });
 
   it("updates rowsPerPage, persists it, and resets to page 0", async () => {
@@ -63,7 +63,72 @@ describe("useEvents", () => {
     await waitFor(() => {
       expect(result.current.page).toBe(0);
       expect(result.current.rowsPerPage).toBe(25);
-      expect(mockGetEventsPage).toHaveBeenLastCalledWith(25, 0);
+      expect(mockGetEventsPage).toHaveBeenLastCalledWith(25, 0, undefined);
     });
+  });
+
+  it("sorts on the server, from the first page, and remembers the sort", async () => {
+    const { result } = renderHook(() => useEvents(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.handleChangePage(null, 3));
+    await waitFor(() => expect(result.current.page).toBe(3));
+
+    act(() => result.current.handleChangeSort({ key: "USER (ID)", direction: "asc" }));
+
+    await waitFor(() =>
+      expect(mockGetEventsPage).toHaveBeenLastCalledWith(10, 0, { sortBy: "user", sortDir: "asc" }),
+    );
+    expect(result.current.page).toBe(0);
+    expect(JSON.parse(localStorage.getItem("verifywise_events_table_sorting")!)).toEqual({
+      key: "USER (ID)",
+      direction: "asc",
+    });
+  });
+
+  it("starts from the saved sort and ignores a broken one", async () => {
+    localStorage.setItem(
+      "verifywise_events_table_sorting",
+      JSON.stringify({ key: "TIMESTAMP", direction: "asc" }),
+    );
+    renderHook(() => useEvents(), { wrapper: createWrapper() });
+    await waitFor(() =>
+      expect(mockGetEventsPage).toHaveBeenCalledWith(10, 0, {
+        sortBy: "timestamp",
+        sortDir: "asc",
+      }),
+    );
+
+    mockGetEventsPage.mockClear();
+    localStorage.setItem("verifywise_events_table_sorting", "{not json");
+    renderHook(() => useEvents(), { wrapper: createWrapper() });
+    await waitFor(() => expect(mockGetEventsPage).toHaveBeenCalledWith(10, 0, undefined));
+  });
+
+  it("steps back to the last page when the current one no longer exists", async () => {
+    const { result } = renderHook(() => useEvents(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    mockGetEventsPage.mockResolvedValue({
+      events: [],
+      total: 12,
+      limit: 10,
+      offset: 40,
+      hasMore: false,
+    });
+    act(() => result.current.handleChangePage(null, 4));
+
+    await waitFor(() => expect(result.current.page).toBe(1));
+    expect(mockGetEventsPage).toHaveBeenLastCalledWith(10, 10, undefined);
+  });
+
+  it("returns to the first page when a later page fails to load", async () => {
+    const { result } = renderHook(() => useEvents(), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    mockGetEventsPage.mockRejectedValueOnce(new Error("boom"));
+    act(() => result.current.handleChangePage(null, 2));
+
+    await waitFor(() => expect(result.current.page).toBe(0));
+    expect(result.current.totalCount).toBe(45);
   });
 });

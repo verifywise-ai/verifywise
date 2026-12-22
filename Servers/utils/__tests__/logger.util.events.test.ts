@@ -5,7 +5,7 @@ jest.mock("../../database/db", () => ({
   sequelize: { query: (...args: unknown[]) => mockQuery(...args) },
 }));
 
-import { getEventsQuery } from "../logger.util";
+import { getEventsQuery, isEventSortBy } from "../logger.util";
 
 // Rows written before logEvent redacted (direct callers appending
 // `${error.message}`) must not be served raw to the org's members.
@@ -52,9 +52,32 @@ describe("getEventsQuery", () => {
 
     expect(mockQuery).toHaveBeenCalledTimes(2);
     const [sql, options] = mockQuery.mock.calls[1] as [string, any];
-    expect(sql).toContain("ORDER BY timestamp DESC, id DESC");
+    expect(sql).toContain("WHERE el.organization_id = :organization_id");
+    expect(sql).toContain("ORDER BY el.timestamp DESC, el.id DESC");
     expect(sql).toContain("LIMIT :limit OFFSET :offset");
     expect(options.replacements).toEqual({ organization_id: 7, limit: 25, offset: 50 });
     expect(result).toMatchObject({ total: 120, limit: 25, offset: 50, hasMore: true });
+  });
+
+  it.each([
+    ["id", "asc", "ORDER BY el.id ASC, el.id DESC"],
+    ["event_type", "desc", "ORDER BY el.event_type::text DESC, el.id DESC"],
+    ["description", "asc", "ORDER BY LOWER(el.description) ASC, el.id DESC"],
+    ["user", "asc", "ORDER BY LOWER(u.name) ASC, LOWER(u.surname) ASC, el.user_id ASC, el.id DESC"],
+  ] as const)("sorts the whole list by %s %s on the server", async (sortBy, sortDir, orderBy) => {
+    mockQuery.mockResolvedValueOnce([{ count: "0" }]).mockResolvedValueOnce([]);
+
+    await getEventsQuery(7, { sortBy, sortDir });
+
+    const [sql] = mockQuery.mock.calls[1] as [string];
+    expect(sql).toContain(orderBy);
+    expect(sql).toContain("LEFT JOIN users u ON u.id = el.user_id");
+  });
+
+  it("accepts only the known sort columns", () => {
+    expect(isEventSortBy("user")).toBe(true);
+    expect(isEventSortBy("timestamp; DROP TABLE users")).toBe(false);
+    expect(isEventSortBy("constructor")).toBe(false);
+    expect(isEventSortBy(["id"])).toBe(false);
   });
 });
