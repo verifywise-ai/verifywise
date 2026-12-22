@@ -206,21 +206,27 @@ const toolsToReviewPath = (serverId: number) => `${toolsCatalogPath(serverId)}&r
 // The line under the tool count: when the tools were last checked, or what is
 // missing before checks can start. Null for a server that is off or not approved
 // and was never checked.
-const toolCheckText = (t: Translate, lang: Lang, srv: MCPServer): string | null => {
+const toolCheckText = (
+  t: Translate,
+  lang: Lang,
+  srv: MCPServer,
+  isAdmin: boolean,
+): string | null => {
   if (srv.last_tool_check_at) {
     return fill(t("Tools checked {time}"), {
       time: formatRelativeDate(srv.last_tool_check_at, lang),
     });
   }
   if (srv.baseline_at) return t("Never checked");
-  return srv.baseline_at === null && srv.is_active && approvalOf(srv) === "active"
+  if (srv.baseline_at !== null || !srv.is_active || approvalOf(srv) !== "active") return null;
+  return isAdmin
     ? t("Run Discover tools to approve this server's tools")
-    : null;
+    : t("Waiting for an Admin to run Discover tools");
 };
 
 function ToolCheckNote({ server }: { server: MCPServer }) {
   const { t, lang } = useTranslation();
-  const text = toolCheckText(t, lang, server);
+  const text = toolCheckText(t, lang, server, useIsAdmin());
   return (
     text && <Typography sx={{ fontSize: 11, color: palette.text.tertiary }}>{text}</Typography>
   );
@@ -248,6 +254,9 @@ export default function MCPServersPage() {
   const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
 
   const [form, setForm] = useState<ServerForm>({ ...EMPTY_FORM });
+  // The mode the edit form opened with. An unchanged one is not sent, so saving
+  // another field never undoes a mode someone else set in the meantime.
+  const openedToolChange = useRef<ToolChangeMode>(EMPTY_FORM.on_tool_change);
   const [findingTokenUrl, setFindingTokenUrl] = useState(false);
   const [tokenUrlNote, setTokenUrlNote] = useState("");
   // The (OAuth, URL) pair discovery last ran for, so it fires once per URL.
@@ -445,6 +454,7 @@ export default function MCPServersPage() {
   };
 
   const openEditModal = (srv: MCPServer) => {
+    openedToolChange.current = srv.on_tool_change ?? "hold";
     setEditingId(srv.id);
     setForm({
       name: srv.name || "",
@@ -465,7 +475,7 @@ export default function MCPServersPage() {
       aws_access_key_id: srv.aws_access_key_id || "",
       aws_secret_access_key: "",
       description: srv.description || "",
-      on_tool_change: srv.on_tool_change ?? "hold",
+      on_tool_change: openedToolChange.current,
     });
     resetDiscovery();
     setFormError("");
@@ -498,7 +508,9 @@ export default function MCPServersPage() {
     };
 
     // Only an Admin chooses this; a submission always starts on hold.
-    if (isAdmin) payload.on_tool_change = form.on_tool_change;
+    if (isAdmin && (!isEditing || form.on_tool_change !== openedToolChange.current)) {
+      payload.on_tool_change = form.on_tool_change;
+    }
 
     // Build auth_config based on auth_type
     if (form.auth_type === "bearer" && form.auth_token.trim()) {
@@ -570,13 +582,21 @@ export default function MCPServersPage() {
   };
 
   const runReviewAction = async (
-    request: () => Promise<unknown>,
+    request: () => Promise<{ data?: Record<string, any> } | undefined>,
     successTitle: string,
     failureTitle: string,
   ) => {
     try {
-      await request();
-      showAlert("success", successTitle);
+      const res = await request();
+      // Approving a server discovers its tools; some may need review.
+      const discovery: Discovery | undefined = res?.data?.discovery;
+      showAlert(
+        "success",
+        successTitle,
+        discovery && reviewSummary(t, discovery.review)
+          ? discoveryBody(t, discovery.tools_discovered, discovery.changes, discovery.review)
+          : undefined,
+      );
     } catch (err: any) {
       showAlert("error", failureTitle, getGatewayErrorText(err, failureTitle));
     }

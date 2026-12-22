@@ -1382,6 +1382,18 @@ describe("MCPServersPage tool definition checks", () => {
     );
   });
 
+  it("leaves the setting out of an edit that does not change it", async () => {
+    mockPatch.mockResolvedValue({ data: {} });
+    await load({ on_tool_change: "alert" });
+    fireEvent.click(screen.getByText("Search Server"));
+    fireEvent.change(screen.getByLabelText(/^Description/), { target: { value: "New text" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(mockPatch).toHaveBeenCalled());
+    expect(mockPatch.mock.calls[0][1]).toMatchObject({ description: "New text" });
+    expect(mockPatch.mock.calls[0][1]).not.toHaveProperty("on_tool_change");
+  });
+
   it("neither shows the setting to an Editor nor sends it with a submission", async () => {
     auth.role = "Editor";
     mockPost.mockResolvedValue({ data: {} });
@@ -1442,6 +1454,37 @@ describe("MCPServersPage tool definition checks", () => {
     expect(hint).toHaveLength(1);
     expect(hint[0].closest("tr")).toHaveTextContent("Search Server");
     expect(screen.queryByText("Never checked")).not.toBeInTheDocument();
+  });
+
+  it("tells other roles that an Admin has to run Discover tools", async () => {
+    auth.role = "Auditor";
+    await load({ baseline_at: null, last_tool_check_at: null });
+    expect(screen.getByText("Waiting for an Admin to run Discover tools")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Run Discover tools to approve this server's tools"),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [3, "8 tools found. 3 tools need review"],
+    [1, "8 tools found. 1 tool needs review"],
+    [0, null],
+  ])("names %i tools to review after approving a server", async (needs_review, body) => {
+    mockPost.mockResolvedValue({
+      data: {
+        discovery: {
+          status: "success",
+          tools_discovered: 8,
+          review: { needs_review },
+          error: null,
+        },
+      },
+    });
+    await load({ approval_status: "pending_review" });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(await screen.findByText("Server approved")).toBeInTheDocument();
+    if (body) expect(screen.getByText(body)).toBeInTheDocument();
+    else expect(screen.queryByText(/needs? review/)).not.toBeInTheDocument();
   });
 
   it("marks only a server on the alert setting", async () => {

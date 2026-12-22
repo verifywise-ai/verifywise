@@ -285,7 +285,7 @@ describe("MCPAuditLogPage", () => {
     );
   });
 
-  it("names the system on a row without an agent key, and the id of a deleted key", async () => {
+  it("names the system only on a tool definition row without an agent key", async () => {
     mockLoad({
       logs: [
         {
@@ -298,6 +298,7 @@ describe("MCPAuditLogPage", () => {
           latency_ms: null,
         },
         { ...mockLogs[1], result_summary: "By a deleted key" },
+        { ...mockLogs[0], id: 9, agent_key_id: null, agent_key_name: null },
       ],
     });
     renderWithProviders(<MCPAuditLogPage />);
@@ -306,6 +307,7 @@ describe("MCPAuditLogPage", () => {
     expect(row).toHaveTextContent("Tool changed");
     expect(row).toHaveTextContent("System");
     expect(screen.getByText("By a deleted key").closest("tr")).toHaveTextContent("Key #6");
+    expect(screen.getByText("Found 3 results").closest("tr")).not.toHaveTextContent("System");
   });
 
   it("opens the invocation drawer when a row is clicked", async () => {

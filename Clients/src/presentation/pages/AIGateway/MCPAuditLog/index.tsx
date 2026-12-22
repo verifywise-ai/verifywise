@@ -34,6 +34,7 @@ import {
   MCP_STATUS_COLORS,
   MCP_STATUS_FALLBACK,
   formatMcpStatus,
+  isToolDefinitionStatus,
 } from "../shared";
 import CustomizableSkeleton from "../../../components/Skeletons";
 import MCPTable from "../MCPTable";
@@ -520,7 +521,9 @@ export default function MCPAuditLogPage() {
                       <Typography variant="body2" color="text.tertiary" sx={{ fontSize: 12 }}>
                         {log.agent_key_name ||
                           log.key_name ||
-                          (log.agent_key_id == null ? t("System") : `Key #${log.agent_key_id}`)}
+                          (log.agent_key_id == null && isToolDefinitionStatus(log.result_status)
+                            ? t("System")
+                            : `Key #${log.agent_key_id}`)}
                       </Typography>,
                       <Typography color="text.disabled" sx={{ fontSize: 12 }}>
                         {formatDate(log.created_at)}

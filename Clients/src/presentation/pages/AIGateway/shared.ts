@@ -67,6 +67,20 @@ const MCP_STATUS_LABELS: Record<string, string> = {
   tool_rejected: "Tool rejected",
 };
 
+const TOOL_DEFINITION_STATUSES = new Set([
+  "tool_new",
+  "tool_changed",
+  "tool_restored",
+  "tool_approved",
+  "tool_rejected",
+]);
+
+/**
+ * Whether a log row is about a tool's definition. Such a row is not a tool
+ * call: it has no agent key, arguments or result, only a summary.
+ */
+export const isToolDefinitionStatus = (status: string) => TOOL_DEFINITION_STATUSES.has(status);
+
 /** A stored tool-call status ("approval_required") as screen text ("approval required"). */
 export const formatMcpStatus = (status: string) =>
   MCP_STATUS_LABELS[status] ?? status.replace(/_/g, " ");

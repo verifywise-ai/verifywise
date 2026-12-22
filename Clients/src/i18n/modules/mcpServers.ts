@@ -80,6 +80,7 @@ export const de: Record<string, string> = {
     "Führen Sie „Tools entdecken“ aus, um die Tools dieses Servers zu genehmigen",
   "This schema has content outside the parameter list. Read the raw schema below.":
     "Dieses Schema enthält Inhalte außerhalb der Parameterliste. Lesen Sie das Rohschema unten.",
+  "Waiting for an Admin to run Discover tools": "Ein Admin muss zuerst „Tools entdecken“ ausführen",
 };
 
 export const fr: Record<string, string> = {
@@ -162,6 +163,8 @@ export const fr: Record<string, string> = {
     "Lancez « Découvrir des outils » pour approuver les outils de ce serveur",
   "This schema has content outside the parameter list. Read the raw schema below.":
     "Ce schéma contient des éléments en dehors de la liste des paramètres. Lisez le schéma brut ci-dessous.",
+  "Waiting for an Admin to run Discover tools":
+    "En attente qu'un administrateur lance « Découvrir des outils »",
 };
 
 export const es: Record<string, string> = {
@@ -245,4 +248,6 @@ export const es: Record<string, string> = {
     "Ejecuta «Descubrir herramientas» para aprobar las herramientas de este servidor",
   "This schema has content outside the parameter list. Read the raw schema below.":
     "Este esquema tiene contenido fuera de la lista de parámetros. Lee el esquema sin procesar de abajo.",
+  "Waiting for an Admin to run Discover tools":
+    "A la espera de que un administrador ejecute «Descubrir herramientas»",
 };

@@ -28,6 +28,7 @@ const KEYS_BY_ROUTE: Record<string, string[]> = {
     "Tools checked {time}",
     "Never checked",
     "Run Discover tools to approve this server's tools",
+    "Waiting for an Admin to run Discover tools",
     "{count} tool needs review",
     "{count} tools need review",
   ],

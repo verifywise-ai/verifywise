@@ -6,6 +6,7 @@ import { light } from "../../themes";
 import {
   formatEntityType,
   formatMcpStatus,
+  isToolDefinitionStatus,
   describeMcpDecision,
   formatMcpEventType,
   MCP_STATUS_COLORS,
@@ -778,6 +779,21 @@ describe("AIGateway shared utilities", () => {
       expect(formatMcpStatus("tool_restored")).toBe("Tool restored");
       expect(formatMcpStatus("tool_approved")).toBe("Tool approved");
       expect(formatMcpStatus("tool_rejected")).toBe("Tool rejected");
+    });
+
+    it("tells tool definition rows from tool calls and approval decisions", () => {
+      for (const status of [
+        "tool_new",
+        "tool_changed",
+        "tool_restored",
+        "tool_approved",
+        "tool_rejected",
+      ]) {
+        expect(isToolDefinitionStatus(status)).toBe(true);
+      }
+      for (const status of ["success", "blocked", "approval_approved", "would_block"]) {
+        expect(isToolDefinitionStatus(status)).toBe(false);
+      }
     });
 
     it("labels the monitor only statuses and event types", () => {

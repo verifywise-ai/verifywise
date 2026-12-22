@@ -68,7 +68,8 @@ describe("MCPInvocationDrawer", () => {
           ...baseDetail,
           agent_key_id: null,
           agent_key_name: null,
-          result_status: "tool_changed",
+          result_status: "tool_approved",
+          result_summary: "Definition approved by Sam Lee: search_docs (ab12cd34)",
           tool_use_id: null,
           session_id: null,
           arguments: null,
@@ -79,8 +80,27 @@ describe("MCPInvocationDrawer", () => {
     });
     renderWithProviders(<MCPInvocationDrawer logId={42} open onClose={vi.fn()} />);
 
-    expect(await screen.findByText("Tool changed")).toBeInTheDocument();
+    expect(await screen.findByText("Tool approved")).toBeInTheDocument();
     expect(screen.getByText("System · —")).toBeInTheDocument();
+    expect(
+      screen.getByText("Definition approved by Sam Lee: search_docs (ab12cd34)"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Arguments")).not.toBeInTheDocument();
+    expect(screen.queryByText("Result")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No result captured/)).not.toBeInTheDocument();
+  });
+
+  it("does not name the system on a tool call whose agent key is null", async () => {
+    mockGet.mockResolvedValue({
+      data: {
+        data: { ...baseDetail, agent_key_id: null, agent_key_name: null, result_response: null },
+      },
+    });
+    renderWithProviders(<MCPInvocationDrawer logId={42} open onClose={vi.fn()} />);
+
+    expect(await screen.findByText("— · session-xyz")).toBeInTheDocument();
+    expect(screen.getByText("Arguments")).toBeInTheDocument();
+    expect(screen.getByText(/No result captured/)).toBeInTheDocument();
   });
 
   it("renders invocation details on successful load", async () => {

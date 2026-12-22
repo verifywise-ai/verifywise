@@ -18,6 +18,7 @@ import {
   describeMcpDecision,
   formatMcpEventType,
   formatMcpStatus,
+  isToolDefinitionStatus,
 } from "./shared";
 import useFormattedDate from "../../../application/hooks/useFormattedDate";
 import { useTranslation } from "../../../application/hooks/useTranslation";
@@ -89,6 +90,8 @@ export default function MCPInvocationDrawer({ logId, open, onClose }: Invocation
         (row.events || []).find((e) => e.type === row.result_status)?.source,
       )
     : null;
+  const isDefinitionRow = !!row && isToolDefinitionStatus(row.result_status);
+  const hasArguments = Object.keys(row?.arguments ?? {}).length > 0;
   const codeBlockSx = {
     fontSize: 12,
     fontFamily: "monospace",
@@ -147,7 +150,8 @@ export default function MCPInvocationDrawer({ logId, open, onClose }: Invocation
                 {formatDate(row.created_at)}
               </Typography>
               <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
-                {(row.agent_key_name || (row.agent_key_id === null ? tr("System") : "—")) +
+                {(row.agent_key_name ||
+                  (isDefinitionRow && row.agent_key_id == null ? tr("System") : "—")) +
                   " · " +
                   (row.session_id || "—")}
               </Typography>
@@ -179,6 +183,13 @@ export default function MCPInvocationDrawer({ logId, open, onClose }: Invocation
             </Box>
           )}
 
+          {/* The summary names what changed, or who decided. */}
+          {isDefinitionRow && row.result_summary && (
+            <Typography sx={{ fontSize: 13, overflowWrap: "anywhere" }}>
+              {row.result_summary}
+            </Typography>
+          )}
+
           <Box>
             <Typography sx={labelSx}>Tool use ID</Typography>
             <Typography sx={{ fontSize: 12, fontFamily: "monospace", wordBreak: "break-all" }}>
@@ -188,30 +199,38 @@ export default function MCPInvocationDrawer({ logId, open, onClose }: Invocation
 
           <Divider />
 
-          <Box>
-            <Typography sx={labelSx}>Arguments</Typography>
-            <Box component="pre" sx={{ ...codeBlockSx, maxHeight: 200 }}>
-              {JSON.stringify(row.arguments ?? {}, null, 2)}
-            </Box>
-          </Box>
-
-          <Divider />
-
-          <Box>
-            <Typography sx={labelSx}>Result</Typography>
-            {row.result_response ? (
-              <Box component="pre" sx={{ ...codeBlockSx, maxHeight: 280 }}>
-                {JSON.stringify(row.result_response, null, 2)}
-                {row.result_truncated ? "\n… (truncated)" : ""}
+          {(!isDefinitionRow || hasArguments) && (
+            <>
+              <Box>
+                <Typography sx={labelSx}>Arguments</Typography>
+                <Box component="pre" sx={{ ...codeBlockSx, maxHeight: 200 }}>
+                  {JSON.stringify(row.arguments ?? {}, null, 2)}
+                </Box>
               </Box>
-            ) : (
-              <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
-                No result captured (older adapter, or the tool did not report back).
-              </Typography>
-            )}
-          </Box>
 
-          <Divider />
+              <Divider />
+            </>
+          )}
+
+          {!isDefinitionRow && (
+            <>
+              <Box>
+                <Typography sx={labelSx}>Result</Typography>
+                {row.result_response ? (
+                  <Box component="pre" sx={{ ...codeBlockSx, maxHeight: 280 }}>
+                    {JSON.stringify(row.result_response, null, 2)}
+                    {row.result_truncated ? "\n… (truncated)" : ""}
+                  </Box>
+                ) : (
+                  <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
+                    No result captured (older adapter, or the tool did not report back).
+                  </Typography>
+                )}
+              </Box>
+
+              <Divider />
+            </>
+          )}
 
           <Box>
             <Typography sx={labelSx}>Events</Typography>
