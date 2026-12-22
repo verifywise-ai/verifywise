@@ -56,14 +56,14 @@ choices in this table are the author's.
 
 ### 1. Data
 
-One backend migration. Every table has `organization_id` and the
+One backend migration per pull request. Every table has `organization_id` and the
 `tenant_isolation` policy, and is registered where new tenant tables must be
 (`tenantIsolation.registry.ts`, `orgScopedTables.json`,
 `auditTenantIsolationCoverage.ts`).
 
-**`agent_skills`**: `id`, `organization_id`, `name` (1–255, unique per
-organization ignoring case), `owner_id` (user, set to null when the user is
-deleted), `current_version_id` (the approved version others see, null until the
+**`agent_skills`**: `id`, `organization_id`, `name` (1–255; unique per
+organization, ignoring case, among skills that have an approved version),
+`owner_id` (user, or null), `current_version_id` (the approved version others see, null until the
 first approval), `retired_at`, `retired_by`, `created_by`, `created_at`,
 `updated_at`.
 
@@ -79,7 +79,8 @@ A partial unique index allows one version per skill that is not approved.
 **`agent_skill_links`**: `organization_id`, `skill_id`, `agent_primitive_id`,
 unique together, both cascade.
 
-**`agent_teams`**: `id`, `organization_id`, `name` (as for skills), `purpose`
+**`agent_teams`**: `id`, `organization_id`, `name` (1–255, unique per
+organization ignoring case), `purpose`
 (up to 5,000), `owner_id`, `created_by`, `created_at`, `updated_at`.
 
 **`agent_team_members`**: `organization_id`, `team_id` (cascade),
@@ -90,7 +91,19 @@ agent. A partial unique index allows at most one lead per team.
 `agent_key_id`. A key belongs to at most one agent. `agent_key_id` has no
 foreign key, because the gateway's own migrations create
 `ai_gateway_mcp_agent_keys`; `policy_clauses` does the same. Reads join the key
-table by organization, so a link to a deleted key is not shown.
+table by organization, so a link to a deleted key is not shown. A revoked key
+keeps its activity. Deleting a revoked key removes that connection for good,
+because the gateway then clears the key from its log rows; the guide says to
+revoke a key, not delete it, when its activity should stay with the agent.
+
+**`agent_skill_change_history`**, **`agent_team_change_history`**: the tables
+the shared change history needs for each entity. The parent id has no cascade,
+so the entries survive the deletion of a skill or team.
+
+**Owners who leave.** A user can belong to several organizations, so leaving one
+does not always delete the account. `agent_skills.owner_id` and
+`agent_teams.owner_id` are added to `clearOrganizationReferencesToUser`
+(`Servers/utils/user.utils.ts`). A record without an owner shows "No owner".
 
 ### 2. Skill lifecycle
 
@@ -99,8 +112,9 @@ create -> draft -> submit -> in review -> approve -> approved (current)
             ^                    |
             +---- send back -----+   (a note is required)
             +---- withdraw ------+
+draft -> discard
 approved -> new version (a draft copied from the current one)
-skill -> retire <-> restore
+approved skill -> retire <-> restore
 ```
 
 - Only a draft can be edited. An approved version is never changed: the update
@@ -111,10 +125,17 @@ skill -> retire <-> restore
   longer in review answers 409.
 - The approver sends the `updated_at` of the version they read. If it differs,
   the answer is 409, so nobody approves text they have not seen.
-- Retiring keeps the versions and links, and hides the skill from the default
-  list. No new version can be started or approved until it is restored.
-- A skill that was never approved can be deleted. An approved one can only be
-  retired, so the record survives.
+- A draft can be discarded, which deletes that version row. If it was the
+  skill's only version, the skill goes with it. A version in review has to be
+  withdrawn or sent back first. An approved version cannot be deleted.
+- Only a skill with an approved version can be retired, so retiring never
+  reveals a hidden draft. Retiring keeps the versions and links, hides the skill
+  from the default list, and turns a version in review back into a draft.
+  Nothing can be edited, started, submitted or approved until it is restored.
+- An approved skill can only be retired, never deleted, so the record survives.
+- Names: hidden drafts may share a name, so creating one never reveals another.
+  A name already used by an approved or retired skill is refused on create and
+  rename, and checked again on approval (409, "send it back or rename it").
 
 ### 3. Who can do what
 
@@ -125,29 +146,33 @@ to custom roles). Approval, teams and key links use the existing
 | Action | Who |
 |---|---|
 | See approved and retired skills, teams, key links | Everyone signed in to the organization |
-| See drafts, versions in review and decision notes | The skill's owner, its creator, `agentDiscovery.admin` |
+| See drafts, versions in review, decision notes and the change history | The skill's owner, its creator, `agentDiscovery.admin` |
 | Create a skill | `agentSkill.write` |
-| Edit a draft, submit, withdraw, start a version, set the agents that use it, delete a never-approved skill | Owner or creator with `agentSkill.write`, or `agentDiscovery.admin` |
-| Approve, send back, retire, restore, change the owner | `agentDiscovery.admin` |
+| Edit a draft, submit, withdraw, start a version, discard a draft, set the agents that use it, rename before the first approval | Owner or creator with `agentSkill.write`, or `agentDiscovery.admin` |
+| Approve, send back, retire, restore, change the owner, rename after the first approval | `agentDiscovery.admin` |
 | Create, edit, delete teams; link keys | `agentDiscovery.admin` |
 
 An Admin may approve a skill they submitted, so an organization with one Admin
 can still work. The history shows both names.
 
 Someone who may not see a draft gets the same 404 as for a skill that does not
-exist. Counts and lists leave out what the caller may not see.
+exist. Counts and lists leave out what the caller may not see. Everyone else
+sees the approved versions with who approved each one and when, in place of the
+change history. Skill history gets its own route so that it follows the skill's
+visibility. Team history is open to everyone.
 
 ### 4. API
 
-Under `/api/v1`, with the same handlers registered the way `agent-primitives` is.
+New routers in `routes/v1/`. The existing `/api/agent-primitives` mount is frozen
+and stays as it is; the new key-link routes go into a v1 router.
 
 - `GET /agent-skills` (search, status, owner, agent), `GET /agent-skills/:id`
   (the skill, the versions the caller may see, its agents)
-- `POST /agent-skills` (skill and first draft), `DELETE /agent-skills/:id`
-- `PATCH /agent-skills/:id` (name; the owner only with `agentDiscovery.admin`)
-- `POST /agent-skills/:id/versions`, `PATCH /agent-skills/:id/versions/:versionId`
+- `POST /agent-skills` (skill and first draft)
+- `PATCH /agent-skills/:id` (name and owner, by the rules above)
+- `POST /agent-skills/:id/versions`, `PATCH | DELETE /agent-skills/:id/versions/:versionId`
 - `POST /agent-skills/:id/versions/:versionId/submit | withdraw | approve | send-back`
-- `POST /agent-skills/:id/retire | restore`
+- `POST /agent-skills/:id/retire | restore`, `GET /agent-skills/:id/history`
 - `PUT /agent-skills/:id/agents` (the full list of agent ids)
 - `GET | POST /agent-teams`, `GET | PATCH | DELETE /agent-teams/:id`
   (members are sent as a full list)
@@ -157,14 +182,16 @@ Every id in a body is checked against the caller's organization. Only a skill
 with an approved version that is not retired can be newly linked to an agent;
 existing links stay when a skill is retired, and are shown as retired. Linking
 a key that belongs to another agent answers 409 and names that agent. A team
-needs at least one member and has at most 50.
+is saved with 1 to 50 members; a lead is optional. Deleting an agent removes it
+from its teams and never blocks, so a team can end up with no lead or no
+members. It stays and shows "No lead" or "No members".
 
 ### 5. History
 
 Skills and teams use the shared change history (`changeHistory.config.ts`), so
 entries reach the audit ledger as other entities' do. Recorded: create, every
 field change, submit, withdraw, approve, send back with its note, retire,
-restore, delete, and changes to linked agents or members. The skill text is
+restore, discard, delete, and changes to linked agents or members. The skill text is
 recorded as "text changed" with the version number, not copied: the version row
 holds it. Key links go into the agent's existing `agent_audit_log`.
 
@@ -192,6 +219,8 @@ sidebar item and existing links stay.
   last activity over 30 days, and opens the existing `AgentActivityDrawer`.
   With no key: "No Agent Control key linked", plus "Link key" for Admins. If
   the gateway cannot be reached, the card says so and the rest of the page works.
+  The drawer's texts are in the `aiGateway` translation module, which
+  `/agent-discovery` does not load today, so the route has to load them.
 - **Home queue:** "Skills waiting for review", for `agentDiscovery.admin`.
 
 All text in sentence case, with de, fr and es translations.
@@ -206,10 +235,12 @@ in `CLAUDE.md`. Swagger regenerated. A What's new entry at the next release.
 
 - Unit: each lifecycle step from each state, the permission table, field
   limits, front matter parsing.
-- Integration, real database: tenant isolation for all six tables; ids from
+- Integration, real database: tenant isolation for all eight tables; ids from
   another organization refused in every body; two approvals at the same time;
   approving text that changed since it was read; an approved version cannot be
-  edited; drafts missing from lists, counts and direct reads for other users.
+  edited; drafts missing from lists, counts, history, name conflicts and direct
+  reads for other users; an owner removed from the organization is cleared;
+  history survives a deletion.
 - Frontend: tabs, buttons per state and role, gateway unavailable, empty lists.
 - After changing it: the agent list, agent page, review drawer and Azure sync
   still work, since they share the page and the `agent_primitives` table.
