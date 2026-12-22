@@ -77,6 +77,17 @@ aiGateway:
   logSealAnchor:
     secretName: ""
     secretKey: LOG_SEAL_ANCHOR_DATABASE_URL
+  # Lets a Google Vertex AI provider key without a service account key use the
+  # gateway pod's own Google Cloud identity (VERTEX_SERVER_IDENTITY_ENABLED).
+  # When on, Admins (and custom roles with the LLM keys permission) of every
+  # organization on the deployment can call Vertex AI as the gateway: use it
+  # for single-organization deployments. Turning it off stops the keys that
+  # rely on it.
+  vertexServerIdentity: false
+  # Kubernetes service account of the gateway pod, needed for GKE Workload
+  # Identity. The chart does not create it: it must exist in the release's
+  # namespace. Empty: the namespace's default service account.
+  serviceAccountName: ""
   # Scales the ai-gateway Deployment on CPU. Needs metrics-server in the
   # cluster. When enabled, replicas.aiGateway is ignored.
   autoscaling:

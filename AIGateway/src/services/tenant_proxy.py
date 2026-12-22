@@ -33,12 +33,14 @@ from services.llm_service import chat_completion, embedding, stream_chat_complet
 from services.proxy_service import (
     check_org_budget,
     check_rate_limit,
-    decrypt_endpoint_key,
+    fallback_endpoint,
     log_spend,
+    provider_access,
     reconcile_budget,
     run_guardrails,
 )
 from services import budget_alerts
+from utils.vertex import VertexConfigError, VertexRequestError, check_embedding_input, check_messages
 
 logger = logging.getLogger("uvicorn")
 
@@ -69,7 +71,8 @@ async def resolve_endpoint(
                        e.rate_limit_rpm, e.prompt_id, e.prompt_label,
                        e.fallback_endpoint_id, e.is_active,
                        e.allowed_role_ids,
-                       k.encrypted_key, k.api_base, k.is_active AS key_is_active
+                       k.encrypted_key, k.api_base, k.is_active AS key_is_active,
+                       k.provider AS key_provider, k.vertex_project, k.vertex_location
                 FROM ai_gateway_endpoints e
                 JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id AND e.slug = :slug
@@ -94,7 +97,10 @@ async def resolve_endpoint(
                 detail=f"Your role does not have access to endpoint: {endpoint_slug}",
             )
 
-    return {**dict(row), "decrypted_key": decrypt_endpoint_key(row["encrypted_key"])}
+    try:
+        return {**dict(row), **provider_access(row)}
+    except VertexConfigError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Optional[dict]:
@@ -107,7 +113,8 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
                        e.rate_limit_rpm, e.prompt_id, e.prompt_label,
                        e.fallback_endpoint_id, e.is_active,
                        e.allowed_role_ids,
-                       k.encrypted_key, k.api_base, k.is_active AS key_is_active
+                       k.encrypted_key, k.api_base, k.is_active AS key_is_active,
+                       k.provider AS key_provider, k.vertex_project, k.vertex_location
                 FROM ai_gateway_endpoints e
                 JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id AND e.id = :id
@@ -117,7 +124,7 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
         row = result.mappings().fetchone()
     if not row or not row["is_active"] or not row["key_is_active"]:
         return None
-    return {**dict(row), "decrypted_key": decrypt_endpoint_key(row["encrypted_key"])}
+    return fallback_endpoint(row)
 
 
 # ─── Prompt Template Resolution ───────────────────────────────────────────────
@@ -411,6 +418,8 @@ async def tenant_chat_completion(
     final_messages = await build_final_messages(
         organization_id, endpoint, scanned_messages, metadata
     )
+    if endpoint.get("vertex"):
+        check_messages(final_messages)
 
     # Cost estimation + budget
     estimated_cost = 0.0
@@ -432,6 +441,7 @@ async def tenant_chat_completion(
             messages=final_messages,
             api_key=endpoint["decrypted_key"],
             api_base=endpoint.get("api_base"),
+            vertex=endpoint.get("vertex"),
             max_tokens=max_tokens or endpoint.get("max_tokens"),
             temperature=temperature if temperature is not None else endpoint.get("temperature"),
             top_p=top_p,
@@ -487,6 +497,19 @@ async def tenant_chat_completion(
 
 # ─── Streaming Chat Completion ────────────────────────────────────────────────
 
+async def check_before_stream(
+    organization_id: int, endpoint_slug: str, messages: list[dict], role_id: Optional[int] = None,
+) -> None:
+    """Refuse a request Vertex AI must not get while the answer can still be a
+    400: tenant_stream_completion runs after the response has started. Only a
+    refused message costs a look at the endpoint."""
+    try:
+        check_messages(messages)
+    except VertexRequestError:
+        if (await resolve_endpoint(organization_id, endpoint_slug, role_id)).get("vertex"):
+            raise
+
+
 async def tenant_stream_completion(
     organization_id: int,
     endpoint_slug: str,
@@ -514,6 +537,8 @@ async def tenant_stream_completion(
     final_messages = await build_final_messages(
         organization_id, endpoint, scanned_messages, metadata
     )
+    if endpoint.get("vertex"):
+        check_messages(final_messages)
 
     # Cost estimation + budget
     estimated_cost = 0.0
@@ -534,6 +559,7 @@ async def tenant_stream_completion(
             messages=final_messages,
             api_key=endpoint["decrypted_key"],
             api_base=endpoint.get("api_base"),
+            vertex=endpoint.get("vertex"),
             max_tokens=max_tokens or endpoint.get("max_tokens"),
             temperature=temperature if temperature is not None else endpoint.get("temperature"),
             top_p=top_p,
@@ -616,6 +642,9 @@ async def tenant_embedding(
     """Proxy a tenant-authenticated embedding request."""
     endpoint = await resolve_endpoint(organization_id, endpoint_slug, role_id)
 
+    if endpoint.get("vertex"):
+        check_embedding_input(endpoint["model"], input_data)
+
     # Guardrails on input
     if isinstance(input_data, list):
         scanned_items = []
@@ -655,6 +684,7 @@ async def tenant_embedding(
             input_text=input_list,
             api_key=endpoint["decrypted_key"],
             api_base=endpoint.get("api_base"),
+            vertex=endpoint.get("vertex"),
         )
 
         latency_ms = int((time.time() - start_time) * 1000)

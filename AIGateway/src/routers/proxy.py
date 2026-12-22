@@ -46,6 +46,7 @@ from services.cost_service import (
     tool_definitions, whole_tokens,
 )
 from services.llm_service import chat_completion, embedding, is_provider_timeout, stream_chat_completion
+from utils.vertex import VertexRequestError, check_embedding_input, check_messages
 
 logger = logging.getLogger("uvicorn")
 
@@ -400,6 +401,9 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
     try:
         # Guardrails (reuse the config fetched above)
         scanned_messages = await run_guardrails(org_id, body.messages, endpoint["id"], config=_gr_config)
+        # The system prompt added below is text
+        if endpoint.get("vertex"):
+            check_messages(scanned_messages)
 
         # --- Cache check (exact match, after guardrails for security) ---
         use_cache = (
@@ -502,6 +506,7 @@ async def _handle_completion(
             messages=messages,
             api_key=endpoint["decrypted_key"],
             api_base=endpoint.get("api_base"),
+            vertex=endpoint.get("vertex"),
             **kwargs,
         )
         answered = True
@@ -550,6 +555,11 @@ async def _handle_completion(
             )
 
         return JSONResponse(content=result, headers={"x-vw-cache": "MISS" if _prompt_hash else "DISABLED"})
+
+    except VertexRequestError:
+        # Refused before it was sent, as when the fallback is on Vertex AI
+        await _release_call(org_id, estimated_cost)
+        raise
 
     except Exception as e:
         latency_ms = int((time.time() - start_time) * 1000)
@@ -736,6 +746,7 @@ async def _handle_stream(
                 messages=messages,
                 api_key=endpoint["decrypted_key"],
                 api_base=endpoint.get("api_base"),
+                vertex=endpoint.get("vertex"),
                 **kwargs,
             ):
                 yield chunk_str
@@ -945,6 +956,9 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
         )
         scanned_texts.append(scanned[0].get("content", text_item))
 
+    if endpoint.get("vertex"):
+        check_embedding_input(endpoint["model"], scanned_texts)
+
     # Cost estimation + spend limits + budget
     embedded = [{"role": "user", "content": " ".join(scanned_texts)}]
     estimated_cost = estimate_endpoint_prompt_cost(endpoint, messages=embedded)
@@ -962,6 +976,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
             input_text=scanned_texts if isinstance(body.input, list) else scanned_texts[0],
             api_key=endpoint["decrypted_key"],
             api_base=endpoint.get("api_base"),
+            vertex=endpoint.get("vertex"),
         )
         answered = True
 

@@ -20,6 +20,9 @@ spec:
         {{- include "verifywise.selectorLabels" . | nindent 8 }}
         component: ai-gateway
     spec:
+      {{- with .Values.aiGateway.serviceAccountName }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
       securityContext:
         seccompProfile:
           type: RuntimeDefault
@@ -102,6 +105,8 @@ spec:
           value: {{ if .Values.aiGateway.quotaTiers }}{{ .Values.aiGateway.quotaTiers | toJson | quote }}{{ else }}""{{ end }}
         - name: AI_GATEWAY_DEFAULT_QUOTA_TIER
           value: {{ .Values.aiGateway.defaultQuotaTier | default "" | quote }}
+        - name: VERTEX_SERVER_IDENTITY_ENABLED
+          value: {{ .Values.aiGateway.vertexServerIdentity | default false | quote }}
         {{- if .Values.aiGateway.logSealAnchor.secretName }}
         - name: LOG_SEAL_ANCHOR_DATABASE_URL
           valueFrom:
