@@ -48,6 +48,7 @@
   "ai_gateway_mcp_audit_logs",
   "ai_gateway_mcp_guardrail_rules",
   "ai_gateway_mcp_servers",
+  "ai_gateway_mcp_tool_definitions",
   "ai_gateway_mcp_tool_roles",
   "ai_gateway_mcp_tools",
   "ai_gateway_org_quotas",
