@@ -167,6 +167,10 @@ export function parseRevision(body: unknown): number {
   return revision;
 }
 
+/** The same from a query string, for a request without a body. */
+export const parseRevisionQuery = (query: Record<string, unknown>): number =>
+  parseRevision({ revision: parseRowId(query.revision) });
+
 /** An edit of a draft: only the fields that were sent. */
 export function parseDraftUpdate(body: unknown): DraftUpdateInput {
   const source = asObject(body);

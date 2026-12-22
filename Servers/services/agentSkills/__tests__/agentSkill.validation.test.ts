@@ -3,6 +3,7 @@ import {
   parseAgentIds,
   parseDraftUpdate,
   parseRevision,
+  parseRevisionQuery,
   parseRowId,
   parseSendBack,
   parseSkillCreate,
@@ -159,6 +160,19 @@ describe("draft update", () => {
     expect(refusedField(() => parseRevision({ revision }))).toBe("revision");
     expect(refusedField(() => parseDraftUpdate({ revision, content: "x" }))).toBe("revision");
   });
+});
+
+describe("revision in the query string", () => {
+  it("returns it as a number", () => {
+    expect(parseRevisionQuery({ revision: "3" })).toBe(3);
+  });
+
+  it.each([undefined, "", "0", "-1", "1.5", "abc", "2147483648", ["1", "1"]])(
+    "refuses the revision %p",
+    (revision) => {
+      expect(refusedField(() => parseRevisionQuery({ revision }))).toBe("revision");
+    },
+  );
 });
 
 describe("send back", () => {

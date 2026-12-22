@@ -135,9 +135,10 @@ approved skill -> retire <-> restore
 - Approving locks the skill row, sets the version to approved and moves
   `current_version_id` in one transaction. A decision on a version that is no
   longer in review answers 409.
-- Saving, submitting, approving and sending back all send the `revision` the
-  person read. If it differs, the answer is 409, so nobody approves text they
-  have not seen and two editors cannot overwrite each other. A counter is used
+- Saving, submitting, discarding, withdrawing, approving and sending back all
+  send the `revision` the person read. If it differs, the answer is 409, so
+  nobody approves or discards text they have not seen and two editors cannot
+  overwrite each other. A counter is used
   because database timestamps are finer than the ones JavaScript sends back.
 - A draft can be discarded, which deletes that version row. If it was the
   skill's only version, the skill goes with it. A version in review has to be
@@ -172,8 +173,9 @@ An Admin may approve a skill they submitted, so an organization with one Admin
 can still work. The history shows both names. The organization switch "Require a
 second person to approve skills" (off by default, Admins only, in Settings)
 changes that: whoever created, last edited or submitted a version cannot approve
-it (403 with the reason, and the button is disabled with the same text). Sending
-back is always allowed. The switch is read when the decision is made, so it also
+it (403 with the reason, and the button is disabled with the same text).
+Renaming a skill in review counts as an edit of that version. Sending back is
+always allowed. The switch is read when the decision is made, so it also
 covers versions already in review.
 
 Someone who may not see a draft gets the same 404 as for a skill that does not

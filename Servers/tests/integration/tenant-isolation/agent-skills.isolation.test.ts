@@ -233,7 +233,9 @@ describe("Agent skills routes across organizations", () => {
     ];
 
     const before = await snapshot();
-    for (const [method, url, payload] of [...requests, ["DELETE", version] as const]) {
+    // With the revision the draft has, so that only the organization can be the reason for the 404.
+    const discard = ["DELETE", `${version}?revision=1`] as const;
+    for (const [method, url, payload] of [...requests, discard]) {
       const res = await makeRequest(attacker.request, method, url, payload);
       expect([method, url, res.status, res.body.data]).toEqual([
         method,
@@ -253,7 +255,10 @@ describe("Agent skills routes across organizations", () => {
       expect([method, url, res.status < 300]).toEqual([method, url, true]);
     }
     const open = (await owner.request.get(`${BASE}/${id}`)).body.data.versions[0];
-    expect((await owner.request.delete(`${BASE}/${id}/versions/${open.id}`)).status).toBe(200);
+    const discarded = await owner.request.delete(
+      `${BASE}/${id}/versions/${open.id}?revision=${open.revision}`,
+    );
+    expect(discarded.status).toBe(200);
   });
 
   it("lists only the caller's skills, whatever the filters name", async () => {

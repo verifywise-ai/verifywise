@@ -142,13 +142,15 @@ export async function moveAgentSkillVersion({
 export async function discardAgentSkillDraft({
   skillId,
   versionId,
+  revision,
 }: {
   skillId: number;
   versionId: number;
+  revision: number;
 }): Promise<{ skill_deleted: boolean }> {
   // Unlike the other methods, delete returns the answer without its envelope.
   const response = await apiServices.delete<{ skill_deleted: boolean }>(
-    `${ROUTE}/${skillId}/versions/${versionId}`,
+    `${ROUTE}/${skillId}/versions/${versionId}?revision=${revision}`,
     QUIET,
   );
   return response.data;

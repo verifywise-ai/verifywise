@@ -515,6 +515,8 @@ describe("agent skills API", () => {
   const latest = (skill: Skill): Version => skill.versions[0];
   const versionUrl = (skill: Skill, version = latest(skill)) =>
     `${BASE}/${skill.id}/versions/${version.id}`;
+  const discardDraft = (person: Person, skill: Skill) =>
+    people[person].delete(`${versionUrl(skill)}?revision=${latest(skill).revision}`);
 
   type Step = "submit" | "withdraw" | "approve" | "send-back";
   const step = (person: Person, name: Step, skill: Skill, body: Record<string, unknown> = {}) =>
@@ -601,7 +603,7 @@ describe("agent skills API", () => {
     const url = `${BASE}/${skill.id}`;
     return [
       ["edit", () => people[person].patch(versionUrl(skill)).send({ revision, content: "x" })],
-      ["discard", () => people[person].delete(versionUrl(skill))],
+      ["discard", () => discardDraft(person, skill)],
       ["submit", () => step(person, "submit", skill)],
       ["withdraw", () => step(person, "withdraw", skill)],
       ["approve", () => step(person, "approve", skill)],
@@ -750,13 +752,17 @@ describe("agent skills API", () => {
       await expectRefused(withDraft, 409, only(everyWrite("admin", withDraft), "new version"));
     });
 
-    it("answers 409 to a stale revision on save, submit, withdraw, approve and send back", async () => {
+    it("answers 409 to a stale revision on save, submit, discard, withdraw, approve and send back", async () => {
       const inDraft = await draft();
       const edited = ok(
         await people.owner.patch(versionUrl(inDraft)).send({ revision: 1, content: "New" }),
       );
       expect(latest(edited).revision).toBe(2);
-      await expectRefused(inDraft, 409, only(everyWrite("admin", inDraft), "edit", "submit"));
+      await expectRefused(
+        inDraft,
+        409,
+        only(everyWrite("admin", inDraft), "edit", "submit", "discard"),
+      );
 
       const submitted = ok(await step("owner", "submit", edited));
       const stale = { ...submitted, versions: [{ ...latest(submitted), revision: 2 }] };
@@ -772,6 +778,13 @@ describe("agent skills API", () => {
       await expectRefused(inDraft, 400, [
         ["save", () => people.owner.patch(versionUrl(inDraft)).send({ content: "x" })],
         ["submit", () => step("owner", "submit", inDraft, { revision: undefined })],
+        ["discard", () => people.owner.delete(versionUrl(inDraft))],
+        ...["", "0", "-1", "1.5", "abc", "2147483648", "1&revision=1"].map(
+          (revision): [string, () => PromiseLike<Response>] => [
+            `discard ${revision}`,
+            () => people.owner.delete(`${versionUrl(inDraft)}?revision=${revision}`),
+          ],
+        ),
         ["nothing", () => people.owner.patch(versionUrl(inDraft)).send({ revision: 1 })],
         [
           "link",
@@ -838,16 +851,32 @@ describe("agent skills API", () => {
   describe("discard, retire and restore", () => {
     it("removes the skill with its only draft", async () => {
       const skill = await draft();
-      const res = await people.owner.delete(versionUrl(skill));
+      const res = await discardDraft("owner", skill);
       expect(res.status).toBe(200);
       expect(res.body.data).toEqual({ skill_deleted: true });
       expect((await people.owner.get(`${BASE}/${skill.id}`)).body).toEqual(NOT_FOUND);
       expect((await stored(skill)).skill).toEqual([]);
     });
 
+    it("keeps a draft that changed since it was read, and discards it at its current revision", async () => {
+      for (const shown of [await draft(), await secondDraft()]) {
+        const edited = ok(
+          await people.admin.patch(versionUrl(shown)).send({ revision: 1, content: "By admin" }),
+        );
+        const before = await stored(shown);
+        const refused = await discardDraft("owner", shown);
+        expect([refused.status, refused.body.data]).toEqual([
+          409,
+          "This version changed since you opened it. Reload it and try again.",
+        ]);
+        expect(await stored(shown)).toEqual(before);
+        expect((await discardDraft("owner", edited)).status).toBe(200);
+      }
+    });
+
     it("keeps version 1 when version 2 is discarded, and uses the number again", async () => {
       const skill = await secondDraft();
-      const res = await people.owner.delete(versionUrl(skill));
+      const res = await discardDraft("owner", skill);
       expect(res.status).toBe(200);
       expect(res.body.data).toEqual({ skill_deleted: false });
       expect((await read("owner", skill)).versions.map((v) => v.version)).toEqual([1]);
@@ -1258,6 +1287,39 @@ describe("agent skills API", () => {
         ok(await step("otherAdmin", "approve", skill));
       },
     );
+
+    describe("after a rename in review", () => {
+      const rename = async (skill: Skill, name = uniqueName("Renamed")) =>
+        ok(await people.admin.patch(`${BASE}/${skill.id}`).send({ name }));
+
+      it("refuses whoever renamed it while the switch is on, and lets another Admin approve", async () => {
+        const skill = await inReview("owner");
+        await setSecondApprover(true);
+        expect((await read("admin", skill)).allowed).toContain("approve");
+
+        const renamed = await rename(skill);
+        expect(renamed).toMatchObject(blocked);
+        expect(renamed.allowed).not.toContain("approve");
+        expect(latest(renamed)).toMatchObject({ revision: 3, updated_by: { id: ids.admin } });
+        await expectRefused(renamed, 403, only(everyWrite("admin", renamed), "approve"));
+        const refused = await step("admin", "approve", renamed);
+        expect(refused.body.data).toMatch(/second person/i);
+        ok(await step("otherAdmin", "approve", renamed));
+      });
+
+      it("lets whoever renamed it approve while the switch is off", async () => {
+        ok(await step("admin", "approve", await rename(await inReview("owner"))));
+      });
+
+      it("changes nothing when the name stays the same", async () => {
+        const skill = await inReview("owner");
+        await setSecondApprover(true);
+        const before = await stored(skill);
+        const same = await rename(skill, skill.name);
+        expect(await stored(skill)).toEqual(before);
+        ok(await step("admin", "approve", same));
+      });
+    });
 
     it("always lets the person send it back", async () => {
       await setSecondApprover(true);

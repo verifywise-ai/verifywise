@@ -118,10 +118,10 @@ The list hides retired skills unless `status=retired` or an agent filter is give
 ## Revision checks and locking
 
 - Every write runs in a transaction that first locks the skill row (`FOR UPDATE`), so two people acting on one skill run one after the other. Changing the owner locks the new owner's membership row before the skill row, in the order that removing a member takes the two locks.
-- `revision` on a version rises with every write to it. Save, submit, withdraw, approve and send back send the revision the person read. A different one answers 409, so nobody approves text they have not seen and two editors cannot overwrite each other.
-- A rename raises the revision of a version in review: the name is part of what gets approved, so an open review has to be read again.
+- `revision` on a version rises with every write to it. Save, submit, discard, withdraw, approve and send back send the revision the person read. A different one answers 409, so nobody approves or discards text they have not seen and two editors cannot overwrite each other.
+- A rename raises the revision of a version in review and makes the person who renamed it the last editor: the name is part of what gets approved, so an open review has to be read again. Sending the same name changes nothing.
 - The review drawer keeps the version and revision it opened with. After a refusal it loads the skill again and says whether the version changed or is no longer in review.
-- Discard takes no revision, see [Known limits](#known-limits).
+- Discard sends the revision in the query string (`?revision=`), because the request has no body. The page sends the one shown when the confirmation opened, even if the skill loaded again behind it.
 
 ## Names
 
@@ -129,7 +129,7 @@ Drafts of skills that were never approved may share a name, so creating one does
 
 ## Second approver switch
 
-Settings > Features > "Require a second person to approve skills", off by default. With it on, whoever created, last edited or submitted a version cannot approve it (403). The person who starts a new version counts as its creator. Sending back is always allowed.
+Settings > Features > "Require a second person to approve skills", off by default. With it on, whoever created, last edited or submitted a version cannot approve it (403). The person who starts a new version counts as its creator, and renaming a skill in review counts as an edit of that version. Sending back is always allowed.
 
 The switch is read when the decision is made, so it also covers versions already in review. When it is the only thing that stops an approval, the detail leaves `approve` out of `allowed` and sets `approve_blocked_reason: "second_person"`. The drawer then shows a disabled Approve button with the reason.
 
@@ -163,7 +163,7 @@ Base path `/api/v1/agent-skills`. Request and response fields are in `Servers/sw
 | PUT | `/:id/agents` | `agent_ids`, the full list |
 | POST | `/:id/versions` | |
 | PATCH | `/:id/versions/:versionId` | `revision` and the changed fields |
-| DELETE | `/:id/versions/:versionId` | |
+| DELETE | `/:id/versions/:versionId` | Query: `revision` |
 | POST | `/:id/versions/:versionId/submit`, `/withdraw`, `/approve` | `revision` |
 | POST | `/:id/versions/:versionId/send-back` | `revision`, `note` |
 | POST | `/:id/retire`, `/:id/restore` | |
@@ -219,7 +219,6 @@ Run the integration tests a second time with `RLS_ENFORCEMENT_ENABLED=true` and 
 
 ## Known limits
 
-- Discard sends no revision, so a draft that somebody else has just changed can be discarded.
 - `GET /:id` returns the full text of every version the caller may see.
 - Decision notices are in English only, and the request waits for the email to be handed over. The approval email shows "No comment.", because approving takes no note.
 - A submitter who is no longer the owner, is not the creator and cannot read all drafts gets a notice whose link answers 404 while the skill has no approved version.

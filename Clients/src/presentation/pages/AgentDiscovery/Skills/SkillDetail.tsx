@@ -195,7 +195,11 @@ function SkillPage({ id }: { id: number }) {
   const handleDiscard = (version: SkillInsiderVersion) =>
     run(
       async () => {
-        const result = await discard.mutateAsync({ skillId: id, versionId: version.id });
+        const result = await discard.mutateAsync({
+          skillId: id,
+          versionId: version.id,
+          revision: version.revision,
+        });
         if (result.skill_deleted) navigate(LIST_PATH);
         return result;
       },

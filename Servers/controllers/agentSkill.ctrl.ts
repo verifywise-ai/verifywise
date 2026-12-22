@@ -9,6 +9,7 @@ import {
   parseAgentIds,
   parseDraftUpdate,
   parseRevision,
+  parseRevisionQuery,
   parseRowId,
   parseSendBack,
   parseSkillCreate,
@@ -134,10 +135,11 @@ export const updateAgentSkillDraft = handle("updateAgentSkillDraft", "Update", (
   return skillService.updateDraft(viewer, id, versionId, parseDraftUpdate(req.body));
 });
 
-// DELETE /v1/agent-skills/:id/versions/:versionId
-export const discardAgentSkillDraft = handle("discardAgentSkillDraft", "Delete", (context) =>
-  skillService.discardDraft(context.viewer, context.id, context.versionId),
-);
+// DELETE /v1/agent-skills/:id/versions/:versionId?revision=
+export const discardAgentSkillDraft = handle("discardAgentSkillDraft", "Delete", (context) => {
+  const { req, viewer, id, versionId } = context;
+  return skillService.discardDraft(viewer, id, versionId, parseRevisionQuery(req.query));
+});
 
 // POST /v1/agent-skills/:id/versions/:versionId/submit  body { revision }
 export const submitAgentSkillVersion = handle("submitAgentSkillVersion", "Update", (context) => {

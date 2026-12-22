@@ -448,16 +448,18 @@ export const decideVersionQuery = (
     transaction,
   );
 
-/** Makes a review that is already open stale, because what it is about changed. */
+/** Counts a change to what an open review is about as an edit of the version, so the review is stale. */
 export async function touchVersionInReviewQuery(
   organizationId: number,
   skillId: number,
+  userId: number,
   transaction: Transaction,
 ): Promise<void> {
   await sequelize.query(
-    `UPDATE agent_skill_versions SET revision = revision + 1, updated_at = now()
+    `UPDATE agent_skill_versions
+        SET revision = revision + 1, updated_by = :userId, updated_at = now()
       WHERE organization_id = :organizationId AND skill_id = :skillId AND status = 'in_review'`,
-    { replacements: { organizationId, skillId }, transaction },
+    { replacements: { organizationId, skillId, userId }, transaction },
   );
 }
 

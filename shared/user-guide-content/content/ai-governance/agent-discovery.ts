@@ -238,7 +238,7 @@ export const agentDiscoveryContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'An Admin can approve a skill they submitted. To require someone else, turn on **Require a second person to approve skills** under **Settings**, in the **Features** section. Whoever created, last edited or submitted a version then cannot approve it, but an Admin can still send it back.',
+      text: 'An Admin can approve a skill they submitted. To require someone else, turn on **Require a second person to approve skills** under **Settings**, in the **Features** section. Whoever created, last edited or submitted a version then cannot approve it, but an Admin can still send it back. Renaming a skill in review counts as an edit.',
     },
     {
       type: 'heading',

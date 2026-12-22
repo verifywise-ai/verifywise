@@ -34,7 +34,7 @@ vi.mock("../../../../components/Layout/DashboardActionButtons", () => ({
 const SKILL = "*/api/v1/agent-skills/1";
 const decidedOn = shownDate("2026-11-06T12:00:00.000Z");
 
-/** The skill the server holds now, and every write it got as "METHOD path body". */
+/** The skill the server holds now, and every write it got as "METHOD path?query body". */
 let stored: Skill;
 let writes: Array<[string, unknown]>;
 let historyRequests: number;
@@ -52,7 +52,10 @@ const write = (
 ) =>
   http[method](SKILL + path, async ({ request }) => {
     const text = await request.text();
-    writes.push([`${method} ${path}`, text ? JSON.parse(text) : null]);
+    writes.push([
+      `${method} ${path}${new URL(request.url).search}`,
+      text ? JSON.parse(text) : null,
+    ]);
     const result = after();
     if (result instanceof Response) return result;
     stored = result;
@@ -430,10 +433,7 @@ describe("the steps", () => {
   it("asks before it discards the only version, then leaves the page", async () => {
     mount(
       skillDetail({ allowed: ["discard"] }),
-      http.delete(`${SKILL}/versions/21`, () => {
-        writes.push(["delete", null]);
-        return ok({ skill_deleted: true });
-      }),
+      write("delete", "/versions/21", () => ok({ skill_deleted: true })),
     );
     await choose("Discard draft");
     const dialog = within(await screen.findByRole("dialog", { name: "Discard this draft?" }));
@@ -441,7 +441,36 @@ describe("the steps", () => {
     expect(writes).toEqual([]);
     fireEvent.click(dialog.getByRole("button", { name: "Discard draft" }));
     await waitFor(() => expect(address()).toBe("/agent-discovery/skills"));
-    expect(writes).toHaveLength(1);
+    expect(writes).toEqual([["delete /versions/21?revision=4", null]]);
+  });
+
+  it("discards the draft that was shown, not one that loaded behind the question", async () => {
+    const reason = "This version changed since you opened it. Reload it and try again.";
+    const { queryClient } = mount(
+      skillDetail({ allowed: ["discard"] }),
+      write("delete", "/versions/21", () => {
+        stored = skillDetail({
+          versions: [draftVersion({ revision: 6, description: "Changed once more" })],
+          allowed: ["discard"],
+        });
+        return refused(409, reason);
+      }),
+    );
+    await choose("Discard draft");
+    const dialog = within(await screen.findByRole("dialog", { name: "Discard this draft?" }));
+    stored = skillDetail({
+      versions: [draftVersion({ revision: 5, description: "Changed behind it" })],
+      allowed: ["discard"],
+    });
+    await act(() => queryClient.invalidateQueries());
+    expect(await screen.findByText("Changed behind it")).toBeInTheDocument();
+
+    fireEvent.click(dialog.getByRole("button", { name: "Discard draft" }));
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(writes).toEqual([["delete /versions/21?revision=4", null]]);
+    expect(await screen.findByText("Changed once more")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(address()).toBe("/agent-discovery/skills/1");
   });
 
   it("stays on the page after it discards a later draft", async () => {

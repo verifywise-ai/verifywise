@@ -33391,7 +33391,7 @@ paths:
           bearerAuth: []
     delete:
       summary: 'Discard a draft'
-      description: 'Deletes the draft, and the skill with it when that was its only version. Returns { skill_deleted }. For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
+      description: 'Deletes the draft, and the skill with it when that was its only version. revision is the one the caller read. Returns { skill_deleted }. For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
       parameters:
         -
           name: id
@@ -33407,11 +33407,18 @@ paths:
           description: 'The version id'
           schema:
             type: integer
+        -
+          name: revision
+          in: query
+          required: true
+          description: 'The revision of the draft the caller read'
+          schema:
+            type: integer
       responses:
         '200':
           description: Success
         '400':
-          description: 'Invalid skill or version ID'
+          description: 'Invalid skill or version ID, or a missing or invalid revision'
         '401':
           description: Unauthorized
         '403':
@@ -33419,7 +33426,7 @@ paths:
         '404':
           description: 'Skill or version not found, or not visible to the caller'
         '409':
-          description: 'Not a draft, or the skill is retired'
+          description: 'Not a draft, the skill is retired, or the draft changed since the revision was read'
         '500':
           description: 'Internal server error'
       tags:

@@ -516,8 +516,9 @@ export async function updateSkill(
     if (Object.keys(changes).length > 0) {
       if (changes.name !== undefined) {
         await requireFreeName(viewer, changes.name, id, transaction);
-        // The name is part of what gets approved, so an open review has to be read again.
-        await touchVersionInReviewQuery(organizationId, id, transaction);
+        // The name is part of what gets approved: an open review has to be read again,
+        // and whoever renamed the skill is the last editor of the version.
+        await touchVersionInReviewQuery(organizationId, id, userId, transaction);
       }
       await withUniqueName(M.nameTaken, () =>
         updateSkillQuery(organizationId, id, changes, transaction),
@@ -606,12 +607,14 @@ export async function discardDraft(
   viewer: SkillViewer,
   id: number,
   versionId: number,
+  revision: number,
 ): Promise<{ skill_deleted: boolean }> {
   const { organizationId, userId } = viewer;
   return sequelize.transaction(async (transaction) => {
     const skill = await lockSkill(viewer, id, transaction);
-    const { version } = await requireVersion("discard", viewer, skill, versionId, transaction);
-    await record(viewer, id, inVersion("Draft discarded", version), "-", "-", transaction);
+    const draft = await requireVersion("discard", viewer, skill, versionId, transaction);
+    if (draft.revision !== revision) throw new ConflictException(M.changedSinceRead);
+    await record(viewer, id, inVersion("Draft discarded", draft.version), "-", "-", transaction);
     await deleteDraftQuery(organizationId, id, versionId, transaction);
     if (skill.current_version_id !== null) return { skill_deleted: false };
     // The history rows go with the skill; the audit ledger keeps both entries.
