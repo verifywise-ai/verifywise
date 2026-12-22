@@ -50,7 +50,8 @@ import { radiusPx } from "../../../themes/palette";
 
 interface AuditLog {
   id: number;
-  agent_key_id: number;
+  /** Null on rows no agent caused, such as a changed tool definition. */
+  agent_key_id: number | null;
   agent_key_name?: string;
   key_name?: string;
   tool_name: string;
@@ -95,6 +96,11 @@ const STATUS_ITEMS = [
   { _id: "approval_denied", name: "Denied by reviewer" },
   { _id: "would_block", name: "Would block" },
   { _id: "would_need_approval", name: "Would need approval" },
+  { _id: "tool_new", name: "New tool" },
+  { _id: "tool_changed", name: "Tool changed" },
+  { _id: "tool_restored", name: "Tool restored" },
+  { _id: "tool_approved", name: "Tool approved" },
+  { _id: "tool_rejected", name: "Tool rejected" },
 ];
 
 const PAGE_SIZE = 20;
@@ -512,7 +518,9 @@ export default function MCPAuditLogPage() {
                         {log.result_summary || "—"}
                       </Typography>,
                       <Typography variant="body2" color="text.tertiary" sx={{ fontSize: 12 }}>
-                        {log.agent_key_name || log.key_name || `Key #${log.agent_key_id}`}
+                        {log.agent_key_name ||
+                          log.key_name ||
+                          (log.agent_key_id == null ? t("System") : `Key #${log.agent_key_id}`)}
                       </Typography>,
                       <Typography color="text.disabled" sx={{ fontSize: 12 }}>
                         {formatDate(log.created_at)}

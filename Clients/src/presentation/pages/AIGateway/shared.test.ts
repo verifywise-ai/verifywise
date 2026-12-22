@@ -772,6 +772,14 @@ describe("AIGateway shared utilities", () => {
       expect(formatMcpStatus("approval_denied")).toBe("Denied by reviewer");
     });
 
+    it("labels the tool definition statuses", () => {
+      expect(formatMcpStatus("tool_new")).toBe("New tool");
+      expect(formatMcpStatus("tool_changed")).toBe("Tool changed");
+      expect(formatMcpStatus("tool_restored")).toBe("Tool restored");
+      expect(formatMcpStatus("tool_approved")).toBe("Tool approved");
+      expect(formatMcpStatus("tool_rejected")).toBe("Tool rejected");
+    });
+
     it("labels the monitor only statuses and event types", () => {
       expect(formatMcpEventType("would_block")).toBe("Would block");
       expect(formatMcpEventType("would_need_approval")).toBe("Would need approval");
@@ -782,6 +790,15 @@ describe("AIGateway shared utilities", () => {
   });
 
   describe("MCP_STATUS_COLORS", () => {
+    it("colours the tool definition statuses by what they ask for", () => {
+      const colors = MCP_STATUS_COLORS;
+      expect(colors.tool_new).toEqual(colors.pending);
+      expect(colors.tool_changed).toEqual(colors.pending);
+      expect(colors.tool_rejected).toEqual(colors.denied);
+      expect(colors.tool_approved).toEqual(colors.success);
+      expect(colors.tool_restored).toEqual(colors.success);
+    });
+
     it("gives the monitor only statuses their own colours, distinct from blocked and denied", () => {
       const { would_block, would_need_approval, blocked, denied, approval_required } =
         MCP_STATUS_COLORS;

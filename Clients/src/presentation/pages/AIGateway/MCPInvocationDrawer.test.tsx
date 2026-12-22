@@ -61,6 +61,28 @@ describe("MCPInvocationDrawer", () => {
     expect(document.querySelector(".MuiSkeleton-root")).toBeInTheDocument();
   });
 
+  it("opens a tool definition row, which has no agent key, arguments or events", async () => {
+    mockGet.mockResolvedValue({
+      data: {
+        data: {
+          ...baseDetail,
+          agent_key_id: null,
+          agent_key_name: null,
+          result_status: "tool_changed",
+          tool_use_id: null,
+          session_id: null,
+          arguments: null,
+          result_response: null,
+          events: null,
+        },
+      },
+    });
+    renderWithProviders(<MCPInvocationDrawer logId={42} open onClose={vi.fn()} />);
+
+    expect(await screen.findByText("Tool changed")).toBeInTheDocument();
+    expect(screen.getByText("System · —")).toBeInTheDocument();
+  });
+
   it("renders invocation details on successful load", async () => {
     mockGet.mockResolvedValue({ data: { data: baseDetail } });
     renderWithProviders(<MCPInvocationDrawer logId={42} open onClose={vi.fn()} />);

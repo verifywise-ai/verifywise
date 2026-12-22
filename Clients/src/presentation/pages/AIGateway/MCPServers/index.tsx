@@ -37,10 +37,12 @@ import CustomizableSkeleton from "../../../components/Skeletons";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
+import type { Lang } from "../../../../i18n/translations";
 import { useIsAdmin } from "../../../../application/hooks/useIsAdmin";
 import { useAuth } from "../../../../application/hooks/useAuth";
 import { VWLink } from "../../../components/Link/VWLink";
-import MCPServerAuthFields, { ServerForm } from "./MCPServerAuthFields";
+import { formatRelativeDate } from "../../../../application/utils/dateFormatter";
+import MCPServerAuthFields, { ServerForm, ToolChangeMode } from "./MCPServerAuthFields";
 
 const EMPTY_FORM: ServerForm = {
   name: "",
@@ -61,7 +63,13 @@ const EMPTY_FORM: ServerForm = {
   aws_access_key_id: "",
   aws_secret_access_key: "",
   description: "",
+  on_tool_change: "hold",
 };
+
+const TOOL_CHANGE_ITEMS: { _id: ToolChangeMode; name: string }[] = [
+  { _id: "hold", name: "Hold the tool until it is approved" },
+  { _id: "alert", name: "Alert and keep the approved version" },
+];
 
 const AUTH_TYPE_ITEMS = [
   { _id: "none", name: "None" },
@@ -108,6 +116,11 @@ interface MCPServer {
   approval_status?: ApprovalStatus;
   submitted_by?: number | null;
   review_notes?: string | null;
+  on_tool_change?: ToolChangeMode;
+  /** When the server's tools were first approved; null before that. */
+  baseline_at?: string | null;
+  last_tool_check_at?: string | null;
+  tools_to_review?: number;
 }
 
 type ApprovalStatus = "active" | "pending_review" | "rejected";
@@ -127,10 +140,13 @@ const approvalOf = (srv: MCPServer): ApprovalStatus => srv.approval_status ?? "a
 
 type DiscoveryChanges = { added: number; removed: number; changed: number; unchanged: number };
 
+type DiscoveryReview = { needs_review: number };
+
 type Discovery = {
   status: "success" | "failed" | "skipped";
   tools_discovered: number;
   changes?: DiscoveryChanges | null;
+  review?: DiscoveryReview | null;
   error: string | null;
 };
 
@@ -156,16 +172,59 @@ const changeSummary = (t: Translate, c: DiscoveryChanges) =>
     .filter(Boolean)
     .join(", ");
 
+// "3 tools need review", or null when the discovery left nothing to review.
+const reviewSummary = (t: Translate, review?: DiscoveryReview | null) => {
+  const count = review?.needs_review ?? 0;
+  if (count <= 0) return null;
+  return fill(count === 1 ? t("{count} tool needs review") : t("{count} tools need review"), {
+    count,
+  });
+};
+
 // One wording for every successful discovery, whether it ran on save or from
 // the Discover button. With no active tools stored before the run (a new
 // server, or one whose tools had all gone) there is nothing to compare, so
-// only the total means anything.
-const discoveryBody = (t: Translate, total: number, c?: DiscoveryChanges | null) =>
-  c && c.removed + c.changed + c.unchanged > 0 && hasChanges(c)
-    ? changeSummary(t, c)
-    : toolsFound(t, total);
+// only the total means anything. Tools left to review are named last.
+const discoveryBody = (
+  t: Translate,
+  total: number,
+  c?: DiscoveryChanges | null,
+  review?: DiscoveryReview | null,
+) =>
+  [
+    c && c.removed + c.changed + c.unchanged > 0 && hasChanges(c)
+      ? changeSummary(t, c)
+      : toolsFound(t, total),
+    reviewSummary(t, review),
+  ]
+    .filter(Boolean)
+    .join(". ");
 
 const toolsCatalogPath = (serverId: number) => `/ai-gateway/mcp/tools?server=${serverId}`;
+const toolsToReviewPath = (serverId: number) => `${toolsCatalogPath(serverId)}&review=1`;
+
+// The line under the tool count: when the tools were last checked, or what is
+// missing before checks can start. Null for a server that is off or not approved
+// and was never checked.
+const toolCheckText = (t: Translate, lang: Lang, srv: MCPServer): string | null => {
+  if (srv.last_tool_check_at) {
+    return fill(t("Tools checked {time}"), {
+      time: formatRelativeDate(srv.last_tool_check_at, lang),
+    });
+  }
+  if (srv.baseline_at) return t("Never checked");
+  return srv.baseline_at === null && srv.is_active && approvalOf(srv) === "active"
+    ? t("Run Discover tools to approve this server's tools")
+    : null;
+};
+
+function ToolCheckNote({ server }: { server: MCPServer }) {
+  const { t, lang } = useTranslation();
+  const text = toolCheckText(t, lang, server);
+  return (
+    text && <Typography sx={{ fontSize: 11, color: palette.text.tertiary }}>{text}</Typography>
+  );
+}
 
 export default function MCPServersPage() {
   const formatDate = useFormattedDate();
@@ -243,7 +302,7 @@ export default function MCPServersPage() {
       showAlert(
         "success",
         prefix,
-        discoveryBody(t, total, discovery.changes),
+        discoveryBody(t, total, discovery.changes, discovery.review),
         total > 0 ? serverId : undefined,
       );
     } else {
@@ -406,6 +465,7 @@ export default function MCPServersPage() {
       aws_access_key_id: srv.aws_access_key_id || "",
       aws_secret_access_key: "",
       description: srv.description || "",
+      on_tool_change: srv.on_tool_change ?? "hold",
     });
     resetDiscovery();
     setFormError("");
@@ -436,6 +496,9 @@ export default function MCPServersPage() {
       auth_type: form.auth_type,
       description: form.description.trim() || null,
     };
+
+    // Only an Admin chooses this; a submission always starts on hold.
+    if (isAdmin) payload.on_tool_change = form.on_tool_change;
 
     // Build auth_config based on auth_type
     if (form.auth_type === "bearer" && form.auth_token.trim()) {
@@ -575,16 +638,17 @@ export default function MCPServersPage() {
       );
       const total: number = res?.data?.tools_discovered ?? 0;
       const changes: DiscoveryChanges | null | undefined = res?.data?.changes;
+      const review: DiscoveryReview | null | undefined = res?.data?.review;
       // A run that only removed tools leaves nothing to view.
       const viewFor = total > 0 ? id : undefined;
       if (!changes) {
         // No change data to go on: report the total only.
-        showAlert("success", toolsFound(t, total), undefined, viewFor);
+        showAlert("success", toolsFound(t, total), reviewSummary(t, review) ?? undefined, viewFor);
       } else {
         showAlert(
           "success",
           hasChanges(changes) ? "Tools updated" : "No changes",
-          discoveryBody(t, total, changes),
+          discoveryBody(t, total, changes, review),
           viewFor,
         );
       }
@@ -703,7 +767,7 @@ export default function MCPServersPage() {
             columns={[
               { label: "Name", width: 220 },
               { label: "Health", width: 170 },
-              { label: "Tools", width: 90 },
+              { label: "Tools", width: 180 },
               { label: "Endpoint" },
               { label: "Added", width: 200 },
               { label: "Active", width: 80, align: "center" },
@@ -748,24 +812,43 @@ export default function MCPServersPage() {
                   </Tooltip>
                 )}
               </Stack>,
-              srv.tool_count > 0 ? (
-                <VWLink
-                  ariaLabel={
-                    srv.tool_count === 1
-                      ? t("View one tool")
-                      : fill(t("View {count} tools"), { count: srv.tool_count })
-                  }
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    navigate(toolsCatalogPath(srv.id), { state: FROM_MCP_SERVERS });
-                  }}
-                  sx={{ fontSize: 12 }}
-                >
-                  {srv.tool_count}
-                </VWLink>
-              ) : (
-                <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>—</Typography>
-              ),
+              <Stack gap="4px" alignItems="flex-start">
+                <Stack direction="row" alignItems="center" gap="8px" flexWrap="wrap">
+                  {srv.tool_count > 0 ? (
+                    <VWLink
+                      ariaLabel={
+                        srv.tool_count === 1
+                          ? t("View one tool")
+                          : fill(t("View {count} tools"), { count: srv.tool_count })
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(toolsCatalogPath(srv.id), { state: FROM_MCP_SERVERS });
+                      }}
+                      sx={{ fontSize: 12 }}
+                    >
+                      {srv.tool_count}
+                    </VWLink>
+                  ) : (
+                    <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>—</Typography>
+                  )}
+                  {(srv.tools_to_review ?? 0) > 0 && (
+                    <VWLink
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(toolsToReviewPath(srv.id), { state: FROM_MCP_SERVERS });
+                      }}
+                      sx={{ fontSize: 12 }}
+                    >
+                      {fill(t("{count} to review"), { count: srv.tools_to_review ?? 0 })}
+                    </VWLink>
+                  )}
+                  {srv.on_tool_change === "alert" && (
+                    <Chip label="Alert only" variant="warning" size="small" uppercase={false} />
+                  )}
+                </Stack>
+                <ToolCheckNote server={srv} />
+              </Stack>,
               <Box>
                 <Typography sx={{ fontSize: 12, color: palette.text.secondary }}>
                   {srv.url}
@@ -966,6 +1049,31 @@ export default function MCPServersPage() {
             findingTokenUrl={findingTokenUrl}
             tokenUrlNote={tokenUrlNote}
           />
+
+          {isAdmin && (
+            <Stack gap="4px">
+              <Select
+                id="on_tool_change"
+                dataTestId="select-on-tool-change"
+                label="When a tool changes"
+                value={form.on_tool_change}
+                items={TOOL_CHANGE_ITEMS}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, on_tool_change: e.target.value as ToolChangeMode }))
+                }
+                getOptionValue={(item) => item._id}
+              />
+              <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
+                New tools always wait for approval.
+              </Typography>
+              {form.on_tool_change === "alert" && (
+                <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
+                  Changed tools keep running on the approved version until you review them. After
+                  you reject a change, the tool is held on every later change until you approve one.
+                </Typography>
+              )}
+            </Stack>
+          )}
 
           {formError && (
             <Typography sx={{ fontSize: 12, color: palette.status.error.text }}>

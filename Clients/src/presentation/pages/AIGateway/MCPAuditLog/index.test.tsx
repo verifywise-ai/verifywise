@@ -263,6 +263,51 @@ describe("MCPAuditLogPage", () => {
     expect(screen.getByRole("option", { name: "Denied by reviewer" })).toBeInTheDocument();
   });
 
+  it("lists the tool definition statuses in the status filter", async () => {
+    mockLoad();
+    renderWithProviders(<MCPAuditLogPage />);
+    await screen.findByText("120");
+
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[1]);
+
+    for (const name of [
+      "New tool",
+      "Tool changed",
+      "Tool restored",
+      "Tool approved",
+      "Tool rejected",
+    ]) {
+      expect(await screen.findByRole("option", { name })).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("option", { name: "Tool changed" }));
+    await waitFor(() =>
+      expect(mockGet).toHaveBeenCalledWith(expect.stringContaining("result_status=tool_changed")),
+    );
+  });
+
+  it("names the system on a row without an agent key, and the id of a deleted key", async () => {
+    mockLoad({
+      logs: [
+        {
+          ...mockLogs[0],
+          id: 8,
+          agent_key_id: null,
+          agent_key_name: null,
+          result_status: "tool_changed",
+          result_summary: "Changed: description",
+          latency_ms: null,
+        },
+        { ...mockLogs[1], result_summary: "By a deleted key" },
+      ],
+    });
+    renderWithProviders(<MCPAuditLogPage />);
+
+    const row = (await screen.findByText("Changed: description")).closest("tr");
+    expect(row).toHaveTextContent("Tool changed");
+    expect(row).toHaveTextContent("System");
+    expect(screen.getByText("By a deleted key").closest("tr")).toHaveTextContent("Key #6");
+  });
+
   it("opens the invocation drawer when a row is clicked", async () => {
     mockLoad();
     renderWithProviders(<MCPAuditLogPage />);

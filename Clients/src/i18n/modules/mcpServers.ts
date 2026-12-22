@@ -66,6 +66,18 @@ export const de: Record<string, string> = {
   "and {count} more parameter, see the raw text": "und {count} weiterer Parameter, siehe Rohtext",
   "and {count} more parameters, see the raw text": "und {count} weitere Parameter, siehe Rohtext",
   "{count} lines, scroll to read all": "{count} Zeilen, zum vollständigen Lesen scrollen",
+  "When a tool changes": "Wenn sich ein Tool ändert",
+  "Hold the tool until it is approved": "Tool bis zur Genehmigung zurückhalten",
+  "Alert and keep the approved version": "Benachrichtigen und die genehmigte Version beibehalten",
+  "New tools always wait for approval.": "Neue Tools warten immer auf eine Genehmigung.",
+  "Changed tools keep running on the approved version until you review them. After you reject a change, the tool is held on every later change until you approve one.":
+    "Geänderte Tools laufen mit der genehmigten Version weiter, bis Sie sie prüfen. Nachdem Sie eine Änderung abgelehnt haben, wird das Tool bei jeder weiteren Änderung zurückgehalten, bis Sie eine genehmigen.",
+  "Alert only": "Nur Benachrichtigung",
+  "{count} to review": "{count} zu prüfen",
+  "Tools checked {time}": "Tools geprüft: {time}",
+  "Never checked": "Nie geprüft",
+  "Run Discover tools to approve this server's tools":
+    "Führen Sie „Tools entdecken“ aus, um die Tools dieses Servers zu genehmigen",
 };
 
 export const fr: Record<string, string> = {
@@ -134,6 +146,18 @@ export const fr: Record<string, string> = {
   "and {count} more parameters, see the raw text":
     "et {count} autres paramètres, voir le texte brut",
   "{count} lines, scroll to read all": "{count} lignes, faites défiler pour tout lire",
+  "When a tool changes": "Lorsqu'un outil change",
+  "Hold the tool until it is approved": "Bloquer l'outil jusqu'à son approbation",
+  "Alert and keep the approved version": "Alerter et conserver la version approuvée",
+  "New tools always wait for approval.": "Les nouveaux outils attendent toujours une approbation.",
+  "Changed tools keep running on the approved version until you review them. After you reject a change, the tool is held on every later change until you approve one.":
+    "Les outils modifiés continuent de fonctionner avec la version approuvée jusqu'à ce que vous les examiniez. Après le rejet d'une modification, l'outil est bloqué à chaque modification ultérieure jusqu'à ce que vous en approuviez une.",
+  "Alert only": "Alerte uniquement",
+  "{count} to review": "{count} à examiner",
+  "Tools checked {time}": "Outils vérifiés {time}",
+  "Never checked": "Jamais vérifié",
+  "Run Discover tools to approve this server's tools":
+    "Lancez « Découvrir des outils » pour approuver les outils de ce serveur",
 };
 
 export const es: Record<string, string> = {
@@ -203,4 +227,16 @@ export const es: Record<string, string> = {
   "and {count} more parameters, see the raw text":
     "y {count} parámetros más, consulta el texto sin procesar",
   "{count} lines, scroll to read all": "{count} líneas, desplázate para leerlo todo",
+  "When a tool changes": "Cuando una herramienta cambia",
+  "Hold the tool until it is approved": "Retener la herramienta hasta que se apruebe",
+  "Alert and keep the approved version": "Alertar y mantener la versión aprobada",
+  "New tools always wait for approval.": "Las herramientas nuevas siempre esperan aprobación.",
+  "Changed tools keep running on the approved version until you review them. After you reject a change, the tool is held on every later change until you approve one.":
+    "Las herramientas modificadas siguen funcionando con la versión aprobada hasta que las revises. Después de rechazar un cambio, la herramienta queda retenida en cada cambio posterior hasta que apruebes uno.",
+  "Alert only": "Solo alerta",
+  "{count} to review": "{count} por revisar",
+  "Tools checked {time}": "Herramientas comprobadas {time}",
+  "Never checked": "Nunca comprobado",
+  "Run Discover tools to approve this server's tools":
+    "Ejecuta «Descubrir herramientas» para aprobar las herramientas de este servidor",
 };

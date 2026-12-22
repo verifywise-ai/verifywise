@@ -40,6 +40,8 @@ interface InvocationEvent {
 interface AuditLogDetail {
   id: number;
   tool_name: string;
+  /** Null on rows no agent caused, such as a changed tool definition. */
+  agent_key_id?: number | null;
   agent_key_name?: string | null;
   result_status: string;
   result_summary: string | null;
@@ -145,7 +147,9 @@ export default function MCPInvocationDrawer({ logId, open, onClose }: Invocation
                 {formatDate(row.created_at)}
               </Typography>
               <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
-                {(row.agent_key_name || "—") + " · " + (row.session_id || "—")}
+                {(row.agent_key_name || (row.agent_key_id === null ? tr("System") : "—")) +
+                  " · " +
+                  (row.session_id || "—")}
               </Typography>
             </Stack>
             <IconButton size="small" onClick={onClose} aria-label="Close" sx={{ flexShrink: 0 }}>

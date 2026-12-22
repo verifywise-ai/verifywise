@@ -38,6 +38,12 @@ export const MCP_STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   // A person's decision on a held action, logged when they approve or deny it.
   approval_approved: { bg: vwPalette.status.success.bg, text: vwPalette.status.success.text },
   approval_denied: { bg: vwPalette.status.error.bg, text: vwPalette.status.error.text },
+  // A tool's definition: what a check found, and what an Admin decided.
+  tool_new: { bg: vwPalette.status.warning.bg, text: vwPalette.status.warning.text },
+  tool_changed: { bg: vwPalette.status.warning.bg, text: vwPalette.status.warning.text },
+  tool_restored: { bg: vwPalette.status.success.bg, text: vwPalette.status.success.text },
+  tool_approved: { bg: vwPalette.status.success.bg, text: vwPalette.status.success.text },
+  tool_rejected: { bg: vwPalette.status.error.bg, text: vwPalette.status.error.text },
   // Monitor-only keys: the call went through, so these use softer tones than
   // the blocked / denied / approval colours above.
   would_block: { bg: palette.status.warning.bg, text: palette.status.warning.text },
@@ -54,6 +60,11 @@ const MCP_STATUS_LABELS: Record<string, string> = {
   would_need_approval: "Would need approval",
   approval_approved: "Approved by reviewer",
   approval_denied: "Denied by reviewer",
+  tool_new: "New tool",
+  tool_changed: "Tool changed",
+  tool_restored: "Tool restored",
+  tool_approved: "Tool approved",
+  tool_rejected: "Tool rejected",
 };
 
 /** A stored tool-call status ("approval_required") as screen text ("approval required"). */
