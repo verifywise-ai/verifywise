@@ -1,4 +1,3 @@
-import { extractUserToken } from "./extractToken";
 import { store } from "../redux/store";
 
 interface LogProps {
@@ -12,18 +11,12 @@ interface LogProps {
 export function logEngine(props: LogProps) {
   const { type, message, timestamp = new Date(), users = [] } = props;
 
-  // Get auth token from Redux store
-  const state = store.getState();
-  const authToken = state.auth.authToken;
+  // Read the in-memory session claims (the access JWT is an httpOnly cookie).
+  const session = store.getState().auth?.session;
 
-  // Extract user info from token
-  const tokenUser = authToken ? extractUserToken(authToken) : null;
-
-  // Find user in users list
-  const contextUser = tokenUser?.id ? users.find((u: any) => u.id === tokenUser.id) : null;
-
-  // Use context user or token user
-  const user = contextUser || tokenUser || {};
+  // Find user in users list; session claims only carry the user id.
+  const contextUser = session?.id ? users.find((u: any) => Number(u.id) === session.id) : null;
+  const user = contextUser || (session ? { id: session.id } : {});
 
   const logMessage = `LOG TYPE [${type.toUpperCase()}] | FOR THE USER WITH THE FOLLOWING DETAILS OF [ID: ${
     user?.id ?? "N/A"

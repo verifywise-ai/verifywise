@@ -1,6 +1,6 @@
 import reducer, {
   clearAuthState,
-  setAuthToken,
+  setSession,
   setExpiration,
   setUserExists,
   setOnboardingStatus,
@@ -10,7 +10,8 @@ import reducer, {
 
 const initialState = {
   isLoading: false,
-  authToken: "",
+  session: null,
+  isSessionChecked: false,
   user: "",
   userExists: false,
   success: null,
@@ -21,22 +22,33 @@ const initialState = {
   isSuperAdmin: false,
 };
 
+const adminSession = {
+  id: 1,
+  roleName: "Admin",
+  organizationId: 7,
+  tenantId: "tenant-7",
+  isSuperAdmin: false,
+};
+
 describe("authSlice", () => {
-  it("returns initial state", () => {
+  it("returns initial state without a token or session", () => {
     const state = reducer(undefined, { type: "unknown" });
     expect(state).toEqual(initialState);
+    expect(state).not.toHaveProperty("authToken");
   });
 
   describe("clearAuthState", () => {
     it("resets auth state to logged out defaults", () => {
       const modified = {
         ...initialState,
-        authToken: "some-token",
+        session: { ...adminSession, isSuperAdmin: true },
+        isSessionChecked: true,
         user: "john",
         isSuperAdmin: true,
       };
       const state = reducer(modified, clearAuthState());
-      expect(state.authToken).toBe("");
+      expect(state.session).toBeNull();
+      expect(state.isSessionChecked).toBe(true);
       expect(state.user).toBe("");
       expect(state.isSuperAdmin).toBe(false);
       expect(state.userExists).toBe(true);
@@ -44,10 +56,22 @@ describe("authSlice", () => {
     });
   });
 
-  describe("setAuthToken", () => {
-    it("sets the auth token", () => {
-      const state = reducer(initialState, setAuthToken("jwt-token"));
-      expect(state.authToken).toBe("jwt-token");
+  describe("setSession", () => {
+    it("stores session claims and marks the session as checked", () => {
+      const state = reducer(initialState, setSession(adminSession));
+      expect(state.session).toEqual(adminSession);
+      expect(state.isSessionChecked).toBe(true);
+      expect(state.isSuperAdmin).toBe(false);
+      expect(state).not.toHaveProperty("authToken");
+    });
+
+    it("syncs isSuperAdmin and clears it when the session ends", () => {
+      const superAdmin = reducer(
+        initialState,
+        setSession({ ...adminSession, organizationId: null, isSuperAdmin: true }),
+      );
+      expect(superAdmin.isSuperAdmin).toBe(true);
+      expect(reducer(superAdmin, setSession(null)).isSuperAdmin).toBe(false);
     });
   });
 

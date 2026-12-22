@@ -1,8 +1,24 @@
 import { createAsyncThunk, createSlice, PayloadAction } from "@reduxjs/toolkit";
 
+/**
+ * Claims of the authenticated browser session, returned by GET /v1/auth/session.
+ * The raw access JWT lives only in an httpOnly cookie and is never stored in
+ * Redux or localStorage.
+ */
+export interface SessionClaims {
+  id: number;
+  roleName: string;
+  organizationId: number | null;
+  tenantId: string | null;
+  isSuperAdmin: boolean;
+  onboardingStatus?: string;
+  isOrgCreator?: boolean;
+}
+
 const initialState = {
   isLoading: false,
-  authToken: "",
+  session: null as SessionClaims | null,
+  isSessionChecked: false,
   user: "",
   userExists: false,
   success: null as boolean | null,
@@ -35,7 +51,6 @@ const handleAuthFulfilled = (state: any, action: any) => {
   state.isLoading = false;
   state.success = action.payload.success;
   state.message = action.payload.message;
-  state.authToken = action.payload.data.authToken;
   state.user = action.payload.data.user;
 };
 
@@ -103,7 +118,8 @@ const authSlice = createSlice({
   initialState,
   reducers: {
     clearAuthState: (state) => {
-      state.authToken = "";
+      state.session = null;
+      state.isSessionChecked = true;
       state.userExists = true;
       state.user = "";
       state.isLoading = false;
@@ -114,8 +130,14 @@ const authSlice = createSlice({
       state.isOrgCreator = false;
       state.isSuperAdmin = false;
     },
-    setAuthToken: (state, action: PayloadAction<string>) => {
-      state.authToken = action.payload;
+    setSession: (state, action: PayloadAction<SessionClaims | null>) => {
+      state.session = action.payload;
+      state.isSessionChecked = true;
+      state.isSuperAdmin = action.payload?.isSuperAdmin ?? false;
+      if (action.payload?.onboardingStatus !== undefined) {
+        state.onboardingStatus = action.payload.onboardingStatus;
+      }
+      state.isOrgCreator = action.payload?.isOrgCreator ?? false;
     },
     setExpiration: (state, action: PayloadAction<number | null>) => {
       state.expirationDate = action.payload;
@@ -131,6 +153,9 @@ const authSlice = createSlice({
     },
     setIsSuperAdmin: (state, action: PayloadAction<boolean>) => {
       state.isSuperAdmin = action.payload;
+      if (state.session) {
+        state.session.isSuperAdmin = action.payload;
+      }
     },
   },
   extraReducers(builder) {
@@ -189,7 +214,7 @@ const authSlice = createSlice({
 
 export const {
   clearAuthState,
-  setAuthToken,
+  setSession,
   setUserExists,
   setExpiration,
   setOnboardingStatus,

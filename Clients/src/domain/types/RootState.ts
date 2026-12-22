@@ -1,7 +1,11 @@
+import type { SessionClaims } from "../../application/redux/auth/authSlice";
+
 // Define the RootState type
 export type RootState = {
   auth: {
-    authToken: string;
+    session: SessionClaims | null;
+    isSessionChecked: boolean;
+    isSuperAdmin: boolean;
     user: string;
     userExists: boolean;
     isLoading: boolean;

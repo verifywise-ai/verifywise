@@ -1,4 +1,18 @@
 import { apiServices } from "../../infrastructure/api/networkServices";
+import type { SessionClaims } from "../redux/auth/authSlice";
+
+/**
+ * Fetch the authenticated browser session's claims from the httpOnly access
+ * cookie. Errors are left to the caller (bootstrap/refresh) without a global
+ * error toast so anonymous visitors are redirected to /login quietly.
+ */
+export async function getAuthSession(signal?: AbortSignal): Promise<SessionClaims> {
+  const response = await apiServices.get<{ data: SessionClaims }>("/v1/auth/session", {
+    signal,
+    suppressGlobalErrorToast: true,
+  });
+  return response.data.data;
+}
 
 /**
  * Auth Repository

@@ -36,7 +36,9 @@ checkVersionAndClearIfNeeded();
 const persistConfig = {
   key: "root",
   storage,
-  whitelist: ["auth"],
+  // Never persist auth: the access token lives in an httpOnly cookie and the
+  // in-memory session claims are re-fetched from GET /v1/auth/session on load.
+  whitelist: [] as string[],
 };
 
 const rootReducer = combineReducers({

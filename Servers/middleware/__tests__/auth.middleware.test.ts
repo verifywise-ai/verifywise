@@ -144,6 +144,51 @@ describe("authenticateJWT middleware", () => {
     });
   });
 
+  describe("httpOnly access_token cookie", () => {
+    it("should authenticate using the access_token cookie when no Bearer header is present", async () => {
+      setupValidMocks();
+      const req = createReq() as any;
+      req.cookies = { access_token: "cookie-jwt" };
+      const res = createRes();
+
+      await authenticateJWT(req as Request, res as Response, next);
+
+      expect(mockGetTokenPayload).toHaveBeenCalledWith("cookie-jwt");
+      expect(next).toHaveBeenCalled();
+      expect(req.userId).toBe(1);
+      expect(req.organizationId).toBe(10);
+    });
+
+    it("should prefer the Authorization Bearer header over the access_token cookie", async () => {
+      setupValidMocks();
+      const req = createReq("Bearer header-jwt") as any;
+      req.cookies = { access_token: "cookie-jwt" };
+      const res = createRes();
+
+      await authenticateJWT(req as Request, res as Response, next);
+
+      expect(mockGetTokenPayload).toHaveBeenCalledWith("header-jwt");
+      expect(next).toHaveBeenCalled();
+    });
+
+    it("should reject typed API tokens presented via the access_token cookie", async () => {
+      setupValidMocks();
+      mockGetTokenPayload.mockReturnValue({
+        ...validPayload,
+        type: "api_token",
+      } as any);
+      const req = createReq() as any;
+      req.cookies = { access_token: "api-token-jwt" };
+      const res = createRes();
+
+      await authenticateJWT(req as Request, res as Response, next);
+
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(mockGetActiveApiToken).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalled();
+    });
+  });
+
   describe("JWT verification", () => {
     it("should return 401 when JWT is invalid", async () => {
       mockGetTokenPayload.mockReturnValue(null);
