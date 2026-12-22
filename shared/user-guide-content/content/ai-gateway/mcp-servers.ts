@@ -31,8 +31,7 @@ export const mcpServersContent: ArticleContent = {
       items: [
         { bold: 'Name', text: 'The display name you gave the server.' },
         { bold: 'Health', text: 'A color-coded chip: green for "Healthy", red for "Unhealthy" or blue for "Unknown".' },
-        { bold: 'Tools', text: 'How many tools the server offers, linking to them. Tools the server no longer offers aren\'t counted. New and changed tools show as a link such as "2 to review".' },
-        { bold: 'Last check', text: 'Under the tool count: "Tools checked" with the time of the last successful check, or "Never checked". "Run Discover tools to approve this server\'s tools" means no tool has been approved yet.' },
+        { bold: 'Tools', text: 'How many tools the server offers, linking to them. Tools the server no longer offers aren\'t counted. New and changed tools show as a link such as "2 to review". Under the count you see "Tools checked" with the time of the last successful check, or "Never checked". "Run Discover tools to approve this server\'s tools" means no tool has been approved yet.' },
         { bold: 'Alert only', text: 'A label on servers where a changed tool keeps running until you review it.' },
         { bold: 'Endpoint', text: 'The server\'s address, with the auth type ("no auth", "bearer", "api_key", "OAuth" or "AWS IAM") and the slug (e.g., /my-server) underneath.' },
         { bold: 'Added', text: 'The user who registered the server and the date.' },
@@ -212,7 +211,7 @@ export const mcpServersContent: ArticleContent = {
       type: 'callout',
       variant: 'warning',
       title: 'After the upgrade to tool review',
-      text: 'Every existing server is set to hold. Tools it already had are approved as they were, so they keep working, and no one is named as approver. If a server\'s description or parameters no longer match, the tool is held. A server with no tools yet has nothing approved: run **Discover tools** once.',
+      text: 'Every existing server is set to hold. Tools it already had are approved as they were, so they keep working, and no one is named as approver. If a tool\'s description or parameters no longer match, the tool is held. A server with no tools yet has nothing approved: run **Discover tools** once.',
     },
     {
       type: 'heading',

@@ -413,6 +413,10 @@ Note: Migrations run automatically on service startup via the `start` script. Ma
 docker compose exec backend npx sequelize db:migrate:undo
 ```
 
+### Connection poolers and the AI Gateway
+
+The AI Gateway checks MCP tool definitions every 10 minutes and holds a Postgres session advisory lock on a dedicated connection, so that only one gateway process runs the check at a time. A pooler in transaction mode (for example PgBouncer) between the gateway and Postgres breaks that lock. Connect the gateway to the database directly, or use session pooling.
+
 ### Database backup
 
 ```bash
@@ -722,8 +726,6 @@ For Datadog, replace the exporter with `datadog` and its `api` key.
 Each run holds a Postgres advisory lock inside one transaction for up to `maxSecondsPerRun` (45 seconds by default), so only one worker replica exports at a time. If your database sets `idle_in_transaction_session_timeout` below that, raise it or lower `maxSecondsPerRun`.
 
 The lock only works on a direct connection. If a pooler in transaction mode (for example PgBouncer) sits between the worker and Postgres, it can hand the lock to another connection and break it. Point the worker at the database directly, or use session pooling.
-
-The same applies to the AI Gateway: its 10-minute check of MCP tool definitions holds a session advisory lock on a dedicated connection, so that only one gateway process runs it at a time. A pooler in transaction mode between the gateway and Postgres breaks that lock.
 
 ---
 

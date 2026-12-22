@@ -58,7 +58,7 @@ export const mcpToolsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Hidden characters in the server\'s text are shown as codes such as <U+200B>. If the screen says the definition differs in a way the comparison cannot show, compare the raw text before you approve. This happens with number formatting, for example 1 and 1.0.',
+      text: 'Characters that are normally invisible in the server\'s text are shown as a code such as <U+200B>. Sometimes the screen warns that the definition differs in a way the comparison cannot show. The two versions can then look identical, raw text included. This happens with number formatting, for example 1 and 1.0. Approve only if you trust the server. Otherwise click **Reject**.',
     },
     {
       type: 'paragraph',
@@ -89,7 +89,7 @@ export const mcpToolsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When you approve a changed tool, open and unused call approvals for it end. The agent has to ask again.',
+      text: 'When you approve a changed tool, every call approval for it that is pending, or approved and not yet expired, ends. The agent has to ask again.',
     },
     {
       type: 'heading',
@@ -216,7 +216,7 @@ export const mcpToolsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Discovery asks a registered server for its list of tools. It runs when an Admin adds or approves a server, changes its address or credentials, or switches it on. Admins can also run it with the **Discover tools** button on the MCP servers page. After that the gateway checks each approved, active server every 10 minutes.',
+      text: 'Discovery asks a registered server for its list of tools. It runs when an Admin adds or approves a server, changes its address or credentials, or switches it on. Admins can also run it with the **Discover tools** button on the MCP servers page. After that the gateway checks every 10 minutes each approved, active server whose tools have had a first approval.',
     },
     {
       type: 'paragraph',

@@ -132,17 +132,17 @@ export const mcpAuditContent: ArticleContent = {
         { bold: 'Approved by reviewer', text: 'A person approved a held call on the Approvals page. The summary names who approved it and the reason they gave.' },
         { bold: 'Denied by reviewer', text: 'A person denied a held call on the Approvals page. The summary names who denied it and the reason they gave.' },
         { bold: 'Would block', text: 'A monitor only agent key made the call, and an enforcing key would have been refused, for example by a guardrail, the key\'s tool lists or an unapproved tool definition. The call went through.' },
+        { bold: 'Would need approval', text: 'A monitor only agent key made the call, and it would have needed approval. The call went through and no approval request was created.' },
         { bold: 'New tool', text: 'A server offered a tool that nobody has approved.' },
         { bold: 'Tool changed', text: 'A server offered a definition that differs from the approved one. The summary names what changed and whether the tool is held.' },
         { bold: 'Tool restored', text: 'A server went back to the approved definition.' },
         { bold: 'Tool approved', text: 'An Admin approved a tool definition. A server\'s first discovery writes one row per tool, marked "First approval".' },
         { bold: 'Tool rejected', text: 'An Admin rejected a tool definition.' },
-        { bold: 'Would need approval', text: 'A monitor only agent key made the call, and it would have needed approval. The call went through and no approval request was created.' },
       ],
     },
     {
       type: 'paragraph',
-      text: 'Open a Would block or Would need approval entry to see the rule behind it, for example "Would have been blocked by No emails". When there is no rule, the drawer names the reason the gateway recorded: the key\'s tool list, or the tool\'s own approval setting (only for calls through the MCP proxy). Otherwise it says the call would have been blocked by a guardrail, or would have needed approval. Every match is also listed in the entry\'s events, labelled Would block or Would need approval, with the time it was checked.',
+      text: 'Open a Would block or Would need approval entry to see the rule behind it, for example "Would have been blocked by No emails". When there is no rule, the drawer names the reason the gateway recorded: the key\'s tool list, or the tool\'s own approval setting (only for calls through the MCP proxy). For a tool whose definition was not approved it says "Would have been blocked: tool definition not approved". Otherwise it says the call would have been blocked by a guardrail, or would have needed approval. Every match is also listed in the entry\'s events, labelled Would block or Would need approval, with the time it was checked.',
     },
     {
       type: 'paragraph',
@@ -202,7 +202,7 @@ export const mcpAuditContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each row has the entry\'s time, agent key, tool, status, summary, the rule that decided it, latency, session and the tool call\'s arguments as stored, so values your guardrails mask stay masked. Tool results are not included. Rows about tool definitions are included; their summary names the changed fields and a short fingerprint of each version.',
+      text: 'Each row has the entry\'s time, agent key, tool, status, summary, the rule that decided it, latency, session and the tool call\'s arguments as stored, so values your guardrails mask stay masked. Tool results are not included. Rows about tool definitions are included. A short fingerprint identifies a version of a definition, and what the summary holds depends on the status. Tool changed names the changed fields and gives two fingerprints, the approved version and the offered one. The first reads "none" when no fingerprint of an approved version is stored. New tool, Tool approved (first approvals included) and Tool rejected give one fingerprint and no field names; approved and rejected rows also name the Admin. Tool restored gives neither.',
     },
     {
       type: 'paragraph',

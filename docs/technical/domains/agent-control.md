@@ -639,7 +639,8 @@ settings or approval changed since the fetch.
 
 ### Review API
 
-Under `/api/ai-gateway` through the proxy. Writes are Admin only.
+Under `/api/ai-gateway` through the proxy. Writes are Admin only, except `POST /mcp/servers/submissions`,
+which Editors may call too.
 
 | Route | Purpose |
 |---|---|
@@ -668,8 +669,20 @@ rows, with no agent key and no arguments.
 | `tool_approved` | An Admin approved, or a baseline ("First approval by ...", one row per tool) |
 | `tool_rejected` | An Admin rejected |
 
-The summary names the changed fields and 12-character hashes (the CSV and JSON export leaves out
-`metadata`); `metadata` holds the full hashes. Neither holds definition text. These rows are not
+What the summary carries (`log_entry` and `decision_log_entry` in `services/mcp_tool_review.py`;
+hashes are cut to 12 characters):
+
+| Status | Summary |
+|---|---|
+| `tool_changed` | `Definition changed: <tool>: <fields> (<approved> -> <offered>)`, then `held`, `running on the approved definition` or `rejected before`. The approved hash is `none` when there is no approved hash (a tool never approved, or accepted at the upgrade); `no visible difference` stands for fields when the stored copies are alike |
+| `tool_new` | `New tool offered: <tool> (<hash>)` |
+| `tool_approved`, baseline | `First approval by <name>: <tool> (<hash>)` |
+| `tool_approved`, decision | `Definition approved by <name>: <tool> (<hash>)` |
+| `tool_rejected` | `Definition rejected by <name>: <tool> (<hash>)` |
+| `tool_restored` | `Approved definition is back: <tool>`, no hash |
+
+The CSV and JSON export leaves out `metadata`, which holds the full hashes (and, for checks, the
+changed field names). Neither holds definition text. These rows are not
 tool calls: `NON_CALL_STATUSES` (`crud/mcp_audit.py`) keeps them out of totals and activity
 counts. The SIEM export sends `tool_new`, `tool_changed` and `tool_rejected` as `WARNING`.
 
@@ -693,7 +706,8 @@ emails.
 - Only tools called through the gateway are covered. MCP servers connected directly to a client,
   and native tools reported by the hook, are not.
 - The review screen parses the values, so it cannot show a difference such as `1` and `1.0`; it
-  says so and opens the raw schema.
+  says so and opens the raw schema, but the raw view prints the parsed values too and looks the
+  same on both sides.
 - Hosts under the example domains are skipped by the regular check.
 - `title`, `annotations` and `outputSchema` are compared and shown to Admins, not passed to agents.
 
