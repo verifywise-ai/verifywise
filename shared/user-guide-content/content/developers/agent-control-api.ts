@@ -57,7 +57,7 @@ export const agentControlApiContent: ArticleContent = {
     { type: 'paragraph', text: 'A request without session_id or tool_use_id gets a 400, and a result reported with a different agent key from the hook call gets a 403. When no hook call matches, the gateway still answers 200.' },
     { type: 'code', language: 'python', code: 'import httpx, os\nhttpx.post(\n    f"{os.environ[\'VW_GATEWAY_URL\']}/v1/mcp/hook/result",\n    headers={"Authorization": f"Bearer {os.environ[\'VW_AGENT_KEY\']}"},\n    json={\n        "tool_name": "Bash",\n        "tool_response": {"stdout": "file1\\nfile2"},\n        "session_id": "run-123",\n        "tool_use_id": "call-1",\n    },\n)' },
     { type: 'heading', id: 'approval-status', level: 2, text: 'GET /v1/mcp/approvals/{id}/status' },
-    { type: 'paragraph', text: 'Check whether a pending approval has been decided. Returns a status of pending, approved, denied or expired, or a 404 when the approval request is not found.' },
+    { type: 'paragraph', text: 'Check whether a pending approval has been decided. Returns a status of pending, approved, denied or expired, or a 404 when the approval request is not found. An approval that has run out, or that ended because an Admin approved a new version of the tool, is also reported as expired.' },
     { type: 'code', language: 'bash', code: 'curl "$VW_GATEWAY_URL/v1/mcp/approvals/42/status" \\\n  -H "Authorization: Bearer $VW_AGENT_KEY"' },
     { type: 'heading', id: 'http-status', level: 2, text: 'HTTP status codes' },
     { type: 'paragraph', text: 'The hook endpoints answer 200 for every decision, including deny and rate_limited. These HTTP errors come before a decision:' },
