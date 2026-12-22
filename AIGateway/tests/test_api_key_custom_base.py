@@ -39,7 +39,8 @@ def _row(**over):
     base = {
         "id": 1, "organization_id": 1, "provider": "custom_openai",
         "key_name": "vllm", "encrypted_key": None,
-        "api_base": "http://10.0.0.5:8000/v1", "is_active": True,
+        "api_base": "http://10.0.0.5:8000/v1", "vertex_project": None, "vertex_location": None,
+        "is_active": True,
         "created_at": NOW, "updated_at": NOW,
     }
     base.update(over)

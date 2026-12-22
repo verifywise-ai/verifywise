@@ -235,7 +235,7 @@ export const mcpAuditContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Admins set how long audit logs are kept in Settings → Data retention, under Agent Control logs. Each organization can keep the deployment default or set its own period in whole days, from the deployment\'s minimum (7 by default) up to 3650. A daily cleanup removes logs and decided or expired approval requests older than the period. Pending approvals that have not expired are kept.',
+      text: 'Admins set how long audit logs are kept in Settings → Data retention, under Agent Control logs. Each organization can keep the deployment default or set its own period in whole days, from the deployment\'s minimum (7 by default) up to 3650, or 0 to keep logs indefinitely. A daily cleanup removes logs and decided or expired approval requests older than the period. Pending approvals that have not expired are kept.',
     },
     {
       type: 'callout',

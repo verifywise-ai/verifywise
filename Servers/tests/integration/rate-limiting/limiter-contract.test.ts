@@ -93,6 +93,17 @@ const LIMITERS = [
     windowMinutes: 1,
   },
   { name: "intakePrefillVisitorLimiter", key: "intakePrefillVisitor", limit: 3, windowMinutes: 10 },
+  {
+    name: "vendorPortalInvitationLimiter",
+    key: "vendorPortalInvitation",
+    limit: 60,
+    windowMinutes: 15,
+  },
+  { name: "vendorPortalCodeLimiter", key: "vendorPortalCode", limit: 10, windowMinutes: 60 },
+  { name: "vendorPortalVerifyLimiter", key: "vendorPortalVerify", limit: 20, windowMinutes: 15 },
+  // Keyed by the portal session's assessment; without one (as here) by IP.
+  { name: "vendorPortalSaveLimiter", key: "vendorPortalSave", limit: 60, windowMinutes: 1 },
+  { name: "vendorPortalFilesLimiter", key: "vendorPortalFiles", limit: 60, windowMinutes: 15 },
 ] as const;
 
 describe.each(LIMITERS)("$name (production config)", ({ key, limit, windowMinutes }) => {

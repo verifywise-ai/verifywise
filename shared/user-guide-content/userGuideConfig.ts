@@ -688,7 +688,7 @@ export const collections: Collection[] = [
     title: 'AI Gateway',
     description: 'Route, monitor, and protect LLM requests through a unified gateway with cost tracking and guardrails.',
     icon: 'Router',
-    articleCount: 18,
+    articleCount: 20,
     articles: [
       {
         id: 'getting-started',
@@ -738,6 +738,18 @@ export const collections: Collection[] = [
         title: 'Logs',
         description: 'View, filter, and inspect every request that flows through the AI Gateway.',
         keywords: ['logs', 'request', 'response', 'audit', 'filter', 'search', 'status', 'error', 'auto-refresh', 'conversation'],
+      },
+      {
+        id: 'locked-log-copy',
+        title: 'Locked copy of your logs',
+        description: 'Copy sealed logs and the audit ledger every night to a locked bucket you own, read the status and verify the copy.',
+        keywords: ['worm', 'locked', 'bucket', 'object lock', 'bucket lock', 'retention', 'gcs', 's3', 'helm', 'log export', 'verify', 'seal', 'immutable'],
+      },
+      {
+        id: 'siem-export',
+        title: 'Send audit events to your SIEM',
+        description: 'Stream audit ledger, gateway and Agent Control events to your SIEM as JSON lines or OTLP, and read the export status.',
+        keywords: ['siem', 'splunk', 'datadog', 'chronicle', 'otlp', 'opentelemetry', 'audit', 'export', 'logs', 'cloud logging', 'pub/sub', 'helm', 'stream'],
       },
       // Prompts is hidden in the app behind the SHOW_AI_GATEWAY_PROMPTS flag
       // (Clients/src/application/config/featureFlags.ts). This shared package
