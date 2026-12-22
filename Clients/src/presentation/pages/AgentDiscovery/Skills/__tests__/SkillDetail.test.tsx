@@ -16,6 +16,7 @@ import {
   ok,
   publicVersion,
   refused,
+  shownDate,
   skillDetail,
   TOKEN,
 } from "./skillFixtures";
@@ -31,6 +32,7 @@ vi.mock("../../../../components/Layout/DashboardActionButtons", () => ({
 }));
 
 const SKILL = "*/api/v1/agent-skills/1";
+const decidedOn = shownDate("2026-11-06T12:00:00.000Z");
 
 /** The skill the server holds now, and every write it got as "METHOD path body". */
 let stored: Skill;
@@ -263,7 +265,9 @@ describe("what the page shows", () => {
     await loaded();
     expect(screen.getByText("No owner")).toBeInTheDocument();
     expect(screen.getByText("Retired")).toBeInTheDocument();
-    expect(screen.getByText("Retired by Bo Lind on 07-11-2026")).toBeInTheDocument();
+    expect(
+      screen.getByText(`Retired by Bo Lind on ${shownDate("2026-11-07T12:00:00.000Z")}`),
+    ).toBeInTheDocument();
     expect(screen.getByText("No agents linked")).toBeInTheDocument();
   });
 
@@ -279,8 +283,8 @@ describe("what the page shows", () => {
     );
     const versions = within(await card("Versions"));
     expect(versions.getByText("Version 2")).toBeInTheDocument();
-    expect(versions.getByText("Approved on 06-11-2026")).toBeInTheDocument();
-    expect(versions.getByText("Approved by Bo Lind on 06-11-2026")).toBeInTheDocument();
+    expect(versions.getByText(`Approved on ${decidedOn}`)).toBeInTheDocument();
+    expect(versions.getByText(`Approved by Bo Lind on ${decidedOn}`)).toBeInTheDocument();
 
     expect(screen.queryByText("The first text")).toBeNull();
     fireEvent.click(versions.getByRole("button", { name: "Show" }));
@@ -304,7 +308,7 @@ describe("what the page shows", () => {
       }),
     );
     const versions = within(await card("Versions"));
-    expect(versions.getByText("Sent back by Bo Lind on 06-11-2026")).toBeInTheDocument();
+    expect(versions.getByText(`Sent back by Bo Lind on ${decidedOn}`)).toBeInTheDocument();
     expect(versions.getByText("Name the limit")).toBeInTheDocument();
     expect(
       await within(await card("History")).findByText(/created this Skill/),
@@ -548,6 +552,29 @@ describe("the small forms", () => {
     fireEvent.click(await button("Save"));
     expect(await screen.findByRole("link", { name: "Finance bot" })).toBeInTheDocument();
     expect(writes).toEqual([["put /agents", { agent_ids: [9, 5] }]]);
+  });
+
+  it("says that the agents are loading before it says that there are none", async () => {
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    mount(approved({ allowed: ["set_agents"] }));
+    // After mount: the handler added last is asked first.
+    server.use(
+      http.get("*/api/agent-primitives", async () => {
+        await answered;
+        return ok([]);
+      }),
+    );
+    fireEvent.click(await button("Edit agents"));
+    fireEvent.mouseDown(await screen.findByRole("combobox"));
+    expect(await screen.findByText("Loading...")).toBeInTheDocument();
+    expect(screen.queryByText("No agents to add")).toBeNull();
+
+    answer();
+    expect(await screen.findByText("No agents to add")).toBeInTheDocument();
+    expect(screen.queryByText("Loading...")).toBeNull();
   });
 });
 

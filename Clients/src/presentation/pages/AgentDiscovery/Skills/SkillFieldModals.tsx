@@ -155,7 +155,7 @@ export function ChangeSkillOwnerModal({ skill, ...callbacks }: SkillFieldModalPr
 
 export function SkillAgentsModal({ skill, ...callbacks }: SkillFieldModalProps) {
   const { t } = useTranslation();
-  const { data: options = [], isError } = useAgentNames();
+  const { data: options = [], isPending, isError } = useAgentNames();
   const setAgents = useSetAgentSkillAgents();
   const [{ id, agents: storedAgents }] = useState(skill);
   const [agents, setSelected] = useState(storedAgents);
@@ -184,6 +184,8 @@ export function SkillAgentsModal({ skill, ...callbacks }: SkillFieldModalProps) 
         getOptionLabel={(agent) => agent.display_name}
         getOptionKey={(agent) => agent.id}
         isOptionEqualToValue={(a, b) => a.id === b.id}
+        loading={isPending}
+        loadingText={t("Loading...")}
         noOptionsText={isError ? t("Could not load the agents.") : t("No agents to add")}
         onChange={(_event, selected) => setSelected(selected)}
       />

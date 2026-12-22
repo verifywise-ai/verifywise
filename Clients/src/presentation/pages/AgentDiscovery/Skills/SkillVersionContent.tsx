@@ -26,27 +26,43 @@ const blockStyle = {
   "overflowWrap": "anywhere",
   "maxHeight": "480px",
   "overflowY": "auto",
-  // Added and removed lines: a sign as well as a colour.
+  // Added and removed lines: an edge and a sign as well as a colour. The edge
+  // runs along the whole element, so it stays in view when the sign scrolls out.
   "& ins, & del": {
     display: "block",
     position: "relative",
     paddingLeft: "20px",
+    borderLeftWidth: "4px",
     minHeight: "1.5em",
     textDecoration: "none",
   },
   "& ins::before, & del::before": { position: "absolute", left: "4px" },
-  "& ins": { backgroundColor: palette.status.success.bg },
+  "& ins": {
+    backgroundColor: palette.status.success.bg,
+    borderLeftStyle: "solid",
+    borderLeftColor: palette.status.success.text,
+  },
   "& ins::before": { content: '"+"' },
-  "& del": { backgroundColor: palette.status.error.bg },
+  "& del": {
+    backgroundColor: palette.status.error.bg,
+    borderLeftStyle: "dashed",
+    borderLeftColor: palette.status.error.text,
+  },
   "& del::before": { content: '"−"' },
 };
 
-/** Neighbouring lines of one type as one text, so a long text stays a few elements. */
-function toRuns(lines: DiffLine[]): DiffLine[] {
+/** The most changed lines that each get their own sign. Beyond it, a sign per block. */
+const MAX_SIGNED_LINES = 2_000;
+
+/**
+ * Neighbouring lines of one type as one text, so a long text stays a few
+ * elements. With `signEachLine`, only unchanged lines are joined.
+ */
+function toRuns(lines: DiffLine[], signEachLine: boolean): DiffLine[] {
   const runs: Array<{ type: DiffLine["type"]; texts: string[] }> = [];
   for (const { type, text } of lines) {
     const last = runs[runs.length - 1];
-    if (last?.type === type) last.texts.push(text);
+    if (last?.type === type && !(signEachLine && type !== "same")) last.texts.push(text);
     else runs.push({ type, texts: [text] });
   }
   return runs.map(({ type, texts }) => ({ type, text: texts.join("\n") }));
@@ -73,7 +89,9 @@ function LinesField({
     if (before === undefined) return null;
     const lines = diffLines(before, text);
     const count = (type: DiffLine["type"]) => lines.filter((line) => line.type === type).length;
-    return { runs: toRuns(lines), added: count("added"), removed: count("removed") };
+    const added = count("added");
+    const removed = count("removed");
+    return { runs: toRuns(lines, added + removed <= MAX_SIGNED_LINES), added, removed };
   }, [before, text]);
   const isChanged = compared !== null && compared.added + compared.removed > 0;
 

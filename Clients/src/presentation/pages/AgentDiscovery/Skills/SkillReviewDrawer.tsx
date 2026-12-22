@@ -159,9 +159,14 @@ export function SkillReviewDrawer({
         )}
         {comparedTo && (
           <SkillText>
-            {fill(t("Compared with version {version}: + marks added lines, − removed lines."), {
-              version: comparedTo.version,
-            })}
+            {fill(
+              t(
+                "Compared with version {version}: a solid edge (+) marks added lines, a dashed edge (−) removed lines.",
+              ),
+              {
+                version: comparedTo.version,
+              },
+            )}
           </SkillText>
         )}
         <SkillVersionContent version={shown.version} comparedTo={comparedTo} />

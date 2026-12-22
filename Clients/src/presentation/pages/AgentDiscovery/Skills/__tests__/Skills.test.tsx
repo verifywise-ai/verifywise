@@ -7,7 +7,15 @@ import { server } from "../../../../../test/mocks/server";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import type { SkillListItem } from "../../../../../domain/interfaces/i.agentSkill";
 import Skills from "../index";
-import { baseHandlers, listItem, ok, refused, skillDetail, TOKEN } from "./skillFixtures";
+import {
+  baseHandlers,
+  listItem,
+  ok,
+  refused,
+  shownDate,
+  skillDetail,
+  TOKEN,
+} from "./skillFixtures";
 
 // The page header's help icon reads this context.
 vi.mock("../../../../components/UserGuide/UserGuideSidebarContext", () => ({
@@ -106,7 +114,7 @@ describe("the skills table", () => {
       "Approved",
       "2",
       "3",
-      "05-11-2026",
+      shownDate("2026-11-05T12:00:00.000Z"),
     ]);
     expect(await cells("New idea")).toEqual([
       "New idea",
@@ -114,7 +122,7 @@ describe("the skills table", () => {
       "Draft",
       "—",
       "0",
-      "05-11-2026",
+      shownDate("2026-11-05T12:00:00.000Z"),
     ]);
     expect(screen.getAllByRole("columnheader").map((th) => th.textContent)).toEqual([
       expect.stringContaining("Name"),

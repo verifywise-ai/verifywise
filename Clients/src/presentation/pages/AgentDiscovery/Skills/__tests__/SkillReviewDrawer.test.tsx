@@ -92,11 +92,32 @@ it("marks what differs from the current version from version 2 on", () => {
   expect(marked("ins")).toEqual([
     "Write",
     "https://example.com/new",
-    "Compare the sums.\n<b>Stop</b>",
+    "Compare the sums.",
+    "<b>Stop</b>",
   ]);
   expect(screen.getByText("Lines added: 2, removed: 1")).toBeInTheDocument();
   // The description did not change.
   expect(screen.getByText("No changes")).toBeInTheDocument();
+});
+
+it("marks a very large change as one block, with an edge that tells added from removed", () => {
+  // 100,000 characters each, without a line in common.
+  const second = inReview({ version: 2, content: "b\n".repeat(50_000) + "end" });
+  const first = publicVersion({ content: "a\n".repeat(50_000) + "old end" });
+  mount(reviewable(second, { current_version_id: 11, versions: [second, first] }));
+
+  expect(screen.getByText("Lines added: 50001, removed: 50001")).toBeInTheDocument();
+  expect(marked("del")).toEqual([first.content]);
+  expect(marked("ins")).toEqual([second.content]);
+  const edge = (tag: string) =>
+    getComputedStyle(document.querySelector(tag) as Element).borderLeftStyle;
+  expect(edge("ins")).toBe("solid");
+  expect(edge("del")).toBe("dashed");
+  expect(
+    screen.getByText(
+      "Compared with version 1: a solid edge (+) marks added lines, a dashed edge (−) removed lines.",
+    ),
+  ).toBeInTheDocument();
 });
 
 it("needs a note to send the version back", async () => {

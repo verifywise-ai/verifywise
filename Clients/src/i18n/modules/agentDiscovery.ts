@@ -185,8 +185,8 @@ export const de: Record<string, string> = {
   "No agents to add": "Keine weiteren Agenten",
   // Review of a skill version
   "Review version {version}": "Version {version} prüfen",
-  "Compared with version {version}: + marks added lines, − removed lines.":
-    "Verglichen mit Version {version}: + kennzeichnet hinzugefügte Zeilen, − entfernte Zeilen.",
+  "Compared with version {version}: a solid edge (+) marks added lines, a dashed edge (−) removed lines.":
+    "Verglichen mit Version {version}: Ein durchgezogener Rand (+) kennzeichnet hinzugefügte Zeilen, ein gestrichelter Rand (−) entfernte Zeilen.",
   "Lines added: {added}, removed: {removed}": "Zeilen hinzugefügt: {added}, entfernt: {removed}",
   "What should change": "Was geändert werden soll",
   "Needed to send the version back. Not saved when you approve it.":
@@ -403,8 +403,8 @@ export const fr: Record<string, string> = {
   "No agents to add": "Aucun agent à ajouter",
   // Review of a skill version
   "Review version {version}": "Examiner la version {version}",
-  "Compared with version {version}: + marks added lines, − removed lines.":
-    "Par rapport à la version {version} : + indique les lignes ajoutées, − les lignes supprimées.",
+  "Compared with version {version}: a solid edge (+) marks added lines, a dashed edge (−) removed lines.":
+    "Par rapport à la version {version} : un bord continu (+) indique les lignes ajoutées, un bord en tirets (−) les lignes supprimées.",
   "Lines added: {added}, removed: {removed}": "Lignes ajoutées : {added}, supprimées : {removed}",
   "What should change": "Ce qui doit changer",
   "Needed to send the version back. Not saved when you approve it.":
@@ -619,8 +619,8 @@ export const es: Record<string, string> = {
   "No agents to add": "No hay agentes que añadir",
   // Review of a skill version
   "Review version {version}": "Revisar la versión {version}",
-  "Compared with version {version}: + marks added lines, − removed lines.":
-    "Comparado con la versión {version}: + marca las líneas añadidas, − las eliminadas.",
+  "Compared with version {version}: a solid edge (+) marks added lines, a dashed edge (−) removed lines.":
+    "Comparado con la versión {version}: un borde continuo (+) marca las líneas añadidas, un borde discontinuo (−) las eliminadas.",
   "Lines added: {added}, removed: {removed}": "Líneas añadidas: {added}, eliminadas: {removed}",
   "What should change": "Qué debe cambiar",
   "Needed to send the version back. Not saved when you approve it.":
