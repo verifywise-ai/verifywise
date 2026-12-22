@@ -75,6 +75,8 @@ import {
 // AI Gateway budget/risk/cleanup jobs call the gateway's internal API. These
 // can run for a while, so they get a longer timeout than request-path calls.
 const AI_GATEWAY_JOB_TIMEOUT_MS = 120_000;
+// The gateway starts no new server after 4 minutes of an MCP tool check.
+const AI_GATEWAY_TOOL_CHECK_TIMEOUT_MS = 300_000;
 
 function callAIGatewayJob(method: string, path: string): Promise<any> {
   return aiGatewayRequest(method, path, { timeoutMs: AI_GATEWAY_JOB_TIMEOUT_MS });
@@ -729,6 +731,15 @@ export const createAutomationWorker = () => {
             }
           } catch (err) {
             logger.error(`AI Gateway log seal failed: ${err}`);
+          }
+        } else if (name === "ai_gateway_mcp_tool_check") {
+          try {
+            const result = await aiGatewayRequest("POST", "/internal/mcp/tool-check", {
+              timeoutMs: AI_GATEWAY_TOOL_CHECK_TIMEOUT_MS,
+            });
+            logger.info(`AI Gateway MCP tool check: ${JSON.stringify(result)}`);
+          } catch (err) {
+            logger.error(`AI Gateway MCP tool check failed: ${err}`);
           }
         } else if (name === "siem_export") {
           await handleSiemExportJob();

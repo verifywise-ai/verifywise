@@ -786,7 +786,13 @@ async def run_discovery(
 
     Only the network phase is bounded, so a timeout never leaves a half-written
     tool list. Never raises: failures come back as status "failed".
+
+    Admins, except the one who started it, are told about new and changed
+    definitions; ``notice_sent`` says whether that happened.
     """
+    # Imported here: the regular check imports this module.
+    from services.mcp_tool_check import announce
+
     server_id = server.get("id")
     fetched_for = {
         "url": server.get("url"),
@@ -834,11 +840,18 @@ async def run_discovery(
         error = "Could not save the discovered tools"
         await record_failure(error)
         return failed(error)
+
+    notice_sent = False
+    try:
+        notice_sent = await announce(org_id, server, review, exclude_user_id=actor_user_id)
+    except Exception:  # noqa: BLE001 — the tools are stored; a later discovery tries again
+        logger.exception("Could not announce changed tools of MCP server %s", server_id)
     return {
         "status": "success",
         "tools_discovered": len(stored),
         "changes": changes,
         "review": review,
+        "notice_sent": notice_sent,
         "error": None,
     }
 

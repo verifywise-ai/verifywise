@@ -543,6 +543,24 @@ export async function scheduleAiGatewayLogSeal() {
   );
 }
 
+export async function scheduleAiGatewayMcpToolCheck() {
+  logger.info("Adding AI Gateway MCP tool check job to the queue...");
+  // Every 10 minutes: ask every approved MCP server for its tools and compare
+  // them with the approved definitions, so changes are held and announced.
+  await automationQueue.upsertJobScheduler(
+    "ai_gateway_mcp_tool_check",
+    { pattern: "*/10 * * * *" },
+    {
+      name: "ai_gateway_mcp_tool_check",
+      data: { type: "ai_gateway_mcp_tool_check" },
+      opts: {
+        removeOnComplete: true,
+        removeOnFail: FAILED_JOB_RETENTION,
+      },
+    },
+  );
+}
+
 /**
  * Deployment-level SIEM export of the AI Gateway audit logs. Off unless
  * SIEM_EXPORT_ENABLED is true: disabled removes any scheduler left from an

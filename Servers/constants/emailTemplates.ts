@@ -87,6 +87,7 @@ export const EMAIL_TEMPLATES = {
   AI_GATEWAY_BUDGET_EXHAUSTED: "ai-gateway-budget-exhausted.mjml",
   AI_GATEWAY_GUARDRAIL_SPIKE: "ai-gateway-guardrail-spike.mjml",
   AI_GATEWAY_CONFIG_CHANGE: "ai-gateway-config-change.mjml",
+  AI_GATEWAY_TOOLS_CHANGED: "ai-gateway-tools-changed.mjml",
   AI_GATEWAY_VIRTUAL_KEY_BUDGET_EXHAUSTED: "ai-gateway-virtual-key-budget-exhausted.mjml",
 
   // Intake form templates

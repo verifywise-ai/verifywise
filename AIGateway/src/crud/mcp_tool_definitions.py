@@ -369,6 +369,88 @@ async def mark_tools_checked(db, org_id: int, server_id: int) -> None:
     )
 
 
+async def start_tool_check(db, org_id: int, server_id: int) -> Optional[dict]:
+    """Record that the regular check tries the server now and return what a
+    discovery needs from it; None when it is no longer to be checked."""
+    result = await db.execute(
+        text("""
+            UPDATE ai_gateway_mcp_servers
+            SET last_tool_check_attempt_at = NOW()
+            WHERE organization_id = :org_id
+              AND id = :server_id
+              AND is_active
+              AND approval_status = 'active'
+              AND baseline_at IS NOT NULL
+            RETURNING id, name, url, auth_type, auth_config, approval_status
+        """),
+        {"org_id": org_id, "server_id": server_id},
+    )
+    row = result.mappings().first()
+    return dict(row) if row else None
+
+
+async def notice_is_recent(db, org_id: int, server_id: int, quiet_seconds: int) -> bool:
+    """Whether the server's last notice is younger than ``quiet_seconds`` and a
+    definition that was announced and is still offered waits for a decision."""
+    result = await db.execute(
+        text("""
+            SELECT EXISTS (
+                SELECT 1
+                FROM ai_gateway_mcp_servers s
+                JOIN ai_gateway_mcp_tools t
+                    ON t.server_id = s.id AND t.organization_id = s.organization_id
+                JOIN ai_gateway_mcp_tool_definitions d
+                    ON d.id = t.offered_definition_id AND d.organization_id = t.organization_id
+                WHERE s.organization_id = :org_id
+                  AND s.id = :server_id
+                  AND s.last_tool_notice_at > NOW() - make_interval(secs => :quiet_seconds)
+                  AND t.is_active
+                  AND t.review_state IN ('new', 'changed')
+                  AND d.decision IS NULL
+                  AND d.announced_at IS NOT NULL
+            )
+        """),
+        {"org_id": org_id, "server_id": server_id, "quiet_seconds": quiet_seconds},
+    )
+    return bool(result.scalar())
+
+
+async def mark_announced(
+    db, org_id: int, server_id: int, tool_names: list[str]
+) -> list[dict]:
+    """Mark the offered definitions of these tools as announced, and the time of
+    the server's notice. Leaves out what was announced or decided before; returns
+    the tools that were marked."""
+    result = await db.execute(
+        text("""
+            UPDATE ai_gateway_mcp_tool_definitions d
+            SET announced_at = NOW()
+            FROM ai_gateway_mcp_tools t
+            WHERE d.organization_id = :org_id
+              AND t.organization_id = :org_id
+              AND t.server_id = :server_id
+              AND t.offered_definition_id = d.id
+              AND t.tool_name = ANY(CAST(:tool_names AS text[]))
+              AND t.is_active
+              AND t.review_state IN ('new', 'changed')
+              AND d.decision IS NULL
+              AND d.announced_at IS NULL
+            RETURNING t.tool_name, t.review_state, t.hold_on_change
+        """),
+        {"org_id": org_id, "server_id": server_id, "tool_names": tool_names},
+    )
+    marked = [dict(row) for row in result.mappings().all()]
+    if marked:
+        await db.execute(
+            text("""
+                UPDATE ai_gateway_mcp_servers SET last_tool_notice_at = NOW()
+                WHERE organization_id = :org_id AND id = :server_id
+            """),
+            {"org_id": org_id, "server_id": server_id},
+        )
+    return marked
+
+
 async def get_display_name(db, user_id: int) -> str:
     """Name for a log summary, built as for approval decisions
     (crud/mcp_approvals.decide_approval)."""

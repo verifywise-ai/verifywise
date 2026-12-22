@@ -117,6 +117,7 @@ class TestRunDiscovery:
             "tools_discovered": 2,
             "changes": {**NO_CHANGES, "added": 2},
             "review": REVIEW,
+            "notice_sent": False,
             "error": None,
         }
         assert recorded["result"] == [(1, 5, None)]
@@ -149,7 +150,7 @@ class TestRunDiscovery:
 
     async def test_zero_tools_is_success(self, recorded):
         out = await svc.run_discovery(1, _server(), 10, transport=_transport([[]], []))
-        assert out == {"status": "success", "tools_discovered": 0, "changes": NO_CHANGES, "review": REVIEW, "error": None}
+        assert out == {"status": "success", "tools_discovered": 0, "changes": NO_CHANGES, "review": REVIEW, "notice_sent": False, "error": None}
         assert recorded["store"] == [(1, 5, [])]
 
     async def test_budget_exceeded_fails_without_storing(self, recorded):

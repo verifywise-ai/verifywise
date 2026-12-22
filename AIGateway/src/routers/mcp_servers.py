@@ -20,7 +20,7 @@ from services.mcp_proxy_service import (
     run_discovery,
 )
 from services.mcp_oauth_discovery import OAuthDiscoveryError, discover_token_endpoint
-from services.mcp_tool_definitions import ON_TOOL_CHANGE
+from services.mcp_tool_definitions import ALERT, HOLD, ON_TOOL_CHANGE
 from utils.notifications import config_event, notify_config_change
 from utils.safe_outbound_url import UnsafeOutboundUrlError, assert_safe_outbound_url
 from crud.mcp_tool_definitions import StaleOffer, ToolNotFound, decide_definitions
@@ -64,6 +64,26 @@ def _check_on_tool_change(body: dict) -> None:
             status_code=400,
             detail=f"Invalid on_tool_change. Must be one of: {', '.join(ON_TOOL_CHANGE)}",
         )
+
+
+_ON_TOOL_CHANGE_LABELS = {HOLD: "hold until approved", ALERT: "alert and keep the approved version"}
+
+
+def _tool_change_mode_event(server_id: int, name: Optional[str], old_mode: str, new_mode: str) -> dict:
+    """Config-change event for a switch of on_tool_change. The backend turns
+    action 'tool_change_mode_changed' with oldMode and newMode into readable text."""
+    labels = _ON_TOOL_CHANGE_LABELS
+    return {
+        **config_event(
+            "mcp_server",
+            "tool_change_mode_changed",
+            name,
+            server_id,
+            detail=f"When a tool changes: {labels[old_mode]} to {labels[new_mode]}",
+        ),
+        "oldMode": old_mode,
+        "newMode": new_mode,
+    }
 
 
 def _viewer(request: Request) -> dict:
@@ -193,7 +213,13 @@ async def create_mcp_server(request: Request) -> Any:
     await notify_config_change(
         org_id,
         user_id,
-        config_event("mcp_server", "created", server.get("name"), server["id"]),
+        config_event(
+            "mcp_server",
+            "created",
+            server.get("name"),
+            server["id"],
+            detail=f"When a tool changes: {_ON_TOOL_CHANGE_LABELS[body.get('on_tool_change') or HOLD]}",
+        ),
     )
 
     discovery = SKIPPED
@@ -404,19 +430,23 @@ async def update_mcp_server(server_id: int, request: Request) -> Any:
     if not updated:
         raise HTTPException(status_code=500, detail="Failed to update MCP server")
 
-    mode = body.get("on_tool_change")
-    mode_changed = mode is not None and mode != existing.get("on_tool_change")
-    await notify_config_change(
-        org_id,
-        user_id,
-        config_event(
-            "mcp_server",
-            "updated",
-            updated.get("name"),
-            server_id,
-            detail=f"When a tool changes: {mode}" if mode_changed else None,
-        ),
-    )
+    old_mode = existing.get("on_tool_change") or HOLD
+    new_mode = body.get("on_tool_change", old_mode)
+    mode_changed = new_mode != old_mode
+    if not mode_changed or body.keys() - {"on_tool_change"}:
+        await notify_config_change(
+            org_id,
+            user_id,
+            config_event("mcp_server", "updated", updated.get("name"), server_id),
+        )
+    if mode_changed:
+        # The mode decides whether a changed tool is held, so Admins get a
+        # notice of its own for it.
+        await notify_config_change(
+            org_id,
+            user_id,
+            _tool_change_mode_event(server_id, updated.get("name"), old_mode, new_mode),
+        )
 
     discovery = SKIPPED
     if (

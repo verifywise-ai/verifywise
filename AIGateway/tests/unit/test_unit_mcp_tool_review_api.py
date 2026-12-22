@@ -499,16 +499,28 @@ class TestOnToolChange:
             await servers_router.update_mcp_server(9, _request({"on_tool_change": "alert"}, "Editor"))
         assert error.value.status_code == 403
 
-    @pytest.mark.parametrize("body, detail", [
-        ({"on_tool_change": "alert"}, "When a tool changes: alert"),
-        ({"on_tool_change": "hold"}, None),
-        ({"name": "T"}, None),
+    @pytest.mark.parametrize("body, actions", [
+        ({"on_tool_change": "alert"}, ["tool_change_mode_changed"]),
+        ({"on_tool_change": "alert", "name": "T"}, ["updated", "tool_change_mode_changed"]),
+        ({"on_tool_change": "hold"}, ["updated"]),
+        ({"name": "T"}, ["updated"]),
     ])
-    async def test_a_change_is_named_in_the_notice(self, servers, body, detail):
+    async def test_a_change_has_a_notice_of_its_own(self, servers, body, actions):
         await servers_router.update_mcp_server(9, _request(body))
         assert servers.saved == body
+        events = [call.args[2] for call in servers.notify.await_args_list]
+        assert [event["action"] for event in events] == actions
+        if "tool_change_mode_changed" in actions:
+            assert (events[-1]["oldMode"], events[-1]["newMode"], events[-1]["email"]) == ("hold", "alert", True)
+
+    @pytest.mark.parametrize("body, mode", [
+        ({}, "hold until approved"),
+        ({"on_tool_change": "alert"}, "alert and keep the approved version"),
+    ])
+    async def test_the_notice_of_a_new_server_names_it(self, servers, body, mode):
+        await servers_router.create_mcp_server(_request({**BODY, **body}))
         event = servers.notify.await_args.args[2]
-        assert event["action"] == "updated" and event.get("detail") == detail
+        assert (event["action"], event["detail"]) == ("created", f"When a tool changes: {mode}")
 
     async def test_update_writes_the_column(self, monkeypatch):
         session = FakeSession()

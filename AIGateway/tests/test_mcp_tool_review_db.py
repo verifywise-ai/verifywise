@@ -103,6 +103,7 @@ async def env(monkeypatch):
     import crud.mcp_tool_definitions as defs
     import crud.mcp_tools as tools
     import services.mcp_proxy_service as svc
+    import services.mcp_tool_check as check
 
     engine = _engine()
     async with engine.connect() as conn:
@@ -127,7 +128,7 @@ async def env(monkeypatch):
             async with AsyncSession(bind=conn, join_transaction_mode="create_savepoint") as session:
                 yield session
 
-        for module in (svc, defs, approvals, audit, servers, tools):
+        for module in (svc, check, defs, approvals, audit, servers, tools):
             monkeypatch.setattr(module, "get_db", get_db)
         try:
             yield Env(conn, svc, defs, org, user, server)
@@ -419,6 +420,79 @@ async def test_lists_and_counts(env):
     assert len(await env.logs()) == 3
     assert (await audit.get_audit_stats(env.org))["total_calls"] == 0
     assert await audit.get_audit_stats_by_tool(env.org) == await audit.get_audit_stats_by_agent(env.org) == []
+
+
+async def test_regular_check_and_notice(env, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    import services.mcp_tool_check as check
+
+    notify = AsyncMock()
+    monkeypatch.setattr(check, "notify_tool_definitions", notify)
+    server = {"id": env.server, "name": "s"}
+
+    async def candidates():
+        # The database may hold servers of other organizations.
+        return [c["id"] for c in await check._list_candidates() if c["organization_id"] == env.org]
+
+    async def discover_and_announce(*tools):
+        _, _, review = await env.discover(*tools)
+        return await check.announce(env.org, server, review, exclude_user_id=env.user)
+
+    async def start():
+        async with check.get_db() as db:
+            started = await env.defs.start_tool_check(db, env.org, env.server)
+            await db.commit()
+        return started
+
+    assert await candidates() == [] and await start() is None  # no baseline
+    await env.discover(_tool("v1"), actor=env.user)
+    [other] = await env.rows(
+        "INSERT INTO ai_gateway_mcp_servers (organization_id, name, slug, url, baseline_at) "
+        "VALUES (:org, 'o', 'o', :url, NOW()) RETURNING id", url=FETCHED["url"],
+    )
+    assert await candidates() == [env.server, other["id"]]
+    assert await start() == {"id": env.server, "name": "s", **FETCHED}
+    assert await candidates() == [other["id"], env.server]  # the longest untried first
+    for column, off, on in (("is_active", "false", "true"), ("approval_status", "'rejected'", "'active'")):
+        await env.rows(f"UPDATE ai_gateway_mcp_servers SET {column} = {off} WHERE id = :server")
+        assert await candidates() == [other["id"]] and await start() is None
+        await env.rows(f"UPDATE ai_gateway_mcp_servers SET {column} = {on} WHERE id = :server")
+
+    assert await discover_and_announce(_tool("v2")) is True
+    assert notify.await_args.args == (env.org, env.user, {
+        "server_id": env.server, "server_name": "s", "more": 0,
+        "tools": [{"name": "t", "state": "changed", "held": True}],
+    })
+    assert await discover_and_announce(_tool("v2")) is False  # announced before
+
+    # Within a day of the notice a new tool waits; its definition stays unmarked.
+    assert await discover_and_announce(_tool("v2"), _tool("n", name="n")) is False
+    assert (await env.definitions("n"))["n"]["announced_at"] is None
+    await env.rows(
+        "UPDATE ai_gateway_mcp_servers SET last_tool_notice_at = NOW() - INTERVAL '24 hours' WHERE id = :server"
+    )
+    assert await discover_and_announce(_tool("v2"), _tool("n", name="n")) is True
+    assert [t["name"] for t in notify.await_args.args[2]["tools"]] == ["n"]
+
+    # Once everything announced is decided, the next finding is sent at once.
+    await env.decide("t", "n")
+    assert await discover_and_announce(_tool("v3"), _tool("n", name="n")) is True
+    assert notify.await_count == 3
+
+
+async def test_only_one_check_runs_at_a_time(monkeypatch):
+    import services.mcp_tool_check as check
+
+    engine = _engine()
+    monkeypatch.setattr(check, "engine", engine)
+    monkeypatch.setattr(check, "TOOL_CHECK_LOCK_KEY", check.TOOL_CHECK_LOCK_KEY + 1)  # not the real one
+    async with check._run_lock() as first:
+        assert first is True
+        assert (await check.run_tool_check())["status"] == "busy"
+    async with check._run_lock() as again:
+        assert again is True
+    await engine.dispose()
 
 
 async def test_discovery_and_decision_run_one_after_the_other(monkeypatch):

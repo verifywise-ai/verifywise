@@ -547,7 +547,7 @@ async def test_every_statement_on_gateway_tables_is_limited_to_the_organization(
     arguments = {
         "db": db, "org_id": ORG, "server_id": SERVER, "tool_id": 2, "definition_id": 3, "user_id": ADMIN,
         "definition_hash": "h", "definition": {}, "description": "", "input_schema": {}, "state": "new",
-        "tool_name": "t", "offered_names": [], "tool_ids": [2], "risk_level": None, "requires_approval": None,
+        "tool_name": "t", "offered_names": [], "tool_names": ["t"], "quiet_seconds": 1, "tool_ids": [2], "risk_level": None, "requires_approval": None,
         "entry": {"tool_name": "t", "status": "tool_new", "summary": "s", "metadata": {}},
     }
     for _, function in inspect.getmembers(defs, inspect.iscoroutinefunction):
