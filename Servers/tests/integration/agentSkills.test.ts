@@ -2,13 +2,18 @@ jest.setTimeout(60000);
 
 /**
  * Agent skill tables: what the database itself guarantees, and what happens to
- * a skill's owner when the user leaves an organization or is deleted.
+ * a skill's owner when the user leaves an organization or is deleted. Then the
+ * API on top of them (/api/v1/agent-skills): the lifecycle, who may do what and
+ * who sees what, through the real middleware chain.
  */
 
+import { Agent, Response } from "supertest";
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { deleteUserAccountQuery, removeUserFromOrganizationQuery } from "../../utils/user.utils";
 import { deleteOrganization } from "../../services/superAdmin.service";
+import { countSkillsInReview } from "../../services/agentSkills/agentSkill.service";
+import { createTestApp, testRequest } from "./setup";
 import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
 
 async function insertSkill(orgId: number, name: string, ownerId: number | null): Promise<number> {
@@ -96,6 +101,10 @@ async function refusedBy(write: Promise<unknown>): Promise<string | null> {
   }
 }
 
+afterAll(async () => {
+  await sequelize.close();
+});
+
 describe("agent skill tables", () => {
   let orgA: number;
   let orgB: number;
@@ -118,10 +127,6 @@ describe("agent skill tables", () => {
     await cleanupDatabase();
     // No foreign key to organizations, so the clean-up above leaves these.
     await sequelize.query(`DELETE FROM agent_primitives`);
-  });
-
-  afterAll(async () => {
-    await sequelize.close();
   });
 
   describe("owners who leave", () => {
@@ -353,5 +358,901 @@ describe("agent skill tables", () => {
     expect(await count("agent_skill_links")).toBe(0);
     expect(await count("agent_skill_change_history")).toBe(0);
     expect(await ownerOf(kept)).toBe(member);
+  });
+});
+
+const BASE = "/api/v1/agent-skills";
+const NOT_FOUND = { message: "Not Found", data: "Skill not found" };
+const TEXT = {
+  description: "Reads invoices.",
+  content: "# Invoices",
+  source_url: "https://example.com/invoices",
+  tools: ["search", "read_file"],
+};
+
+type Person =
+  | "admin"
+  | "otherAdmin"
+  | "owner"
+  | "editor"
+  | "reviewer"
+  | "auditor"
+  | "ownerWithoutWrite"
+  | "adminWithoutWrite";
+
+describe("agent skills API", () => {
+  const people = {} as Record<Person, Agent>;
+  const ids = {} as Record<Person, number>;
+  let orgId: number;
+  let otherOrgId: number;
+  let outsider: number;
+  let counter = 0;
+
+  const uniqueName = (label = "Skill") => `${label} ${++counter}`;
+
+  async function agentFor(userId: number, role: string): Promise<Agent> {
+    return testRequest(
+      await createTestApp({
+        bypassAuth: true,
+        mockUser: { userId, organizationId: orgId, role },
+      }),
+    );
+  }
+
+  beforeAll(async () => {
+    const suffix = Date.now();
+    orgId = await createTestOrganization(`Skills API ${suffix}`);
+    otherOrgId = await createTestOrganization(`Skills API other ${suffix}`);
+    outsider = await createTestUser(otherOrgId, 1, `sk-out-${suffix}@test.com`, "Password123!");
+    const roles: Array<[Person, string, number]> = [
+      ["admin", "Admin", 1],
+      ["otherAdmin", "Admin", 1],
+      ["owner", "Editor", 3],
+      ["editor", "Editor", 3],
+      ["reviewer", "Reviewer", 2],
+      ["auditor", "Auditor", 4],
+    ];
+    for (const [person, role, roleId] of roles) {
+      ids[person] = await createTestUser(
+        orgId,
+        roleId,
+        `sk-${person}-${suffix}@test.com`,
+        "Password123!",
+      );
+      await sequelize.query(`UPDATE users SET name = :person, surname = 'Test' WHERE id = :id`, {
+        replacements: { person, id: ids[person] },
+      });
+      people[person] = await agentFor(ids[person], role);
+    }
+    // The same people after their role changed.
+    ids.ownerWithoutWrite = ids.owner;
+    people.ownerWithoutWrite = await agentFor(ids.owner, "Reviewer");
+    // A custom role that holds the admin key and not agentSkill.write.
+    const [role] = await sequelize.query<{ id: number }>(
+      `INSERT INTO roles (name, description, organization_id)
+       VALUES ('Skill approver', 'Approves skills', :orgId) RETURNING id`,
+      { replacements: { orgId }, type: QueryTypes.SELECT },
+    );
+    await sequelize.query(
+      `INSERT INTO role_permissions (organization_id, role_id, permission_key, allowed)
+       VALUES (:orgId, :roleId, 'agentDiscovery.admin', true)`,
+      { replacements: { orgId, roleId: role.id } },
+    );
+    ids.adminWithoutWrite = ids.reviewer;
+    people.adminWithoutWrite = await agentFor(ids.reviewer, "Skill approver");
+  });
+
+  afterAll(async () => {
+    await cleanupDatabase();
+    await sequelize.query(`DELETE FROM agent_primitives`);
+  });
+
+  afterEach(() => setSecondApprover(false));
+
+  async function setSecondApprover(required: boolean): Promise<void> {
+    await sequelize.query(`DELETE FROM feature_settings WHERE organization_id = :orgId`, {
+      replacements: { orgId },
+    });
+    await sequelize.query(
+      `INSERT INTO feature_settings (organization_id, skill_second_approver_required)
+       VALUES (:orgId, :required)`,
+      { replacements: { orgId, required } },
+    );
+  }
+
+  interface Version {
+    id: number;
+    version: number;
+    status: string;
+    revision: number;
+    [field: string]: unknown;
+  }
+  interface Skill {
+    id: number;
+    name: string;
+    current_version_id: number | null;
+    versions: Version[];
+    allowed: string[];
+    [field: string]: unknown;
+  }
+
+  function ok(res: Response, status = 200): Skill {
+    if (res.status !== status) {
+      throw new Error(`Expected ${status}, got ${res.status}: ${JSON.stringify(res.body)}`);
+    }
+    return res.body.data;
+  }
+
+  /** The newest version: the open one when there is one. */
+  const latest = (skill: Skill): Version => skill.versions[0];
+  const versionUrl = (skill: Skill, version = latest(skill)) =>
+    `${BASE}/${skill.id}/versions/${version.id}`;
+
+  type Step = "submit" | "withdraw" | "approve" | "send-back";
+  const step = (person: Person, name: Step, skill: Skill, body: Record<string, unknown> = {}) =>
+    people[person]
+      .post(`${versionUrl(skill)}/${name}`)
+      .send({ revision: latest(skill).revision, note: "Name the source.", ...body });
+
+  const read = async (person: Person, skill: { id: number }) =>
+    ok(await people[person].get(`${BASE}/${skill.id}`));
+
+  const draft = async (person: Person = "owner", name = uniqueName()) =>
+    ok(await people[person].post(BASE).send({ name, ...TEXT }), 201);
+  const inReview = async (person: Person = "owner", name?: string) =>
+    ok(await step(person, "submit", await draft(person, name)));
+  const approved = async (person: Person = "owner", name?: string) =>
+    ok(await step("admin", "approve", await inReview(person, name)));
+  const secondDraft = async () => {
+    const skill = await approved();
+    return ok(await people.owner.post(`${BASE}/${skill.id}/versions`), 201);
+  };
+
+  async function addAgent(name = uniqueName("Agent"), org = orgId): Promise<number> {
+    const [row] = await sequelize.query<{ id: number }>(
+      `INSERT INTO agent_primitives (organization_id, primitive_type, external_id, display_name)
+       VALUES (:org, 'agent', :name, :name) RETURNING id`,
+      { replacements: { org, name }, type: QueryTypes.SELECT },
+    );
+    return row.id;
+  }
+
+  const setAgents = (person: Person, skill: { id: number }, agentIds: unknown) =>
+    people[person].put(`${BASE}/${skill.id}/agents`).send({ agent_ids: agentIds });
+
+  interface HistoryEntry {
+    action: string;
+    field_name: string;
+    old_value: string | null;
+    new_value: string | null;
+    user_name: string;
+  }
+  async function history(skill: { id: number }): Promise<HistoryEntry[]> {
+    const res = await people.admin.get(`${BASE}/${skill.id}/history`);
+    expect(res.status).toBe(200);
+    return res.body.data.data;
+  }
+  const entry = async (skill: { id: number }, field: string) =>
+    (await history(skill)).filter((row) => row.field_name === field);
+
+  /** Everything stored about a skill, for "nothing changed" checks. */
+  async function stored(skill: { id: number }) {
+    const select = (sql: string) =>
+      sequelize.query(sql, { replacements: { id: skill.id }, type: QueryTypes.SELECT });
+    return {
+      skill: await select(`SELECT * FROM agent_skills WHERE id = :id`),
+      versions: await select(`SELECT * FROM agent_skill_versions WHERE skill_id = :id ORDER BY id`),
+      links: await select(
+        `SELECT agent_primitive_id FROM agent_skill_links WHERE skill_id = :id ORDER BY 1`,
+      ),
+      history: await select(
+        `SELECT id FROM agent_skill_change_history WHERE agent_skill_id = :id ORDER BY id`,
+      ),
+    };
+  }
+
+  /** Sends each request, expects the status, and that the skill is untouched. */
+  async function expectRefused(
+    skill: { id: number },
+    status: number,
+    requests: Array<[string, () => PromiseLike<Response>]>,
+  ): Promise<void> {
+    const before = await stored(skill);
+    const answers: Array<[string, number]> = [];
+    for (const [label, send] of requests) answers.push([label, (await send()).status]);
+    expect(answers).toEqual(requests.map(([label]) => [label, status]));
+    expect(await stored(skill)).toEqual(before);
+  }
+
+  /** Every write there is, as one person, on the skill's newest version. */
+  const everyWrite = (
+    person: Person,
+    skill: Skill,
+  ): Array<[string, () => PromiseLike<Response>]> => {
+    const { revision } = latest(skill);
+    const url = `${BASE}/${skill.id}`;
+    return [
+      ["edit", () => people[person].patch(versionUrl(skill)).send({ revision, content: "x" })],
+      ["discard", () => people[person].delete(versionUrl(skill))],
+      ["submit", () => step(person, "submit", skill)],
+      ["withdraw", () => step(person, "withdraw", skill)],
+      ["approve", () => step(person, "approve", skill)],
+      ["send back", () => step(person, "send-back", skill)],
+      ["new version", () => people[person].post(`${url}/versions`)],
+      ["rename", () => people[person].patch(url).send({ name: uniqueName("Renamed") })],
+      ["change owner", () => people[person].patch(url).send({ owner_id: ids.editor })],
+      ["set agents", () => setAgents(person, skill, [])],
+      ["retire", () => people[person].post(`${url}/retire`)],
+      ["restore", () => people[person].post(`${url}/restore`)],
+    ];
+  };
+  const only = (writes: ReturnType<typeof everyWrite>, ...labels: string[]) =>
+    writes.filter(([label]) => labels.includes(label));
+  const except = (writes: ReturnType<typeof everyWrite>, ...labels: string[]) =>
+    writes.filter(([label]) => !labels.includes(label));
+
+  describe("lifecycle", () => {
+    it("creates, submits and approves version 1, then keeps it current until version 2 is approved", async () => {
+      const created = await draft();
+      expect(created).toMatchObject({
+        current_version_id: null,
+        retired_at: null,
+        owner: { id: ids.owner, name: "owner Test" },
+        agents: [],
+        allowed: ["edit", "submit", "discard", "rename", "view_history"],
+      });
+      expect(created.versions).toHaveLength(1);
+      expect(latest(created)).toMatchObject({ version: 1, status: "draft", revision: 1, ...TEXT });
+
+      const submitted = ok(await step("owner", "submit", created));
+      expect(latest(submitted)).toMatchObject({
+        status: "in_review",
+        submitted_by: { id: ids.owner, name: "owner Test" },
+      });
+      expect(submitted.allowed).toEqual(["withdraw", "rename", "view_history"]);
+
+      const first = ok(await step("admin", "approve", submitted));
+      expect(first.current_version_id).toBe(latest(first).id);
+      expect(latest(first)).toMatchObject({
+        version: 1,
+        status: "approved",
+        decided_by: { id: ids.admin, name: "admin Test" },
+        decided_at: expect.any(String),
+      });
+
+      const second = ok(await people.owner.post(`${BASE}/${first.id}/versions`), 201);
+      expect(second.versions.map((v) => [v.version, v.status])).toEqual([
+        [2, "draft"],
+        [1, "approved"],
+      ]);
+      expect(latest(second)).toMatchObject(TEXT);
+      expect(second.current_version_id).toBe(latest(first).id);
+
+      const secondSubmitted = ok(await step("owner", "submit", second));
+      expect(secondSubmitted.current_version_id).toBe(latest(first).id);
+      const done = ok(await step("admin", "approve", secondSubmitted));
+      expect(done.current_version_id).toBe(latest(second).id);
+      expect(done.versions.map((v) => v.status)).toEqual(["approved", "approved"]);
+    });
+
+    it("stores the text exactly as sent", async () => {
+      const content = "\n:organizationId $1 ? \\n \\\\ 'quote' \"double\" %_ 😀 <script>\n";
+      const tools = ["a, b", "it's", ":revision", "{x}"];
+      const skill = ok(
+        await people.owner
+          .post(BASE)
+          .send({ name: uniqueName("It's :id"), description: "d", content, tools }),
+        201,
+      );
+      expect(latest(skill)).toMatchObject({ content, tools, source_url: null });
+      const edited = ok(
+        await people.owner.patch(versionUrl(skill)).send({ revision: 1, tools: ["a", "b"] }),
+      );
+      expect(latest(edited)).toMatchObject({ content, tools: ["a", "b"], revision: 2 });
+      expect(await entry(skill, "Tools (version 1)")).toHaveLength(1);
+    });
+
+    it("sends back with a note and lets the owner withdraw", async () => {
+      const skill = await inReview();
+      const sentBack = ok(await step("admin", "send-back", skill));
+      expect(latest(sentBack)).toMatchObject({
+        status: "draft",
+        decision_note: "Name the source.",
+        decided_by: { id: ids.admin },
+      });
+      expect((await read("owner", skill)).allowed).toContain("edit");
+
+      const again = ok(await step("owner", "submit", sentBack));
+      expect(latest(again)).toMatchObject({ decision_note: null, decided_by: null });
+      expect(latest(ok(await step("owner", "withdraw", again)))).toMatchObject({
+        status: "draft",
+        submitted_by: null,
+        submitted_at: null,
+      });
+    });
+
+    it("answers 409 to each action from each wrong state and changes nothing", async () => {
+      const inDraft = await draft("admin");
+      await expectRefused(
+        inDraft,
+        409,
+        only(
+          everyWrite("admin", inDraft),
+          "withdraw",
+          "approve",
+          "send back",
+          "new version",
+          "set agents",
+          "retire",
+          "restore",
+        ),
+      );
+      const submitted = await inReview("admin");
+      await expectRefused(
+        submitted,
+        409,
+        only(
+          everyWrite("admin", submitted),
+          "edit",
+          "discard",
+          "submit",
+          "new version",
+          "set agents",
+          "retire",
+          "restore",
+        ),
+      );
+      // Also the check that no refused call touches the approved row.
+      const done = await approved("admin");
+      await expectRefused(
+        done,
+        409,
+        only(
+          everyWrite("admin", done),
+          "edit",
+          "discard",
+          "submit",
+          "withdraw",
+          "approve",
+          "send back",
+          "restore",
+        ),
+      );
+      const withDraft = await secondDraft();
+      await expectRefused(withDraft, 409, only(everyWrite("admin", withDraft), "new version"));
+    });
+
+    it("answers 409 to a stale revision on save, submit, withdraw, approve and send back", async () => {
+      const inDraft = await draft();
+      const edited = ok(
+        await people.owner.patch(versionUrl(inDraft)).send({ revision: 1, content: "New" }),
+      );
+      expect(latest(edited).revision).toBe(2);
+      await expectRefused(inDraft, 409, only(everyWrite("admin", inDraft), "edit", "submit"));
+
+      const submitted = ok(await step("owner", "submit", edited));
+      const stale = { ...submitted, versions: [{ ...latest(submitted), revision: 2 }] };
+      await expectRefused(
+        stale,
+        409,
+        only(everyWrite("admin", stale), "withdraw", "approve", "send back"),
+      );
+    });
+
+    it("answers 400 to a missing revision, a missing note and an invalid body", async () => {
+      const inDraft = await draft();
+      await expectRefused(inDraft, 400, [
+        ["save", () => people.owner.patch(versionUrl(inDraft)).send({ content: "x" })],
+        ["submit", () => step("owner", "submit", inDraft, { revision: undefined })],
+        ["nothing", () => people.owner.patch(versionUrl(inDraft)).send({ revision: 1 })],
+        [
+          "link",
+          () =>
+            people.owner
+              .patch(versionUrl(inDraft))
+              .send({ revision: 1, source_url: "javascript:alert(1)" }),
+        ],
+        ["name", () => people.owner.patch(`${BASE}/${inDraft.id}`).send({ name: " " })],
+        ["id", () => people.owner.get(`${BASE}/abc`)],
+        ["version id", () => people.owner.delete(`${BASE}/${inDraft.id}/versions/99999999999`)],
+        ["filter", () => people.owner.get(`${BASE}?status=hidden`)],
+      ]);
+      const submitted = await inReview();
+      await expectRefused(submitted, 400, [
+        ["no note", () => step("admin", "send-back", submitted, { note: undefined })],
+        ["blank note", () => step("admin", "send-back", submitted, { note: "  " })],
+      ]);
+      const refused = await people.owner.post(BASE).send({ ...TEXT, name: "" });
+      expect(refused.status).toBe(400);
+      expect(refused.body.data.errors).toEqual([{ field: "name", message: "Name is required" }]);
+    });
+
+    it("lets one of two parallel approvals through", async () => {
+      const skill = await inReview();
+      const answers = await Promise.all([
+        step("admin", "approve", skill),
+        step("otherAdmin", "approve", skill),
+      ]);
+      expect(answers.map((res) => res.status).sort()).toEqual([200, 409]);
+      expect(await entry(skill, "Approved (version 1)")).toHaveLength(1);
+    });
+
+    it("lets one of two parallel new versions through", async () => {
+      const skill = await approved();
+      const answers = await Promise.all([
+        people.owner.post(`${BASE}/${skill.id}/versions`),
+        people.admin.post(`${BASE}/${skill.id}/versions`),
+      ]);
+      expect(answers.map((res) => res.status).sort()).toEqual([201, 409]);
+      expect((await read("admin", skill)).versions).toHaveLength(2);
+    });
+
+    it("refuses a version id of another skill", async () => {
+      const skill = await draft();
+      const other = await draft();
+      const mixed = { ...skill, versions: other.versions };
+      await expectRefused(
+        other,
+        404,
+        only(everyWrite("admin", mixed), "edit", "discard", "submit", "approve"),
+      );
+    });
+  });
+
+  describe("discard, retire and restore", () => {
+    it("removes the skill with its only draft", async () => {
+      const skill = await draft();
+      const res = await people.owner.delete(versionUrl(skill));
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({ skill_deleted: true });
+      expect((await people.owner.get(`${BASE}/${skill.id}`)).body).toEqual(NOT_FOUND);
+      expect((await stored(skill)).skill).toEqual([]);
+    });
+
+    it("keeps version 1 when version 2 is discarded, and uses the number again", async () => {
+      const skill = await secondDraft();
+      const res = await people.owner.delete(versionUrl(skill));
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({ skill_deleted: false });
+      expect((await read("owner", skill)).versions.map((v) => v.version)).toEqual([1]);
+      expect(await entry(skill, "Draft discarded (version 2)")).toHaveLength(1);
+      const again = ok(await people.owner.post(`${BASE}/${skill.id}/versions`), 201);
+      expect(latest(again).version).toBe(2);
+    });
+
+    it("turns a version in review into a draft, keeps the links, and blocks all but restore", async () => {
+      const agentId = await addAgent();
+      const skill = await secondDraft();
+      ok(await setAgents("owner", skill, [agentId]));
+      ok(await step("owner", "submit", skill));
+
+      const gone = ok(await people.admin.post(`${BASE}/${skill.id}/retire`));
+      expect(gone).toMatchObject({
+        retired_at: expect.any(String),
+        retired_by: { id: ids.admin },
+        agents: [{ id: agentId }],
+        allowed: ["restore", "view_history"],
+      });
+      expect(latest(gone)).toMatchObject({ version: 2, status: "draft", submitted_by: null });
+      await expectRefused(gone, 409, except(everyWrite("admin", gone), "restore"));
+
+      const back = ok(await people.admin.post(`${BASE}/${skill.id}/restore`));
+      expect(back).toMatchObject({ retired_at: null, retired_by: null, agents: [{ id: agentId }] });
+      expect(back.allowed).toContain("edit");
+    });
+  });
+
+  describe("who sees a skill", () => {
+    const listed = async (person: Person, query = "") => {
+      const res = await people[person].get(`${BASE}${query}`);
+      expect(res.status).toBe(200);
+      return res.body.data as Array<Record<string, unknown> & { id: number }>;
+    };
+    const listedIds = async (person: Person, query = "") =>
+      (await listed(person, query)).map((item) => item.id);
+
+    it("answers 401 without a valid sign-in", async () => {
+      const anonymous = testRequest(await createTestApp());
+      const answers = [
+        anonymous.get(BASE),
+        anonymous.post(BASE).send({ name: "No", ...TEXT }),
+        anonymous.post(`${BASE}/1/retire`),
+      ].map((request) => request.set("Authorization", "Bearer not-a-token"));
+      expect((await Promise.all(answers)).map((res) => res.status)).toEqual([401, 401, 401]);
+    });
+
+    it("shows a draft to its owner, its creator, Admins and Auditors only", async () => {
+      const skill = await draft("editor");
+      ok(await people.admin.patch(`${BASE}/${skill.id}`).send({ owner_id: ids.owner }));
+
+      for (const person of ["owner", "editor", "admin", "auditor"] as Person[]) {
+        expect(latest(await read(person, skill)).status).toBe("draft");
+        expect((await people[person].get(`${BASE}/${skill.id}/history`)).status).toBe(200);
+        expect(await listedIds(person)).toContain(skill.id);
+      }
+
+      const hidden = await draft("owner");
+      const missing = await people.editor.get(`${BASE}/999999`);
+      expect(missing.status).toBe(404);
+      for (const person of ["editor", "reviewer"] as Person[]) {
+        for (const path of ["", "/history"]) {
+          const res = await people[person].get(`${BASE}/${hidden.id}${path}`);
+          expect(res.status).toBe(404);
+          expect(res.body).toEqual(missing.body);
+        }
+        expect(await listedIds(person)).not.toContain(hidden.id);
+        expect(await listedIds(person, `?search=${hidden.name}`)).toEqual([]);
+        // The routes open to every role answer the same on a write.
+        const writes = only(
+          everyWrite(person, hidden),
+          "edit",
+          "discard",
+          "submit",
+          "withdraw",
+          "new version",
+          "rename",
+          "change owner",
+          "set agents",
+        );
+        for (const [, send] of writes) {
+          const res = await send();
+          expect([res.status, res.body]).toEqual([404, NOT_FOUND]);
+        }
+      }
+    });
+
+    it("shows everyone else the approved versions only, with who approved them and when", async () => {
+      const skill = await secondDraft();
+      ok(
+        await people.owner
+          .patch(versionUrl(skill))
+          .send({ revision: 1, description: "Secret plan" }),
+      );
+      const seen = await read("reviewer", skill);
+      expect(seen.versions).toEqual([
+        {
+          id: skill.current_version_id,
+          version: 1,
+          status: "approved",
+          ...TEXT,
+          decided_by: { id: ids.admin, name: "admin Test" },
+          decided_at: expect.any(String),
+        },
+      ]);
+      expect(seen.allowed).toEqual([]);
+      const history = await people.reviewer.get(`${BASE}/${skill.id}/history`);
+      expect([history.status, history.body]).toEqual([404, NOT_FOUND]);
+
+      // The open version shows nowhere in the list either.
+      const inList = async (person: Person, query: string) =>
+        (await listed(person, query)).find((item) => item.id === skill.id);
+      expect(await inList("reviewer", "")).toMatchObject({
+        status: "approved",
+        open_version: null,
+      });
+      expect(await inList("reviewer", "?status=draft")).toBeUndefined();
+      expect(await inList("reviewer", "?search=Secret")).toBeUndefined();
+      expect(await inList("owner", "")).toMatchObject({
+        status: "approved",
+        open_version: { version: 2, status: "draft" },
+      });
+      expect(await inList("owner", "?status=draft")).toBeDefined();
+      expect(await inList("auditor", "?search=Secret")).toBeDefined();
+      const dates = [await inList("reviewer", ""), await inList("owner", "")];
+      expect(dates[0]!.updated_at).not.toBe(dates[1]!.updated_at);
+    });
+
+    it("lets an Auditor read the history and answers 403 on every write", async () => {
+      const skill = await secondDraft();
+      expect((await people.auditor.get(`${BASE}/${skill.id}/history`)).status).toBe(200);
+      expect((await read("auditor", skill)).allowed).toEqual(["view_history"]);
+      await expectRefused(skill, 403, everyWrite("auditor", skill));
+      expect((await people.auditor.post(BASE).send({ name: "No", ...TEXT })).status).toBe(403);
+      expect((await people.reviewer.post(BASE).send({ name: "No", ...TEXT })).status).toBe(403);
+    });
+
+    it("answers 403 on every write to an Editor who sees the approved skill but does not own it", async () => {
+      const skill = await secondDraft();
+      await expectRefused(skill, 403, everyWrite("editor", skill));
+      // The same for a version that does not exist, so nothing is given away.
+      const guess = { ...skill, versions: [{ ...latest(skill), id: 999999 }] };
+      await expectRefused(skill, 403, only(everyWrite("editor", guess), "edit", "discard"));
+    });
+
+    it("lets an owner without the write permission read the draft and answers 403 on edit", async () => {
+      const skill = await draft("owner");
+      expect((await read("ownerWithoutWrite", skill)).allowed).toEqual(["view_history"]);
+      await expectRefused(skill, 403, everyWrite("ownerWithoutWrite", skill));
+    });
+
+    it("lets the owner do owner actions and answers 403 on Admin ones", async () => {
+      const skill = await inReview("owner");
+      await expectRefused(
+        skill,
+        403,
+        only(
+          everyWrite("owner", skill),
+          "approve",
+          "send back",
+          "change owner",
+          "retire",
+          "restore",
+        ),
+      );
+    });
+
+    it("lets a role with the admin permission alone create, edit and approve", async () => {
+      const skill = await draft("adminWithoutWrite");
+      const edited = ok(
+        await people.adminWithoutWrite
+          .patch(versionUrl(skill))
+          .send({ revision: 1, content: "Changed" }),
+      );
+      const submitted = ok(await step("adminWithoutWrite", "submit", edited));
+      expect(latest(ok(await step("adminWithoutWrite", "approve", submitted))).status).toBe(
+        "approved",
+      );
+    });
+
+    it("filters by status, owner, agent and text, and hides retired skills by default", async () => {
+      const agentId = await addAgent();
+      const label = uniqueName("Filter");
+      const live = await approved("owner", `${label} 100% live`);
+      const waiting = await inReview("editor", `${label} waiting`);
+      const gone = await approved("owner", `${label} gone`);
+      ok(await setAgents("owner", live, [agentId]));
+      ok(await setAgents("owner", gone, [agentId]));
+      ok(await people.admin.post(`${BASE}/${gone.id}/retire`));
+      const find = (query: string) =>
+        listedIds("admin", `?search=${encodeURIComponent(label)}${query}`);
+
+      expect(await find("")).toEqual([live.id, waiting.id]);
+      expect(await find("&status=approved")).toEqual([live.id]);
+      expect(await find("&status=in_review")).toEqual([waiting.id]);
+      expect(await find("&status=draft")).toEqual([]);
+      expect(await find("&status=retired")).toEqual([gone.id]);
+      expect(await find(`&owner=${ids.editor}`)).toEqual([waiting.id]);
+      // An agent keeps its links to retired skills, so they are listed for it.
+      expect(await find(`&agent=${agentId}`)).toEqual([live.id, gone.id]);
+      expect(await find(`&agent=${agentId}&status=approved`)).toEqual([live.id]);
+      expect(await listedIds("admin", `?search=${encodeURIComponent("100% LIVE")}`)).toEqual([
+        live.id,
+      ]);
+      expect(await listedIds("admin", `?search=${encodeURIComponent("1%live")}`)).toEqual([]);
+
+      const [item] = await listed("reviewer", `?search=${encodeURIComponent(`${label} 100`)}`);
+      expect(item).toEqual({
+        id: live.id,
+        name: live.name,
+        owner: { id: ids.owner, name: "owner Test" },
+        status: "approved",
+        description: TEXT.description,
+        current_version: { id: live.current_version_id, version: 1 },
+        open_version: null,
+        agent_count: 1,
+        retired_at: null,
+        updated_at: expect.any(String),
+      });
+    });
+
+    it("counts the versions in review in the organization", async () => {
+      const before = await countSkillsInReview(orgId);
+      const skill = await inReview();
+      expect(await countSkillsInReview(orgId)).toBe(before + 1);
+      expect(await countSkillsInReview(otherOrgId)).toBe(0);
+      ok(await step("owner", "withdraw", skill));
+      expect(await countSkillsInReview(orgId)).toBe(before);
+    });
+  });
+
+  describe("second approver", () => {
+    const blocked = { approve_blocked_reason: "second_person" };
+
+    it("lets an Admin approve their own skill while the switch is off", async () => {
+      const skill = await inReview("admin");
+      expect(skill.allowed).toEqual(expect.arrayContaining(["approve", "send_back"]));
+      expect(skill).not.toHaveProperty("approve_blocked_reason");
+      ok(await step("admin", "approve", skill));
+    });
+
+    it.each(["created", "last edited", "submitted"])(
+      "refuses whoever %s it while the switch is on, and lets another Admin approve",
+      async (part) => {
+        const own = (when: string): Person => (part === when ? "admin" : "owner");
+        let skill = await draft("owner");
+        if (part === "created") {
+          // Version 2, started by the Admin on the owner's skill.
+          skill = ok(await step("otherAdmin", "approve", ok(await step("owner", "submit", skill))));
+          skill = ok(await people.admin.post(`${BASE}/${skill.id}/versions`), 201);
+        }
+        skill = ok(
+          await people[own("last edited")]
+            .patch(versionUrl(skill))
+            .send({ revision: latest(skill).revision, content: "Edited" }),
+        );
+        skill = ok(await step(own("submitted"), "submit", skill));
+        // Read when the decision is made, so it covers versions already in review.
+        await setSecondApprover(true);
+
+        const seen = await read("admin", skill);
+        expect(seen).toMatchObject(blocked);
+        expect(seen.allowed).not.toContain("approve");
+        expect(seen.allowed).toContain("send_back");
+        await expectRefused(skill, 403, only(everyWrite("admin", skill), "approve"));
+        const refused = await step("admin", "approve", skill);
+        expect(refused.body.data).toMatch(/second person/i);
+
+        const other = await read("otherAdmin", skill);
+        expect(other).not.toHaveProperty("approve_blocked_reason");
+        expect(other.allowed).toContain("approve");
+        ok(await step("otherAdmin", "approve", skill));
+      },
+    );
+
+    it("always lets the person send it back", async () => {
+      await setSecondApprover(true);
+      const skill = await inReview("admin");
+      expect(latest(ok(await step("admin", "send-back", skill))).status).toBe("draft");
+    });
+  });
+
+  describe("names", () => {
+    it("lets hidden drafts share a name and refuses one an approved or retired skill uses", async () => {
+      const name = uniqueName("fraud check");
+      const taken = `  ${name.toUpperCase()} `;
+      const first = await draft("owner", name);
+      const second = await inReview("editor", taken);
+      expect(second.name).toBe(name.toUpperCase());
+      ok(await step("admin", "approve", ok(await step("owner", "submit", first))));
+
+      const create = () => people.editor.post(BASE).send({ name: taken, ...TEXT });
+      expect((await create()).status).toBe(409);
+      const other = await draft("editor");
+      const live = await approved("owner");
+      const rename = (skill: Skill) =>
+        people.admin.patch(`${BASE}/${skill.id}`).send({ name: taken });
+      await expectRefused(other, 409, [["rename a draft", () => rename(other)]]);
+      await expectRefused(live, 409, [["rename an approved skill", () => rename(live)]]);
+      await expectRefused(second, 409, only(everyWrite("admin", second), "approve"));
+      expect((await step("admin", "approve", second)).body.data).toBe(
+        "Another approved skill already uses this name. Send it back or rename it.",
+      );
+
+      ok(await people.admin.post(`${BASE}/${first.id}/retire`));
+      expect((await create()).status).toBe(409);
+      // Its own name in other letters is not a conflict.
+      ok(await people.admin.post(`${BASE}/${first.id}/restore`));
+      expect(ok(await rename(first)).name).toBe(name.toUpperCase());
+    });
+
+    it("lets the owner rename until the first approval, then only an Admin", async () => {
+      const skill = await draft("owner");
+      const rename = (person: Person) =>
+        people[person].patch(`${BASE}/${skill.id}`).send({ name: uniqueName("Renamed") });
+      ok(await rename("owner"));
+      ok(await step("admin", "approve", ok(await step("owner", "submit", skill))));
+      expect((await read("owner", skill)).allowed).not.toContain("rename");
+      expect((await rename("owner")).status).toBe(403);
+      ok(await rename("admin"));
+    });
+
+    it("makes a review that started before a rename stale", async () => {
+      const skill = await inReview("owner");
+      const renamed = ok(
+        await people.owner.patch(`${BASE}/${skill.id}`).send({ name: uniqueName("Renamed") }),
+      );
+      expect((await step("admin", "approve", skill)).status).toBe(409);
+      ok(await step("admin", "approve", renamed));
+    });
+  });
+
+  describe("owner and agents", () => {
+    it("lets an Admin give the skill to a member, and to nobody else", async () => {
+      const skill = await draft("owner");
+      const give = (person: Person, ownerId: unknown) =>
+        people[person].patch(`${BASE}/${skill.id}`).send({ owner_id: ownerId });
+      await expectRefused(skill, 400, [
+        ["another organization's user", () => give("admin", outsider)],
+        ["unknown user", () => give("admin", 999999)],
+        ["nobody", () => give("admin", null)],
+      ]);
+      await expectRefused(skill, 403, [
+        ["by the owner", () => give("owner", ids.editor)],
+        // Nothing of a mixed request is kept.
+        [
+          "with a name",
+          () =>
+            people.owner.patch(`${BASE}/${skill.id}`).send({ name: "Mixed", owner_id: ids.editor }),
+        ],
+      ]);
+      expect(ok(await give("admin", ids.editor)).owner).toEqual({
+        id: ids.editor,
+        name: "editor Test",
+      });
+      expect((await entry(skill, "Owner"))[0]).toMatchObject({
+        old_value: "owner Test",
+        new_value: "editor Test",
+      });
+    });
+
+    it("replaces the list of agents on an approved skill", async () => {
+      const [first, second] = [await addAgent("Agent A"), await addAgent("Agent B")];
+      const foreign = await addAgent("Foreign", otherOrgId);
+      const skill = await approved();
+      expect(ok(await setAgents("owner", skill, [second, first, second])).agents).toEqual([
+        { id: first, display_name: "Agent A" },
+        { id: second, display_name: "Agent B" },
+      ]);
+      await expectRefused(skill, 400, [
+        ["unknown", () => setAgents("owner", skill, [first, 999999])],
+        ["foreign", () => setAgents("owner", skill, [first, foreign])],
+        ["not a list", () => setAgents("owner", skill, first)],
+      ]);
+      expect(ok(await setAgents("owner", skill, [second])).agents).toEqual([
+        { id: second, display_name: "Agent B" },
+      ]);
+      expect(ok(await setAgents("owner", skill, [])).agents).toEqual([]);
+      expect((await entry(skill, "Agents")).map((e) => [e.old_value, e.new_value])).toEqual([
+        ["Agent B", "-"],
+        ["Agent A, Agent B", "Agent B"],
+        ["-", "Agent A, Agent B"],
+      ]);
+      const unapproved = await draft();
+      await expectRefused(unapproved, 409, [
+        ["draft", () => setAgents("owner", unapproved, [first])],
+      ]);
+    });
+  });
+
+  describe("history", () => {
+    it("records every step, names both people on approval and never copies the text", async () => {
+      const skill = await draft("owner");
+      ok(
+        await people.owner
+          .patch(versionUrl(skill))
+          .send({ revision: 1, content: "# Replacement text", description: "New words." }),
+      );
+      ok(await step("owner", "submit", await read("owner", skill)));
+      ok(await step("admin", "send-back", await read("admin", skill)));
+      ok(await step("owner", "submit", await read("owner", skill)));
+      ok(await step("owner", "withdraw", await read("owner", skill)));
+      ok(await step("owner", "submit", await read("owner", skill)));
+      ok(await step("admin", "approve", await read("admin", skill)));
+      ok(await people.owner.post(`${BASE}/${skill.id}/versions`), 201);
+      ok(await people.admin.post(`${BASE}/${skill.id}/retire`));
+      ok(await people.admin.post(`${BASE}/${skill.id}/restore`));
+
+      const rows = (await history(skill)).reverse();
+      expect(rows.map((row) => [row.action, row.field_name, row.user_name])).toEqual([
+        ["created", "Name", "owner"],
+        ["created", "Owner", "owner"],
+        ["created", "Description", "owner"],
+        ["created", "Source link", "owner"],
+        ["created", "Tools", "owner"],
+        ["updated", "Description (version 1)", "owner"],
+        ["updated", "Text changed (version 1)", "owner"],
+        ["updated", "Submitted for review (version 1)", "owner"],
+        ["updated", "Sent back (version 1)", "admin"],
+        ["updated", "Submitted for review (version 1)", "owner"],
+        ["updated", "Withdrawn from review (version 1)", "owner"],
+        ["updated", "Submitted for review (version 1)", "owner"],
+        ["updated", "Approved (version 1)", "admin"],
+        ["updated", "New version started (version 2)", "owner"],
+        ["updated", "Retired", "admin"],
+        ["updated", "Restored", "admin"],
+      ]);
+      expect(rows.find((row) => row.field_name.startsWith("Sent back"))?.new_value).toBe(
+        "Name the source.",
+      );
+      expect(rows.find((row) => row.field_name.startsWith("Approved"))).toMatchObject({
+        old_value: "Submitted by owner Test",
+        new_value: "Approved by admin Test",
+      });
+      expect(JSON.stringify(rows)).not.toContain("Replacement text");
+
+      const page = await people.owner.get(`${BASE}/${skill.id}/history?limit=2&offset=1`);
+      expect(page.body.data).toMatchObject({ total: rows.length, hasMore: true });
+      expect(page.body.data.data).toHaveLength(2);
+    });
   });
 });

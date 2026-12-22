@@ -26,10 +26,13 @@ interface FeatureSettingsUpdates {
 /**
  * Get feature settings for an organization (always returns a row — created by migration).
  */
-export async function getFeatureSettingsQuery(organizationId: number): Promise<FeatureSettingsRow> {
+export async function getFeatureSettingsQuery(
+  organizationId: number,
+  transaction?: Transaction,
+): Promise<FeatureSettingsRow> {
   const [rows] = await sequelize.query(
     `SELECT * FROM feature_settings WHERE organization_id = :organizationId LIMIT 1`,
-    { replacements: { organizationId } },
+    { replacements: { organizationId }, ...(transaction ? { transaction } : {}) },
   );
 
   // Return defaults if no row exists yet

@@ -1197,6 +1197,8 @@ export const ENTITY_CONFIGS: { [key in EntityType]: EntityConfig } = {
       owner_id: GENERIC_FORMATTERS.user,
       tools: GENERIC_FORMATTERS.array,
     },
+    // A tool name can hold a comma, so the formatted lists can look the same.
+    fieldComparators: { tools: (value: unknown) => JSON.stringify(value) },
   },
 };
 

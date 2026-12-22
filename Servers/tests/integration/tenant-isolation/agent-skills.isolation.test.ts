@@ -1,14 +1,16 @@
 /**
- * Row-level security on the agent skill tables.
+ * Agent skills across organizations: row-level security on the tables, then
+ * every /api/v1/agent-skills route called by another organization.
  *
  * PostgreSQL does not apply RLS to the table owner, which the isolation pack
- * runs as, so these tests SET LOCAL ROLE to the non-owner runtime role, like
+ * runs as, so the row-level tests SET LOCAL ROLE to the non-owner runtime role, like
  * mcp-call-logs-rls-policies.test.ts.
  */
 
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../../database/db";
 import { cleanupDatabase, seedTwoOrgsAndUsers, type TwoOrgsSeed } from "../helpers";
+import { makeRequest, seedTwoTenantContexts, type TenantContext } from "./tenantIsolation.harness";
 
 jest.setTimeout(60_000);
 
@@ -145,5 +147,144 @@ describe("Agent skills tenant isolation", () => {
       ];
     });
     expect(touched).toEqual([]);
+  });
+});
+
+describe("Agent skills routes across organizations", () => {
+  const BASE = "/api/v1/agent-skills";
+  const body = { description: "Reads invoices.", content: "# Invoices" };
+  let owner: TenantContext;
+  let attacker: TenantContext;
+
+  beforeAll(async () => {
+    await cleanupDatabase();
+    ({ owner, attacker } = await seedTwoTenantContexts());
+  });
+
+  afterAll(async () => {
+    await cleanupDatabase();
+    await sequelize.query(`DELETE FROM agent_primitives`);
+  });
+
+  /** An approved skill with a second version in the state each route needs. */
+  async function seedApproved(ctx: TenantContext, name: string) {
+    const created = await ctx.request.post(BASE).send({ name, ...body });
+    expect(created.status).toBe(201);
+    const id = created.body.data.id as number;
+    const first = `${BASE}/${id}/versions/${created.body.data.versions[0].id}`;
+    expect((await ctx.request.post(`${first}/submit`).send({ revision: 1 })).status).toBe(200);
+    expect((await ctx.request.post(`${first}/approve`).send({ revision: 2 })).status).toBe(200);
+    const second = await ctx.request.post(`${BASE}/${id}/versions`);
+    expect(second.status).toBe(201);
+    return { id, version: `${BASE}/${id}/versions/${second.body.data.versions[0].id}` };
+  }
+
+  const addAgent = (orgId: number, name: string) =>
+    insertReturningId(
+      `INSERT INTO agent_primitives (organization_id, primitive_type, external_id, display_name)
+       VALUES (:orgId, 'agent', :name, :name)`,
+      { orgId, name },
+    );
+
+  async function snapshot() {
+    const rows: unknown[] = [];
+    for (const table of TABLES) {
+      rows.push(
+        await sequelize.query(
+          `SELECT * FROM ${table} WHERE organization_id = :orgId ORDER BY 1, 2, 3`,
+          { replacements: { orgId: owner.orgId }, type: QueryTypes.SELECT },
+        ),
+      );
+    }
+    return rows;
+  }
+
+  it("answers 404 on every route and changes nothing, while the same requests work for the owner", async () => {
+    const { id, version } = await seedApproved(owner, "Invoices");
+    const agentId = await addAgent(owner.orgId, "Owner agent");
+    // In the order in which each request also succeeds for the owner.
+    const requests: Array<
+      ["GET" | "POST" | "PUT" | "PATCH" | "DELETE", string, Record<string, unknown>?]
+    > = [
+      ["GET", `${BASE}/${id}`],
+      ["GET", `${BASE}/${id}/history`],
+      ["PATCH", `${BASE}/${id}`, { name: "Renamed" }],
+      ["PATCH", version, { revision: 1, content: "Changed" }],
+      ["POST", `${version}/submit`, { revision: 2 }],
+      ["POST", `${version}/withdraw`, { revision: 3 }],
+      ["POST", `${version}/submit`, { revision: 4 }],
+      ["POST", `${version}/send-back`, { revision: 5, note: "Again." }],
+      ["POST", `${version}/submit`, { revision: 6 }],
+      ["POST", `${version}/approve`, { revision: 7 }],
+      ["PUT", `${BASE}/${id}/agents`, { agent_ids: [] }],
+      ["POST", `${BASE}/${id}/retire`],
+      ["POST", `${BASE}/${id}/restore`],
+      ["POST", `${BASE}/${id}/versions`],
+    ];
+
+    const before = await snapshot();
+    for (const [method, url, payload] of [...requests, ["DELETE", version] as const]) {
+      const res = await makeRequest(attacker.request, method, url, payload);
+      expect([method, url, res.status, res.body.data]).toEqual([
+        method,
+        url,
+        404,
+        "Skill not found",
+      ]);
+    }
+    const linked = await attacker.request
+      .put(`${BASE}/${id}/agents`)
+      .send({ agent_ids: [agentId] });
+    expect(linked.status).toBe(404);
+    expect(await snapshot()).toEqual(before);
+
+    for (const [method, url, payload] of requests) {
+      const res = await makeRequest(owner.request, method, url, payload);
+      expect([method, url, res.status < 300]).toEqual([method, url, true]);
+    }
+    const open = (await owner.request.get(`${BASE}/${id}`)).body.data.versions[0];
+    expect((await owner.request.delete(`${BASE}/${id}/versions/${open.id}`)).status).toBe(200);
+  });
+
+  it("lists only the caller's skills, whatever the filters name", async () => {
+    const { id } = await seedApproved(owner, "Listed");
+    const agentId = await addAgent(owner.orgId, "Listed agent");
+    expect(
+      (await owner.request.put(`${BASE}/${id}/agents`).send({ agent_ids: [agentId] })).status,
+    ).toBe(200);
+    for (const query of ["", "?search=Listed", `?owner=${owner.userId}`, `?agent=${agentId}`]) {
+      const own = await owner.request.get(`${BASE}${query}`);
+      expect(own.body.data.map((skill: { id: number }) => skill.id)).toContain(id);
+      const foreign = await attacker.request.get(`${BASE}${query}`);
+      expect([foreign.status, foreign.body.data]).toEqual([200, []]);
+    }
+  });
+
+  it("stamps the caller's organization and refuses foreign owner and agent ids", async () => {
+    const created = await owner.request
+      .post(BASE)
+      .send({ name: "Stamped", ...body, organization_id: attacker.orgId });
+    expect(created.status).toBe(201);
+    const [row] = await sequelize.query(
+      `SELECT s.organization_id AS skill, v.organization_id AS version
+         FROM agent_skills s JOIN agent_skill_versions v ON v.skill_id = s.id WHERE s.id = :id`,
+      { replacements: { id: created.body.data.id }, type: QueryTypes.SELECT },
+    );
+    expect(row).toEqual({ skill: owner.orgId, version: owner.orgId });
+
+    const { id } = await seedApproved(owner, "Foreign ids");
+    const foreignAgent = await addAgent(attacker.orgId, "Foreign agent");
+    const before = await snapshot();
+    const ownerRes = await owner.request.patch(`${BASE}/${id}`).send({ owner_id: attacker.userId });
+    const agentRes = await owner.request
+      .put(`${BASE}/${id}/agents`)
+      .send({ agent_ids: [foreignAgent] });
+    expect([ownerRes.status, agentRes.status]).toEqual([400, 400]);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it("lets two organizations approve the same name", async () => {
+    await seedApproved(owner, "Shared name");
+    await seedApproved(attacker, "Shared name");
   });
 });

@@ -61,6 +61,7 @@ import mcpOAuthRoutes from "./mcpOAuth.route";
 import mcpCallsRoutes from "./mcp-calls.route";
 import frameworkEvidenceSuggestionsRoutes from "./frameworkEvidenceSuggestions.route";
 import copilotUsageRoutes from "./copilotUsage.route";
+import agentSkillsRoutes from "./agentSkills.route";
 
 const router = express.Router();
 
@@ -183,5 +184,8 @@ router.use("/mcp-calls", mcpCallsRoutes);
 // Copilot usage extension: the Microsoft 365 connection, teams, settings and
 // reviewers. Gated per org with requireExtensionEnabled inside the router.
 router.use("/copilot-usage", copilotUsageRoutes);
+// Agent skill registry: skills, their versions and approval, and the agents
+// that use them. The legacy /api/agent-primitives router is frozen.
+router.use("/agent-skills", agentSkillsRoutes);
 
 export default router;
