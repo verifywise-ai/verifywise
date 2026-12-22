@@ -254,6 +254,20 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'skill-second-approver',
+      level: 2,
+      text: 'Second person for skill approval',
+    },
+    {
+      type: 'paragraph',
+      text: 'In the **Features** section in Settings, turn on **Require a second person to approve skills** to stop people from approving their own work on agent skills. Whoever created, last edited or submitted a skill version then cannot approve it, but an Admin can still send it back. The setting is off by default and applies at once, also to versions already in review. Only Admins can open this section.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Have at least two Admins before you turn it on. A single Admin cannot approve the skill versions they worked on. The **AI agents** article describes how skills are reviewed.',
+    },
+    {
+      type: 'heading',
       id: 'search-api-key',
       level: 2,
       text: 'Search API key for vendor research',

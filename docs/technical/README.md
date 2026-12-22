@@ -63,6 +63,7 @@ Deep-dive into specific feature areas. Each document covers data models, API end
 | [Post-Market Monitoring](./domains/post-market-monitoring.md) | Monitoring cycles, notifications, reports |
 | [Vendors](./domains/vendors.md) | Third-party vendor management |
 | [Models](./domains/models.md) | AI model inventory and lifecycle |
+| [Agent registry](./domains/agent-registry.md) | Agent skills: versions, review, visibility |
 | [Policies](./domains/policies.md) | Policy manager, templates |
 | [Incidents](./domains/incidents.md) | Incident tracking and management |
 | [Evidence](./domains/evidence.md) | Evidence collection and management |

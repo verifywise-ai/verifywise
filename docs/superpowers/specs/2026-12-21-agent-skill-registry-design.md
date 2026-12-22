@@ -103,13 +103,17 @@ revoke a key, not delete it, when its activity should stay with the agent.
 **`agent_skill_change_history`**, **`agent_team_change_history`**: the tables
 the shared change history needs for each entity. As with the other history
 tables, the rows go when the skill or team is deleted, and the audit ledger
-keeps the entries when it is on. Approved skills cannot be deleted, so their
-history always stays.
+keeps the entries when it is on. An approved skill cannot be deleted, so its
+history is never lost that way. An organization's own audit retention period
+does prune `agent_skill_change_history`, as it does every change history table.
+The version rows are not pruned: they keep who approved each version and when.
 
 **Owners who leave.** A user can belong to several organizations, so leaving one
 does not always delete the account. `agent_skills.owner_id` and
 `agent_teams.owner_id` are added to `clearOrganizationReferencesToUser`
 (`Servers/utils/user.utils.ts`). A record without an owner shows "No owner".
+Deleting an account clears who submitted and who approved on the version rows,
+as in the other user columns of the database. The dates stay.
 
 ### 2. Skill lifecycle
 

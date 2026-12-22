@@ -218,8 +218,8 @@ export const collections: Collection[] = [
       {
         id: 'agent-discovery',
         title: 'AI agents',
-        description: 'Discover and manage service accounts, technical users, and system identities across connected source systems.',
-        keywords: ['agent', 'ai agents', 'discovery', 'service account', 'identity', 'technical user', 'non-human', 'permissions', 'owners'],
+        description: 'Discover and manage service accounts, technical users, and system identities across connected source systems, and review the skills your agents use.',
+        keywords: ['agent', 'ai agents', 'discovery', 'service account', 'identity', 'technical user', 'non-human', 'permissions', 'owners', 'skill', 'skills', 'skill.md', 'approve', 'version'],
       },
       {
         id: 'project-overview',
@@ -991,7 +991,7 @@ export const collections: Collection[] = [
         id: 'organization-settings',
         title: 'Organization settings',
         description: 'Set your organization name and branding, and connect an MCP client.',
-        keywords: ['organization', 'settings', 'name', 'logo', 'branding', 'mcp', 'claude code', 'api token'],
+        keywords: ['organization', 'settings', 'name', 'logo', 'branding', 'mcp', 'claude code', 'api token', 'features', 'second person', 'skill approval'],
       },
       {
         id: 'user-management',
