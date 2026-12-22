@@ -390,29 +390,40 @@ async def start_tool_check(db, org_id: int, server_id: int) -> Optional[dict]:
 
 
 async def notice_is_recent(db, org_id: int, server_id: int, quiet_seconds: int) -> bool:
-    """Whether the server's last notice is younger than ``quiet_seconds`` and a
-    definition that was announced and is still offered waits for a decision."""
+    """Whether the server's last notice is younger than ``quiet_seconds``. What it
+    offers now does not matter: a server that changes on every read would
+    otherwise be announced every time. end_quiet_period ends the wait early."""
     result = await db.execute(
         text("""
-            SELECT EXISTS (
-                SELECT 1
-                FROM ai_gateway_mcp_servers s
-                JOIN ai_gateway_mcp_tools t
-                    ON t.server_id = s.id AND t.organization_id = s.organization_id
-                JOIN ai_gateway_mcp_tool_definitions d
-                    ON d.id = t.offered_definition_id AND d.organization_id = t.organization_id
-                WHERE s.organization_id = :org_id
-                  AND s.id = :server_id
-                  AND s.last_tool_notice_at > NOW() - make_interval(secs => :quiet_seconds)
-                  AND t.is_active
-                  AND t.review_state IN ('new', 'changed')
-                  AND d.decision IS NULL
-                  AND d.announced_at IS NOT NULL
-            )
+            SELECT last_tool_notice_at > NOW() - make_interval(secs => :quiet_seconds)
+            FROM ai_gateway_mcp_servers
+            WHERE organization_id = :org_id AND id = :server_id
         """),
         {"org_id": org_id, "server_id": server_id, "quiet_seconds": quiet_seconds},
     )
     return bool(result.scalar())
+
+
+async def end_quiet_period(db, org_id: int, server_id: int) -> None:
+    """Forget the server's last notice when none of its tools waits for review,
+    so that the next change is announced at once."""
+    await db.execute(
+        text("""
+            UPDATE ai_gateway_mcp_servers s
+            SET last_tool_notice_at = NULL
+            WHERE s.organization_id = :org_id
+              AND s.id = :server_id
+              AND s.last_tool_notice_at IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM ai_gateway_mcp_tools t
+                  WHERE t.organization_id = s.organization_id
+                    AND t.server_id = s.id
+                    AND t.is_active
+                    AND t.review_state IN ('new', 'changed')
+              )
+        """),
+        {"org_id": org_id, "server_id": server_id},
+    )
 
 
 async def mark_announced(
@@ -678,6 +689,8 @@ async def decide_definitions(
                 actor_name=actor_name,
             )
             await insert_tool_log(db, org_id, tool["server_id"], entry)
+        for decided_id in sorted(set(servers.values())):
+            await end_quiet_period(db, org_id, decided_id)
 
         updated = await get_decided_tools(db, org_id, tool_ids)
         await db.commit()

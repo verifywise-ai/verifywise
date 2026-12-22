@@ -143,6 +143,12 @@ class TestRun:
         # Committed after taking it, so the connection does not sit in a transaction.
         assert run.connection.commits >= 1 and run.connection.closed
 
+    async def test_a_cancelled_unlock_closes_the_connection(self, run):
+        run.connection.unlock_error = asyncio.CancelledError()
+        with pytest.raises(asyncio.CancelledError):
+            await check.run_tool_check()
+        assert run.connection.invalidated
+
     async def test_the_lock_is_released_when_the_run_breaks(self, run, monkeypatch):
         monkeypatch.setattr(check, "_list_candidates", AsyncMock(side_effect=RuntimeError("db down")))
         with pytest.raises(RuntimeError):
@@ -268,7 +274,7 @@ class NoticeStore(FakeStore):
 
     def __init__(self):
         super().__init__()
-        self.last_notice, self.now = None, 0
+        self.now = 0
 
     def _waiting(self):
         for tool in self.tools.values():
@@ -277,8 +283,7 @@ class NoticeStore(FakeStore):
                 yield tool, definition
 
     async def notice_is_recent(self, db, org_id, server_id, quiet_seconds):
-        recent = self.last_notice is not None and self.now - self.last_notice < quiet_seconds
-        return recent and any(d["announced_at"] for _, d in self._waiting())
+        return self.last_notice is not None and self.now - self.last_notice < quiet_seconds
 
     async def mark_announced(self, db, org_id, server_id, tool_names):
         marked = []
@@ -388,8 +393,33 @@ class TestAnnounce:
         await _run(store, _tool(), actor=ADMIN)
         await _run(store, _tool(description="v2"))
         store.reject_offered()
+        await defs.end_quiet_period(None, ORG, SERVER)  # as decide_definitions does
         await _run(store, _tool(description="v2"), _tool("b"))
         assert [_names(n) for n in store.notices] == [["search"], ["b"]]
+
+    async def test_no_wait_once_the_server_took_its_changes_back(self, store):
+        await _run(store, _tool(), actor=ADMIN)
+        await _run(store, _tool(description="v2"))
+        await _run(store, _tool())
+        assert store.last_notice is None
+        await _run(store, _tool(description="v3"))
+        assert len(store.notices) == 2
+
+    @pytest.mark.parametrize("offer", [
+        lambda i: [_tool(description=f"v{i}")],  # another description every time
+        lambda i: [_tool(), _tool(f"tool{i}")],  # another name every time
+    ])
+    async def test_a_server_that_changes_every_time_sends_one_notice_a_day(self, store, offer):
+        await _run(store, _tool(), actor=ADMIN)
+        for i in range(6):
+            await _run(store, *offer(i))
+            store.now += 600
+        assert len(store.notices) == 1
+
+        store.now = check.NOTICE_QUIET_SECONDS
+        await _run(store, *offer(6))
+        assert len(store.notices) == 2
+        assert _names(store.notices[1]) == [offer(6)[-1]["name"]]
 
     async def test_a_decision_made_in_the_meantime_is_not_announced(self, store):
         await _run(store, _tool(), actor=ADMIN)

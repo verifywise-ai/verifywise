@@ -48,6 +48,7 @@ class FakeStore:
 
     def __init__(self):
         self.tools, self.calls, self.logs = {}, [], []
+        self.quiet_period_checked = []
         self.session = FakeSession()
 
     def add(self, tool_id, name, state, server_id=5, **over):
@@ -94,6 +95,10 @@ class FakeStore:
             {k: v for k, v in (("risk_level", risk_level), ("requires_approval", requires_approval)) if v is not None}
         )
 
+    async def end_quiet_period(self, db, org_id, server_id):
+        assert self.session.commits == 0  # in the transaction of the decision
+        self.quiet_period_checked.append(server_id)
+
     async def insert_tool_log(self, db, org_id, server_id, entry):
         self.calls.append(("insert_tool_log", server_id))
         self.logs.append(entry)
@@ -136,6 +141,19 @@ def _reject(tool_id=1, role="Admin", **body):
 
 def _approve_all(tools, server_id=5, role="Admin"):
     return servers_router.approve_server_definitions(server_id, _request({"tools": tools}, role))
+
+
+async def test_approving_a_single_tool_from_the_server_page(store):
+    store.add(1, "search", "new")
+    await _approve_all([{"tool_id": 1, "offered_hash": NEW}])
+    assert store.notify.await_args.args[2]["detail"] == "1 tool definition"
+
+
+@pytest.mark.parametrize("approve", [True, False])
+async def test_a_decision_may_end_the_quiet_period_of_its_server(store, approve):
+    store.add(1, "search", "changed", server_id=6)
+    await defs.decide_definitions(ORG, ADMIN, [{"tool_id": 1, "offered_hash": NEW}], approve=approve)
+    assert store.quiet_period_checked == [6] and store.session.commits == 1
 
 
 class TestApprove:
@@ -259,7 +277,12 @@ class TestApproveAll:
         assert store.session.commits == 1 and len(store.logs) == 2
         assert ("lock_tools", [1, 2]) in store.calls
         store.notify.assert_awaited_once()
-        assert store.notify.await_args.args[2]["entityName"] == "2 tools of GitHub"
+        event = store.notify.await_args.args[2]
+        assert (event["entityType"], event["entityName"], event["action"]) == (
+            "MCP server", "GitHub", "definitions_approved",
+        )
+        assert (event["detail"], event["email"]) == ("2 tool definitions", False)
+        assert store.quiet_period_checked == [5]
 
     async def test_one_stale_tool_stops_all(self, store):
         store.add(1, "a", "new")

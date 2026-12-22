@@ -466,6 +466,11 @@ async def test_regular_check_and_notice(env, monkeypatch):
     })
     assert await discover_and_announce(_tool("v2")) is False  # announced before
 
+    # Nor does a server that changes every time send more.
+    for text in ("v2a", "v2b", "v2"):
+        assert await discover_and_announce(_tool(text)) is False
+    assert await discover_and_announce(_tool("v1"), _tool("x", name="x")) is False
+
     # Within a day of the notice a new tool waits; its definition stays unmarked.
     assert await discover_and_announce(_tool("v2"), _tool("n", name="n")) is False
     assert (await env.definitions("n"))["n"]["announced_at"] is None
@@ -479,6 +484,16 @@ async def test_regular_check_and_notice(env, monkeypatch):
     await env.decide("t", "n")
     assert await discover_and_announce(_tool("v3"), _tool("n", name="n")) is True
     assert notify.await_count == 3
+
+    # A partial decision keeps the day; taking the changes back ends it.
+    assert await discover_and_announce(_tool("v3"), _tool("n2", name="n")) is False
+    await env.decide("t", approve=False)
+    assert await discover_and_announce(_tool("v3"), _tool("n3", name="n")) is False
+    assert await discover_and_announce(_tool("v2"), _tool("n", name="n")) is False
+    [row] = await env.rows("SELECT last_tool_notice_at FROM ai_gateway_mcp_servers WHERE id = :server")
+    assert row["last_tool_notice_at"] is None
+    assert await discover_and_announce(_tool("v2"), _tool("n4", name="n")) is True
+    assert notify.await_count == 4
 
 
 async def test_only_one_check_runs_at_a_time(monkeypatch):

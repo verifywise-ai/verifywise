@@ -42,6 +42,7 @@ class FakeStore:
         }
         self.tools, self.definitions, self.logs = {}, {}, []
         self.checked = 0
+        self.last_notice = None
         self.writes = 0
         self.commits = 0
         self._ids = iter(range(100, 10_000))
@@ -160,6 +161,10 @@ class FakeStore:
 
     async def prune_definitions(self, db, org_id, server_id):
         pass
+
+    async def end_quiet_period(self, db, org_id, server_id):
+        if not any(t["is_active"] and t["review_state"] in ("new", "changed") for t in self.tools.values()):
+            self.last_notice = None
 
     async def mark_tools_checked(self, db, org_id, server_id):
         self.checked += 1

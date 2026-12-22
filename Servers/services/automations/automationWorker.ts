@@ -737,7 +737,15 @@ export const createAutomationWorker = () => {
             const result = await aiGatewayRequest("POST", "/internal/mcp/tool-check", {
               timeoutMs: AI_GATEWAY_TOOL_CHECK_TIMEOUT_MS,
             });
-            logger.info(`AI Gateway MCP tool check: ${JSON.stringify(result)}`);
+            if (
+              result?.status === "busy" ||
+              result?.checked ||
+              result?.failed ||
+              result?.skipped_example ||
+              result?.notices
+            ) {
+              logger.info(`AI Gateway MCP tool check: ${JSON.stringify(result)}`);
+            }
           } catch (err) {
             logger.error(`AI Gateway MCP tool check failed: ${err}`);
           }

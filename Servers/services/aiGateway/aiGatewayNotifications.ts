@@ -35,6 +35,7 @@ const ACTION_TEXTS: Record<string, string> = {
   tool_change_mode_changed: "tool change setting changed",
   definition_approved: "definition approved",
   definition_rejected: "definition rejected",
+  definitions_approved: "definitions approved",
 };
 
 const MAX_LISTED_TOOLS = 10;
@@ -318,7 +319,7 @@ export async function notifyToolDefinitionsChanged(
             user_id: admin.id,
             type: NotificationType.AI_GATEWAY_CONFIG_CHANGE,
             title: `Tools changed on ${serverName}`,
-            message: lines.join("\n"),
+            message: lines.join("; "), // the notification bell shows one line
             entity_type: NotificationEntityType.AI_GATEWAY,
             action_url: actionUrl,
           },
@@ -429,6 +430,8 @@ export async function notifyConfigChange(
     } by ${changedByName}.`,
     definition_approved: `${changedByName} approved the definition of ${namedEntity}.`,
     definition_rejected: `${changedByName} rejected the definition of ${namedEntity}.`,
+    // detail holds the count: "3 tool definitions"
+    definitions_approved: `${changedByName} approved ${event?.detail || "tool definitions"} on ${namedEntity}.`,
     tool_change_mode_changed: `${changedByName} changed what happens when a tool changes on ${namedEntity}: ${toolChangeMode(
       event?.oldMode,
     )} -> ${toolChangeMode(event?.newMode)}.`,

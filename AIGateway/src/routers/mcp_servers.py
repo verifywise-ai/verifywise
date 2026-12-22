@@ -553,10 +553,10 @@ async def approve_server_definitions(server_id: int, request: Request) -> Any:
         return stale_offer_response(error)
 
     # One notice for the whole review; the Agent Control log names every tool.
-    what = tools[0]["tool_name"] if len(tools) == 1 else f"{len(tools)} tools of {server['name']}"
+    detail = "1 tool definition" if len(tools) == 1 else f"{len(tools)} tool definitions"
     await notify_config_change(
         org_id,
         user_id,
-        config_event("mcp_tool", "definition_approved", what),
+        config_event("mcp_server", "definitions_approved", server["name"], server_id, detail=detail),
     )
     return {"tools": tools}

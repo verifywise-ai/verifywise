@@ -168,7 +168,7 @@ describe("aiGatewayNotifications", () => {
       const [organizationId, notice, sendEmail, email] = mockSendInApp.mock.calls[0];
       expect(organizationId).toBe(1);
       expect(notice.title).toBe("Tools changed on Docs");
-      expect(notice.message).toBe(LINES.join("\n"));
+      expect(notice.message).toBe(LINES.join("; "));
       expect(notice.action_url).toMatch(/\/ai-gateway\/mcp\/tools\?server=5&review=1$/);
       expect(sendEmail).toBe(true);
       expect(email!.template).toBe("ai-gateway-tools-changed.mjml");
@@ -190,7 +190,7 @@ describe("aiGatewayNotifications", () => {
     it("counts the tools that are not listed", async () => {
       await notifyToolDefinitionsChanged(1, null, change({ more: 3 }));
 
-      expect(mockSendInApp.mock.calls[0][1].message).toBe([...LINES, "and 3 more"].join("\n"));
+      expect(mockSendInApp.mock.calls[0][1].message).toBe([...LINES, "and 3 more"].join("; "));
     });
 
     it("lists at most 10 tools", async () => {
@@ -201,7 +201,7 @@ describe("aiGatewayNotifications", () => {
       }));
       await notifyToolDefinitionsChanged(1, null, change({ tools, more: 1 }));
 
-      const lines = (mockSendInApp.mock.calls[0][1].message as string).split("\n");
+      const lines = (mockSendInApp.mock.calls[0][1].message as string).split("; ");
       expect(lines).toHaveLength(11);
       expect(lines[10]).toBe("and 3 more");
     });
@@ -413,6 +413,14 @@ describe("aiGatewayNotifications", () => {
         "MCP tool definition rejected",
         'Jane Doe rejected the definition of MCP tool "search".',
       ],
+      ...[
+        ["1 tool definition", "MCP server definitions approved"],
+        ["3 tool definitions", "MCP server definitions approved"],
+      ].map(([detail, title]) => [
+        { entityType: "MCP server", entityName: "Docs", action: "definitions_approved", detail },
+        title,
+        `Jane Doe approved ${detail} on MCP server "Docs".`,
+      ]),
       [
         {
           entityType: "MCP server",

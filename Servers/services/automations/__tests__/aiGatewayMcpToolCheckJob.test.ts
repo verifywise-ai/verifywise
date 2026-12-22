@@ -58,6 +58,37 @@ describe("automation worker job ai_gateway_mcp_tool_check", () => {
     );
   });
 
+  const empty = {
+    status: "ok",
+    checked: 0,
+    failed: 0,
+    skipped_example: 0,
+    remaining: 0,
+    notices: 0,
+  };
+
+  it("logs nothing when there was nothing to check", async () => {
+    mockGateway.mockResolvedValue(empty);
+
+    await runJob();
+
+    expect(logger.info).not.toHaveBeenCalledWith(expect.stringContaining("MCP tool check"));
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it.each([{ status: "busy" }, { failed: 1 }, { skipped_example: 1 }, { notices: 1 }])(
+    "logs the summary of a run with %j",
+    async (over) => {
+      mockGateway.mockResolvedValue({ ...empty, ...over });
+
+      await runJob();
+
+      expect(logger.info).toHaveBeenCalledWith(
+        `AI Gateway MCP tool check: ${JSON.stringify({ ...empty, ...over })}`,
+      );
+    },
+  );
+
   it("logs a failure and completes", async () => {
     mockGateway.mockRejectedValue(new Error("gateway down"));
 

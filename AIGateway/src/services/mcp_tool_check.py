@@ -30,7 +30,8 @@ CHECK_SERVER_SECONDS = 10
 # job waits. The servers left over are first in line in the next run.
 CHECK_RUN_SECONDS = 240
 
-# While announced changes wait for a decision, further ones wait this long.
+# After a notice about a server, further changes wait this long, unless every
+# tool of it was dealt with before.
 NOTICE_QUIET_SECONDS = 86_400
 NOTICE_MAX_TOOLS = 10
 
@@ -59,10 +60,14 @@ async def _run_lock():
                 try:
                     await connection.execute(text("SELECT pg_advisory_unlock(:key)"), key)
                     await connection.commit()
-                except Exception:  # noqa: BLE001 — the work of the run is done
-                    # Back in the pool it could keep the lock; closed, it cannot.
-                    logger.exception("Could not release the MCP tool check lock")
+                except BaseException as error:
+                    # Also on cancellation: back in the pool the connection could
+                    # keep the lock; closed, it cannot.
                     await connection.invalidate()
+                    if not isinstance(error, Exception):
+                        raise
+                    # The work of the run is done, so it does not fail for this.
+                    logger.exception("Could not release the MCP tool check lock")
 
 
 async def _list_candidates() -> list[dict]:
@@ -133,10 +138,11 @@ async def announce(
     """Tell the organization's Admins, except ``exclude_user_id``, about the
     definitions in ``review["to_announce"]``. Returns whether a notice was sent.
 
-    Each definition is announced once between two approvals. While announced ones
-    wait for a decision, others are held back until the last notice is a day old;
-    they stay unmarked, so a later discovery sends them. The marks are committed
-    before the notice goes out and stay if sending fails."""
+    Each definition is announced once between two approvals. For a day after a
+    notice nothing more is sent about the server, unless none of its tools was
+    left waiting for review in between; what is held back stays unmarked, so a
+    later discovery sends it. The marks are committed before the notice goes out
+    and stay if sending fails."""
     names = [tool["tool_name"] for tool in review["to_announce"]]
     if not names:
         return False
