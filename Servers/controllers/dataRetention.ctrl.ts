@@ -28,6 +28,7 @@ import { COPILOT_USAGE_KEY } from "../extensions/copilot-usage/copilotUsage.cons
 import { readRetentionDays } from "../extensions/copilot-usage/settings.service";
 import { isExtensionEnabledForOrganization } from "../middleware/requireExtensionEnabled.middleware";
 import { requestHasPermission } from "../utils/rolePermissions.utils";
+import { isLogExportEnabled } from "../utils/logExportSwitch.utils";
 import { getServerLogRetentionDays } from "../utils/logger/logRetention";
 import logger from "../utils/logger/fileLogger";
 import {
@@ -203,11 +204,14 @@ export async function getDataRetention(req: Request, res: Response): Promise<any
     const agentUnavailable =
       gatewayUnavailable || deploymentAgentDays === null || agentMinDays === null;
     // The effective period the cleanup applies: an organization's own period
-    // is raised to the floor; the deployment default never is.
+    // is raised to the floor; the deployment default never is. An own period
+    // of 0 keeps the logs indefinitely and is never raised.
     const agentDays =
-      ownAgentDays !== null
-        ? Math.max(ownAgentDays, agentMinDays ?? 0)
-        : (deploymentAgentDays ?? 0);
+      ownAgentDays === 0
+        ? 0
+        : ownAgentDays !== null
+          ? Math.max(ownAgentDays, agentMinDays ?? 0)
+          : (deploymentAgentDays ?? 0);
 
     /** A row whose settings could not be read: shown as unavailable. */
     const unavailableRow = (
@@ -336,6 +340,8 @@ export async function getDataRetention(req: Request, res: Response): Promise<any
       STATUS_CODE[200]({
         rows,
         auditPrunedThrough: checkpoint ? { cutoff: checkpoint.cutoff } : null,
+        // Removed records stay in the customer's locked bucket (Helm logExport).
+        lockedCopy: isLogExportEnabled(),
       }),
     );
   } catch (error) {

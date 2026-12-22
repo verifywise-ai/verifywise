@@ -1,61 +1,28 @@
-# Multi-Agent Plan: Dependabot PR Consolidation
+# Multi-Agent Plan: Consolidate Chart Libraries & Unify Styling (#4647 Item 4)
 
-## Summary
-Consolidate the 18 open Dependabot PRs (`label:dependencies`) targeting `develop` into a single, coherent, CI-verified PR on branch `chore/dependabot-consolidation`.
+## Objective
+Deliver item 4 of #4647 ("Consolidate chart libraries and unify styling") as a single, low-risk PR on branch `perf/4647-consolidate-charts-styling`.
 
-## Roster & Roles Engaged
-- **Leadership & Strategy:** CTO, Director of Engineering (scope & risk alignment)
-- **Engineering:** Technical Lead, Software Architect, Senior Backend Developers (Python), Senior Frontend Developer, Full-Stack Developer
-- **Platform & Operations:** DevOps Engineer, DevSecOps Engineer, Release Manager
-- **Security & Compliance:** Application Security Engineer (CVE & breaking-change audit)
-- **Quality & Testing:** QA Engineer, Test Automation Engineer (shard & pytest validation)
+## Audit Findings (Multi-Agent Discovery)
+- **Plotly:** `plotly.js-basic-dist` and `react-plotly.js` have **zero imports** anywhere in the repo (last used by the removed Bias & Fairness module). Dead weight in `package.json` and `node_modules` (~2.95 MB).
+- **MUI X-Charts:** `@mui/x-charts` also has **zero imports** — all charts were migrated to **Recharts** in March 2026 and centralized via `VWCharts.tsx`. The team decided to standardize on Recharts.
+- **`vendor-charts` bundle (662 KB):** Contains ~460 KB of Recharts + ~200 KB of `html2canvas` (an unused optional dependency of `jspdf` eagerly captured by the `vendor-charts` regex). Removing `html2canvas` from the regex yields a ~30% chunk drop.
+- **Styling:** `styled-components` has only 2 remaining files (`RadioGroup/RadioElement/index.tsx` runtime + `ApprovalWorkflows/style.ts` type-only), and `@mui/styled-engine-sc` is unused.
 
-## PR Analysis Matrix (18 PRs)
+## Task Board & Return Points
+1. [x] Create branch from `origin/develop` and publish plan (`852567e749`).
+2. [x] Remove dead dependencies (`plotly.js-basic-dist`, `react-plotly.js`, `@mui/x-charts`, `@mui/styled-engine-sc`) from `Clients/package.json` + lockfile (`6c9f298a59`).
+3. [x] Eliminate `styled-components` (`RadioElement` → MUI `styled`, `ApprovalWorkflows/style.ts` → `React.CSSProperties`, remove dep, add ESLint `no-restricted-imports` guard) (`b931dcecd1`).
+4. [x] Slim `vendor-charts` (drop `html2canvas` from regex; clean `x-charts` from `vendor-mui-x`) and re-baseline `bundle-budgets.json` (`e42af5de6a`).
+5. [x] Update docs (`docs/technical/frontend/overview.md`, `docs/technical/architecture/overview.md`, `docs/technical/frontend/styling.md`) to reflect Recharts + Emotion/`sx` standardization (`0be9497f10`).
+6. [x] Validate: `npm run typecheck` (0 errors), ESLint on changed files (0 errors), targeted Vitest (6 files / 34 tests passed), `npm run build-dev` (5.78s), `npm run bundle:check` (all 539 chunks within budget).
+7. [x] Open PR [#5743](https://github.com/verifywise-ai/verifywise/pull/5743), check off #4647 item 4 (issue stays open for items 5–10), wait for green CI (all 20 active checks passed), and post mandatory review analysis.
 
-| PR | Package / Ecosystem | Update | Decision | Rationale |
-|---|---|---|---|---|
-| #5706 | Clients / Docker | `nginx` 1.31.10-alpine → 1.31.11-alpine | ✅ Include | Patch release; sole nginx stage in `Clients/Dockerfile` |
-| #5712 | EvaluationModule / pip | `transformers` >=5.27.0 | ⏸️ Hold (blocked upstream) | Requires `huggingface-hub>=2.4.0`, which requires `click>=8.4.2`; conflicts with `deepeval 4.3.7` (`click<8.4.0`) |
-| #5713 | EvaluationModule / pip | `cryptography` >=51.0.1 | ✅ Include | Compatible with all pins |
-| #5714 | EvaluationModule / pip | `ollama` >=0.6.5 | ✅ Include | API unchanged (`Client`, `generate`) |
-| #5715 | EvaluationModule / pip | `huggingface-hub` >=2.7.0,<2.7.1 | ⏸️ Hold (blocked upstream) | Requires `click>=8.4.2,<9.0.0`; conflicts with `deepeval 4.3.7` (`click<8.4.0`). Pin comment updated to re-validated state |
-| #5716 | EvaluationModule / pip | `openai` >=3.66.0 | ✅ Include | API unchanged (`OpenAI`, `DefaultHttpxClient`) |
-| #5717 | EvalServer / pip | `setuptools` 84.1.0 → 84.2.1 | ✅ Include | Clean resolution |
-| #5718 | EvalServer / pip | `redis` 8.1.0 → 8.2.0 | ✅ Include | Clean resolution; `redis.asyncio` API unchanged |
-| #5719 | EvalServer / pip | `reportlab` 4.4.10 → 5.1.3 | ✅ Include | Major bump; breaking changes (remote image trust, `_renderPM` removal) do not affect EvalServer's local Platypus PDF generation |
-| #5720 | AIGateway / pip | `litellm` 1.111.0 → 1.113.2 | ✅ Include | Allows `filelock>=3.16.1,<5` |
-| #5721 | AIGateway / pip | `opentelemetry-api` >=1.46.1,<1.47 | ✅ Include (combined) | Must be bumped in lockstep with sdk/exporter |
-| #5722 | AIGateway / pip | `filelock` >=4.5.0,<4.5.1 | ✅ Include | Allowed by `litellm 1.113.2` |
-| #5723 | AIGateway / pip | `opentelemetry-sdk` >=1.46.1,<1.47 | ✅ Include (combined) | Pins exact `opentelemetry-api==1.46.1` |
-| #5724 | AIGateway / pip | `opentelemetry-exporter-otlp-proto-http` >=1.46.1,<1.47 | ✅ Include (combined) | Resolves individual-bump `ResolutionImpossible` |
-| — | AIGateway / pip | `fastapi` >=0.165.0 → >=0.165.2 | 🔧 Guard bump | FastAPI 0.165.2 (PR #16881) fixes positional `get_logger()` call that breaks with OpenTelemetry 1.46 |
-| #5727 | Clients / npm | `frontend-minor-patch` group (37 updates) | ✅ Include | Minor/patch group; CI green |
-| #5728 | Clients / npm | `dotenv-webpack` ^9.0.0 → ^10.0.0 | ✅ Include | Node >=20 satisfied (repo requires >=22); shard 2/4 failure was an unreported transient flake |
-| All 18 | GitHub PR closure | Auto-close superseded PRs | ✅ Include | `Closes #...` keywords for all 18 PRs in PR body |
+## Bundle Evidence
+- `vendor-charts`: **662,092 B → 462,544 B** (−199,548 B, **−30.1%**). `html2canvas` (199,231 B) is now a separate lazy chunk only loaded if `jspdf.doc.html()` is ever called (VerifyWise never calls it).
+- Removed 5 direct dependencies (`plotly.js-basic-dist`, `react-plotly.js`, `@mui/x-charts`, `@mui/styled-engine-sc`, `styled-components`), pruning 22+ transitive packages from `node_modules`.
 
-## Task Board
-- [x] Phase 0–3: Fetch PRs, CI logs, and convene Python, Backend, and Frontend/DevOps specialist analysis
-- [x] Phase 5: Create branch `chore/dependabot-consolidation` from `origin/develop` and publish plan
-- [x] Phase 6A: Apply EvaluationModule safe updates and document upstream blockers (`a9e96c2c6e`)
-- [x] Phase 6B: Apply EvalServer updates and smoke-test PDF generation (`88bf6ea073`)
-- [x] Phase 6C: Apply AIGateway lockstep OpenTelemetry + FastAPI guard bump (`470816c561`)
-- [x] Phase 6D: Apply Clients npm group + `dotenv-webpack` 10 (`94bff603e7`) + nginx 1.31.11 (`a987f4c096`)
-- [x] Phase 7–8: Run local validation (pip dry-run/install, pytest, PDF smoke test, typecheck, build, unit shard 2/4)
-- [x] Phase 9–10: Create consolidated PR [#5739](https://github.com/verifywise-ai/verifywise/pull/5739), verify all CI checks pass, and deliver mandatory review analysis
-
-## Risk & Blocker Log
-1. **Upstream `deepeval` click cap:** `deepeval 4.3.7` (latest on PyPI) caps `click<8.4.0`, blocking `huggingface-hub>=1.16.3` and `transformers>=5.27.0` in EvaluationModule. Applying #5712 or #5715 causes `pip` `ResolutionImpossible`. Held with an updated comment in `EvaluationModule/requirements.txt`.
-2. **OpenTelemetry 1.46 + FastAPI:** FastAPI 0.165.0/0.165.1 crash with OpenTelemetry 1.46 (`get_logger()` keyword-only). Guarding with `fastapi>=0.165.2` in AIGateway (FastAPI 0.165.2 fixed via upstream PR #16881).
-3. **Pre-existing Windows-only AIGateway test quirk:** `tests/unit/test_unit_lookup_cache.py::test_every_function_that_writes_a_cached_table_invalidates_the_cache` compares hardcoded POSIX paths (`crud/virtual_keys.py`) against Windows backslash paths (`crud\virtual_keys.py`). Unrelated to dependency bumps; passes on Ubuntu CI.
-
-## Quality Dashboard & Change Log
-| Check | Scope | Result |
-|---|---|---|
-| `pip install --dry-run -r requirements.txt` | EvaluationModule | ✅ Clean (`cryptography 51.0.1`, `ollama 0.6.5`, `openai 3.68.0`) |
-| `pip install --dry-run` (CI-equivalent set) | AIGateway | ✅ Clean (`fastapi 0.168.0`, `litellm 1.113.2`, `filelock 4.5.0`, OTel `1.46.1`) |
-| `pip install --dry-run -r requirements.txt` | EvalServer | ✅ Clean (`reportlab 5.1.3` + `pillow 13.0.0`) |
-| ReportLab PDF smoke test (`SimpleDocTemplate`) | EvalServer | ✅ ReportLab 5.1.3 generated valid 1,409-byte PDF |
-| Self-contained pytest (`tests/unit`, cache/cost/encryption/proxy_auth) | AIGateway | ✅ 242 passed; 1 pre-existing Windows path-separator failure (see Risk #3) |
-| `npm run typecheck` | Clients | ✅ Passed |
-| `vitest run --shard=2/4` | Clients | ✅ 293 files / 3,368 tests passed |
-| `npm run build` (Vite) | Clients | ✅ Built in 3.99s |
+## Constraints
+- No changes to export paths (`xlsx`, `exceljs`, `jspdf`, Reporting downloads) — none depend on Plotly or Recharts DOM.
+- Preserve all chart visuals and behavior; no rewriting of working Recharts charts.
+- Commit and push every small, atomic step.

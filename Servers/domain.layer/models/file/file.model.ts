@@ -39,6 +39,7 @@ export type FileSource =
   | "Vendor assessment evidence"
   // Per-framework generic labels (mirror Servers/structures/*.source_labels)
   | "AI Ethics requirements"
+  | "Alberta POPA requirements"
   | "ALTAI assessment areas"
   | "Bahrain PDPL articles"
   | "CCPA requirements"
@@ -255,6 +256,7 @@ export class FileModel extends Model<File> {
       "Vendor assessment evidence",
       // Per-framework generic labels (mirror Servers/structures/*.source_labels)
       "AI Ethics requirements",
+      "Alberta POPA requirements",
       "ALTAI assessment areas",
       "Bahrain PDPL articles",
       "CCPA requirements",

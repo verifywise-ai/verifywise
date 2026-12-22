@@ -24,8 +24,22 @@ jest.mock("../../../services/vendorAssessments/email.service", () => ({
   sendCodeEmail: (...args: unknown[]) => mockSendCode(...args),
 }));
 
+// The shared setup (../setup) replaces the audit ledger and the in-app notifications with
+// stand-ins. This suite asserts both, so it runs the real ones: every append and every notice
+// here is awaited by the request that makes it, so nothing writes after the tables are emptied.
+// The two modules are also imported first, below: the setup registers its stand-ins when it is
+// loaded, and a module that is already loaded keeps the version it was loaded with.
+jest.mock("../../../utils/auditLedger.utils", () =>
+  jest.requireActual("../../../utils/auditLedger.utils"),
+);
+jest.mock("../../../services/inAppNotification.service", () =>
+  jest.requireActual("../../../services/inAppNotification.service"),
+);
+
 jest.setTimeout(90000);
 
+import "../../../utils/auditLedger.utils";
+import "../../../services/inAppNotification.service";
 import { QueryTypes } from "sequelize";
 import { sequelize } from "../../../database/db";
 import { cleanupDatabase } from "../helpers";
@@ -899,7 +913,14 @@ describe("vendor portal evidence", () => {
       "/api/file-manager/search?q=VENDORSECRET",
     ]) {
       const res = await admin.request.get(path);
-      expect([path, JSON.stringify(res.body).includes("VENDORSECRET")]).toEqual([path, false]);
+      // The search answers with the query it was asked; what counts is what it found.
+      const { query: _query, ...found } = res.body?.data ?? {};
+      const body = path.includes("/search") ? found : res.body;
+      expect([path, res.status, JSON.stringify(body).includes("VENDORSECRET")]).toEqual([
+        path,
+        200,
+        false,
+      ]);
     }
     for (const path of [
       `/api/file-manager/${stored.id}`,
