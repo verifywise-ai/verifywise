@@ -12,11 +12,14 @@ import asyncio
 import os
 import sys
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+
+from services.mcp_tool_definitions import ToolListError  # noqa: E402
 
 DB_NAME = os.getenv("TOOL_REVIEW_TEST_DB_NAME")
 pytestmark = [
@@ -185,7 +188,10 @@ async def test_life_of_a_tool(env):
     assert summaries[-1].startswith("Definition changed: t: description, annotations (")
     assert summaries[-1].endswith(") rejected before")
 
-    _, changes, _ = await env.discover()
+    with pytest.raises(ToolListError):
+        await env.discover()  # the regular check does not believe an empty list
+    assert (await env.tool())["is_active"] is True
+    _, changes, _ = await env.discover(actor=env.user)
     assert changes["removed"] == 1 and (await env.tool())["is_active"] is False
 
 
@@ -255,11 +261,18 @@ async def test_rows_without_a_definition(env):
     assert (row["definition_hash"], row["decision"], row["decided_by"]) == (None, "approved", None)
 
 
-async def test_one_failing_tool_leaves_nothing_behind(env):
+async def test_one_failing_tool_leaves_nothing_behind(env, monkeypatch):
     from sqlalchemy.exc import DBAPIError
 
+    insert_tool = env.defs.insert_tool
+
+    async def insert(db, org_id, server_id, tool_name):
+        # A name the column refuses; discovery itself no longer lets one through.
+        return await insert_tool(db, org_id, server_id, tool_name * 300 if tool_name == "n" else tool_name)
+
+    monkeypatch.setattr(env.defs, "insert_tool", insert)
     with pytest.raises(DBAPIError):
-        await env.discover(_tool(), _tool(name="n" * 300), actor=env.user)
+        await env.discover(_tool(), _tool(name="n"), actor=env.user)
     assert await env.rows("SELECT id FROM ai_gateway_mcp_tools WHERE server_id = :server") == []
     assert await env.logs() == []
 
@@ -381,6 +394,40 @@ async def test_approve_ends_open_requests_of_that_tool_only(env):
     assert await approvals.get_active_request(*args, "n", native=True)
 
 
+async def test_a_request_is_only_stored_for_the_definition_the_call_saw(env):
+    import crud.mcp_approvals as approvals
+
+    await env.discover(_tool("v1"), actor=env.user)
+    tool = await env.tool()
+    [key] = await env.rows(
+        "INSERT INTO ai_gateway_mcp_agent_keys (organization_id, key_hash, key_prefix, name) "
+        "VALUES (:org, 'h2', 'p', 'k') RETURNING id"
+    )
+    [expiry] = await env.rows("SELECT NOW() + INTERVAL '1 hour' AS at")
+    data = {
+        "agent_key_id": key["id"], "tool_id": tool["id"], "tool_name": "t", "arguments": {},
+        "arguments_hash": "h", "expires_at": expiry["at"], "approved_definition_id": tool["approved_definition_id"],
+    }
+    assert (await approvals.create_approval_request(env.org, data))["status"] == "pending"
+    await env.discover(_tool("v2"))
+    await env.decide("t")
+    with pytest.raises(approvals.DefinitionChanged):
+        await approvals.create_approval_request(env.org, data)
+    # The native hook stores requests without a tool.
+    native = {**data, "tool_id": None, "approved_definition_id": None}
+    assert (await approvals.create_approval_request(env.org, native))["tool_id"] is None
+
+
+async def test_accepted_at_upgrade_is_read_from_the_approved_definition(env):
+    import crud.mcp_tools as tools
+
+    await env.discover(_tool("v1"), actor=env.user)
+    assert [t["from_upgrade"] for t in await tools.get_all_tools(env.org)] == [False]
+    await env.rows("UPDATE ai_gateway_mcp_tool_definitions SET from_upgrade = TRUE WHERE organization_id = :org")
+    assert [t["from_upgrade"] for t in await tools.get_all_tools(env.org)] == [True]
+    assert [t["from_upgrade"] for t in await tools.get_tools_by_server(env.org, env.server)] == [True]
+
+
 async def test_approving_over_an_upgraded_definition(env):
     await env.discover(actor=env.user)
     await env.rows(
@@ -435,9 +482,9 @@ async def test_regular_check_and_notice(env, monkeypatch):
         # The database may hold servers of other organizations.
         return [c["id"] for c in await check._list_candidates() if c["organization_id"] == env.org]
 
-    async def discover_and_announce(*tools):
+    async def discover_and_announce(*tools, exclude=None):
         _, _, review = await env.discover(*tools)
-        return await check.announce(env.org, server, review, exclude_user_id=env.user)
+        return await check.announce(env.org, server, review, exclude_user_id=exclude)
 
     async def start():
         async with check.get_db() as db:
@@ -459,8 +506,16 @@ async def test_regular_check_and_notice(env, monkeypatch):
         assert await candidates() == [other["id"]] and await start() is None
         await env.rows(f"UPDATE ai_gateway_mcp_servers SET {column} = {on} WHERE id = :server")
 
+    # A discovery by an Admin marks what it found but does not start the quiet day.
+    assert await discover_and_announce(_tool("v0"), exclude=env.user) is True
+    assert notify.await_args.args[1] == env.user
+    assert (await env.definitions())["v0"]["announced_at"] is not None
+    [row] = await env.rows("SELECT last_tool_notice_at FROM ai_gateway_mcp_servers WHERE id = :server")
+    assert row["last_tool_notice_at"] is None
+    notify.reset_mock()
+
     assert await discover_and_announce(_tool("v2")) is True
-    assert notify.await_args.args == (env.org, env.user, {
+    assert notify.await_args.args == (env.org, None, {
         "server_id": env.server, "server_name": "s", "more": 0,
         "tools": [{"name": "t", "state": "changed", "held": True}],
     })
@@ -521,6 +576,7 @@ async def test_discovery_and_decision_run_one_after_the_other(monkeypatch):
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    import crud.mcp_approvals as approvals
     import crud.mcp_tool_definitions as defs
     import services.mcp_proxy_service as svc
 
@@ -608,7 +664,42 @@ async def test_discovery_and_decision_run_one_after_the_other(monkeypatch):
         decided, found = await finish_first(defs, lambda: approve(reviewed), svc, discover(_tool("v3")))
         assert not isinstance(decided, BaseException) and found[1]["unchanged"] == 1
         assert ((await tool())["review_state"], (await tool())["description"]) == ("approved", "v3")
+
+        # An agent's call asks for approval while the Admin approves v4.
+        [key] = await run(
+            "INSERT INTO ai_gateway_mcp_agent_keys (organization_id, key_hash, key_prefix, name) "
+            "VALUES (:org, 'race', 'p', 'k') RETURNING id", org=org,
+        )
+
+        async def request():
+            [row] = await run("SELECT id, approved_definition_id FROM ai_gateway_mcp_tools WHERE organization_id = :org", org=org)
+            data = {
+                "agent_key_id": key["id"], "tool_id": row["id"], "tool_name": "t", "arguments": {},
+                "arguments_hash": "h", "expires_at": datetime.now(timezone.utc) + timedelta(hours=1),
+                "approved_definition_id": row["approved_definition_id"],
+            }
+            return await approvals.create_approval_request(org, data)
+
+        async def open_requests():
+            return await run(
+                "SELECT id FROM ai_gateway_mcp_approval_requests WHERE organization_id = :org AND expires_at > NOW()", org=org
+            )
+
+        await discover(_tool("v4"))()
+        reviewed = await tool()
+        decided, asked = await finish_first(defs, lambda: approve(reviewed), approvals, request)
+        assert not isinstance(decided, BaseException) and isinstance(asked, approvals.DefinitionChanged)
+        assert await open_requests() == []
+
+        # The other way round, the decision ends the request.
+        await discover(_tool("v5"))()
+        reviewed = await tool()
+        asked, decided = await finish_first(approvals, request, defs, lambda: approve(reviewed))
+        assert asked["status"] == "pending" and not isinstance(decided, BaseException)
+        assert await open_requests() == []
     finally:
+        for table in ("ai_gateway_mcp_approval_requests", "ai_gateway_mcp_agent_keys"):
+            await run(f"DELETE FROM {table} WHERE organization_id = :org", org=org)
         for table in ("ai_gateway_mcp_tool_definitions", "ai_gateway_mcp_tools", "ai_gateway_mcp_servers"):
             await run(f"DELETE FROM {table} WHERE organization_id = :org", org=org)
         await run("DELETE FROM organizations WHERE id = :org", org=org)

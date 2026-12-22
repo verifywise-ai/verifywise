@@ -274,7 +274,8 @@ export default function MCPToolCatalogPage() {
   const renderReviewState = (tool: MCPTool) => {
     const chip = reviewChip(t, tool);
     if (!chip) return null;
-    if (!isAdmin) return <ReviewStateChip tool={tool} />;
+    // An approved tool has nothing to decide, so its chip is not a button.
+    if (!isAdmin || tool.accepted_at_upgrade) return <ReviewStateChip tool={tool} />;
     return (
       <ButtonBase
         disableRipple

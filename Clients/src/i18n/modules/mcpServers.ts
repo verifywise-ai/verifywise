@@ -30,6 +30,9 @@ export const de: Record<string, string> = {
   "Enter the server URL first": "Geben Sie zuerst die Server-URL ein",
   "Could not find the token URL": "Die Token-URL konnte nicht gefunden werden",
   "New": "Neu",
+  "Accepted at upgrade": "Beim Upgrade übernommen",
+  "This tool was already in use when definition checks were turned on. Nobody reviewed its definition.":
+    "Dieses Tool wurde bereits verwendet, als die Definitionsprüfungen eingeschaltet wurden. Niemand hat seine Definition geprüft.",
   "Changed, running": "Geändert, aktiv",
   "Removed": "Entfernt",
   "Not recorded before": "Zuvor nicht erfasst",
@@ -112,6 +115,9 @@ export const fr: Record<string, string> = {
   "Enter the server URL first": "Saisissez d'abord l'URL du serveur",
   "Could not find the token URL": "Impossible de trouver l'URL du jeton",
   "New": "Nouveau",
+  "Accepted at upgrade": "Accepté lors de la mise à niveau",
+  "This tool was already in use when definition checks were turned on. Nobody reviewed its definition.":
+    "Cet outil était déjà utilisé lorsque les vérifications des définitions ont été activées. Personne n'a examiné sa définition.",
   "Changed, running": "Modifié, en service",
   "Removed": "Supprimé",
   "Not recorded before": "Non enregistré auparavant",
@@ -196,6 +202,9 @@ export const es: Record<string, string> = {
   "Enter the server URL first": "Introduce primero la URL del servidor",
   "Could not find the token URL": "No se pudo encontrar la URL del token",
   "New": "Nuevo",
+  "Accepted at upgrade": "Aceptada al actualizar",
+  "This tool was already in use when definition checks were turned on. Nobody reviewed its definition.":
+    "Esta herramienta ya estaba en uso cuando se activaron las comprobaciones de definiciones. Nadie revisó su definición.",
   "Changed, running": "Modificado, en uso",
   "Removed": "Eliminado",
   "Not recorded before": "No registrado antes",

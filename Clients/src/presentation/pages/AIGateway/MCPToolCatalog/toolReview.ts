@@ -20,6 +20,8 @@ export interface MCPTool {
   /** Agents can run it now. */
   available?: boolean;
   needs_review?: boolean;
+  /** Approved when definition checks were turned on, not by a person. */
+  accepted_at_upgrade?: boolean;
   offered_hash?: string | null;
   /** Admins only. Null for a tool that was never approved. */
   approved_definition?: Record<string, unknown> | null;
@@ -36,11 +38,11 @@ export const RISK_LEVEL_ITEMS = [
 
 type Translate = (key: string) => string;
 
-/** The chip of a tool that is not approved; null for one that is. */
+/** The chip of a tool; null for one that a person approved. */
 export function reviewChip(
   t: Translate,
   tool: MCPTool,
-): { label: string; variant: ChipVariant } | null {
+): { label: string; variant: ChipVariant; tooltip?: string } | null {
   switch (tool.review_state) {
     case "new":
       return { label: t("New"), variant: "info" };
@@ -52,7 +54,15 @@ export function reviewChip(
     case "rejected":
       return { label: t("Rejected"), variant: "error" };
     default:
-      return null;
+      return tool.accepted_at_upgrade
+        ? {
+            label: t("Accepted at upgrade"),
+            variant: "default",
+            tooltip: t(
+              "This tool was already in use when definition checks were turned on. Nobody reviewed its definition.",
+            ),
+          }
+        : null;
   }
 }
 

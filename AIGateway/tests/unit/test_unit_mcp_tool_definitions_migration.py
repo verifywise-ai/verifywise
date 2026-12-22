@@ -77,10 +77,11 @@ def test_upgrade_creates_the_definitions_table(migration, monkeypatch):
         "decision VARCHAR(10) CHECK (decision IN ('approved', 'rejected'))",
         "decided_by INTEGER",
         "decided_at TIMESTAMP WITH TIME ZONE",
+        "from_upgrade BOOLEAN NOT NULL DEFAULT FALSE",
         "UNIQUE (tool_id, definition_hash)",
     ):
         assert fragment in sql
-    index = statements[_index(statements, "CREATE INDEX")]
+    index = statements[_index(statements, "CREATE INDEX IF NOT EXISTS idx_gw_mcp_tool_def_org_tool")]
     assert "ON ai_gateway_mcp_tool_definitions(organization_id, tool_id)" in index
 
 
@@ -99,6 +100,22 @@ def test_upgrade_adds_the_tool_columns_after_the_table(migration, monkeypatch):
     assert "hold_on_change BOOLEAN NOT NULL DEFAULT false" in sql
 
 
+@pytest.mark.parametrize("which", ["approved", "offered"])
+def test_the_references_to_a_definition_are_indexed(migration, monkeypatch, which):
+    """Deleting a definition looks up the tools that point at it."""
+    name = f"idx_gw_mcp_tool_{which}_def"
+    statements = _record(migration, monkeypatch, "upgrade")
+    index = _index(statements, f"CREATE INDEX IF NOT EXISTS {name} ")
+    assert index > _index(statements, "ALTER TABLE ai_gateway_mcp_tools")
+    column = f"{which}_definition_id"
+    assert f"ON ai_gateway_mcp_tools({column}) WHERE {column} IS NOT NULL" in statements[index]
+
+    statements = _record(migration, monkeypatch, "downgrade")
+    assert _index(statements, f"DROP INDEX IF EXISTS {name}") < _index(
+        statements, "ALTER TABLE ai_gateway_mcp_tools"
+    )
+
+
 def test_upgrade_accepts_the_existing_tools(migration, monkeypatch):
     statements = _record(migration, monkeypatch, "upgrade")
     insert = _index(statements, "INSERT INTO ai_gateway_mcp_tool_definitions")
@@ -110,7 +127,8 @@ def test_upgrade_accepts_the_existing_tools(migration, monkeypatch):
         "jsonb_build_object( 'name', t.tool_name, 'description', t.description, "
         "'inputSchema', t.input_schema )" in statements[insert]
     )
-    assert "'approved', NOW()" in statements[insert]
+    assert "decided_at, from_upgrade)" in statements[insert]
+    assert "'approved', NOW(), TRUE" in statements[insert]
     # The hash and the person stay NULL, and inactive tools are included.
     assert "definition_hash" not in statements[insert]
     assert "decided_by" not in statements[insert]

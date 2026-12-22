@@ -13,7 +13,8 @@ checked, tried and announced.
 
 Existing tools are accepted as they are: each gets one approved definition
 without a hash, because title, output schema and annotations were never stored.
-decided_by stays NULL, as no person approved it. Their servers get a baseline.
+decided_by stays NULL, as no person approved it, and from_upgrade is set, so the
+tools page can say so. Their servers get a baseline.
 
 A rollback (downgrade) first deactivates every tool that is held or blocked at
 that moment, so none opens to agents once the review state is gone. The stored
@@ -62,6 +63,7 @@ def upgrade() -> None:
             decision VARCHAR(10) CHECK (decision IN ('approved', 'rejected')),
             decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
             decided_at TIMESTAMP WITH TIME ZONE,
+            from_upgrade BOOLEAN NOT NULL DEFAULT FALSE,
             UNIQUE (tool_id, definition_hash)
         )
         """
@@ -83,11 +85,22 @@ def upgrade() -> None:
             ADD COLUMN IF NOT EXISTS hold_on_change BOOLEAN NOT NULL DEFAULT false
         """
     )
+    # Deleting a definition looks up the tools that reference it.
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_gw_mcp_tool_approved_def "
+        "ON ai_gateway_mcp_tools(approved_definition_id) "
+        "WHERE approved_definition_id IS NOT NULL"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_gw_mcp_tool_offered_def "
+        "ON ai_gateway_mcp_tools(offered_definition_id) "
+        "WHERE offered_definition_id IS NOT NULL"
+    )
     # Inactive tools too: one that returns is compared with what it was.
     op.execute(
         """
         INSERT INTO ai_gateway_mcp_tool_definitions
-            (organization_id, tool_id, definition, decision, decided_at)
+            (organization_id, tool_id, definition, decision, decided_at, from_upgrade)
         SELECT
             t.organization_id,
             t.id,
@@ -97,7 +110,8 @@ def upgrade() -> None:
                 'inputSchema', t.input_schema
             ),
             'approved',
-            NOW()
+            NOW(),
+            TRUE
         FROM ai_gateway_mcp_tools t
         """
     )
@@ -146,6 +160,8 @@ def downgrade() -> None:
           )
         """
     )
+    op.execute("DROP INDEX IF EXISTS idx_gw_mcp_tool_approved_def")
+    op.execute("DROP INDEX IF EXISTS idx_gw_mcp_tool_offered_def")
     op.execute(
         """
         ALTER TABLE ai_gateway_mcp_tools

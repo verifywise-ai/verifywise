@@ -24,7 +24,7 @@ from services.mcp_tool_definitions import ALERT, HOLD, ON_TOOL_CHANGE
 from utils.notifications import config_event, notify_config_change
 from utils.safe_outbound_url import UnsafeOutboundUrlError, assert_safe_outbound_url
 from crud.mcp_tool_definitions import StaleOffer, ToolNotFound, decide_definitions
-from routers.mcp_tools import json_object, reviewed_hash, stale_offer_response
+from routers.mcp_tools import MAX_ID, json_object, reviewed_hash, stale_offer_response
 import crud.mcp_servers as mcp_servers_crud
 
 logger = logging.getLogger(__name__)
@@ -53,9 +53,6 @@ REVIEW_NOTES_MAX = 1000
 APPROVAL_FIELDS = (
     "approval_status", "submitted_by", "submitted_at", "reviewed_by", "reviewed_at", "review_notes",
 )
-
-
-MAX_ID = 2**31 - 1  # ids are PostgreSQL integers
 
 
 def _check_on_tool_change(body: dict) -> None:

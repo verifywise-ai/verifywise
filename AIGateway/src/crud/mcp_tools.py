@@ -52,6 +52,7 @@ async def get_all_tools(
                     t.approved_definition_id,
                     t.offered_definition_id,
                     o.definition_hash AS offered_hash,
+                    a.from_upgrade,
                     CASE WHEN CAST(:with_definitions AS boolean) THEN a.definition END
                         AS approved_definition,
                     CASE WHEN CAST(:with_definitions AS boolean) THEN o.definition END
@@ -155,6 +156,7 @@ async def get_tools_by_server(
                     t.approved_definition_id,
                     t.offered_definition_id,
                     o.definition_hash AS offered_hash,
+                    a.from_upgrade,
                     CASE WHEN CAST(:with_definitions AS boolean) THEN a.definition END
                         AS approved_definition,
                     CASE WHEN CAST(:with_definitions AS boolean) THEN o.definition END

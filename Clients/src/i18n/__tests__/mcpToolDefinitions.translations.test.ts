@@ -32,6 +32,10 @@ const KEYS_BY_ROUTE: Record<string, string[]> = {
     "{count} tool needs review",
     "{count} tools need review",
   ],
+  "/ai-gateway/mcp/tools": [
+    "Accepted at upgrade",
+    "This tool was already in use when definition checks were turned on. Nobody reviewed its definition.",
+  ],
   "/ai-gateway/mcp/audit": LOG_KEYS,
   "/ai-gateway/mcp/agent-keys": LOG_KEYS,
 };

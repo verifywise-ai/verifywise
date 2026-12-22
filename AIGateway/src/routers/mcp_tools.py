@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from crud.mcp_tool_definitions import StaleOffer, ToolNotFound, decide_definitions
 from crud.mcp_tools import get_all_tools, get_tools_by_server, update_tool
 from services.mcp_tool_access import RISK_LEVELS
-from services.mcp_tool_definitions import CHANGED, NEW, definition_block
+from services.mcp_tool_definitions import APPROVED, CHANGED, NEW, definition_block
 from services.mcp_tool_names import exposed_name
 from utils.auth import get_org_id, get_role, get_user_id, require_admin
 from utils.notifications import config_event, notify_config_change
@@ -18,6 +18,8 @@ router = APIRouter(prefix="/mcp/tools", tags=["mcp-tools"])
 
 VALID_RISK_LEVELS = RISK_LEVELS
 
+MAX_ID = 2**31 - 1  # ids are PostgreSQL integers
+
 
 def _is_admin(request: Request) -> bool:
     return get_role(request) == "Admin"
@@ -25,11 +27,14 @@ def _is_admin(request: Request) -> bool:
 
 def _present(tool: dict, is_admin: bool) -> dict:
     """A listed tool with its review fields. Only Admins get the definitions: the
-    offered one is text from the server that nobody has accepted yet."""
+    offered one is text from the server that nobody has accepted yet.
+    accepted_at_upgrade: approved by migration a0027, not by a person."""
     out = dict(tool)
     if not is_admin:
         out.pop("approved_definition", None)
         out.pop("offered_definition", None)
+    from_upgrade = bool(out.pop("from_upgrade", False))
+    out["accepted_at_upgrade"] = from_upgrade and tool.get("review_state") == APPROVED
     active = bool(tool.get("is_active"))
     out["available"] = active and definition_block(tool) is None
     out["needs_review"] = active and tool.get("review_state") in (NEW, CHANGED)
@@ -157,6 +162,8 @@ async def patch_tool(tool_id: int, request: Request) -> Any:
 
 async def _decide(tool_id: int, request: Request, *, approve: bool) -> Any:
     require_admin(request)
+    if not 0 < tool_id <= MAX_ID:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tool not found")
 
     org_id = get_org_id(request)
     user_id = get_user_id(request)

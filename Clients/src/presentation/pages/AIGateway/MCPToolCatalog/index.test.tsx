@@ -101,6 +101,24 @@ describe("MCPToolCatalogPage", () => {
     });
   });
 
+  it.each(["Admin", "Auditor"])("marks tools accepted at the upgrade for %s", async (role) => {
+    auth.role = role;
+    mockLoad([
+      makeTool({ review_state: "approved", accepted_at_upgrade: true }),
+      makeTool({ id: 2, tool_name: "read", review_state: "approved", accepted_at_upgrade: false }),
+    ]);
+    renderWithProviders(<MCPToolCatalogPage />, { route: "/ai-gateway/mcp/tools" });
+
+    const chip = await screen.findByText("Accepted at upgrade");
+    expect(chip.closest("tr")).toHaveTextContent("search_docs");
+    // Nothing to decide, so it does not open the review.
+    expect(screen.queryByTestId("review-tool-1")).not.toBeInTheDocument();
+    fireEvent.mouseOver(chip);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "This tool was already in use when definition checks were turned on. Nobody reviewed its definition.",
+    );
+  });
+
   it("shows an empty state with tips and no filters when there are no tools", async () => {
     mockLoad([]);
     renderWithProviders(<MCPToolCatalogPage />, { route: "/ai-gateway/mcp/tools" });

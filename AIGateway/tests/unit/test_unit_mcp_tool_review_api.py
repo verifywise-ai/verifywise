@@ -333,6 +333,51 @@ async def test_only_admins_decide(store, role):
     assert store.calls == []
 
 
+@pytest.mark.parametrize("tool_id", [0, -1, 2**31, 10**30])
+@pytest.mark.parametrize("decide", [_approve, _reject])
+async def test_an_id_outside_the_range_is_not_found(store, decide, tool_id):
+    with pytest.raises(HTTPException) as error:
+        await decide(tool_id)
+    assert (error.value.status_code, error.value.detail) == (404, "Tool not found")
+    assert store.calls == []
+
+
+class TestApprovalRequest:
+    """A request for a call is only stored for the tool as the call found it."""
+
+    DATA = {"agent_key_id": 5, "tool_id": 2, "tool_name": "t", "arguments": {}, "approved_definition_id": 20}
+
+    def _session(self, monkeypatch, tool):
+        rows = SimpleNamespace(first=lambda: tool)
+        created = SimpleNamespace(first=lambda: {"id": 88})
+        session = FakeSession(
+            [SimpleNamespace(mappings=lambda: rows), SimpleNamespace(mappings=lambda: created)]
+        )
+        monkeypatch.setattr(approvals, "get_db", make_get_db(session))
+        return session
+
+    async def test_stored_while_the_definition_is_the_same(self, monkeypatch):
+        session = self._session(monkeypatch, {"approved_definition_id": 20})
+        assert await approvals.create_approval_request(ORG, self.DATA) == {"id": 88}
+        (check, params), (insert, _) = session.queries
+        # Waits for a decision under way, which holds the row FOR UPDATE.
+        assert "FOR SHARE" in check and "organization_id = :org_id" in check
+        assert params == {"org_id": ORG, "tool_id": 2}
+        assert "INSERT INTO ai_gateway_mcp_approval_requests" in insert and session.commits == 1
+
+    @pytest.mark.parametrize("tool", [{"approved_definition_id": 21}, {"approved_definition_id": None}, None])
+    async def test_refused_after_another_approval(self, monkeypatch, tool):
+        session = self._session(monkeypatch, tool)
+        with pytest.raises(approvals.DefinitionChanged):
+            await approvals.create_approval_request(ORG, self.DATA)
+        assert len(session.queries) == 1 and session.commits == 0
+
+    async def test_a_native_call_has_no_tool_to_compare(self, monkeypatch):
+        session = FakeSession([SimpleNamespace(mappings=lambda: SimpleNamespace(first=lambda: {"id": 9}))])
+        monkeypatch.setattr(approvals, "get_db", make_get_db(session))
+        assert await approvals.create_approval_request(ORG, {"tool_id": None, "tool_name": "Bash"}) == {"id": 9}
+
+
 class TestStatements:
     async def test_approving_clears_older_approvals_and_announcements(self):
         session = FakeSession()
@@ -444,6 +489,17 @@ class TestLists:
         [tool] = await self._list(monkeypatch, [_row(**over)])
         assert (tool["available"], tool["needs_review"]) == (available, needs_review)
 
+    @pytest.mark.parametrize("by_server", [False, True])
+    @pytest.mark.parametrize("role", ["Admin", "Auditor"])
+    @pytest.mark.parametrize(
+        "state, from_upgrade, accepted",
+        [("approved", True, True), ("approved", False, False), ("approved", None, False),
+         ("changed", True, False), ("rejected", True, False), ("new", None, False)],
+    )
+    async def test_accepted_at_upgrade(self, monkeypatch, state, from_upgrade, accepted, role, by_server):
+        [tool] = await self._list(monkeypatch, [_row(state=state, from_upgrade=from_upgrade)], role, by_server)
+        assert tool["accepted_at_upgrade"] is accepted and "from_upgrade" not in tool
+
     async def test_definitions_are_read_only_on_request(self, monkeypatch):
         class Session(FakeSession):
             async def execute(self, statement, params=None):
@@ -458,6 +514,7 @@ class TestLists:
         assert [params["with_definitions"] for _, params in session.queries] == [False, True, False]
         for sql, _ in session.queries:
             assert "review_state =" not in sql  # tools in every state are returned
+            assert "a.from_upgrade" in sql
             for alias in ("a", "o"):
                 assert f"{alias}.organization_id = t.organization_id" in sql
 
