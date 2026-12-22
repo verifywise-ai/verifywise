@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from utils.auth import get_org_id, get_user_id, require_admin
+from utils.auth import get_org_id, get_role, get_user_id, require_admin
 from utils.change_history import record_guardrail_change
 from utils.notifications import config_event, notify_config_change
 
@@ -271,7 +271,15 @@ async def read_guardrail_logs(
         get_guardrail_logs(org_id, limit=limit, offset=offset),
         count_guardrail_logs(org_id),
     )
-    return {"logs": logs, "total": total, "limit": limit, "offset": offset}
+    # The matched text is a piece of the prompt, so like the prompt itself
+    # (GET /spend/logs/{id}) only Admins see it.
+    matched_text_hidden = get_role(request) != "Admin"
+    if matched_text_hidden:
+        logs = [{**log, "matched_text": None} for log in logs]
+    return {
+        "logs": logs, "total": total, "limit": limit, "offset": offset,
+        "matched_text_hidden": matched_text_hidden,
+    }
 
 
 # ---------------------------------------------------------------------------

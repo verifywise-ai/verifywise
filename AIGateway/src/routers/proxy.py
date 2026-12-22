@@ -39,6 +39,7 @@ from services.proxy_service import (
     run_guardrails,
     get_guardrail_config,
 )
+from services.detached import finish_detached as _finish_detached, wait_for_stream_accounting  # noqa: F401 (app.py)
 from services import budget_alerts, lookup_cache, spend_limits, spend_writer
 from services.cache_service import generate_cache_key, check_cache, store_in_cache, is_cache_globally_enabled
 from services.cost_service import (
@@ -604,38 +605,6 @@ async def _handle_completion(
                 agent_run_id=agent_run_id, stored_request=stored_request,
             )
         raise
-
-
-# Stream accounting still running after its response task ended. The set keeps
-# each task referenced until it is done.
-_stream_accounting: set[asyncio.Task] = set()
-
-
-async def _finish_detached(work) -> None:
-    """Run a stream's accounting to the end even if the response task is
-    cancelled, as it is when the client disconnects: the cancellation reaches
-    every await in the generator's cleanup, so the writes run in a task of
-    their own."""
-    task = asyncio.ensure_future(work)
-    _stream_accounting.add(task)
-    task.add_done_callback(_stream_accounting.discard)
-    await asyncio.shield(task)
-
-
-async def wait_for_stream_accounting(timeout: Optional[float] = None) -> bool:
-    """Wait for stream accounting that outlived its response (shutdown, tests).
-
-    Returns False if some is still running after `timeout` seconds. The tasks
-    are left running, never cancelled: a half-written settlement is worse
-    than a late one.
-    """
-    deadline = None if timeout is None else time.monotonic() + timeout
-    while _stream_accounting:
-        remaining = None if deadline is None else deadline - time.monotonic()
-        if remaining is not None and remaining <= 0:
-            return False
-        await asyncio.wait(list(_stream_accounting), timeout=remaining)
-    return True
 
 
 def _streamed_text(content: list[str], tool_calls: dict[int, dict]) -> str:

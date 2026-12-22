@@ -526,8 +526,8 @@ async def mcp_jsonrpc(request: Request):
                 ))
 
             # Whenever a rule that can mask applies (not only when the input
-            # scan, which reads the first REDOS_SCAN_CAP characters, saw a
-            # match), an enforce key's call is forwarded with the matches
+            # scan, which ignores a rule it could not check, saw a match), an
+            # enforce key's call is forwarded with the matches
             # replaced, never with the original values. Arguments that cannot
             # be fully masked (a match left, an argument name that matches, too
             # large to check, or a mask rule that could not be checked) refuse

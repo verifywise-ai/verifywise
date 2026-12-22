@@ -244,6 +244,7 @@ export const de: Record<string, string> = {
   "Function calling": "Function Calling",
   "Guardrail catalog": "Guardrail-Katalog",
   "Guardrail detection logs": "Guardrail-Erkennungsprotokolle",
+  "Only Admins can see the matched text.": "Nur Admins können den erkannten Text sehen.",
   "Guardrail detections": "Guardrail-Erkennungen",
   "Guardrails activity": "Guardrail-Aktivität",
   "Hard limit": "Hartes Limit",
@@ -1207,6 +1208,8 @@ export const fr: Record<string, string> = {
   "Function calling": "Appel de fonction",
   "Guardrail catalog": "Catalogue de garde-fous",
   "Guardrail detection logs": "Journaux de détection des garde-fous",
+  "Only Admins can see the matched text.":
+    "Seuls les administrateurs peuvent voir le texte détecté.",
   "Guardrail detections": "Détections des garde-fous",
   "Guardrails activity": "Activité des garde-fous",
   "Hard limit": "Limite stricte",
@@ -2176,6 +2179,8 @@ export const es: Record<string, string> = {
   "Function calling": "Llamada a funciones",
   "Guardrail catalog": "Catálogo de barreras de protección",
   "Guardrail detection logs": "Registros de detección de barreras de protección",
+  "Only Admins can see the matched text.":
+    "Solo los administradores pueden ver el texto detectado.",
   "Guardrail detections": "Detecciones de barreras de protección",
   "Guardrails activity": "Actividad de barreras de protección",
   "Hard limit": "Límite estricto",

@@ -65,7 +65,7 @@ export const promptsContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'Variable resolution',
-      text: 'When testing in the editor, you fill in variable values manually in the right panel. When a prompt is bound to an endpoint in production, variables are resolved from the request metadata.',
+      text: 'When testing in the editor, you fill in variable values manually in the right panel. When a prompt is bound to an endpoint in production, variables are resolved from the request metadata. Guardrails scan those values like a user message, so a value can be masked or can block the request. Values used in the template are not stored in the request\'s metadata in the logs.',
     },
     {
       type: 'heading',

@@ -560,8 +560,9 @@ async def _log_guardrail_detection(
         logger.error(f"Failed to log guardrail detection: {e}")
 
 
-# "function" is the deprecated functions API's equivalent of a tool result.
-_SCANNED_ROLES = ("user", "tool", "function")
+# The one role that is not scanned: the model's own output. Every other role,
+# known or not, is text the caller wrote or a tool returned.
+_UNSCANNED_ROLE = "assistant"
 
 # A detection's rule action ("block" | "mask") as stored in action_taken, the
 # values the guardrail stats count. A blocked message is never masked, so every
@@ -582,10 +583,11 @@ async def run_guardrails(
     config: Optional[tuple] = None,
 ) -> list[dict]:
     """
-    Scan user messages and tool results through guardrails. Returns
+    Scan every message but the assistant's through guardrails. Returns
     possibly-masked messages. Raises HTTPException(400) if any message is blocked.
 
-    Tool results (role "tool", or "function" from the deprecated functions API)
+    System and developer messages are scanned because the caller writes them and
+    often fills them with customer data. Tool results (role "tool", or "function" from the deprecated functions API)
     are scanned because that is where an agent's tools bring customer data into
     the conversation. Content may be a string or a list of content parts; each
     text part is scanned. Assistant turns, including their tool_calls, are the
@@ -630,7 +632,7 @@ async def run_guardrails(
 
     updated = list(messages)
     for i, msg in enumerate(updated):
-        if msg.get("role") not in _SCANNED_ROLES:
+        if msg.get("role") == _UNSCANNED_ROLE:
             continue
         content = msg.get("content")
 

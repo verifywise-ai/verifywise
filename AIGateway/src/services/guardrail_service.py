@@ -14,6 +14,7 @@ import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
+from typing import Iterator
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +80,8 @@ def _get_compiled_pattern(pattern_str: str, filter_type: str) -> re.Pattern | No
 # matched_text of the detection _scan_pii reports when Presidio is not available.
 PII_UNAVAILABLE_TEXT = "Presidio not available"
 
-REDOS_SCAN_CAP = 50000  # max chars scanned by a single regex (ReDoS guard)
+REDOS_SCAN_CAP = 50000  # most characters one regex run reads (ReDoS guard); longer text is read in windows
+REDOS_SCAN_OVERLAP = 2000  # characters two neighbouring windows share: a match up to this long is never cut
 
 
 @dataclass(frozen=True)
@@ -89,20 +91,46 @@ class TextMatch:
     text: str
 
 
+def scan_windows(text: str) -> Iterator[tuple[int, int]]:
+    """(start, end) of the overlapping windows that together cover text."""
+    start = 0
+    while True:
+        end = min(start + REDOS_SCAN_CAP, len(text))
+        yield start, end
+        if end == len(text):
+            return
+        start = end - REDOS_SCAN_OVERLAP
+
+
+def _iter_windowed(compiled: re.Pattern, text: str) -> Iterator[re.Match]:
+    """compiled.finditer(text), reading at most REDOS_SCAN_CAP characters at a time.
+
+    A match that starts in the part a window shares with the next one is left
+    to the next: here it could be cut short, or match only because the window
+    ends. The pattern runs on the whole text with bounds, not on a slice, so a
+    window's start is no line start or word boundary either. A match longer
+    than the overlap can come back in adjoining pieces, which masking joins."""
+    resume = 0
+    for start, end in scan_windows(text):
+        last = end == len(text)
+        for match in compiled.finditer(text, max(start, resume), end):
+            if not last and match.start() >= end - REDOS_SCAN_OVERLAP:
+                break
+            resume = match.end()
+            yield match
+
+
 def _run_regex_safe(compiled: re.Pattern, text: str, strict: bool = False) -> list[TextMatch]:
     """Run regex with length guard against ReDoS. Zero-length matches are
     kept (a lookahead-only pattern matches that way); masking ignores them.
 
-    Default: only the first REDOS_SCAN_CAP characters are scanned and a regex
-    error returns no matches. strict: the whole text is scanned (the caller
-    bounds its length, see mcp_guardrail_service.mask_tool_arguments) and a
-    regex error propagates."""
-    scan_text = text if strict or len(text) <= REDOS_SCAN_CAP else text[:REDOS_SCAN_CAP]
+    Default: text longer than REDOS_SCAN_CAP is scanned in overlapping windows
+    and a regex error returns no matches. strict: the text is scanned in one
+    run (the caller bounds its length, see
+    mcp_guardrail_service.mask_tool_arguments) and a regex error propagates."""
     try:
-        return [
-            TextMatch(m.start(), m.end(), m.group())
-            for m in compiled.finditer(scan_text)
-        ]
+        matches = compiled.finditer(text) if strict else _iter_windowed(compiled, text)
+        return [TextMatch(m.start(), m.end(), m.group()) for m in matches]
     except Exception as e:
         if strict:
             raise

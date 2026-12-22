@@ -279,10 +279,14 @@ async def get_spend_by_tag(
     tag_key: str,
     start_date: str,
     end_date: str,
+    include_in_app: bool,
 ) -> list[dict]:
     """
     Return cost/requests/tokens grouped by a specific metadata tag key.
     Uses JSONB operator metadata->>:tag_key.
+
+    include_in_app: count calls made without a virtual key too. Old ones hold
+    prompt text in their metadata (see routers/spend.py, spend_logs).
     """
     sql = text("""
         SELECT
@@ -294,6 +298,7 @@ async def get_spend_by_tag(
         WHERE organization_id = :org_id
           AND created_at BETWEEN :start_date AND :end_date
           AND metadata->>:tag_key IS NOT NULL
+          AND (CAST(:include_in_app AS boolean) OR virtual_key_id IS NOT NULL)
         GROUP BY metadata->>:tag_key
         ORDER BY total_cost DESC
     """)
@@ -304,6 +309,7 @@ async def get_spend_by_tag(
             "tag_key": tag_key,
             "start_date": start_date,
             "end_date": end_date,
+            "include_in_app": include_in_app,
         },
     )
     return [_row_to_dict(r) for r in result.fetchall()]

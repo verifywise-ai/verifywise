@@ -133,3 +133,41 @@ describe("AIGateway - Logs, expanded row", () => {
     expect(detailCalls(1)).toBe(0);
   });
 });
+
+describe("AIGateway - Logs, guardrail tab", () => {
+  const openGuardrailTab = async (admin: boolean) => {
+    vi.clearAllMocks();
+    isAdmin.value = admin;
+    (apiServices.get as any).mockResolvedValue({
+      data: {
+        logs: [
+          {
+            id: 9,
+            guardrail_type: "pii",
+            action_taken: "masked",
+            entity_type: "EMAIL_ADDRESS",
+            matched_text: admin ? "ada@example.com" : null,
+            endpoint_name: "support-faq",
+            created_at: "2026-12-15T10:00:00Z",
+          },
+        ],
+        rows: [],
+        total: 1,
+      },
+    });
+    renderWithProviders(<LogsPage />, { route: "/ai-gateway/logs" });
+    fireEvent.click(await screen.findByText("Guardrail logs"));
+    await screen.findByText("support-faq");
+  };
+
+  it("shows an Admin the matched text", async () => {
+    await openGuardrailTab(true);
+    expect(screen.getByText("ada@example.com")).toBeInTheDocument();
+    expect(screen.queryByText("Only Admins can see the matched text.")).not.toBeInTheDocument();
+  });
+
+  it("tells other roles why the matched text is missing", async () => {
+    await openGuardrailTab(false);
+    expect(screen.getByText("Only Admins can see the matched text.")).toBeInTheDocument();
+  });
+});

@@ -821,6 +821,11 @@ export default function LogsPage() {
               <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
                 Every guardrail detection across all endpoints, newest first. A request with several matches has one row for each.
               </Typography>
+              {!isAdmin && (
+                <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
+                  Only Admins can see the matched text.
+                </Typography>
+              )}
 
               {grLoading ? (
                 <CustomizableSkeleton variant="rectangular" width="100%" height={200} />
