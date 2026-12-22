@@ -106,6 +106,15 @@ export function schemaChangedElsewhere(before: unknown, after: unknown): boolean
   return stableText(splitSchema(before).rest) !== stableText(splitSchema(after).rest);
 }
 
+const PARAMETER_KEYS = ["type", "properties", "required"];
+
+/** True when listing the parameters of a schema would leave out some of its content. */
+export function hasContentBeyondParams(schema: unknown): boolean {
+  if (!isJsonObject(schema)) return true;
+  if (has(schema, "properties") && !isJsonObject(schema.properties)) return true;
+  return Object.keys(schema).some((key) => !PARAMETER_KEYS.includes(key));
+}
+
 /** Every field worth showing: those that are empty on both sides are left out. */
 export function compareDefinitions(approved: JsonObject, offered: JsonObject): FieldComparison[] {
   const fields: FieldComparison[] = [];

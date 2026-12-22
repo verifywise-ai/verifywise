@@ -50,6 +50,8 @@ function open(overrides: Partial<MCPTool> = {}) {
 const INVISIBLE =
   "The server's definition differs from the approved one in a way this comparison cannot show. Compare the raw text below before approving.";
 
+const BEYOND = "This schema has content outside the parameter list. Read the raw schema below.";
+
 describe("ToolReviewDrawer", () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -108,6 +110,57 @@ describe("ToolReviewDrawer", () => {
   it("does not warn when a difference is marked", () => {
     open();
     expect(screen.queryByText(INVISIBLE)).not.toBeInTheDocument();
+  });
+
+  it("warns about an invisible change also when a field was never recorded", () => {
+    const { title: _title, ...legacy } = APPROVED;
+    open({
+      approved_definition: { ...legacy, inputSchema: JSON.parse('{"minimum": 1}') },
+      offered_definition: {
+        ...APPROVED,
+        title: "Search",
+        inputSchema: JSON.parse('{"minimum": 1.0}'),
+      },
+    });
+    expect(screen.getByTestId("field-title")).toHaveTextContent("Not recorded before");
+    expect(screen.getByText(INVISIBLE)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Parameters, Offered" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["a root description", { type: "object", properties: {}, description: "Read this" }],
+    ["anyOf and no properties", { anyOf: [{ type: "string" }] }],
+    ["a string", "Read this"],
+  ])("opens the raw schema of a new tool with %s", (_case, inputSchema) => {
+    open({
+      review_state: "new",
+      approved_definition: null,
+      offered_definition: { ...APPROVED, inputSchema },
+    });
+    expect(screen.getByText(BEYOND)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Parameters, Offered" })).toBeInTheDocument();
+  });
+
+  it("treats an approved definition without a schema like a new tool's", () => {
+    open({
+      approved_definition: { ...APPROVED, inputSchema: null },
+      offered_definition: { ...APPROVED, inputSchema: { properties: {}, description: "Read" } },
+    });
+    expect(screen.getByText(BEYOND)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Parameters, Offered" })).toBeInTheDocument();
+  });
+
+  it("keeps a plain schema of a new tool collapsed without a note", () => {
+    open({
+      review_state: "new",
+      approved_definition: null,
+      offered_definition: {
+        ...APPROVED,
+        inputSchema: { ...APPROVED.inputSchema, required: ["q"] },
+      },
+    });
+    expect(screen.queryByText(BEYOND)).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Parameters, Offered" })).not.toBeInTheDocument();
   });
 
   it("lists at most 200 parameters and says how many are left", () => {

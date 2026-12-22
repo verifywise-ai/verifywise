@@ -16,6 +16,7 @@ import ReviewStateChip from "./ReviewStateChip";
 import {
   asText,
   compareDefinitions,
+  hasContentBeyondParams,
   isJsonObject,
   paramChanges,
   schemaChangedElsewhere,
@@ -185,11 +186,15 @@ function Parameters({
 }: Omit<SidesProps, "code"> & { openRaw: boolean }) {
   const { t, lang } = useTranslation();
   const changes = useMemo(() => paramChanges(before, after), [before, after]);
+  // With no approved schema every parameter is listed, but nothing else would be
+  // compared, so other content has to be read in the raw schema.
+  const oneSided = single || before === null || before === undefined;
+  const unlistedContent = oneSided && hasContentBeyondParams(after);
   const elsewhere = useMemo(
-    () => !single && schemaChangedElsewhere(before, after),
-    [single, before, after],
+    () => !oneSided && schemaChangedElsewhere(before, after),
+    [oneSided, before, after],
   );
-  const [showRaw, setShowRaw] = useState(openRaw);
+  const [showRaw, setShowRaw] = useState(openRaw || unlistedContent);
   const unlisted = changes.length - MAX_LISTED_PARAMS;
 
   return (
@@ -225,6 +230,11 @@ function Parameters({
             ),
             { count: unlisted },
           )}
+        </Typography>
+      )}
+      {unlistedContent && (
+        <Typography sx={{ fontSize: 13 }}>
+          {t("This schema has content outside the parameter list. Read the raw schema below.")}
         </Typography>
       )}
       {elsewhere && (
@@ -281,7 +291,7 @@ function ReviewContent({
     approved !== null &&
     offered !== null &&
     (tool.review_state === "changed" || isRejected) &&
-    fields.every(({ status }) => status === "same");
+    fields.every(({ status }) => status === "same" || status === "unrecorded");
   const toolName = showHidden(tool.tool_name);
 
   const decide = async (decision: Decision) => {

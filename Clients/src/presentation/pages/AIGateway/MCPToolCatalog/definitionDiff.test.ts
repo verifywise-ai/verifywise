@@ -1,4 +1,5 @@
 import {
+  hasContentBeyondParams,
   asText,
   compareDefinitions,
   paramChanges,
@@ -85,6 +86,21 @@ describe("schemaChangedElsewhere", () => {
     expect(schemaChangedElsewhere(base, { ...base, required: ["b", "a"] })).toBe(false);
     expect(schemaChangedElsewhere(base, { ...base, required: ["a"] })).toBe(true);
     expect(schemaChangedElsewhere({ properties: "x" }, { properties: "y" })).toBe(true);
+  });
+});
+
+describe("hasContentBeyondParams", () => {
+  it("is false for a plain parameter schema", () => {
+    expect(hasContentBeyondParams({ type: "object", properties: { q: {} }, required: [] })).toBe(
+      false,
+    );
+    expect(hasContentBeyondParams({})).toBe(false);
+  });
+
+  it("is true for other keys, parameters that cannot be listed, and non-objects", () => {
+    for (const schema of [{ description: "x" }, { anyOf: [] }, { properties: "x" }, "x", [1], 5]) {
+      expect(hasContentBeyondParams(schema)).toBe(true);
+    }
   });
 });
 

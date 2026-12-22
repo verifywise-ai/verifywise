@@ -78,6 +78,8 @@ export const de: Record<string, string> = {
   "Never checked": "Nie geprüft",
   "Run Discover tools to approve this server's tools":
     "Führen Sie „Tools entdecken“ aus, um die Tools dieses Servers zu genehmigen",
+  "This schema has content outside the parameter list. Read the raw schema below.":
+    "Dieses Schema enthält Inhalte außerhalb der Parameterliste. Lesen Sie das Rohschema unten.",
 };
 
 export const fr: Record<string, string> = {
@@ -158,6 +160,8 @@ export const fr: Record<string, string> = {
   "Never checked": "Jamais vérifié",
   "Run Discover tools to approve this server's tools":
     "Lancez « Découvrir des outils » pour approuver les outils de ce serveur",
+  "This schema has content outside the parameter list. Read the raw schema below.":
+    "Ce schéma contient des éléments en dehors de la liste des paramètres. Lisez le schéma brut ci-dessous.",
 };
 
 export const es: Record<string, string> = {
@@ -239,4 +243,6 @@ export const es: Record<string, string> = {
   "Never checked": "Nunca comprobado",
   "Run Discover tools to approve this server's tools":
     "Ejecuta «Descubrir herramientas» para aprobar las herramientas de este servidor",
+  "This schema has content outside the parameter list. Read the raw schema below.":
+    "Este esquema tiene contenido fuera de la lista de parámetros. Lee el esquema sin procesar de abajo.",
 };
