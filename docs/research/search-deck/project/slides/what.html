@@ -1,0 +1,15 @@
+<section id="what">
+<p class="eyebrow">What it does</p>
+<h2>You add a vendor, an agent researches it, a person decides</h2>
+<div class="flow">
+<div class="step"><h3>Add a vendor</h3><p>Name and website, for example Scale AI.</p></div>
+<div class="arrow"><x-shape kind="arrow-right"></x-shape></div>
+<div class="step"><h3>Agent researches</h3><p>An LLM decides what to look up, reads pages and checks public databases.</p></div>
+<div class="arrow"><x-shape kind="arrow-right"></x-shape></div>
+<div class="step"><h3>Findings</h3><p>Possible risks, each with its sources and quotes.</p></div>
+<div class="arrow"><x-shape kind="arrow-right"></x-shape></div>
+<div class="step"><h3>A person reviews</h3><p>Accept into the risk register, or dismiss.</p></div>
+</div>
+<p>It looks for six kinds of risk: security incidents, certification gaps, legal and regulatory actions, AI-specific risks, outages and financial trouble.</p>
+<aside>The research agent is a loop. The organization's LLM decides what to search for and which pages to read; our server does the actual searching and reading; the LLM then writes risk findings from what was found. Nothing goes into the risk register until a person accepts it.</aside>
+</section>

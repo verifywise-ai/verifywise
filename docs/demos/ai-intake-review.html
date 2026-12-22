@@ -1,0 +1,1109 @@
+<title>AI-assisted intake review</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: product-shaped shell. Forms rail on the left, pipeline tabs across the top of the work area, one view at a time. */
+:root {
+  --bg: #f5f6f7;
+  --surface: #ffffff;
+  --surface-2: #f9fafb;
+  --fg: #1d2433;
+  --muted: #5b6474;
+  --faint: #8a93a2;
+  --border: #d0d5dd;
+  --line: #e7eaee;
+  --accent: #13715B;
+  --accent-strong: #0f5c4a;
+  --accent-soft: #e8f3ef;
+  --on-accent: #ffffff;
+  --crit: #b42318;
+  --crit-soft: #fef3f2;
+  --warn: #b54708;
+  --warn-soft: #fffaeb;
+  --info: #3e4c9a;
+  --info-soft: #eef1fb;
+  --focus: #13715B55;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --font: "Geist", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101315; --surface: #171b1e; --surface-2: #1c2125; --fg: #e6e9ec; --muted: #a1a9b3; --faint: #77808b;
+    --border: #343b42; --line: #262c31; --accent: #3db08f; --accent-strong: #5cc6a6; --accent-soft: #14302a; --on-accent: #08130f;
+    --crit: #f97066; --crit-soft: #3a1915; --warn: #fdb022; --warn-soft: #33260c; --info: #a4b0f5; --info-soft: #1d2240;
+    --focus: #3db08f66; --shadow: none; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101315; --surface: #171b1e; --surface-2: #1c2125; --fg: #e6e9ec; --muted: #a1a9b3; --faint: #77808b;
+  --border: #343b42; --line: #262c31; --accent: #3db08f; --accent-strong: #5cc6a6; --accent-soft: #14302a; --on-accent: #08130f;
+  --crit: #f97066; --crit-soft: #3a1915; --warn: #fdb022; --warn-soft: #33260c; --info: #a4b0f5; --info-soft: #1d2240;
+  --focus: #3db08f66; --shadow: none; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, h4 { margin: 0; text-wrap: balance; font-weight: 600; letter-spacing: -0.01em; }
+h2 { font-size: 20px; line-height: 1.3; }
+h3 { font-size: 15px; }
+h4 { font-size: 13px; }
+p { margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* Shell */
+.topbar { max-width: 1320px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-block: 16px 12px; }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand-mark { width: 26px; height: 26px; border-radius: 4px; background: var(--accent); display: grid; place-items: center; flex: none; }
+.brand-name { font-weight: 700; font-size: 15px; }
+.crumbs { color: var(--muted); font-size: 13px; }
+.crumbs b { color: var(--fg); font-weight: 500; }
+.demo-tag { font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 3px 8px; background: var(--surface); }
+
+.app { max-width: 1320px; margin: 0 auto; display: grid; grid-template-columns: 272px minmax(0, 1fr); gap: 20px; padding-block: 0 48px; align-items: start; }
+@media (max-width: 960px) { .app { grid-template-columns: minmax(0, 1fr); } }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; box-shadow: var(--shadow); }
+.pad { padding: 16px; }
+.sub { color: var(--muted); font-size: 13px; }
+.faint { color: var(--faint); }
+.eyebrow { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+
+/* Sidebar */
+.side { display: flex; flex-direction: column; gap: 16px; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); }
+@media (max-width: 960px) { .side { position: static; } }
+.forms { overflow: hidden; }
+.forms-head { padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+.form-item { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 12px 14px; border-bottom: 1px solid var(--line); cursor: pointer; min-width: 0; }
+.form-item:last-child { border-bottom: 0; }
+.form-item:hover { background: var(--surface-2); }
+.form-item[aria-pressed="true"] { background: var(--accent-soft); }
+.form-title { font-weight: 600; font-size: 14px; display: block; }
+.form-desc { color: var(--muted); font-size: 13px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.form-meta { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+.sub-card dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; font-size: 13px; }
+.sub-card dt { color: var(--muted); }
+.sub-card dd { margin: 0; text-align: right; min-width: 0; }
+
+/* Chips and buttons */
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 4px; font-size: 12px; font-weight: 500; white-space: nowrap; border: 1px solid transparent; }
+.chip.neutral { background: var(--surface-2); border-color: var(--line); color: var(--muted); }
+.chip.ok { background: var(--accent-soft); color: var(--accent-strong); }
+.chip.crit { background: var(--crit-soft); color: var(--crit); }
+.chip.warn { background: var(--warn-soft); color: var(--warn); }
+.chip.info { background: var(--info-soft); color: var(--info); }
+.btn { height: 30px; padding: 0 12px; border-radius: 4px; border: 1px solid var(--border); background: var(--surface); font-size: 13px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.link { border: 0; background: none; padding: 0; color: var(--accent); font-weight: 500; cursor: pointer; font-size: inherit; }
+.link:hover { text-decoration: underline; }
+
+/* Steps */
+.work { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.steps { display: flex; gap: 2px; overflow-x: auto; padding: 4px; scrollbar-width: thin; }
+.step { flex: none; border: 0; background: transparent; height: 34px; padding: 0 12px; border-radius: 4px; font-size: 13px; font-weight: 500; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+.step:hover { background: var(--surface-2); color: var(--fg); }
+.step[aria-current="step"] { background: var(--accent); color: var(--on-accent); }
+.step .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border); }
+.step.done .dot { background: var(--accent); }
+.step[aria-current="step"] .dot { background: var(--on-accent); }
+.step-sep { flex: none; align-self: center; color: var(--faint); font-size: 12px; }
+
+.stage { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.stage-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.stage-head > div { min-width: 0; }
+.stage-head .sub { margin-top: 4px; max-width: 68ch; }
+.stage-nav { display: flex; justify-content: space-between; gap: 8px; }
+
+/* Intake */
+.intake-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .intake-grid { grid-template-columns: minmax(0, 1fr); } }
+.form { padding: 4px 18px; }
+.field { padding: 14px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.field:last-child { border-bottom: 0; }
+.field label { font-weight: 500; font-size: 13.5px; display: flex; gap: 8px; align-items: baseline; }
+.qn { color: var(--faint); font-weight: 500; font-size: 12px; font-variant-numeric: tabular-nums; flex: none; }
+.input { width: 100%; min-height: 30px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); font-size: 13.5px; }
+textarea.input { padding: 6px 10px; resize: vertical; min-height: 56px; line-height: 1.45; }
+select.input { height: 30px; }
+.input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus); }
+.field.flag-crit .input { border-color: var(--crit); }
+.field.flag-warn .input { border-color: var(--warn); }
+.prefill { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.hints { display: flex; flex-direction: column; gap: 6px; }
+.hints:empty { display: none; }
+.hint { font-size: 12.5px; padding: 8px 10px; border-radius: 4px; display: flex; flex-direction: column; gap: 2px; }
+.hint strong { font-weight: 600; }
+.hint.k-prohibited { background: var(--crit-soft); color: var(--crit); }
+.hint.k-regulation { background: var(--warn-soft); color: var(--warn); }
+.hint.k-contradiction { background: var(--warn-soft); color: var(--warn); }
+.hint.k-vague { background: var(--info-soft); color: var(--info); }
+.hint.k-note { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
+.assistant { padding: 16px; display: flex; flex-direction: column; gap: 14px; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); }
+@media (max-width: 1100px) { .assistant { position: static; } }
+.tally { display: flex; flex-direction: column; gap: 6px; }
+.tally-row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+.flag-list { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow: auto; }
+.flag-btn { text-align: left; border: 1px solid var(--line); background: var(--surface-2); border-radius: 4px; padding: 7px 9px; cursor: pointer; font-size: 12.5px; display: flex; gap: 8px; align-items: flex-start; }
+.flag-btn:hover { border-color: var(--border); }
+.sev { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; }
+.sev.prohibited { background: var(--crit); } .sev.regulation, .sev.contradiction { background: var(--warn); } .sev.vague { background: var(--info); } .sev.note { background: var(--faint); }
+.clean { padding: 10px; border-radius: 4px; background: var(--accent-soft); color: var(--accent-strong); font-size: 13px; }
+
+/* Classify */
+.classify-grid { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .classify-grid { grid-template-columns: minmax(0, 1fr); } }
+.pipe { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.pipe li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 12px; padding: 12px 0; position: relative; }
+.pipe li:not(:last-child)::after { content: ""; position: absolute; left: 10px; top: 36px; bottom: -4px; width: 2px; background: var(--line); }
+.pstat { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--border); background: var(--surface); display: grid; place-items: center; z-index: 1; }
+.pipe li.running .pstat { border-color: var(--accent); border-top-color: transparent; animation: spin 0.8s linear infinite; }
+.pipe li.done .pstat { background: var(--accent); border-color: var(--accent); }
+.pipe li.waiting { opacity: 0.5; }
+.pipe .pdetail { color: var(--muted); font-size: 13px; margin-top: 2px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.runs { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.run { height: 24px; min-width: 44px; padding: 0 8px; border-radius: 4px; background: var(--surface-2); border: 1px solid var(--line); font-size: 12px; display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
+.run.in { animation: pop 0.25s ease-out both; }
+@keyframes pop { from { transform: scale(0.85); opacity: 0.2; } to { transform: none; opacity: 1; } }
+.rubric { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.rubric li { display: flex; gap: 8px; align-items: baseline; }
+.rubric .ok { color: var(--accent); font-weight: 700; }
+.rubric .no { color: var(--crit); font-weight: 700; }
+
+.score-top { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+.big { font-size: 48px; font-weight: 700; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; margin-top: 6px; }
+.scale-wrap { margin-top: 26px; padding-bottom: 30px; position: relative; }
+.scale { position: relative; height: 12px; border-radius: 4px; background: linear-gradient(90deg, var(--accent-soft), var(--warn-soft) 50%, var(--crit-soft)); border: 1px solid var(--line); }
+.floor { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px 0 0 3px; background: repeating-linear-gradient(135deg, transparent 0 5px, var(--border) 5px 6px); }
+.band { position: absolute; top: -4px; bottom: -4px; border-radius: 4px; background: var(--fg); opacity: 0.16; }
+.marker { position: absolute; top: -7px; width: 4px; height: 24px; margin-left: -2px; border-radius: 2px; background: var(--fg); }
+.thresh { position: absolute; top: -10px; bottom: -10px; width: 0; border-left: 2px dashed var(--muted); }
+.thresh span { position: absolute; top: 30px; left: -40px; width: 80px; text-align: center; font-size: 11.5px; color: var(--muted); }
+.ticks { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--faint); margin-top: 4px; font-variant-numeric: tabular-nums; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.legend span { display: inline-flex; gap: 6px; align-items: center; }
+.sw { width: 14px; height: 10px; border-radius: 2px; display: inline-block; }
+.drivers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.drivers li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; align-items: center; }
+.drivers li > span:first-child { min-width: 0; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; font-size: 13px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+.explain { font-size: 12.5px; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; }
+
+/* Brief */
+.brief-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .brief-grid { grid-template-columns: minmax(0, 1fr); } }
+.summary { font-size: 15px; line-height: 1.6; max-width: 70ch; }
+.group { display: flex; flex-direction: column; gap: 8px; }
+.group-head { display: flex; align-items: center; gap: 8px; }
+.item { border: 1px solid var(--line); border-radius: 4px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--surface); }
+.item-top { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; }
+.item-top h4 { font-size: 14px; }
+.quote { border-left: 3px solid var(--border); padding: 4px 0 4px 10px; font-size: 13px; }
+.quote .q { color: var(--muted); font-size: 12px; }
+.quote .a { font-weight: 500; }
+.checks { display: flex; flex-direction: column; gap: 8px; }
+.check { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; cursor: pointer; padding: 8px; border-radius: 4px; border: 1px solid var(--line); }
+.check input { margin-top: 3px; accent-color: var(--accent); width: 15px; height: 15px; flex: none; }
+.check.on { background: var(--accent-soft); border-color: transparent; }
+details.answers summary { cursor: pointer; font-weight: 500; font-size: 13px; color: var(--accent); padding: 4px 0; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr.hl td { background: var(--warn-soft); }
+tr.hl-crit td { background: var(--crit-soft); }
+
+/* Risks */
+.risk-list { display: flex; flex-direction: column; gap: 10px; }
+.risk { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.risk.removed { background: var(--surface-2); }
+.risk.removed h4 { text-decoration: line-through; color: var(--muted); }
+.risk.dismissed { opacity: 0.6; }
+.risk-meta { display: flex; gap: 6px 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.risk-meta b { color: var(--fg); font-weight: 500; }
+.risk-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+/* Decide */
+.route { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+@media (max-width: 700px) { .route { grid-template-columns: minmax(0, 1fr); } }
+.lane { border: 1px solid var(--line); border-radius: 4px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.lane.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.person { display: flex; gap: 10px; align-items: center; }
+.avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--accent-soft); color: var(--accent-strong); flex: none; }
+.avatar.b { background: var(--info-soft); color: var(--info); }
+.rules-note { font-size: 12.5px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+.decide-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .decide-grid { grid-template-columns: minmax(0, 1fr); } }
+.locked { border: 1px dashed var(--border); border-radius: 4px; padding: 12px; font-size: 13px; color: var(--muted); }
+.suggest { border-radius: 4px; padding: 12px; background: var(--info-soft); color: var(--info); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.options { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+@media (max-width: 520px) { .options { grid-template-columns: minmax(0, 1fr); } }
+.opt { border: 1px solid var(--border); border-radius: 4px; padding: 8px 10px; display: flex; gap: 8px; align-items: center; cursor: pointer; font-size: 13px; font-weight: 500; min-height: 38px; }
+.opt input { accent-color: var(--accent); }
+.opt.on { border-color: var(--accent); background: var(--accent-soft); }
+.err { color: var(--crit); font-size: 12.5px; }
+.receipt { display: flex; flex-direction: column; gap: 10px; }
+.receipt ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+
+/* Oversight */
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi { padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.kpi .v { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .two { grid-template-columns: minmax(0, 1fr); } }
+.chart { width: 100%; height: auto; display: block; }
+.chart text { fill: var(--muted); font-size: 11px; font-family: var(--font); }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.f-high { fill: var(--crit); } .f-low { fill: var(--accent); } .f-unc { fill: var(--warn); }
+.f-bin { fill: var(--accent); opacity: 0.85; } .f-bin.hi { fill: var(--crit); }
+.slider-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.slider-row input { accent-color: var(--accent); flex: 1 1 160px; min-width: 0; }
+.split { display: flex; gap: 8px; flex-wrap: wrap; }
+.attn { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.attn li { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 13px; align-items: flex-start; }
+.attn li:first-child { border-top: 0; }
+.email { max-width: 640px; }
+.email-head { padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; }
+.email-head dt { color: var(--muted); }
+.email-head dd { margin: 0; }
+.email-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; font-size: 13.5px; }
+.email-body ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.fake-btn { align-self: flex-start; height: 30px; padding: 0 14px; border-radius: 4px; background: var(--accent); color: var(--on-accent); display: inline-flex; align-items: center; font-weight: 500; font-size: 13px; }
+
+/* Safe */
+.split-table td:first-child { font-weight: 500; white-space: nowrap; }
+.safe-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 32px; }
+@media (max-width: 800px) { .safe-list { grid-template-columns: minmax(0, 1fr); } }
+.safe { padding: 16px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.safe p { color: var(--muted); font-size: 13.5px; max-width: 60ch; }
+.refs { display: flex; gap: 6px; flex-wrap: wrap; }
+
+.toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 10px 14px; border-radius: 4px; font-size: 13px; z-index: 20; max-width: calc(100% - 32px); }
+.fade-in { animation: fade 0.25s ease-out both; }
+@keyframes fade { from { opacity: 0.4; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition: none !important; }
+}
+</style>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg width="14" height="14" viewBox="0 0 14 14"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </span>
+    <span class="brand-name">VerifyWise</span>
+    <span class="crumbs">/ Intake forms / <b>AI-assisted review</b></span>
+  </div>
+  <span class="demo-tag">Concept demo with sample data</span>
+</header>
+
+<div class="app">
+  <aside class="side">
+    <div class="card forms">
+      <div class="forms-head"><span class="eyebrow">Intake forms</span><span class="chip neutral num">2 active</span></div>
+      <div id="formList"></div>
+    </div>
+    <div class="card pad sub-card" id="subCard"></div>
+  </aside>
+  <main class="work">
+    <nav class="card steps" id="steps" aria-label="Review pipeline"></nav>
+    <section class="stage" id="stage" aria-live="polite"></section>
+  </main>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var THRESHOLD = 50;
+  var PEOPLE = {
+    A: { name: "Elena Moreau", role: "Head of AI governance", initials: "EM", sla: "2 business days" },
+    B: { name: "Sam Okafor", role: "IT risk lead", initials: "SO", sla: "5 business days" }
+  };
+
+  var QUESTIONS = [
+    { id: "q1", n: 1, label: "Use case name", type: "text" },
+    { id: "q2", n: 2, label: "Business owner", type: "text" },
+    { id: "q3", n: 3, label: "What will the AI system do?", type: "textarea", assess: true,
+      hint: "Describe the task, what the output is, and what happens with it." },
+    { id: "q4", n: 4, label: "Who is affected, and how many people?", type: "textarea", assess: true,
+      hint: "Name the groups affected and give a rough number per year." },
+    { id: "q5", n: 5, label: "Does it process personal data?", type: "select", options: ["Yes", "Yes, limited", "No", "Not sure"] },
+    { id: "q6", n: 6, label: "Which data will it use?", type: "textarea", assess: true,
+      hint: "List the data sources and the fields that matter." },
+    { id: "q7", n: 7, label: "How involved are people in each output?", type: "select",
+      options: ["A person reviews every output", "A person sees only some outputs", "Fully automated"] },
+    { id: "q8", n: 8, label: "Vendor or model provider", type: "text" },
+    { id: "q9", n: 9, label: "Does the vendor use your data to train its models?", type: "select", options: ["No", "Yes", "Not sure"] },
+    { id: "q10", n: 10, label: "Where will it run?", type: "text" },
+    { id: "q11", n: 11, label: "Will it analyse faces, voices or emotions?", type: "select", options: ["No", "Yes", "Planned for a later phase"] },
+    { id: "q12", n: 12, label: "Expected benefit", type: "textarea", assess: true,
+      hint: "Say what you will measure, for example time to shortlist or cost per hire." },
+    { id: "q13", n: 13, label: "How will you monitor it after launch?", type: "textarea", assess: true,
+      hint: "Say who checks the output, how often, and what makes you pause the system." }
+  ];
+  var QBY = {};
+  QUESTIONS.forEach(function (q) { QBY[q.id] = q; });
+
+  var SC = {
+    hr: {
+      title: "HR team AI use case intake form",
+      desc: "This form is specifically to capture AI innovation at idea stage across HR teams, before any tool is bought.",
+      submitter: "Priya Raman", team: "Talent acquisition", submitted: "Today, 10:41",
+      answers: {
+        q1: "TalentLens CV screening",
+        q2: "Priya Raman, Talent acquisition",
+        q3: "Rank incoming job applications and shortlist the top 20% for recruiters to interview. Phase 2 adds scoring of recorded video interviews for confidence and enthusiasm.",
+        q4: "External job applicants across our EU offices, about 4,000 a year.",
+        q5: "No",
+        q6: "CVs, cover letters and public LinkedIn profiles.",
+        q7: "A person sees only some outputs",
+        q8: "TalentLens Inc., hosted SaaS",
+        q9: "Not sure",
+        q10: "EU, Frankfurt data centre",
+        q11: "Planned for a later phase",
+        q12: "Faster hiring",
+        q13: "TBD"
+      },
+      prefill: { q8: "TalentLens_DPA.pdf, section 2", q10: "TalentLens_DPA.pdf, section 7" },
+      runs: [84, 81, 86, 79, 85],
+      summary: "Priya Raman (Talent acquisition) wants TalentLens to rank about 4,000 EU job applicants a year and shortlist the top 20% for interview. Recruiters would never see the other 80%. Phase 2 adds scoring of video interviews for confidence and enthusiasm, which is a banned practice in the EU.",
+      aiDrivers: [
+        ["About 4,000 external people affected each year", "Raises"],
+        ["Personal data of applicants, despite the answer to Q5", "Raises"],
+        ["Vendor use of applicant data is unknown", "Raises"],
+        ["Hosted in the EU", "Lowers"]
+      ],
+      toCheck: [
+        "Phase 2 video scoring is banned under Article 5. Confirm it is out of scope.",
+        "Q5 says no personal data, but Q6 lists CVs. Confirm the correct answer with Priya.",
+        "80% of applicants are screened out with no person involved. Decide whether recruiters must see every application."
+      ],
+      risks: [
+        { id: "r1", name: "Emotion recognition of job candidates", desc: "Phase 2 scores video interviews for confidence and enthusiasm. Inferring emotions in recruitment is prohibited in the EU.", cat: "Legal and regulatory", lik: "Likely", sev: "Catastrophic", level: "Very high risk", refs: ["q3", "q11"], mit: "Remove video interview scoring from scope." },
+        { id: "r2", name: "Unfair ranking of applicants", desc: "Ranking on CVs and LinkedIn profiles can disadvantage applicants by gender, age or ethnicity.", cat: "Bias and fairness", lik: "Possible", sev: "Major", level: "High risk", refs: ["q3", "q6"], mit: "Run a bias test by group before launch and every quarter." },
+        { id: "r3", name: "Applicants rejected with no human review", desc: "The 80% who are not shortlisted are never seen by a recruiter.", cat: "Human oversight", lik: "Likely", sev: "Major", level: "High risk", refs: ["q3", "q7"], mit: "A recruiter reviews every rejection, or a sample with a right to appeal." },
+        { id: "r4", name: "Vendor reuses applicant data", desc: "It is not known whether TalentLens trains its models on your applicants' data.", cat: "Privacy", lik: "Possible", sev: "Moderate", level: "Medium risk", refs: ["q9"], mit: "Get written confirmation and an opt-out in the contract." }
+      ]
+    },
+    it: {
+      title: "IT TEAM intake form",
+      desc: "Intake form for the internal IT team",
+      submitter: "Marco Bianchi", team: "IT service desk", submitted: "Today, 09:12",
+      answers: {
+        q1: "Helpdesk ticket summarizer",
+        q2: "Marco Bianchi, IT service desk",
+        q3: "Summarise incoming IT support tickets and suggest a category and priority. Service desk agents review every suggestion before saving it.",
+        q4: "Internal employees who raise IT tickets, about 1,200 tickets a month.",
+        q5: "Yes, limited",
+        q6: "Ticket text from ServiceNow, including the requester's name and work email.",
+        q7: "A person reviews every output",
+        q8: "Azure OpenAI, company tenant",
+        q9: "No",
+        q10: "EU, Ireland region",
+        q11: "No",
+        q12: "Cut average triage time from 6 minutes to 2 minutes per ticket.",
+        q13: "The service desk lead checks 50 random summaries each week and pauses the tool if more than 5 are wrong."
+      },
+      prefill: { q8: "Azure_OpenAI_DPA.pdf, page 3", q9: "Azure_OpenAI_DPA.pdf, page 11" },
+      runs: [21, 17, 19, 24, 18],
+      summary: "Marco Bianchi (IT service desk) wants to use Azure OpenAI to summarise internal IT tickets and suggest a category and priority. Agents review every suggestion before saving, and the team checks 50 summaries a week. The main exposure is personal data inside ticket text.",
+      aiDrivers: [
+        ["Internal users only", "Lowers"],
+        ["A person reviews every output", "Lowers"],
+        ["Clear monitoring plan with a pause rule", "Lowers"],
+        ["Free-text tickets may contain personal details", "Raises"]
+      ],
+      toCheck: [
+        "Confirm data retention is turned off in the Azure OpenAI tenant.",
+        "Check that health or HR details in tickets are redacted before they reach the model.",
+        "Confirm agents can edit or reject every suggestion."
+      ],
+      risks: [
+        { id: "r1", name: "Sensitive details sent to the model", desc: "Ticket text can include health, HR or password details.", cat: "Privacy", lik: "Possible", sev: "Minor", level: "Low risk", refs: ["q5", "q6"], mit: "Redact known patterns before sending tickets to the model." },
+        { id: "r2", name: "Wrong priority delays urgent tickets", desc: "A low suggested priority could slow down an outage report.", cat: "Operational", lik: "Unlikely", sev: "Moderate", level: "Low risk", refs: ["q3", "q7"], mit: "Agents confirm priority; outages keep their own escalation path." }
+      ]
+    }
+  };
+
+  var STAGES = [
+    ["intake", "Intake"],
+    ["classify", "Classify and score"],
+    ["brief", "Reviewer brief"],
+    ["risks", "Suggested risks"],
+    ["decide", "Route and decide"],
+    ["oversight", "Oversight dashboard"],
+    ["safe", "How it stays safe"]
+  ];
+
+  var DECISIONS = {
+    approve: "Approve",
+    conditions: "Approve with conditions",
+    changes: "Send back for changes",
+    reject: "Reject"
+  };
+
+  function freshState() {
+    var s = { form: "hr", stage: "intake", answers: {}, confirmed: {}, checked: {}, risks: {}, decision: {}, classified: {}, visited: {} };
+    ["hr", "it"].forEach(function (f) {
+      s.answers[f] = Object.assign({}, SC[f].answers);
+      s.confirmed[f] = {};
+      s.checked[f] = [false, false, false];
+      s.risks[f] = {};
+      s.decision[f] = null;
+      s.classified[f] = false;
+      s.visited[f] = { intake: true };
+    });
+    return s;
+  }
+  var state = freshState();
+  try {
+    var saved = JSON.parse(localStorage.getItem("vw-intake-demo") || "null");
+    if (saved && SC[saved.form] && saved.stage) { state.form = saved.form; state.stage = saved.stage; }
+  } catch (e) { /* storage unavailable */ }
+  function remember() {
+    try { localStorage.setItem("vw-intake-demo", JSON.stringify({ form: state.form, stage: state.stage })); } catch (e) { /* ignore */ }
+  }
+
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var animToken = 0;
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+
+  /* ---------- Analysis: rules first, then the scripted AI layer ---------- */
+  var VAGUE = /^(tbd|tba|n\/?a|not sure|unknown|none|-|\?)$/i;
+  var PEOPLE_RE = /(applica|candidate|recruit|hiring|shortlist|\bcvs?\b|employee performance|promotion)/i;
+  var DECIDES_RE = /(rank|shortlist|reject|score|approve|eligib|decide)/i;
+  var EMOTION_RE = /(emotion|enthusias|confidence|facial|video interview|tone of voice)/i;
+  var PD_RE = /(\bcvs?\b|resume|résumé|linkedin|name|e-?mail|applicant|candidate|employee)/i;
+
+  function analyse(f) {
+    var a = state.answers[f], out = [];
+    function t(id) { return (a[id] || "").trim(); }
+    QUESTIONS.forEach(function (q) {
+      if (!q.assess) return;
+      var v = t(q.id);
+      if (v.length < 20 || VAGUE.test(v)) out.push({ qid: q.id, kind: "vague", title: "Needs more detail", text: q.hint });
+    });
+    if (t("q9") === "Not sure") {
+      out.push({ qid: "q9", kind: "vague", title: "Vendor data use unknown", text: "Check the vendor contract. If the vendor trains on your data, you need a legal basis and an opt-out." });
+    }
+    if (t("q5") === "No" && PD_RE.test(t("q6") + " " + t("q3"))) {
+      out.push({ qid: "q5", kind: "contradiction", title: "Answers contradict each other", ref: "Compare with Q6", also: "q6",
+        text: "This says no personal data, but Q6 lists data that identifies people." });
+    }
+    var q11 = t("q11");
+    if (q11 && q11 !== "No" && PEOPLE_RE.test(t("q3")) && (EMOTION_RE.test(t("q3")) || /yes|planned/i.test(q11))) {
+      out.push({ qid: "q11", kind: "prohibited", title: "Prohibited practice", ref: "EU AI Act, Article 5(1)(f)", also: "q3",
+        text: "Inferring the emotions of people in recruitment or at work is banned in the EU, except for medical or safety reasons." });
+    }
+    if (PEOPLE_RE.test(t("q3"))) {
+      out.push({ qid: "q3", kind: "regulation", title: "High-risk use: employment", ref: "EU AI Act, Annex III, point 4",
+        text: "Systems that filter applications or evaluate candidates are high-risk. They need risk management, logging and human oversight before use." });
+    }
+    if (t("q7") !== "A person reviews every output" && DECIDES_RE.test(t("q3")) && PEOPLE_RE.test(t("q3") + " " + t("q4"))) {
+      out.push({ qid: "q7", kind: "regulation", title: "Decisions without human review", ref: "GDPR, Article 22",
+        text: "People who are screened out never reach a person. They have a right to human review of decisions with significant effects." });
+    }
+    if (/ticket/i.test(t("q6"))) {
+      out.push({ qid: "q6", kind: "note", title: "Possible sensitive data", text: "Ticket text can include health or HR details. Consider redacting before it reaches the model." });
+    }
+    return out;
+  }
+
+  function assess(f) {
+    var flags = analyse(f);
+    var prohibited = flags.some(function (x) { return x.kind === "prohibited"; });
+    var annex = flags.some(function (x) { return x.ref && x.ref.indexOf("Annex III") > -1; });
+    var floor = prohibited ? 90 : annex ? 70 : 0;
+    var runs = SC[f].runs.slice();
+    var sorted = runs.slice().sort(function (x, y) { return x - y; });
+    var med = sorted[2];
+    var final = Math.max(floor, med);
+    var lo = sorted[0], hi = sorted[sorted.length - 1];
+    var near = Math.abs(final - THRESHOLD) < 10;
+    var lane = (prohibited || final >= THRESHOLD || near) ? "A" : "B";
+    var why = prohibited ? "A prohibited practice always goes to " + PEOPLE.A.name + "."
+      : near ? "The score is within 10 points of the threshold, so a senior reviewer decides."
+      : final >= THRESHOLD ? "Score is " + THRESHOLD + "% or higher."
+      : "Score is below " + THRESHOLD + "% and no rule requires senior review.";
+    var category = prohibited ? "Prohibited element (phase 2) and high-risk (Annex III)" : annex ? "High-risk (Annex III)" : "Minimal risk";
+    return { flags: flags, prohibited: prohibited, annex: annex, floor: floor, runs: runs, med: med, final: final, lo: lo, hi: hi, near: near, lane: lane, why: why, category: category };
+  }
+
+  function recommend(f, s) {
+    if (s.prohibited) return { key: "changes", why: "Remove video interview scoring from scope and fix the personal data answer, then resubmit." };
+    if (s.final >= THRESHOLD) return { key: "conditions", why: "Approve only with the accepted risks mitigated and a named owner for human review." };
+    return { key: "approve", why: "No rule hits, a person reviews every output, and monitoring has a clear pause rule." };
+  }
+
+  var KIND = {
+    prohibited: { label: "Prohibited practice", chip: "crit", plural: "Prohibited practices" },
+    regulation: { label: "Regulatory flag", chip: "warn", plural: "Regulatory flags" },
+    contradiction: { label: "Contradiction", chip: "warn", plural: "Contradictions" },
+    vague: { label: "Needs more detail", chip: "info", plural: "Answers that need more detail" },
+    note: { label: "Note", chip: "neutral", plural: "Notes" }
+  };
+  var KIND_ORDER = ["prohibited", "regulation", "contradiction", "vague", "note"];
+
+  /* ---------- Shell ---------- */
+  function renderFormList() {
+    $("#formList").innerHTML = ["it", "hr"].map(function (f) {
+      var s = assess(f), d = state.decision[f];
+      var status = d ? '<span class="chip ok">Decided</span>' : '<span class="chip neutral">1 pending</span>';
+      return '<button type="button" class="form-item" data-form="' + f + '" aria-pressed="' + (state.form === f) + '">' +
+        '<span class="form-title">' + esc(SC[f].title) + '</span>' +
+        '<span class="form-desc">' + esc(SC[f].desc) + '</span>' +
+        '<span class="form-meta">' + status + '<span class="chip ' + (s.lane === "A" ? "crit" : "ok") + ' num">Score ' + s.final + '%</span></span>' +
+        '</button>';
+    }).join("");
+  }
+
+  function renderSubCard() {
+    var f = state.form, s = assess(f), sc = SC[f], d = state.decision[f], p = PEOPLE[s.lane];
+    $("#subCard").innerHTML =
+      '<div class="eyebrow" style="margin-bottom:10px">Current submission</div>' +
+      '<dl>' +
+      '<dt>Use case</dt><dd>' + esc(state.answers[f].q1) + '</dd>' +
+      '<dt>Submitted by</dt><dd>' + esc(sc.submitter) + '</dd>' +
+      '<dt>Received</dt><dd>' + esc(sc.submitted) + '</dd>' +
+      '<dt>Risk score</dt><dd class="num">' + s.final + '%</dd>' +
+      '<dt>Reviewer</dt><dd>' + esc(p.name) + '</dd>' +
+      '<dt>Status</dt><dd>' + (d ? '<span class="chip ok">' + esc(DECISIONS[d.opt]) + '</span>' : '<span class="chip warn">Awaiting review</span>') + '</dd>' +
+      '</dl>';
+  }
+
+  function renderSteps() {
+    var f = state.form;
+    $("#steps").innerHTML = STAGES.map(function (st, i) {
+      var cur = state.stage === st[0];
+      var done = state.visited[f][st[0]] && !cur;
+      return (i ? '<span class="step-sep" aria-hidden="true">›</span>' : "") +
+        '<button type="button" class="step' + (done ? " done" : "") + '" data-stage="' + st[0] + '"' + (cur ? ' aria-current="step"' : "") + '>' +
+        '<span class="dot" aria-hidden="true"></span>' + st[1] + '</button>';
+    }).join("");
+  }
+
+  function go(stage) {
+    state.stage = stage;
+    state.visited[state.form][stage] = true;
+    remember();
+    renderAll();
+    var cur = $('.step[aria-current="step"]');
+    if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest", inline: "center" });
+  }
+
+  function navButtons() {
+    var idx = STAGES.findIndex(function (s) { return s[0] === state.stage; });
+    var prev = STAGES[idx - 1], next = STAGES[idx + 1];
+    return '<div class="stage-nav">' +
+      (prev ? '<button type="button" class="btn" data-go="' + prev[0] + '">Back: ' + prev[1] + '</button>' : "<span></span>") +
+      (next ? '<button type="button" class="btn primary" data-go="' + next[0] + '">Next: ' + next[1] + '</button>' : "") +
+      '</div>';
+  }
+
+  function toast(msg) {
+    var el = $("#toast");
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { el.hidden = true; }, 2600);
+  }
+
+  /* ---------- Intake ---------- */
+  function fieldHtml(q, f) {
+    var a = state.answers[f], v = a[q.id] || "", id = "f-" + q.id, control;
+    if (q.type === "textarea") control = '<textarea class="input" id="' + id + '" data-q="' + q.id + '" rows="2">' + esc(v) + '</textarea>';
+    else if (q.type === "select") control = '<select class="input" id="' + id + '" data-q="' + q.id + '">' + q.options.map(function (o) {
+      return '<option' + (o === v ? " selected" : "") + '>' + esc(o) + '</option>';
+    }).join("") + '</select>';
+    else control = '<input class="input" id="' + id + '" data-q="' + q.id + '" type="text" value="' + esc(v) + '">';
+    var pre = SC[f].prefill[q.id], prefill = "";
+    if (pre) {
+      prefill = state.confirmed[f][q.id]
+        ? '<div class="prefill"><span class="chip ok">Confirmed by submitter</span><span>Source: ' + esc(pre) + '</span></div>'
+        : '<div class="prefill"><span class="chip info">AI-suggested</span><span>Read from ' + esc(pre) + '</span><button type="button" class="link" data-confirm="' + q.id + '">Confirm</button></div>';
+    }
+    return '<div class="field" id="wrap-' + q.id + '"><label for="' + id + '"><span class="qn">Q' + q.n + '</span>' + esc(q.label) + '</label>' +
+      control + prefill + '<div class="hints" id="h-' + q.id + '"></div></div>';
+  }
+
+  function hintHtml(x) {
+    return '<div class="hint k-' + x.kind + '"><strong>' + esc(x.title) + (x.ref ? " · " + esc(x.ref) : "") + '</strong><span>' + esc(x.text) + '</span></div>';
+  }
+
+  function updateIntakeChecks() {
+    var f = state.form, flags = analyse(f);
+    QUESTIONS.forEach(function (q) {
+      var mine = flags.filter(function (x) { return x.qid === q.id; });
+      var box = $("#h-" + q.id), wrap = $("#wrap-" + q.id);
+      if (!box) return;
+      box.innerHTML = mine.map(hintHtml).join("");
+      wrap.classList.toggle("flag-crit", mine.some(function (x) { return x.kind === "prohibited"; }));
+      wrap.classList.toggle("flag-warn", mine.some(function (x) { return x.kind === "regulation" || x.kind === "contradiction"; }));
+    });
+    var counts = {};
+    flags.forEach(function (x) { counts[x.kind] = (counts[x.kind] || 0) + 1; });
+    var pending = Object.keys(SC[f].prefill).filter(function (k) { return !state.confirmed[f][k]; }).length;
+    var rows = KIND_ORDER.map(function (k) {
+      return '<div class="tally-row"><span>' + KIND[k].plural + '</span><span class="chip ' + (counts[k] ? KIND[k].chip : "neutral") + ' num">' + (counts[k] || 0) + '</span></div>';
+    }).join("");
+    var list = flags.length
+      ? '<div class="flag-list">' + flags.map(function (x) {
+          return '<button type="button" class="flag-btn" data-jump="' + x.qid + '"><span class="sev ' + x.kind + '"></span><span><b>Q' + QBY[x.qid].n + '</b> ' + esc(x.title) + '</span></button>';
+        }).join("") + '</div>'
+      : '<div class="clean">No issues found. The answers are ready for review.</div>';
+    $("#assistant").innerHTML =
+      '<div><h3>Intake assistant</h3><p class="sub">Checks every answer as it is typed. Fixed rules catch regulated uses; AI catches vague and conflicting answers.</p></div>' +
+      '<div class="tally">' + rows + '</div>' + list +
+      (pending ? '<p class="sub">' + pending + ' answer' + (pending > 1 ? "s were" : " was") + ' read from the vendor document. Confirm before submitting.</p>' : "") +
+      '<button type="button" class="btn primary" data-submit style="justify-content:center">Submit for review</button>' +
+      '<p class="faint" style="font-size:12px">The assistant never blocks submission. Flags travel with the form so the reviewer sees them too.</p>';
+  }
+
+  function renderIntake() {
+    var f = state.form;
+    return '<div class="stage-head"><div><div class="eyebrow">Submitter view</div><h2>' + esc(SC[f].title) + '</h2>' +
+      '<p class="sub">' + esc(SC[f].submitter) + ' is filling in the form. Try editing an answer, for example change Q5 to "Yes" or Q11 to "No", and watch the checks update.</p></div>' +
+      '<button type="button" class="btn" data-reset>Reset answers</button></div>' +
+      '<div class="intake-grid"><form class="card form" id="intakeForm" novalidate>' +
+      QUESTIONS.map(function (q) { return fieldHtml(q, f); }).join("") +
+      '</form><aside class="card assistant" id="assistant"></aside></div>' + navButtons();
+  }
+
+  /* ---------- Classify ---------- */
+  function scaleHtml(s, opts) {
+    opts = opts || {};
+    var floor = s.floor ? '<div class="floor" style="width:' + s.floor + '%" title="Rule minimum"></div>' : "";
+    var band = '<div class="band" style="left:' + s.lo + '%;width:' + Math.max(1, s.hi - s.lo) + '%" title="Range across 5 AI runs"></div>';
+    return '<div class="scale-wrap"><div class="scale">' + floor + band +
+      '<div class="thresh" style="left:' + THRESHOLD + '%"><span>Threshold ' + THRESHOLD + '%</span></div>' +
+      '<div class="marker" style="left:' + s.final + '%" title="Final score"></div></div>' +
+      '<div class="ticks"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div></div>' +
+      (opts.legend === false ? "" :
+      '<div class="legend"><span><i class="sw" style="background:var(--fg)"></i>Final score</span>' +
+      '<span><i class="sw" style="background:var(--fg);opacity:.2"></i>Range across 5 AI runs</span>' +
+      (s.floor ? '<span><i class="sw" style="background:repeating-linear-gradient(135deg,transparent 0 3px,var(--muted) 3px 4px)"></i>Rule minimum</span>' : "") + '</div>');
+  }
+
+  function renderClassify() {
+    var f = state.form, s = assess(f), p = PEOPLE[s.lane];
+    var ruleHits = s.flags.filter(function (x) { return x.kind === "prohibited" || x.kind === "regulation"; });
+    var ruleText = ruleHits.length
+      ? ruleHits.length + " rule hit" + (ruleHits.length > 1 ? "s" : "") + ": " + ruleHits.map(function (x) { return x.ref; }).join(", ") + ". Minimum score set to " + s.floor + "%."
+      : "No rule hits. No minimum score.";
+    var drivers = [];
+    if (s.prohibited) drivers.push(["Prohibited practice planned (Q11)", "Sets minimum 90%", "crit"]);
+    if (s.annex) drivers.push(["Employment decisions (Annex III)", "Sets minimum 70%", "warn"]);
+    SC[f].aiDrivers.forEach(function (d) { drivers.push([d[0], d[1], d[1] === "Raises" ? "warn" : "ok"]); });
+
+    return '<div class="stage-head"><div><div class="eyebrow">Happens automatically after submit</div><h2>Classify and score</h2>' +
+      '<p class="sub">Fixed rules run first and set a minimum. The AI then scores the submission five times. AI can raise a score above the rule minimum, never lower it.</p></div>' +
+      '<button type="button" class="btn" data-replay>Replay</button></div>' +
+      '<div class="classify-grid">' +
+      '<div class="card pad"><h3 style="margin-bottom:4px">What happened after submit</h3><ol class="pipe" id="pipe">' +
+      '<li data-p="1"><span class="pstat"></span><div><b>Rules check</b><div class="pdetail">' + esc(ruleText) + '</div></div></li>' +
+      '<li data-p="2"><span class="pstat"></span><div><b>AI risk scoring, 5 independent runs</b><div class="pdetail">Agreement between runs shows how sure the model is.</div><div class="runs" id="runs"></div></div></li>' +
+      '<li data-p="3"><span class="pstat"></span><div><b>Routed to ' + esc(p.name) + '</b><div class="pdetail">' + esc(s.why) + '</div></div></li>' +
+      '</ol></div>' +
+      '<div class="card pad" style="display:flex;flex-direction:column;gap:18px">' +
+      '<div class="score-top"><div><div class="eyebrow">Risk score</div><div class="big">' + s.final + '%</div>' +
+      '<p class="sub num">AI runs ' + s.lo + '–' + s.hi + '%' + (s.floor ? " · rule minimum " + s.floor + "%" : "") + '</p></div>' +
+      '<div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><span class="chip ' + (s.lane === "A" ? "crit" : "ok") + '">' + (s.lane === "A" ? "Senior review lane" : "Standard review lane") + '</span>' +
+      '<span class="sub">to ' + esc(p.name) + '</span></div></div>' +
+      scaleHtml(s) +
+      (s.floor > s.med ? '<div class="explain">The AI scored ' + s.med + '%, but a fixed rule sets the minimum at ' + s.floor + '%. Rules win. The AI is not allowed to talk a regulated use down.</div>' : "") +
+      '<div class="explain"><b>What the number means.</b> The estimated chance that a senior reviewer would rate this submission high risk. It is calibrated against your organization\'s past decisions (212 in this sample), so 80% should be right about 8 times in 10.</div>' +
+      '<dl class="kv"><dt>EU AI Act category</dt><dd>' + esc(s.category) + '</dd><dt>Use case type</dt><dd>' + (f === "hr" ? "Third-party tool, decisions about people" : "Internal productivity tool") + '</dd></dl>' +
+      '<div><h4 style="margin-bottom:4px">What drives the score</h4><ul class="drivers">' +
+      drivers.map(function (d) { return '<li><span>' + esc(d[0]) + '</span><span class="chip ' + d[2] + '">' + esc(d[1]) + '</span></li>'; }).join("") +
+      '</ul></div></div></div>' + navButtons();
+  }
+
+  function animateClassify() {
+    var f = state.form, s = assess(f), token = ++animToken;
+    var items = $all("#pipe li"), runsBox = $("#runs");
+    function runChip(v, anim) { return '<span class="run' + (anim ? " in" : "") + '">' + v + '%</span>'; }
+    if (state.classified[f] || reduceMotion) {
+      items.forEach(function (li) { li.className = "done"; });
+      runsBox.innerHTML = s.runs.map(function (v) { return runChip(v, false); }).join("");
+      state.classified[f] = true;
+      return;
+    }
+    items.forEach(function (li) { li.className = "waiting"; });
+    runsBox.innerHTML = "";
+    var steps = [];
+    steps.push(function () { items[0].className = "running"; });
+    steps.push(function () { items[0].className = "done"; items[1].className = "running"; });
+    s.runs.forEach(function (v) { steps.push(function () { runsBox.insertAdjacentHTML("beforeend", runChip(v, true)); }); });
+    steps.push(function () { items[1].className = "done"; items[2].className = "running"; });
+    steps.push(function () { items[2].className = "done"; state.classified[f] = true; });
+    var i = 0;
+    (function tick() {
+      if (token !== animToken) return;
+      steps[i++]();
+      if (i < steps.length) setTimeout(tick, i < 3 ? 650 : 380);
+    })();
+  }
+
+  /* ---------- Brief ---------- */
+  function quoteHtml(qid, f) {
+    var q = QBY[qid];
+    return '<div class="quote"><div class="q">Q' + q.n + ' · ' + esc(q.label) + '</div><div class="a">“' + esc(state.answers[f][qid]) + '”</div></div>';
+  }
+
+  function checksHtml(f) {
+    return '<div class="checks">' + SC[f].toCheck.map(function (txt, i) {
+      var on = state.checked[f][i];
+      return '<label class="check' + (on ? " on" : "") + '" for="chk-' + i + '"><input type="checkbox" id="chk-' + i + '" data-check="' + i + '"' + (on ? " checked" : "") + '><span>' + esc(txt) + '</span></label>';
+    }).join("") + '</div>';
+  }
+
+  function renderBrief() {
+    var f = state.form, s = assess(f), p = PEOPLE[s.lane];
+    var flagged = {};
+    s.flags.forEach(function (x) { flagged[x.qid] = flagged[x.qid] === "prohibited" ? "prohibited" : x.kind; if (x.also) flagged[x.also] = flagged[x.also] || x.kind; });
+    var nFlagged = Object.keys(flagged).length;
+    var groups = KIND_ORDER.map(function (k) {
+      var items = s.flags.filter(function (x) { return x.kind === k; });
+      if (!items.length) return "";
+      return '<div class="group"><div class="group-head"><h3>' + KIND[k].plural + '</h3><span class="chip ' + KIND[k].chip + ' num">' + items.length + '</span></div>' +
+        items.map(function (x) {
+          return '<div class="item"><div class="item-top"><h4>' + esc(x.title) + '</h4>' + (x.ref ? '<span class="chip ' + KIND[k].chip + '">' + esc(x.ref) + '</span>' : "") + '</div>' +
+            quoteHtml(x.qid, f) + (x.also ? quoteHtml(x.also, f) : "") + '<p class="sub">' + esc(x.text) + '</p></div>';
+        }).join("") + '</div>';
+    }).join("");
+    var rows = QUESTIONS.map(function (q) {
+      var k = flagged[q.id];
+      return '<tr class="' + (k === "prohibited" ? "hl-crit" : k && k !== "note" ? "hl" : "") + '"><td class="num faint">Q' + q.n + '</td><td>' + esc(q.label) + '</td><td>' + esc(state.answers[f][q.id]) + '</td><td>' + (k ? '<span class="chip ' + KIND[k].chip + '">' + KIND[k].label + '</span>' : "") + '</td></tr>';
+    }).join("");
+    return '<div class="stage-head"><div><div class="eyebrow">Reviewer view · prepared for ' + esc(p.name) + '</div><h2>Reviewer brief</h2>' +
+      '<p class="sub">The reviewer reads this instead of all 13 answers. Every flag quotes the answer behind it, so nothing has to be taken on trust.</p></div>' +
+      '<div class="split"><span class="chip ' + (nFlagged ? "warn" : "ok") + ' num">' + nFlagged + ' of 13 answers need attention</span><span class="chip neutral num">Score ' + s.final + '%</span></div></div>' +
+      '<div class="brief-grid"><div style="display:flex;flex-direction:column;gap:20px;min-width:0">' +
+      '<div class="card pad"><div class="eyebrow" style="margin-bottom:8px">Summary</div><p class="summary">' + esc(SC[f].summary) + '</p></div>' +
+      (groups || '<div class="card pad clean">No flags. All answers are specific and consistent.</div>') +
+      '<div class="card pad"><details class="answers"><summary>Show all 13 answers</summary><div class="table-wrap" style="margin-top:10px"><table><thead><tr><th></th><th>Question</th><th>Answer</th><th>Flag</th></tr></thead><tbody>' + rows + '</tbody></table></div></details></div>' +
+      '</div><aside class="card pad" style="display:flex;flex-direction:column;gap:12px"><h3>Things to check before deciding</h3>' +
+      '<p class="sub">These come from the flags. Ticking them unlocks the AI suggestion on the decision screen.</p>' + checksHtml(f) + '</aside></div>' + navButtons();
+  }
+
+  /* ---------- Risks ---------- */
+  function renderRisks() {
+    var f = state.form, st = state.risks[f];
+    var levelChip = function (l) { return /Very high|High/.test(l) ? "crit" : /Medium/.test(l) ? "warn" : "ok"; };
+    var supported = SC[f].risks.filter(function (r) { return !r.removedWhy; });
+    var acc = SC[f].risks.filter(function (r) { return st[r.id] === "accepted"; }).length;
+    var dis = SC[f].risks.filter(function (r) { return st[r.id] === "dismissed"; }).length;
+    var cards = SC[f].risks.map(function (r) {
+      var s = st[r.id];
+      var removed = r.removedWhy && s !== "accepted";
+      var refs = r.refs.length ? "Based on " + r.refs.map(function (q) { return "Q" + QBY[q].n; }).join(", ") : "No supporting answer";
+      var actions;
+      if (removed) actions = '<button type="button" class="btn" data-risk="' + r.id + '" data-act="accepted">Add anyway</button><span class="sub">You can overrule the check. That is logged.</span>';
+      else if (s === "accepted") actions = '<span class="chip ok">Accepted</span><button type="button" class="link" data-risk="' + r.id + '" data-act="">Undo</button>';
+      else if (s === "dismissed") actions = '<span class="chip neutral">Dismissed</span><button type="button" class="link" data-risk="' + r.id + '" data-act="">Undo</button>';
+      else actions = '<button type="button" class="btn primary" data-risk="' + r.id + '" data-act="accepted">Accept</button><button type="button" class="btn" data-risk="' + r.id + '" data-act="dismissed">Dismiss</button>';
+      return '<div class="card risk' + (removed ? " removed" : "") + (s === "dismissed" ? " dismissed" : "") + '">' +
+        '<div class="item-top"><h4>' + esc(r.name) + '</h4><span class="chip ' + (removed ? "neutral" : levelChip(r.level)) + '">' + esc(r.level) + '</span></div>' +
+        '<p class="sub">' + esc(removed ? r.removedWhy : r.desc) + '</p>' +
+        (removed ? "" : '<div class="risk-meta"><span>Category <b>' + esc(r.cat) + '</b></span><span>Likelihood <b>' + esc(r.lik) + '</b></span><span>Severity <b>' + esc(r.sev) + '</b></span><span>' + refs + '</span></div>' +
+        '<div class="risk-meta"><span>Suggested mitigation <b>' + esc(r.mit) + '</b></span></div>') +
+        '<div class="risk-actions">' + actions + '</div></div>';
+    }).join("");
+    return '<div class="stage-head"><div><div class="eyebrow">Reviewer view</div><h2>Suggested risks</h2>' +
+      '<p class="sub">Drafted from the answers, using the same likelihood and severity scales as your risk register. Nothing is added until a person accepts it.</p></div>' +
+      '<div class="split"><span class="chip ok num">' + acc + ' accepted</span><span class="chip neutral num">' + dis + ' dismissed</span>' +
+      '<button type="button" class="btn" data-accept-all' + (supported.every(function (r) { return st[r.id]; }) ? " disabled" : "") + '>Accept all risks</button></div></div>' +
+      '<div class="risk-list">' + cards + '</div>' +
+      '<p class="sub">Accepted risks go into the risk register and are linked to the use case when the submission is approved.</p>' + navButtons();
+  }
+
+  /* ---------- Decide ---------- */
+  function renderDecide() {
+    var f = state.form, s = assess(f), p = PEOPLE[s.lane], rec = recommend(f, s), d = state.decision[f];
+    var allChecked = state.checked[f].every(Boolean);
+    var lane = function (k, rule) {
+      var pp = PEOPLE[k];
+      return '<div class="lane' + (s.lane === k ? " active" : "") + '"><div class="item-top"><span class="eyebrow">' + rule + '</span>' + (s.lane === k ? '<span class="chip ok">This submission</span>' : "") + '</div>' +
+        '<div class="person"><span class="avatar' + (k === "B" ? " b" : "") + '">' + pp.initials + '</span><div><b>' + esc(pp.name) + '</b><div class="sub">' + esc(pp.role) + ' · decides within ' + pp.sla + '</div></div></div></div>';
+    };
+    var routing = '<div class="card pad" style="display:flex;flex-direction:column;gap:14px"><div class="item-top"><h3>Routing</h3><span class="sub num">Score ' + s.final + '% · ' + esc(s.why) + '</span></div>' +
+      scaleHtml(s, { legend: false }) +
+      '<div class="route">' + lane("A", "Score " + THRESHOLD + "% or higher") + lane("B", "Score below " + THRESHOLD + "%") + '</div>' +
+      '<div class="rules-note"><span>Always sent to ' + PEOPLE.A.name + ', whatever the score: any prohibited practice, or a score within 10 points of the threshold.</span>' +
+      '<span>1 in 10 approvals in the standard lane is picked at random for a second review by ' + PEOPLE.A.name + '.' + (s.lane === "B" ? " This submission was not picked." : "") + '</span></div></div>';
+
+    var panel;
+    if (d) {
+      var acc = SC[f].risks.filter(function (r) { return state.risks[f][r.id] === "accepted"; }).length;
+      var addsRisks = d.opt === "approve" || d.opt === "conditions";
+      panel = '<div class="card pad receipt fade-in"><div class="item-top"><h3>Decision recorded</h3><span class="chip ok">' + esc(DECISIONS[d.opt]) + '</span></div>' +
+        '<ul>' +
+        '<li>' + esc(SC[f].submitter) + ' has been notified by email.</li>' +
+        (addsRisks ? '<li>' + acc + ' accepted risk' + (acc === 1 ? "" : "s") + ' added to the risk register and linked to the use case.</li><li>The use case was created with status "Under review".</li>' : '<li>The submission went back to ' + esc(SC[f].submitter) + ' with your reason. Flags stay attached when they resubmit.</li>') +
+        (d.override ? '<li>You chose differently from the AI suggestion. Your reason is logged and counts toward the override rate.</li>' : '<li>Matches the AI suggestion. Your reason is logged.</li>') +
+        '<li>Everything is in the audit trail, including model and prompt versions.</li></ul>' +
+        (d.reason ? '<div class="quote"><div class="q">Your reason</div><div class="a">“' + esc(d.reason) + '”</div></div>' : "") +
+        '<div class="split"><button type="button" class="btn" data-undo>Change decision</button><button type="button" class="btn primary" data-go="oversight">See oversight dashboard</button></div></div>';
+    } else {
+      panel = '<div class="card pad" style="display:flex;flex-direction:column;gap:14px">' +
+        '<div class="person"><span class="avatar' + (s.lane === "B" ? " b" : "") + '">' + p.initials + '</span><div><b>Deciding as ' + esc(p.name) + '</b><div class="sub">' + esc(p.role) + '</div></div></div>' +
+        '<div><h4 style="margin-bottom:8px">1. Check the flagged items</h4>' + checksHtml(f) + '</div>' +
+        '<div><h4 style="margin-bottom:8px">2. AI suggestion</h4>' +
+        (allChecked
+          ? '<div class="suggest fade-in"><b>Suggested: ' + esc(DECISIONS[rec.key]) + '</b><span>' + esc(rec.why) + '</span></div>'
+          : '<div class="locked">Hidden until all three checks are ticked. You form your own view first, so the suggestion cannot anchor it.</div>') + '</div>' +
+        '<div><h4 style="margin-bottom:8px">3. Your decision</h4><div class="options" role="radiogroup" aria-label="Decision">' +
+        Object.keys(DECISIONS).map(function (k) {
+          return '<label class="opt" for="opt-' + k + '"><input type="radio" name="decision" id="opt-' + k + '" value="' + k + '">' + DECISIONS[k] + '</label>';
+        }).join("") + '</div></div>' +
+        '<div style="display:flex;flex-direction:column;gap:6px"><label for="reason" style="font-weight:500;font-size:13px">Reason <span class="sub" id="reasonNote"></span></label>' +
+        '<textarea class="input" id="reason" rows="3" placeholder="What did you base this on?"></textarea><div class="err" id="decErr" role="alert"></div></div>' +
+        '<button type="button" class="btn primary" id="recordBtn" style="align-self:flex-start">Record decision</button></div>';
+    }
+    return '<div class="stage-head"><div><div class="eyebrow">Human in the loop</div><h2>Route and decide</h2>' +
+      '<p class="sub">The score picks the reviewer. The reviewer makes the decision. AI never approves or rejects anything on its own.</p></div></div>' +
+      '<div class="decide-grid">' + routing + panel + '</div>' + navButtons();
+  }
+
+  function decisionRules() {
+    var f = state.form, s = assess(f), rec = recommend(f, s);
+    var sel = $('input[name="decision"]:checked');
+    var opt = sel ? sel.value : null;
+    var needReason = s.lane === "A" || (opt && opt !== rec.key);
+    return { opt: opt, needReason: needReason, rec: rec };
+  }
+
+  function refreshDecisionForm() {
+    var r = decisionRules();
+    $all(".opt").forEach(function (el) { el.classList.toggle("on", !!$("input", el).checked); });
+    var note = $("#reasonNote");
+    if (note) note.textContent = r.needReason ? "(required" + (r.opt && r.opt !== r.rec.key ? ": differs from the AI suggestion)" : " in the senior review lane)") : "(optional)";
+  }
+
+  function recordDecision() {
+    var f = state.form, r = decisionRules(), reason = ($("#reason").value || "").trim(), err = $("#decErr");
+    if (!r.opt) { err.textContent = "Choose a decision."; return; }
+    if (r.needReason && reason.length < 15) { err.textContent = "Add a reason of at least 15 characters. It goes into the audit trail."; $("#reason").focus(); return; }
+    var now = new Date();
+    state.decision[f] = { opt: r.opt, reason: reason, override: r.opt !== r.rec.key, at: now.toTimeString().slice(0, 5), checksDone: state.checked[f].every(Boolean) };
+    toast("Decision recorded. " + SC[f].submitter + " has been notified.");
+    renderAll();
+  }
+
+  /* ---------- Oversight ---------- */
+  var WEEKS = [["Aug 31", 2, 5, 1], ["Sep 7", 3, 6, 0], ["Sep 14", 2, 4, 1], ["Sep 21", 1, 6, 0], ["Sep 28", 3, 5, 1], ["Oct 5", 2, 5, 0], ["Oct 12", 4, 6, 1], ["Oct 19", 2, 4, 0]];
+
+  function weeklyChart() {
+    var W = 560, H = 220, L = 30, R = 8, T = 10, B = 26, yMax = 12;
+    var iw = W - L - R, ih = H - T - B, bw = iw / WEEKS.length;
+    var y = function (v) { return T + ih - (v / yMax) * ih; };
+    var out = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Submissions per week by review lane">';
+    [0, 4, 8, 12].forEach(function (v) { out += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + v + '</text>'; });
+    WEEKS.forEach(function (w, i) {
+      var x = L + i * bw + bw * 0.2, bwi = bw * 0.6, base = 0;
+      [["f-low", w[2]], ["f-unc", w[3]], ["f-high", w[1]]].forEach(function (seg) {
+        if (!seg[1]) return;
+        var y0 = y(base + seg[1]), h = y(base) - y0;
+        out += '<rect class="' + seg[0] + '" x="' + x.toFixed(1) + '" y="' + y0.toFixed(1) + '" width="' + bwi.toFixed(1) + '" height="' + Math.max(0, h - 1).toFixed(1) + '" rx="2"><title>' + w[0] + ": " + seg[1] + '</title></rect>';
+        base += seg[1];
+      });
+      out += '<text x="' + (L + i * bw + bw / 2).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' + w[0] + '</text>';
+    });
+    return out + '</svg>';
+  }
+
+  function auditRows() {
+    var rows = [];
+    ["it", "hr"].forEach(function (f) {
+      var s = assess(f), d = state.decision[f], sc = SC[f], time = sc.submitted.replace("Today, ", "");
+      var name = state.answers[f].q1;
+      var nVague = s.flags.filter(function (x) { return x.kind === "vague"; }).length;
+      rows.push([time, "Intake assistant v3", name, nVague + " answer" + (nVague === 1 ? "" : "s") + " flagged as vague"]);
+      rows.push([time, "Rules engine 2026.10", name, s.floor ? "Rule hits set minimum score " + s.floor + "%" : "No rule hits"]);
+      rows.push([time, "Risk scorer · model A, prompt v12", name, "5 runs, " + s.lo + "–" + s.hi + "%, final " + s.final + "%"]);
+      rows.push([time, "Router", name, "Sent to " + PEOPLE[s.lane].name]);
+      if (d) rows.push([d.at, PEOPLE[s.lane].name, name, DECISIONS[d.opt] + (d.override ? " (differs from AI suggestion)" : " (matches AI suggestion)")]);
+    });
+    return rows.sort(function (a, b) { return a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0; });
+  }
+
+  function renderOversight() {
+    var pendingHr = !state.decision.hr;
+    var attn = [];
+    if (pendingHr) attn.push(["crit", "TalentLens CV screening is waiting for " + PEOPLE.A.name + ". It contains a prohibited practice."]);
+    attn.push(["warn", PEOPLE.B.name + " has not overridden the AI in 38 decisions. That can mean rubber-stamping. Worth a conversation and a closer look at that reviewer's random audit sample."]);
+    attn.push(["warn", "Random audit found 1 miss: Marketing copy generator was approved in the standard lane without a plan to label AI-generated content (EU AI Act, Article 50)."]);
+    attn.push(["info", "Average score rose 8 points this month, mostly HR submissions. Check whether the HR form needs a guidance update."]);
+
+    return '<div class="stage-head"><div><div class="eyebrow">Governance committee view · last 8 weeks</div><h2>Oversight dashboard</h2>' +
+      '<p class="sub">Shows whether the AI and the people reviewing it are working as intended. The same figures go out in a weekly email.</p></div></div>' +
+      '<div class="kpis">' +
+      '<div class="card kpi"><span class="sub">Submissions</span><span class="v">64</span><span class="sub num">19 senior · 41 standard · 4 close calls</span></div>' +
+      '<div class="card kpi"><span class="sub">Median time to decision</span><span class="v num">0.9 days</span><span class="sub num">Elena 1.6 · Sam 0.4</span></div>' +
+      '<div class="card kpi"><span class="sub">Redlines caught</span><span class="v">7</span><span class="sub num">2 prohibited · 5 high-risk uses</span></div>' +
+      '<div class="card kpi"><span class="sub">Random audit misses</span><span class="v">1 of 4</span><span class="sub">Sample is small. Raise to 20% next month.</span></div>' +
+      '</div>' +
+      '<div class="card pad" style="display:flex;flex-direction:column;gap:10px"><div class="item-top"><h3>Submissions by lane</h3><div class="legend"><span><i class="sw" style="background:var(--crit)"></i>Senior</span><span><i class="sw" style="background:var(--warn)"></i>Close call</span><span><i class="sw" style="background:var(--accent)"></i>Standard</span></div></div>' + weeklyChart() + '</div>' +
+      '<div class="two">' +
+      '<div class="card pad"><h3 style="margin-bottom:8px">Reviewers</h3><div class="table-wrap"><table><thead><tr><th>Reviewer</th><th>Decisions</th><th>Overrode AI</th><th>Median time</th><th></th></tr></thead><tbody>' +
+      '<tr><td>' + PEOPLE.A.name + '<div class="sub">' + PEOPLE.A.role + '</div></td><td class="num">23</td><td class="num">4 (17%)</td><td class="num">1.6 days</td><td></td></tr>' +
+      '<tr><td>' + PEOPLE.B.name + '<div class="sub">' + PEOPLE.B.role + '</div></td><td class="num">38</td><td class="num">0 (0%)</td><td class="num">0.4 days</td><td><span class="chip warn">Check</span></td></tr>' +
+      '</tbody></table></div>' +
+      '<div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>AI suggestions</th><th>Rate</th></tr></thead><tbody>' +
+      '<tr><td>Reviewer agreed with high-risk score</td><td class="num">17 of 19 (89%)</td></tr>' +
+      '<tr><td>Risks suggested and accepted</td><td class="num">118 of 151 (78%)</td></tr>' +
+      '</tbody></table></div></div>' +
+      '<div class="card pad"><h3 style="margin-bottom:4px">Needs attention</h3><ul class="attn">' +
+      attn.map(function (a) { return '<li><span class="sev ' + (a[0] === "crit" ? "prohibited" : a[0] === "warn" ? "regulation" : "vague") + '"></span><span>' + esc(a[1]) + '</span></li>'; }).join("") +
+      '</ul></div></div>' +
+      '<div class="card pad"><div class="item-top" style="margin-bottom:8px"><h3>Audit trail, today</h3><span class="sub">Every AI step and every human decision, with versions</span></div><div class="table-wrap"><table><thead><tr><th>Time</th><th>Who</th><th>Submission</th><th>What happened</th></tr></thead><tbody>' +
+      auditRows().map(function (r) { return '<tr><td class="num">' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td><td>' + esc(r[3]) + '</td></tr>'; }).join("") +
+      '</tbody></table></div></div>' +
+      '<div><div class="item-top" style="margin-bottom:10px"><h3>Weekly oversight email</h3><span class="sub">Every Monday at 09:00 to the AI governance committee</span></div>' +
+      '<div class="card email"><dl class="email-head"><dt>From</dt><dd>VerifyWise oversight</dd><dt>To</dt><dd>AI governance committee (4 people)</dd><dt>Subject</dt><dd><b>AI intake this week: 6 submissions, 1 prohibited practice, 1 audit miss</b></dd></dl>' +
+      '<div class="email-body"><p>Here is what the AI did on intake forms last week, and where a person should look.</p>' +
+      '<ul><li><b>6 submissions.</b> 2 to Elena Moreau, 4 to Sam Okafor. None were decided by AI.</li>' +
+      '<li><b>1 prohibited practice</b> (TalentLens, video interview scoring). ' + (pendingHr ? "Still waiting for a decision." : "Decided by Elena Moreau.") + '</li>' +
+      '<li><b>1 random audit miss.</b> Marketing copy generator is missing AI content labelling. Owner asked to fix by Oct 30.</li>' +
+      '<li><b>Overrides.</b> Elena 17%, Sam 0% over 38 decisions. Please check Sam\'s audit sample.</li>' +
+      '</ul>' +
+      '<p class="sub">Reply to this email to pause AI suggestions for any form. Reviews continue by hand while paused.</p>' +
+      '<span class="fake-btn">Open the dashboard</span></div></div></div>' + navButtons();
+  }
+
+  /* ---------- Safe ---------- */
+  function renderSafe() {
+    var items = [
+      ["People make every decision", "AI drafts the brief, the score and the risks. A named person approves, sends back or rejects. There is no auto-approve path for intake.", ["EU AI Act Art. 14", "GDPR Art. 22"]],
+      ["Rules come before AI", "Prohibited and high-risk uses are caught by fixed rules that set a minimum score. The AI can raise a score, never lower it.", ["EU AI Act Art. 5", "Annex III"]],
+      ["Every flag shows its evidence", "Each redline and risk quotes the answer it came from, so the reviewer can check it in seconds.", ["EU AI Act Art. 13"]],
+      ["Uncertainty is visible", "The score is a range from five independent runs, calibrated against your past decisions. Close calls go to the senior reviewer.", ["NIST AI RMF Measure"]],
+      ["Your judgement comes first", "The AI suggestion stays hidden until the reviewer has checked the flagged items, so it cannot anchor the decision.", ["EU AI Act Art. 14(4)(b)"]],
+      ["Overrides are easy and tracked", "Overruling the AI takes one click and a reason. Override rates are tracked per reviewer, and 0% is treated as a warning sign.", ["ISO/IEC 42001", "NIST AI RMF Manage"]],
+      ["The fast lane is audited", "1 in 10 standard-lane approvals is picked at random for a second review. Misses show up on the dashboard and in the weekly email.", ["ISO/IEC 42001", "NIST AI RMF Measure"]],
+      ["A weekly email keeps people informed", "The governance committee gets volumes, redlines, overrides and audit misses every Monday, and can pause AI suggestions for any form.", ["EU AI Act Art. 14", "NIST AI RMF Govern"]],
+      ["Everything is logged", "Inputs, outputs, model and prompt versions, checker verdicts and human decisions are kept in the audit trail.", ["EU AI Act Art. 12", "ISO/IEC 42001"]],
+      ["Your model, your keys", "Calls run on your organization's own model provider key, set per form. Turn AI off and the form still works with rules only.", ["Data protection"]],
+      ["The threshold is yours to tune", "50% is a starting point. Adjust it as your past decisions show where the line should sit.", ["NIST AI RMF Govern"]]
+    ];
+    return '<div class="stage-head"><div><div class="eyebrow">Safeguards</div><h2>Here is how we keep it safe</h2>' +
+      '<p class="sub">AI takes the reading load off reviewers. It does not take the decision. These are the controls that make that true, and the requirements each one supports.</p></div></div>' +
+      '<div class="card pad"><div class="table-wrap"><table class="split-table"><thead><tr><th>Step</th><th>What AI does</th><th>What people do</th></tr></thead><tbody>' +
+      '<tr><td>Intake</td><td>Flags vague, conflicting and regulated answers. Reads vendor documents to suggest answers.</td><td>Submitter fixes answers and confirms anything the AI filled in.</td></tr>' +
+      '<tr><td>Classify</td><td>Scores five times and shows the range.</td><td>Rules set by your team decide the minimum score.</td></tr>' +
+      '<tr><td>Review</td><td>Writes the brief and drafts risks with evidence.</td><td>Reviewer checks the flags, accepts or dismisses each risk.</td></tr>' +
+      '<tr><td>Route</td><td>Sends the submission to the right reviewer.</td><td>Your team sets the threshold and who sits in each lane.</td></tr>' +
+      '<tr><td>Decide</td><td>Suggests a decision after the checks are done.</td><td>Reviewer decides and gives a reason.</td></tr>' +
+      '<tr><td>Oversee</td><td>Samples, measures and reports.</td><td>Committee reads the weekly email and acts on it.</td></tr>' +
+      '</tbody></table></div></div>' +
+      '<div class="card pad"><div class="safe-list">' + items.map(function (it) {
+        return '<div class="safe"><h3>' + esc(it[0]) + '</h3><p>' + esc(it[1]) + '</p><div class="refs">' + it[2].map(function (r) { return '<span class="chip neutral">' + esc(r) + '</span>'; }).join("") + '</div></div>';
+      }).join("") + '</div></div>' + navButtons();
+  }
+
+  /* ---------- Render + events ---------- */
+  function renderAll() {
+    animToken++;
+    renderFormList();
+    renderSubCard();
+    renderSteps();
+    var stage = $("#stage"), st = state.stage;
+    var html = st === "intake" ? renderIntake() : st === "classify" ? renderClassify() : st === "brief" ? renderBrief()
+      : st === "risks" ? renderRisks() : st === "decide" ? renderDecide() : st === "oversight" ? renderOversight() : renderSafe();
+    stage.innerHTML = html;
+    if (st === "intake") updateIntakeChecks();
+    if (st === "classify") animateClassify();
+    if (st === "decide" && !state.decision[state.form]) refreshDecisionForm();
+  }
+
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("button, [data-form]");
+    if (!t) return;
+    if (t.dataset.form) { state.form = t.dataset.form; state.visited[state.form][state.stage] = true; remember(); renderAll(); return; }
+    if (t.dataset.stage) { go(t.dataset.stage); return; }
+    if (t.dataset.go) { go(t.dataset.go); window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" }); return; }
+    if (t.hasAttribute("data-submit")) { state.classified[state.form] = false; go("classify"); toast("Submitted. Classification is running."); return; }
+    if (t.hasAttribute("data-replay")) { state.classified[state.form] = false; renderAll(); return; }
+    if (t.hasAttribute("data-reset")) {
+      state.answers[state.form] = Object.assign({}, SC[state.form].answers);
+      state.confirmed[state.form] = {};
+      renderAll(); toast("Answers reset to the original submission."); return;
+    }
+    if (t.dataset.confirm) {
+      state.confirmed[state.form][t.dataset.confirm] = true;
+      var wrap = $("#wrap-" + t.dataset.confirm), pre = $(".prefill", wrap);
+      if (pre) pre.outerHTML = '<div class="prefill"><span class="chip ok">Confirmed by submitter</span><span>Source: ' + esc(SC[state.form].prefill[t.dataset.confirm]) + '</span></div>';
+      updateIntakeChecks(); return;
+    }
+    if (t.dataset.jump) {
+      var el = $("#f-" + t.dataset.jump);
+      if (el) { el.scrollIntoView({ block: "center", behavior: reduceMotion ? "auto" : "smooth" }); el.focus({ preventScroll: true }); }
+      return;
+    }
+    if (t.dataset.risk) { state.risks[state.form][t.dataset.risk] = t.dataset.act || undefined; renderAll(); return; }
+    if (t.hasAttribute("data-accept-all")) {
+      SC[state.form].risks.forEach(function (r) { if (!r.removedWhy && !state.risks[state.form][r.id]) state.risks[state.form][r.id] = "accepted"; });
+      renderAll(); return;
+    }
+    if (t.id === "recordBtn") { recordDecision(); return; }
+    if (t.hasAttribute("data-undo")) { state.decision[state.form] = null; renderAll(); return; }
+  });
+
+  document.addEventListener("input", function (e) {
+    var t = e.target;
+    if (t.dataset && t.dataset.q) {
+      state.answers[state.form][t.dataset.q] = t.value;
+      updateIntakeChecks();
+      renderFormList();
+      renderSubCard();
+      return;
+    }
+    if (t.id === "reason") { var err = $("#decErr"); if (err) err.textContent = ""; }
+  });
+
+  document.addEventListener("change", function (e) {
+    var t = e.target;
+    if (t.dataset && t.dataset.check != null) {
+      state.checked[state.form][+t.dataset.check] = t.checked;
+      if (state.stage === "decide") {
+        var keepOpt = $('input[name="decision"]:checked'), keepReason = $("#reason") ? $("#reason").value : "";
+        var optVal = keepOpt ? keepOpt.value : null;
+        renderAll();
+        if (optVal) { var o = $("#opt-" + optVal); if (o) o.checked = true; }
+        if ($("#reason")) $("#reason").value = keepReason;
+        refreshDecisionForm();
+        var again = $("#chk-" + t.dataset.check); if (again) again.focus();
+      } else {
+        t.closest(".check").classList.toggle("on", t.checked);
+      }
+      return;
+    }
+    if (t.name === "decision") { refreshDecisionForm(); var err = $("#decErr"); if (err) err.textContent = ""; }
+  });
+
+  state.visited[state.form][state.stage] = true;
+  renderAll();
+})();
+</script>

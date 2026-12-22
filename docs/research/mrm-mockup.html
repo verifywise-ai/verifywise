@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VerifyWise — Model risk management (v1.0 + v1.1 mockup)</title>
+<style>
+  :root{
+    --primary:#13715B; --primary-hover:#0F5A47; --primary-light:#E6F0EC;
+    --border-light:#eaecf0; --border-dark:#d0d5dd; --radius:4px;
+    --text:#1c2130; --text-2:#344054; --text-3:#475467; --muted:#667085;
+    --bg:#fff; --bg-alt:#fcfcfd; --bg-hover:#f3f4f6; --bg-accent:#f9fafb;
+    --badge-bg:#D1FAE5; --badge-c:#047857;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:'Geist',system-ui,-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif;
+    font-size:13px;color:var(--text);background:#f0f1f3;line-height:1.5;}
+  .page{max-width:1180px;margin:0 auto;padding:28px 32px 80px;}
+
+  /* version banner */
+  .vbanner{display:flex;align-items:center;gap:10px;margin:40px 0 14px;}
+  .vbanner:first-child{margin-top:0;}
+  .vbanner h2{margin:0;font-size:16px;font-weight:600;color:var(--text);}
+  .vpill{font-size:11px;font-weight:600;padding:3px 9px;border-radius:11px;letter-spacing:.02em;}
+  .vpill.v10{background:var(--primary-light);color:var(--primary);}
+  .vpill.v11{background:#E3F2FD;color:#1565C0;}
+  .vbanner .sub{color:var(--muted);font-size:12px;}
+
+  /* app surface */
+  .surface{background:var(--bg);border:1px solid var(--border-dark);border-radius:var(--radius);overflow:hidden;margin-bottom:8px;}
+  .crumb{padding:12px 20px 0;color:var(--muted);font-size:12px;}
+  .crumb b{color:var(--text-2);font-weight:500;}
+  .h1{padding:6px 20px 2px;font-size:18px;font-weight:600;}
+  .h1 .desc{font-size:12px;font-weight:400;color:var(--muted);margin-top:2px;}
+
+  /* primary tab strip */
+  .tabstrip{display:flex;gap:34px;padding:14px 20px 0;border-bottom:1px solid var(--border-dark);}
+  .tab{display:flex;align-items:center;gap:8px;padding:2px 0 7px;font-size:13px;color:var(--text-3);
+    border-bottom:2px solid transparent;cursor:default;white-space:nowrap;}
+  .tab .ic{width:15px;height:15px;color:currentColor;}
+  .tab.active{color:var(--primary);border-bottom-color:var(--primary);font-weight:400;}
+  .badge{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;
+    padding:0 6px;font-size:10px;font-weight:600;color:var(--badge-c);background:var(--badge-bg);border-radius:11px;}
+
+  /* sub-tab strip (MRM) */
+  .subtabs{display:flex;gap:28px;padding:14px 20px 0;border-bottom:1px solid var(--border-dark);background:var(--bg-accent);}
+  .subtab{padding:2px 0 9px;font-size:13px;color:var(--text-3);border-bottom:2px solid transparent;white-space:nowrap;}
+  .subtab.active{color:var(--primary);border-bottom-color:var(--primary);}
+  .subtab .v11tag{font-size:9px;font-weight:600;color:#1565C0;background:#E3F2FD;padding:1px 5px;border-radius:8px;margin-left:5px;vertical-align:middle;}
+
+  /* content body */
+  .body{padding:20px;}
+  .rowflex{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:16px;}
+  .lead{font-size:13px;color:var(--text-2);max-width:640px;}
+  .lead .k{color:var(--text);font-weight:500;}
+  .btn{height:32px;padding:0 14px;border-radius:var(--radius);border:1px solid var(--primary);
+    background:var(--primary);color:#fff;font-size:13px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;}
+  .btn.ghost{background:#fff;color:var(--text-2);border-color:var(--border-dark);}
+
+  /* summary cards */
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px;}
+  .card{border:1px solid var(--border-dark);border-radius:var(--radius);padding:14px 16px;background:#fff;}
+  .card .lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;}
+  .card .num{font-size:24px;font-weight:600;margin-top:6px;color:var(--text);}
+  .card .note{font-size:11px;margin-top:4px;color:var(--muted);}
+
+  /* table */
+  table{width:100%;border-collapse:collapse;border:1px solid var(--border-dark);border-radius:var(--radius);overflow:hidden;}
+  thead th{background:linear-gradient(180deg,#f9fafb 0%,#f3f4f6 100%);border-bottom:1px solid var(--border-dark);
+    text-transform:uppercase;color:var(--text-3);font-size:13px;font-weight:400;padding:14px 12px;text-align:left;white-space:nowrap;}
+  tbody td{font-size:13px;padding:13px 12px;border-bottom:1px solid var(--border-light);color:var(--text-2);vertical-align:middle;}
+  tbody tr:nth-child(even){background:#fafbfc;}
+  tbody tr:last-child td{border-bottom:0;}
+  td .m{color:var(--text);font-weight:500;}
+  td .sub{color:var(--muted);font-size:11px;margin-top:2px;}
+
+  /* chips */
+  .chip{display:inline-flex;align-items:center;padding:3px 9px;border-radius:4px;font-size:11px;font-weight:500;border:1px solid;white-space:nowrap;}
+  .c-crit{background:#FFD6D6;color:#D32F2F;border-color:#F5B8B8;}
+  .c-high{background:#FFE5D0;color:#E64A19;border-color:#F5CDB0;}
+  .c-med{background:#FFF8E1;color:#795548;border-color:#F5E6B8;}
+  .c-low{background:#E6F4EA;color:#138A5E;border-color:#C8E6D0;}
+  .c-ok{background:#E6F4EA;color:#138A5E;border-color:#C8E6D0;}
+  .c-info{background:#E3F2FD;color:#1565C0;border-color:#BBDEFB;}
+  .c-warn{background:#FFF8E1;color:#795548;border-color:#F5E6B8;}
+  .c-err{background:#FFD6D6;color:#D32F2F;border-color:#F5B8B8;}
+  .c-def{background:#F3F4F6;color:#6B7280;border-color:#E5E7EB;}
+  .tier{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;border-radius:4px;font-size:11px;font-weight:600;}
+  .t1{background:#FFD6D6;color:#D32F2F;} .t2{background:#FFF8E1;color:#795548;} .t3{background:#E6F4EA;color:#138A5E;}
+
+  /* stage pipeline */
+  .stages{display:flex;gap:0;margin:6px 0 22px;border:1px solid var(--border-dark);border-radius:var(--radius);overflow:hidden;}
+  .stage{flex:1;padding:11px 14px;border-right:1px solid var(--border-light);position:relative;}
+  .stage:last-child{border-right:0;}
+  .stage .sname{font-size:12px;color:var(--text-2);font-weight:500;}
+  .stage .scount{font-size:20px;font-weight:600;margin-top:3px;}
+  .stage.on{background:var(--primary-light);}
+  .stage.on .sname{color:var(--primary);}
+
+  /* threshold rows / monitoring */
+  .metric-bar{height:6px;border-radius:3px;background:#eef0f2;position:relative;overflow:hidden;margin-top:6px;width:120px;}
+  .metric-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;}
+  .note-edge{margin:14px 0 0;padding:10px 14px;background:#FFF8E1;border:1px solid #F5E6B8;border-radius:var(--radius);
+    font-size:12px;color:#795548;}
+  .note-edge b{color:#5d3f36;}
+  .caption{font-size:11px;color:var(--muted);margin:2px 0 18px;padding-left:2px;}
+  .legend{font-size:11px;color:var(--muted);margin-top:10px;}
+  .legend b{color:var(--text-3);font-weight:600;}
+
+  /* settings */
+  .setgrid{display:grid;grid-template-columns:220px 1fr;gap:0;border:1px solid var(--border-dark);border-radius:var(--radius);overflow:hidden;}
+  .setnav{background:var(--bg-accent);border-right:1px solid var(--border-dark);padding:8px;}
+  .setnav a{display:block;padding:9px 12px;border-radius:var(--radius);font-size:13px;color:var(--text-2);text-decoration:none;margin-bottom:2px;}
+  .setnav a.on{background:var(--primary-light);color:var(--primary);font-weight:500;}
+  .setpane{padding:20px 22px;}
+  .setsec{margin-bottom:26px;}
+  .setsec:last-child{margin-bottom:0;}
+  .setsec h4{margin:0 0 3px;font-size:13px;font-weight:600;color:var(--text);}
+  .setsec .hint{font-size:12px;color:var(--muted);margin-bottom:12px;}
+  .field{display:flex;align-items:center;gap:12px;margin-bottom:10px;}
+  .field label{width:200px;font-size:12px;color:var(--text-3);}
+  .inp{height:32px;border:1px solid var(--border-dark);border-radius:var(--radius);padding:0 10px;font-size:13px;
+    color:var(--text);background:#fff;min-width:120px;display:inline-flex;align-items:center;}
+  .inp.wide{min-width:280px;}
+  .pill-toggle{display:inline-flex;border:1px solid var(--border-dark);border-radius:var(--radius);overflow:hidden;}
+  .pill-toggle span{padding:5px 12px;font-size:12px;color:var(--text-3);background:#fff;border-right:1px solid var(--border-light);}
+  .pill-toggle span:last-child{border-right:0;}
+  .pill-toggle span.on{background:var(--primary);color:#fff;}
+
+  /* code / ingestion */
+  .code{background:#1c2130;color:#e6e8ec;border-radius:var(--radius);padding:14px 16px;font-family:'SF Mono',Menlo,Consolas,monospace;
+    font-size:12px;line-height:1.6;overflow-x:auto;white-space:pre;margin:10px 0 4px;}
+  .code .k{color:#7ee0c0;} .code .s{color:#e5c07b;} .code .c{color:#7a8290;} .code .p{color:#89b4fa;}
+  .endpoint{display:flex;align-items:center;gap:10px;background:var(--bg-accent);border:1px solid var(--border-dark);
+    border-radius:var(--radius);padding:10px 14px;font-family:'SF Mono',Menlo,monospace;font-size:12px;margin:8px 0;}
+  .verb{background:#138A5E;color:#fff;font-weight:600;padding:2px 8px;border-radius:3px;font-size:11px;font-family:inherit;}
+  .keyrow{display:flex;align-items:center;gap:12px;font-family:'SF Mono',Menlo,monospace;font-size:12px;
+    background:#fff;border:1px solid var(--border-light);border-radius:var(--radius);padding:10px 14px;margin-bottom:8px;}
+  .keyrow .mono{color:var(--text-2);}
+  .steps{counter-reset:s;margin:6px 0 0;padding:0;list-style:none;}
+  .steps li{counter-increment:s;position:relative;padding:0 0 14px 34px;font-size:13px;color:var(--text-2);}
+  .steps li::before{content:counter(s);position:absolute;left:0;top:-2px;width:22px;height:22px;border-radius:50%;
+    background:var(--primary-light);color:var(--primary);font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center;}
+  .steps li b{color:var(--text);}
+  .schema{width:100%;border-collapse:collapse;margin-top:6px;}
+  .schema td,.schema th{border:1px solid var(--border-light);padding:8px 10px;font-size:12px;text-align:left;}
+  .schema th{background:var(--bg-accent);color:var(--text-3);font-weight:600;}
+  .schema code{font-family:'SF Mono',Menlo,monospace;color:#D32F2F;font-size:11px;}
+
+  /* validation report (drawer) */
+  .drawer{border:1px solid var(--border-dark);border-radius:var(--radius);overflow:hidden;max-width:780px;background:#fff;}
+  .drawer-head{padding:16px 20px;border-bottom:1px solid var(--border-dark);background:var(--bg-accent);display:flex;justify-content:space-between;align-items:flex-start;gap:16px;}
+  .drawer-head .t{font-size:15px;font-weight:600;color:var(--text);}
+  .drawer-head .meta{font-size:12px;color:var(--muted);margin-top:4px;display:flex;gap:14px;flex-wrap:wrap;}
+  .drawer-head .meta b{color:var(--text-2);font-weight:500;}
+  .rep-sec{padding:16px 20px;border-bottom:1px solid var(--border-light);}
+  .rep-sec:last-child{border-bottom:0;}
+  .rep-sec .n{display:flex;align-items:center;gap:9px;margin-bottom:8px;}
+  .rep-sec .num{width:20px;height:20px;border-radius:50%;background:var(--primary-light);color:var(--primary);font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+  .rep-sec h5{margin:0;font-size:13px;font-weight:600;color:var(--text);}
+  .rep-sec .txt{font-size:12.5px;color:var(--text-2);line-height:1.6;padding-left:29px;}
+  .rep-sec .txt .field-lbl{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.03em;display:block;margin:8px 0 2px;}
+  .rep-sec .txt ul{margin:6px 0;padding-left:18px;}
+  .rep-sec .txt li{margin-bottom:3px;}
+  .link-chip{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--primary);border:1px solid #C8E6D0;background:#E6F4EA;border-radius:4px;padding:2px 8px;margin:2px 4px 2px 0;}
+  .signoff{background:var(--bg-accent);border:1px solid var(--border-dark);border-radius:var(--radius);padding:12px 14px;margin-left:29px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;}
+  .signoff .who{font-size:12px;color:var(--text-2);}
+  .signoff .who b{color:var(--text);}
+  .oos{font-size:11px;color:#795548;background:#FFF8E1;border:1px solid #F5E6B8;border-radius:4px;padding:2px 8px;display:inline-block;}
+
+  /* revalidation trigger flow */
+  .flow{display:flex;align-items:stretch;gap:0;margin:10px 0 6px;flex-wrap:wrap;}
+  .trig-col{flex:1;min-width:200px;border:1px solid var(--border-dark);border-radius:var(--radius);padding:12px 14px;background:#fff;margin:0 10px 10px 0;}
+  .trig-col .h{font-size:12px;font-weight:600;color:var(--text);margin-bottom:8px;display:flex;align-items:center;gap:7px;}
+  .trig{border:1px solid var(--border-light);border-radius:var(--radius);padding:8px 10px;margin-bottom:7px;background:var(--bg-alt);}
+  .trig .tt{font-size:12px;color:var(--text);font-weight:500;}
+  .trig .td{font-size:11px;color:var(--muted);margin-top:2px;}
+  .trig .src{font-size:10px;color:var(--primary);background:var(--primary-light);border-radius:8px;padding:1px 7px;display:inline-block;margin-top:5px;}
+  .flow-arrow{display:flex;align-items:center;justify-content:center;padding:0 6px;color:var(--muted);font-size:22px;flex-shrink:0;}
+  .flow-target{border:1px solid var(--primary);border-radius:var(--radius);padding:14px 16px;background:var(--primary-light);min-width:230px;display:flex;flex-direction:column;justify-content:center;margin-bottom:10px;}
+  .flow-target .h{font-size:13px;font-weight:600;color:var(--primary);margin-bottom:6px;}
+  .flow-target .d{font-size:12px;color:var(--text-2);line-height:1.55;}
+  .flow-target .d b{color:var(--text);}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div style="margin-bottom:24px;">
+    <div style="font-size:20px;font-weight:600;">Model risk management — UI mockup</div>
+    <div style="color:var(--muted);font-size:13px;margin-top:4px;max-width:760px;">
+      A grouped <b style="color:var(--text-2)">Model risk management</b> tab inside Model inventory, with its own sub-tabs.
+      Governance-MRM scope only (tiering, validation, findings, monitoring) — never quant/compute.
+      Patterns informed by validation-report-centric (ValidMind) and monitoring/threshold (Yields, ValidMind) MRM tools;
+      rendered in VerifyWise components, not reproductions of their screens.
+    </div>
+  </div>
+
+  <!-- ============================ v1.0 ============================ -->
+  <div class="vbanner">
+    <span class="vpill v10">v1.0</span>
+    <h2>Model risk management</h2>
+    <span class="sub">Tiering → Validation → Findings → Monitoring · scoped for SR 26-2 / SS1&#47;23 / OSFI E-23</span>
+  </div>
+
+  <div class="surface">
+    <div class="crumb">Governance &rsaquo; <b>Model inventory</b></div>
+    <div class="h1">Model inventory
+      <div class="desc">One register for AI and traditional models — governed, validated, monitored.</div>
+    </div>
+
+    <!-- primary strip -->
+    <div class="tabstrip">
+      <div class="tab"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8"/></svg>Models <span class="badge">7</span></div>
+      <div class="tab"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2L2 20h20L12 2zM12 9v5M12 17h.01"/></svg>Model risks <span class="badge">5</span></div>
+      <div class="tab"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.6 3.6 3 8 3s8-1.4 8-3V5"/></svg>Evaluations</div>
+      <div class="tab"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.6 3.6 3 8 3s8-1.4 8-3V5"/></svg>Evidence hub <span class="badge">0</span></div>
+      <div class="tab active"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Model risk management <span class="badge">4</span></div>
+    </div>
+
+    <!-- sub-tabs -->
+    <div class="subtabs">
+      <div class="subtab active">Tiering</div>
+      <div class="subtab">Validation</div>
+      <div class="subtab">Findings</div>
+      <div class="subtab">Monitoring</div>
+      <div class="subtab">Settings</div>
+    </div>
+
+    <div class="body">
+      <div class="rowflex">
+        <div class="lead"><span class="k">Model risk tiering</span> <span style="color:var(--muted);font-weight:400;">(your model's risk rating / materiality classification)</span>. Sort every model into a risk tier so the critical ones get enhanced scrutiny and the low-risk ones get proportionate, lighter oversight. The tier sets validation depth, revalidation frequency and monitoring cadence — so it's the keystone every other control scales off. Required by all three standards: SR 26-2 (materiality), SS1&#47;23 (tiering, Principle 1), OSFI E-23 (risk rating).</div>
+        <button class="btn"><span>+ Assign tier</span></button>
+      </div>
+
+      <table>
+        <thead><tr><th>Model</th><th>Type</th><th>Tier</th><th>Materiality drivers</th><th>Tiered on</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td><div class="m">Retail PD scorecard</div><div class="sub">Credit risk · v3.2</div></td><td>Traditional (logistic)</td><td><span class="tier t1">1</span></td><td>Capital impact · regulatory reporting</td><td>12 Jun 2026</td><td><span class="chip c-ok">Current</span></td></tr>
+          <tr><td><div class="m">IFRS 9 ECL model</div><div class="sub">Provisioning · v2.0</div></td><td>Traditional (statistical)</td><td><span class="tier t1">1</span></td><td>Financial reporting · high complexity</td><td>08 Jun 2026</td><td><span class="chip c-ok">Current</span></td></tr>
+          <tr><td><div class="m">AML transaction monitor</div><div class="sub">Fincrime · v1.4</div></td><td>ML (gradient boosting)</td><td><span class="tier t2">2</span></td><td>Regulatory exposure · moderate impact</td><td>—</td><td><span class="chip c-warn">Tiering due</span></td></tr>
+          <tr><td><div class="m">Customer support copilot</div><div class="sub">GenAI · gpt-4o</div></td><td>LLM (third-party)</td><td><span class="tier t3">3</span></td><td>Low financial impact · human-in-loop</td><td>27 Jun 2026</td><td><span class="chip c-ok">Current</span></td></tr>
+          <tr><td><div class="m">Marketing propensity model</div><div class="sub">CRM · v1.1</div></td><td>ML (random forest)</td><td><span class="tier t3">3</span></td><td>Non-material · internal use</td><td>19 May 2026</td><td><span class="chip c-ok">Current</span></td></tr>
+        </tbody>
+      </table>
+      <div class="legend"><b>Tier 1</b> full independent validation + continuous monitoring · annual revalidation &nbsp;·&nbsp; <b>Tier 2</b> standard validation + periodic monitoring · 18-month cycle &nbsp;·&nbsp; <b>Tier 3</b> lightweight review · biennial. Tiering rules and cadence are configured in <a href="#settings" style="color:var(--primary);text-decoration:none;">Settings → Tiering rules</a>. The AI copilot and the PD scorecard sit in the same register — one inventory, tiered by risk.</div>
+    </div>
+  </div>
+
+  <!-- Validation sub-tab -->
+  <div class="surface">
+    <div class="subtabs">
+      <div class="subtab">Tiering</div>
+      <div class="subtab active">Validation</div>
+      <div class="subtab">Findings</div>
+      <div class="subtab">Monitoring</div>
+      <div class="subtab">Settings</div>
+    </div>
+    <div class="body">
+      <div class="rowflex">
+        <div class="lead"><span class="k">Staged validation workflow.</span> Each model moves through a defined lifecycle with a validation-report template. Reviewer separate from owner (soft separation in v1.0; hard segregation-of-duties deferred to customer pull).</div>
+        <button class="btn"><span>+ Start validation</span></button>
+      </div>
+
+      <div class="stages">
+        <div class="stage"><div class="sname">Not started</div><div class="scount">1</div></div>
+        <div class="stage on"><div class="sname">In validation</div><div class="scount">2</div></div>
+        <div class="stage"><div class="sname">Under review</div><div class="scount">1</div></div>
+        <div class="stage"><div class="sname">Validated</div><div class="scount">1</div></div>
+      </div>
+
+      <table>
+        <thead><tr><th>Model</th><th>Tier</th><th>Stage</th><th>Validator</th><th>Report</th><th>Last validated</th><th>Next due</th></tr></thead>
+        <tbody>
+          <tr><td class="m">Retail PD scorecard</td><td><span class="tier t1">1</span></td><td><span class="chip c-ok">Validated</span></td><td>J. Okafor</td><td><span class="chip c-info">v3.2 report</span></td><td>12 Jun 2026</td><td>12 Jun 2027</td></tr>
+          <tr><td class="m">IFRS 9 ECL model</td><td><span class="tier t1">1</span></td><td><span class="chip c-warn">Under review</span></td><td>S. Malik</td><td><span class="chip c-info">Draft</span></td><td>—</td><td>30 Jul 2026</td></tr>
+          <tr><td class="m">AML transaction monitor</td><td><span class="tier t2">2</span></td><td><span class="chip c-info">In validation</span></td><td>J. Okafor</td><td><span class="chip c-def">Template</span></td><td>—</td><td>15 Aug 2026</td></tr>
+          <tr><td class="m">Customer support copilot</td><td><span class="tier t3">3</span></td><td><span class="chip c-info">In validation</span></td><td>Unassigned</td><td><span class="chip c-def">Template</span></td><td>—</td><td>01 Sep 2026</td></tr>
+          <tr><td class="m">Marketing propensity model</td><td><span class="tier t3">3</span></td><td><span class="chip c-def">Not started</span></td><td>—</td><td>—</td><td>—</td><td>Overdue<span class="chip c-err" style="margin-left:6px;">14d</span></td></tr>
+        </tbody>
+      </table>
+      <div class="caption">Row → opens the validation-report drawer (shown below).</div>
+    </div>
+  </div>
+
+  <!-- Validation report drawer (opens from a Validation row) -->
+  <div class="vbanner" style="margin-top:26px;">
+    <span class="vpill v10">v1.0</span>
+    <h2>Validation report</h2>
+    <span class="sub">The primary examiner artifact — structured, sectioned, versioned. Generated from the workflow, not attached as a file.</span>
+  </div>
+  <div style="padding:0 0 8px;">
+    <div class="drawer">
+      <div class="drawer-head">
+        <div>
+          <div class="t">Retail PD scorecard — Validation report v3.2</div>
+          <div class="meta"><span><b>Tier</b> 1</span><span><b>Trigger</b> Periodic (annual)</span><span><b>Model version</b> 3.2</span><span><b>Outcome</b> Validated with findings</span></div>
+        </div>
+        <button class="btn ghost"><span>Export PDF</span></button>
+      </div>
+
+      <div class="rep-sec">
+        <div class="n"><span class="num">1</span><h5>Purpose &amp; scope</h5></div>
+        <div class="txt">Independent validation of the retail probability-of-default scorecard used for capital calculation and origination decisioning. Scope covers conceptual soundness, input data, and outcomes analysis for the subprime and prime segments. Validation triggered by the annual tier-1 revalidation cadence.</div>
+      </div>
+
+      <div class="rep-sec">
+        <div class="n"><span class="num">2</span><h5>Conceptual soundness</h5></div>
+        <div class="txt">Logistic regression on 14 behavioural + bureau features. Design, key modelling choices, assumptions and variable-selection rationale reviewed against documented development standards.
+          <span class="field-lbl">Validator assessment</span>Methodology is appropriate for the intended use; segmentation assumptions are documented and defensible. One assumption (macro-overlay held constant) flagged as a limitation — see §5.</div>
+      </div>
+
+      <div class="rep-sec">
+        <div class="n"><span class="num">3</span><h5>Data review</h5></div>
+        <div class="txt">Input data quality, relevance and representativeness assessed against the target population.
+          <span class="field-lbl">Evidence</span>
+          <span class="link-chip">📎 Data quality report (Q2 2026)</span><span class="link-chip">📎 Dataset lineage — bureau feed</span></div>
+      </div>
+
+      <div class="rep-sec">
+        <div class="n"><span class="num">4</span><h5>Outcomes analysis</h5></div>
+        <div class="txt">Validator's narrative conclusion on model performance vs. objective, evidenced by the customer's own backtesting output.
+          <span class="oos">VerifyWise records the conclusion + evidence links — it does not run backtesting math (out of scope)</span>
+          <span class="field-lbl">Conclusion</span>Discriminatory power holds (Gini 0.71, above the 0.68 floor). Population stability has degraded in the subprime segment (PSI 0.24, above the 0.20 ceiling) — drives finding F-1.</div>
+      </div>
+
+      <div class="rep-sec">
+        <div class="n"><span class="num">5</span><h5>Findings &amp; limitations</h5></div>
+        <div class="txt">Findings raised in this validation link to the findings register and track to closure.
+          <span class="link-chip">⚠ F-1 · High · PD calibration drift (subprime)</span><span class="link-chip">● F-5 · Low · Assumptions-log gaps</span>
+          <span class="field-lbl">Documented limitations &amp; compensating controls</span>Macro-overlay held constant; compensated by quarterly manual review of the subprime cohort until recalibration.</div>
+      </div>
+
+      <div class="rep-sec">
+        <div class="n"><span class="num">6</span><h5>Conclusion &amp; sign-off</h5></div>
+        <div class="txt" style="margin-bottom:10px;">Model is <b>fit for continued use with restrictions</b>: subprime segment output to be recalibrated by Q3 2026; no restriction on prime segment. Overall model risk rating confirmed at Tier 1.</div>
+        <div class="signoff">
+          <div class="who"><b>Validator:</b> J. Okafor (Independent Validation) &nbsp;·&nbsp; separate from developer S. Reyes</div>
+          <div class="who"><b>Signed off:</b> 12 Jun 2026</div>
+          <span class="chip c-ok">Validated with findings</span>
+        </div>
+      </div>
+    </div>
+    <div class="caption" style="margin-top:8px;">Roles shown (validator ≠ developer) surface the soft-independence model — §6.4. Report is versioned; a new validation cycle produces v3.3, never overwrites v3.2.</div>
+  </div>
+
+  <!-- Findings sub-tab -->
+  <div class="surface">
+    <div class="subtabs">
+      <div class="subtab">Tiering</div>
+      <div class="subtab">Validation</div>
+      <div class="subtab active">Findings</div>
+      <div class="subtab">Monitoring</div>
+      <div class="subtab">Settings</div>
+    </div>
+    <div class="body">
+      <div class="rowflex">
+        <div class="lead"><span class="k">Findings register.</span> Issues raised during validation, each carried through a remediation lifecycle to verified closure. A finding links back to the validation that raised it and forward to the model's status — an open critical or high finding can restrict the model.</div>
+        <button class="btn ghost"><span>Export</span></button>
+      </div>
+
+      <div class="stages">
+        <div class="stage"><div class="sname">Open</div><div class="scount">2</div></div>
+        <div class="stage on"><div class="sname">Remediation planned</div><div class="scount">1</div></div>
+        <div class="stage"><div class="sname">In progress</div><div class="scount">1</div></div>
+        <div class="stage"><div class="sname">Resolved</div><div class="scount">0</div></div>
+        <div class="stage"><div class="sname">Closed</div><div class="scount">1</div></div>
+      </div>
+
+      <table>
+        <thead><tr><th>Finding</th><th>Model</th><th>Severity</th><th>Owner</th><th>Remediation plan</th><th>Due</th><th>Stage</th></tr></thead>
+        <tbody>
+          <tr><td><div class="m">PD calibration drift in subprime segment</div><div class="sub">Raised 12 Jun · from validation v3.2</div></td><td>Retail PD scorecard</td><td><span class="chip c-high">High</span></td><td>Model owner</td><td>Recalibrate subprime segment; interim quarterly manual review</td><td>10 Jul 2026</td><td><span class="chip c-info">Remediation planned</span></td></tr>
+          <tr><td><div class="m">Insufficient out-of-time backtesting window</div><div class="sub">Raised 28 Jun · from validation (draft)</div></td><td>IFRS 9 ECL model</td><td><span class="chip c-crit">Critical</span></td><td>Risk team</td><td><span style="color:var(--muted);">Not yet planned</span></td><td>05 Jul 2026</td><td><span class="chip c-warn">Open</span></td></tr>
+          <tr><td><div class="m">Feature drift not monitored post-deployment</div><div class="sub">Raised 25 Jun · from validation</div></td><td>AML transaction monitor</td><td><span class="chip c-med">Medium</span></td><td>Model owner</td><td>Add drift metric to monitoring feed; set PSI threshold</td><td>20 Aug 2026</td><td><span class="chip c-info">In progress</span></td></tr>
+          <tr><td><div class="m">Prompt-injection guardrail undocumented</div><div class="sub">Raised 27 Jun · from validation</div></td><td>Customer support copilot</td><td><span class="chip c-med">Medium</span></td><td>AI team</td><td><span style="color:var(--muted);">Not yet planned</span></td><td>15 Jul 2026</td><td><span class="chip c-warn">Open</span></td></tr>
+          <tr><td><div class="m">Documentation gaps in assumptions log</div><div class="sub">Raised 12 Jun · from validation v3.2</div></td><td>Retail PD scorecard</td><td><span class="chip c-low">Low</span></td><td>Model owner</td><td>Assumptions log updated &amp; reviewed</td><td>Closed 24 Jun</td><td><span class="chip c-ok">Closed (verified)</span></td></tr>
+        </tbody>
+      </table>
+      <div class="legend">Row → finding detail: remediation plan, evidence of fix, and the <b>verify-to-close</b> step (a finding moves to Closed only after the fix is confirmed, not when work stops). Critical/high findings open on a Tier 1 model surface on that model's record as a <b>use restriction</b> until resolved.</div>
+    </div>
+  </div>
+
+  <!-- Monitoring sub-tab -->
+  <div class="surface">
+    <div class="subtabs">
+      <div class="subtab">Tiering</div>
+      <div class="subtab">Validation</div>
+      <div class="subtab">Findings</div>
+      <div class="subtab active">Monitoring</div>
+      <div class="subtab">Settings</div>
+    </div>
+    <div class="body">
+      <div class="rowflex">
+        <div class="lead"><span class="k">Ongoing monitoring.</span> Your pipeline pushes raw metrics to one open ingestion endpoint; VerifyWise owns thresholds, evaluation, alerting and audit trail. No compute, no third-party connectors — the receiving end only. <a href="#ingest" style="color:var(--primary);text-decoration:none;">How to send metrics →</a></div>
+        <button class="btn ghost"><span>Ingestion settings</span></button>
+      </div>
+      <table>
+        <thead><tr><th>Model</th><th>Metric</th><th>Latest</th><th>Threshold</th><th>Trend</th><th>Last received</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td class="m">Retail PD scorecard</td><td>Gini / AUC</td><td>0.71</td><td>&ge; 0.68</td><td><div class="metric-bar"><i style="width:78%;background:#138A5E;"></i></div></td><td>2h ago</td><td><span class="chip c-ok">Within threshold</span></td></tr>
+          <tr><td class="m">Retail PD scorecard</td><td>PSI (population stability)</td><td>0.24</td><td>&lt; 0.20</td><td><div class="metric-bar"><i style="width:88%;background:#E64A19;"></i></div></td><td>2h ago</td><td><span class="chip c-err">Breach</span></td></tr>
+          <tr><td class="m">IFRS 9 ECL model</td><td>Backtest exceptions</td><td>3</td><td>&le; 4</td><td><div class="metric-bar"><i style="width:60%;background:#795548;"></i></div></td><td>1d ago</td><td><span class="chip c-warn">Warning</span></td></tr>
+          <tr><td class="m">AML transaction monitor</td><td>Alert precision</td><td>0.42</td><td>&ge; 0.35</td><td><div class="metric-bar"><i style="width:70%;background:#138A5E;"></i></div></td><td>6h ago</td><td><span class="chip c-ok">Within threshold</span></td></tr>
+          <tr><td class="m">Customer support copilot</td><td>Hallucination rate</td><td>—</td><td>&lt; 2%</td><td><div class="metric-bar"></div></td><td>No data</td><td><span class="chip c-def">No data yet</span></td></tr>
+        </tbody>
+      </table>
+      <div class="legend"><b>5 threshold shapes</b> cover ~90% of cases: floor (&ge;), ceiling (&le;), band, step-change, and stale-data. A breach raises an alert and can auto-open a finding.</div>
+      <div class="note-edge"><b>Roadmap note:</b> monitoring is locked as v1.0 step (4), but sits at the edge of v1.0 / v1.1 in the research — it's the natural cut line if v1.0 needs to ship sooner.</div>
+    </div>
+  </div>
+
+  <!-- Settings sub-tab -->
+  <div class="surface" id="settings">
+    <div class="subtabs">
+      <div class="subtab">Tiering</div>
+      <div class="subtab">Validation</div>
+      <div class="subtab">Findings</div>
+      <div class="subtab">Monitoring</div>
+      <div class="subtab active">Settings</div>
+    </div>
+    <div class="body">
+      <div class="setgrid">
+        <div class="setnav">
+          <a class="on" href="#ingest">Metrics feed &amp; tokens</a>
+          <a href="#">Tiering rules</a>
+          <a href="#">Default thresholds</a>
+          <a href="#">Alerts &amp; notifications</a>
+          <a href="#">Roles &amp; independence</a>
+        </div>
+        <div class="setpane">
+
+          <!-- Ingestion & API keys -->
+          <div class="setsec" id="ingest">
+            <h4>Metrics feed &amp; tokens</h4>
+            <div class="hint">One open endpoint. Your monitoring pipeline (Airflow, dbt, cron, notebook — anything that can POST) sends model-performance metrics here. VerifyWise evaluates them against thresholds and raises alerts. We never reach into your stack.</div>
+
+            <div class="endpoint"><span class="verb">POST</span> https://app.verifywise.ai/api/mrm/models/<b style="color:var(--primary);">{externalModelKey}</b>/metrics</div>
+            <div class="caption" style="margin-top:2px;">The model key is in the <b>path</b>, not the body — so one fleet pipeline can push for many models by varying the URL. <code style="font-family:'SF Mono',monospace;color:#D32F2F;">externalModelKey</code> is a stable key you set once on the model inventory record (e.g. <code style="font-family:'SF Mono',monospace;color:#D32F2F;">retail-pd-scorecard</code>).</div>
+
+            <div style="font-size:12px;color:var(--text-3);font-weight:600;margin:16px 0 4px;">How to send metrics</div>
+            <ol class="steps">
+              <li><b>Create an ingestion token</b> below (per-org, machine-to-machine, revocable — scoped to MRM ingestion).</li>
+              <li><b>POST a metric event</b> to the model's URL, per metric, on your own cadence — hourly, daily, per batch run.</li>
+              <li><b>VerifyWise evaluates</b> each value against the model's thresholds and updates the Monitoring tab; a breach can auto-open a finding.</li>
+            </ol>
+
+            <div style="font-size:12px;color:var(--text-3);font-weight:600;margin:16px 0 4px;">Example request</div>
+            <div class="code"><span class="c"># push one metric reading for a model (key in the path)</span>
+curl -X <span class="k">POST</span> https://app.verifywise.ai/api/mrm/models/<span class="p">retail-pd-scorecard</span>/metrics \
+  -H <span class="s">"Authorization: Bearer vw_mrm_a1b2c3d4e5f6"</span> \
+  -H <span class="s">"Content-Type: application/json"</span> \
+  -d <span class="s">'{
+    "metric": "psi",
+    "value": 0.24,
+    "at": "2026-07-02T14:00:00Z",
+    "window": "daily",
+    "segment": "subprime",
+    "context": { "sampleSize": 18450, "source": "nightly-monitoring-job" }
+  }'</span></div>
+            <div class="caption">Backfill is honest: <code style="font-family:'SF Mono',monospace;color:#D32F2F;">at</code> is when the metric pertains to, not when it was sent. Re-POSTing the same <code style="font-family:'SF Mono',monospace;color:#D32F2F;">(metric, at, segment, window)</code> is idempotent (deduped) so retry-safe crons are trivial. Batch form: POST <code style="font-family:'SF Mono',monospace;color:#D32F2F;">{ "points": [ … ] }</code> to the same URL to send many readings in one call.</div>
+
+            <div style="font-size:12px;color:var(--text-3);font-weight:600;margin:14px 0 4px;">Payload schema</div>
+            <table class="schema">
+              <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Notes</th></tr></thead>
+              <tbody>
+                <tr><td><code>metric</code></td><td>string</td><td>Yes</td><td>A metric key your org has registered (e.g. psi, gini, auc, ks, backtest_exceptions, alert_precision). Unknown keys are stored + flagged "no threshold defined"</td></tr>
+                <tr><td><code>value</code></td><td>number</td><td>Yes</td><td>The raw computed value — stored verbatim, evaluated server-side</td></tr>
+                <tr><td><code>at</code></td><td>ISO 8601</td><td>Yes</td><td>When the metric pertains to (not send time). Future timestamps rejected (clock-skew guard)</td></tr>
+                <tr><td><code>window</code></td><td>string</td><td>No</td><td>e.g. daily / weekly / rolling-30d — avoids comparing incomparable windows</td></tr>
+                <tr><td><code>segment</code></td><td>string</td><td>No</td><td>Sub-population (e.g. subprime); default "overall". Thresholds can be segment-specific</td></tr>
+                <tr><td><code>context</code></td><td>object</td><td>No</td><td>Arbitrary metadata (sample size, source job) — stored for audit, never evaluated</td></tr>
+              </tbody>
+            </table>
+            <div class="caption"><b>Not accepted:</b> a client-supplied breach verdict. VerifyWise always re-evaluates thresholds server-side — that server-authoritative evaluation is the examiner chain-of-custody, and is deliberately not delegated to the caller.</div>
+
+            <div style="font-size:12px;color:var(--text-3);font-weight:600;margin:18px 0 6px;">Ingestion tokens</div>
+            <div class="keyrow"><span class="mono">vw_mrm_a1b2••••••••f6</span><span class="chip c-ok">Active</span><span style="color:var(--muted);font-size:11px;">Created 27 Jun 2026 · last used 2h ago</span><span style="flex:1;"></span><span class="chip c-def" style="cursor:default;">Rotate</span><span class="chip c-err" style="cursor:default;">Revoke</span></div>
+            <div class="keyrow"><span class="mono">vw_mrm_9z8y••••••••k1</span><span class="chip c-def">Airflow (prod)</span><span style="color:var(--muted);font-size:11px;">Created 12 Jun 2026 · last used 1d ago</span><span style="flex:1;"></span><span class="chip c-def" style="cursor:default;">Rotate</span><span class="chip c-err" style="cursor:default;">Revoke</span></div>
+            <button class="btn" style="margin-top:8px;"><span>+ Create ingestion token</span></button>
+            <div class="legend" style="margin-top:8px;">Token shown once on creation (hash stored), like an API key. Optional per-model scoping. Every ingested point records which token wrote it (audit). <span style="color:var(--muted);">v2: OIDC / IdP-based machine identity (Entra, Okta) — not in v1.</span></div>
+          </div>
+
+          <!-- Tiering rules -->
+          <div class="setsec">
+            <h4>Tiering rules</h4>
+            <div class="hint">Define how often each tier must be revalidated. (Tier = the model's risk rating / materiality classification.) In v1 tiers are assigned by a person — a human always confirms — with the materiality drivers below as guidance.</div>
+            <div class="field"><label>Suggest tier automatically</label><div class="pill-toggle"><span>On</span><span class="on">Off</span></div><span style="color:var(--muted);font-size:11px;margin-left:8px;">v1: manual assignment only</span></div>
+            <div class="field"><label>Tier 1 revalidation cadence</label><span class="inp">Annual</span></div>
+            <div class="field"><label>Tier 2 revalidation cadence</label><span class="inp">18 months</span></div>
+            <div class="field"><label>Tier 3 revalidation cadence</label><span class="inp">Biennial</span></div>
+            <div class="field"><label>Warn before due</label><span class="inp">30 days before due</span></div>
+            <div class="legend">Materiality drivers (capital impact, regulatory reporting, complexity, autonomy) are weighted here to suggest a tier — a human always confirms.</div>
+          </div>
+
+          <!-- Threshold defaults -->
+          <div class="setsec">
+            <h4>Default thresholds</h4>
+            <div class="hint">Default thresholds new models inherit by type. Five shapes cover ~90% of cases.</div>
+            <table class="schema">
+              <thead><tr><th>Metric</th><th>Shape</th><th>Default</th><th>Applies to</th></tr></thead>
+              <tbody>
+                <tr><td>PSI (stability)</td><td>Ceiling (&le;)</td><td>0.20</td><td>All scored models</td></tr>
+                <tr><td>Gini / AUC</td><td>Floor (&ge;)</td><td>0.65</td><td>Classification models</td></tr>
+                <tr><td>Backtest exceptions</td><td>Ceiling (&le;)</td><td>4 / window</td><td>Capital &amp; provisioning</td></tr>
+                <tr><td>Alert precision</td><td>Floor (&ge;)</td><td>0.30</td><td>Monitoring / fincrime</td></tr>
+                <tr><td>Data freshness</td><td>Stale-data</td><td>&gt; 48h no feed</td><td>All monitored models</td></tr>
+              </tbody>
+            </table>
+            <div class="legend"><b>Shapes:</b> floor (&ge;) · ceiling (&le;) · band (min–max) · step-change (delta vs baseline) · stale-data (no feed within N hours). Per-model overrides live on the model's Monitoring config.</div>
+          </div>
+
+          <!-- Alerts & notifications -->
+          <div class="setsec">
+            <h4>Alerts &amp; notifications</h4>
+            <div class="hint">Who hears about a breach or an overdue validation, and what happens automatically.</div>
+            <div class="field"><label>Notify on threshold breach</label><span class="inp wide">Model owner + Risk team</span></div>
+            <div class="field"><label>Notify on validation overdue</label><span class="inp wide">Model owner + Validation lead</span></div>
+            <div class="field"><label>Channels</label><div class="pill-toggle"><span class="on">In-app</span><span class="on">Email</span><span>Webhook</span></div></div>
+            <div class="field"><label>Breach auto-opens a finding</label><div class="pill-toggle"><span class="on">On</span><span>Off</span></div></div>
+            <div class="field"><label>Minimum alert severity</label><span class="inp">Warning &amp; above</span></div>
+          </div>
+
+          <!-- Roles & independence -->
+          <div class="setsec">
+            <h4>Roles &amp; independence</h4>
+            <div class="hint">Four roles govern each model. Independence is by assignment — the validator must differ from the developer — so a model can't be validated by the person who built it. (Assignment-based, not a hard identity lock; consistent with how examiners expect independence to be evidenced.)</div>
+            <table class="schema">
+              <thead><tr><th>Role</th><th>Does</th><th>On this model</th></tr></thead>
+              <tbody>
+                <tr><td><b>Owner</b></td><td>Accountable for the model in production; responds to findings</td><td>S. Reyes</td></tr>
+                <tr><td><b>Developer</b></td><td>Builds and changes the model</td><td>S. Reyes</td></tr>
+                <tr><td><b>Validator</b></td><td>Independently reviews and signs off — must not be the developer</td><td>J. Okafor</td></tr>
+                <tr><td><b>Approver</b></td><td>Grants use / conditional approval after validation</td><td>MRM committee</td></tr>
+              </tbody>
+            </table>
+            <div class="field" style="margin-top:12px;"><label>Block validator = developer</label><div class="pill-toggle"><span class="on">On</span><span>Off</span></div></div>
+            <div class="legend">When on, the workflow won't route a validation task to the model's developer. Roles also drive who signs the validation report and who receives alerts.</div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Revalidation trigger flow (v1.1) -->
+  <div class="vbanner">
+    <span class="vpill v11">v1.1</span>
+    <h2>Revalidation triggers</h2>
+    <span class="sub">The connective tissue between Monitoring, Tiering and Validation — mandated by SR-32/33, OSFI E-23 EO-15, SS1&#47;23 P4.5</span>
+  </div>
+  <div class="surface">
+    <div class="body">
+      <div class="lead" style="margin-bottom:16px;">A material event doesn't just log — it <span class="k">opens a revalidation task</span> routed to the model's validator, stamped with the trigger reason for the audit trail. Four sources, one task path.</div>
+
+      <div class="flow">
+        <div style="flex:1.4;min-width:280px;">
+          <div class="trig-col" style="margin-right:0;">
+            <div class="h">Trigger sources</div>
+            <div class="trig"><div class="tt">Threshold breach</div><div class="td">A monitored metric crosses its threshold (e.g. PSI 0.24 &gt; 0.20 ceiling)</div><span class="src">Monitoring · ingestion §7a</span></div>
+            <div class="trig"><div class="tt">Material model change</div><div class="td">Version bump flagged material — algorithm, parameter, or data-source change</div><span class="src">Model inventory</span></div>
+            <div class="trig"><div class="tt">Tier increase</div><div class="td">Model re-tiered upward → review at the new, deeper depth</div><span class="src">Tiering</span></div>
+            <div class="trig"><div class="tt">Scheduled</div><div class="td">Tier-driven periodic cadence comes due (Tier 1 annual, etc.)</div><span class="src">Settings · Tiering rules</span></div>
+          </div>
+        </div>
+
+        <div class="flow-arrow">&rarr;</div>
+
+        <div style="flex:1;min-width:230px;display:flex;flex-direction:column;">
+          <div class="flow-target">
+            <div class="h">Revalidation task</div>
+            <div class="d">Routed to the <b>validator role</b>, opens in the Validation workflow at <b>Not started</b>. Records the <b>trigger reason</b> (breach point + threshold snapshot / change record / periodic) for audit.</div>
+          </div>
+          <div class="trig" style="background:#fff;border-color:var(--border-dark);">
+            <div class="tt" style="font-weight:600;">Idempotent</div>
+            <div class="td">One open revalidation per (model, cause) — a metric breaching five days running opens <b>one</b> task, not five.</div>
+          </div>
+        </div>
+      </div>
+      <div class="legend"><b>Why v1.1:</b> the breach → <em>flag</em> exists in the v1 ingestion mechanics; this promotes the flag to an actual routed <em>task</em> and adds the change / tier / scheduled sources. It's the one true category gap vs. ValidMind/Yields — build it as the v1.1 headline alongside the attestation report below.</div>
+    </div>
+  </div>
+
+  <!-- ============================ v1.1 ============================ -->
+  <div class="vbanner">
+    <span class="vpill v11">v1.1</span>
+    <h2>Portfolio summary &amp; attestation</h2>
+    <span class="sub">Adds the board / audit-committee artifact and fleet-wide summary — the only portfolio surface the research names</span>
+  </div>
+
+  <div class="surface">
+    <div class="subtabs">
+      <div class="subtab">Tiering</div>
+      <div class="subtab">Validation</div>
+      <div class="subtab">Findings</div>
+      <div class="subtab">Monitoring</div>
+      <div class="subtab">Settings</div>
+      <div class="subtab active">Overview <span class="v11tag">v1.1</span></div>
+    </div>
+    <div class="body">
+      <div class="rowflex">
+        <div class="lead"><span class="k">Model risk overview.</span> Fleet-wide view of whether tiering is up to date, validation status and open findings — the portfolio summary that has no home on a single model record. Feeds the inventory attestation report.</div>
+        <button class="btn"><span>Generate attestation report</span></button>
+      </div>
+
+      <div class="cards">
+        <div class="card"><div class="lbl">Models by tier</div><div class="num">2 · 1 · 2</div><div class="note">Tier 1 · 2 · 3</div></div>
+        <div class="card"><div class="lbl">Validation coverage</div><div class="num">60%</div><div class="note">3 of 5 validated / in review</div></div>
+        <div class="card"><div class="lbl">Overdue validations</div><div class="num" style="color:#D32F2F;">1</div><div class="note">Tier 3 · 14 days overdue</div></div>
+        <div class="card"><div class="lbl">Open findings</div><div class="num">4</div><div class="note">1 critical · 1 high · 2 medium</div></div>
+      </div>
+
+      <table>
+        <thead><tr><th>Tier</th><th>Models</th><th>Tiering up to date</th><th>Validated</th><th>Monitoring active</th><th>Open findings</th><th>Attestation</th></tr></thead>
+        <tbody>
+          <tr><td><span class="tier t1">1</span> Critical</td><td>2</td><td><span class="chip c-ok">2 / 2</span></td><td><span class="chip c-warn">1 / 2</span></td><td><span class="chip c-ok">2 / 2</span></td><td>3</td><td><span class="chip c-warn">Blocked</span></td></tr>
+          <tr><td><span class="tier t2">2</span> Standard</td><td>1</td><td><span class="chip c-err">0 / 1</span></td><td><span class="chip c-warn">In progress</span></td><td><span class="chip c-ok">1 / 1</span></td><td>1</td><td><span class="chip c-warn">Blocked</span></td></tr>
+          <tr><td><span class="tier t3">3</span> Lightweight</td><td>2</td><td><span class="chip c-ok">2 / 2</span></td><td><span class="chip c-err">1 overdue</span></td><td><span class="chip c-def">n/a</span></td><td>0</td><td><span class="chip c-warn">Blocked</span></td></tr>
+        </tbody>
+      </table>
+      <div class="caption">The attestation report confirms completeness, tiering currency and validation status across the fleet — the board/audit-committee artifact required by SR 26-2 / SS1&#47;23 / OSFI E-23.</div>
+      <div class="note-edge"><b>Deferred to v1.1:</b> aggregate model-risk report / inventory attestation. Its absence doesn't make a bank's MRM process non-functional in v1.0 — per-model records carry the workflow; this rolls them up.</div>
+    </div>
+  </div>
+
+  <div style="font-size:11px;color:var(--muted);margin-top:24px;">
+    Mockup only · VerifyWise design tokens (primary #13715B, border #d0d5dd, radius 4px, Geist 13px).
+    Sample data is illustrative. Competitor patterns referenced, not reproduced.
+  </div>
+
+</div>
+</body>
+</html>

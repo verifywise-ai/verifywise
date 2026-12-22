@@ -1,0 +1,14 @@
+<section id="options">
+<p class="eyebrow">The real fix: bring your own search key</p>
+<h2>Brave, Tavily and Exa sell search as an API</h2>
+<p>An organization would sign up with one of them and paste a search key into VerifyWise, next to its LLM key. What matters is whether their terms let us keep results as evidence.</p>
+<table>
+<tr><th style="width:22%"></th><th style="width:26%">Brave</th><th style="width:26%">Tavily</th><th style="width:26%">Exa</th></tr>
+<tr><td>Keep results as evidence</td><td>No on normal plans; needs a custom plan</td><td>Yes</td><td>No on self-serve; yes with an enterprise contract</td></tr>
+<tr><td>Price per 1,000 searches</td><td>$5</td><td>$8 (basic)</td><td>$7</td></tr>
+<tr><td>Free each month</td><td>$5 of credit, card required</td><td>1,000 searches, no card</td><td>$10 of credit, no card</td></tr>
+<tr><td>Cost of one run (8 searches)</td><td>About 4 cents</td><td>About 6 cents</td><td>About 6 cents</td></tr>
+</table>
+<p class="small">Terms read on 2026-11-23. Full comparison with quotes and sources: docs/research/2026-11-23-search-api-terms-comparison.md</p>
+<aside>Our research stores search results (title, address, snippet, quotes) as the evidence behind each finding and reuses them in later runs. Brave's standard terms only allow transient storage and require deleting results when the agreement ends. Exa's self-serve terms forbid storing or displaying results beyond the browser cache. Tavily's terms set no limit on storage. Recommendation: Tavily, plain search only (not its AI answer features), self-hosted first; our hosted deployments need Tavily's written consent because their terms say a key may not be made available to a third party.</aside>
+</section>

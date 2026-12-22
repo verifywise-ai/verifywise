@@ -1,0 +1,8 @@
+<section id="problem" class="alt">
+<p class="eyebrow">The problem</p>
+<h2>GDELT sometimes refuses servers</h2>
+<p class="lead">GDELT answers some servers with “too many requests” (HTTP 429), even for a single request. Our dev machine gets that every time.</p>
+<p class="lead">When it happens, a run on a non-Anthropic key finds no news at all. It still reads the vendor’s pages and the databases, so it looks like it worked, and nothing said why the news was missing.</p>
+<p><span class="tag warn">Fixed now, PR #5522</span> Research settings now says when a key gets news only from GDELT, and warns when recent runs got no news.</p>
+<aside>Option 3 is the warning: it does not fix GDELT, it makes the gap visible and points the admin to an Anthropic key. Option 2 is the real fix for organizations that don't want Anthropic: let them bring their own search key.</aside>
+</section>

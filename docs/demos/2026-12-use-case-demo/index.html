@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Use case demo guide</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --panel: #f7f8f8;
+    --text: #1c2130;
+    --muted: #5b6472;
+    --line: #e4e6e6;
+    --line-strong: #d1d5d5;
+    --brand: #14715b;
+    --brand-soft: #e8f3ef;
+    --warn: #8a5a00;
+    --warn-soft: #fdf6e7;
+    --warn-line: #f0dcaf;
+    --radius: 4px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.6 Inter, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: 100vh; }
+  nav.toc {
+    position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto;
+    border-right: 1px solid var(--line); padding: 24px 20px; background: var(--bg);
+  }
+  nav.toc .product { font-weight: 600; color: var(--brand); font-size: 14px; margin-bottom: 4px; }
+  nav.toc .doc { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+  nav.toc a { display: block; color: var(--text); text-decoration: none; font-size: 14px; padding: 5px 8px; border-radius: var(--radius); }
+  nav.toc a:hover { background: var(--panel); }
+  nav.toc a.sub { padding-left: 20px; color: var(--muted); font-size: 13px; }
+  main { max-width: 1080px; padding: 40px 48px 120px; }
+  h1 { font-size: 28px; line-height: 1.25; margin: 0 0 8px; }
+  h2 { font-size: 22px; margin: 64px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 40px 0 8px; }
+  p { margin: 0 0 12px; }
+  code { font-size: 13px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1px 5px; }
+  .lede { color: var(--muted); font-size: 16px; max-width: 780px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; }
+  .chip { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 16px; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--panel); font-weight: 600; font-size: 13px; }
+  td.nowrap, th.nowrap { white-space: nowrap; }
+  .path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 12px; font-size: 13px; }
+  .path span { border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 2px 8px; background: var(--bg); }
+  .path i { font-style: normal; color: var(--muted); }
+  .path b { font-weight: 600; color: var(--brand); border: 1px solid var(--brand); border-radius: var(--radius); padding: 2px 8px; }
+  figure { margin: 12px 0 20px; }
+  figure a { display: block; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: #fff; }
+  figure img { display: block; width: 100%; height: auto; }
+  figure.narrow { max-width: 720px; }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .say {
+    border-left: 3px solid var(--brand); background: var(--brand-soft);
+    padding: 12px 16px; border-radius: 0 var(--radius) var(--radius) 0; margin: 12px 0 16px;
+  }
+  .say .label, .avoid .label, .do .label { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+  .say .label { color: var(--brand); }
+  .say p:last-child, .avoid p:last-child, .do p:last-child { margin-bottom: 0; }
+  .avoid {
+    border: 1px solid var(--warn-line); background: var(--warn-soft);
+    padding: 10px 14px; border-radius: var(--radius); margin: 12px 0 16px; font-size: 14px;
+  }
+  .avoid .label { color: var(--warn); }
+  .avoid ul, .do ul { margin: 0; padding-left: 18px; }
+  .do { border: 1px solid var(--line); padding: 10px 14px; border-radius: var(--radius); margin: 12px 0 16px; font-size: 14px; }
+  .do .label { color: var(--text); }
+  ol.steps { padding-left: 20px; }
+  ol.steps li { margin-bottom: 8px; }
+  ol.steps ul { margin: 4px 0 0; padding-left: 18px; }
+  .diagram { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin: 16px 0; background: #fff; }
+  .diagram svg { width: 100%; height: auto; display: block; }
+  .qa dt { font-weight: 600; margin-top: 14px; }
+  .qa dd { margin: 4px 0 0; }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    nav.toc { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+    main { padding: 24px 16px 80px; }
+    .pair { grid-template-columns: 1fr; }
+  }
+  figure a.zoom { cursor: zoom-in; }
+  .lightbox { position: fixed; inset: 0; background: rgba(16, 20, 28, 0.86); display: none; align-items: flex-start; justify-content: center; padding: 24px; z-index: 10; cursor: zoom-out; overflow: auto; }
+  .lightbox.open { display: flex; }
+  .lightbox img { max-width: min(100%, 1600px); height: auto; border-radius: var(--radius); background: #fff; margin: auto; }
+  @media print {
+    nav.toc { display: none; }
+    .layout { display: block; }
+    h2 { page-break-before: always; }
+    figure { page-break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="Contents">
+  <div class="product">VerifyWise</div>
+  <div class="doc">Use case demo guide</div>
+  <a href="#plan">Running order</a>
+  <a href="#prep">Before the demo</a>
+  <a href="#picture">The big picture</a>
+  <a href="#register">Use case register</a>
+  <a class="sub" href="#reg-list">The list and its stages</a>
+  <a class="sub" href="#reg-create">Creating a use case</a>
+  <a class="sub" href="#reg-overview">The use case page</a>
+  <a href="#frameworks">Frameworks on a use case</a>
+  <a class="sub" href="#fw-req">Requirements and controls</a>
+  <a class="sub" href="#fw-assess">Assessments</a>
+  <a class="sub" href="#fw-ready">AI readiness</a>
+  <a class="sub" href="#fw-manage">Adding frameworks</a>
+  <a class="sub" href="#fw-org">Organization frameworks</a>
+  <a class="sub" href="#fw-eu">CE marking and FRIA</a>
+  <a href="#risks">Use case risks</a>
+  <a class="sub" href="#rk-tab">The risks tab</a>
+  <a class="sub" href="#rk-register">Risk register and new risks</a>
+  <a class="sub" href="#rk-inherit">Inherited risks</a>
+  <a href="#intake">Intake</a>
+  <a class="sub" href="#in-forms">Forms and the builder</a>
+  <a class="sub" href="#in-submit">The public form</a>
+  <a class="sub" href="#in-review">Reviewing a request</a>
+  <a class="sub" href="#in-oversight">Oversight</a>
+  <a href="#approvals">Approvals and lifecycle</a>
+  <a class="sub" href="#ap-workflows">Approval workflows</a>
+  <a class="sub" href="#ap-attach">Attaching a workflow</a>
+  <a class="sub" href="#ap-decide">Approving a request</a>
+  <a class="sub" href="#ap-live">Going live and retiring</a>
+  <a class="sub" href="#ap-monitor">Monitoring after go-live</a>
+  <a class="sub" href="#ap-roles">Who does what</a>
+  <a class="sub" href="#ap-risks">Risks across the lifecycle</a>
+  <a href="#qa">Likely questions</a>
+</nav>
+
+<main>
+<h1>Use case demo guide</h1>
+<p class="lede">Click paths, screenshots and a talk track for a use case demo: the use case register, frameworks, risks, intake and approval workflows. Screenshots come from the "Meridian Financial Group (demo)" organization. Labels match what you will see on screen. Click any screenshot to open it full size.</p>
+<div class="meta">
+  <span class="chip">About 45 minutes with questions</span>
+  <span class="chip">Log in as an Admin</span>
+  <span class="chip">Setup steps below, or let Kimi do them with kimi-setup-prompt.md</span>
+</div>
+
+<h2 id="plan">Running order</h2>
+<table>
+  <thead><tr><th>Topic</th><th class="nowrap">Time</th><th>Where you start</th></tr></thead>
+  <tbody>
+    <tr><td>The big picture: how intake, use cases, frameworks, risks and approvals connect</td><td class="nowrap">3 min</td><td>This guide's diagram</td></tr>
+    <tr><td>Use case register, creating a use case and the use case page</td><td class="nowrap">8 min</td><td>Inventory › Use cases</td></tr>
+    <tr><td>Frameworks on a use case: EU AI Act requirements, assessments, AI readiness, CE marking, FRIA</td><td class="nowrap">10 min</td><td>UC-91 › Frameworks/regulations</td></tr>
+    <tr><td>Use case risks: heat map, suggestions, the risk register, inheritance</td><td class="nowrap">7 min</td><td>UC-91 › Use case risks</td></tr>
+    <tr><td>Intake: the form, a public submission, AI scoring and approval into a use case</td><td class="nowrap">7 min</td><td>Intake › Intake forms</td></tr>
+    <tr><td>Approval workflows and the lifecycle (In review, Planned, Live, Retired)</td><td class="nowrap">5 min</td><td>Workflows › Approval workflows</td></tr>
+    <tr><td>Questions</td><td class="nowrap">5 min</td><td></td></tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="prep">Before the demo</h2>
+<p>Do this the day before, in the organization you will present from. It takes about 20 minutes by hand. Kimi can do it for you: give it <code>kimi-setup-prompt.md</code>, which sits next to this file, with your instance URL and Admin login. Then check the result against the list at the end of this section.</p>
+
+<ol class="steps">
+  <li><strong>Load the demo data.</strong> Pick one:
+    <ul>
+      <li>On any instance: log in as an Admin and click <em>Create demo data</em> at the bottom of the sidebar. It creates the demo use cases (AI Recruitment Screening Platform and others), with risks, models, vendors, AI apps and EU AI Act progress.</li>
+      <li>On a local install from the repository: run <code>npm run seed:demo-org</code> in <code>Servers/</code> with the backend running. It creates the full "Meridian Financial Group (demo)" organization used for these screenshots, including an intake form with one pending request. Log in as <code>demo-admin@verifywise.local</code> with password <code>DemoAdmin#1</code>.</li>
+    </ul>
+  </li>
+  <li><strong>Add an LLM key.</strong> Settings › API keys › LLM keys › <em>Add key</em>. Use a key for Anthropic, OpenAI or another listed provider. Without it, intake scoring falls back to a basic keyword score. "Suggest risks with AI" and the intake's suggested risks also need it.</li>
+  <li><strong>Create the approval workflow.</strong> Workflows › Approval workflows › <em>Add new workflow</em>. Workflow title "AI use case approval", Entity "Use case".
+    <ul>
+      <li>Step 1 "Risk and compliance review": approvers are yourself and one colleague, Conditions "Any", SLA (hours) 48.</li>
+      <li><em>Add step</em>. Step 2 "Business owner sign-off": approver yourself, Conditions "Any".</li>
+      <li>Leave "Auto-approve up to risk level" at None. You will show the field without using it.</li>
+    </ul>
+  </li>
+  <li><strong>Put one use case in review.</strong> Open a Planned use case that you will not use for anything else (the screenshots use UC-93 Internal AI Coding Assistant). On its Overview, next to Approval workflow, click <em>Attach workflow</em>, pick "AI use case approval" and click <em>Save</em>. It goes to In review. The request appears under <em>Approval requests</em> in the header. Because you are an approver, you can approve it live.</li>
+  <li><strong>Keep one Planned use case without a workflow.</strong> You will attach a workflow and mark it live during the demo. The screenshots use UC-91 AI Recruitment Screening Platform, a high-risk EU AI Act use case.</li>
+  <li><strong>Prepare the intake form.</strong> Intake › Intake forms.
+    <ul>
+      <li>If no form exists, click <em>Create form</em>, choose the entity "Use case", add a few questions (use case name, intended purpose, data used, requesting team) and click <em>Publish</em>.</li>
+      <li>Open the form. In the right panel, set "LLM key" to the key from step 2 and save.</li>
+      <li>Copy the form's public link, open it in a private browser window and submit one realistic request, for example a GenAI marketing content assistant. This gives you an AI-scored request with suggested risks under Use cases › In review. Do not approve it before the demo.</li>
+    </ul>
+  </li>
+  <li><strong>Calculate readiness once.</strong> UC-91 › Frameworks/regulations › AI readiness › <em>Calculate readiness</em>. The trend card needs at least one calculation.</li>
+  <li><strong>Hide first-visit overlays.</strong> Visit each page in this guide once and close any "Getting started" dialog or tip banner. To hide every "What's changed" card, open the browser console on the VerifyWise tab, run <code>localStorage.setItem("vw-change-notices", "off")</code> and reload.</li>
+  <li><strong>Do not click <em>Delete demo data</em></strong> at the bottom of the sidebar during the demo.</li>
+</ol>
+
+<div class="do">
+  <div class="label">Ready when</div>
+  <ul>
+    <li>Use cases › In review shows one intake request (with a Review button) and one use case pending approval.</li>
+    <li>The header's <em>Approval requests</em> button shows a count. The request opens with Approve and Reject.</li>
+    <li>UC-91 is Planned, has EU AI Act under Frameworks/regulations and a readiness score under AI readiness.</li>
+    <li>Reviewing the intake request shows an intake risk score and a list of suggested risks.</li>
+  </ul>
+</div>
+
+<div class="avoid">
+  <div class="label">Differences you may see</div>
+  <ul>
+    <li>IDs (UC-91 and so on), names and counts depend on your demo data. The click paths are the same.</li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="picture">The big picture</h2>
+<p>Open with this picture, then walk it in the product.</p>
+
+<div class="diagram" role="img" aria-label="Diagram: an intake request or a new use case enters In review, approval returns it to Planned, then Live and Retired. Frameworks, risks, FRIA, CE marking and monitoring are managed on the use case.">
+<svg viewBox="0 0 980 380" xmlns="http://www.w3.org/2000/svg" font-family="Inter, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6472"/>
+    </marker>
+  </defs>
+  <g font-size="12" fill="#5b6472">
+    <text x="0" y="16">Getting in</text>
+    <text x="0" y="146">Lifecycle stages</text>
+    <text x="0" y="276">What you manage on the use case</text>
+  </g>
+  <g stroke="#d1d5d5" fill="#ffffff">
+    <rect x="40" y="28" width="200" height="56" rx="4"/>
+    <rect x="300" y="28" width="200" height="56" rx="4"/>
+  </g>
+  <g stroke="#14715b" fill="#ffffff">
+    <rect x="40" y="158" width="170" height="56" rx="4"/>
+    <rect x="270" y="158" width="170" height="56" rx="4"/>
+    <rect x="500" y="158" width="170" height="56" rx="4"/>
+    <rect x="730" y="158" width="170" height="56" rx="4"/>
+  </g>
+  <g stroke="#d1d5d5" fill="#f7f8f8">
+    <rect x="40" y="288" width="200" height="64" rx="4"/>
+    <rect x="260" y="288" width="200" height="64" rx="4"/>
+    <rect x="480" y="288" width="200" height="64" rx="4"/>
+    <rect x="700" y="288" width="200" height="64" rx="4"/>
+  </g>
+  <g font-size="15" font-weight="600" fill="#1c2130" text-anchor="middle">
+    <text x="140" y="61">Intake request</text>
+    <text x="400" y="61">New use case</text>
+    <text x="125" y="191">In review</text>
+    <text x="355" y="191">Planned</text>
+    <text x="585" y="191">Live</text>
+    <text x="815" y="191">Retired</text>
+    <text x="140" y="315">Frameworks</text>
+    <text x="360" y="315">Risks</text>
+    <text x="580" y="315">FRIA and CE marking</text>
+    <text x="800" y="315">People and monitoring</text>
+  </g>
+  <g font-size="12" fill="#5b6472" text-anchor="middle">
+    <text x="140" y="335">controls, assessments, readiness</text>
+    <text x="360" y="335">heat map, register, inheritance</text>
+    <text x="580" y="335">EU AI Act deployer duties</text>
+    <text x="800" y="335">RACI, activity, live checks</text>
+  </g>
+  <g stroke="#5b6472" stroke-width="1.5" fill="none" marker-end="url(#ah)">
+    <path d="M110,84 L110,156"/>
+    <path d="M400,84 L400,120 L170,120 L170,156"/>
+    <path d="M210,186 L268,186"/>
+    <path d="M440,186 L498,186"/>
+    <path d="M670,186 L728,186"/>
+    <path d="M355,214 L355,240 L125,240 L125,216"/>
+  </g>
+  <g font-size="11.5" fill="#1c2130">
+    <text x="118" y="112">waits for a reviewer</text>
+    <text x="408" y="112">with a workflow</text>
+    <text x="239" y="150" text-anchor="middle">approved</text>
+    <text x="469" y="150" text-anchor="middle">Mark as live</text>
+    <text x="699" y="150" text-anchor="middle">Retire</text>
+    <text x="190" y="254">Attach workflow</text>
+  </g>
+</svg>
+</div>
+
+<div class="say">
+  <div class="label">Say</div>
+  <p>A use case is the business purpose: what we are doing with AI, who owns it and how risky it is. An employee can request one through an intake form, or a governance user creates the use case directly.</p>
+  <p>Before anything goes live, an approval workflow decides who signs off. Once approved, the use case is planned, then live, then eventually retired. All along the way you manage its frameworks, such as the EU AI Act, its risks, the fundamental rights impact assessment and who is responsible, all in one place.</p>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="register">Use case register</h2>
+
+<h3 id="reg-list">The list and its stages</h3>
+<div class="path"><span>Inventory</span><i>›</i><b>Use cases</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/01-use-cases.png" alt="Use cases list with In review, Planned, Live and Retired tabs"></a><figcaption>The use case register. The tabs are the lifecycle stages. Filters cover risk level, owner, status and start date. The menu next to <em>New use case</em> exports the list as CSV, Excel or PDF.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/02-use-cases-in-review.png" alt="In review tab with an intake request and a use case pending approval"></a><figcaption>In review holds two kinds of item: intake requests waiting for a reviewer (top) and use cases waiting for an approval workflow (bottom).</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>This is the register of every AI use case in the organization. The four tabs are the lifecycle: In review, Planned, Live and Retired. Each row shows the EU AI Act risk level and whether we are the deployer or the provider.</p>
+  <p>In review is the queue. At the top are requests that came in from the business through an intake form. Below them are use cases that wait for approval. The use case itself is only created when a reviewer approves the request.</p>
+</div>
+
+<h3 id="reg-create">Creating a use case</h3>
+<div class="path"><span>Use cases</span><i>›</i><b>New use case</b></div>
+<figure class="narrow"><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/03-new-use-case.png" alt="AI or not screening tool, step 1 of 3"></a><figcaption>Clicking <em>New use case</em> first opens the "AI or not? Screening tool": 7 questions on whether the system counts as AI under the EU AI Act, NIST AI RMF and ISO/IEC 42001. "Skip screening and create use case" goes straight to the form.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Before you create anything, a short screening asks whether this is AI at all. That keeps the inventory to real AI systems. Then the form asks for a title, an owner, a start date, a geography and a goal. Optional fields cover team members, the regulations that apply and a classification of purpose and audience.</p>
+  <p>If you pick the EU AI Act, the form asks for the AI risk classification, from prohibited to minimal risk, and whether you are deployer or provider. You can also pick an approval workflow right here, so the use case goes straight to review.</p>
+</div>
+<div class="avoid">
+  <div class="label">Do not promise</div>
+  <ul>
+    <li>At creation, the regulations list offers use-case-level frameworks only: EU AI Act plus bundled ones such as NYC Local Law 144, Colorado AI Act, Texas TRAIGA, HIPAA, OECD AI Principles, EN 18286 and ALTAI. ISO 42001, ISO 27001 and NIST AI RMF are organization-level frameworks (see <a href="#fw-org">Organization frameworks</a>).</li>
+    <li>After saving, the list refreshes. It does not open the new use case.</li>
+  </ul>
+</div>
+
+<h3 id="reg-overview">The use case page</h3>
+<p>Click <em>AI Recruitment Screening Platform</em> (UC-91).</p>
+<div class="path"><span>UC-91</span><i>›</i><b>Overview</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/10-overview.png" alt="Use case overview with lifecycle, approval workflow, owner, description and linked AI apps"></a><figcaption>Overview: lifecycle stage, department, approval workflow, owner, status, description, team and linked AI apps.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/11-overview-lower.png" alt="EU AI Act completion status and use case risk counts"></a><figcaption>Further down: EU AI Act completion (requirements and assessments) and the use case's risks by level.</figcaption></figure>
+<table>
+  <thead><tr><th>Tab</th><th>What it holds</th></tr></thead>
+  <tbody>
+    <tr><td>Overview</td><td>Lifecycle, approval workflow, owner, linked AI apps, framework progress, risk counts.</td></tr>
+    <tr><td>Use case risks</td><td>Heat map, categories and the list of risks linked to this use case. "Suggest risks with AI".</td></tr>
+    <tr><td>Linked models</td><td>Models from the model inventory used by this use case.</td></tr>
+    <tr><td>Frameworks/regulations</td><td>Requirements, assessments and AI readiness for each framework on the use case.</td></tr>
+    <tr><td>CE marking</td><td>EU AI Act conformity steps, declaration of conformity, EU registration.</td></tr>
+    <tr><td>FRIA</td><td>Fundamental rights impact assessment (EU AI Act Article 27).</td></tr>
+    <tr><td>Activity</td><td>Who changed what and when.</td></tr>
+    <tr><td>RACI</td><td>Responsible, accountable, consulted and informed people.</td></tr>
+    <tr><td>Monitoring</td><td>Post-market monitoring questionnaires on a schedule.</td></tr>
+    <tr><td>Settings</td><td>Edit the use case details, or delete it.</td></tr>
+  </tbody>
+</table>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Everything about one use case sits on one page. At the top you see where it is in its lifecycle and which approval workflow governs it. Below are the owner, the description and the AI apps that deliver it. Further down are its EU AI Act progress and its risks by level. The tabs hold the detail. We will go through the important ones now.</p>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="frameworks">Frameworks on a use case</h2>
+
+<h3 id="fw-req">Requirements and controls</h3>
+<div class="path"><span>UC-91</span><i>›</i><span>Frameworks/regulations</span><i>›</i><b>Requirements</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/30-fw-requirements.png" alt="EU AI Act requirements: controls completed and compliance status overview"></a><figcaption>EU AI Act on UC-91: controls completed and the obligations grouped by topic. Because UC-91 is a high-risk system with the deployer role, it gets the deployer obligations.</figcaption></figure>
+<p>Expand <em>6 Obligations of deployers of high-risk AI systems</em>.</p>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/31-fw-control-group.png" alt="Expanded control group with owner, number of controls and completion"></a><figcaption>Each requirement with its owner, number of controls and completion.</figcaption></figure>
+<p>Click a requirement, for example <em>6.2 AI Risk Response Planning</em>.</p>
+<figure class="narrow"><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/31b-fw-control-drawer.png" alt="Control drawer with owner, reviewer, approver, risk review, due date and subcontrols"></a><figcaption>The control: owner, reviewer, approver, risk review and due date. Each subcontrol has a status (Waiting, In progress, Done), an implementation description, evidence, auditor feedback, cross mappings, notes and activity.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>The EU AI Act is broken down into the obligations that apply to this use case. Each control has an owner who does the work, a reviewer and an approver. It also has a due date and a risk review: acceptable, residual or unacceptable risk.</p>
+  <p>Under each control are the subcontrols. For each one you describe how it is implemented, attach evidence from your files or the evidence hub, then record auditor feedback. Cross mappings show where the same work also counts for another framework, so you do it once.</p>
+</div>
+
+<h3 id="fw-assess">Assessments</h3>
+<div class="path"><span>Frameworks/regulations</span><i>›</i><b>Assessments</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/32-fw-assessments.png" alt="EU AI Act assessment questions by topic with priority and status"></a><figcaption>The EU AI Act assessment: questions by topic (risk management, data governance, technical documentation, human oversight and more), each with a priority and a status.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Next to the controls there is a questionnaire, the EU AI Act assessment. It walks the team through the topics a regulator will ask about: data governance, technical documentation, record keeping, human oversight, accuracy and robustness. Each answer can carry evidence. The completion here feeds the progress on the Overview.</p>
+</div>
+
+<h3 id="fw-ready">AI readiness</h3>
+<div class="path"><span>Frameworks/regulations</span><i>›</i><b>AI readiness</b><i>›</i><span>Calculate readiness</span></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/33-fw-readiness.png" alt="AI readiness score, control readiness heat map and readiness trend"></a><figcaption>A readiness score out of 100, each control's score and the trend over time. All, Public and Private choose whose calculations you see. The bin icon deletes a calculation: your own, or someone else's public one if your role has the readiness admin permission.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/34-fw-readiness-lower.png" alt="Weakest controls with recommendations"></a><figcaption>Weakest controls, each with what to do next: complete requirements, upload evidence, improve evidence quality.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Completion tells you how many boxes are ticked. Readiness tells you whether you would pass an audit. For each control it weighs whether the requirements are done. It also weighs how good, how many and how recent the pieces of evidence are. Then it adds the assessment answers. The result is a score out of 100 and a level: Ready, Needs work, At risk or Not started.</p>
+  <p>The weakest controls list is your to-do list before an audit. You can keep a calculation private while you work on it, or make it public for the team.</p>
+</div>
+
+<h3 id="fw-manage">Adding frameworks to a use case</h3>
+<div class="path"><span>Frameworks/regulations</span><i>›</i><b>Manage frameworks/regulations</b></div>
+<figure class="narrow"><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/35-fw-manage.png" alt="AI Frameworks dialog with Add buttons for EN 18286, PCI-DSS, ALTAI, FTC, NYC Local Law 144 and others"></a><figcaption>Add or remove frameworks on this use case. Removing one asks for confirmation.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>A use case can carry more than the EU AI Act. A hiring tool in New York also needs NYC Local Law 144. A US-wide one may need the Colorado AI Act or the FTC guidelines. A healthcare one needs HIPAA. You add them here. Each gets its own requirements in the same layout.</p>
+</div>
+
+<h3 id="fw-org">Organization frameworks</h3>
+<div class="path"><span>Frameworks</span><i>›</i><b>Dashboard</b> <i>/</i> <span>Requirements and Controls</span></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/37-org-frameworks.png" alt="Organizational frameworks dashboard with ISO 42001, NIST AI RMF and ISO 27001 progress"></a><figcaption>Organization-level frameworks: progress, assignment status and status breakdown for ISO 42001, NIST AI RMF and ISO 27001.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/36-org-iso42001.png" alt="ISO 42001 clauses and annexes"></a><figcaption>ISO 42001 clauses and annexes, each with an owner, a status and evidence.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Some frameworks are about the use case, like the EU AI Act. Others are about the organization, like ISO 42001, ISO 27001 and the NIST AI RMF: they certify your management system, not one AI system. Those live here, once for the whole organization, with the same owners, evidence and statuses. Your use case work feeds into them through the cross mappings.</p>
+</div>
+
+<h3 id="fw-eu">CE marking and FRIA</h3>
+<div class="path"><span>UC-91</span><i>›</i><b>CE marking</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/40-ce-marking.png" alt="CE marking: classification and scope, EU AI Act completion, conformity assessment steps"></a><figcaption>CE marking: classification and scope (high-risk, Annex III category, role in the product), EU AI Act completion and the conformity assessment steps. Further down are the declaration of conformity, EU registration, linked policies, evidence and incidents.</figcaption></figure>
+<div class="path"><span>UC-91</span><i>›</i><b>FRIA</b></div>
+<div class="pair">
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/41-fria.png" alt="FRIA with completion, risk score, rights flagged and status, and eight sections"></a><figcaption>FRIA: completion, risk score, rights flagged and status. Eight sections run from the organization profile to the summary and recommendation.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/42-fria-lower.png" alt="FRIA applicability and scope section with the Article 27 reference"></a><figcaption>Each section explains the Article 27 duty it covers. Evidence can be attached to each answer.</figcaption></figure>
+</div>
+<div class="say">
+  <div class="label">Say</div>
+  <p>For a high-risk system the EU AI Act asks for more than controls. If you place it on the market, you need CE marking. This tab tracks every conformity step, the declaration of conformity and the EU database registration, with an owner and a date for each.</p>
+  <p>If you deploy it in a public-facing or essential-services setting, you need a fundamental rights impact assessment. The FRIA tab walks through it: who is affected, a matrix of the ten Charter rights, the specific risks of harm, human oversight and stakeholder consultation. You can pull risks in from the use case. "Save snapshot" keeps a version for the record.</p>
+</div>
+<div class="avoid">
+  <div class="label">Do not promise</div>
+  <ul>
+    <li>The FRIA has version history and snapshots, but no PDF or Word export.</li>
+    <li>CE marking tracks the process. VerifyWise does not issue the marking or register the system with the EU for you.</li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="risks">Use case risks</h2>
+
+<h3 id="rk-tab">The risks tab</h3>
+<div class="path"><span>UC-91</span><i>›</i><b>Use case risks</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/20-risks.png" alt="Use case risks with counts by level, filters and the heat map"></a><figcaption>Risk counts by level, filters and the heat map of likelihood against severity (inherent level). A second tab shows the risks by category.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/21-risks-lower.png" alt="Use case risks list with Suggest risks with AI"></a><figcaption>Further down: the risks linked to this use case, with owner, severity, mitigation status, risk level, target date and controls. <em>Suggest risks with AI</em> is on the right.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Every risk has a likelihood and a severity. The product calculates its level from the two. The heat map shows where this use case's risks sit before mitigation. Each risk has an owner, a mitigation status, a target date and the controls that address it.</p>
+  <p>"Suggest risks with AI" reads the use case description and proposes risks from the MIT and IBM risk catalogues, plus its own. Nothing is saved until someone clicks "Add to risk register", so a person always decides.</p>
+</div>
+
+<h3 id="rk-register">The risk register and new risks</h3>
+<div class="path"><span>AI risks</span><i>›</i><b>Add new risk</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/24-risk-register.png" alt="Risk management register with counts by level and risk table"></a><figcaption>The organization's risk register: every risk across use cases, filterable by severity, level, mitigation status, owner and dates.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/25-new-risk-menu.png" alt="Add new risk menu: add manually, insert from the IBM AI Risk database, MIT catalog"></a><figcaption><em>Add new risk</em> offers a blank risk, the IBM AI Risk database or the MIT AI risk repository. "Import from Excel" appears when the Risk import extension is on.</figcaption></figure>
+<div class="pair">
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/26-new-risk-form.png" alt="New risk form: applicable use cases and frameworks, risk name, owner, lifecycle phase, description, categories, impact, likelihood, severity"></a><figcaption>Risks tab: applicable use cases and frameworks, name, owner, AI lifecycle phase, description, categories, impact, likelihood and severity.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/27-risk-mitigation.png" alt="Mitigation tab: status, current risk level, deadline, plan, strategy, approver, approval status"></a><figcaption>Mitigation tab: status, residual level, deadline, plan, implementation strategy, approver and approval status.</figcaption></figure>
+</div>
+<div class="say">
+  <div class="label">Say</div>
+  <p>The risk register brings every risk into one place. You can start from a blank risk or from the IBM and MIT catalogues, so your team does not write "bias in training data" from scratch. One risk can apply to several use cases and to the frameworks it affects.</p>
+  <p>On the mitigation side you record the plan, the deadline and the residual level after mitigation. A named approver signs it off. Their decision is the risk's approval status.</p>
+</div>
+
+<h3 id="rk-inherit">Inherited risks</h3>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Many risks are not yours alone. If your vendor's model has a known weakness, every use case built on it carries that risk. Open a use case risk, go to "Linked risks" and link it to the model risk or vendor risk it comes from. The product also suggests links for you to confirm or dismiss. When the parent's level changes, the child shows it, so you know to re-assess.</p>
+</div>
+<div class="avoid">
+  <div class="label">Do not promise</div>
+  <ul>
+    <li>The use case risks tab lists and suggests risks. You add and edit risks in AI risks (the risk register), choosing the use case under "Applicable use cases".</li>
+    <li>Inheritance runs from a model risk or a vendor risk into a use case risk. It is confirmed by a person, never applied silently.</li>
+    <li>"Suggest risks with AI" needs an LLM key in Settings.</li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="intake">Intake</h2>
+
+<h3 id="in-forms">Forms and the builder</h3>
+<div class="path"><span>Intake</span><i>›</i><b>Intake forms</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/50-intake-forms.png" alt="Intake forms list"></a><figcaption>Intake forms, with Submissions and Oversight tabs. A form creates a use case, an AI app or a model inventory entry.</figcaption></figure>
+<p>Open <em>New AI use case intake</em>.</p>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/51-intake-builder.png" alt="Intake form builder with field types, form canvas and form settings"></a><figcaption>The builder: field types on the left, the form in the middle, settings on the right. Fields map to use case fields. Edit, Design and Logic modes sit at the top.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Governance teams build their own intake forms. Drag in text fields, dropdowns, dates, checkboxes and more. Map each one to a field of the use case it will create. In Logic mode you show a question only when an earlier answer calls for it. You can also add a calculated value.</p>
+  <p>On the right you set the review time promised to the submitter, who gets notified and an LLM key for AI scoring. You can turn on an EU AI Act classification step. You can also route each request to expert or regular reviewers by its risk score.</p>
+</div>
+
+<h3 id="in-submit">The public form</h3>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/55-intake-public.png" alt="Public intake form with an intake assistant panel"></a><figcaption>The public link. No VerifyWise account needed. The submitter can fill it from a vendor document. The intake assistant points out vague or conflicting answers.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Every employee with the link can open it. They need no account and no training. If they have a vendor's product sheet, they upload it. The AI fills in what it can for them to confirm. "Check my answers" flags vague or conflicting answers before they submit. They get an email confirming the submission, with the reviewer and the expected time.</p>
+</div>
+
+<h3 id="in-review">Reviewing a request</h3>
+<div class="path"><span>Use cases</span><i>›</i><span>In review</span><i>›</i><b>Review</b></div>
+<div class="pair">
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/54-intake-review.png" alt="Review submission: intake risk score with reasons"></a><figcaption>The intake risk score with the reasons behind it, each quoting the answer it came from.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/54b-intake-review-risks.png" alt="Suggested risks in the review dialog with Accept all"></a><figcaption>Suggested risks, from the risk catalogue and generated. Accept, dismiss or edit each one.</figcaption></figure>
+</div>
+<div class="say">
+  <div class="label">Say</div>
+  <p>The reviewer sees a risk score from 0 to 100 across six dimensions: data sensitivity, autonomy, impact scope, transparency, human oversight and domain criticality. Each reason quotes the answer it is based on, so the reviewer can check it. They can also override the score.</p>
+  <p>Up to ten risks are suggested. The reviewer accepts the ones that apply, then clicks "Approve and create use case". The use case is created with those risks already attached. The submitter is told by email. So the first risk assessment happens at intake, before the use case exists.</p>
+  <p>If the request is rejected, the reviewer gives a reason. The submitter gets a link to fix and resubmit, with their answers filled in.</p>
+</div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/52-intake-submissions.png" alt="Intake submissions list with status, risk tier and review level"></a><figcaption>Intake › Submissions: every request with its status, risk tier and review level.</figcaption></figure>
+
+<h3 id="in-oversight">Oversight</h3>
+<div class="path"><span>Intake forms</span><i>›</i><b>Oversight</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/53-intake-oversight.png" alt="Intake oversight: submissions, median time to decision, redlines caught, second reviews"></a><figcaption>Oversight: submissions by review level, median time to decision, redlines caught (prohibited and high-risk requests), second reviews and a reviewers table.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Oversight is for the head of governance: how fast requests are decided, how many prohibited or high-risk requests were caught and whether reviewers keep the AI's band or change it. A "Needs attention" list shows requests waiting too long or with no active reviewer.</p>
+</div>
+<div class="avoid">
+  <div class="label">Do not promise</div>
+  <ul>
+    <li>There is no "request more information" step. The reviewer approves or rejects. A rejected submitter can resubmit within 7 days.</li>
+    <li>The approving reviewer becomes the use case owner. Change the owner in Settings afterwards if needed.</li>
+    <li>A use case created from intake has no approval workflow attached. Attach one if a second approval is needed.</li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="approvals">Approvals and lifecycle</h2>
+
+<h3 id="ap-workflows">Approval workflows</h3>
+<div class="path"><span>Workflows</span><i>›</i><b>Approval workflows</b><i>›</i><span>Add new workflow</span></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/60-workflows.png" alt="Approval workflows list"></a><figcaption>Approval workflows with their entity and number of steps.</figcaption></figure>
+<figure class="narrow"><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/61-new-workflow.png" alt="New approval workflow dialog with steps, approvers, conditions, SLA and escalation"></a><figcaption>A workflow has one or more steps. Each step has approvers, a condition (any or all of them), an optional SLA in hours, an escalation user and a description.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Here you write down who authorizes what. For example, risk and compliance review first, then the business owner signs off. Each step names its approvers and says whether any one of them or all of them must approve. A step can have an SLA in hours and an escalation user for when it runs late.</p>
+  <p>For use cases you can also auto-approve up to a risk level, say Minimal risk, so low-risk requests do not queue behind high-risk ones. A resubmission after a rejection is never auto-approved. A person rejected it, so a person reviews it again. Workflows also cover policies, evidence, vendors and other records.</p>
+</div>
+
+<h3 id="ap-attach">Attaching a workflow</h3>
+<div class="path"><span>UC-91</span><i>›</i><span>Overview</span><i>›</i><b>Attach workflow</b></div>
+<figure class="narrow"><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/13-attach-workflow.png" alt="Attach approval workflow dialog"></a><figcaption>Pick a workflow and save. The use case goes to In review, and the first step's approvers are notified.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/12-overview-uc93.png" alt="Use case waiting for approval, with other tabs disabled"></a><figcaption>UC-93 waiting for approval. The banner explains that the other tabs are closed until the request is decided. Frameworks picked at creation are added once it is approved.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Once a workflow is attached, the use case waits. You can read it, but no one starts compliance work on something that has not been approved yet. The Activity tab records the change, with who did it and when.</p>
+</div>
+
+<h3 id="ap-decide">Approving a request</h3>
+<div class="path"><span>Header</span><i>›</i><b>Approval requests</b></div>
+<figure class="narrow"><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/62-approval-requests.png" alt="Approval requests dialog with request details, Approve and Reject"></a><figcaption>Approval requests: "Pending my approval" and "My submissions", with the request details and Approve or Reject.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Approvers see their queue from any page, through this button in the header, plus an in-app notification. They open the request, read the use case with its risks, then approve or reject with a comment. Each decision is recorded with who made it and when. When step 1 is approved, step 2's approvers are notified. If the request is rejected, the owner fixes what was raised and clicks "Resubmit for approval".</p>
+</div>
+<p>Click <em>Approve</em> on UC-93 now, twice if you are the approver on both steps. Then open UC-93 to show it back in Planned, with the tabs open.</p>
+
+<h3 id="ap-live">Going live and retiring</h3>
+<div class="path"><span>Use case</span><i>›</i><span>Overview</span><i>›</i><b>Mark as live</b><i>/</i><b>Retire</b></div>
+<table>
+  <thead><tr><th>Stage</th><th>How a use case gets there</th><th>Who changes it</th></tr></thead>
+  <tbody>
+    <tr><td>In review</td><td>An intake request is waiting for a decision, or an approval request is open on the use case.</td><td>Automatic. It leaves In review when the request is approved, rejected or withdrawn.</td></tr>
+    <tr><td>Planned</td><td>Every new use case starts here, including one created from an intake request. It returns here once approved.</td><td>Automatic.</td></tr>
+    <tr><td>Live</td><td><em>Mark as live</em> on the Overview. Refused while the latest approval is pending or rejected.</td><td>The owner, or a user whose role can edit use cases.</td></tr>
+    <tr><td>Retired</td><td><em>Retire</em> from Planned or Live.</td><td>Same as Live.</td></tr>
+  </tbody>
+</table>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Going live is a recorded event with a date. If a workflow governs this use case, the product will not let it go live while the approval is pending or rejected. When the system is switched off, you retire it. It leaves the live count. Its history and evidence are kept.</p>
+  <p>Live use cases are checked on a schedule. Every 30, 90 or 180 days, set in Settings › Organization under "Still-live check", the owner gets an email and an in-app reminder to confirm the system is in use. They click "Confirm still live". Overdue ones are flagged in the list.</p>
+</div>
+
+<h3 id="ap-monitor">Monitoring after go-live</h3>
+<div class="path"><span>UC-91</span><i>›</i><b>Monitoring</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/45-monitoring.png" alt="Post-market monitoring panel with a toggle and View reports"></a><figcaption>Post-market monitoring (EU AI Act Articles 9 and 72). Switch it on to set the frequency, the monitoring questions, reminders and an escalation contact.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>For live systems the EU AI Act expects ongoing monitoring. Switch it on here, pick a frequency and write the questions the owner must answer each time: is performance stable, any complaints, any incidents. VerifyWise sends the questionnaire on schedule, reminds the owner, escalates when the owner does not answer and keeps the reports.</p>
+</div>
+
+<h3 id="ap-roles">Who does what</h3>
+<table>
+  <thead><tr><th>Action</th><th>Admin</th><th>Editor</th><th>Reviewer</th><th>Auditor</th></tr></thead>
+  <tbody>
+    <tr><td>Create and edit use cases and risks</td><td>Yes</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Review and approve intake requests</td><td>Yes</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Define approval workflows</td><td>Yes</td><td>No</td><td>No</td><td>No</td></tr>
+    <tr><td>Approve a step of an approval request</td><td colspan="4">The approvers named on that step, whatever their role. An Admin can override a step.</td></tr>
+    <tr><td>Approve a risk</td><td colspan="4">The approver saved on that risk, or an Admin.</td></tr>
+    <tr><td>Mark as live, Retire, confirm the still-live check</td><td>Yes</td><td>Yes</td><td>Only as owner</td><td>No</td></tr>
+    <tr><td>Read everything they have access to</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes (read only)</td></tr>
+  </tbody>
+</table>
+<div class="pair">
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/44-raci.png" alt="RACI matrix on a use case"></a><figcaption>UC-91 › RACI: responsible, accountable, consulted, informed.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/43-activity.png" alt="Activity log showing lifecycle and approval workflow changes"></a><figcaption>UC-91 › Activity: every change with its old and new value.</figcaption></figure>
+</div>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Roles set what a person can do across the platform. Approval authority is set per workflow step, so your CISO can approve the security step without being an Admin. The RACI on each use case records the business roles. The activity log records every change. Organizations can also define custom roles with their own permissions.</p>
+</div>
+
+<h3 id="ap-risks">Risks across the lifecycle</h3>
+<table>
+  <thead><tr><th>Stage</th><th>What happens to risks</th><th>Where in the product</th></tr></thead>
+  <tbody>
+    <tr><td>In review (intake)</td><td>Identify. The request gets a risk score and up to 10 suggested risks. The reviewer accepts the ones that apply.</td><td>Intake review dialog</td></tr>
+    <tr><td>In review (approval)</td><td>Assess. Approvers see the use case's risk classification and risks before they decide. Auto-approve depends on the risk classification.</td><td>Approval requests; Use case risks tab</td></tr>
+    <tr><td>Planned</td><td>Assess and mitigate. Score each risk, write mitigation plans, link inherited model or vendor risks, complete the FRIA where required.</td><td>AI risks, Use case risks, FRIA, Frameworks/regulations</td></tr>
+    <tr><td>Before Live</td><td>Approve. Each risk can name an approver. The use case approval must be Approved before go-live.</td><td>Risk form, Mitigation tab; Overview</td></tr>
+    <tr><td>Live</td><td>Monitor. Re-assess at each still-live check, through post-market monitoring, after incidents and after model or vendor changes.</td><td>Monitoring tab, Incidents, AI risks</td></tr>
+  </tbody>
+</table>
+<div class="avoid">
+  <div class="label">Do not promise</div>
+  <ul>
+    <li>Risk approval does not block go-live on its own. The use case approval is the gate.</li>
+    <li>Risks use a single named approver, not the multi-step workflow engine.</li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="qa">Likely questions</h2>
+<dl class="qa">
+  <dt>Can an approval require two people?</dt>
+  <dd>Yes. Set the step's condition to All and name both approvers, or add a second step.</dd>
+  <dt>Can a business user submit a request without a VerifyWise account?</dt>
+  <dd>Yes, through the intake form's public link. The request appears under Use cases › In review.</dd>
+  <dt>What stops a use case going live without approval?</dt>
+  <dd>When a workflow governs the use case, the product refuses "Mark as live" while the approval is pending or rejected.</dd>
+  <dt>Which frameworks can a use case carry?</dt>
+  <dd>The EU AI Act and other system-level frameworks such as NYC Local Law 144, the Colorado AI Act, Texas TRAIGA, HIPAA, FTC AI guidelines, OECD AI Principles, EN 18286 and ALTAI. ISO 42001, ISO 27001, NIST AI RMF, SOC 2, GDPR, DORA and similar frameworks apply to the organization, on the Frameworks page.</dd>
+  <dt>Can we bring our own framework?</dt>
+  <dd>Yes, with the Framework import extension (Extensions, in the header). Imported frameworks then appear in "Manage frameworks/regulations".</dd>
+  <dt>Does the AI decide anything?</dt>
+  <dd>No. It scores intake requests, suggests risks and drafts answers. A person accepts, overrides or rejects every suggestion. The reasons quote the answers they came from.</dd>
+  <dt>Which LLM does it use?</dt>
+  <dd>The one you configure. Each organization adds its own key (Anthropic, OpenAI and others) in Settings › API keys. Without a key, intake scoring falls back to a keyword score.</dd>
+  <dt>Can we export the register?</dt>
+  <dd>Yes. The use case list exports as CSV, Excel or PDF. Evidence &amp; reports generates use case and organization reports.</dd>
+  <dt>Can we bring our own roles?</dt>
+  <dd>Yes. Besides Admin, Editor, Reviewer and Auditor, organizations can define custom roles with their own permissions.</dd>
+</dl>
+</main>
+</div>
+<div class="lightbox" id="lightbox" role="dialog" aria-label="Screenshot, full size"><img alt=""></div>
+<script>
+(function () {
+  var box = document.getElementById("lightbox");
+  var big = box.querySelector("img");
+  function open(img) { big.src = img.src; big.alt = img.alt; box.classList.add("open"); }
+  function close() { box.classList.remove("open"); big.removeAttribute("src"); }
+  document.querySelectorAll("figure a.zoom").forEach(function (a) {
+    var img = a.querySelector("img");
+    a.addEventListener("click", function () { open(img); });
+    a.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(img); } });
+  });
+  box.addEventListener("click", close);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+})();
+</script>
+</body>
+</html>

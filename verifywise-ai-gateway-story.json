@@ -1,0 +1,105 @@
+{
+  "$schema": "./node_modules/testreel/recording-definition.schema.json",
+  "url": "http://localhost:5173/?demo=1",
+  "viewport": { "width": 1600, "height": 900 },
+  "outputSize": { "width": 1920, "height": 1080 },
+  "outputFormat": "mp4",
+  "chrome": { "url": "app.verifywise.ai" },
+  "background": {
+    "gradient": { "from": "#13715B", "to": "#0F5A47" },
+    "padding": 60,
+    "borderRadius": 12
+  },
+  "localStorage": { "VW_DEMO_MODE": "1" },
+  "setup": {
+    "url": "http://localhost:5173/login?demo=1",
+    "steps": [
+      { "action": "wait", "ms": 1500 },
+      { "action": "fill", "selector": "input[placeholder=\"name.surname@companyname.com\"]", "text": "gorkem.cetin@verifywise.ai" },
+      { "action": "fill", "selector": "input[placeholder=\"Enter your password\"]", "text": "Verifywise#1" },
+      { "action": "click", "selector": "button:has-text(\"Sign in\")" }
+    ]
+  },
+  "steps": [
+    { "action": "wait", "ms": 5000 },
+
+    { "action": "click", "selector": "button[aria-label='AI Gateway']" },
+    { "action": "wait", "ms": 3000 },
+
+    { "action": "click", "selector": "[id='analytics-period']" },
+    { "action": "wait", "ms": 1500 },
+    { "action": "click", "selector": "li:has-text('90 days')" },
+    { "action": "wait", "ms": 3000 },
+
+    { "action": "hover", "selector": ".MuiCard-root >> nth=0" },
+    { "action": "wait", "ms": 600 },
+    { "action": "hover", "selector": ".MuiCard-root >> nth=1" },
+    { "action": "wait", "ms": 600 },
+    { "action": "hover", "selector": ".MuiCard-root >> nth=2" },
+    { "action": "wait", "ms": 600 },
+    { "action": "hover", "selector": ".MuiCard-root >> nth=3" },
+    { "action": "wait", "ms": 2000 },
+
+    { "action": "navigate", "url": "http://localhost:5173/ai-gateway/endpoints" },
+    { "action": "wait", "ms": 3000 },
+
+    { "action": "click", "selector": "button:has-text('Add endpoint')", "timeout": 10000 },
+    { "action": "wait", "ms": 1500 },
+
+    { "action": "type", "selector": "input[placeholder='e.g., Production GPT-4o']", "text": "Resume Screening Assistant", "delay": 30 },
+    { "action": "wait", "ms": 1000 },
+
+    { "action": "click", "selector": "[id='provider']" },
+    { "action": "wait", "ms": 2000 },
+    { "action": "click", "selector": "li[data-value='openai']" },
+    { "action": "wait", "ms": 2000 },
+
+    { "action": "click", "selector": "[id='model']" },
+    { "action": "wait", "ms": 2000 },
+    { "action": "keyboard", "key": "ArrowDown" },
+    { "action": "wait", "ms": 300 },
+    { "action": "keyboard", "key": "Enter" },
+    { "action": "wait", "ms": 1500 },
+
+    { "action": "click", "selector": "[id='api_key_id']" },
+    { "action": "wait", "ms": 1500 },
+    { "action": "keyboard", "key": "ArrowDown" },
+    { "action": "wait", "ms": 300 },
+    { "action": "keyboard", "key": "Enter" },
+    { "action": "wait", "ms": 1500 },
+
+    { "action": "type", "selector": "input[placeholder='Optional system prompt prepended to all requests']", "text": "You are a compliance-aware HR assistant for resume screening.", "delay": 28 },
+    { "action": "wait", "ms": 1500 },
+
+    { "action": "click", "selector": "button:has-text('Create endpoint')" },
+    { "action": "wait", "ms": 3000 },
+
+    { "action": "navigate", "url": "http://localhost:5173/ai-gateway/guardrails/pii" },
+    { "action": "wait", "ms": 4000 },
+
+    { "action": "navigate", "url": "http://localhost:5173/ai-gateway/guardrails/content-filter" },
+    { "action": "wait", "ms": 3000 },
+
+    { "action": "navigate", "url": "http://localhost:5173/ai-gateway/playground" },
+    { "action": "wait", "ms": 4000 },
+
+    { "action": "click", "selector": "[id='endpoint']", "timeout": 10000 },
+    { "action": "wait", "ms": 1500 },
+    { "action": "keyboard", "key": "ArrowDown" },
+    { "action": "wait", "ms": 300 },
+    { "action": "keyboard", "key": "Enter" },
+    { "action": "wait", "ms": 2000 },
+
+    { "action": "type", "selector": "[data-composer-input]", "text": "What bias checks should I run before deploying a resume screening model?", "delay": 32, "timeout": 10000 },
+    { "action": "wait", "ms": 2000 },
+
+    { "action": "navigate", "url": "http://localhost:5173/ai-gateway/logs" },
+    { "action": "wait", "ms": 5000 },
+
+    { "action": "navigate", "url": "http://localhost:5173/ai-gateway/models/catalog" },
+    { "action": "wait", "ms": 5000 },
+
+    { "action": "navigate", "url": "http://localhost:5173/ai-gateway" },
+    { "action": "wait", "ms": 2000 }
+  ]
+}

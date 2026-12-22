@@ -1,0 +1,11 @@
+import {login, call} from './lib.mjs';
+const A=await login('ext-adminb@audit.test'), AU=await login('ext-auditorb@audit.test');
+const show=(l,x)=>console.log(l,x.s,x.b.slice(0,240));
+show('enable jira-assets', await call(A,'POST','/api/extensions/jira-assets/enable',{}));
+show('save DC config', await call(A,'POST','/api/extensions/jira-assets/config',{deployment_type:'datacenter',jira_base_url:'http://127.0.0.1:9999',workspace_id:'1',email:'a@b.c',api_token:'tok-secret'}));
+show('EXT-3 auditor path injection', await call(AU,'GET','/api/extensions/jira-assets/schemas/..%2F..%2F..%2Fapi%2F2%2Fproject%23/object-types'));
+show('M2 jira-assets bottom test-connection {}', await call(A,'POST','/api/extensions/jira-assets/test-connection',{}));
+show('M2 slack test-connection', await call(A,'POST','/api/extensions/slack/test-connection',{}));
+show('M1 disable mlflow', await call(A,'POST','/api/extensions/mlflow/disable'));
+show('M1 re-enable mlflow with {}', await call(A,'POST','/api/extensions/mlflow/enable',{configuration:{}}));
+show('M1 re-enable mlflow without configuration', await call(A,'POST','/api/extensions/mlflow/enable',{}));

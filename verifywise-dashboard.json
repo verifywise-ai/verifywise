@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/testreel/recording-definition.schema.json",
+  "url": "http://localhost:5173/",
+  "viewport": { "width": 1440, "height": 900 },
+  "outputFormat": "mp4",
+  "chrome": { "url": true },
+  "background": {
+    "gradient": { "from": "#13715B", "to": "#0F5A47" },
+    "padding": 60,
+    "borderRadius": 12
+  },
+
+  "setup": {
+    "url": "http://localhost:5173/login",
+    "steps": [
+      { "action": "wait", "ms": 1500 },
+      { "action": "fill", "selector": "input[placeholder=\"name.surname@companyname.com\"]", "text": "gorkem.cetin@verifywise.ai" },
+      { "action": "fill", "selector": "input[placeholder=\"Enter your password\"]", "text": "Verifywise#1" },
+      { "action": "click", "selector": "button:has-text(\"Sign in\")" },
+      { "action": "wait", "waitFor": "role=button[name=\"Dashboard\"]", "ms": 800 }
+    ]
+  },
+
+  "steps": [
+    { "action": "wait", "ms": 1500 },
+
+    { "action": "click", "selector": "role=button[name=\"Use cases\"]" },
+    { "action": "wait", "ms": 2000 },
+
+    { "action": "zoom", "selector": "table tbody tr:first-of-type", "scale": 1.4, "timeout": 8000 },
+    { "action": "wait", "ms": 800 },
+
+    { "action": "scroll", "y": 300 },
+    { "action": "wait", "ms": 800 },
+
+    { "action": "zoom", "scale": 1 },
+    { "action": "click", "selector": "role=button[name=\"Risk management\"]" },
+    { "action": "wait", "ms": 2000 }
+  ]
+}

@@ -1,0 +1,5 @@
+S=/private/tmp/claude-501/s/276565403323/scratchpad; cd /Users/gorkemcetin/verifywise-advisor-writes/Servers
+for m in off on; do echo "== RLS $m"; bash /Users/gorkemcetin/verifywise/docs/handover-scripts-2026-12-13/itB.sh $m --testTimeout=60000 'tenant-isolation/(advisor-evidence|evidence-hub|file-entity)|integration/(advisorUseCaseScope|modelWriteRules)' 2>&1 | grep -E "● |^Tests:|Suites:" | grep -v Console | head; done
+git ls-files -co --exclude-standard '*.test.ts' | grep -v '^tests/integration' | grep -E '^advisor/|^mcp/|[Ee]vidence|[Mm]odel|[Pp]ermission|[Dd]ataset|[Ll]ocale|[Vv]isibility' > $S/unitB.txt; wc -l < $S/unitB.txt
+NODE_OPTIONS=--max-old-space-size=6144 xargs ./node_modules/.bin/jest --maxWorkers=2 --forceExit --testTimeout=30000 --runTestsByPath < $S/unitB.txt 2>&1 | grep -E "● |^Tests:|Suites:|^FAIL" | grep -v Console | sort -u | head -20
+./node_modules/.bin/tsc --noEmit; echo "tsc $?"; npm run -s format-check | tail -1; npm run -s build >/dev/null 2>&1; echo "build $?"; git status --short

@@ -1,0 +1,326 @@
+<title>Extensions audit</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column; summary → decisions → PR order → filterable findings → coverage */
+:root{
+  --bg:#f7f9f8; --surface:#ffffff; --fg:#17201d; --muted:#5a6762; --line:#d6dedb;
+  --accent:#14715b; --accent-soft:#e3f1ec;
+  --high:#b42318; --high-soft:#fdecea; --med:#b54708; --med-soft:#fef3e6; --low:#3b6e8f; --low-soft:#e8f1f7;
+  --ok:#1f7a4d;
+  --display:"Space Grotesk",ui-sans-serif,system-ui,sans-serif; --body:"Inter",ui-sans-serif,system-ui,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#111715; --surface:#18201d; --fg:#e4ebe8; --muted:#9aa8a2; --line:#2c3833;
+  --accent:#4fbf9c; --accent-soft:#1a332b; --high:#f97066; --high-soft:#3a1d1a; --med:#f5a352; --med-soft:#3a2a17; --low:#7fb3d5; --low-soft:#1a2a36; --ok:#5fcf95; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#111715; --surface:#18201d; --fg:#e4ebe8; --muted:#9aa8a2; --line:#2c3833;
+  --accent:#4fbf9c; --accent-soft:#1a332b; --high:#f97066; --high-soft:#3a1d1a; --med:#f5a352; --med-soft:#3a2a17; --low:#7fb3d5; --low-soft:#1a2a36; --ok:#5fcf95; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.55}
+.wrap{max-width:980px;margin:0 auto;padding-block:32px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:40px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0}
+h1{font-size:30px;line-height:1.15}
+h2{font-size:21px;margin-bottom:12px}
+h3{font-size:16px}
+p{margin:0}
+.meta{color:var(--muted);font-size:13px;margin-top:6px}
+code{font-family:var(--mono);font-size:12.5px;background:var(--accent-soft);padding:1px 4px;border-radius:2px;overflow-wrap:anywhere}
+.tally{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:12px 16px;min-width:120px}
+.tile b{display:block;font-family:var(--display);font-size:26px;font-variant-numeric:tabular-nums}
+.tile span{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.tile.h b{color:var(--high)} .tile.m b{color:var(--med)} .tile.l b{color:var(--low)}
+.lead{display:grid;gap:10px;max-width:72ch}
+ul.plain{margin:0;padding-left:18px;display:grid;gap:6px}
+.dec{display:grid;gap:12px}
+.decision{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:4px;padding:14px 16px;display:grid;gap:6px}
+.decision .rec{font-size:14px}
+.decision .rec b{color:var(--accent)}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:4px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600}
+tr:last-child td{border-bottom:0}
+.filters{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;margin-bottom:14px}
+.filters label{display:grid;gap:4px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+select,input[type=search]{font:inherit;font-size:14px;height:34px;padding:0 8px;border:1px solid var(--line);border-radius:2px;background:var(--surface);color:var(--fg)}
+input[type=search]{min-width:200px}
+.count{font-size:13px;color:var(--muted);margin-left:auto}
+.findings{display:grid;gap:10px}
+.f{background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:14px 16px;display:grid;gap:8px;min-width:0}
+.f header{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.id{font-family:var(--mono);font-size:13px;font-weight:600}
+.pill{font-size:11.5px;font-weight:600;padding:2px 7px;border-radius:2px;letter-spacing:.02em;white-space:nowrap}
+.sev-H{background:var(--high-soft);color:var(--high)} .sev-M{background:var(--med-soft);color:var(--med)} .sev-L{background:var(--low-soft);color:var(--low)}
+.ver{background:var(--accent-soft);color:var(--accent)} .ver.code{background:transparent;color:var(--muted);border:1px solid var(--line)}
+.pr{border:1px solid var(--line);color:var(--fg)}
+.f h3{flex-basis:100%;font-family:var(--body);font-weight:600;font-size:15px}
+.f dl{margin:0;display:grid;grid-template-columns:110px 1fr;gap:4px 12px;font-size:14px}
+.f dt{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em;padding-top:2px}
+.f dd{margin:0;min-width:0}
+@media (max-width:560px){.f dl{grid-template-columns:1fr}.f dt{padding-top:6px}}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+@media (max-width:720px){.cols{grid-template-columns:1fr}}
+.ok li::marker{color:var(--ok)}
+</style>
+
+<div class="wrap">
+<header>
+  <h1>Extensions audit</h1>
+  <p class="meta">VerifyWise develop at <code>2a3ed8c341</code> · 14–15 Nov 2026 · nine extensions plus the shared framework · report only, no code changed</p>
+  <div class="tally" aria-label="Severity tally">
+    <div class="tile h"><b id="tH">0</b><span>High</span></div>
+    <div class="tile m"><b id="tM">0</b><span>Medium</span></div>
+    <div class="tile l"><b id="tL">0</b><span>Low</span></div>
+    <div class="tile"><b id="tLive">0</b><span>Confirmed live</span></div>
+  </div>
+</header>
+
+<section class="lead">
+  <h2>Summary</h2>
+  <p>The catalog itself is in good shape. Only Admins can turn extensions on or off or change their settings, disabled extensions are blocked at every route, and cross-organization reads of imported frameworks and assessments return 404. The problems sit inside individual extensions.</p>
+  <ul class="plain">
+    <li><b>Model Lifecycle has no permissions.</b> An Auditor can approve on another person's behalf, and can rename or delete the organization's lifecycle phases. Both were done live.</li>
+    <li><b>Jira Assets lets any member use the admin's Jira account.</b> An Auditor's request made the server call <code>/rest/api/2/project</code> on the Jira host with the stored service-account credentials.</li>
+    <li><b>Slack is broken end to end.</b> The "Add to Slack" return step was deleted, so no workspace can be connected. Sending ignores whether Slack is enabled and whether a connection is set to Inactive, and connections belong to one user rather than the organization.</li>
+    <li><b>Secrets and outbound calls.</b> Every role receives the encrypted extension secrets. Test connection reaches localhost and shows the internal server's reply. It also sends the stored password to whatever URL the Admin types.</li>
+    <li><b>Everyday flows fail.</b> Re-enabling MLflow or Azure fails with "Field is required". Model notification links open a blank page unless Model Lifecycle is on. Risk import validation shows "Bad Request" instead of the row errors.</li>
+  </ul>
+  <p>Test setup: an Editor, a Reviewer and an Auditor were added to Acme Dev, plus a second organization ("Ext Audit B") with an Admin, an Editor and an Auditor. Probes ran through the API and headless Playwright. Everything was deleted afterwards, except the empty "Ext Audit B" organization row, which the append-only audit ledger keeps. The Meridian demo org was not touched. No Slack, Jira, MLflow or Azure accounts were used; a local listener stood in for Jira.</p>
+</section>
+
+<section>
+  <h2>Decisions</h2>
+  <p class="meta" style="margin-bottom:12px">Decided 15 Nov 2026: all four recommendations accepted as written.</p>
+  <div class="dec">
+    <div class="decision">
+      <h3>1. Is Slack an organization integration or a personal channel?</h3>
+      <p>The extension is enabled per organization, but each Slack connection belongs to the user who made it. Messages go out only when the person acting, or the person being notified, is that user. Other Admins can't see or remove a colleague's connection.</p>
+      <p class="rec"><b>Recommendation:</b> make connections belong to the organization. Every Admin can manage them, and each event type goes to the channels routed for it, whoever triggered it. Under your rule that nothing should start firing after a fix, existing connections keep sending only what they send today until an Admin saves their routing again.</p>
+    </div>
+    <div class="decision">
+      <h3>2. Which addresses may MLflow, Azure and Jira Data Center connect to?</h3>
+      <p>Self-hosted customers often run MLflow or Jira on their own network, so private addresses are a real need. On a shared deployment, the same freedom lets one organization's Admin probe the server's own network.</p>
+      <p class="rec"><b>Recommendation:</b> keep private network ranges allowed by default. Always block loopback, link-local and cloud-metadata addresses, checked after DNS resolution. Don't follow redirects. Show only the status code, never the remote reply body. Add one environment setting that also blocks private ranges, and turn it on for our hosted deployments.</p>
+    </div>
+    <div class="decision">
+      <h3>3. Can an Admin record a lifecycle approval for someone else?</h3>
+      <p>Today anyone can. The fix restricts the decision to the approver themself.</p>
+      <p class="rec"><b>Recommendation:</b> no override. An Admin can remove or replace an approver, which is already recorded in the change history, but only the named approver can approve or reject.</p>
+    </div>
+    <div class="decision">
+      <h3>4. Ask before turning an extension off?</h3>
+      <p>Disable happens on one click. For Jira incidents and Jira Assets it silently stops two-way and scheduled sync.</p>
+      <p class="rec"><b>Recommendation:</b> show a confirmation that names what stops, for example "Status sync with Jira stops. Imported incidents and settings are kept."</p>
+    </div>
+  </div>
+  <p class="meta" style="margin-top:10px">Not asked again: the Extensions → Integrations rename is already in the phase 4 plan, so this audit's copy fixes keep the current name.</p>
+</section>
+
+<section>
+  <h2>Suggested order of work</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>PR</th><th>Scope</th><th>Findings</th><th>Needs</th></tr></thead>
+    <tbody id="prtable"></tbody>
+  </table></div>
+</section>
+
+<section>
+  <h2>Findings</h2>
+  <div class="filters">
+    <label for="fs">Severity<select id="fs"><option value="">All</option><option value="H">High</option><option value="M">Medium</option><option value="L">Low</option></select></label>
+    <label for="fp">PR<select id="fp"><option value="">All</option></select></label>
+    <label for="fv">Evidence<select id="fv"><option value="">All</option><option>Confirmed live</option><option>Partly live</option><option>Code</option></select></label>
+    <label for="fq">Search<input type="search" id="fq" placeholder="slack, secret, auditor…"></label>
+    <span class="count" id="count"></span>
+  </div>
+  <div class="findings" id="list"></div>
+</section>
+
+<section class="cols">
+  <div>
+    <h2>Checked and working</h2>
+    <ul class="plain ok">
+      <li>Enable, disable, configuration and test connection return 403 for Editor, Reviewer and Auditor (live).</li>
+      <li>Every per-extension route returns 403 while its extension is off (live, 7 extensions). Jira incidents <code>GET /links</code> returns <code>[]</code> by design.</li>
+      <li>Another organization's imported framework: PATCH and DELETE return 404, and nothing changed (live). Assessment links and use cases return 404 (live).</li>
+      <li>A blank secret on save keeps the stored one. Unknown config keys are rejected. The top-level <code>configuration</code> in responses has secrets removed.</li>
+      <li>The cloud metadata IP <code>169.254.169.254</code> is refused (live).</li>
+      <li>Sync engine: the advisory-lock claim, token-checked heartbeat, stale runs closed after 15 minutes, clamped backoff, a due query that joins enablement, TIMESTAMPTZ throughout.</li>
+      <li>Jira incidents: the site URL is limited to <code>*.atlassian.net</code>, every route is Admin only, and a changed URL or email needs the token again.</li>
+      <li>Risk import checks that the owner and approver are members of the organization. Values are parameterized and the import runs in one transaction.</li>
+      <li>Dataset bulk upload: permission-gated, 30 MB limit, file type allow-list.</li>
+      <li>Enable, disable and save update the sidebar, tabs and menus without a reload.</li>
+    </ul>
+  </div>
+  <div>
+    <h2>Not verified</h2>
+    <ul class="plain">
+      <li>Every Slack finding: there are no Slack app credentials locally and no rows in <code>slack_webhooks</code>. Code only.</li>
+      <li>Real MLflow, Azure and Jira Cloud servers. A local listener stood in for Jira Data Center.</li>
+      <li>Whether Node 22 strips <code>Authorization</code> on a cross-origin redirect. Azure's <code>api-key</code> header is not stripped either way.</li>
+      <li>Whether any production deployment runs without <code>ENCRYPTION_KEY</code>. If one does, the hardcoded fallback key makes E-M1 serious.</li>
+      <li>Jira Assets use-case visibility (E-M5): there were no imported use cases to test with.</li>
+      <li>The full reorder and delete logic in <code>modelLifecycle.service.ts</code> and the Jira incidents status-sync decision flow were not traced line by line.</li>
+      <li>de/fr/es screens were not opened. The i18n findings come from the code.</li>
+    </ul>
+  </div>
+</section>
+</div>
+
+<script>
+const PRS = {
+  A:["Model Lifecycle permissions","Server role checks, approver-only decisions, same-organization ids; read-only UI without permission","Decision 3"],
+  B:["Jira Assets access","Path validation, Admin-only discovery routes, use-case visibility",""],
+  C:["Secrets and outbound calls","Strip encrypted secrets from responses, require ENCRYPTION_KEY, outbound address rules, no secret sent to a new URL, sync permission","Decision 2"],
+  D:["Slack delivery","Respect enabled and Inactive, organization ownership, server-side owner, retire the legacy route. Must not start new messages for existing customers","Decision 1"],
+  E:["Slack setup","Restore the Add to Slack return step with a state check, delete confirmation, routing dialog shows current state","After D"],
+  F:["Settings and everyday flows","Re-enable, test connection, silent failures, model links, risk import errors, secret field states","Decision 4"],
+  G:["Hygiene and isolation tests","Paths that run while disabled, error hygiene, tenant isolation registry",""],
+  H:["Copy, translation, design and docs","Catalog translations, sentence case, house components, user guide and technical docs","Last"]
+};
+const F = [
+ {id:"E-H1",s:"H",v:"Confirmed live",pr:"A",t:"Anyone can approve or reject on another approver's behalf",
+  what:"An Auditor approved a lifecycle sign-off assigned to the Admin. The row now reads Approved, as if the Admin had decided. Every viewer sees the approve and reject buttons on every approver row.",
+  cause:"<code>modelLifecycle.service.ts:987-1020</code> updates the row for the <code>:userId</code> in the URL and never compares it with the caller. The route <code>modelLifecycle.route.ts:73</code> has no role check. The UI is <code>LifecycleItemField.tsx:933-955</code>.",
+  fix:"Answer 403 unless the approver is the caller (see decision 3). Show the buttons only on the caller's own row."},
+ {id:"E-H2",s:"H",v:"Confirmed live",pr:"A",t:"Read-only roles can change the organization's lifecycle setup and every model's answers",
+  what:"An Auditor created, renamed and deleted lifecycle phases, and the Auditor's lifecycle page offers editable notes, an approver picker and delete icons. Phases and items are organization-wide configuration.",
+  cause:"<code>modelLifecycle.route.ts:45-74</code> has only sign-in and the extension gate. No <code>useCan</code> anywhere in <code>Extensions/model-lifecycle/</code>.",
+  fix:"Phase and item create, edit, reorder and delete: <code>extension.admin</code>. Values, files, people and approvers: <code>model.edit</code>. Render fields read-only without it."},
+ {id:"E-H3",s:"H",v:"Confirmed live",pr:"B",t:"Jira Assets: any member can make the server call Jira as the admin's account",
+  what:"As an Auditor, <code>GET …/jira-assets/schemas/..%2F..%2F..%2Fapi%2F2%2Fproject%23/object-types</code> made the server send <code>GET /rest/api/2/project</code> to the Jira host with the stored Basic credentials. Error bodies come back up to 500 characters. On Data Center this reaches the whole Jira REST API.",
+  cause:"<code>jira.client.ts:208-222</code> puts <code>schemaId</code> and <code>objectTypeId</code> into the path unencoded. The discovery routes <code>jiraAssets.route.ts:53-56</code> have no role check. Echo at <code>jira.client.ts:181-185</code>.",
+  fix:"Accept only numeric ids, or encode them. Put the discovery routes behind <code>extension.admin</code>, since only the Admin picker uses them."},
+ {id:"E-H4",s:"H",v:"Code",pr:"E",t:"Slack can't be connected: the Add to Slack return step was deleted",
+  what:"Add to Slack opens Slack in a new tab. Slack sends the user back with <code>?code=…</code>, nothing reads the code, and the workspace table stays empty. No organization can set Slack up from the UI.",
+  cause:"<code>SlackConfiguration.tsx:110-123</code> only opens the URL. The code-handling effect was removed when the integrations tab and the plugin pages were deleted. The server still expects <code>POST /oauth/workspaces</code> with the code. There is no OAuth <code>state</code>.",
+  fix:"Open the flow in the same tab. On return, read <code>code</code>, check a <code>state</code> stored in sessionStorage, POST it and clear the URL."},
+ {id:"E-H5",s:"H",v:"Code",pr:"D",t:"Slack messages ignore Disabled, Inactive and the organization",
+  what:"An organization that turned Slack off still gets Slack messages. A connection switched to Inactive still receives them. A user in two organizations gets both organizations' messages in one channel.",
+  cause:"<code>slackWebhook.utils.ts:40</code> selects by <code>user_id</code> and routing type only: no <code>is_active</code>, no <code>organization_id</code>, no enablement check. <code>sendSlackNotification</code> (<code>slackNotificationService.ts:59</code>) posts to every row. Seven senders: <code>project.ctrl.ts:314</code>, <code>user.ctrl.ts:1628</code>, <code>proactiveNotify.ts:118</code>, <code>policyDueSoonNotification.ts:68</code>, <code>deadlineDueSoonNotification.ts:29</code>, the policy review sweep in #5381, and automations.",
+  fix:"In <code>sendSlackNotification</code> itself: take the organization, skip when Slack is disabled for it, and send only to active connections of that organization. This only removes messages, so it never starts new ones."},
+ {id:"E-H6",s:"H",v:"Confirmed live",pr:"F",t:"Model notification links open a blank page unless Model Lifecycle is on",
+  what:"With Model Lifecycle off, <code>/model-inventory/models/11</code> shows an empty page. The bell's model notifications and the MRM breach email link both go there.",
+  cause:"<code>ModelLifecycleDetail/index.tsx:11</code> returns <code>null</code> when the extension is off. Links from <code>inAppNotification.service.ts:42,1180</code>, <code>mrmMonitoring.ctrl.ts:488</code> and <code>NotificationBell</code>.",
+  fix:"When the extension is off, redirect to <code>/model-inventory?modelId=:id</code>, which the inventory already opens."},
+
+ {id:"E-M1",s:"M",v:"Confirmed live",pr:"C",t:"Encrypted secrets are sent to every role",
+  what:"An Auditor's <code>GET /api/extensions/azure-ai-foundry</code> included <code>enablement.configuration.api_key</code> as AES-GCM ciphertext. The list endpoint does the same for every extension. Where <code>ENCRYPTION_KEY</code> is unset, the code falls back to a hardcoded key, so the value can be decrypted offline.",
+  cause:"<code>extensionService.ts:193</code> returns <code>ExtensionEnablementModel.toJSON</code> (<code>extensionEnablement.model.ts:139</code>) next to the redacted copy. The fallback key is in <code>encryption.utils.ts:14-15</code>.",
+  fix:"Drop <code>configuration</code> from the enablement object in responses. Refuse to start in production without <code>ENCRYPTION_KEY</code>."},
+ {id:"E-M2",s:"M",v:"Partly live",pr:"C",t:"Test connection reaches internal addresses and shows their replies",
+  what:"MLflow and Azure test connection to <code>http://127.0.0.1:3000</code> returned the local backend's 404 page in the message. Different error texts reveal which ports are open. Redirects are followed, and test connection works even while the extension is off.",
+  cause:"<code>safeOutboundUrl.ts:55-63</code> blocks only four literal hosts, missing for example <code>[::ffff:169.254.169.254]</code>, <code>169.254.170.2</code> and <code>metadata.google.internal</code>. <code>safeFetch</code> follows redirects (<code>:157-160</code>). Body echo in <code>mlflow.service.ts:113-118</code> and <code>azureAiFoundry.service.ts:101-104,260-262</code>.",
+  fix:"See decision 2. Resolve DNS and check the address, refuse redirects, and return the status code only."},
+ {id:"E-M3",s:"M",v:"Code",pr:"C",t:"Stored passwords are sent to a URL the Admin just typed",
+  what:"An Admin who doesn't know the stored MLflow token, Azure key or Jira Assets token can enter only a new URL and press Test connection or Save. The server then sends the stored secret to that host.",
+  cause:"<code>extension.ctrl.ts:43-53,60-65</code> merges the stored config under the submitted one. <code>mergeAndEncrypt</code> (<code>extensionService.ts:243-249</code>) and Jira Assets <code>saveConfig</code> (<code>jiraAssets.service.ts:337-347</code>) keep the secret across a URL change.",
+  fix:"When the URL or user name changes, require the secret again, as Jira incidents already does."},
+ {id:"E-M4",s:"M",v:"Code",pr:"D",t:"Slack connection owner comes from the request, and no organization is stored",
+  what:"The server records whichever <code>userId</code> the request names as the connection's owner, including a user in another organization. That user's notifications then go to the caller's channel. <code>organization_id</code> is never written, so lists cross organizations and deleting an organization leaves these rows.",
+  cause:"<code>slackWebhook.ctrl.ts:156</code> uses <code>req.body.userId</code>. The insert at <code>slackWebhook.utils.ts:55-61</code> omits <code>organization_id</code>. The legacy <code>/api/slackWebhooks</code> router is mounted without the gate (<code>aiPlatform.routes.ts:62</code>).",
+  fix:"Take the user and organization from the token, write and filter <code>organization_id</code>, backfill existing rows, and unmount the legacy router."},
+ {id:"E-M5",s:"M",v:"Code",pr:"B",t:"Jira Assets use-case reads skip use-case visibility",
+  what:"A non-Admin who isn't a member of a Jira-imported use case can list them all and read one use case's full project row, plus custom-framework progress for any project in the organization.",
+  cause:"<code>jiraAssets.route.ts:65,68,72</code> with <code>jiraAssets.service.ts:1367-1402,1601-1620</code>: <code>SELECT * FROM projects WHERE id AND organization_id</code> with no visibility clause.",
+  fix:"Use <code>requireProjectAccess</code> on the single-item routes and <code>projectVisibilitySql</code> in the list."},
+ {id:"E-M6",s:"M",v:"Confirmed live",pr:"C",t:"Any role can run MLflow and Azure syncs",
+  what:"An Auditor started an MLflow sync (it reached the server, 502) and Azure discovery (200). Sync writes model records. The Sync buttons show for everyone, and their warnings send non-Admins to settings they can't open. Azure discovery has no timeout.",
+  cause:"<code>mlflow.route.ts:11</code> and <code>azureAiFoundry.route.ts:16,18</code> have no role check. <code>azureAiFoundry.service.ts:252-258</code> has no abort signal.",
+  fix:"<code>model.edit</code> on sync and discovery, the same rule on the buttons, role-aware warnings, and a timeout on discovery."},
+ {id:"E-M7",s:"M",v:"Partly live",pr:"F",t:"Risk import shows \"Bad Request\" instead of the row errors",
+  what:"The API returns a 400 whose <code>data.errors</code> lists each bad row (checked live). The modal shows only \"Bad Request\", so the error table never appears.",
+  cause:"<code>RiskImportModal.tsx:169-170</code> reads <code>err.response.data.message</code>, but the import result is <code>err.response.data</code>. Lines 233-275 never run.",
+  fix:"Pass <code>err.response.data</code> to <code>setImportResult</code> when it has <code>errors</code>."},
+ {id:"E-M8",s:"M",v:"Confirmed live",pr:"F",t:"Re-enabling MLflow or Azure fails with \"Field is required\"",
+  what:"Disable MLflow, then click Enable on its settings page with the URL still showing. The result is \"Field 'tracking_server_url' is required\". The API fails the same way with no configuration in the body. Saving untouched settings fails too.",
+  cause:"The form state starts as <code>{}</code> (<code>Settings/index.tsx:57</code>). <code>mergeAndEncrypt</code> drops non-secret fields missing from the payload (<code>extensionService.ts:223-249</code>), contrary to its own comment and the doc.",
+  fix:"On the server, keep stored non-secret values when the payload leaves them out. On the client, seed the form from the stored configuration."},
+ {id:"E-M9",s:"M",v:"Confirmed live",pr:"F",t:"Test connection is shown where it can't work, and hidden where it's needed",
+  what:"Jira Assets: the page-level Test connection shows \"Internal Server Error\" even with a saved configuration. Slack and Model Lifecycle: \"Test connection is not available for 'slack'\". MLflow and Azure: hidden until after Enable. The result banner appears at the top of the page, far from the button.",
+  cause:"<code>Settings/index.tsx:384</code> shows it for any extension marked as requiring configuration. The Jira Assets runner throws, which becomes a 500 (<code>extension.ctrl.ts:340</code>). The raw key comes from <code>:315</code>.",
+  fix:"Show it only for MLflow and Azure, before and after Enable, with the result next to the button. The Jira panels keep their own test."},
+ {id:"E-M10",s:"M",v:"Code",pr:"F",t:"Failed saves look like they worked",
+  what:"If enabling or disabling from a catalog card fails, the button just becomes clickable again. Model Lifecycle text, approvals and setup changes fail with no message.",
+  cause:"<code>Extensions/index.tsx:72-73,172-175</code> has no catch. There are 15 empty catch blocks in <code>LifecycleItemField.tsx</code> (for example <code>:233</code>) and <code>ModelLifecycleConfig.tsx</code>.",
+  fix:"Show the error on the card or in a toast, and mark lifecycle fields as not saved."},
+ {id:"E-M11",s:"M",v:"Code",pr:"E",t:"Slack panel deletes without asking, and routing overwrites every workspace",
+  what:"The trash icon deletes a connection at once. The routing dialog always opens empty, applies to all workspaces, and closes before the save finishes. The action icons aren't buttons, so they can't be reached by keyboard.",
+  cause:"<code>SlackConfiguration.tsx:132-171,324-345,530-533</code>. It uses a hand-built overlay and raw MUI controls.",
+  fix:"<code>StandardModal</code> confirmation, a per-workspace routing dialog showing current routing, real buttons."},
+ {id:"E-M12",s:"M",v:"Code",pr:"H",t:"Extension names, descriptions and settings labels are English in every language",
+  what:"de/fr/es users see English catalog cards, field labels such as \"Tracking server URL\", category names and messages like \"MLflow enabled.\"",
+  cause:"This text comes from the database and from template strings, so the page translator can't match it (<code>index.tsx:146-147</code>, <code>Settings/index.tsx:103,120</code>).",
+  fix:"Translate the catalog text through dictionary keys, and write the messages as full sentences."},
+ {id:"E-M13",s:"M",v:"Code",pr:"H",t:"The user guide describes things that don't happen",
+  what:"The guide says \"all eight extensions\" and leaves out Framework Import. It promises Slack messages for model updates and risk assessments that are never sent, says turning a connection off pauses it, and describes a lifecycle section on the model page that doesn't exist.",
+  cause:"<code>shared/user-guide-content/content/integrations/extensions.ts</code> and <code>slack-integration.ts</code>.",
+  fix:"Update each article in the PR that fixes the behaviour it describes, and mirror it to the website guide."},
+ {id:"E-M14",s:"M",v:"Confirmed live",pr:"A",t:"Lifecycle and dataset upload accept another organization's ids",
+  what:"An Editor in the test organization wrote a lifecycle answer against Acme Dev's model 11 (200). An unknown id gives a 500 with the database error, so the answer reveals which ids exist. Dataset bulk upload accepts other organizations' model and project ids in its metadata.",
+  cause:"<code>modelLifecycle.service.ts:555-575,708-720</code> never check the model or item belongs to the organization. The foreign keys are single-column. <code>datasetBulkUpload.ctrl.ts:70-76</code> → <code>dataset.utils.ts:179-210</code>.",
+  fix:"Check that each id belongs to the caller's organization before writing, and answer 404."},
+
+ {id:"E-L1",s:"L",v:"Code",pr:"F",t:"Risk import: noisy errors, a fragile template, no row limit",
+  what:"After the first bad insert, every later row reports \"current transaction is aborted\", with raw database text. In larger organizations the owner dropdown passes Excel's 255-character limit and the template opens with a repair prompt. There is no row cap.",
+  cause:"<code>riskImport.service.ts:466-472,123-131,169-171</code>.",
+  fix:"A savepoint per row, users on a hidden sheet, a row cap like Framework Import's 5000."},
+ {id:"E-L2",s:"L",v:"Code",pr:"G",t:"Other paths that keep working while an extension is off",
+  what:"A queued Jira Assets sync still runs if the extension is turned off before it starts. Shadow AI \"start governance\" writes lifecycle values without checking the extension. The legacy <code>/api/slackWebhooks</code> routes have no gate.",
+  cause:"<code>sync-engine/jobs.ts:161-185</code>, <code>shadowAi.ctrl.ts:758-797</code>, <code>slackWebhook.route.ts</code>.",
+  fix:"Check enablement when the worker picks the job up, and in the Shadow AI path."},
+ {id:"E-L3",s:"L",v:"Code",pr:"G",t:"Error handling hygiene",
+  what:"The gate returns the raw error text on a 500. The Slack send catch can throw its own TypeError and hide the real error. Slack routing types are written as a hand-built array literal. Lifecycle timestamps have no time zone. Jira Assets doesn't validate its settings when saving them.",
+  cause:"<code>requireExtensionEnabled.middleware.ts:67-68</code>, <code>slackNotificationService.ts:~110</code>, <code>slackWebhook.utils.ts:96-99</code>, <code>jiraAssets.service.ts:290-312</code>.",
+  fix:"Generic 500 text, a safe catch, bound array parameters with an allow-list, validation on save."},
+ {id:"E-L4",s:"L",v:"Code",pr:"G",t:"Extension tables are missing from the tenant isolation tests",
+  what:"<code>slack_webhooks</code>, the MLflow and Azure record tables, all seven <code>model_lifecycle_*</code> tables, the Jira Assets tables and <code>extension_enablements</code> are marked deferred. That is why E-H1, E-H2 and E-M14 weren't caught.",
+  cause:"<code>scripts/auditTenantIsolationCoverage.ts</code>, <code>tenantIsolation.registry.ts</code>.",
+  fix:"Register them, with cross-organization cases for each write route."},
+ {id:"E-L5",s:"L",v:"Code",pr:"F",t:"Secret fields don't say whether a value is stored, and can't be cleared",
+  what:"On first setup the MLflow password says \"Leave blank to keep the existing value\" when nothing is stored. Switching authentication to None keeps the old token forever. The Jira extensions handle this properly, so there are three different patterns.",
+  cause:"<code>ExtensionConfigForm/index.tsx:235-238</code>.",
+  fix:"Return which secrets are set, show \"Stored\", and add a clear action."},
+ {id:"E-L6",s:"L",v:"Code",pr:"H",t:"House components and tokens not used",
+  what:"Raw MUI Dialog in Risk import and Model Lifecycle setup (48 px by 80 px padding), raw Buttons in MLflow, Risk import and Jira Assets, numeric spacing (MLflow <code>mb: 8</code> is 64 px), a small Bulk upload button next to a full-size one, and forced 34 px heights.",
+  cause:"<code>RiskImportModal.tsx:192</code>, <code>ModelLifecycleConfig.tsx:488,975,1014</code>, <code>MLFlowTab.tsx:174,194</code>, <code>BulkUploadButton.tsx:16</code>, <code>AgentTable.tsx:221-236</code>.",
+  fix:"<code>StandardModal</code>, <code>CustomizableButton</code>, pixel spacing, default heights."},
+ {id:"E-L7",s:"L",v:"Code",pr:"H",t:"Names and labels in Title Case, and inconsistent product names",
+  what:"\"Model Lifecycle\", \"Risk Import\", \"Jira Assets Integration\", \"Import Risks from Excel\", \"Save Configuration\", \"Step 1: Connection Settings\". \"MLFlow\" next to \"MLflow\", \"JIRA\" next to \"Jira\". The <code>extension.admin</code> permission says \"Install, configure and remove extensions\", but there is no install or remove.",
+  cause:"Catalog migrations, <code>RiskImportModal.tsx</code>, <code>JiraAssetsConfiguration.tsx:695-1368</code>, <code>ModelLifecycleConfig.tsx:483,514</code>, <code>rolePermissions.config.ts:108</code>.",
+  fix:"Sentence case, one spelling per product, an accurate permission description. Rename the catalog rows through a migration."},
+ {id:"E-L8",s:"L",v:"Code",pr:"F",t:"Settings page gaps",
+  what:"No Disabled label (only Enabled shows). Clicking Disable throws away unsaved edits. The catalog error state has no retry. Enabled extensions without settings (Risk import, Dataset bulk upload, Framework import) don't say where the feature appears.",
+  cause:"<code>Settings/index.tsx:181-189</code>, <code>Extensions/index.tsx:225-228</code>.",
+  fix:"A status label, a retry, and a \"Where it shows up\" line on those cards."},
+ {id:"E-L9",s:"L",v:"Code",pr:"D",t:"Automation Slack messages can never be delivered",
+  what:"Automations send with routing types \"compliance\", \"escalation\" and \"digest\", which are not valid values, and as user 0, so they never match a connection. The routing picker offers \"Control or policy changes\", but nothing sends that type.",
+  cause:"<code>automationWorker.ts:564,594,633</code>.",
+  fix:"Decide with decision 1. Until then, don't start delivering these, because they have never fired."},
+ {id:"E-L10",s:"L",v:"Code",pr:"H",t:"Technical docs out of date",
+  what:"<code>extensions.md</code> says re-enabling keeps settings (false, E-M8) and that pages check the Admin role name (they now use <code>useCan</code>). The root CLAUDE.md lists 8 extensions; there are 9.",
+  cause:"<code>docs/technical/infrastructure/extensions.md</code>, <code>CLAUDE.md</code>.",
+  fix:"Update them with each PR."}
+];
+const $=s=>document.querySelector(s);
+const prSel=$("#fp");
+Object.entries(PRS).forEach(([k,[name]])=>{const o=document.createElement("option");o.value=k;o.textContent=k+" · "+name;prSel.appendChild(o);});
+$("#prtable").innerHTML=Object.entries(PRS).map(([k,[name,scope,needs]])=>{
+  const ids=F.filter(f=>f.pr===k).map(f=>f.id).join(", ");
+  return `<tr><td><b>${k}</b></td><td><b>${name}</b><br><span style="color:var(--muted)">${scope}</span></td><td style="white-space:nowrap">${ids}</td><td>${needs||"—"}</td></tr>`;}).join("");
+["H","M","L"].forEach(s=>$("#t"+s).textContent=F.filter(f=>f.s===s).length);
+$("#tLive").textContent=F.filter(f=>f.v==="Confirmed live").length;
+const sevName={H:"High",M:"Medium",L:"Low"};
+function render(){
+  const s=$("#fs").value,p=prSel.value,v=$("#fv").value,q=$("#fq").value.trim().toLowerCase();
+  const rows=F.filter(f=>(!s||f.s===s)&&(!p||f.pr===p)&&(!v||f.v===v)&&(!q||(f.id+f.t+f.what+f.cause+f.fix).toLowerCase().includes(q)));
+  $("#count").textContent=rows.length+" of "+F.length;
+  $("#list").innerHTML=rows.map(f=>`<article class="f"><header><span class="id">${f.id}</span><span class="pill sev-${f.s}">${sevName[f.s]}</span><span class="pill ver ${f.v==="Code"?"code":""}">${f.v}</span><span class="pill pr">PR ${f.pr}</span><h3>${f.t}</h3></header>
+  <dl><dt>What happens</dt><dd>${f.what}</dd><dt>Cause</dt><dd>${f.cause}</dd><dt>Fix</dt><dd>${f.fix}</dd></dl></article>`).join("");
+}
+["#fs","#fp","#fv"].forEach(id=>$(id).addEventListener("change",render));
+$("#fq").addEventListener("input",render);
+render();
+</script>

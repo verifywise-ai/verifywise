@@ -65,7 +65,6 @@
       "Bash(git stash clear*)",
       "Bash(git clean *)",
       "Bash(git restore *)",
-      "Bash(gh pr merge*)",
       "Bash(gh api *merge*)",
       "Bash(git push * develop*)",
       "Bash(git push * master*)",

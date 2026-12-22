@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI lifecycle demo guide</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --panel: #f7f8f8;
+    --text: #1c2130;
+    --muted: #5b6472;
+    --line: #e4e6e6;
+    --line-strong: #d1d5d5;
+    --brand: #14715b;
+    --brand-soft: #e8f3ef;
+    --warn: #8a5a00;
+    --warn-soft: #fdf6e7;
+    --warn-line: #f0dcaf;
+    --radius: 4px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.6 Inter, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  .layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: 100vh; }
+  nav.toc {
+    position: sticky; top: 0; align-self: start; height: 100vh; overflow-y: auto;
+    border-right: 1px solid var(--line); padding: 24px 20px; background: var(--bg);
+  }
+  nav.toc .product { font-weight: 600; color: var(--brand); font-size: 14px; margin-bottom: 4px; }
+  nav.toc .doc { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+  nav.toc a { display: block; color: var(--text); text-decoration: none; font-size: 14px; padding: 5px 8px; border-radius: var(--radius); }
+  nav.toc a:hover { background: var(--panel); }
+  nav.toc a.sub { padding-left: 20px; color: var(--muted); font-size: 13px; }
+  main { max-width: 1040px; padding: 40px 48px 120px; }
+  h1 { font-size: 28px; line-height: 1.25; margin: 0 0 8px; }
+  h2 { font-size: 22px; margin: 64px 0 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 40px 0 8px; }
+  p { margin: 0 0 12px; }
+  .lede { color: var(--muted); font-size: 16px; max-width: 760px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; }
+  .chip { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 16px; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--panel); font-weight: 600; font-size: 13px; }
+  td.nowrap, th.nowrap { white-space: nowrap; }
+  .path { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 12px; font-size: 13px; }
+  .path span { border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 2px 8px; background: var(--bg); }
+  .path i { font-style: normal; color: var(--muted); }
+  .path b { font-weight: 600; color: var(--brand); border-color: var(--brand); }
+  figure { margin: 12px 0 20px; }
+  figure a { display: block; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  figure img { display: block; width: 100%; height: auto; }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .say {
+    border-left: 3px solid var(--brand); background: var(--brand-soft);
+    padding: 12px 16px; border-radius: 0 var(--radius) var(--radius) 0; margin: 12px 0 16px;
+  }
+  .say .label, .avoid .label, .do .label { font-size: 12px; font-weight: 600; text-transform: none; margin-bottom: 4px; }
+  .say .label { color: var(--brand); }
+  .say p:last-child, .avoid p:last-child, .do p:last-child { margin-bottom: 0; }
+  .avoid {
+    border: 1px solid var(--warn-line); background: var(--warn-soft);
+    padding: 10px 14px; border-radius: var(--radius); margin: 12px 0 16px; font-size: 14px;
+  }
+  .avoid .label { color: var(--warn); }
+  .avoid ul, .do ul { margin: 0; padding-left: 18px; }
+  .do { border: 1px solid var(--line); padding: 10px 14px; border-radius: var(--radius); margin: 12px 0 16px; font-size: 14px; }
+  .do .label { color: var(--text); }
+  ol.steps { padding-left: 20px; }
+  ol.steps li { margin-bottom: 6px; }
+  .diagram { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; margin: 16px 0; background: var(--bg); }
+  .diagram svg { width: 100%; height: auto; display: block; }
+  .qa dt { font-weight: 600; margin-top: 14px; }
+  .qa dd { margin: 4px 0 0; color: var(--text); }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    nav.toc { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+    main { padding: 24px 16px 80px; }
+    .pair { grid-template-columns: 1fr; }
+  }
+  figure a.zoom { cursor: zoom-in; }
+  .lightbox { position: fixed; inset: 0; background: rgba(16, 20, 28, 0.86); display: none; align-items: center; justify-content: center; padding: 24px; z-index: 10; cursor: zoom-out; }
+  .lightbox.open { display: flex; }
+  .lightbox img { max-width: 100%; max-height: 100%; border-radius: var(--radius); background: #fff; }
+  @media print {
+    nav.toc { display: none; }
+    .layout { display: block; }
+    h2 { page-break-before: always; }
+    figure { page-break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc" aria-label="Contents">
+  <div class="product">VerifyWise</div>
+  <div class="doc">Demo guide, 26 November 2026</div>
+  <a href="#plan">Running order</a>
+  <a href="#prep">Before the demo</a>
+  <a href="#fit">How the pieces fit together</a>
+  <a class="sub" href="#fit-usecases">Use cases</a>
+  <a class="sub" href="#fit-models">Model inventory</a>
+  <a class="sub" href="#fit-apps">AI apps</a>
+  <a class="sub" href="#fit-risks">Risk management</a>
+  <a href="#lifecycle">Lifecycle, roles and approvals</a>
+  <a class="sub" href="#lc-stages">The four stages</a>
+  <a class="sub" href="#lc-intake">In review: intake</a>
+  <a class="sub" href="#lc-workflow">Approval workflows</a>
+  <a class="sub" href="#lc-golive">Going live and retiring</a>
+  <a class="sub" href="#lc-roles">Who does what</a>
+  <a class="sub" href="#lc-risks">When to handle risks</a>
+  <a href="#shadow">Shadow AI</a>
+  <a class="sub" href="#sh-setup">Data sources and setup</a>
+  <a class="sub" href="#sh-monitor">Monitoring</a>
+  <a class="sub" href="#sh-alerts">Rules and alerts</a>
+  <a class="sub" href="#sh-govern">From detection to governance</a>
+  <a href="#detection">AI Detection</a>
+  <a class="sub" href="#ad-scan">Scanning a repository</a>
+  <a class="sub" href="#ad-results">Reviewing results</a>
+  <a class="sub" href="#ad-schedule">Schedules and CI</a>
+  <a href="#qa">Likely questions</a>
+</nav>
+
+<main>
+<h1>AI lifecycle demo guide</h1>
+<p class="lede">Click paths, screenshots and a talk track for the four topics the prospect asked about. The screenshots come from the Meridian Financial Group demo organization on the current develop build. The labels match what you will see on screen.</p>
+<div class="meta">
+  <span class="chip">About 50 minutes with questions</span>
+  <span class="chip">Log in as an Admin</span>
+  <span class="chip">Phase 1 sidebar</span>
+</div>
+
+<h2 id="plan">Running order</h2>
+<table>
+  <thead><tr><th>Topic</th><th class="nowrap">Time</th><th>Where you start</th></tr></thead>
+  <tbody>
+    <tr><td>How AI apps, use cases, model inventory and risk management work together</td><td class="nowrap">12 min</td><td>Inventory › Use cases</td></tr>
+    <tr><td>Business roles and approvals through the lifecycle (In review, Planned, Live, Retired)</td><td class="nowrap">15 min</td><td>Use case Overview, then Workflows › Approval workflows</td></tr>
+    <tr><td>Shadow AI: detection, data sources, setup, monitoring and alerts</td><td class="nowrap">10 min</td><td>AI Detection › Shadow AI › Insights</td></tr>
+    <tr><td>AI Detection: repository scanning, discovery and review</td><td class="nowrap">8 min</td><td>AI Detection › Code › Scan</td></tr>
+    <tr><td>Questions</td><td class="nowrap">5 min</td><td></td></tr>
+  </tbody>
+</table>
+
+<h2 id="prep">Before the demo</h2>
+<p>Do these the evening before or an hour ahead, in the organization you will present from.</p>
+<div class="do">
+  <div class="label">Already done on the local install (Meridian demo org, 26 November)</div>
+  <ul>
+    <li>Workflow "AI use case approval": step 1 "Risk and compliance review" (Dr. Gorkem Cetin or Sarah Chen, any one, SLA 48 hours), step 2 "Business owner sign-off" (Dr. Gorkem Cetin or Miguel Torres). No auto-approve.</li>
+    <li>UC-93 Internal AI Coding Assistant has the workflow attached and is In review, with the request under Approval requests. You are an approver on both steps, so you can approve it live. UC-91 and UC-94 are Planned without a workflow: attach live on UC-91, mark UC-94 as live.</li>
+    <li>Shadow AI rule "New AI tool alert" is on. The three seeded rules were converted to the current action format, so their cards read "send alert".</li>
+    <li>Your Chrome on localhost:5173 has the "What's changed" cards and the Shadow AI and AI Detection "Getting started" dialogs turned off. Yellow tip banners can still appear; close them with the X.</li>
+  </ul>
+</div>
+<ol class="steps">
+  <li><strong>Clear the first-visit overlays.</strong> Open each page in this guide once. Close the "Getting started" dialog (Skip) and the yellow tip banners. To hide every "What's changed" card in the presenting browser, open the browser console on the VerifyWise tab and run <code>localStorage.setItem("vw-change-notices", "off")</code>, then reload.</li>
+  <li><strong>Create a use case approval workflow.</strong> Workflows › Approval workflows › <em>Add new workflow</em>. Title "AI use case approval", Entity "Use case". Step 1 "Risk and compliance review" with your risk lead as approver. Add step 2 "Business owner sign-off". Optionally set <em>Auto-approve up to risk level</em> to Minimal risk. The demo organization has no workflows yet.</li>
+  <li><strong>Put one use case in review.</strong> Open a Planned use case, click <em>Attach workflow</em> and pick the new workflow. The use case goes to In review. Step 1 approvers are notified. Keep a second Planned use case without a workflow for the go-live part.</li>
+  <li><strong>Turn on one Shadow AI rule.</strong> AI Detection › Rules &amp; alerts. The seeded rules are switched off. Turn on "New AI tool alert" so the card reads as active.</li>
+  <li><strong>Have a finished scan ready.</strong> The demo org has two completed scans of a public GitHub repository. A live scan needs outbound access to github.com and takes a few minutes on a large repository, so start any live scan early in the session.</li>
+  <li><strong>Do not click "Delete demo data"</strong> at the bottom of the sidebar.</li>
+</ol>
+
+<!-- ============================================================ -->
+<h2 id="fit">How the pieces fit together</h2>
+<p>Open with this picture, then walk it in the product. The arrows are the links the product makes, by hand or automatically.</p>
+
+<div class="diagram" role="img" aria-label="Diagram of how intake, Shadow AI, AI Detection, AI apps, use cases, models and risks connect">
+<svg viewBox="0 0 980 460" xmlns="http://www.w3.org/2000/svg" font-family="Inter, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6472"/>
+    </marker>
+  </defs>
+  <g font-size="12" fill="#5b6472">
+    <text x="0" y="14">Discovery and requests</text>
+    <text x="0" y="184">Inventory</text>
+    <text x="0" y="354">Risk</text>
+  </g>
+  <g stroke="#d1d5d5" fill="#ffffff">
+    <rect x="40" y="24" width="240" height="56" rx="4"/>
+    <rect x="370" y="24" width="240" height="56" rx="4"/>
+    <rect x="700" y="24" width="240" height="56" rx="4"/>
+    <rect x="40" y="194" width="240" height="56" rx="4" stroke="#14715b"/>
+    <rect x="370" y="194" width="240" height="56" rx="4" stroke="#14715b"/>
+    <rect x="700" y="194" width="240" height="56" rx="4" stroke="#14715b"/>
+    <rect x="40" y="364" width="240" height="56" rx="4"/>
+    <rect x="370" y="364" width="240" height="56" rx="4"/>
+    <rect x="700" y="364" width="240" height="56" rx="4"/>
+  </g>
+  <g font-size="15" font-weight="600" fill="#1c2130" text-anchor="middle">
+    <text x="160" y="57">Shadow AI</text>
+    <text x="490" y="57">Intake forms</text>
+    <text x="820" y="57">AI Detection (code)</text>
+    <text x="160" y="227">AI apps</text>
+    <text x="490" y="227">Use cases</text>
+    <text x="820" y="227">Models</text>
+    <text x="160" y="397">Vendor risks</text>
+    <text x="490" y="397">Use case risks</text>
+    <text x="820" y="397">Model risks</text>
+  </g>
+  <g stroke="#5b6472" stroke-width="1.5" fill="none" marker-end="url(#ah)">
+    <path d="M490,80 L490,192"/>
+    <path d="M250,80 L250,150 L800,150 L800,192"/>
+    <path d="M160,80 L160,192"/>
+    <path d="M940,52 L962,52 L962,320 L540,320 L540,362"/>
+    <path d="M490,250 L490,362"/>
+    <path d="M820,250 L820,362"/>
+    <path d="M280,392 L368,392"/>
+    <path d="M700,392 L612,392"/>
+    <path d="M160,250 L160,296 L780,296 L780,252"/>
+  </g>
+  <g stroke="#5b6472" stroke-width="1.5" fill="none" marker-end="url(#ah)" marker-start="url(#ah)">
+    <path d="M282,222 L368,222"/>
+    <path d="M612,222 L698,222"/>
+  </g>
+  <g font-size="11.5" fill="#1c2130">
+    <text x="500" y="104">approved request creates</text>
+    <text x="500" y="119">a use case, model or AI app</text>
+    <text x="640" y="143">Start governance</text>
+    <text x="170" y="140">Promote to AI app</text>
+    <text x="600" y="314">Add to risk register</text>
+    <text x="290" y="212">linked</text>
+    <text x="616" y="212">used in</text>
+    <text x="300" y="290">model dependencies</text>
+    <text x="498" y="345">risks</text>
+    <text x="828" y="345">risks</text>
+    <text x="294" y="384">inherit</text>
+    <text x="624" y="384">inherit</text>
+  </g>
+</svg>
+</div>
+
+<div class="say">
+  <div class="label">Say</div>
+  <p>Everything starts with an inventory. A use case is the business purpose: what we are doing with AI and who owns it. A model is the technology underneath. An AI app is the product or tool people use, often bought from a vendor. Risks hang off each of these, and the risk register pulls them into one place.</p>
+  <p>Requests come in through intake forms. Discovery comes from Shadow AI, which reads your proxy logs, and from AI Detection, which scans your code. Both feed the same inventory and the same risk register. That way the teams that find AI and the teams that govern it work from one list.</p>
+</div>
+
+<h3 id="fit-usecases">Use cases</h3>
+<div class="path"><span>Inventory</span><i>›</i><b>Use cases</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/10-use-cases.png" alt="Use cases list with In review, Planned, Live and Retired tabs"></a><figcaption>The use case register. The tabs along the top are the lifecycle stages you will come back to in the next section.</figcaption></figure>
+<p>Click <em>AI Recruitment Screening Platform</em> (UC-91). It is a high-risk use case with risks and a linked model.</p>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/12-use-case-overview.png" alt="Use case overview with lifecycle, approval workflow, linked AI apps and EU AI Act progress"></a><figcaption>Use case Overview: lifecycle stage, approval workflow, owner, linked AI apps, EU AI Act progress and a risk summary.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>This is one use case, a recruitment screening platform. At the top you see where it is in its lifecycle and which approval workflow governs it. Below that are the owner, the team and the AI apps that deliver it. Further down are its progress against the EU AI Act and a count of its risks by level.</p>
+  <p>The tabs across the top hold the detail: use case risks, linked models, frameworks, CE marking, a fundamental rights impact assessment, activity history and a RACI.</p>
+</div>
+
+<h3 id="fit-models">Model inventory</h3>
+<div class="path"><span>UC-91</span><i>›</i><b>Linked models</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/14-use-case-models.png" alt="Linked models tab on a use case"></a><figcaption>The models this use case relies on. This tab lists them; you link them from the model record.</figcaption></figure>
+<div class="path"><span>Inventory</span><i>›</i><b>Models</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/20-models.png" alt="Model inventory list with status counts"></a><figcaption>The model inventory with counts by status: Approved, Restricted, Pending and Blocked.</figcaption></figure>
+<p>Click <em>Candidate Ranking Model v2.3</em> (TalentAI Solutions).</p>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/21-model-detail.png" alt="Edit model dialog with approver, status and used in use cases"></a><figcaption>The model record. "Used in use cases" is where the link to the recruitment use case is made. "Approver" and "Status" carry the model's own approval.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>The model inventory is your register of every model in use, internal or third-party. Each model has a provider, a version, an approver and a status. This one is the candidate ranking model from TalentAI, and you can see it is used in the recruitment use case. One model can serve many use cases, and a use case can use several models, so when a vendor changes a model you can see every use case it touches.</p>
+  <p>Model risks are tracked on the model itself, in the Model risks tab, alongside evaluations and evidence.</p>
+</div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/22-model-risks.png" alt="Model risks tab"></a><figcaption>Models › Model risks.</figcaption></figure>
+
+<h3 id="fit-apps">AI apps</h3>
+<div class="path"><span>Inventory</span><i>›</i><b>AI apps</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/30-ai-apps.png" alt="AI apps list with lifecycle tabs"></a><figcaption>The AI apps register uses the same four lifecycle tabs as use cases. "Import" brings in a spreadsheet of apps; "Assessments" sends questionnaires.</figcaption></figure>
+<p>Click <em>Customer Recommendation Engine</em>.</p>
+<div class="pair">
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/31-ai-app-detail.png" alt="AI app detail: lifecycle, status, vendor, owner, policy mapping, model dependencies"></a><figcaption>An AI app has its own lifecycle, status, vendor, owner and policy mapping.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/32-ai-app-detail-lower.png" alt="AI app model dependencies, linked use cases and risk assessment"></a><figcaption>Further down: model dependencies, linked use cases and a risk assessment that calculates a score.</figcaption></figure>
+</div>
+<div class="say">
+  <div class="label">Say</div>
+  <p>AI apps are the tools and products your people use: a coding assistant, a recommendation engine, a chatbot from a vendor. Each app records its vendor, its owner, the policies that apply to it, the models it depends on and the use cases it serves. The risk assessment at the bottom scores the app on data sensitivity, user exposure, business criticality, vendor maturity, regulatory scope and output impact.</p>
+  <p>You can also start from the use case. On the use case Overview, "Create AI app from this use case" creates the app. It copies the title, description, owner and linked models from the use case.</p>
+</div>
+
+<h3 id="fit-risks">Risk management</h3>
+<div class="path"><span>Track</span><i>›</i><b>AI risks</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/40-risks.png" alt="Risk management register"></a><figcaption>The organization's risk register, filterable by severity, risk level, mitigation status, owner and dates.</figcaption></figure>
+<div class="pair">
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/13-use-case-risks.png" alt="Use case risks heat map"></a><figcaption>UC-91 › Use case risks: the heat map of likelihood against severity.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/13b-use-case-risk-table.png" alt="Use case risks table with Suggest risks with AI"></a><figcaption>The same tab, scrolled: the risk list and "Suggest risks with AI".</figcaption></figure>
+</div>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Every risk has a likelihood and a severity. The product calculates the inherent risk level from those two. It has a mitigation plan, a mitigation status, an owner, a deadline and an approver. A risk can apply to one use case, several, or the whole organization.</p>
+  <p>Model risks live on the model record, vendor risks on the vendor. When a vendor or model risk affects a use case, you link it, and the use case risk inherits from it. On the use case itself, "Suggest risks with AI" drafts candidate risks from the use case description for a person to accept.</p>
+</div>
+<div class="avoid">
+  <div class="label">Do not promise</div>
+  <ul>
+    <li>Risks do not link to AI apps. An AI app has its own risk assessment score.</li>
+    <li>Risk inheritance is set up by hand or confirmed from a suggestion. It runs from a model risk or a vendor risk into a use case risk only.</li>
+    <li>"Linked models" on the use case is a read-only list. You link the model from the model record ("Used in use cases").</li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="lifecycle">Lifecycle, roles and approvals</h2>
+
+<h3 id="lc-stages">The four stages</h3>
+<p>The prospect's four terms are the product's lifecycle stages. They are separate from the use case "status" field (Not started, In progress and so on), which is a project-management status. Do not mix the two up on screen.</p>
+<table>
+  <thead><tr><th>Stage</th><th>How a use case gets there</th><th>Who changes it</th></tr></thead>
+  <tbody>
+    <tr><td>In review</td><td>An intake request is waiting for a decision, or an approval request is open on the use case (a workflow was picked at creation or attached later).</td><td>Automatic when the request opens. Leaves In review automatically when the request is approved, rejected or withdrawn.</td></tr>
+    <tr><td>Planned</td><td>Every new use case starts here, including one created by an approved intake request.</td><td>Automatic.</td></tr>
+    <tr><td>Live</td><td><em>Mark as live</em> on the Overview. Refused until the latest approval is Approved, unless the use case has no workflow and no decision.</td><td>The owner, or a user whose role can edit use cases (Admin, Editor). Never an Auditor.</td></tr>
+    <tr><td>Retired</td><td><em>Retire</em> from Planned or Live.</td><td>Same as Live.</td></tr>
+  </tbody>
+</table>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Every use case goes through four stages: In review, Planned, Live and Retired. AI apps use the same stages. You can see the counts on these tabs.</p>
+  <p>The approval decision sits between In review and Planned. Nothing reaches Live without an approval when a workflow governs it. If the owner tries to mark a use case live while its approval is pending or rejected, the product refuses. Retiring records the date, and a live use case gets a "still live?" check every 30, 90 or 180 days. The owner receives an email when it is due.</p>
+</div>
+
+<h3 id="lc-intake">In review: requests from the business</h3>
+<div class="path"><span>Inventory</span><i>›</i><span>Use cases</span><i>›</i><b>In review</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/11-use-cases-in-review.png" alt="In review tab with intake requests"></a><figcaption>Intake requests waiting for a reviewer. "The use case is created when a reviewer approves the request." Some local rows have test names; your demo org will differ.</figcaption></figure>
+<p>Click <em>Review</em> on a request.</p>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/17-intake-review.png" alt="Intake review dialog"></a><figcaption>Review submission: the intake risk score by dimension, then "Approve and create use case". This demo form has no LLM key, so it shows the basic keyword score. With an LLM key on the form, the dialog also lists suggested risks.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>A business user who wants to use AI fills in an intake form. They need no VerifyWise account. The request appears here, under In review, with how many days it has been waiting.</p>
+  <p>The reviewer opens it. They see a risk score across six dimensions and, when the form has an LLM key, up to 10 suggested risks. When they approve, the use case is created in Planned, and the risks they accepted are attached to it in the same step. So risks are first identified at intake, before the use case exists.</p>
+</div>
+
+<h3 id="lc-workflow">Approval workflows</h3>
+<div class="path"><span>Workflows</span><i>›</i><b>Approval workflows</b><i>›</i><span>Add new workflow</span></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/42-new-approval-workflow.png" alt="New approval workflow dialog with steps, approvers, conditions, SLA and escalation"></a><figcaption>A workflow has one or more steps. Each step has approvers, a condition (any or all approvers), an optional SLA in hours and an escalation user.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Here is where you write down who authorizes what. An Admin defines a workflow, for example risk and compliance review first, then business owner sign-off. Each step names its approvers and says whether any one of them or all of them must approve. You can give a step an SLA in hours and an escalation user for when it runs late.</p>
+  <p>For use cases you can also auto-approve up to a risk level, say Minimal risk, so low-risk requests do not queue behind high-risk ones. A resubmission after a rejection is never auto-approved. A person rejected it, so a person reviews it again.</p>
+</div>
+<p>Back on a Planned use case, click <em>Attach workflow</em>.</p>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/18-attach-workflow.png" alt="Attach workflow dialog on a use case"></a><figcaption>Attaching a workflow opens the approval request. The use case goes to In review, and step 1 approvers are notified.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Approvers see the request under Approval requests at the top of every page, plus an in-app notification. They approve or reject with a comment. Each decision is recorded with who made it and when. If it is rejected, the owner fixes what was raised and clicks Resubmit for approval.</p>
+</div>
+
+<h3 id="lc-golive">Going live and retiring</h3>
+<div class="path"><span>Use case</span><i>›</i><span>Overview</span><i>›</i><b>Mark as live</b><i>/</i><b>Retire</b></div>
+<p>Use the Overview screenshot above. On the use case that is in review, point at the pending workflow. On the Planned one without a workflow, click <em>Mark as live</em>.</p>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Going live is a recorded event with a date. While the approval is pending, the product will not let this use case go live. Once approved, the owner marks it live. When the system is switched off, they retire it. It leaves the live count, while its history and evidence are kept.</p>
+</div>
+
+<h3 id="lc-roles">Who does what</h3>
+<table>
+  <thead><tr><th>Action</th><th>Admin</th><th>Editor</th><th>Reviewer</th><th>Auditor</th></tr></thead>
+  <tbody>
+    <tr><td>Create and edit use cases, models, risks</td><td>Yes</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Review and approve intake requests</td><td>Yes</td><td>Yes</td><td>No</td><td>No</td></tr>
+    <tr><td>Define approval workflows</td><td>Yes</td><td>No</td><td>No</td><td>No</td></tr>
+    <tr><td>Approve a step of an approval request</td><td colspan="4">The approvers named on that step, whatever their role. An Admin can override a step.</td></tr>
+    <tr><td>Approve a model or a risk</td><td colspan="4">The approver saved on that model or risk, or an Admin. A non-Admin cannot name themselves approver.</td></tr>
+    <tr><td>Mark as live, Retire, confirm the periodic check</td><td>Yes</td><td>Yes</td><td>Only as owner</td><td>No</td></tr>
+    <tr><td>Confirm suggested risk links</td><td>Yes</td><td>Yes</td><td>Yes</td><td>No</td></tr>
+    <tr><td>Read everything they have access to</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes (read only)</td></tr>
+  </tbody>
+</table>
+<div class="path"><span>UC-91</span><i>›</i><b>RACI</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/15-use-case-raci.png" alt="RACI tab on a use case"></a><figcaption>Each use case records who is responsible, accountable, consulted and informed.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Roles set what a person can do across the platform. Approval authority is set per workflow step, so your CISO can approve the security step without being an Admin. The RACI on each use case records the business roles: who does the work, who answers for the outcome, who is consulted and who is kept informed. Organizations can also define custom roles with their own permissions.</p>
+</div>
+
+<h3 id="lc-risks">When to identify, assess and approve risks</h3>
+<table>
+  <thead><tr><th>Stage</th><th>What happens to risks</th><th>Where in the product</th></tr></thead>
+  <tbody>
+    <tr><td>In review (intake)</td><td>Identify. The request gets a risk score and up to 10 suggested risks. The reviewer accepts the ones that apply.</td><td>Intake review dialog</td></tr>
+    <tr><td>In review (approval)</td><td>Assess. Approvers see the use case's risk classification and its risks before they decide. The workflow's auto-approve level depends on the risk classification.</td><td>Approval requests; Use case risks tab</td></tr>
+    <tr><td>Planned</td><td>Assess and mitigate. Score each risk, write mitigation plans, link inherited model or vendor risks, complete the FRIA where the EU AI Act requires one.</td><td>Use case risks, FRIA, Frameworks/regulations tabs</td></tr>
+    <tr><td>Before Live</td><td>Approve. Each risk can name an approver, whose decision sets its approval status. The use case approval must be Approved before go-live.</td><td>Risk form, Mitigation tab; Overview</td></tr>
+    <tr><td>Live</td><td>Monitor. Re-assess on the "still live?" check, after incidents and when models or vendors change.</td><td>Monitoring tab, Incidents, AI risks</td></tr>
+  </tbody>
+</table>
+<div class="avoid">
+  <div class="label">Do not promise</div>
+  <ul>
+    <li>The multi-step workflow engine drives use case approvals, policy approvals and file approvals. Models and risks use a single named approver, without multiple steps.</li>
+    <li>Use cases created from an intake request have no workflow attached. Attach one afterwards if a second approval is needed.</li>
+    <li>Risk approval does not block go-live on its own. The use case approval is the gate.</li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="shadow">Shadow AI</h2>
+<p>Shadow AI and AI Detection sit in one sidebar group, "AI Detection". Shadow AI covers network traffic. The Code section covers repositories.</p>
+
+<h3 id="sh-setup">Data sources and technical setup</h3>
+<div class="path"><span>AI Detection</span><i>›</i><span>Shadow AI</span><i>›</i><b>Shadow AI settings</b></div>
+<div class="pair">
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/57-shadow-settings.png" alt="Shadow AI settings with REST API keys"></a><figcaption>REST API keys for sending events.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/58b-shadow-syslog-sources.png" alt="Syslog sources"></a><figcaption>Syslog sources. Each source gets its own key, parser and allowed sender IP. In this demo org the listener is off, and the banner names the server setting that turns it on.</figcaption></figure>
+</div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/58-shadow-settings-syslog.png" alt="REST API event schema and required fields"></a><figcaption>Further down the same page: the REST event schema. Only user email, destination and timestamp are required.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Shadow AI reads the logs you already have from your web proxy or secure web gateway. It installs nothing on laptops and needs no browser extension.</p>
+  <p>There are two ways in. Your SIEM or proxy can post events to our REST API with an API key. Or, on a self-hosted install, it can stream syslog over TCP, with TLS, to a listener on port 6514. We parse Zscaler, Netskope and Squid logs, plus a generic key-value format that accepts CEF-style lines. Each source gets its own key, so you can see per source when it last sent data and how many lines it accepted or dropped.</p>
+  <p>Each event needs a user email, a destination and a timestamp. Department and job title are used when your source sends them.</p>
+</div>
+<div class="do">
+  <div class="label">Setup in brief</div>
+  <ul>
+    <li>REST: Shadow AI settings › <em>Create API key</em>, then POST events to <code>/api/v1/shadow-ai/events</code> with the <code>X-API-Key</code> header. The "Data formats" section shows the JSON schema.</li>
+    <li>Syslog (self-hosted only): set <code>SHADOW_AI_SYSLOG_ENABLED=true</code> with a TLS certificate on the server. Then click <em>Add source</em>, pick the parser and copy the source key into your log format.</li>
+    <li>Retention and a per-hour event limit are set on the same page.</li>
+  </ul>
+</div>
+
+<h3 id="sh-monitor">Monitoring</h3>
+<div class="path"><span>AI Detection</span><i>›</i><span>Shadow AI</span><i>›</i><b>Insights</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/50-shadow-insights.png" alt="Shadow AI insights dashboard"></a><figcaption>Unique apps, AI users, the highest-risk tool and the most active department, with charts by tool or department.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>This is the last 30 days in this organization: 10 AI tools in use, who uses them and which departments lead. Every destination is matched against our catalogue of known AI tools, so these numbers count known AI tools only.</p>
+</div>
+<div class="path"><span>Shadow AI</span><i>›</i><b>User activity</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/51-shadow-users.png" alt="Shadow AI user activity"></a><figcaption>Tabs for users or departments, with prompts, risk score and top tool per person.</figcaption></figure>
+<div class="path"><span>Shadow AI</span><i>›</i><b>AI tools</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/53-shadow-tools.png" alt="Shadow AI tools list with status and risk score"></a><figcaption>Each tool with its status, users, events, risk score and last seen date.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Each tool gets a risk score out of 100. Approval status counts for 40 percent, data or compliance flags 25, department sensitivity 20, usage volume 15. Your team sets each tool's status: Detected, Under review, Approved, Restricted, Blocked or Dismissed. That becomes your sanctioned list.</p>
+</div>
+
+<h3 id="sh-alerts">Rules and alerts</h3>
+<div class="path"><span>Shadow AI</span><i>›</i><b>Rules &amp; alerts</b><i>›</i><span>Create rule</span></div>
+<div class="pair">
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/55-shadow-rules.png" alt="Shadow AI rules"></a><figcaption>Rules with their trigger, cooldown and actions.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/59-shadow-create-rule.png" alt="Create alert rule dialog"></a><figcaption>Create alert rule: name, trigger type, threshold, cooldown and who is notified.</figcaption></figure>
+</div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/56-shadow-alerts.png" alt="Shadow AI alert history"></a><figcaption>Alert history: every time a rule fired.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Rules turn monitoring into alerts. There are 6 triggers: a new tool detected, a new user detected, usage over a threshold, use from a sensitive department such as Finance or Legal, an attempt to use a tool you marked as blocked, and a risk score over a level. Each rule has a cooldown, 24 hours by default, so a busy tool sends one alert per period. Alerts arrive in the app and by email. The alert history keeps every one.</p>
+</div>
+<div class="avoid">
+  <div class="label">Do not promise</div>
+  <ul>
+    <li>Blocked and Restricted are governance labels. VerifyWise does not enforce them at the proxy; your gateway does the blocking.</li>
+        <li>Shadow AI alerts go in-app and by email. No Slack channel for these alerts.</li>
+    <li>No dedicated parsers for Palo Alto, Fortinet, Cloudflare or Check Point. They work through the generic key-value format when the log carries the required fields, or through the REST API.</li>
+    <li>Syslog is not available on the hosted service. Hosted customers use the REST API.</li>
+  </ul>
+</div>
+
+<h3 id="sh-govern">From detection to governance</h3>
+<div class="path"><span>Shadow AI</span><i>›</i><span>AI tools</span><i>›</i><b>Cursor</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/54-shadow-tool-detail.png" alt="Shadow AI tool detail with Start governance and Promote to AI app"></a><figcaption>Tool detail: departments, top users, status, <em>Start governance</em> and <em>Promote to AI app</em>.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Here is where Shadow AI joins the rest of the platform. Cursor was detected, with 15 users across 6 departments. "Start governance" creates a model inventory entry for it and, if you describe a risk, a model risk rated from the data sensitivity you pick. "Promote to AI app" adds it to the AI apps inventory. From there it goes through the same lifecycle and approvals shown earlier.</p>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="detection">AI Detection</h2>
+
+<h3 id="ad-scan">Scanning a repository</h3>
+<div class="path"><span>AI Detection</span><i>›</i><span>Code</span><i>›</i><b>Scan</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/60-detection-scan.png" alt="AI Detection scan page"></a><figcaption>Paste a GitHub URL or owner/repo and click Scan. The cards summarize scans, findings, libraries, API calls and security issues.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Shadow AI shows you what people use. AI Detection shows you what your developers have built. Point it at a GitHub repository. It clones the code, then looks for AI components: libraries, calls to AI APIs, model references, RAG components, agents, hardcoded keys and model files. It knows over 100 AI and ML patterns. Public repositories need no setup; private ones need a GitHub token in Scan settings.</p>
+  <p>For a live scan, the page offers example repositories. <em>verifywise-ai/llm-security-tester</em> is built to be vulnerable, which suits the vulnerability tab once checks are on.</p>
+</div>
+
+<h3 id="ad-results">Reviewing scan results</h3>
+<div class="path"><span>AI Detection</span><i>›</i><span>Code</span><i>›</i><b>Scan results</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/62-detection-results.png" alt="Scan results history"></a><figcaption>Every scan with its status, governance score, findings, files scanned and who started it.</figcaption></figure>
+<p>Click the completed scan.</p>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/63-detection-scan-libraries.png" alt="Scan details, libraries tab"></a><figcaption>Scan details: tabs for Libraries, API calls, Models, RAG, Agents, Secrets, Vulnerabilities, Security and Compliance.</figcaption></figure>
+<div class="pair">
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/64-detection-scan-models.png" alt="Models found in the code"></a><figcaption>Models referenced in the code.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/66-detection-scan-compliance.png" alt="Compliance mapping"></a><figcaption>Compliance: findings mapped to EU AI Act obligations.</figcaption></figure>
+</div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/65-detection-scan-security.png" alt="Security findings"></a><figcaption>Security: model files such as .pt, .onnx or .safetensors, and other findings.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>Each finding shows its file, line, risk level and confidence. Your reviewer marks it Reviewed, Approved, Flagged, Accepted risk or Suppressed, and suppression rules stop the same finding coming back. The repository gets a governance score from A to F.</p>
+  <p>Two exports matter to auditors: "Export AI-BOM" gives an AI bill of materials as JSON, and the compliance tab maps what we found to EU AI Act obligations. Where the scan suggests a risk, "Add to risk register" puts it in the same risk register we looked at earlier.</p>
+</div>
+
+<h3 id="ad-schedule">Schedules and CI</h3>
+<div class="path"><span>AI Detection</span><i>›</i><span>Code</span><i>›</i><b>Repositories</b><i>›</i><span>Add repository</span></div>
+<div class="pair">
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/61-detection-repositories.png" alt="Repositories page"></a><figcaption>Repositories with their schedule and last scan.</figcaption></figure>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/68-detection-add-repo.png" alt="Add repository dialog"></a><figcaption>Add repository: daily, weekly or monthly scans, and optional CI integration.</figcaption></figure>
+</div>
+<div class="path"><span>AI Detection</span><i>›</i><span>Code</span><i>›</i><b>Scan settings</b></div>
+<figure><a class="zoom" role="button" tabindex="0" aria-label="Open full size"><img src="img/67-detection-settings.png" alt="AI Detection settings"></a><figcaption>GitHub integration, risk scoring and suppression rules.</figcaption></figure>
+<div class="say">
+  <div class="label">Say</div>
+  <p>For ongoing coverage, add the repository with a daily, weekly or monthly schedule. With the GitHub webhook connected, a push to the main branch runs a full scan and a pull request runs an incremental one. The result goes back to GitHub as a commit status with a comment. You can fail the check below a minimum governance score or above a number of critical findings. Teams are notified in the app when a scan finishes or fails.</p>
+</div>
+<div class="avoid">
+  <div class="label">Do not promise</div>
+  <ul>
+    <li>GitHub only. No GitLab, Bitbucket or Azure DevOps.</li>
+    <li>Findings do not create model inventory entries. Only "Add to risk register" connects a scan to the governance records.</li>
+    <li>Vulnerability checks (OWASP LLM Top 10) are off by default. They need the organization's consent and an LLM key. When on, they send code snippets to that LLM provider. Say so plainly if asked.</li>
+    <li>The CI webhook needs a VerifyWise URL that GitHub can reach.</li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="qa">Likely questions</h2>
+<dl class="qa">
+  <dt>Can an approval require two people?</dt>
+  <dd>Yes. Set the step's condition to All and name both approvers, or add a second step.</dd>
+  <dt>Can a business user submit a request without a VerifyWise account?</dt>
+  <dd>Yes, through a public intake form link. The request appears under In review.</dd>
+  <dt>What stops a use case going live without approval?</dt>
+  <dd>The product refuses "Mark as live" while the approval is pending or rejected when a workflow governs the use case.</dd>
+  <dt>Does Shadow AI see the prompts people type?</dt>
+  <dd>No. It reads proxy log lines: who, which tool, when and how often. Some APIs show the model name in the URL; the content of a prompt is not in those logs.</dd>
+  <dt>Do we need an agent on laptops?</dt>
+  <dd>No. Shadow AI uses logs from your existing proxy or gateway.</dd>
+  <dt>Can we block a tool from VerifyWise?</dt>
+  <dd>You set the decision in VerifyWise and get alerted on attempts. The block itself is enforced by your gateway.</dd>
+  <dt>Is code sent anywhere during a scan?</dt>
+  <dd>The repository is cloned to your VerifyWise server for the scan. Code snippets go to an LLM provider only when you turn on vulnerability checks.</dd>
+  <dt>Can we bring our own roles?</dt>
+  <dd>Yes. Besides Admin, Editor, Reviewer and Auditor, organizations can define custom roles with their own permissions.</dd>
+</dl>
+</main>
+</div>
+<div class="lightbox" id="lightbox" role="dialog" aria-label="Screenshot, full size"><img alt=""></div>
+<script>
+(function () {
+  var box = document.getElementById("lightbox");
+  var big = box.querySelector("img");
+  function open(img) { big.src = img.src; big.alt = img.alt; box.classList.add("open"); }
+  function close() { box.classList.remove("open"); big.removeAttribute("src"); }
+  document.querySelectorAll("figure a.zoom").forEach(function (a) {
+    var img = a.querySelector("img");
+    a.addEventListener("click", function () { open(img); });
+    a.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(img); } });
+  });
+  box.addEventListener("click", close);
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+})();
+</script>
+</body>
+</html>

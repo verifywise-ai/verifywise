@@ -1,0 +1,11 @@
+<section id="today">
+<p class="eyebrow">How it works today</p>
+<h2>The LLM key decides the search engine</h2>
+<table>
+<tr><th style="width:26%">LLM key</th><th style="width:30%">Search it gets</th><th style="width:22%">Cost</th><th style="width:22%">What it finds</th></tr>
+<tr><td>Anthropic, calling Anthropic directly</td><td>Claude’s own web search</td><td>About $10 per 1,000 searches, 20 to 30 a run, billed by Anthropic</td><td>The whole web</td></tr>
+<tr><td>Every other key: OpenAI, OpenRouter, gateways, custom, local models</td><td>The GDELT Project</td><td>Free</td><td>News of the last 3 months only</td></tr>
+</table>
+<p>GDELT is a free public index of news from around the world. It needs no account and no key, which is why it is the fallback for every key that has no search of its own.</p>
+<aside>An Anthropic key that is not allowed to search also falls back to GDELT. An Anthropic key behind a proxy or gateway counts as "every other key", because we only trust Anthropic's own API to run Claude's search tool. OpenAI does have a web search tool, but we have not built on it until a person reads OpenAI's service terms.</aside>
+</section>

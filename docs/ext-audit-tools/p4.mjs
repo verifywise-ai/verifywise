@@ -1,0 +1,13 @@
+import {login, call} from './lib.mjs';
+const a=await login('ext-adminb@audit.test');
+const show=(l,x)=>console.log(l,x.s,x.b.slice(0,220));
+for (const k of ['model-lifecycle','framework-import','jira-incidents','risk-import','dataset-bulk-upload']) show('enable '+k, {s:(await call(a,'POST',`/api/extensions/${k}/enable`,{})).s,b:''});
+show('lifecycle of org1 model 11', await call(a,'GET','/api/extensions/model-lifecycle/models/11/lifecycle'));
+show('progress org1 model 11', await call(a,'GET','/api/extensions/model-lifecycle/models/11/progress'));
+show('config (org5)', await call(a,'GET','/api/extensions/model-lifecycle/config'));
+show('patch org1 imported fw 1', await call(a,'PATCH','/api/v1/framework-import/imported/1',{name:'x'}));
+show('delete org1 imported fw 1', await call(a,'DELETE','/api/v1/framework-import/imported/1'));
+show('ifa GET org1 project 5', await call(a,'GET','/api/v1/imported-framework-assessments/projects/5'));
+show('ifa link tree 1', await call(a,'GET','/api/v1/imported-framework-assessments/links/1/tree'));
+show('jira-incidents links org1 incident 8', await call(a,'GET','/api/extensions/jira-incidents/links?incident_ids=8'));
+show('jira-assets use-case 1 (not enabled in org5)', await call(a,'GET','/api/extensions/jira-assets/use-cases/1'));

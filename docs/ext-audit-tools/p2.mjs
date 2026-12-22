@@ -1,0 +1,15 @@
+import {tokens, call} from './lib.mjs';
+const t = await tokens(); const a=t.adminB;
+const show=(l,x)=>console.log(l,x.s,x.b.slice(0,260));
+show('enable azure w/ secret', await call(a,'POST','/api/extensions/azure-ai-foundry/enable',{configuration:{project_endpoint:'http://127.0.0.1:3000/api',api_key:'SECRET-AZ-123'}}));
+const d=await call(a,'GET','/api/extensions/azure-ai-foundry'); console.log('detail contains secret?', d.b.includes('SECRET')||(await (await fetch('http://localhost:3000/api/extensions/azure-ai-foundry',{headers:{authorization:'Bearer '+a}})).text()).includes('SECRET'));
+const full=await (await fetch('http://localhost:3000/api/extensions/azure-ai-foundry',{headers:{authorization:'Bearer '+a}})).text(); console.log('detail api_key/enc present?', /api_key/.test(full), /"iv"|:[0-9a-f]{24,}/.test(full)); console.log(full.slice(0,1200));
+show('patch config without secret', await call(a,'PATCH','/api/extensions/azure-ai-foundry/configuration',{configuration:{project_endpoint:'http://127.0.0.1:3000/api'}}));
+show('test-conn azure -> localhost', await call(a,'POST','/api/extensions/azure-ai-foundry/test-connection',{}));
+show('enable mlflow localhost', await call(a,'POST','/api/extensions/mlflow/enable',{configuration:{tracking_server_url:'http://127.0.0.1:3000',auth_method:'none'}}));
+show('test-conn mlflow -> localhost:3000', await call(a,'POST','/api/extensions/mlflow/test-connection',{}));
+show('test-conn mlflow -> metadata ip', await call(a,'POST','/api/extensions/mlflow/test-connection',{configuration:{tracking_server_url:'http://169.254.169.254',timeout:3}}));
+show('test-conn mlflow -> redis 6379', await call(a,'POST','/api/extensions/mlflow/test-connection',{configuration:{tracking_server_url:'http://127.0.0.1:6379',timeout:3}}));
+show('test-conn mlflow -> closed port', await call(a,'POST','/api/extensions/mlflow/test-connection',{configuration:{tracking_server_url:'http://127.0.0.1:9',timeout:3}}));
+show('mlflow sync -> localhost', await call(a,'POST','/api/extensions/mlflow/sync',{}));
+show('mlflow models', await call(a,'GET','/api/extensions/mlflow/models'));

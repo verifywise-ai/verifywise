@@ -1,0 +1,518 @@
+diff --git a/Servers/controllers/trainingAssignment.ctrl.ts b/Servers/controllers/trainingAssignment.ctrl.ts
+index fc2aaa234c..2bff0ef774 100644
+--- a/Servers/controllers/trainingAssignment.ctrl.ts
++++ b/Servers/controllers/trainingAssignment.ctrl.ts
+@@ -3,12 +3,13 @@ import { STATUS_CODE } from "../utils/statusCode.utils";
+ import { logFailure, logProcessing, logSuccess } from "../utils/logger/logHelper";
+ import logger from "../utils/logger/fileLogger";
+ import { roleHasPermission } from "../utils/rolePermissions.utils";
+-import { recordMultipleFieldChanges } from "../utils/changeHistory.base.utils";
+-import { notifyTrainingAssigned } from "../services/inAppNotification.service";
++import {
++  assignTrainingToUsers,
++  recordAssignmentHistory,
++} from "../services/trainingAssignment.service";
+ import {
+   completeAllTrainingAssignmentsQuery,
+   completeTrainingAssignmentQuery,
+-  createTrainingAssignmentsQuery,
+   deleteTrainingAssignmentQuery,
+   getAssignableTrainingQuery,
+   getMyTrainingAssignmentsQuery,
+@@ -16,7 +17,6 @@ import {
+   getTrainingAssignmentByIdQuery,
+   getTrainingAssignmentsQuery,
+   getTrainingAssignmentSummaryQuery,
+-  getUserFullNameQuery,
+   reopenTrainingAssignmentQuery,
+   updateTrainingAssignmentDueDateQuery,
+   type AssignableTraining,
+@@ -89,47 +89,6 @@ const describeAssignment = (assignment: TrainingAssignment): string =>
+     ? `Completed on ${dateOnly(assignment.completed_at)}, due ${assignment.due_date}`
+     : `Open, due ${assignment.due_date}`;
+ 
+-/**
+- * Writes assignment events to the training's change history, so reopening or
+- * removing an assignment leaves a record of what it was and who changed it.
+- * Ledger entries run one at a time afterwards: an assignment can name 500
+- * people, and each ledger append takes a pool connection.
+- *
+- * The change itself is already saved, so a history failure is logged rather
+- * than turned into an error response that would hide a completed change.
+- */
+-async function recordAssignmentHistory(
+-  req: Request,
+-  trainingId: number,
+-  entries: Array<{ person: string; oldValue: string; newValue: string }>,
+-): Promise<void> {
+-  const ledgerAppends: Array<() => void> = [];
+-  try {
+-    await recordMultipleFieldChanges(
+-      "training",
+-      trainingId,
+-      req.userId!,
+-      req.organizationId!,
+-      entries.map(({ person, oldValue, newValue }) => ({
+-        // field_name is VARCHAR(255).
+-        fieldName: `Assignment: ${person}`.slice(0, 255),
+-        oldValue,
+-        newValue,
+-      })),
+-      undefined,
+-      false,
+-      (append) => {
+-        ledgerAppends.push(append);
+-      },
+-    );
+-  } catch (error) {
+-    logger.error(`Failed to record assignment history for training ${trainingId}:`, error);
+-  }
+-  void (async () => {
+-    for (const append of ledgerAppends) await append();
+-  })();
+-}
+-
+ /**
+  * An assignment change by its assignee or by anyone who can edit training.
+  * The id is checked against the organization first, so a foreign id is a 404
+@@ -160,50 +119,6 @@ async function changeAsAssigneeOrEditor(
+   return updated ? { status: 200, data: updated } : notFound("Training assignment not found");
+ }
+ 
+-/**
+- * One failed notice never fails the save. These awaits are short: the emails
+- * themselves join a queue un-awaited inside notifyTrainingAssigned.
+- */
+-async function notifyAssignees(
+-  req: Request,
+-  training: AssignableTraining,
+-  created: TrainingAssignment[],
+-): Promise<void> {
+-  if (created.length === 0) return;
+-  const organizationId = req.organizationId!;
+-  const baseUrl = process.env.FRONTEND_URL || "http://localhost:5173";
+-
+-  let assignerName = "A colleague";
+-  try {
+-    assignerName = (await getUserFullNameQuery(req.userId!)) || assignerName;
+-  } catch (error) {
+-    logger.error(`Failed to load the name of training assigner ${req.userId}:`, error);
+-  }
+-
+-  for (const assignment of created) {
+-    try {
+-      await notifyTrainingAssigned(
+-        organizationId,
+-        assignment.user_id,
+-        {
+-          id: training.id,
+-          name: training.training_name,
+-          description: training.description ?? undefined,
+-          duration: training.duration ?? undefined,
+-          dueDate: assignment.due_date,
+-        },
+-        assignerName,
+-        baseUrl,
+-      );
+-    } catch (error) {
+-      logger.error(
+-        `Failed to notify user ${assignment.user_id} about training ${training.id}:`,
+-        error,
+-      );
+-    }
+-  }
+-}
+-
+ export async function listTrainingAssignments(req: Request, res: Response) {
+   return handle(
+     req,
+@@ -282,20 +197,13 @@ export async function createTrainingAssignments(req: Request, res: Response) {
+         return { status: 400, message: "Every person must be a member of this organization" };
+       }
+ 
+-      const { created, skippedUserIds } = await createTrainingAssignmentsQuery(
+-        { trainingId, userIds, dueDate, assignedBy: req.userId! },
+-        req.organizationId!,
+-      );
+-      await recordAssignmentHistory(
+-        req,
+-        trainingId,
+-        created.map((assignment) => ({
+-          person: personName(assignment.user_name, assignment.user_surname),
+-          oldValue: "-",
+-          newValue: `Assigned, due ${assignment.due_date}`,
+-        })),
+-      );
+-      await notifyAssignees(req, training, created);
++      const { created, skippedUserIds } = await assignTrainingToUsers({
++        organizationId: req.organizationId!,
++        training,
++        userIds,
++        dueDate,
++        actorId: req.userId!,
++      });
+       return { status: 201, data: { created, skipped_user_ids: skippedUserIds } };
+     },
+   );
+@@ -322,7 +230,8 @@ export async function completeAllTrainingAssignments(req: Request, res: Response
+         req.organizationId!,
+       );
+       await recordAssignmentHistory(
+-        req,
++        req.organizationId!,
++        req.userId!,
+         trainingId.value,
+         completed.map(({ name, surname, due_date: dueDate }) => ({
+           person: personName(name, surname),
+@@ -363,7 +272,7 @@ export async function updateTrainingAssignment(req: Request, res: Response) {
+         req.organizationId!,
+       );
+       if (previousDueDate) {
+-        await recordAssignmentHistory(req, existing.training_id, [
++        await recordAssignmentHistory(req.organizationId!, req.userId!, existing.training_id, [
+           {
+             person: personName(existing.user_name, existing.user_surname),
+             oldValue: `Due ${previousDueDate}`,
+@@ -395,7 +304,7 @@ export async function completeTrainingAssignment(req: Request, res: Response) {
+           req.organizationId!,
+         );
+         if (!changed) return;
+-        await recordAssignmentHistory(req, existing.training_id, [
++        await recordAssignmentHistory(req.organizationId!, req.userId!, existing.training_id, [
+           {
+             person: personName(existing.user_name, existing.user_surname),
+             oldValue: describeAssignment(existing),
+@@ -420,7 +329,7 @@ export async function reopenTrainingAssignment(req: Request, res: Response) {
+       changeAsAssigneeOrEditor(req, async (existing) => {
+         const changed = await reopenTrainingAssignmentQuery(existing.id, req.organizationId!);
+         if (!changed) return;
+-        await recordAssignmentHistory(req, existing.training_id, [
++        await recordAssignmentHistory(req.organizationId!, req.userId!, existing.training_id, [
+           {
+             person: personName(existing.user_name, existing.user_surname),
+             oldValue: describeAssignment(existing),
+@@ -448,7 +357,7 @@ export async function deleteTrainingAssignment(req: Request, res: Response) {
+       if (!existing) return notFound("Training assignment not found");
+       const removed = await deleteTrainingAssignmentQuery(id.value, req.organizationId!);
+       if (!removed) return notFound("Training assignment not found");
+-      await recordAssignmentHistory(req, existing.training_id, [
++      await recordAssignmentHistory(req.organizationId!, req.userId!, existing.training_id, [
+         {
+           person: personName(existing.user_name, existing.user_surname),
+           oldValue: describeAssignment(existing),
+diff --git a/Servers/services/__tests__/trainingAssignment.service.test.ts b/Servers/services/__tests__/trainingAssignment.service.test.ts
+new file mode 100644
+index 0000000000..456950a2fa
+--- /dev/null
++++ b/Servers/services/__tests__/trainingAssignment.service.test.ts
+@@ -0,0 +1,127 @@
++jest.mock("../../utils/trainingAssignment.utils", () => ({
++  createTrainingAssignmentsQuery: jest.fn(),
++  getUserFullNameQuery: jest.fn(),
++}));
++jest.mock("../../utils/changeHistory.base.utils", () => ({
++  recordMultipleFieldChanges: jest.fn(),
++}));
++jest.mock("../inAppNotification.service", () => ({
++  notifyTrainingAssigned: jest.fn(),
++}));
++jest.mock("../../utils/logger/fileLogger", () => ({
++  __esModule: true,
++  default: { error: jest.fn(), info: jest.fn(), warn: jest.fn() },
++}));
++
++import { assignTrainingToUsers } from "../trainingAssignment.service";
++import {
++  createTrainingAssignmentsQuery,
++  getUserFullNameQuery,
++  type AssignableTraining,
++  type TrainingAssignment,
++} from "../../utils/trainingAssignment.utils";
++import { recordMultipleFieldChanges } from "../../utils/changeHistory.base.utils";
++import { notifyTrainingAssigned } from "../inAppNotification.service";
++
++const training = {
++  id: 5,
++  training_name: "Security basics",
++  description: null,
++  duration: null,
++} as unknown as AssignableTraining;
++
++const assignment = (userId: number): TrainingAssignment =>
++  ({
++    id: userId * 10,
++    user_id: userId,
++    user_name: "Ada",
++    user_surname: "Lovelace",
++    due_date: "2026-12-01",
++  }) as unknown as TrainingAssignment;
++
++const input = {
++  organizationId: 1,
++  training,
++  userIds: [1, 2],
++  dueDate: "2026-12-01",
++  actorId: 9,
++};
++
++describe("assignTrainingToUsers", () => {
++  beforeEach(() => {
++    jest.clearAllMocks();
++    (getUserFullNameQuery as jest.Mock).mockResolvedValue("Grace Hopper");
++    (recordMultipleFieldChanges as jest.Mock).mockResolvedValue(undefined);
++    (notifyTrainingAssigned as jest.Mock).mockResolvedValue(undefined);
++  });
++
++  it("creates, records history and notifies each created person", async () => {
++    (createTrainingAssignmentsQuery as jest.Mock).mockResolvedValue({
++      created: [assignment(1), assignment(2)],
++      skippedUserIds: [],
++    });
++
++    const result = await assignTrainingToUsers(input);
++
++    expect(createTrainingAssignmentsQuery).toHaveBeenCalledWith(
++      {
++        trainingId: 5,
++        userIds: [1, 2],
++        dueDate: "2026-12-01",
++        assignedBy: 9,
++        groupAssignmentId: null,
++      },
++      1,
++    );
++    expect(recordMultipleFieldChanges).toHaveBeenCalledTimes(1);
++    expect(notifyTrainingAssigned).toHaveBeenCalledTimes(2);
++    expect(result.created).toHaveLength(2);
++  });
++
++  it("skips history and notices when nothing was created", async () => {
++    (createTrainingAssignmentsQuery as jest.Mock).mockResolvedValue({
++      created: [],
++      skippedUserIds: [1, 2],
++    });
++
++    const result = await assignTrainingToUsers(input);
++
++    expect(recordMultipleFieldChanges).not.toHaveBeenCalled();
++    expect(notifyTrainingAssigned).not.toHaveBeenCalled();
++    expect(result.skippedUserIds).toEqual([1, 2]);
++  });
++
++  it("a failed notice does not reject", async () => {
++    (createTrainingAssignmentsQuery as jest.Mock).mockResolvedValue({
++      created: [assignment(1), assignment(2)],
++      skippedUserIds: [],
++    });
++    (notifyTrainingAssigned as jest.Mock).mockRejectedValueOnce(new Error("boom"));
++
++    await expect(assignTrainingToUsers(input)).resolves.toBeDefined();
++    expect(notifyTrainingAssigned).toHaveBeenCalledTimes(2);
++  });
++
++  it("skips history without an actor and names the assigner generically", async () => {
++    (createTrainingAssignmentsQuery as jest.Mock).mockResolvedValue({
++      created: [assignment(1)],
++      skippedUserIds: [],
++    });
++
++    await assignTrainingToUsers({ ...input, actorId: null, groupAssignmentId: 3 });
++
++    expect(createTrainingAssignmentsQuery).toHaveBeenCalledWith(
++      expect.objectContaining({ assignedBy: null, groupAssignmentId: 3 }),
++      1,
++    );
++    expect(recordMultipleFieldChanges).not.toHaveBeenCalled();
++    expect(getUserFullNameQuery).not.toHaveBeenCalled();
++    expect(notifyTrainingAssigned).toHaveBeenCalledWith(
++      1,
++      1,
++      expect.anything(),
++      "A colleague",
++      expect.any(String),
++    );
++  });
++});
+diff --git a/Servers/services/trainingAssignment.service.ts b/Servers/services/trainingAssignment.service.ts
+new file mode 100644
+index 0000000000..a2fa4e7ae1
+--- /dev/null
++++ b/Servers/services/trainingAssignment.service.ts
+@@ -0,0 +1,140 @@
++import logger from "../utils/logger/fileLogger";
++import { recordMultipleFieldChanges } from "../utils/changeHistory.base.utils";
++import { notifyTrainingAssigned } from "./inAppNotification.service";
++import {
++  createTrainingAssignmentsQuery,
++  getUserFullNameQuery,
++  type AssignableTraining,
++  type TrainingAssignment,
++} from "../utils/trainingAssignment.utils";
++
++const personName = (name: string, surname: string): string => `${name} ${surname}`.trim();
++
++/**
++ * Writes assignment events to the training's change history, so reopening or
++ * removing an assignment leaves a record of what it was and who changed it.
++ * Ledger entries run one at a time afterwards: an assignment can name 500
++ * people, and each ledger append takes a pool connection.
++ *
++ * The change itself is already saved, so a history failure is logged rather
++ * than turned into an error response that would hide a completed change.
++ */
++export async function recordAssignmentHistory(
++  organizationId: number,
++  actorId: number,
++  trainingId: number,
++  entries: Array<{ person: string; oldValue: string; newValue: string }>,
++  fieldPrefix = "Assignment",
++): Promise<void> {
++  const ledgerAppends: Array<() => void> = [];
++  try {
++    await recordMultipleFieldChanges(
++      "training",
++      trainingId,
++      actorId,
++      organizationId,
++      entries.map(({ person, oldValue, newValue }) => ({
++        // field_name is VARCHAR(255).
++        fieldName: `${fieldPrefix}: ${person}`.slice(0, 255),
++        oldValue,
++        newValue,
++      })),
++      undefined,
++      false,
++      (append) => {
++        ledgerAppends.push(append);
++      },
++    );
++  } catch (error) {
++    logger.error(`Failed to record assignment history for training ${trainingId}:`, error);
++  }
++  void (async () => {
++    for (const append of ledgerAppends) await append();
++  })();
++}
++
++/**
++ * One failed notice never fails the save. These awaits are short: the emails
++ * themselves join a queue un-awaited inside notifyTrainingAssigned.
++ */
++export async function notifyAssignees(
++  organizationId: number,
++  actorId: number | null,
++  training: AssignableTraining,
++  created: TrainingAssignment[],
++): Promise<void> {
++  if (created.length === 0) return;
++  const baseUrl = process.env.FRONTEND_URL || "http://localhost:5173";
++
++  let assignerName = "A colleague";
++  if (actorId !== null) {
++    try {
++      assignerName = (await getUserFullNameQuery(actorId)) || assignerName;
++    } catch (error) {
++      logger.error(`Failed to load the name of training assigner ${actorId}:`, error);
++    }
++  }
++
++  for (const assignment of created) {
++    try {
++      await notifyTrainingAssigned(
++        organizationId,
++        assignment.user_id,
++        {
++          id: training.id,
++          name: training.training_name,
++          description: training.description ?? undefined,
++          duration: training.duration ?? undefined,
++          dueDate: assignment.due_date,
++        },
++        assignerName,
++        baseUrl,
++      );
++    } catch (error) {
++      logger.error(
++        `Failed to notify user ${assignment.user_id} about training ${training.id}:`,
++        error,
++      );
++    }
++  }
++}
++
++/**
++ * Assigns a training to people: create, then history (only when someone
++ * triggered it), then notices. Callers without a request (group hooks, sweeps,
++ * the advisor) pass `actorId: null`.
++ */
++export async function assignTrainingToUsers(input: {
++  organizationId: number;
++  training: AssignableTraining;
++  userIds: number[];
++  dueDate: string;
++  actorId: number | null;
++  groupAssignmentId?: number | null;
++}): Promise<{ created: TrainingAssignment[]; skippedUserIds: number[] }> {
++  const { organizationId, training, userIds, dueDate, actorId, groupAssignmentId } = input;
++  const { created, skippedUserIds } = await createTrainingAssignmentsQuery(
++    {
++      trainingId: training.id,
++      userIds,
++      dueDate,
++      assignedBy: actorId,
++      groupAssignmentId: groupAssignmentId ?? null,
++    },
++    organizationId,
++  );
++  if (actorId !== null && created.length > 0) {
++    await recordAssignmentHistory(
++      organizationId,
++      actorId,
++      training.id,
++      created.map((assignment) => ({
++        person: personName(assignment.user_name, assignment.user_surname),
++        oldValue: "-",
++        newValue: `Assigned, due ${assignment.due_date}`,
++      })),
++    );
++  }
++  await notifyAssignees(organizationId, actorId, training, created);
++  return { created, skippedUserIds };
++}
+diff --git a/Servers/utils/trainingAssignment.utils.ts b/Servers/utils/trainingAssignment.utils.ts
+index d819a9d375..66c04ea5be 100644
+--- a/Servers/utils/trainingAssignment.utils.ts
++++ b/Servers/utils/trainingAssignment.utils.ts
+@@ -214,9 +214,17 @@ export async function getNonMemberUserIdsQuery(
+  * already been announced by the assignment itself, so it is marked reminded.
+  */
+ export async function createTrainingAssignmentsQuery(
+-  input: { trainingId: number; userIds: number[]; dueDate: string; assignedBy: number },
++  input: {
++    trainingId: number;
++    userIds: number[];
++    dueDate: string;
++    assignedBy: number | null;
++    // Not written yet: Task 2's migration adds training_assignments.group_assignment_id.
++    groupAssignmentId?: number | null;
++  },
+   organizationId: number,
+ ): Promise<{ created: TrainingAssignment[]; skippedUserIds: number[] }> {
++  const { trainingId, userIds, dueDate, assignedBy } = input;
+   const inserted = await writeReturningIds<{ id: number; user_id: number }>(
+     `INSERT INTO training_assignments
+        (organization_id, training_id, user_id, due_date, assigned_by, due_soon_reminded_at)
+@@ -225,11 +233,11 @@ export async function createTrainingAssignmentsQuery(
+        FROM unnest(CAST(ARRAY[:userIds] AS int[])) AS assignee(user_id)
+      ON CONFLICT (training_id, user_id) DO NOTHING
+      RETURNING id, user_id`,
+-    { organizationId, ...input },
++    { organizationId, trainingId, userIds, dueDate, assignedBy },
+   );
+ 
+   const createdUserIds = new Set(inserted.map((row) => row.user_id));
+-  const skippedUserIds = input.userIds.filter((userId) => !createdUserIds.has(userId));
++  const skippedUserIds = userIds.filter((userId) => !createdUserIds.has(userId));
+   if (inserted.length === 0) return { created: [], skippedUserIds };
+ 
+   const rows = await selectRows<AssignmentRow>(

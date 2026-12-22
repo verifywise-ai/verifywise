@@ -1,0 +1,20 @@
+import {login, call} from './lib.mjs';
+const A=await login('ext-adminb@audit.test'), AU=await login('ext-auditorb@audit.test'), ED=await login('ext-editorb@audit.test');
+const show=(l,x)=>console.log(l,x.s,x.b.slice(0,200));
+const L='/api/extensions/model-lifecycle';
+const ph=await call(A,'POST',L+'/phases',{name:'Probe phase'}); show('admin create phase',ph);
+const phaseId=JSON.parse(ph.b).data.id;
+const it=await call(A,'POST',`${L}/phases/${phaseId}/items`,{name:'Sign-off',item_type:'approval'}); show('admin create approval item',it);
+const itemId=JSON.parse(it.b).data.id;
+show('admin add approver = adminB(18)', await call(A,'POST',`${L}/models/15/lifecycle/items/${itemId}/approvals`,{userId:18}));
+show('EXT-1 auditor approves on behalf of 18', await call(AU,'PUT',`${L}/models/15/lifecycle/items/${itemId}/approvals/18`,{status:'approved'}));
+const ap=await call(AU,'POST',L+'/phases',{name:'Auditor phase'}); show('EXT-2 auditor create phase',ap);
+try{ const id=JSON.parse(ap.b).data.id; show('EXT-2 auditor delete phase', await call(AU,'DELETE',`${L}/phases/${id}`)); }catch{}
+show('EXT-2 auditor rename admin phase', await call(AU,'PUT',`${L}/phases/${phaseId}`,{name:'Renamed by auditor'}));
+const ti=await call(A,'POST',`${L}/phases/${phaseId}/items`,{name:'Notes',item_type:'text'}); const textId=JSON.parse(ti.b).data.id;
+show('EXT-11 editor writes value on ORG1 model 11', await call(ED,'PUT',`${L}/models/11/lifecycle/items/${textId}`,{value_text:'cross-org'}));
+show('EXT-11 editor writes value on nonexistent model 999999', await call(ED,'PUT',`${L}/models/999999/lifecycle/items/${textId}`,{value_text:'x'}));
+show('EXT-10 auditor mlflow sync', await call(AU,'POST','/api/extensions/mlflow/sync',{}));
+show('EXT-10 auditor azure discover', await call(AU,'GET','/api/extensions/azure-ai-foundry/discover'));
+show('EXT-7 auditor sees ciphertext?', {s:0,b:String((await call(AU,'GET','/api/extensions/azure-ai-foundry')).b.length)});
+const j=await (await fetch('http://localhost:3000/api/extensions/azure-ai-foundry',{headers:{authorization:'Bearer '+AU}})).json(); console.log('auditor enablement.configuration.api_key =', j.data.enablement?.configuration?.api_key);
