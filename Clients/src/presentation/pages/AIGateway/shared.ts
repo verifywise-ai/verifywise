@@ -74,7 +74,13 @@ export const formatMcpEventType = (type: string) => MCP_STATUS_LABELS[type] ?? t
  * (MCP proxy only).
  */
 export type MonitorOutcomeSource =
-  "guardrail" | "approval_rule" | "tool_acl" | "tool_requires_approval" | "tool_role" | "schema";
+  | "guardrail"
+  | "approval_rule"
+  | "tool_acl"
+  | "tool_requires_approval"
+  | "tool_role"
+  | "schema"
+  | "tool_definition";
 
 /**
  * The decision-provenance line for an invocation: which rule blocked, paused,
@@ -99,6 +105,7 @@ export function describeMcpDecision(
     if (source === "tool_role") return monitor("Would have been blocked by this key's tool roles");
     if (source === "schema")
       return monitor("Would have been blocked: arguments did not match the tool's schema");
+    if (source === "tool_definition") return monitor("Tool definition waiting for review");
     return monitor("Would have been blocked by a guardrail");
   }
   if (status === "would_need_approval") {

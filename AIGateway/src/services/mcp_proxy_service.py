@@ -22,7 +22,13 @@ import crud.mcp_tool_definitions as tool_definitions
 import services.mcp_tool_review as tool_review
 from database.db import get_db
 from services.mcp_token_service import TokenError, auth_headers_for, invalidate, record_upstream_rejection
-from services.mcp_tool_definitions import APPROVED, block_reason, matches_legacy, review_state
+from services.mcp_tool_definitions import (
+    APPROVED,
+    block_reason,
+    definition_refusal,
+    matches_legacy,
+    review_state,
+)
 from services.mcp_tool_names import exposed_name, name_map
 from utils.mcp_credentials import TOKEN_AUTH_TYPES
 from utils.rate_limit import check_rate_limit
@@ -154,7 +160,9 @@ class AmbiguousToolName(ValueError):
         )
 
 
-async def resolve_tool(org_id: int, requested: str, *, reachable: Callable[[dict], bool]) -> dict:
+async def resolve_tool(
+    org_id: int, requested: str, *, reachable: Callable[[dict], bool], monitor: bool = False
+) -> dict:
     """
     Find the tool an agent asked for, by its exposed name (<slug>-<tool>, or
     the shortened form of a long one) or by its bare tool name.
@@ -164,6 +172,11 @@ async def resolve_tool(org_id: int, requested: str, *, reachable: Callable[[dict
     bare name: among the servers carrying it, those the key can reach. When
     it can reach none, a single carrier is still returned (the caller refuses
     with the reason); several are "not found", so no out-of-scope name leaks.
+
+    A tool whose definition is not approved (definition_refusal, which depends
+    on whether the key is monitor-only) answers only when no tool the key could
+    run does, so the caller can refuse and log it. It never makes a name
+    ambiguous and never wins a collision against a usable tool.
     Raises ValueError when nothing matches, AmbiguousToolName when several
     reachable tools do.
     """
@@ -174,7 +187,9 @@ async def resolve_tool(org_id: int, requested: str, *, reachable: Callable[[dict
                 SELECT t.id, t.tool_name, t.description, t.input_schema, t.risk_level,
                        t.requires_approval, t.server_id, s.slug AS server_slug,
                        s.url, s.auth_type, s.auth_config,
-                       s.health_status, s.last_discovery_error
+                       s.health_status, s.last_discovery_error,
+                       t.review_state, t.hold_on_change, t.approved_definition_id,
+                       t.offered_definition_id, s.on_tool_change
                 FROM ai_gateway_mcp_tools t
                 JOIN ai_gateway_mcp_servers s ON t.server_id = s.id
                 WHERE t.organization_id = :org_id
@@ -194,24 +209,37 @@ async def resolve_tool(org_id: int, requested: str, *, reachable: Callable[[dict
         )
         rows = [dict(r) for r in result.mappings().all()]
 
-    match = name_map(rows).get(requested)
+    usable = [r for r in rows if definition_refusal(r, monitor) is None]
+    match = name_map(usable).get(requested)
     if match is not None:
         return match
-    bare = [r for r in rows if r["tool_name"] == requested]
-    candidates = [r for r in bare if reachable(r)]
-    if not candidates and len(bare) == 1:
-        # One server carries it but the key cannot reach it: resolved, so
-        # the access check refuses with its reason.
-        return bare[0]
-    if not candidates:
-        # Nothing, or several servers the key cannot reach: their names
-        # (and so their slugs) are not disclosed.
-        raise ValueError(f"Tool not found: {requested}")
+    usable_bare = [r for r in usable if r["tool_name"] == requested]
+    candidates = [r for r in usable_bare if reachable(r)]
     if len(candidates) == 1:
         return candidates[0]
-    raise AmbiguousToolName(
-        requested, sorted(exposed_name(r["server_slug"], r["tool_name"]) for r in candidates)
-    )
+    if candidates:
+        raise AmbiguousToolName(
+            requested, sorted(exposed_name(r["server_slug"], r["tool_name"]) for r in candidates)
+        )
+
+    # Nothing the key could run. A held or blocked tool is returned so the
+    # definition check refuses it with its reason; with several, the first.
+    blocked = [r for r in rows if definition_refusal(r, monitor) is not None]
+    match = name_map(blocked).get(requested)
+    if match is not None:
+        return match
+    blocked_bare = [r for r in blocked if r["tool_name"] == requested]
+    for r in blocked_bare:
+        if reachable(r):
+            return r
+    carriers = usable_bare or blocked_bare
+    if len(carriers) == 1:
+        # One server carries it but the key cannot reach it: resolved, so
+        # the access check refuses with its reason.
+        return carriers[0]
+    # Nothing, or several servers the key cannot reach: their names
+    # (and so their slugs) are not disclosed.
+    raise ValueError(f"Tool not found: {requested}")
 
 
 # ─── SSE Response Parser ──────────────────────────────────────────────────

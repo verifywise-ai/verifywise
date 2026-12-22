@@ -8,8 +8,9 @@ AI agents connect here to discover and call MCP tools:
 The gateway routes tool calls to the correct backend MCP server,
 enforcing ACLs, rate limits, guardrails, and approval requirements.
 A monitor-only agent key (enforcement_mode = 'monitor') has ACLs, approval
-requirements and guardrails evaluated and recorded but not enforced; rate limits
-and the circuit breaker still apply.
+requirements, tool definition reviews and guardrails evaluated and recorded but
+not enforced; rate limits and the circuit breaker still apply, and a tool whose
+definition was never approved is refused for every key.
 """
 
 import asyncio
@@ -32,6 +33,7 @@ from services.mcp_audit_service import log_tool_call, update_tool_call_summary
 from services.mcp_monitor import (
     SOURCE_GUARDRAIL,
     SOURCE_SCHEMA,
+    SOURCE_TOOL_DEFINITION,
     SOURCE_TOOL_REQUIRES_APPROVAL,
     WOULD_BLOCK,
     WOULD_NEED_APPROVAL,
@@ -65,6 +67,7 @@ from services.mcp_proxy_service import (
     forward_tool_call,
 )
 from services.mcp_tool_access import reachable, tool_access_denial
+from services.mcp_tool_definitions import REJECTED, definition_block, definition_refusal
 from services.mcp_tool_names import name_map
 from services.mcp_token_service import TokenError, is_token_error_message, note_token_outcome
 from services.mcp_session import create_session, get_backend_session, set_backend_session
@@ -87,7 +90,7 @@ RESULT_SUMMARY_CHARS = 500
 MONITORED_META_KEY = "verifywise.ai/monitored"
 
 # JSON-RPC error codes the gateway uses for its own decisions: approval
-# required, blocked by a guardrail, circuit breaker open.
+# required, blocked (tool access, tool definition, guardrail), circuit breaker open.
 GATEWAY_ERROR_CODES = frozenset({-32001, -32003, -32004})
 
 # GET /v1/mcp keep-alive interval, and how many beats between agent key checks.
@@ -153,7 +156,7 @@ async def _key_roles(agent_key: dict) -> list[dict]:
 def _listed_tools(all_tools: list[dict], visible) -> list[tuple[str, dict]]:
     """(agent-facing name, tool) for every tool the key may call, in order.
 
-    Names come from name_map over every tool, so a collision is settled the
+    Names come from name_map over every tool given, so a collision is settled the
     same way resolve_tool settles it whatever the key can reach. A tool that
     lost a collision is listed under its bare name only when it is the one
     visible tool with that bare name and no exposed name equals it, because
@@ -229,12 +232,18 @@ async def mcp_jsonrpc(request: Request):
 
     # ── tools/list ──────────────────────────────────────────────────────
     if method == "tools/list":
-        all_tools = await get_all_tools(org_id, active_servers_only=True)
-        roles = await _key_roles(agent_key)
         monitor = is_monitor(agent_key)
+        # Tools whose definition is not approved are dropped before names are
+        # settled, as in resolve_tool, so they never win a name collision.
+        all_tools = [
+            t
+            for t in await get_all_tools(org_id, active_servers_only=True)
+            if definition_refusal(t, monitor) is None
+        ]
+        roles = await _key_roles(agent_key)
 
         def visible(t: dict) -> bool:
-            # A monitor-only key sees every tool: its tool lists, server scope
+            # A monitor-only key sees every remaining tool: its tool lists, server scope
             # and roles are evaluated and recorded per call (tools/call), not
             # enforced. An enforce key sees what tools/call lets it call.
             return monitor or reachable(agent_key, roles, t)
@@ -348,7 +357,10 @@ async def mcp_jsonrpc(request: Request):
         try:
             roles = await _key_roles(agent_key)
             tool = await resolve_tool(
-                org_id, requested, reachable=lambda t: monitor or reachable(agent_key, roles, t)
+                org_id,
+                requested,
+                reachable=lambda t: monitor or reachable(agent_key, roles, t),
+                monitor=monitor,
             )
             tool_name = tool["tool_name"]
             masking = CallMasking(org_id, tool_name, arguments, agent_key["id"], load_input_rules)
@@ -367,6 +379,22 @@ async def mcp_jsonrpc(request: Request):
                     content=_jsonrpc_error(msg_id, -32003, f"Tool not allowed: {shown}"),
                     status_code=200,
                 )
+
+            # The tool's definition must be approved. Before the rate limit and
+            # the approval, so a refused call uses up neither. The message names
+            # no server: the agent may have sent a bare name.
+            block = definition_block(tool)
+            if definition_refusal(tool, monitor):
+                await _audit("blocked", f"Tool definition: {block}", False)
+                why = "was rejected" if block == REJECTED else "is waiting for review"
+                return JSONResponse(
+                    content=_jsonrpc_error(msg_id, -32003, f"Tool not available: its definition {why}"),
+                    status_code=200,
+                )
+            if block:
+                # Monitor key: runs on the approved definition, recorded.
+                outcomes.append(outcome(WOULD_BLOCK, f"Tool definition: {block}", SOURCE_TOOL_DEFINITION))
+
             # Rate limit and circuit breaker stay enforced for a monitor key.
             await enforce_mcp_rate_limits(agent_key, tool_name)
 

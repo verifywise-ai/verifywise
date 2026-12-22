@@ -93,6 +93,31 @@ def block_reason(state: str, hold_on_change: bool, on_tool_change: str) -> str |
     return state
 
 
+def definition_block(tool: dict) -> str | None:
+    """block_reason for a tool row joined with its server's on_tool_change.
+
+    The defaults are for callers outside the MCP proxy. Every query that feeds
+    tools/list or tools/call must select the review columns: without them a held
+    tool would count as approved."""
+    return block_reason(
+        tool.get("review_state", APPROVED),
+        tool.get("hold_on_change", False),
+        tool.get("on_tool_change", HOLD),
+    )
+
+
+def definition_refusal(tool: dict, monitor: bool) -> str | None:
+    """Why a key may not run the tool, or None when it may.
+
+    A monitor-only key still runs a blocked tool that has an approved
+    definition, on that definition. One that was never approved is refused for
+    every key."""
+    block = definition_block(tool)
+    if block and monitor and tool.get("approved_definition_id") is not None:
+        return None
+    return block
+
+
 def short_hash(h: str | None) -> str:
     return "none" if h is None else h[:12]
 

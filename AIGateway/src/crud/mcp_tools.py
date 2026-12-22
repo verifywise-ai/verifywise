@@ -12,7 +12,8 @@ async def get_all_tools(org_id: int, active_servers_only: bool = False) -> list[
     """Get all active tools for an organization, joined with server details.
 
     With active_servers_only=True (agent-facing tools/list), tools of disabled
-    or unapproved servers are hidden, as in resolve_tool. The admin catalog passes False and keeps every server."""
+    or unapproved servers are hidden, as in resolve_tool. The admin catalog passes False and keeps every server.
+    Tools held for review are returned too: the caller decides with definition_refusal."""
     async with get_db() as db:
         result = await db.execute(
             text("""
@@ -28,6 +29,11 @@ async def get_all_tools(org_id: int, active_servers_only: bool = False) -> list[
                     t.is_active,
                     t.discovered_at,
                     t.updated_at,
+                    t.review_state,
+                    t.hold_on_change,
+                    t.approved_definition_id,
+                    t.offered_definition_id,
+                    s.on_tool_change,
                     s.name AS server_name,
                     s.slug AS server_slug
                 FROM ai_gateway_mcp_tools t
@@ -68,6 +74,11 @@ async def get_tool_by_name(org_id: int, tool_name: str) -> Optional[dict]:
                     t.is_active,
                     t.discovered_at,
                     t.updated_at,
+                    t.review_state,
+                    t.hold_on_change,
+                    t.approved_definition_id,
+                    t.offered_definition_id,
+                    s.on_tool_change,
                     s.name AS server_name,
                     s.slug AS server_slug,
                     s.url AS server_url,
@@ -109,9 +120,16 @@ async def get_tools_by_server(org_id: int, server_id: int) -> list[dict]:
                     t.requires_approval,
                     t.is_active,
                     t.discovered_at,
-                    t.updated_at
+                    t.updated_at,
+                    t.review_state,
+                    t.hold_on_change,
+                    t.approved_definition_id,
+                    t.offered_definition_id,
+                    s.on_tool_change
                 FROM ai_gateway_mcp_tools t
+                JOIN ai_gateway_mcp_servers s ON t.server_id = s.id
                 WHERE t.organization_id = :org_id
+                  AND s.organization_id = :org_id
                   AND t.server_id = :server_id
                 ORDER BY t.tool_name
             """),

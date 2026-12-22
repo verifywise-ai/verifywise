@@ -815,6 +815,14 @@ describe("AIGateway shared utilities", () => {
       );
     });
 
+    it("names an unapproved tool definition as the source of a would-block", () => {
+      expect(describeMcpDecision("would_block", null, "tool_definition")).toEqual({
+        heading: "Monitor only",
+        template: "Tool definition waiting for review",
+        values: {},
+      });
+    });
+
     it("names the tool list only when the outcome came from a tool list check", () => {
       expect(describeMcpDecision("would_block", null, "tool_acl")?.template).toBe(
         "Would have been blocked by this key's tool list",
