@@ -36,6 +36,30 @@ async function insertVersion(
   return row.id;
 }
 
+async function insertAgent(orgId: number): Promise<number> {
+  const [row] = await sequelize.query<{ id: number }>(
+    `INSERT INTO agent_primitives (organization_id, primitive_type, external_id, display_name)
+     VALUES (:orgId, 'agent', 'invoice-agent', 'Invoice agent') RETURNING id`,
+    { replacements: { orgId }, type: QueryTypes.SELECT },
+  );
+  return row.id;
+}
+
+const linkAgent = (orgId: number, skillId: number, agentId: number) =>
+  sequelize.query(
+    `INSERT INTO agent_skill_links (organization_id, skill_id, agent_primitive_id)
+     VALUES (:orgId, :skillId, :agentId)`,
+    { replacements: { orgId, skillId, agentId } },
+  );
+
+const insertHistory = (orgId: number, skillId: number, userId: number | null) =>
+  sequelize.query(
+    `INSERT INTO agent_skill_change_history
+       (organization_id, agent_skill_id, action, changed_by_user_id)
+     VALUES (:orgId, :skillId, 'created', :userId)`,
+    { replacements: { orgId, skillId, userId } },
+  );
+
 async function publish(skillId: number, versionId: number): Promise<void> {
   await sequelize.query(
     `UPDATE agent_skills SET current_version_id = :versionId WHERE id = :skillId`,
@@ -92,6 +116,8 @@ describe("agent skill tables", () => {
 
   afterEach(async () => {
     await cleanupDatabase();
+    // No foreign key to organizations, so the clean-up above leaves these.
+    await sequelize.query(`DELETE FROM agent_primitives`);
   });
 
   afterAll(async () => {
@@ -110,14 +136,143 @@ describe("agent skill tables", () => {
       expect(await ownerOf(skillB)).toBe(member);
     });
 
-    it("keeps every skill, without an owner, when the account is deleted", async () => {
+    it("keeps every skill, version and history row when the account is deleted, without the name", async () => {
       const skillA = await insertSkill(orgA, "Invoices", member);
       const skillB = await insertSkill(orgB, "Invoices", member);
+      const version = await insertVersion(orgA, skillA, 1, "approved");
+      await publish(skillA, version);
+      await sequelize.query(
+        `UPDATE agent_skill_versions
+            SET created_by = :member, submitted_by = :member, decided_by = :member,
+                updated_by = :member
+          WHERE id = :version`,
+        { replacements: { member, version } },
+      );
+      await sequelize.query(
+        `UPDATE agent_skills SET retired_at = now(), retired_by = :member WHERE id = :skillA`,
+        { replacements: { member, skillA } },
+      );
+      await insertHistory(orgA, skillA, member);
 
       expect(await inTransaction((t) => deleteUserAccountQuery(member, t))).toBe(true);
 
-      expect(await ownerOf(skillA)).toBeNull();
-      expect(await ownerOf(skillB)).toBeNull();
+      const select = (sql: string) => sequelize.query(sql, { type: QueryTypes.SELECT });
+      expect(
+        await select(
+          `SELECT id, owner_id, created_by, retired_by, current_version_id
+             FROM agent_skills ORDER BY id`,
+        ),
+      ).toEqual([
+        {
+          id: skillA,
+          owner_id: null,
+          created_by: null,
+          retired_by: null,
+          current_version_id: version,
+        },
+        {
+          id: skillB,
+          owner_id: null,
+          created_by: null,
+          retired_by: null,
+          current_version_id: null,
+        },
+      ]);
+      expect(
+        await select(
+          `SELECT id, status, created_by, submitted_by, decided_by, updated_by
+             FROM agent_skill_versions`,
+        ),
+      ).toEqual([
+        {
+          id: version,
+          status: "approved",
+          created_by: null,
+          submitted_by: null,
+          decided_by: null,
+          updated_by: null,
+        },
+      ]);
+      expect(
+        await select(`SELECT agent_skill_id, changed_by_user_id FROM agent_skill_change_history`),
+      ).toEqual([{ agent_skill_id: skillA, changed_by_user_id: null }]);
+    });
+  });
+
+  describe("references stay inside the organization", () => {
+    it.each<[string, (skillId: number) => Promise<unknown>, string]>([
+      [
+        "version",
+        (skillId) => insertVersion(orgA, skillId, 1, "draft"),
+        "agent_skill_versions_skill_org_fkey",
+      ],
+      [
+        "link",
+        async (skillId) => linkAgent(orgA, skillId, await insertAgent(orgA)),
+        "agent_skill_links_skill_org_fkey",
+      ],
+      [
+        "history row",
+        (skillId) => insertHistory(orgA, skillId, member),
+        "agent_skill_change_history_skill_org_fkey",
+      ],
+    ])("refuses a %s on another organization's skill", async (_row, write, constraint) => {
+      const foreign = await insertSkill(orgB, "Invoices", member);
+      expect(await refusedBy(write(foreign))).toBe(constraint);
+    });
+
+    it("refuses a link to another organization's agent", async () => {
+      const skill = await insertSkill(orgA, "Invoices", member);
+      const foreignAgent = await insertAgent(orgB);
+      expect(await refusedBy(linkAgent(orgA, skill, foreignAgent))).toBe(
+        "agent_skill_links_agent_org_fkey",
+      );
+    });
+
+    it("refuses another skill's version as the current one, in or outside the organization", async () => {
+      const skill = await insertSkill(orgA, "Invoices", member);
+      const sibling = await insertSkill(orgA, "Receipts", member);
+      const foreign = await insertSkill(orgB, "Invoices", member);
+      for (const [orgId, other] of [
+        [orgA, sibling],
+        [orgB, foreign],
+      ]) {
+        const version = await insertVersion(orgId, other, 1, "approved");
+        expect(await refusedBy(publish(skill, version))).toBe(
+          "agent_skills_current_version_id_fkey",
+        );
+      }
+    });
+  });
+
+  describe("cascades", () => {
+    it("deletes a draft skill with its version, links and history, and keeps the agent", async () => {
+      const skill = await insertSkill(orgA, "Invoices", member);
+      await insertVersion(orgA, skill, 1, "draft");
+      await linkAgent(orgA, skill, await insertAgent(orgA));
+      await insertHistory(orgA, skill, member);
+
+      await sequelize.query(`DELETE FROM agent_skills WHERE id = :skill`, {
+        replacements: { skill },
+      });
+
+      expect(await count("agent_skill_versions")).toBe(0);
+      expect(await count("agent_skill_links")).toBe(0);
+      expect(await count("agent_skill_change_history")).toBe(0);
+      expect(await count("agent_primitives")).toBe(1);
+    });
+
+    it("deletes an agent with its links, and keeps the skill", async () => {
+      const skill = await insertSkill(orgA, "Invoices", member);
+      const agent = await insertAgent(orgA);
+      await linkAgent(orgA, skill, agent);
+
+      await sequelize.query(`DELETE FROM agent_primitives WHERE id = :agent`, {
+        replacements: { agent },
+      });
+
+      expect(await count("agent_skill_links")).toBe(0);
+      expect(await count("agent_skills")).toBe(1);
     });
   });
 
@@ -186,6 +341,8 @@ describe("agent skill tables", () => {
   it("goes with its organization when that is deleted", async () => {
     const skill = await insertSkill(orgA, "Invoices", member);
     await publish(skill, await insertVersion(orgA, skill, 1, "approved"));
+    await linkAgent(orgA, skill, await insertAgent(orgA));
+    await insertHistory(orgA, skill, member);
     const kept = await insertSkill(orgB, "Invoices", member);
     await publish(kept, await insertVersion(orgB, kept, 1, "approved"));
 
@@ -193,6 +350,8 @@ describe("agent skill tables", () => {
 
     expect(await count("agent_skills")).toBe(1);
     expect(await count("agent_skill_versions")).toBe(1);
+    expect(await count("agent_skill_links")).toBe(0);
+    expect(await count("agent_skill_change_history")).toBe(0);
     expect(await ownerOf(kept)).toBe(member);
   });
 });
