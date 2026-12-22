@@ -1,6 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { useLocation } from "react-router";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
+import { fakeSession } from "../../../../test/mocks/crossOrgGuard";
 import WatchTower from "../index";
 
 // Every request goes through apiServices. The permission hooks and the logs
@@ -43,12 +44,7 @@ vi.mock("../../../components/UserGuide/UserGuideSidebarContext", () => ({
   MIN_GAP: 0,
 }));
 
-const tokenFor = (roleName: string) =>
-  [
-    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
-    btoa(JSON.stringify({ id: "5", organizationId: "1", roleName, expire: "9999999999999" })),
-    "signature",
-  ].join(".");
+const sessionFor = (roleName: string) => fakeSession(1, 5, roleName);
 
 const LocationProbe = () => <div data-testid="location">{useLocation().pathname}</div>;
 
@@ -58,7 +54,7 @@ const renderAs = (roleName: string, route: string) =>
       <WatchTower />
       <LocationProbe />
     </>,
-    { route, preloadedAuth: { authToken: tokenFor(roleName) } },
+    { route, preloadedAuth: { session: sessionFor(roleName) } },
   );
 
 const grants = (keys: string[]) => () => Promise.resolve({ data: { data: keys } });

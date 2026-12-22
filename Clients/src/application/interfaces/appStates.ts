@@ -43,7 +43,7 @@ interface AppState {
     mode: "light" | "dark";
   };
   auth: {
-    authToken: string;
+    session: import("../redux/auth/authSlice").SessionClaims | null;
   };
   dashboard: {
     users: Array<{
@@ -71,8 +71,7 @@ interface UIValues {
 
 // Authentication state values
 interface AuthValues {
-  authToken?: string;
-  refreshToken?: string;
+  session?: import("../redux/auth/authSlice").SessionClaims | null;
   userRole?: string;
   permissions?: string[];
   loginTime?: number;

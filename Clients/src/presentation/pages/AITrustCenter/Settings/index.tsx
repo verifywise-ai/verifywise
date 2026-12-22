@@ -21,8 +21,7 @@ import {
   deleteAITrustCentreLogo,
 } from "../../../../application/repository/aiTrustCentre.repository";
 import { useCan } from "../../../../application/hooks/useCan";
-import { extractUserToken } from "../../../../application/tools/extractToken";
-import { getAuthToken } from "../../../../application/redux/auth/getAuthToken";
+import { useAuth } from "../../../../application/hooks/useAuth";
 import { useLogoFetch } from "../../../../application/hooks/useLogoFetch";
 import { brand, text, background, palette as vwPalette, radiusPx } from "../../../themes/palette";
 
@@ -31,6 +30,7 @@ const AITrustCenterSettings: React.FC = () => {
   const canEdit = useCan("organization.admin");
   const styles = useStyles();
   const { fetchLogoAsBlobUrl } = useLogoFetch();
+  const { tenantId } = useAuth();
   const {
     data: overviewData,
     isLoading: loading,
@@ -66,10 +66,6 @@ const AITrustCenterSettings: React.FC = () => {
     if (overviewData) {
       const processData = async () => {
         // Always check if a logo exists for this tenant
-        const authToken = getAuthToken();
-        const tokenData = extractUserToken(authToken);
-        const tenantId = tokenData?.tenantId;
-
         if (tenantId) {
           setLogoLoading(true);
           setLogoLoadError(false); // Reset error state
@@ -111,7 +107,7 @@ const AITrustCenterSettings: React.FC = () => {
 
       processData();
     }
-  }, [overviewData]);
+  }, [overviewData, tenantId]);
 
   React.useEffect(() => {
     if (formData && originalData) {
@@ -209,11 +205,6 @@ const AITrustCenterSettings: React.FC = () => {
 
         // Update the form data with the new logo URL if provided in response
         if (response?.data?.logo) {
-          // Get tenant ID from JWT token
-          const authToken = getAuthToken();
-          const tokenData = extractUserToken(authToken);
-          const tenantId = tokenData?.tenantId;
-
           if (tenantId) {
             // Clear any existing logo URL before setting new one
             if (formData?.info?.logo_url && formData.info.logo_url.startsWith("blob:")) {
@@ -241,7 +232,7 @@ const AITrustCenterSettings: React.FC = () => {
               showLogoError("Failed to load uploaded logo. Please try again.");
             }
           } else {
-            console.error("Could not extract tenant ID from token");
+            console.error("Could not find tenant ID in session");
             showLogoError("Failed to get tenant information");
           }
         }

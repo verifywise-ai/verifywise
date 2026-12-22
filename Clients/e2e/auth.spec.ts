@@ -29,6 +29,17 @@ test.describe("Authentication", () => {
 
     // Super-admin users are redirected to /super-admin instead of /
     await expect(page).toHaveURL(/\/(super-admin)?$/, { timeout: 15_000 });
+
+    // The access token lives only in an httpOnly cookie, never in localStorage.
+    const cookies = await page.context().cookies();
+    expect(cookies.find((c) => c.name === "access_token")?.httpOnly).toBe(true);
+    const storedAuth = await page.evaluate(() => localStorage.getItem("persist:root"));
+    expect(storedAuth ?? "").not.toContain("authToken");
+    expect(storedAuth ?? "").not.toContain("eyJhbGciOi");
+
+    // Reloading restores the session from the httpOnly cookie via /v1/auth/session.
+    await page.reload();
+    await expect(page).toHaveURL(/\/(super-admin)?$/, { timeout: 15_000 });
   });
 
   test("shows error on invalid credentials", async ({ page }) => {
