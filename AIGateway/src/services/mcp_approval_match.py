@@ -17,6 +17,7 @@ from sqlalchemy import text
 
 from database.db import get_db
 from services.guardrail_service import (
+    ScanTimeout,
     _get_compiled_pattern,
     _run_regex_safe,
     run_on_scan_thread,
@@ -46,7 +47,11 @@ def _matches(config: dict, text_in: str) -> bool:
     compiled = _get_compiled_pattern(pattern_str, filter_type)
     if compiled is None:  # invalid pattern — already logged by the shared helper
         return False
-    return bool(_run_regex_safe(compiled, text_in))
+    try:
+        return bool(_run_regex_safe(compiled, text_in))
+    except ScanTimeout:
+        logger.warning("require_approval rule ran out of time on %d characters: asking for approval", len(text_in))
+        return True
 
 
 async def check_require_approval(

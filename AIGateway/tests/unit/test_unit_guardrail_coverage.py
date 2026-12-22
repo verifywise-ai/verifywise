@@ -144,6 +144,24 @@ async def test_long_tool_input_is_checked_off_the_event_loop(monkeypatch):
     assert threading.current_thread() not in threads
 
 
+SLOW = {**BLOCK, "id": 6, "config": {"type": "keyword", "pattern": "nothing"}}
+
+
+@pytest.mark.parametrize("on_error", ["allow", "block"])
+def test_text_the_regexes_cannot_finish_in_time_is_refused(monkeypatch, on_error):
+    monkeypatch.setattr(gs, "REGEX_SCAN_SECONDS", -1)
+    settings = {"content_filter_on_error": on_error}
+    assert gs.scan_text("x" * (CAP + 1), [SLOW], settings).blocked
+    # Text of one window is as before
+    assert not gs.scan_text("x" * CAP, [SLOW], settings).blocked
+
+
+def test_a_command_too_slow_to_check_asks_for_approval(monkeypatch):
+    monkeypatch.setattr(gs, "REGEX_SCAN_SECONDS", -1)
+    assert mcp_approval_match._matches(SLOW["config"], "x" * (CAP + 1))
+    assert not mcp_approval_match._matches(SLOW["config"], "x" * CAP)
+
+
 # ─── Template variables ──────────────────────────────────────────────────────
 
 ENDPOINT = {"id": 5, "prompt_id": 9, "system_prompt": "Endpoint prompt"}
@@ -201,3 +219,93 @@ async def test_without_a_template_metadata_stays_tags(rules):
     rules()
     messages, tags = await tenant_proxy.build_final_messages(ORG, {"id": 5}, CHAT, {"team": "sales"})
     assert (messages, tags) == (CHAT, {"team": "sales"})
+
+
+async def test_a_variable_is_scanned_with_the_words_around_it(rules, template):
+    rules({**MASK, "config": {"type": "regex", "pattern": r"Customer: \d+"}})
+    messages, _ = await tenant_proxy.build_final_messages(ORG, ENDPOINT, CHAT, {"name": 555, "plan": "x"})
+    assert messages[0]["content"] == "[REDACTED] x"
+
+
+async def test_the_templates_own_text_never_blocks(rules, monkeypatch):
+    rules(BLOCK)
+
+    async def by_label(*_args):
+        return {"content": [{"role": "system", "content": "SECRETWORD for {{name}}"}]}
+
+    monkeypatch.setattr(tenant_proxy, "_resolve_prompt_by_label", by_label)
+    messages, _ = await tenant_proxy.build_final_messages(ORG, ENDPOINT, CHAT, {"name": "Ada"})
+    assert messages[0]["content"] == "SECRETWORD for Ada"
+
+
+async def test_a_variable_in_an_assistant_message_is_scanned(rules, monkeypatch):
+    rules(BLOCK)
+
+    async def by_label(*_args):
+        return {"content": [{"role": "assistant", "content": "Hi {{name}}"}]}
+
+    monkeypatch.setattr(tenant_proxy, "_resolve_prompt_by_label", by_label)
+    with pytest.raises(HTTPException):
+        await tenant_proxy.build_final_messages(ORG, ENDPOINT, CHAT, {"name": "SECRETWORD"})
+
+
+async def test_an_unpublished_prompt_keeps_the_tags(rules, monkeypatch):
+    rules()
+
+    async def none(*_args):
+        return None
+
+    monkeypatch.setattr(tenant_proxy, "_resolve_prompt_by_label", none)
+    messages, tags = await tenant_proxy.build_final_messages(ORG, ENDPOINT, CHAT, {"team": "sales"})
+    assert messages == [{"role": "system", "content": "Endpoint prompt"}, *CHAT]
+    assert tags == {"team": "sales"}
+
+
+@pytest.mark.parametrize("streamed", [False, True])
+async def test_a_fallback_does_not_store_the_first_templates_values(rules, template, monkeypatch, streamed):
+    rules()
+    rows, estimates = [], []
+    first = {"id": 5, "slug": "a", "model": "m", "provider": "openai", "decrypted_key": "k",
+             "prompt_id": 9, "fallback_endpoint_id": 6, "max_tokens": 100}
+    second = {"id": 6, "slug": "b", "model": "m2", "provider": "openai", "decrypted_key": "k"}
+
+    async def resolve(_org, slug, _role=None):
+        return first if slug == "a" else second
+
+    async def by_id(*_args):
+        return second
+
+    async def finalize(_org, endpoint_id, *_args, metadata=None, **_kwargs):
+        rows.append((endpoint_id, metadata))
+
+    async def chat(model, **_kwargs):
+        if model == "m":
+            raise RuntimeError("down")
+        return {"choices": [{"message": {"content": "ok"}}]}
+
+    async def stream(model, **_kwargs):
+        if model == "m":
+            raise RuntimeError("down")
+        yield "data: [DONE]\n\n"
+
+    async def allowed(*_args):
+        return True
+
+    def estimate(_endpoint, _messages, max_tokens=None):
+        estimates.append(max_tokens)
+        return 0.0
+
+    for name, fake in {"resolve_endpoint": resolve, "resolve_endpoint_by_id": by_id, "_finalize_spend": finalize,
+                       "chat_completion": chat, "stream_chat_completion": stream, "check_org_budget": allowed,
+                       "estimate_endpoint_prompt_cost": estimate}.items():
+        monkeypatch.setattr(tenant_proxy, name, fake)
+
+    call = dict(user_id=1, metadata={"name": "Ada", "team": "sales"})
+    if streamed:
+        assert [c async for c in tenant_proxy.tenant_stream_completion(ORG, "a", CHAT, **call)]
+    else:
+        await tenant_proxy.tenant_chat_completion(ORG, "a", CHAT, **call)
+
+    assert rows == [(5, None), (6, {"team": "sales"})]
+    # The estimate uses the endpoint's own output limit
+    assert estimates == [100, 4096]

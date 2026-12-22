@@ -82,6 +82,14 @@ PII_UNAVAILABLE_TEXT = "Presidio not available"
 
 REDOS_SCAN_CAP = 50000  # most characters one regex run reads (ReDoS guard); longer text is read in windows
 REDOS_SCAN_OVERLAP = 2000  # characters two neighbouring windows share: a match up to this long is never cut
+# Longest the regexes may take on one text before it is refused. All scans share
+# one thread, so a slow pattern on a very long text would hold up every
+# organization. Checked between windows: text of one window is never refused.
+REGEX_SCAN_SECONDS = 5.0
+
+
+class ScanTimeout(Exception):
+    """The regexes took longer than REGEX_SCAN_SECONDS on a text."""
 
 
 @dataclass(frozen=True)
@@ -102,16 +110,19 @@ def scan_windows(text: str) -> Iterator[tuple[int, int]]:
         start = end - REDOS_SCAN_OVERLAP
 
 
-def _iter_windowed(compiled: re.Pattern, text: str) -> Iterator[re.Match]:
+def _iter_windowed(compiled: re.Pattern, text: str, deadline: float) -> Iterator[re.Match]:
     """compiled.finditer(text), reading at most REDOS_SCAN_CAP characters at a time.
 
     A match that starts in the part a window shares with the next one is left
     to the next: here it could be cut short, or match only because the window
     ends. The pattern runs on the whole text with bounds, not on a slice, so a
     window's start is no line start or word boundary either. A match longer
-    than the overlap can come back in adjoining pieces, which masking joins."""
+    than the overlap can come back in adjoining pieces, which masking joins.
+    Raises ScanTimeout when windows are left at the deadline (time.monotonic)."""
     resume = 0
     for start, end in scan_windows(text):
+        if start and time.monotonic() > deadline:
+            raise ScanTimeout()
         last = end == len(text)
         for match in compiled.finditer(text, max(start, resume), end):
             if not last and match.start() >= end - REDOS_SCAN_OVERLAP:
@@ -120,17 +131,24 @@ def _iter_windowed(compiled: re.Pattern, text: str) -> Iterator[re.Match]:
             yield match
 
 
-def _run_regex_safe(compiled: re.Pattern, text: str, strict: bool = False) -> list[TextMatch]:
+def _run_regex_safe(
+    compiled: re.Pattern, text: str, strict: bool = False, deadline: float | None = None,
+) -> list[TextMatch]:
     """Run regex with length guard against ReDoS. Zero-length matches are
     kept (a lookahead-only pattern matches that way); masking ignores them.
 
     Default: text longer than REDOS_SCAN_CAP is scanned in overlapping windows
-    and a regex error returns no matches. strict: the text is scanned in one
+    and a regex error returns no matches; ScanTimeout is raised at the deadline
+    (REGEX_SCAN_SECONDS from now when not given). strict: the text is scanned in one
     run (the caller bounds its length, see
     mcp_guardrail_service.mask_tool_arguments) and a regex error propagates."""
+    if deadline is None:
+        deadline = time.monotonic() + REGEX_SCAN_SECONDS
     try:
-        matches = compiled.finditer(text) if strict else _iter_windowed(compiled, text)
+        matches = compiled.finditer(text) if strict else _iter_windowed(compiled, text, deadline)
         return [TextMatch(m.start(), m.end(), m.group()) for m in matches]
+    except ScanTimeout:
+        raise
     except Exception as e:
         if strict:
             raise
@@ -254,6 +272,7 @@ def _scan_content_filter(
 ) -> list[Detection]:
     """Run content filter (keywords + regex) scan."""
     detections = []
+    deadline = time.monotonic() + REGEX_SCAN_SECONDS  # for all rules together
     for rule in guardrail_rules:
         if rule.get("guardrail_type") != "content_filter" or not rule.get("is_active", True):
             continue
@@ -285,7 +304,7 @@ def _scan_content_filter(
                     )
                 continue
 
-            matches = _run_regex_safe(compiled, text, strict=strict)
+            matches = _run_regex_safe(compiled, text, strict=strict, deadline=deadline)
             for m in matches:
                 detections.append(
                     Detection(
@@ -298,6 +317,24 @@ def _scan_content_filter(
                         end=m.end,
                     )
                 )
+
+        except ScanTimeout:
+            # Refused whatever content_filter_on_error says: that setting is for
+            # a rule that is broken, and here the caller chose the length.
+            logger.warning(f"Content filter rule '{rule_name}' ran out of time on {len(text)} characters")
+            detections.append(
+                Detection(
+                    guardrail_id=rule.get("id"),
+                    guardrail_type="content_filter",
+                    entity_type=rule_name,
+                    action="block",
+                    matched_text="Text too long to check in time",
+                    start=0,
+                    end=0,
+                    error=True,
+                )
+            )
+            break
 
         except Exception as e:
             logger.warning(f"Content filter rule '{rule_name}' failed: {e}")
@@ -367,6 +404,15 @@ def _apply_mask(
     return apply_mask_with_spans(text, detections, settings)[0]
 
 
+def _touches(detection: Detection, spans: list[tuple[int, int]]) -> bool:
+    """Whether a detection covers any of the spans, or is a rule that failed."""
+    if detection.error:
+        return True
+    if detection.start == detection.end:
+        return any(start <= detection.start <= end for start, end in spans)
+    return any(detection.start < end and detection.end > start for start, end in spans)
+
+
 def _nothing_to_scan(text: str, guardrail_rules: list[dict]) -> bool:
     return not text or not guardrail_rules
 
@@ -433,6 +479,7 @@ def scan_text(
     text: str,
     guardrail_rules: list[dict],
     settings: dict,
+    within: list[tuple[int, int]] | None = None,
 ) -> ScanResult:
     """
     Main entry point. Scans text against all active guardrail rules.
@@ -441,6 +488,8 @@ def scan_text(
         text: The text to scan (last user message)
         guardrail_rules: List of guardrail rule dicts from DB
         settings: Org guardrail settings dict
+        within: when given, only detections that touch one of these (start, end)
+            spans count. The rest of the text is context for the rules.
 
     Returns:
         ScanResult with blocked status, detections, and optionally masked text
@@ -451,6 +500,8 @@ def scan_text(
         return ScanResult()
 
     all_detections = detect_text(text, guardrail_rules, settings)
+    if within is not None:
+        all_detections = [d for d in all_detections if _touches(d, within)]
 
     # Check for BLOCK detections
     block_detections = [d for d in all_detections if d.action == "block"]
@@ -521,13 +572,14 @@ async def scan_text_async(
     text: str,
     guardrail_rules: list[dict],
     settings: dict,
+    **options,
 ) -> ScanResult:
     """scan_text, run on the dedicated scan thread so the event loop is not blocked.
     Same arguments and result as scan_text."""
     if _nothing_to_scan(text, guardrail_rules):
         # Answer at once instead of queueing behind other scans.
         return ScanResult()
-    return await run_on_scan_thread(scan_text, text=text, guardrail_rules=guardrail_rules, settings=settings)
+    return await run_on_scan_thread(scan_text, text=text, guardrail_rules=guardrail_rules, settings=settings, **options)
 
 
 async def run_on_scan_thread(func, /, *args, **kwargs):

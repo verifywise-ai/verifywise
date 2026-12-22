@@ -142,33 +142,50 @@ def _used_variables(messages: list[dict], variables: dict) -> dict:
     return {k: v for k, v in variables.items() if any(_placeholder(k) in c for c in contents)}
 
 
-def _resolve_variables(messages: list[dict], variables: dict) -> list[dict]:
-    """Replace {{variable}} placeholders in message content.
+def _fill(content: str, variables: dict) -> tuple[str, list[tuple[int, int]]]:
+    """content with its {{variable}} placeholders replaced, and where the values are.
 
     In one pass: a placeholder inside a value stays as it is, so a value can
-    never bring in another one that was not scanned."""
+    never bring in another one."""
     values = {_placeholder(key): str(value) for key, value in variables.items()}
-    pattern = re.compile("|".join(map(re.escape, values))) if values else None
-    resolved = []
-    for msg in messages:
-        content = msg.get("content", "")
-        if pattern and isinstance(content, str):
-            content = pattern.sub(lambda m: values[m.group()], content)
-        resolved.append({**msg, "content": content})
-    return resolved
+    parts, spans, pos, length = [], [], 0, 0
+    for match in re.finditer("|".join(map(re.escape, values)), content):
+        value = values[match.group()]
+        parts += [content[pos:match.start()], value]
+        length += match.start() - pos + len(value)
+        spans.append((length - len(value), length))
+        pos = match.end()
+    return "".join([*parts, content[pos:]]), spans
 
 
-async def _scan_variables(organization_id: int, endpoint_id: int, variables: dict) -> dict:
-    """The variables as the guardrails let them through. Raises
-    HTTPException(400) if one is blocked."""
+async def _fill_template(
+    organization_id: int, endpoint_id: int, template: list[dict], variables: dict,
+) -> list[dict]:
+    """The template's messages with the variables filled in and scanned.
+    Raises HTTPException(400) if a value is blocked.
+
+    A value is scanned where it stands: the words around it decide some
+    detections ("Phone: ..."), and a match can run across its edge. The
+    template's own text is the organization's and never blocks a call."""
+    messages = [{**msg, "content": msg.get("content", "")} for msg in template]
     if not variables:
-        return {}
+        return messages
+    filled = {}
+    for i, msg in enumerate(messages):
+        if isinstance(msg["content"], str):
+            content, spans = _fill(msg["content"], variables)
+            if spans:
+                filled[i] = (content, spans)
     scanned = await run_guardrails(
         organization_id,
-        [{"role": "user", "content": str(value)} for value in variables.values()],
+        # Whatever the message's role: values in an assistant message are the caller's too.
+        [{"role": "user", "content": content} for content, _ in filled.values()],
         endpoint_id,
+        within=[spans for _, spans in filled.values()],
     )
-    return {key: msg["content"] for key, msg in zip(variables, scanned)}
+    for i, msg in zip(filled, scanned):
+        messages[i]["content"] = msg["content"]
+    return messages
 
 
 async def _resolve_prompt_by_label(
@@ -267,7 +284,7 @@ async def build_final_messages(
     prompt in front, and the metadata to store with the call.
 
     The request's metadata fills the template's {{variables}}. Those values
-    are prompt text: they are scanned like a message, and left out of the
+    are prompt text: they are scanned (_fill_template), and left out of the
     stored metadata. When the template cannot be read, which values it uses is
     unknown and none is stored."""
     metadata = metadata if isinstance(metadata, dict) else {}
@@ -286,13 +303,13 @@ async def build_final_messages(
         except Exception as e:
             logger.error(f"Failed to resolve prompt template: {e}")
             template = None
+            metadata = {}
         if template:
             # Outside the try: a blocked value must refuse the call.
-            values = await _scan_variables(organization_id, endpoint["id"], used)
+            filled = await _fill_template(organization_id, endpoint["id"], template, used)
             stored = {k: v for k, v in metadata.items() if k not in used}
-            return [*_resolve_variables(template, values), *scanned_messages], stored
+            return [*filled, *scanned_messages], stored
         # No template to use: fall through to the system prompt
-        metadata = {}
 
     if endpoint.get("system_prompt"):
         return [{"role": "system", "content": endpoint["system_prompt"]}, *scanned_messages], metadata
@@ -442,6 +459,7 @@ async def tenant_chat_completion(
     top_p: Optional[float] = None,
     metadata: Optional[dict] = None,
     _fallback_depth: int = 0,
+    _prompt_keys: frozenset = frozenset(),
 ) -> dict:
     """Proxy a tenant-authenticated chat completion through the full pipeline."""
     endpoint = await resolve_endpoint(organization_id, endpoint_slug, role_id)
@@ -458,13 +476,17 @@ async def tenant_chat_completion(
     final_messages, stored_metadata = await build_final_messages(
         organization_id, endpoint, scanned_messages, metadata
     )
+    # A value an earlier endpoint's template used is prompt text here too.
+    stored_metadata = {k: v for k, v in stored_metadata.items() if k not in _prompt_keys}
     if endpoint.get("vertex"):
         check_messages(final_messages)
 
     # Cost estimation + budget
     estimated_cost = 0.0
     try:
-        estimated_cost = estimate_endpoint_prompt_cost(endpoint, final_messages)
+        estimated_cost = estimate_endpoint_prompt_cost(
+            endpoint, final_messages, max_tokens=max_tokens or endpoint.get("max_tokens") or 4096,
+        )
     except Exception:
         pass
 
@@ -522,6 +544,7 @@ async def tenant_chat_completion(
         ))
 
         # Fallback chain
+        prompt_keys = frozenset(metadata if isinstance(metadata, dict) else ()) - stored_metadata.keys()
         if (
             endpoint.get("fallback_endpoint_id")
             and _fallback_depth < MAX_FALLBACK_DEPTH
@@ -537,7 +560,7 @@ async def tenant_chat_completion(
                 return await tenant_chat_completion(
                     organization_id, fallback["slug"], scanned_messages,
                     user_id, role_id, max_tokens, temperature, top_p,
-                    metadata, _fallback_depth + 1,
+                    metadata, _fallback_depth + 1, prompt_keys,
                 )
 
         raise HTTPException(status_code=502, detail=_provider_error_detail(endpoint, e))
@@ -569,6 +592,7 @@ async def tenant_stream_completion(
     top_p: Optional[float] = None,
     metadata: Optional[dict] = None,
     _fallback_depth: int = 0,
+    _prompt_keys: frozenset = frozenset(),
 ) -> AsyncIterator[str]:
     """Proxy a tenant-authenticated streaming chat completion."""
     endpoint = await resolve_endpoint(organization_id, endpoint_slug, role_id)
@@ -585,13 +609,17 @@ async def tenant_stream_completion(
     final_messages, stored_metadata = await build_final_messages(
         organization_id, endpoint, scanned_messages, metadata
     )
+    # A value an earlier endpoint's template used is prompt text here too.
+    stored_metadata = {k: v for k, v in stored_metadata.items() if k not in _prompt_keys}
     if endpoint.get("vertex"):
         check_messages(final_messages)
 
     # Cost estimation + budget
     estimated_cost = 0.0
     try:
-        estimated_cost = estimate_endpoint_prompt_cost(endpoint, final_messages)
+        estimated_cost = estimate_endpoint_prompt_cost(
+            endpoint, final_messages, max_tokens=max_tokens or endpoint.get("max_tokens") or 4096,
+        )
     except Exception:
         pass
 
@@ -686,6 +714,7 @@ async def tenant_stream_completion(
         ))
 
         # Fallback chain
+        prompt_keys = frozenset(metadata if isinstance(metadata, dict) else ()) - stored_metadata.keys()
         if (
             endpoint.get("fallback_endpoint_id")
             and _fallback_depth < MAX_FALLBACK_DEPTH
@@ -702,7 +731,7 @@ async def tenant_stream_completion(
                 async with aclosing(tenant_stream_completion(
                     organization_id, fallback["slug"], scanned_messages,
                     user_id, role_id, max_tokens, temperature, top_p,
-                    metadata, _fallback_depth + 1,
+                    metadata, _fallback_depth + 1, prompt_keys,
                 )) as fallback_stream:
                     async for chunk in fallback_stream:
                         yield chunk

@@ -581,6 +581,7 @@ async def run_guardrails(
     messages: list[dict],
     endpoint_id: int,
     config: Optional[tuple] = None,
+    within: Optional[list[list[tuple[int, int]]]] = None,
 ) -> list[dict]:
     """
     Scan every message but the assistant's through guardrails. Returns
@@ -595,6 +596,9 @@ async def run_guardrails(
 
     `config` is an optional pre-fetched (rules, settings) tuple so the caller can
     avoid a redundant get_guardrail_config fetch.
+
+    `within`, one list of (start, end) spans per message (string content), counts
+    only what touches a span; the text around it is context.
     """
     rules, guardrail_settings = config if config is not None else await get_guardrail_config(organization_id)
     if not rules:
@@ -606,9 +610,9 @@ async def run_guardrails(
         for r in rules
     ]
 
-    async def scan(text: str) -> str:
+    async def scan(text: str, **options) -> str:
         """Scan one text; log detections, raise on block, return the text to send."""
-        result = await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=guardrail_settings)
+        result = await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=guardrail_settings, **options)
 
         for detection in (result.detections or []):
             await _log_guardrail_detection(
@@ -637,7 +641,7 @@ async def run_guardrails(
         content = msg.get("content")
 
         if isinstance(content, str):
-            scanned = await scan(content)
+            scanned = await (scan(content) if within is None else scan(content, within=within[i]))
             if scanned != content:
                 updated[i] = {**msg, "content": scanned}
         elif isinstance(content, list):

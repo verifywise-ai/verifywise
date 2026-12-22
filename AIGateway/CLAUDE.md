@@ -108,9 +108,12 @@ must call `scan_text_async`, not `scan_text`, and wrap any other regex check in
 `run_on_scan_thread` (MCP prompt injection and require_approval matching do).
 One regex run reads at most `REDOS_SCAN_CAP` characters: longer text is read in
 overlapping windows (`scan_windows`), never cut off. A match up to
-`REDOS_SCAN_OVERLAP` characters is always found whole. `run_guardrails` scans
+`REDOS_SCAN_OVERLAP` characters is always found whole. A text of several windows
+whose regexes take over `REGEX_SCAN_SECONDS` is refused (a require_approval rule
+asks for approval), so one text cannot hold the scan thread. `run_guardrails` scans
 every role except `assistant`. In-app chat fills a prompt template from the
-request's `metadata`: `tenant_proxy.build_final_messages` scans those values and
+request's `metadata`: `tenant_proxy.build_final_messages` scans those values where
+they stand in the template (only detections that touch a value count) and
 returns the metadata to store without them. Presidio uses its default
 NLP config with the model swapped to `en_core_web_md`
 (`presidio_engine.SPACY_MODEL`), installed from a pinned wheel in
