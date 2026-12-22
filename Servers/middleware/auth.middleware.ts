@@ -209,9 +209,9 @@ async function authenticate(
     // login, and is valid only while they are still a member of it.
     const isPureSuperAdminToken =
       decoded.organizationId === null || decoded.organizationId === undefined;
-    // One joined lookup (cached 30s in L1/Redis, invalidated on membership,
-    // role, and super-admin mutations) covers existence, org membership,
-    // role name, and the super-admin flag.
+    // Existence, membership and the super-admin flag from one joined query,
+    // cached in Redis for 30s and dropped at once when any of them changes.
+    // The role name is read live from the role map.
     const authContext = await getCachedAuthContext(
       decoded.id,
       isPureSuperAdminToken ? null : decoded.organizationId,
