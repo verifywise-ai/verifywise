@@ -16,6 +16,7 @@ import routers.mcp_proxy as proxy
 import routers.mcp_tools as tools_router
 import services.mcp_proxy_service as proxy_svc
 from conftest import FakeSession, make_get_db
+from crud.mcp_approvals import DefinitionChanged
 from services.guardrail_service import ScanResult
 from services.mcp_guardrail_service import InputRules
 from services.mcp_tool_definitions import definition_block, definition_refusal
@@ -275,6 +276,18 @@ class TestCall:
         body = await _call("a-search")
         assert body["error"]["message"].startswith("Tool not allowed")
         assert "definition" not in fakes.audits[0]["result_summary"]
+
+    async def test_no_request_for_a_tool_approved_anew_during_the_call(self, fakes):
+        fakes.tools = [_tool(1, "a", "search", 1, requires_approval=True)]
+        fakes.create_approval.side_effect = DefinitionChanged()
+        body = await _call("search")
+        assert body["error"] == {"code": -32003, "message": WAITING}
+        # The definition the call was checked against.
+        assert fakes.create_approval.await_args.args[1]["approved_definition_id"] == 10
+        (audit,) = fakes.audits
+        assert (audit["result_status"], audit["result_summary"]) == ("blocked", "Tool definition: changed")
+        assert fakes.forwarded == []
+        fakes.notify.assert_not_awaited()
 
     async def test_an_earlier_approval_of_the_call_does_not_open_a_held_tool(self, fakes):
         fakes.get_approved.return_value = {"id": 70, "status": "approved"}

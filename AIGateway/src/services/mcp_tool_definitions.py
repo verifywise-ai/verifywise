@@ -12,10 +12,21 @@ from urllib.parse import urlsplit
 COMPARED_FIELDS = ("name", "title", "description", "inputSchema", "outputSchema", "annotations")
 APPROVED, CHANGED, NEW, REJECTED = "approved", "changed", "new", "rejected"
 HOLD, ALERT = "hold", "alert"
+
+# What one discovery accepts from a server. Above any of these it fails and the
+# server's tools stay as they were.
+MAX_TOOL_LIST_BYTES = 5 * 1024 * 1024  # the tools/list replies, all pages together
+MAX_TOOLS_PER_SERVER = 1000
+MAX_DEFINITION_BYTES = 256 * 1024  # the canonical form of one tool's definition
+MAX_TOOL_NAME_LENGTH = 255  # the width of the tool_name columns
 ON_TOOL_CHANGE = (HOLD, ALERT)
 
 _EXAMPLE_HOSTS = ("example.com", "example.org", "example.net")
 _EXAMPLE_SUFFIXES = (".example.com", ".example.org", ".example.net", ".example", ".invalid")
+
+
+class ToolListError(ValueError):
+    """The server's tool list cannot be used. The message is shown to Admins."""
 
 
 def canonical_definition(tool: dict) -> dict:
@@ -40,10 +51,14 @@ def _canonical_json(value) -> str:
     )
 
 
-def definition_hash(definition: dict) -> str:
+def canonical_bytes(definition: dict) -> bytes:
+    """What the hash is computed over."""
     # surrogatepass: a server can send a lone surrogate, which plain UTF-8 refuses
-    encoded = _canonical_json(definition).encode("utf-8", "surrogatepass")
-    return hashlib.sha256(encoded).hexdigest()
+    return _canonical_json(definition).encode("utf-8", "surrogatepass")
+
+
+def definition_hash(definition: dict) -> str:
+    return hashlib.sha256(canonical_bytes(definition)).hexdigest()
 
 
 def changed_fields(old: dict | None, new: dict) -> list[str]:

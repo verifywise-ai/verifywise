@@ -7,6 +7,7 @@ rows are read and written by ``crud/mcp_tool_definitions.py``; the order of the
 steps is in ``mcp_proxy_service.store_discovered_tools``.
 """
 
+import hashlib
 import json
 import math
 import re
@@ -16,11 +17,14 @@ from typing import Any, Optional
 from services.mcp_tool_definitions import (
     APPROVED,
     CHANGED,
+    MAX_DEFINITION_BYTES,
+    MAX_TOOL_NAME_LENGTH,
     NEW,
     REJECTED,
+    ToolListError,
+    canonical_bytes,
     canonical_definition,
     changed_fields,
-    definition_hash,
     matches_legacy,
     short_hash,
 )
@@ -66,19 +70,30 @@ class Offered:
 
 def offered_by_name(tools: list[dict]) -> dict[str, Offered]:
     """The advertised tools, one per name. The last entry of a repeated name wins.
-    Different names that would be stored as the same one are refused."""
+    Different names that would be stored as the same one are refused, and so is
+    a list with a tool that has no name, a name too long or a definition too large."""
     offered: dict[str, Offered] = {}
     sent_names: dict[str, str] = {}
     for tool in tools:
-        name = tool.get("name", "")
-        if not isinstance(name, str):
+        name = tool.get("name") if isinstance(tool, dict) else None
+        if not isinstance(name, str) or not name:
             # Agents call a tool by its name, so it cannot be stored without one.
-            raise ValueError("The server offers a tool whose name is not text")
+            raise ToolListError("The server lists a tool without a name")
+        if len(name) > MAX_TOOL_NAME_LENGTH:
+            raise ToolListError(
+                f"The server lists a tool whose name is longer than {MAX_TOOL_NAME_LENGTH} characters"
+            )
         stored_name = storable(name)
         if sent_names.setdefault(stored_name, name) != name:
             raise ValueError("The server offers two tools whose names cannot be told apart once stored")
         sent = canonical_definition(tool)
-        offered[stored_name] = Offered(definition_hash(sent), storable(sent))
+        encoded = canonical_bytes(sent)
+        if len(encoded) > MAX_DEFINITION_BYTES:
+            raise ToolListError(
+                f"The definition of tool {stored_name[:200]} is larger than {MAX_DEFINITION_BYTES // 1024} KB"
+            )
+        # The same as definition_hash(sent), without encoding it twice.
+        offered[stored_name] = Offered(hashlib.sha256(encoded).hexdigest(), storable(sent))
     return offered
 
 

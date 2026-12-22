@@ -149,6 +149,12 @@ class TestRun:
             await check.run_tool_check()
         assert run.connection.invalidated
 
+    async def test_a_cancelled_commit_after_taking_the_lock_releases_it(self, run):
+        run.connection.commit = AsyncMock(side_effect=[asyncio.CancelledError(), None])
+        with pytest.raises(asyncio.CancelledError):
+            await check.run_tool_check()
+        assert run.connection.unlocked()
+
     async def test_the_lock_is_released_when_the_run_breaks(self, run, monkeypatch):
         monkeypatch.setattr(check, "_list_candidates", AsyncMock(side_effect=RuntimeError("db down")))
         with pytest.raises(RuntimeError):
@@ -285,13 +291,13 @@ class NoticeStore(FakeStore):
     async def notice_is_recent(self, db, org_id, server_id, quiet_seconds):
         return self.last_notice is not None and self.now - self.last_notice < quiet_seconds
 
-    async def mark_announced(self, db, org_id, server_id, tool_names):
+    async def mark_announced(self, db, org_id, server_id, tool_names, start_quiet_period):
         marked = []
         for tool, definition in self._waiting():
             if tool["tool_name"] in tool_names and definition["announced_at"] is None:
                 definition["announced_at"] = "now"
                 marked.append({k: tool[k] for k in ("tool_name", "review_state", "hold_on_change")})
-        if marked:
+        if marked and start_quiet_period:
             self.last_notice = self.now
         return marked
 
@@ -448,6 +454,28 @@ class TestAnnounce:
         await _run(store, _tool(description="v2"), actor=ADMIN)
         assert store.notices[0][1] == ADMIN
 
+    async def test_a_discovery_by_an_admin_does_not_silence_the_regular_check(self, store):
+        """The only Admin may have started it, and then nobody got its notice."""
+        await _run(store, _tool(), actor=ADMIN)
+        await _run(store, _tool(description="v2"), actor=ADMIN)
+        assert store.offered()["announced_at"] and store.last_notice is None
+
+        store.now += 3600
+        assert (await _run(store, _tool(description="v3")))["notice_sent"] is True
+        assert [exclude for _, exclude, _ in store.notices] == [ADMIN, None]
+
+    async def test_what_an_admin_saw_is_not_announced_again(self, store):
+        await _run(store, _tool(), actor=ADMIN)
+        await _run(store, _tool(description="v2"), actor=ADMIN)
+        assert (await _run(store, _tool(description="v2")))["notice_sent"] is False
+
+    async def test_two_regular_checks_with_changes_send_one_notice(self, store):
+        await _run(store, _tool(), actor=ADMIN)
+        await _run(store, _tool(description="v2"))
+        store.now += 600
+        await _run(store, _tool(description="v3"))
+        assert len(store.notices) == 1
+
     async def test_alert_mode_says_the_tool_still_runs(self, store):
         await _run(store, _tool("a"), actor=ADMIN)
         store.server["on_tool_change"] = "alert"
@@ -505,3 +533,13 @@ async def test_mode_change_event(old, new, detail):
         "actionUrl": "/ai-gateway/mcp/servers", "actionLabel": "View MCP servers", "email": True,
         "detail": detail, "oldMode": old, "newMode": new,
     }
+
+
+@pytest.mark.parametrize("start", [True, False])
+async def test_only_a_notice_to_all_admins_starts_the_quiet_period(start):
+    db = MagicMock(execute=AsyncMock())
+    db.execute.return_value.mappings = lambda: SimpleNamespace(all=lambda: [{"tool_name": "t"}])
+    assert await defs.mark_announced(db, ORG, SERVER, ["t"], start_quiet_period=start) == [{"tool_name": "t"}]
+    statements = [str(call.args[0]) for call in db.execute.await_args_list]
+    assert "announced_at = NOW()" in statements[0]
+    assert ["last_tool_notice_at = NOW()" in sql for sql in statements[1:]] == ([True] if start else [])

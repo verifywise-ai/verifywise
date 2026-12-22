@@ -13,10 +13,35 @@ from crud.mcp_audit import DECISION_STATUSES
 from services.mcp_audit_service import _cap_arguments
 
 
+class DefinitionChanged(Exception):
+    """Another definition of the tool was approved while the call was checked."""
+
+
 async def create_approval_request(org_id: int, data: dict) -> dict:
+    """Store a request for an Admin to approve one call.
+
+    For a tool of an MCP server (``tool_id``), ``approved_definition_id`` is the
+    definition the call was checked against; raises DefinitionChanged when the
+    tool has another one now. Approving a definition ends the open requests of the
+    tool, and one stored just after that would be for the tool as it was."""
     arguments_json = json.dumps(data.get("arguments")) if data.get("arguments") is not None else "{}"
 
     async with get_db() as db:
+        if data.get("tool_id") is not None:
+            # FOR SHARE waits for a decision that is being made (it holds the row
+            # FOR UPDATE) and then reads its outcome; a decision that comes later
+            # waits for this transaction and ends the request.
+            result = await db.execute(
+                text("""
+                    SELECT approved_definition_id FROM ai_gateway_mcp_tools
+                    WHERE organization_id = :org_id AND id = :tool_id
+                    FOR SHARE
+                """),
+                {"org_id": org_id, "tool_id": data["tool_id"]},
+            )
+            tool = result.mappings().first()
+            if tool is None or tool["approved_definition_id"] != data.get("approved_definition_id"):
+                raise DefinitionChanged()
         result = await db.execute(
             text("""
                 INSERT INTO ai_gateway_mcp_approval_requests (

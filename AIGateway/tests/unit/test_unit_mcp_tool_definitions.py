@@ -23,6 +23,27 @@ def test_hash_is_fixed():  # a change to the rules must fail here
     )
 
 
+def test_hash_of_text_outside_ascii_is_fixed():
+    tool = {"name": "übersetzen", "description": "日本語 → é\u2028\U0001f600", "inputSchema": {"title": "ß"}}
+    assert d.definition_hash(d.canonical_definition(tool)) == "6570ae09375f4270e1e753c36ef2439eabe55d9e0eeac2d2f7ad30e060493e2a"
+
+
+def test_missing_and_null_are_equal_empty_values_are_not():
+    def hashed(**fields):
+        return d.definition_hash(d.canonical_definition({"name": "x", **fields}))
+
+    for field in ("description", "inputSchema"):
+        assert hashed(**{field: None}) == hashed()
+        # Three different hashes: missing, "" and {}.
+        assert len({hashed(), hashed(**{field: ""}), hashed(**{field: {}})}) == 3
+
+
+def test_name_is_part_of_the_hash():
+    assert d.definition_hash(d.canonical_definition({**A, "name": "other"})) != d.definition_hash(
+        d.canonical_definition(A)
+    )
+
+
 def test_key_order_and_required_order_do_not_matter():
     b = {
         "inputSchema": {"properties": {"b": {}, "a": {}}, "required": ["a", "b"], "type": "object"},

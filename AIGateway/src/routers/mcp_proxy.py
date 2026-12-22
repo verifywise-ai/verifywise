@@ -25,7 +25,13 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
 from config import settings
-from crud.mcp_approvals import create_approval_request, get_approval_status, get_approved_request, get_pending_request
+from crud.mcp_approvals import (
+    DefinitionChanged,
+    create_approval_request,
+    get_approval_status,
+    get_approved_request,
+    get_pending_request,
+)
 from crud.mcp_audit import CIRCUIT_BREAKER_SUMMARY
 from crud.mcp_tool_roles import get_roles_by_ids
 from crud.mcp_tools import get_all_tools
@@ -67,7 +73,7 @@ from services.mcp_proxy_service import (
     forward_tool_call,
 )
 from services.mcp_tool_access import reachable, tool_access_denial
-from services.mcp_tool_definitions import REJECTED, definition_block, definition_refusal, owns_name
+from services.mcp_tool_definitions import CHANGED, REJECTED, definition_block, definition_refusal, owns_name
 from services.mcp_tool_names import name_map
 from services.mcp_token_service import TokenError, is_token_error_message, note_token_outcome
 from services.mcp_session import create_session, get_backend_session, set_backend_session
@@ -337,6 +343,14 @@ async def mcp_jsonrpc(request: Request):
             )
             return JSONResponse(content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {reason}"), status_code=200)
 
+        async def _refuse_definition(block: str) -> JSONResponse:
+            await _audit("blocked", f"Tool definition: {block}", False)
+            why = "was rejected" if block == REJECTED else "is waiting for review"
+            return JSONResponse(
+                content=_jsonrpc_error(msg_id, -32003, f"Tool not available: its definition {why}"),
+                status_code=200,
+            )
+
         async def _store_summary(audit_id: int | None, content_text: str | None):
             # Runs after the reply. Shielded so a cancelled response task does
             # not cut the update short; failures are logged, the row stays.
@@ -386,12 +400,7 @@ async def mcp_jsonrpc(request: Request):
             # no server: the agent may have sent a bare name.
             block = definition_block(tool)
             if definition_refusal(tool, monitor):
-                await _audit("blocked", f"Tool definition: {block}", False)
-                why = "was rejected" if block == REJECTED else "is waiting for review"
-                return JSONResponse(
-                    content=_jsonrpc_error(msg_id, -32003, f"Tool not available: its definition {why}"),
-                    status_code=200,
-                )
+                return await _refuse_definition(block)
             if block:
                 # Monitor key: runs on the approved definition, recorded.
                 outcomes.append(outcome(WOULD_BLOCK, f"Tool definition: {block}", SOURCE_TOOL_DEFINITION))
@@ -460,14 +469,19 @@ async def mcp_jsonrpc(request: Request):
                         if mask_outcome.status != "ok":
                             return await _refuse_unmasked(mask_outcome, for_review=True)
                         expires_at = datetime.now(timezone.utc) + timedelta(seconds=settings.mcp_approval_expiry_seconds)
-                        approval = await create_approval_request(org_id, {
-                            "agent_key_id": agent_key["id"],
-                            "tool_id": tool.get("id"),
-                            "tool_name": tool_name,
-                            "arguments": mask_outcome.arguments,
-                            "arguments_hash": args_hash,
-                            "expires_at": expires_at,
-                        })
+                        try:
+                            approval = await create_approval_request(org_id, {
+                                "agent_key_id": agent_key["id"],
+                                "tool_id": tool.get("id"),
+                                "tool_name": tool_name,
+                                "arguments": mask_outcome.arguments,
+                                "arguments_hash": args_hash,
+                                "expires_at": expires_at,
+                                "approved_definition_id": tool.get("approved_definition_id"),
+                            })
+                        except DefinitionChanged:
+                            # The arguments were checked against the schema before.
+                            return await _refuse_definition(CHANGED)
                         await _audit("approval_required", f"Approval request {approval.get('id')} created", False)
                         # Notify org admins that a tool call is waiting for approval.
                         await notify_approval_pending(org_id, {

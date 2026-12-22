@@ -26,8 +26,11 @@ logger = logging.getLogger(__name__)
 
 CHECK_CONCURRENCY = 5
 CHECK_SERVER_SECONDS = 10
-# No server starts after this, so a run ends well inside the 300 s the backend's
-# job waits. The servers left over are first in line in the next run.
+# No server starts after this. One that is running then has 10 s to list its tools
+# and mcp_proxy_service.CHECK_STORE_SECONDS to have them saved, so a run normally
+# ends inside the 300 s the backend's job waits. The short statements around that
+# (recording the attempt, the notice) have no limit of their own. The servers left
+# over are first in line in the next run.
 CHECK_RUN_SECONDS = 240
 
 # After a notice about a server, further changes wait this long, unless an
@@ -52,8 +55,8 @@ async def _run_lock():
         key = {"key": TOOL_CHECK_LOCK_KEY}
         result = await connection.execute(text("SELECT pg_try_advisory_lock(:key)"), key)
         locked = bool(result.scalar())
-        await connection.commit()
         try:
+            await connection.commit()
             yield locked
         finally:
             if locked:
@@ -141,8 +144,10 @@ async def announce(
     Each definition is announced once between two approvals. For a day after a
     notice nothing more is sent about the server, unless a decision of an Admin
     left none of its tools waiting for review; what is held back stays unmarked,
-    so a later discovery sends it. The marks are committed before the notice goes out
-    and stay if sending fails."""
+    so a later discovery sends it. Only a notice to all Admins starts that day:
+    one that leaves out the Admin who ran the discovery may have reached nobody,
+    and must not silence the regular check. The marks are committed before the
+    notice goes out and stay if sending fails."""
     names = [tool["tool_name"] for tool in review["to_announce"]]
     if not names:
         return False
@@ -156,7 +161,9 @@ async def announce(
         ):
             return False
         # What is waiting now, which may differ from the review by a decision.
-        marked = await tool_definitions.mark_announced(db, org_id, server["id"], names)
+        marked = await tool_definitions.mark_announced(
+            db, org_id, server["id"], names, start_quiet_period=exclude_user_id is None
+        )
         if not marked:
             return False
         await db.commit()

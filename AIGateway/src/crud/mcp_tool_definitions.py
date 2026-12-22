@@ -428,11 +428,11 @@ async def end_quiet_period(db, org_id: int, server_id: int) -> None:
 
 
 async def mark_announced(
-    db, org_id: int, server_id: int, tool_names: list[str]
+    db, org_id: int, server_id: int, tool_names: list[str], *, start_quiet_period: bool
 ) -> list[dict]:
-    """Mark the offered definitions of these tools as announced, and the time of
-    the server's notice. Leaves out what was announced or decided before; returns
-    the tools that were marked."""
+    """Mark the offered definitions of these tools as announced and, with
+    ``start_quiet_period``, the time of the server's notice. Leaves out what was
+    announced or decided before; returns the tools that were marked."""
     result = await db.execute(
         text("""
             UPDATE ai_gateway_mcp_tool_definitions d
@@ -452,7 +452,7 @@ async def mark_announced(
         {"org_id": org_id, "server_id": server_id, "tool_names": tool_names},
     )
     marked = [dict(row) for row in result.mappings().all()]
-    if marked:
+    if marked and start_quiet_period:
         await db.execute(
             text("""
                 UPDATE ai_gateway_mcp_servers SET last_tool_notice_at = NOW()

@@ -24,6 +24,9 @@ from database.db import get_db
 from services.mcp_token_service import TokenError, auth_headers_for, invalidate, record_upstream_rejection
 from services.mcp_tool_definitions import (
     APPROVED,
+    MAX_TOOL_LIST_BYTES,
+    MAX_TOOLS_PER_SERVER,
+    ToolListError,
     block_reason,
     definition_refusal,
     matches_legacy,
@@ -435,6 +438,13 @@ ON_SAVE_DISCOVERY_SECONDS = 10
 # Kept under the Express proxy timeout (30 s) so this error, not a generic
 # gateway timeout, is what the user sees.
 MANUAL_DISCOVERY_SECONDS = 25
+# The regular check holds a lock for its whole run, so saving one server's tools
+# may not take longer than this there. Recording a failure is limited as well: it
+# writes the server row, which is what the saving may have been waiting for.
+CHECK_STORE_SECONDS = 30
+CHECK_RECORD_SECONDS = 10
+# Ending the upstream session after a discovery.
+SESSION_CLOSE_SECONDS = 5
 # How long a forwarded tools/call may take upstream.
 TOOL_CALL_TIMEOUT_SECONDS = 60
 # JSON-RPC ids for forwarded tool calls, unique within this process.
@@ -452,14 +462,50 @@ class McpRpcError(Exception):
         self.message = message
 
 
-def _rpc_result(resp: httpx.Response) -> dict:
+class _ReplyTooLarge(Exception):
+    """The reply is longer than what is left of the limit."""
+
+
+async def _post_limited(
+    client: httpx.AsyncClient, url: str, payload: dict, headers: dict, max_bytes: int
+) -> tuple[httpx.Response, int]:
+    """POST and read at most ``max_bytes`` of the reply, counted after unpacking.
+    Returns the complete response and its size; raises _ReplyTooLarge as soon as
+    more arrives."""
+    async with client.stream("POST", url, json=payload, headers=headers) as resp:
+        body = bytearray()
+        async for chunk in resp.aiter_bytes():
+            if len(body) + len(chunk) > max_bytes:
+                raise _ReplyTooLarge()
+            body += chunk
+        # The body is unpacked, so the headers about its packed form are wrong now.
+        reply_headers = resp.headers.copy()
+        for name in ("content-encoding", "content-length", "transfer-encoding"):
+            reply_headers.pop(name, None)
+        read = httpx.Response(
+            resp.status_code, headers=reply_headers, content=bytes(body), request=resp.request
+        )
+        return read, len(body)
+
+
+def _rpc_result(resp: httpx.Response):
+    """The result member of a JSON-RPC reply, as the server sent it."""
     resp.raise_for_status()
     data = _parse_response(resp)
     if "error" in data:
         error = data["error"]
         message = error.get("message") if isinstance(error, dict) else str(error)
         raise McpRpcError(str(message or "Unknown error"))
-    return data.get("result") or {}
+    return data.get("result")
+
+
+def _tool_page(resp: httpx.Response) -> tuple[list, Optional[str]]:
+    """The tools and the next cursor of a tools/list reply. A reply without a
+    list is refused: read as empty, it would switch off every tool."""
+    result = _rpc_result(resp)
+    if not isinstance(result, dict) or not isinstance(result.get("tools"), list):
+        raise ToolListError("The server's reply has no tool list")
+    return result["tools"], result.get("nextCursor")
 
 
 async def _with_token_retry(auth_type: str, auth_config: dict, attempt):
@@ -494,7 +540,17 @@ async def fetch_server_tools(
     auth_config: dict,
     transport: Optional[httpx.AsyncBaseTransport] = None,
 ) -> list[dict]:
-    """Network phase of discovery: initialize, initialized, every tools/list page."""
+    """Network phase of discovery: initialize, initialized, every tools/list page.
+
+    Raises ToolListError when the replies hold more than MAX_TOOL_LIST_BYTES or
+    MAX_TOOLS_PER_SERVER, or no list of tools."""
+
+    async def _handshake_post(client: httpx.AsyncClient, url: str, payload: dict, headers: dict):
+        try:
+            return (await _post_limited(client, url, payload, headers, MAX_TOOL_LIST_BYTES))[0]
+        except _ReplyTooLarge:
+            raise UpstreamResponseError("The reply to the handshake is too large") from None
+
     async def _attempt() -> list[dict]:
         url = assert_safe_outbound_url(server_url)
         headers = {
@@ -503,46 +559,59 @@ async def fetch_server_tools(
             **(await auth_headers_for(auth_type, auth_config)),
         }
         tools: list[dict] = []
-        async with httpx.AsyncClient(timeout=MANUAL_DISCOVERY_SECONDS, transport=transport) as client:
-            init_resp = await client.post(
-                url,
-                json={
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "initialize",
-                    "params": {
-                        "protocolVersion": _PROTOCOL_VERSION,
-                        "capabilities": {},
-                        "clientInfo": {"name": "VerifyWise MCP Gateway", "version": "1.0.0"},
+        try:
+            async with httpx.AsyncClient(timeout=MANUAL_DISCOVERY_SECONDS, transport=transport) as client:
+                init_resp = await _handshake_post(
+                    client,
+                    url,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "initialize",
+                        "params": {
+                            "protocolVersion": _PROTOCOL_VERSION,
+                            "capabilities": {},
+                            "clientInfo": {"name": "VerifyWise MCP Gateway", "version": "1.0.0"},
+                        },
                     },
-                },
-                headers=headers,
-            )
-            _rpc_result(init_resp)
-            session_id = init_resp.headers.get("mcp-session-id")
-            if session_id:
-                headers["Mcp-Session-Id"] = session_id
-
-            await client.post(
-                url,
-                json={"jsonrpc": "2.0", "method": "notifications/initialized"},
-                headers=headers,
-            )
-
-            cursor: Optional[str] = None
-            for page in range(MAX_TOOL_PAGES):
-                params = {"cursor": cursor} if cursor else {}
-                result = _rpc_result(
-                    await client.post(
-                        url,
-                        json={"jsonrpc": "2.0", "id": 2 + page, "method": "tools/list", "params": params},
-                        headers=headers,
-                    )
+                    headers,
                 )
-                tools.extend(result.get("tools") or [])
-                cursor = result.get("nextCursor")
-                if not cursor:
-                    break
+                _rpc_result(init_resp)
+                session_id = init_resp.headers.get("mcp-session-id")
+                if session_id:
+                    headers["Mcp-Session-Id"] = session_id
+
+                await _handshake_post(
+                    client, url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, headers
+                )
+
+                cursor: Optional[str] = None
+                bytes_left = MAX_TOOL_LIST_BYTES
+                for page in range(MAX_TOOL_PAGES):
+                    params = {"cursor": cursor} if cursor else {}
+                    try:
+                        resp, size = await _post_limited(
+                            client,
+                            url,
+                            {"jsonrpc": "2.0", "id": 2 + page, "method": "tools/list", "params": params},
+                            headers,
+                            bytes_left,
+                        )
+                    except _ReplyTooLarge:
+                        raise ToolListError(
+                            f"The server's tool list is larger than {MAX_TOOL_LIST_BYTES // 1024**2} MB"
+                        ) from None
+                    bytes_left -= size
+                    # In a thread: parsing megabytes would hold up every other call.
+                    page_tools, cursor = await asyncio.to_thread(_tool_page, resp)
+                    tools.extend(page_tools)
+                    if len(tools) > MAX_TOOLS_PER_SERVER:
+                        raise ToolListError(f"The server lists more than {MAX_TOOLS_PER_SERVER} tools")
+                    if not cursor:
+                        break
+        finally:
+            if "Mcp-Session-Id" in headers:
+                _close_session_later(url, headers, transport)
         return tools
 
     return await _with_token_retry(auth_type, auth_config, _attempt)
@@ -573,11 +642,14 @@ async def store_discovered_tools(
 
     ``fetched_for`` holds the url, auth_type, auth_config and approval_status the
     tools were fetched with; raises StaleDiscovery when the server has others now.
+    Raises ToolListError when a tool cannot be stored, or when the regular check
+    (no actor) finds an empty list while tools are in use; nothing is written then.
 
     Returns the offered tools, one per name, the counts of
     ``mcp_tool_review.count_changes`` and the ``mcp_tool_review.new_review`` dict.
     """
-    offered = tool_review.offered_by_name(tools)
+    # In a thread: hashing megabytes would hold up every other call.
+    offered = await asyncio.to_thread(tool_review.offered_by_name, tools)
 
     async with get_db() as db:
         server = await tool_definitions.lock_server(db, org_id, server_id)
@@ -593,6 +665,9 @@ async def store_discovered_tools(
             row["tool_name"]: row
             for row in await tool_definitions.get_server_tools(db, org_id, server_id)
         }
+        if not offered and actor_user_id is None and any(row["is_active"] for row in existing.values()):
+            # More likely a fault of the server than the end of all its tools.
+            raise ToolListError("The server listed no tools; run Discover tools to confirm")
         known = {
             (row["tool_id"], row["definition_hash"]): row
             for row in await tool_definitions.get_server_definitions(db, org_id, server_id)
@@ -762,7 +837,7 @@ def describe_discovery_error(exc: BaseException, budget_seconds) -> str:
         message = "Could not connect to the server address"
     elif isinstance(exc, McpRpcError):
         message = f"The server returned an error: {exc.message[:200]}"
-    elif isinstance(exc, TokenError):
+    elif isinstance(exc, (TokenError, ToolListError)):
         message = str(exc)
     elif isinstance(exc, UnsafeOutboundUrlError):
         message = f"The server address is not allowed: {exc}"
@@ -784,8 +859,9 @@ async def run_discovery(
     """Discover a server's tools within a budget and record the outcome.
     ``actor_user_id`` is the Admin who started it, None for the regular check.
 
-    Only the network phase is bounded, so a timeout never leaves a half-written
-    tool list. Never raises: failures come back as status "failed".
+    The budget covers the network phase. The regular check also limits the
+    database phase, which is one transaction, so a timeout never leaves a
+    half-written tool list. Never raises: failures come back as status "failed".
 
     Admins, except the one who started it, are told about new and changed
     definitions; ``notice_sent`` says whether that happened.
@@ -804,9 +880,12 @@ async def run_discovery(
     def failed(error: str) -> dict:
         return {"status": "failed", "tools_discovered": 0, "changes": None, "review": None, "error": error}
 
+    is_check = actor_user_id is None
+
     async def record_failure(error: str) -> None:
         try:
-            await mcp_servers_crud.record_discovery_result(org_id, server_id, error)
+            async with asyncio.timeout(CHECK_RECORD_SECONDS if is_check else None):
+                await mcp_servers_crud.record_discovery_result(org_id, server_id, error)
         except Exception:  # noqa: BLE001 — must not replace the returned result
             logger.exception("Could not record MCP discovery failure for server %s", server_id)
 
@@ -827,15 +906,21 @@ async def run_discovery(
         return failed(error)
 
     try:
-        stored, changes, review = await store_discovered_tools(
-            org_id, server["id"], tools, actor_user_id=actor_user_id, fetched_for=fetched_for
-        )
-        await mcp_servers_crud.record_discovery_result(org_id, server["id"], None)
+        async with asyncio.timeout(CHECK_STORE_SECONDS if is_check else None):
+            stored, changes, review = await store_discovered_tools(
+                org_id, server["id"], tools, actor_user_id=actor_user_id, fetched_for=fetched_for
+            )
+            await mcp_servers_crud.record_discovery_result(org_id, server["id"], None)
     except StaleDiscovery:
         # The health on the row belongs to the new settings, so it is left alone.
         logger.info("MCP discovery of server %s was discarded: the server changed", server_id)
         return failed(STALE_DISCOVERY_ERROR)
-    except Exception:  # noqa: BLE001 — database or malformed-tool failure
+    except ToolListError as exc:
+        error = describe_discovery_error(exc, budget_seconds)
+        logger.warning("MCP discovery failed for server %s: %s", server_id, error)
+        await record_failure(error)
+        return failed(error)
+    except Exception:  # noqa: BLE001 — database or malformed-tool failure, or the time was up
         logger.exception("MCP discovery could not save tools for server %s", server_id)
         error = "Could not save the discovered tools"
         await record_failure(error)
@@ -975,6 +1060,29 @@ async def _close_session(client: httpx.AsyncClient, url: str, headers: dict) -> 
     """End a backend session nobody will reuse (best effort; a server may
     answer 405 if it does not support explicit termination)."""
     try:
-        await client.delete(url, headers=headers)
+        async with client.stream("DELETE", url, headers=headers):
+            pass  # the reply is not read
     except httpx.HTTPError as exc:
         logger.debug("MCP session close failed: %r", exc)
+
+
+# Sessions being closed after a discovery; the event loop keeps no reference.
+_closing_sessions: set[asyncio.Task] = set()
+
+
+def _close_session_later(
+    url: str, headers: dict, transport: Optional[httpx.AsyncBaseTransport]
+) -> None:
+    """End a discovery's session in the background, so that a server that is slow
+    to answer neither uses up the discovery's time nor makes it fail."""
+
+    async def close() -> None:
+        try:
+            async with httpx.AsyncClient(timeout=SESSION_CLOSE_SECONDS, transport=transport) as client:
+                await _close_session(client, url, headers)
+        except Exception as exc:  # noqa: BLE001 — best effort
+            logger.debug("MCP session close failed: %s", type(exc).__name__)
+
+    task = asyncio.create_task(close())
+    _closing_sessions.add(task)
+    task.add_done_callback(_closing_sessions.discard)
