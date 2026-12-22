@@ -25,13 +25,15 @@ from utils.notifications import notify_tool_definitions
 logger = logging.getLogger(__name__)
 
 CHECK_CONCURRENCY = 5
-CHECK_SERVER_SECONDS = 10
-# No server starts after this. One that is running then has 10 s to list its tools
-# and mcp_proxy_service.CHECK_STORE_SECONDS to have them saved, so a run normally
-# ends inside the 300 s the backend's job waits. The short statements around that
-# (recording the attempt, the notice) have no limit of their own. The servers left
-# over are first in line in the next run.
-CHECK_RUN_SECONDS = 240
+# As long as Discover tools has: a server that passes there passes here too.
+CHECK_SERVER_SECONDS = 25
+# No server starts after this. One that is running then has 25 s to list its
+# tools, mcp_proxy_service.CHECK_STORE_SECONDS (30) to have them saved and
+# CHECK_RECORD_SECONDS (10) for the outcome and the notice: 285 s at most, inside
+# the 300 s the backend's job waits. Only the short statement that records the
+# attempt has no limit of its own. The servers left over are first in line in the
+# next run.
+CHECK_RUN_SECONDS = 220
 
 # After a notice about a server, further changes wait this long, unless an
 # Admin has decided on everything before.

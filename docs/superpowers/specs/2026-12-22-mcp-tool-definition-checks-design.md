@@ -68,7 +68,7 @@ Each distinct definition a tool has offered is kept with its hash and the Admin'
 
 ### First approval
 
-The first successful discovery that an Admin started sets the baseline: the server's tools are approved as found, in that Admin's name. This covers adding, approving, editing and switching on a server, and the Discover tools button. The regular check never sets a baseline and skips servers without one, so tools are never accepted with nobody present. If the first discovery fails, the page says so and the Admin runs it again. Every later discovery compares, including the one after a URL or credential change.
+The first discovery that an Admin started and that finds at least one tool sets the baseline: the server's tools are approved as found, in that Admin's name. This covers adding, approving, editing and switching on a server, and the Discover tools button. The regular check never sets a baseline and skips servers without one, so tools are never accepted with nobody present. If the first discovery fails, the page says so and the Admin runs it again. Every later discovery compares, including the one after a URL or credential change.
 
 **Upgrade.** Servers that already have tools get a baseline at migration time and their tools become `approved`, shown as "Accepted at upgrade". Their stored definition has no title, output schema or annotations. On the first check after the upgrade, if the description and input schema match, the other fields are filled in without a review. Otherwise the tool is `changed`.
 
@@ -91,8 +91,8 @@ Discovery always sets the state. For a tool that was never approved, `descriptio
 ### Regular check
 
 - A job `ai_gateway_mcp_tool_check` runs every 10 minutes and calls `POST /internal/mcp/tool-check` (`require_internal_job`). Gateway jobs stop waiting after 2 minutes; this one gets its own limit of 5 minutes.
-- It checks every server that is active, approved and has a baseline, in all organizations, at most 5 at a time and 10 seconds each. One run at a time (advisory lock); a run that finds the lock taken ends at once.
-- It starts no new server after 4 minutes. The next run begins with the longest untried ones, counted from the last attempt, so servers that fail cannot keep others from their turn. In the worst case (every server times out) a run covers about 120 servers; a deployment with more is checked less often than every 10 minutes.
+- It checks every server that is active, approved and has a baseline, in all organizations, at most 5 at a time and 25 seconds each. One run at a time (advisory lock); a run that finds the lock taken ends at once.
+- It starts no new server after 220 seconds. The next run begins with the longest untried ones, counted from the last attempt, so servers that fail cannot keep others from their turn. In the worst case (every server times out) a run covers about 45 servers; a deployment with more is checked less often than every 10 minutes.
 - Hosts under the reserved example domains (`example.com`, `example.org`, `example.net`, `.example`, `.invalid`) are skipped, so the demo servers stay as they are.
 - A failed check leaves tool states alone and marks the server unhealthy, as today. The server row shows when the last check succeeded, so a server that refuses to list its tools is visible.
 - The store step locks the server row, as today. If the URL, auth settings or approval changed since the tools were fetched, the result is thrown away.
@@ -124,7 +124,7 @@ Screens:
 
 ### Records and notices
 
-- Agent Control log, sealed like other rows, no agent key: `tool_new`, `tool_changed`, `tool_restored` (written by the check or discovery), `tool_approved`, `tool_rejected` (with the person). A baseline writes one `tool_approved` row per tool with the Admin's name and "first approval" in the summary.
+- Agent Control log, sealed like other rows, no agent key: `tool_new`, `tool_changed`, `tool_restored`, `tool_removed` (written by the check or discovery, at most one row per tool and state in 24 hours), `tool_approved`, `tool_rejected` (with the person). A baseline writes one `tool_approved` row per tool with the Admin's name and "first approval" in the summary.
 - The summary names the changed fields and the short hashes, because the CSV and JSON export leave out `metadata`. `metadata` holds the full hashes. Neither holds the text of a definition.
 - The rows are written in the same transaction as the state. They are not tool calls: totals, spend, runs and per-agent figures leave them out, as they do approval decisions.
 - Admins get one in-app notice and one email per server and check that found something new, naming up to 10 tools and whether they are held. A definition is announced once between two approvals. While a server has announced changes nobody has reviewed, further ones are sent at most once a day, so a server that changes constantly cannot flood the inbox.

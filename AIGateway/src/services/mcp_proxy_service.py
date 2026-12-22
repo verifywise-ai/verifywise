@@ -443,10 +443,17 @@ ON_SAVE_DISCOVERY_SECONDS = 10
 # gateway timeout, is what the user sees.
 MANUAL_DISCOVERY_SECONDS = 25
 # The regular check holds a lock for its whole run, so saving one server's tools
-# may not take longer than this there. Recording a failure is limited as well: it
-# writes the server row, which is what the saving may have been waiting for.
+# may not take longer than this there. What follows (the outcome and the notice)
+# is limited as well: it needs the server row, which is what the saving may have
+# been waiting for.
 CHECK_STORE_SECONDS = 30
 CHECK_RECORD_SECONDS = 10
+# An Admin waits for the reply, and Express gives up after 30 s
+# (GATEWAY_TIMEOUT_MS). Reading and saving the tools share the first limit; saving
+# always gets the second, and what follows the third.
+ADMIN_RUN_SECONDS = 28
+ADMIN_STORE_MIN_SECONDS = 3
+ADMIN_FINISH_SECONDS = 1
 # Ending the upstream session after a discovery.
 SESSION_CLOSE_SECONDS = 5
 # How long a forwarded tools/call may take upstream.
@@ -712,7 +719,8 @@ async def store_discovered_tools(
     one transaction. An approved description or schema is never overwritten.
 
     The first discovery an Admin (``actor_user_id``) starts approves the tools as
-    found. Without that baseline and without an Admin nothing is written.
+    found. Without that baseline and without an Admin nothing is written, and an
+    empty list is no baseline: the tools that come later would all be new.
 
     ``fetched_for`` holds the url, auth_type, auth_config and approval_status the
     tools were fetched with; raises StaleDiscovery when the server has others now.
@@ -730,9 +738,9 @@ async def store_discovered_tools(
         if server is None or not tool_review.same_connection(server, fetched_for):
             raise StaleDiscovery()
 
-        baseline = server["baseline_at"] is None
+        baseline = server["baseline_at"] is None and bool(offered)
         review = tool_review.new_review(baseline and actor_user_id is not None)
-        if baseline and actor_user_id is None:
+        if server["baseline_at"] is None and actor_user_id is None:
             return [], tool_review.count_changes(set(), {}), review
 
         existing = {
@@ -763,9 +771,13 @@ async def store_discovered_tools(
                 )
             stored.append({"tool_id": tool_id, "tool_name": name, "state": state, "held": held})
 
-        await tool_definitions.deactivate_missing_tools(db, org_id, server_id, list(offered))
+        removed = await tool_definitions.deactivate_missing_tools(db, org_id, server_id, list(offered))
+        for tool in removed:
+            if await tool_definitions.claim_log_row(db, org_id, tool["id"], "removed"):
+                entry = tool_review.removal_log_entry(tool, server["name"])
+                await tool_definitions.insert_tool_log(db, org_id, server_id, entry)
         await tool_definitions.prune_definitions(db, org_id, server_id)
-        await tool_definitions.mark_tools_checked(db, org_id, server_id)
+        await tool_definitions.mark_tools_checked(db, org_id, server_id, set_baseline=baseline)
         await db.commit()
 
     changes = tool_review.count_changes(
@@ -862,7 +874,8 @@ async def _compare_tool(
     ):
         await tool_definitions.set_offered(db, org_id, tool_id, definition["id"], state)
 
-    if status is not None:
+    # Only the row may be left out; everything else has happened above.
+    if status is not None and await tool_definitions.claim_log_row(db, org_id, tool_id, state):
         fields: list[str] = []
         if state != APPROVED:
             approved = (
@@ -922,6 +935,13 @@ def describe_discovery_error(exc: BaseException, budget_seconds) -> str:
     return message[:MAX_DISCOVERY_ERROR_CHARS]
 
 
+def _store_ends(started: float, now: float, is_check: bool) -> float:
+    """When saving the tools has to be done, for a run that began at ``started``."""
+    if is_check:
+        return now + CHECK_STORE_SECONDS
+    return max(started + ADMIN_RUN_SECONDS, now + ADMIN_STORE_MIN_SECONDS)
+
+
 async def run_discovery(
     org_id: int,
     server: dict,
@@ -933,9 +953,10 @@ async def run_discovery(
     """Discover a server's tools within a budget and record the outcome.
     ``actor_user_id`` is the Admin who started it, None for the regular check.
 
-    The budget covers the network phase. The regular check also limits the
-    database phase, which is one transaction, so a timeout never leaves a
-    half-written tool list. Never raises: failures come back as status "failed".
+    The budget covers the network phase. The database phase, which waits for the
+    lock of the server row, has a limit too (``_store_ends``). It is one
+    transaction, so a timeout never leaves a half-written tool list. Never
+    raises: failures come back as status "failed".
 
     Admins, except the one who started it, are told about new and changed
     definitions; ``notice_sent`` says whether that happened.
@@ -955,13 +976,21 @@ async def run_discovery(
         return {"status": "failed", "tools_discovered": 0, "changes": None, "review": None, "error": error}
 
     is_check = actor_user_id is None
+    clock = asyncio.get_running_loop().time
+    started = clock()
 
-    async def record_failure(error: str) -> None:
+    def finish_ends() -> float:
+        """When the statements after the main work have to be done."""
+        if is_check:
+            return clock() + CHECK_RECORD_SECONDS
+        return max(started + ADMIN_RUN_SECONDS, clock()) + ADMIN_FINISH_SECONDS
+
+    async def record(error: Optional[str], ends: float) -> None:
         try:
-            async with asyncio.timeout(CHECK_RECORD_SECONDS if is_check else None):
+            async with asyncio.timeout_at(ends):
                 await mcp_servers_crud.record_discovery_result(org_id, server_id, error)
         except Exception:  # noqa: BLE001 — must not replace the returned result
-            logger.exception("Could not record MCP discovery failure for server %s", server_id)
+            logger.exception("Could not record the MCP discovery result of server %s", server_id)
 
     try:
         tools = await asyncio.wait_for(
@@ -976,16 +1005,15 @@ async def run_discovery(
     except Exception as exc:  # noqa: BLE001 — every failure becomes a stored message
         error = describe_discovery_error(exc, budget_seconds)
         logger.warning("MCP discovery failed for server %s: %s", server_id, error)
-        await record_failure(error)
+        await record(error, finish_ends())
         return failed(error)
 
-    store_limit = asyncio.timeout(CHECK_STORE_SECONDS if is_check else None)
+    store_limit = asyncio.timeout_at(_store_ends(started, clock(), is_check))
     try:
         async with store_limit:
             stored, changes, review = await store_discovered_tools(
                 org_id, server["id"], tools, actor_user_id=actor_user_id, fetched_for=fetched_for
             )
-            await mcp_servers_crud.record_discovery_result(org_id, server["id"], None)
     except StaleDiscovery:
         # The health on the row belongs to the new settings, so it is left alone.
         logger.info("MCP discovery of server %s was discarded: the server changed", server_id)
@@ -993,21 +1021,26 @@ async def run_discovery(
     except ToolListError as exc:
         error = describe_discovery_error(exc, budget_seconds)
         logger.warning("MCP discovery failed for server %s: %s", server_id, error)
-        await record_failure(error)
+        await record(error, finish_ends())
         return failed(error)
     except Exception:  # noqa: BLE001 — database or malformed-tool failure, or the time was up
         logger.exception("MCP discovery could not save tools for server %s", server_id)
-        error = (
-            f"Saving the discovered tools took longer than {CHECK_STORE_SECONDS} seconds"
-            if store_limit.expired()
-            else "Could not save the discovered tools"
-        )
-        await record_failure(error)
+        if not store_limit.expired():
+            error = "Could not save the discovered tools"
+        elif is_check:
+            error = f"Saving the discovered tools took longer than {CHECK_STORE_SECONDS} seconds"
+        else:
+            error = "Saving the discovered tools took too long. Try again."
+        await record(error, finish_ends())
         return failed(error)
 
+    # The tools are saved, so nothing after this makes the discovery fail.
+    ends = finish_ends()
+    await record(None, ends)
     notice_sent = False
     try:
-        notice_sent = await announce(org_id, server, review, exclude_user_id=actor_user_id)
+        async with asyncio.timeout_at(ends):
+            notice_sent = await announce(org_id, server, review, exclude_user_id=actor_user_id)
     except Exception:  # noqa: BLE001 — the tools are stored; a later discovery tries again
         logger.exception("Could not announce changed tools of MCP server %s", server_id)
     return {

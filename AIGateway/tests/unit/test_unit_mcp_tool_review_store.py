@@ -38,11 +38,12 @@ class FakeStore:
     def __init__(self):
         self.server = {
             "id": SERVER, "url": FETCHED["url"], "auth_type": "none", "auth_config": {},
-            "approval_status": "active", "baseline_at": None, "on_tool_change": "hold",
+            "approval_status": "active", "baseline_at": None, "on_tool_change": "hold", "name": "Docs",
         }
         self.tools, self.definitions, self.logs = {}, {}, []
         self.checked = 0
         self.last_notice = None
+        self.hours = 0  # the clock of claim_log_row
         self.writes = 0
         self.commits = 0
         self._ids = iter(range(100, 10_000))
@@ -56,7 +57,7 @@ class FakeStore:
 
     def reject_offered(self, name="search"):
         self.offered(name)["decision"] = "rejected"
-        self.tool(name).update(review_state="rejected", hold_on_change=True)
+        self.tool(name).update(review_state="rejected", hold_on_change=True, logged_at={})
 
     def add_upgraded(self, tool):
         """A tool accepted by migration a0027: approved, without a hash."""
@@ -145,7 +146,15 @@ class FakeStore:
         self.tools[tool_id].update(
             description=description, input_schema=input_schema, review_state="approved", is_active=True,
             approved_definition_id=definition_id, offered_definition_id=definition_id, hold_on_change=False,
+            logged_at={},
         )
+
+    async def claim_log_row(self, db, org_id, tool_id, kind):
+        logged_at = self.tools[tool_id].setdefault("logged_at", {})
+        if kind in logged_at and self.hours - logged_at[kind] < 24:
+            return False
+        logged_at[kind] = self.hours
+        return True
 
     async def set_offered(self, db, org_id, tool_id, definition_id, state):
         self.writes += 1
@@ -155,9 +164,13 @@ class FakeStore:
             row.update(description=None, input_schema={})
 
     async def deactivate_missing_tools(self, db, org_id, server_id, offered_names):
-        for row in self.tools.values():
-            if row["tool_name"] not in offered_names:
-                row["is_active"] = False
+        gone = [t for t in self.tools.values() if t["is_active"] and t["tool_name"] not in offered_names]
+        for row in gone:
+            row["is_active"] = False
+        return [
+            {k: t[k] for k in ("id", "tool_name", "review_state")}
+            for t in sorted(gone, key=lambda t: t["tool_name"])
+        ]
 
     async def prune_definitions(self, db, org_id, server_id):
         pass
@@ -166,9 +179,10 @@ class FakeStore:
         if not any(t["is_active"] and t["review_state"] in ("new", "changed") for t in self.tools.values()):
             self.last_notice = None
 
-    async def mark_tools_checked(self, db, org_id, server_id):
+    async def mark_tools_checked(self, db, org_id, server_id, *, set_baseline):
         self.checked += 1
-        self.server["baseline_at"] = self.server["baseline_at"] or "now"
+        if set_baseline:
+            self.server["baseline_at"] = self.server["baseline_at"] or "now"
 
     async def get_display_name(self, db, user_id):
         return "Ada Lovelace"
@@ -244,11 +258,24 @@ class TestBaseline:
         assert (store.tools, store.logs, store.checked, store.commits) == ({}, [], 0, 0)
         assert store.server["baseline_at"] is None
 
-    async def test_server_without_tools_gets_a_baseline(self, store):
+    async def test_an_empty_first_discovery_is_no_baseline(self, store):
+        _, _, review = await _discover(actor=ADMIN)
+        assert store.server["baseline_at"] is None and review["baseline"] is False
+        assert (store.checked, store.commits) == (1, 1)
+        assert (await _discover(_tool()))[0] == []  # the regular check still has to wait
+
+        names = [f"t{i}" for i in range(40)]
+        _, changes, review = await _discover(*[_tool(name) for name in names], actor=ADMIN)
+        assert store.server["baseline_at"] and review["baseline"] is True and changes["added"] == 40
+        assert {store.tool(name)["review_state"] for name in names} == {"approved"}
+
+    async def test_an_empty_list_keeps_the_baseline(self, store):
+        await _baseline(store, _tool())
+        before = store.server["baseline_at"] = "earlier"
         await _discover(actor=ADMIN)
-        assert store.server["baseline_at"]
-        _, _, review = await _discover(_tool(), actor=ADMIN)
-        assert review["new"] == ["search"] and store.tool()["review_state"] == "new"
+        assert store.server["baseline_at"] == before
+        _, _, review = await _discover(_tool("other"), actor=ADMIN)
+        assert review["new"] == ["other"]
 
 
 @pytest.mark.asyncio
@@ -358,10 +385,106 @@ class TestCompare:
         store.logs.clear()
         _, changes, _ = await _discover(_tool("b"))
         assert store.tool()["is_active"] is False and store.tool()["review_state"] == "changed"
-        assert changes["removed"] == 1 and store.logs == []
+        assert changes["removed"] == 1 and [e["status"] for e in store.logs] == ["tool_removed"]
 
         _, changes, _ = await _discover(_tool("b"), _tool(description="x"))
-        assert store.tool()["is_active"] is True and store.logs == [] and changes["added"] == 1
+        assert store.tool()["is_active"] is True and len(store.logs) == 1 and changes["added"] == 1
+
+
+def _statuses(store):
+    return [entry["status"] for entry in store.logs]
+
+
+@pytest.mark.asyncio
+class TestLogLimit:
+    """A server that changes a tool at every check must not fill the log."""
+
+    @pytest.mark.parametrize("alert", ["hold", "alert"])
+    async def test_a_waiting_tool_is_logged_once_a_day(self, store, alert):
+        store.server["on_tool_change"] = alert
+        await _baseline(store, _tool())
+        for i in range(10):
+            _, _, review = await _discover(_tool(description=f"v{i}"))
+            # Only the row is left out.
+            assert store.offered()["definition"]["description"] == f"v{i}"
+            assert store.tool()["review_state"] == "changed" and review["changed"] == ["search"]
+            assert len(review["to_announce"]) == 1
+        assert _statuses(store) == ["tool_changed"]
+        store.hours = 24
+        await _discover(_tool(description="v10"))
+        await _discover(_tool(description="v11"))
+        assert _statuses(store) == ["tool_changed"] * 2
+
+    async def test_a_new_tool_that_keeps_changing(self, store):
+        await _baseline(store, _tool())
+        for i in range(5):
+            await _discover(_tool(), _tool("extra", f"v{i}"))
+        assert _statuses(store) == ["tool_new"]
+
+    async def test_a_tool_that_goes_back_and_forth(self, store):
+        await _baseline(store, _tool())
+        for day in (1, 2):
+            for _ in range(5):
+                await _discover(_tool(description="x"))
+                assert store.tool()["review_state"] == "changed"
+                await _discover(_tool())
+                assert store.tool()["review_state"] == "approved"
+            assert _statuses(store) == ["tool_changed", "tool_restored"] * day
+            store.hours += 24
+
+    async def test_the_first_time_a_rejected_definition_returns_is_always_logged(self, store):
+        await _baseline(store, _tool())
+        await _discover(_tool(description="bad"))
+        store.reject_offered()
+        store.logs.clear()
+        for _ in range(3):
+            await _discover(_tool(description="other"))
+            await _discover(_tool(description="bad"))
+            assert store.tool()["review_state"] == "rejected"
+        assert _statuses(store) == ["tool_changed", "tool_changed"]
+        assert store.logs[0]["summary"].endswith(" held")
+        assert store.logs[1]["summary"].endswith(" rejected before")
+
+    async def test_a_decision_ends_the_wait(self, store):
+        await _baseline(store, _tool())
+        await _discover(_tool(description="x"))
+        store.reject_offered()
+        await _discover(_tool(description="y"))
+        assert _statuses(store) == ["tool_changed", "tool_changed"]
+
+
+@pytest.mark.asyncio
+class TestRemovedTools:
+    async def test_each_removed_tool_is_logged(self, store):
+        await _baseline(store, _tool("b"), _tool("a"), _tool("kept"))
+        commits = store.commits
+        _, changes, review = await _discover(_tool("kept"))
+        assert changes["removed"] == 2 and store.commits == commits + 1
+        assert [e["summary"] for e in store.logs] == [
+            "Tool no longer offered by Docs: a", "Tool no longer offered by Docs: b",
+        ]
+        assert store.logs[0]["status"] == "tool_removed" and store.logs[0]["tool_name"] == "a"
+        assert store.logs[0]["metadata"] == {"tool_id": store.tool("a")["id"], "state": "approved"}
+        # Nobody is told: a tool that is gone cannot be called.
+        assert review == review_rules.new_review()
+        await _discover(_tool("kept"))
+        assert len(store.logs) == 2
+
+    async def test_an_empty_list_from_an_admin_logs_them_too(self, store):
+        await _baseline(store, _tool())
+        await _discover(actor=ADMIN)
+        assert _statuses(store) == ["tool_removed"]
+
+    async def test_a_tool_that_comes_and_goes_is_logged_once_a_day(self, store):
+        await _baseline(store, _tool(), _tool("kept"))
+        for _ in range(4):
+            await _discover(_tool("kept"))
+            assert store.tool()["is_active"] is False
+            await _discover(_tool(), _tool("kept"))
+        assert _statuses(store) == ["tool_removed"]
+        store.hours = 24
+        await _discover(_tool("kept"))
+        assert _statuses(store) == ["tool_removed"] * 2
 
 
 def _seed(store, **over):
@@ -553,6 +676,7 @@ async def test_every_statement_on_gateway_tables_is_limited_to_the_organization(
         "db": db, "org_id": ORG, "server_id": SERVER, "tool_id": 2, "definition_id": 3, "user_id": ADMIN,
         "definition_hash": "h", "definition": {}, "description": "", "input_schema": {}, "state": "new",
         "tool_name": "t", "offered_names": [], "tool_names": ["t"], "quiet_seconds": 1, "start_quiet_period": True, "tool_ids": [2], "risk_level": None, "requires_approval": None,
+        "kind": "new", "set_baseline": True,
         "entry": {"tool_name": "t", "status": "tool_new", "summary": "s", "metadata": {}},
     }
     for _, function in inspect.getmembers(defs, inspect.iscoroutinefunction):
@@ -565,6 +689,19 @@ async def test_every_statement_on_gateway_tables_is_limited_to_the_organization(
     for sql, params in on_gateway_tables:
         assert "organization_id" in sql and ":org_id" in sql and params["org_id"] == ORG
     db.commit.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("decide", ["approve", "reject"])
+async def test_a_decision_forgets_what_was_logged(decide):
+    db = MagicMock()
+    db.execute = AsyncMock()
+    if decide == "approve":
+        await defs.approve_definition(db, ORG, 2, 3, ADMIN, "", {})
+    else:
+        await defs.reject_definition(db, ORG, 2, 3, ADMIN)
+    [sql] = [str(c.args[0]) for c in db.execute.await_args_list if "UPDATE ai_gateway_mcp_tools\n" in str(c.args[0])]
+    assert "logged_at = NULL" in sql
 
 
 @pytest.mark.asyncio

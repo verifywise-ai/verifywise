@@ -45,6 +45,7 @@ export const MCP_STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   tool_restored: { bg: vwPalette.status.success.bg, text: vwPalette.status.success.text },
   tool_approved: { bg: vwPalette.status.success.bg, text: vwPalette.status.success.text },
   tool_rejected: { bg: vwPalette.status.error.bg, text: vwPalette.status.error.text },
+  tool_removed: { bg: vwPalette.status.warning.bg, text: vwPalette.status.warning.text },
   // Monitor-only keys: the call went through, so these use softer tones than
   // the blocked / denied / approval colours above.
   would_block: { bg: palette.status.warning.bg, text: palette.status.warning.text },
@@ -66,6 +67,7 @@ const MCP_STATUS_LABELS: Record<string, string> = {
   tool_restored: "Tool restored",
   tool_approved: "Tool approved",
   tool_rejected: "Tool rejected",
+  tool_removed: "Tool removed",
 };
 
 const TOOL_DEFINITION_STATUSES = new Set([
@@ -74,6 +76,7 @@ const TOOL_DEFINITION_STATUSES = new Set([
   "tool_restored",
   "tool_approved",
   "tool_rejected",
+  "tool_removed",
 ]);
 
 /**

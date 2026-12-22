@@ -34,6 +34,7 @@ TOOL_CHANGED = "tool_changed"
 TOOL_RESTORED = "tool_restored"
 TOOL_APPROVED = "tool_approved"
 TOOL_REJECTED = "tool_rejected"
+TOOL_REMOVED = "tool_removed"
 
 # The only fields stored for a tool that was accepted at the upgrade.
 LEGACY_FIELDS = ("description", "inputSchema")
@@ -198,6 +199,17 @@ def log_entry(
             "changed_fields": fields,
             "state": state,
         },
+    }
+
+
+def removal_log_entry(tool: dict, server_name: str) -> dict:
+    """The Agent Control log row for a tool the server stopped listing. ``tool``
+    is a row of ``deactivate_missing_tools``."""
+    return {
+        "tool_name": tool["tool_name"],
+        "status": TOOL_REMOVED,
+        "summary": f"Tool no longer offered by {server_name}: {tool['tool_name']}",
+        "metadata": {"tool_id": tool["id"], "state": tool["review_state"]},
     }
 
 

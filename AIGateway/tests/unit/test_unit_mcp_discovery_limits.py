@@ -500,14 +500,35 @@ class TestStoreTimeout:
         out = await svc.run_discovery(ORG, {"id": 1, **FETCHED}, 10)
         assert out["error"] == "Could not save the discovered tools"
 
-    async def test_a_discovery_an_admin_started_has_no_store_limit(self, stuck, monkeypatch):
-        monkeypatch.setattr(svc, "CHECK_STORE_SECONDS", 0)
-        discovery = asyncio.create_task(
-            svc.run_discovery(ORG, {"id": 1, **FETCHED}, 10, actor_user_id=ADMIN)
-        )
-        for _ in range(20):
-            await asyncio.sleep(0)
-        assert not discovery.done()
-        discovery.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await discovery
+    async def test_the_whole_run_of_an_admin_has_a_limit(self):
+        """Express stops waiting after 30 s; the fetch may use 25 s of the 28."""
+        assert (svc.ADMIN_RUN_SECONDS, svc.ADMIN_STORE_MIN_SECONDS, svc.ADMIN_FINISH_SECONDS) == (28, 3, 1)
+        assert svc.ADMIN_RUN_SECONDS + svc.ADMIN_FINISH_SECONDS < 30
+        assert svc.MANUAL_DISCOVERY_SECONDS + svc.ADMIN_STORE_MIN_SECONDS == svc.ADMIN_RUN_SECONDS
+        assert svc._store_ends(started=100, now=101, is_check=False) == 128
+        assert svc._store_ends(started=100, now=110, is_check=False) == 128
+        assert svc._store_ends(started=100, now=125.5, is_check=False) == 128.5
+        assert svc._store_ends(started=100, now=125, is_check=True) == 155
+
+    async def test_saving_too_long_for_an_admin(self, stuck, monkeypatch):
+        monkeypatch.setattr(svc, "ADMIN_RUN_SECONDS", 0)
+        monkeypatch.setattr(svc, "ADMIN_STORE_MIN_SECONDS", 0)
+        out = await svc.run_discovery(ORG, {"id": 1, **FETCHED}, 10, actor_user_id=ADMIN)
+        error = "Saving the discovered tools took too long. Try again."
+        assert (out["status"], out["error"]) == ("failed", error)
+        assert stuck.cancelled == [1] and stuck.recorded == [(1, error)]
+
+    @pytest.mark.parametrize("actor", [None, ADMIN])
+    async def test_saved_tools_are_a_success_whatever_comes_after(self, stuck, monkeypatch, actor):
+        """The health and the notice come after the commit."""
+        async def never(*_args, **_kwargs):
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(svc, "CHECK_RECORD_SECONDS", 0)
+        monkeypatch.setattr(svc, "ADMIN_RUN_SECONDS", 0)
+        monkeypatch.setattr(svc, "ADMIN_STORE_MIN_SECONDS", 1)
+        monkeypatch.setattr(svc, "ADMIN_FINISH_SECONDS", -1)
+        monkeypatch.setattr(svc.mcp_servers_crud, "record_discovery_result", never)
+        monkeypatch.setattr(check, "announce", never)
+        out = await svc.run_discovery(ORG, {"id": 2, **FETCHED}, 10, actor_user_id=actor)
+        assert (out["status"], out["notice_sent"]) == ("success", False)

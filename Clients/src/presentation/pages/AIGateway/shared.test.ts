@@ -773,6 +773,7 @@ describe("AIGateway shared utilities", () => {
       expect(formatMcpStatus("tool_restored")).toBe("Tool restored");
       expect(formatMcpStatus("tool_approved")).toBe("Tool approved");
       expect(formatMcpStatus("tool_rejected")).toBe("Tool rejected");
+      expect(formatMcpStatus("tool_removed")).toBe("Tool removed");
     });
 
     it("tells tool definition rows from tool calls and approval decisions", () => {
@@ -782,6 +783,7 @@ describe("AIGateway shared utilities", () => {
         "tool_restored",
         "tool_approved",
         "tool_rejected",
+        "tool_removed",
       ]) {
         expect(isToolDefinitionStatus(status)).toBe(true);
       }
@@ -804,6 +806,7 @@ describe("AIGateway shared utilities", () => {
       const colors = MCP_STATUS_COLORS;
       expect(colors.tool_new).toEqual(colors.pending);
       expect(colors.tool_changed).toEqual(colors.pending);
+      expect(colors.tool_removed).toEqual(colors.pending);
       expect(colors.tool_rejected).toEqual(colors.denied);
       expect(colors.tool_approved).toEqual(colors.success);
       expect(colors.tool_restored).toEqual(colors.success);

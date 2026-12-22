@@ -215,7 +215,7 @@ describe("siem export event builders", () => {
           OPTS,
         ),
       ).severity;
-    for (const status of ["tool_new", "tool_changed", "tool_rejected"]) {
+    for (const status of ["tool_new", "tool_changed", "tool_rejected", "tool_removed"]) {
       expect(m("agent_action", status)).toBe("WARNING");
       expect(m("agent_action_final", status)).toBe("WARNING");
     }

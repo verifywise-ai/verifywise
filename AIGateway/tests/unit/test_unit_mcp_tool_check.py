@@ -234,7 +234,7 @@ class TestRun:
         assert await check.run_tool_check() == _summary(checked=6, failed=2, notices=6)
 
     async def test_limits(self):
-        assert (check.CHECK_SERVER_SECONDS, check.CHECK_RUN_SECONDS, check.NOTICE_QUIET_SECONDS) == (10, 240, 86_400)
+        assert (check.CHECK_SERVER_SECONDS, check.CHECK_RUN_SECONDS, check.NOTICE_QUIET_SECONDS) == (25, 220, 86_400)
 
 
 async def test_candidates_are_eligible_servers_the_longest_untried_first(monkeypatch):

@@ -48,7 +48,7 @@ The first run records the newest row id per source in `ai_gateway_siem_export_st
 
 ## Event shape
 
-Common fields on every line: `vw_event: "audit"`, `schema_version: 1`, `event_type`, `deployment`, `organization_id`, `source_table`, `source_id`, `occurred_at` (ISO UTC), `severity` (`WARNING` for a blocked guardrail decision, or an Agent Control row with `result_status` `blocked`, `approval_denied`, `tool_new`, `tool_changed` or `tool_rejected`; otherwise `INFO`, `tool_approved` and `tool_restored` included). The common fields win over a body column of the same name, which is why the ledger's own `event_type` is sent as `ledger_event_type`.
+Common fields on every line: `vw_event: "audit"`, `schema_version: 1`, `event_type`, `deployment`, `organization_id`, `source_table`, `source_id`, `occurred_at` (ISO UTC), `severity` (`WARNING` for a blocked guardrail decision, or an Agent Control row with `result_status` `blocked`, `approval_denied`, `tool_new`, `tool_changed`, `tool_rejected` or `tool_removed`; otherwise `INFO`, `tool_approved` and `tool_restored` included). The common fields win over a body column of the same name, which is why the ledger's own `event_type` is sent as `ledger_event_type`.
 
 Body columns come from `SENT_COLUMNS` in `events.ts`: an explicit list per table, so a new column is never sent by accident. `NEVER_SENT_COLUMNS` records what is excluded on purpose:
 

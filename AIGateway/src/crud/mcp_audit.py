@@ -16,7 +16,9 @@ DECISION_STATUSES = ("approval_approved", "approval_denied")
 
 # Rows about a tool's definition: what a discovery found and what an Admin
 # decided (written by crud/mcp_tool_definitions.insert_tool_log).
-DEFINITION_STATUSES = ("tool_new", "tool_changed", "tool_restored", "tool_approved", "tool_rejected")
+DEFINITION_STATUSES = (
+    "tool_new", "tool_changed", "tool_restored", "tool_approved", "tool_rejected", "tool_removed",
+)
 
 # Neither kind is a tool call, so the call counts below leave both out.
 NON_CALL_STATUSES = DECISION_STATUSES + DEFINITION_STATUSES

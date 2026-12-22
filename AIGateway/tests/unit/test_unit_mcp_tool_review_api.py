@@ -418,7 +418,7 @@ class TestStatements:
     async def test_stats_leave_out_definition_rows(self, monkeypatch):
         assert set(audit.DEFINITION_STATUSES) == {
             review_rules.TOOL_NEW, review_rules.TOOL_CHANGED, review_rules.TOOL_RESTORED,
-            review_rules.TOOL_APPROVED, review_rules.TOOL_REJECTED,
+            review_rules.TOOL_APPROVED, review_rules.TOOL_REJECTED, review_rules.TOOL_REMOVED,
         }
         assert audit.NON_CALL_STATUSES == audit.DECISION_STATUSES + audit.DEFINITION_STATUSES
 

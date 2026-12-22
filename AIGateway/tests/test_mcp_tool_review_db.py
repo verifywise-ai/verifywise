@@ -172,9 +172,12 @@ async def test_life_of_a_tool(env):
     assert (fresh["review_state"], fresh["description"], fresh["risk_level"]) == ("new", None, "low")
     assert (await env.tool("gone"))["is_active"] is False
 
-    count = len(await env.logs())
+    logs = await env.logs()
+    assert [(r["result_status"], r["result_summary"]) for r in logs][-1] == (
+        "tool_removed", "Tool no longer offered by s: gone"
+    )
     await env.discover(_tool("x"), _tool(name="fresh"))
-    assert len(await env.logs()) == count
+    assert len(await env.logs()) == len(logs)
 
     await env.rows(
         "UPDATE ai_gateway_mcp_tool_definitions SET decision = 'rejected' WHERE id = :id",
@@ -183,7 +186,7 @@ async def test_life_of_a_tool(env):
     await env.discover(odd)
     await env.discover(_tool("x"))
     assert (await env.tool())["review_state"] == "rejected"
-    summaries = [row["result_summary"] for row in await env.logs()]
+    summaries = [row["result_summary"] for row in await env.logs() if row["result_status"] != "tool_removed"]
     assert summaries[-2] == "Approved definition is back: t"
     assert summaries[-1].startswith("Definition changed: t: description, annotations (")
     assert summaries[-1].endswith(") rejected before")
@@ -238,7 +241,7 @@ async def test_keeps_the_newest_other_definitions(env):
 
 
 async def test_rows_without_a_definition(env):
-    await env.discover(actor=env.user)
+    await env.rows("UPDATE ai_gateway_mcp_servers SET baseline_at = NOW() WHERE id = :server")
     await env.rows(
         "INSERT INTO ai_gateway_mcp_tools (organization_id, server_id, tool_name, description, input_schema) VALUES "
         "(:org, :server, 'same', 'd', '{\"type\": \"object\"}'), (:org, :server, 'differs', 'old', NULL), "
@@ -418,6 +421,57 @@ async def test_a_request_is_only_stored_for_the_definition_the_call_saw(env):
     assert (await approvals.create_approval_request(env.org, native))["tool_id"] is None
 
 
+async def test_a_flapping_tool_is_logged_once_a_day(env):
+    async def flap():
+        for i in range(3):
+            await env.discover(_tool(f"v{i}"), _tool(name="kept"))
+            await env.discover(_tool(), _tool(name="kept"))
+            await env.discover(_tool(name="kept"))
+
+    async def written():
+        rows = [r["result_status"] for r in await env.logs() if r["result_status"] != "tool_approved"]
+        return {status: rows.count(status) for status in rows}
+
+    await env.discover(_tool(), _tool(name="kept"), actor=env.user)
+    await flap()
+    assert await written() == {"tool_changed": 1, "tool_restored": 1, "tool_removed": 1}
+    await env.rows(
+        "UPDATE ai_gateway_mcp_tools SET logged_at = (SELECT jsonb_object_agg(key, NOW() - INTERVAL '23 hours') "
+        "FROM jsonb_each(logged_at)) WHERE server_id = :server AND logged_at IS NOT NULL"
+    )
+    await flap()
+    assert await written() == {"tool_changed": 1, "tool_restored": 1, "tool_removed": 1}
+    await env.rows(
+        "UPDATE ai_gateway_mcp_tools SET logged_at = (SELECT jsonb_object_agg(key, NOW() - INTERVAL '24 hours') "
+        "FROM jsonb_each(logged_at)) WHERE server_id = :server AND logged_at IS NOT NULL"
+    )
+    await flap()
+    assert await written() == {"tool_changed": 2, "tool_restored": 2, "tool_removed": 2}
+
+    await env.discover(_tool("last"), _tool(name="kept"))
+    await env.decide("t", approve=False)
+    assert (await env.tool())["logged_at"] is None
+    await env.discover(_tool("other"), _tool(name="kept"))
+    assert (await written())["tool_changed"] == 3
+
+
+async def test_an_empty_first_discovery_is_no_baseline(env):
+    async def server():
+        return (await env.rows("SELECT * FROM ai_gateway_mcp_servers WHERE id = :server"))[0]
+
+    await env.discover(actor=env.user)
+    assert (await server())["baseline_at"] is None and (await server())["last_tool_check_at"]
+    await env.discover(_tool(), actor=env.user)
+    assert (await env.tool())["review_state"] == "approved"
+    first = (await server())["baseline_at"]
+    assert first
+    await env.rows("UPDATE ai_gateway_mcp_servers SET baseline_at = NOW() - INTERVAL '1 day' WHERE id = :server")
+    kept = (await server())["baseline_at"]
+    await env.discover(actor=env.user)
+    await env.discover(_tool(), actor=env.user)
+    assert (await server())["baseline_at"] == kept
+
+
 async def test_accepted_at_upgrade_is_read_from_the_approved_definition(env):
     import crud.mcp_tools as tools
 
@@ -467,7 +521,7 @@ async def test_an_admins_approval_ends_accepted_at_upgrade(env):
 
 
 async def test_approving_over_an_upgraded_definition(env):
-    await env.discover(actor=env.user)
+    await env.rows("UPDATE ai_gateway_mcp_servers SET baseline_at = NOW() WHERE id = :server")
     await env.rows(
         "INSERT INTO ai_gateway_mcp_tools (organization_id, server_id, tool_name, description) "
         "VALUES (:org, :server, 't', 'old')"

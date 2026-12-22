@@ -212,13 +212,17 @@ const toolCheckText = (
   srv: MCPServer,
   isAdmin: boolean,
 ): string | null => {
-  if (srv.last_tool_check_at) {
+  // A discovery that found no tools counts as a check but approves nothing, and
+  // the regular check still waits for one that does.
+  const waitsForDiscovery =
+    srv.baseline_at === null && srv.is_active && approvalOf(srv) === "active";
+  if (srv.last_tool_check_at && !waitsForDiscovery) {
     return fill(t("Tools checked {time}"), {
       time: formatRelativeDate(srv.last_tool_check_at, lang),
     });
   }
   if (srv.baseline_at) return t("Never checked");
-  if (srv.baseline_at !== null || !srv.is_active || approvalOf(srv) !== "active") return null;
+  if (!waitsForDiscovery) return null;
   return isAdmin
     ? t("Run Discover tools to approve this server's tools")
     : t("Waiting for an Admin to run Discover tools");

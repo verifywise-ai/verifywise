@@ -12,6 +12,7 @@ const LOG_KEYS = [
   "Tool restored",
   "Tool approved",
   "Tool rejected",
+  "Tool removed",
   "System",
   "Would have been blocked: tool definition not approved",
 ];

@@ -138,6 +138,7 @@ export const mcpAuditContent: ArticleContent = {
         { bold: 'Tool restored', text: 'A server went back to the approved definition.' },
         { bold: 'Tool approved', text: 'An Admin approved a tool definition. A server\'s first discovery writes one row per tool, marked "First approval".' },
         { bold: 'Tool rejected', text: 'An Admin rejected a tool definition.' },
+        { bold: 'Tool removed', text: 'A server stopped offering a tool. The tool is switched off until the server offers it again. No notification is sent.' },
       ],
     },
     {
@@ -146,7 +147,11 @@ export const mcpAuditContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'New tool, Tool changed, Tool restored, Tool approved and Tool rejected are not tool calls. They have no arguments, result or latency, and the stat cards and charts leave them out. To follow one up, open **MCP tools** and review the tool. A tool that was already approved when the upgrade added this check has no "Tool approved" row.',
+      text: 'New tool, Tool changed, Tool restored, Tool approved, Tool rejected and Tool removed are not tool calls. They have no arguments, result or latency, and the stat cards and charts leave them out. To follow one up, open **MCP tools** and review the tool. A tool that was already approved when the upgrade added this check has no "Tool approved" row.',
+    },
+    {
+      type: 'paragraph',
+      text: 'If a server keeps changing a tool, the log gets at most one row a day for each state the tool goes into. The state on the MCP tools page is always current. After an Admin approves or rejects the tool, the next change is logged at once.',
     },
     {
       type: 'heading',
@@ -162,7 +167,7 @@ export const mcpAuditContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Filter by tool', text: 'Text field. Type a tool name (e.g., "greet") to show only calls to that tool.' },
-        { bold: 'Status', text: 'Dropdown to filter by result status: All statuses, Success, Error, Blocked, Rate limited, Approval required, Approved by reviewer, Denied by reviewer, Would block, Would need approval, New tool, Tool changed, Tool restored, Tool approved or Tool rejected.' },
+        { bold: 'Status', text: 'Dropdown to filter by result status: All statuses, Success, Error, Blocked, Rate limited, Approval required, Approved by reviewer, Denied by reviewer, Would block, Would need approval, New tool, Tool changed, Tool restored, Tool approved, Tool rejected or Tool removed.' },
       ],
     },
     {
@@ -202,7 +207,7 @@ export const mcpAuditContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each row has the entry\'s time, agent key, tool, status, summary, the rule that decided it, latency, session and the tool call\'s arguments as stored, so values your guardrails mask stay masked. Tool results are not included. Rows about tool definitions are included. A short fingerprint identifies a version of a definition, and what the summary holds depends on the status. Tool changed names the changed fields and gives two fingerprints, the approved version and the offered one. The first reads "none" when no fingerprint of an approved version is stored. New tool, Tool approved (first approvals included) and Tool rejected give one fingerprint and no field names; approved and rejected rows also name the Admin. Tool restored gives neither.',
+      text: 'Each row has the entry\'s time, agent key, tool, status, summary, the rule that decided it, latency, session and the tool call\'s arguments as stored, so values your guardrails mask stay masked. Tool results are not included. Rows about tool definitions are included. A short fingerprint identifies a version of a definition, and what the summary holds depends on the status. Tool changed names the changed fields and gives two fingerprints, the approved version and the offered one. The first reads "none" when no fingerprint of an approved version is stored. New tool, Tool approved (first approvals included) and Tool rejected give one fingerprint and no field names; approved and rejected rows also name the Admin. Tool restored and Tool removed give neither; a removed row also names the server.',
     },
     {
       type: 'paragraph',

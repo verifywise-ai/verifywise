@@ -4,8 +4,10 @@ ai_gateway_mcp_tool_definitions: every distinct definition a tool has offered,
 with its hash and the decision an Admin made on it (NULL: nobody has decided).
 
 ai_gateway_mcp_tools gains a review state, the definition that is approved, the
-one the server offers now, and hold_on_change, which a rejection sets so that
-the tool holds on every change until the next approval.
+one the server offers now, hold_on_change, which a rejection sets so that the
+tool holds on every change until the next approval, and logged_at, when a log
+row was last written per state, so that a server that keeps changing a tool does
+not fill the log.
 
 ai_gateway_mcp_servers gains what happens when a tool changes (hold or alert),
 when its tools were first accepted (baseline_at), and when they were last
@@ -82,7 +84,8 @@ def upgrade() -> None:
                 REFERENCES ai_gateway_mcp_tool_definitions(id) ON DELETE SET NULL,
             ADD COLUMN IF NOT EXISTS offered_definition_id INTEGER
                 REFERENCES ai_gateway_mcp_tool_definitions(id) ON DELETE SET NULL,
-            ADD COLUMN IF NOT EXISTS hold_on_change BOOLEAN NOT NULL DEFAULT false
+            ADD COLUMN IF NOT EXISTS hold_on_change BOOLEAN NOT NULL DEFAULT false,
+            ADD COLUMN IF NOT EXISTS logged_at JSONB
         """
     )
     # Deleting a definition looks up the tools that reference it.
@@ -168,7 +171,8 @@ def downgrade() -> None:
             DROP COLUMN IF EXISTS review_state,
             DROP COLUMN IF EXISTS approved_definition_id,
             DROP COLUMN IF EXISTS offered_definition_id,
-            DROP COLUMN IF EXISTS hold_on_change
+            DROP COLUMN IF EXISTS hold_on_change,
+            DROP COLUMN IF EXISTS logged_at
         """
     )
     op.execute("DROP TABLE IF EXISTS ai_gateway_mcp_tool_definitions")

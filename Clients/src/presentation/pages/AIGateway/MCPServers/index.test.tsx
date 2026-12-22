@@ -1456,6 +1456,14 @@ describe("MCPServersPage tool definition checks", () => {
     expect(screen.queryByText("Never checked")).not.toBeInTheDocument();
   });
 
+  it("still asks for a discovery after one that found no tools", async () => {
+    await load({ baseline_at: null, last_tool_check_at: "2025-01-01T00:00:00Z" });
+    expect(
+      screen.getByText("Run Discover tools to approve this server's tools"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Tools checked/)).not.toBeInTheDocument();
+  });
+
   it("tells other roles that an Admin has to run Discover tools", async () => {
     auth.role = "Auditor";
     await load({ baseline_at: null, last_tool_check_at: null });

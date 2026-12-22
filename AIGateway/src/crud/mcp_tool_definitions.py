@@ -18,6 +18,9 @@ from services.mcp_tool_review import decision_log_entry, tool_columns
 # Per tool, besides the approved, the offered and every rejected definition.
 KEPT_OTHER_DEFINITIONS = 20
 
+# A log row about a tool is written at most this often per kind (claim_log_row).
+LOG_INTERVAL_HOURS = 24
+
 # The states in which a tool offers something an Admin can approve or reject.
 APPROVABLE_STATES = (NEW, CHANGED, REJECTED)
 REJECTABLE_STATES = (NEW, CHANGED)
@@ -50,7 +53,7 @@ async def lock_server(db, org_id: int, server_id: int) -> Optional[dict]:
     to this row take KEY SHARE and must not wait."""
     result = await db.execute(
         text("""
-            SELECT id, url, auth_type, auth_config, approval_status,
+            SELECT id, name, url, auth_type, auth_config, approval_status,
                    baseline_at, on_tool_change
             FROM ai_gateway_mcp_servers
             WHERE organization_id = :org_id AND id = :server_id
@@ -276,6 +279,7 @@ async def approve_definition(
                 approved_definition_id = :definition_id,
                 offered_definition_id = :definition_id,
                 hold_on_change = false,
+                logged_at = NULL,
                 is_active = true,
                 updated_at = NOW()
             WHERE organization_id = :org_id AND id = :tool_id
@@ -288,6 +292,29 @@ async def approve_definition(
             "input_schema": json.dumps(input_schema),
         },
     )
+
+
+async def claim_log_row(db, org_id: int, tool_id: int, kind: str) -> bool:
+    """Whether a discovery may write a log row of this kind about the tool now:
+    the state the tool comes into, or "removed". Once per kind in 24 hours, so a
+    server that changes a tool at every check does not fill the log, while the
+    first time in each state is always logged. An Admin's decision starts anew."""
+    result = await db.execute(
+        text("""
+            UPDATE ai_gateway_mcp_tools
+            SET logged_at = COALESCE(logged_at, CAST('{}' AS jsonb))
+                || jsonb_build_object(CAST(:kind AS text), NOW())
+            WHERE organization_id = :org_id
+              AND id = :tool_id
+              AND COALESCE(
+                  CAST(logged_at ->> CAST(:kind AS text) AS timestamptz)
+                      <= NOW() - make_interval(hours => :hours),
+                  true)
+            RETURNING id
+        """),
+        {"org_id": org_id, "tool_id": tool_id, "kind": kind, "hours": LOG_INTERVAL_HOURS},
+    )
+    return result.mappings().first() is not None
 
 
 async def set_offered(db, org_id: int, tool_id: int, definition_id: int, state: str) -> None:
@@ -312,9 +339,10 @@ async def set_offered(db, org_id: int, tool_id: int, definition_id: int, state: 
 
 async def deactivate_missing_tools(
     db, org_id: int, server_id: int, offered_names: list[str]
-) -> None:
-    """Switch off the tools the server no longer offers; their state stays."""
-    await db.execute(
+) -> list[dict]:
+    """Switch off the tools the server no longer offers and return them, by name;
+    their state stays."""
+    result = await db.execute(
         text("""
             UPDATE ai_gateway_mcp_tools
             SET is_active = false, updated_at = NOW()
@@ -322,9 +350,11 @@ async def deactivate_missing_tools(
               AND server_id = :server_id
               AND is_active = true
               AND tool_name <> ALL(CAST(:offered_names AS text[]))
+            RETURNING id, tool_name, review_state
         """),
         {"org_id": org_id, "server_id": server_id, "offered_names": offered_names},
     )
+    return sorted((dict(row) for row in result.mappings().all()), key=lambda row: row["tool_name"])
 
 
 async def prune_definitions(db, org_id: int, server_id: int) -> None:
@@ -357,16 +387,18 @@ async def prune_definitions(db, org_id: int, server_id: int) -> None:
     )
 
 
-async def mark_tools_checked(db, org_id: int, server_id: int) -> None:
-    """Record a successful check; the first one is also the server's baseline."""
+async def mark_tools_checked(db, org_id: int, server_id: int, *, set_baseline: bool) -> None:
+    """Record a successful check. ``set_baseline``: it is also the server's
+    baseline, unless there is one."""
     await db.execute(
         text("""
             UPDATE ai_gateway_mcp_servers
             SET last_tool_check_at = NOW(),
-                baseline_at = COALESCE(baseline_at, NOW())
+                baseline_at = CASE WHEN CAST(:set_baseline AS boolean)
+                                   THEN COALESCE(baseline_at, NOW()) ELSE baseline_at END
             WHERE organization_id = :org_id AND id = :server_id
         """),
-        {"org_id": org_id, "server_id": server_id},
+        {"org_id": org_id, "server_id": server_id, "set_baseline": set_baseline},
     )
 
 
@@ -562,7 +594,8 @@ async def reject_definition(
     await db.execute(
         text("""
             UPDATE ai_gateway_mcp_tools
-            SET review_state = 'rejected', hold_on_change = true, updated_at = NOW()
+            SET review_state = 'rejected', hold_on_change = true, logged_at = NULL,
+                updated_at = NOW()
             WHERE organization_id = :org_id AND id = :tool_id
         """),
         {"org_id": org_id, "tool_id": tool_id},

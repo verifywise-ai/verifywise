@@ -221,7 +221,7 @@ export const mcpToolsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The first discovery an Admin runs on a server approves its tools as they are. After that, new and changed tools wait for review. The regular check never gives that first approval.',
+      text: 'The first discovery an Admin runs that finds tools on a server approves them as they are. After that, new and changed tools wait for review. The regular check never gives that first approval.',
     },
     {
       type: 'paragraph',

@@ -98,6 +98,7 @@ def test_upgrade_adds_the_tool_columns_after_the_table(migration, monkeypatch):
             in sql
         )
     assert "hold_on_change BOOLEAN NOT NULL DEFAULT false" in sql
+    assert "logged_at JSONB" in sql and "logged_at JSONB NOT NULL" not in sql
 
 
 @pytest.mark.parametrize("which", ["approved", "offered"])

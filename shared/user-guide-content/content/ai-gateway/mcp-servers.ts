@@ -296,7 +296,7 @@ export const mcpServersContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Admins can also click **Discover tools** on a server to run discovery again. This has a 25-second limit. The message afterwards says how many tools need review.',
+      text: 'Admins can also click **Discover tools** on a server to run discovery again. This has a 25-second limit. If the tools can\'t be saved in time, nothing is stored and you can try again. The message afterwards says how many tools need review.',
     },
     {
       type: 'paragraph',

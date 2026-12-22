@@ -547,7 +547,8 @@ Registration is what feeds the proxy's tool catalog.
 - **Health** is the result of the last discovery, the regular check included. Failures are stored
   in `last_discovery_error` and shown on hover over "Unhealthy". Unhealthy servers are not
   bypassed by the proxy.
-- **Tool lifecycle:** tools a server no longer offers are deactivated on the next discovery;
+- **Tool lifecycle:** tools a server no longer offers are deactivated on the next discovery, with
+  a `tool_removed` log row;
   risk level and approval settings are kept and apply again if the tool returns.
 - **Disabled servers:** proxy `tools/list` passes `active_servers_only=True`, so agents do not see
   tools of disabled servers (or of servers that are not approved), and calls to them are rejected. The admin MCP tools page still lists them (they are active tools of an inactive server). Tools deactivated by discovery are neither listed nor counted in `tool_count`.
@@ -597,9 +598,9 @@ An `approved` tool whose approved definition has `from_upgrade` is returned with
 
 ### Baseline and upgrade
 
-The first successful discovery an Admin starts on a server without `baseline_at` approves the
-tools as found, in that Admin's name. The regular check never sets a baseline and skips servers
-without one.
+The first discovery an Admin starts that finds at least one tool on a server without `baseline_at`
+approves the tools as found, in that Admin's name. One that finds none only sets
+`last_tool_check_at`. The regular check never sets a baseline and skips servers without one.
 
 `a0027` accepts the tools a server already has: each gets one approved definition with no hash
 and no `decided_by`, and servers with tools get `baseline_at`. The migration sets
@@ -615,15 +616,21 @@ columns.
 The backend job `ai_gateway_mcp_tool_check` (`automationProducer.ts`, every 10 minutes) calls
 `POST /internal/mcp/tool-check` (`require_internal_job`) and waits up to 300 s. The gateway checks
 every server that is active, approved and has a baseline, in all organizations, longest untried
-first (`last_tool_check_attempt_at`), 5 at a time with 10 s each, and starts none after 240 s.
+first (`last_tool_check_attempt_at`), 5 at a time with 25 s each, and starts none after 220 s.
 Servers left over are first in the next run. One run at a time: a PostgreSQL session advisory lock
 on a dedicated connection, so a transaction-mode pooler between the gateway and PostgreSQL breaks
 it; a second run answers `busy`. Hosts `example.com`, `example.org`, `example.net`, their
 subdomains, `.example` and `.invalid` are skipped (`is_example_host`; the demo servers).
 
-Saving one server's tools may take 30 s in this check (`CHECK_STORE_SECONDS`); after that the
-transaction is rolled back and the server counts as failed. A discovery an Admin starts has no
-such limit.
+Saving one server's tools, the wait for the lock included, may take 30 s in this check
+(`CHECK_STORE_SECONDS`); after that the transaction is rolled back and the server counts as failed.
+Recording the outcome and the notice have 10 s more (`CHECK_RECORD_SECONDS`), so a run ends after
+285 s at most.
+
+A discovery an Admin starts has 28 s in all (`ADMIN_RUN_SECONDS`), as Express stops waiting after
+30 s: 25 s (Discover tools) or 10 s (create, edit, approve) to read the tools, and what is left, at
+least 3 s, to save them. After that nothing is stored and the error is "Saving the discovered tools
+took too long. Try again." Recording the outcome and the notice have 1 s more.
 
 Every discovery refuses a list above these limits (constants in `services/mcp_tool_definitions.py`):
 
@@ -663,6 +670,8 @@ settings or approval changed since the fetch.
 - Approving a definition ends the pending and approved-but-unexpired approval requests for calls
   to that tool (`end_open_requests`). If that happens while a call is being checked, no request is
   stored for the call and it is refused like a call to a held tool (`DefinitionChanged`).
+  `GET /v1/mcp/approvals/{id}/status` then reports `expired`, as for every pending or approved
+  request after its `expires_at`.
 - The native hook (`POST /v1/mcp/hook`) does not check definitions.
 
 ### Review API
@@ -696,6 +705,13 @@ rows, with no agent key and no arguments.
 | `tool_restored` | The approved definition is offered again |
 | `tool_approved` | An Admin approved, or a baseline ("First approval by ...", one row per tool) |
 | `tool_rejected` | An Admin rejected |
+| `tool_removed` | The server stopped listing an active tool, which is deactivated. No notice is sent |
+
+A discovery writes at most one row per tool in 24 hours for each state the tool comes into and for
+its removal (`claim_log_row`; the times are in `ai_gateway_mcp_tools.logged_at`). The first time in
+a state is always logged. A server that changes a tool at every check therefore does not fill the
+log: state, offered definition and hold are still updated, only the row is left out. An Admin's
+decision clears the times.
 
 What the summary carries (`log_entry` and `decision_log_entry` in `services/mcp_tool_review.py`;
 hashes are cut to 12 characters):
@@ -708,11 +724,14 @@ hashes are cut to 12 characters):
 | `tool_approved`, decision | `Definition approved by <name>: <tool> (<hash>)` |
 | `tool_rejected` | `Definition rejected by <name>: <tool> (<hash>)` |
 | `tool_restored` | `Approved definition is back: <tool>`, no hash |
+| `tool_removed` | `Tool no longer offered by <server>: <tool>`, no hash |
 
 The CSV and JSON export leaves out `metadata`, which holds the full hashes (and, for checks, the
 changed field names). Neither holds definition text. These rows are not
 tool calls: `NON_CALL_STATUSES` (`crud/mcp_audit.py`) keeps them out of totals and activity
-counts. The SIEM export sends `tool_new`, `tool_changed` and `tool_rejected` as `WARNING`.
+counts. The SIEM export sends `tool_new`, `tool_changed`, `tool_rejected` and `tool_removed` as
+`WARNING`. The client shows hidden characters in these summaries as codes, as tool and server names
+are in them.
 
 ### Notices
 
