@@ -311,6 +311,7 @@ TOOL = {
     "auth_type": "none",
     "auth_config": {},
     "requires_approval": False,
+    "review_state": "approved",
 }
 
 
@@ -329,8 +330,10 @@ def proxy_fakes(monkeypatch):
         rate_limited=False,
         circuit_open=False,
         all_tools=[
-            {"tool_name": "read_file", "server_id": 8, "server_slug": "files", "description": "", "input_schema": {}},
-            {"tool_name": "delete_repo", "server_id": 9, "server_slug": "github", "description": "", "input_schema": {}},
+            {"tool_name": "read_file", "server_id": 8, "server_slug": "files", "description": "", "input_schema": {},
+             "review_state": "approved"},
+            {"tool_name": "delete_repo", "server_id": 9, "server_slug": "github", "description": "", "input_schema": {},
+             "review_state": "approved"},
         ],
         resolve_kwargs=[],
     )

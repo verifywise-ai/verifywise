@@ -7,8 +7,12 @@ def _text(sql: str):
     return text(sql)
 
 from database.db import get_db
+from services.mcp_tool_definitions import HOLD
 
-_TIMESTAMPS = ("created_at", "updated_at", "last_health_check_at", "submitted_at", "reviewed_at")
+_TIMESTAMPS = (
+    "created_at", "updated_at", "last_health_check_at", "submitted_at", "reviewed_at",
+    "baseline_at", "last_tool_check_at", "last_tool_check_attempt_at", "last_tool_notice_at",
+)
 
 # Review moves allowed into each approval state; the UPDATE checks the current
 # state, so two Admins acting at once cannot both win.
@@ -56,6 +60,17 @@ async def get_all_mcp_servers(
                           AND t.server_id = s.id
                           AND t.is_active = true
                     ) AS tool_count,
+                    (
+                        SELECT COUNT(*)
+                        FROM ai_gateway_mcp_tools t
+                        WHERE t.organization_id = s.organization_id
+                          AND t.server_id = s.id
+                          AND t.is_active = true
+                          AND t.review_state IN ('new', 'changed')
+                    ) AS tools_to_review,
+                    s.on_tool_change,
+                    s.baseline_at,
+                    s.last_tool_check_at,
                     s.description,
                     s.metadata,
                     s.created_by,
@@ -118,6 +133,17 @@ async def get_mcp_server(
                           AND t.server_id = s.id
                           AND t.is_active = true
                     ) AS tool_count,
+                    (
+                        SELECT COUNT(*)
+                        FROM ai_gateway_mcp_tools t
+                        WHERE t.organization_id = s.organization_id
+                          AND t.server_id = s.id
+                          AND t.is_active = true
+                          AND t.review_state IN ('new', 'changed')
+                    ) AS tools_to_review,
+                    s.on_tool_change,
+                    s.baseline_at,
+                    s.last_tool_check_at,
                     s.description,
                     s.metadata,
                     s.created_by,
@@ -176,6 +202,17 @@ async def get_mcp_server_by_slug(org_id: int, slug: str) -> Optional[dict]:
                           AND t.server_id = s.id
                           AND t.is_active = true
                     ) AS tool_count,
+                    (
+                        SELECT COUNT(*)
+                        FROM ai_gateway_mcp_tools t
+                        WHERE t.organization_id = s.organization_id
+                          AND t.server_id = s.id
+                          AND t.is_active = true
+                          AND t.review_state IN ('new', 'changed')
+                    ) AS tools_to_review,
+                    s.on_tool_change,
+                    s.baseline_at,
+                    s.last_tool_check_at,
                     s.description,
                     s.metadata,
                     s.created_by,
@@ -230,7 +267,8 @@ async def create_mcp_server(org_id: int, data: dict) -> Optional[dict]:
                     created_by,
                     approval_status,
                     submitted_by,
-                    submitted_at
+                    submitted_at,
+                    on_tool_change
                 ) VALUES (
                     :org_id,
                     :name,
@@ -243,7 +281,8 @@ async def create_mcp_server(org_id: int, data: dict) -> Optional[dict]:
                     :created_by,
                     :approval_status,
                     :submitted_by,
-                    :submitted_at
+                    :submitted_at,
+                    :on_tool_change
                 )
                 RETURNING *
             """),
@@ -260,6 +299,7 @@ async def create_mcp_server(org_id: int, data: dict) -> Optional[dict]:
                 "approval_status": data.get("approval_status") or "active",
                 "submitted_by": data.get("submitted_by"),
                 "submitted_at": data.get("submitted_at"),
+                "on_tool_change": data.get("on_tool_change") or HOLD,
             },
         )
         await db.commit()
@@ -282,6 +322,7 @@ async def update_mcp_server(
         "description",
         "metadata",
         "is_active",
+        "on_tool_change",
     }
 
     set_clauses: list[str] = []

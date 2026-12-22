@@ -26,7 +26,7 @@ ROUTERS = sorted((SRC / "routers").glob("*.py"))
 MIGRATIONS = SRC / "database" / "migrations" / "versions"
 
 # Builders that return a config_event() dict, possibly with extra fields.
-EVENT_BUILDERS = {"config_event", "_mode_change_event"}
+EVENT_BUILDERS = {"config_event", "_mode_change_event", "_tool_change_mode_event"}
 
 
 class TestConfigEvent:
@@ -59,6 +59,7 @@ class TestConfigEvent:
         ("mcp_agent_key", "enforcement_mode_changed", True),
         ("api_key", "created", True),
         ("guardrail", "disabled", True),
+        ("mcp_server", "tool_change_mode_changed", True),
         ("mcp_agent_key", "updated", False),
         ("mcp_approval", "approved", False),
         ("prompt", "published", False),

@@ -24,6 +24,7 @@ jest.mock("../../services/aiGateway/aiGatewayNotifications", () => ({
   notifyGuardrailSpike: jest.fn(async () => {}),
   notifyVirtualKeyBudgetExhausted: jest.fn(async () => {}),
   notifyApprovalPending: jest.fn(async () => {}),
+  notifyToolDefinitionsChanged: jest.fn(async () => {}),
 }));
 
 jest.mock("../../utils/monitoringConfig.utils", () => ({
@@ -37,7 +38,10 @@ jest.mock("../../utils/monitoringConfig.utils", () => ({
 }));
 
 import internalRouter from "../internal.route";
-import { notifyConfigChange } from "../../services/aiGateway/aiGatewayNotifications";
+import {
+  notifyConfigChange,
+  notifyToolDefinitionsChanged,
+} from "../../services/aiGateway/aiGatewayNotifications";
 import { getMonitoringConfig } from "../../utils/monitoringConfig.utils";
 
 const INTERNAL_KEY = "test-internal-key";
@@ -130,6 +134,27 @@ describe("POST /api/internal/ai-gateway/notify — x-internal-key guard", () => 
       entityType: "Endpoint",
       action: "updated",
     });
+  });
+
+  it("dispatches changed tool definitions with the Admin to leave out", async () => {
+    const change = {
+      server_id: 5,
+      server_name: "Docs",
+      tools: [{ name: "search", state: "changed", held: true }],
+      more: 0,
+    };
+    const res = await request(app())
+      .post("/api/internal/ai-gateway/notify")
+      .set("x-internal-key", INTERNAL_KEY)
+      .send({
+        type: "tool_definitions_changed",
+        organization_id: 42,
+        exclude_user_id: 7,
+        ...change,
+      });
+
+    expect(res.status).toBe(200);
+    expect(notifyToolDefinitionsChanged).toHaveBeenCalledWith(42, 7, change);
   });
 
   it("rejects a valid-key request missing type/organization_id with 400", async () => {

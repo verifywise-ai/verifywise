@@ -20,8 +20,11 @@ from services.mcp_proxy_service import (
     run_discovery,
 )
 from services.mcp_oauth_discovery import OAuthDiscoveryError, discover_token_endpoint
+from services.mcp_tool_definitions import ALERT, HOLD, ON_TOOL_CHANGE
 from utils.notifications import config_event, notify_config_change
 from utils.safe_outbound_url import UnsafeOutboundUrlError, assert_safe_outbound_url
+from crud.mcp_tool_definitions import StaleOffer, ToolNotFound, decide_definitions
+from routers.mcp_tools import MAX_ID, json_object, reviewed_hash, stale_offer_response
 import crud.mcp_servers as mcp_servers_crud
 
 logger = logging.getLogger(__name__)
@@ -42,7 +45,7 @@ def _validate_slug(slug: str) -> None:
         )
 
 
-SKIPPED = {"status": "skipped", "tools_discovered": 0, "changes": None, "error": None}
+SKIPPED = {"status": "skipped", "tools_discovered": 0, "changes": None, "review": None, "error": None}
 
 # Only an approved server is discovered and serves tools to agents.
 APPROVED = "active"
@@ -50,6 +53,34 @@ REVIEW_NOTES_MAX = 1000
 APPROVAL_FIELDS = (
     "approval_status", "submitted_by", "submitted_at", "reviewed_by", "reviewed_at", "review_notes",
 )
+
+
+def _check_on_tool_change(body: dict) -> None:
+    if "on_tool_change" in body and body["on_tool_change"] not in ON_TOOL_CHANGE:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid on_tool_change. Must be one of: {', '.join(ON_TOOL_CHANGE)}",
+        )
+
+
+_ON_TOOL_CHANGE_LABELS = {HOLD: "hold until approved", ALERT: "alert and keep the approved version"}
+
+
+def _tool_change_mode_event(server_id: int, name: Optional[str], old_mode: str, new_mode: str) -> dict:
+    """Config-change event for a switch of on_tool_change. The backend turns
+    action 'tool_change_mode_changed' with oldMode and newMode into readable text."""
+    labels = _ON_TOOL_CHANGE_LABELS
+    return {
+        **config_event(
+            "mcp_server",
+            "tool_change_mode_changed",
+            name,
+            server_id,
+            detail=f"When a tool changes: {labels[old_mode]} to {labels[new_mode]}",
+        ),
+        "oldMode": old_mode,
+        "newMode": new_mode,
+    }
 
 
 def _viewer(request: Request) -> dict:
@@ -171,6 +202,7 @@ async def create_mcp_server(request: Request) -> Any:
     user_id = get_user_id(request)
 
     body = await _validated_new_server(request)
+    _check_on_tool_change(body)
     body["created_by"] = user_id
     body["approval_status"] = APPROVED
     server = await _insert_server(org_id, body)
@@ -178,12 +210,20 @@ async def create_mcp_server(request: Request) -> Any:
     await notify_config_change(
         org_id,
         user_id,
-        config_event("mcp_server", "created", server.get("name"), server["id"]),
+        config_event(
+            "mcp_server",
+            "created",
+            server.get("name"),
+            server["id"],
+            detail=f"When a tool changes: {_ON_TOOL_CHANGE_LABELS[body.get('on_tool_change') or HOLD]}",
+        ),
     )
 
     discovery = SKIPPED
     if server.get("is_active", True):
-        discovery = await run_discovery(org_id, server, ON_SAVE_DISCOVERY_SECONDS)
+        discovery = await run_discovery(
+            org_id, server, ON_SAVE_DISCOVERY_SECONDS, actor_user_id=user_id
+        )
     server = await mcp_servers_crud.get_mcp_server(org_id, server["id"]) or server
     return {"server": _present(server, request), "discovery": discovery}
 
@@ -198,6 +238,8 @@ async def submit_mcp_server(request: Request) -> Any:
     user_id = get_user_id(request)
 
     body = await _validated_new_server(request)
+    # Only an Admin may choose the weaker mode, so a submission starts on hold.
+    body.pop("on_tool_change", None)
     body["created_by"] = user_id
     body["approval_status"] = "pending_review"
     body["submitted_by"] = user_id
@@ -273,7 +315,9 @@ async def approve_mcp_server(server_id: int, request: Request) -> Any:
 
     discovery = SKIPPED
     if updated.get("is_active", True):
-        discovery = await run_discovery(org_id, updated, ON_SAVE_DISCOVERY_SECONDS)
+        discovery = await run_discovery(
+            org_id, updated, ON_SAVE_DISCOVERY_SECONDS, actor_user_id=user_id
+        )
     updated = await mcp_servers_crud.get_mcp_server(org_id, server_id) or updated
     return {"server": _present(updated, request), "discovery": discovery}
 
@@ -329,6 +373,8 @@ async def update_mcp_server(server_id: int, request: Request) -> Any:
     if slug is not None:
         _validate_slug(slug)
 
+    _check_on_tool_change(body)
+
     if "url" in body:
         body["url"] = _safe_url(body["url"])
 
@@ -381,11 +427,23 @@ async def update_mcp_server(server_id: int, request: Request) -> Any:
     if not updated:
         raise HTTPException(status_code=500, detail="Failed to update MCP server")
 
-    await notify_config_change(
-        org_id,
-        user_id,
-        config_event("mcp_server", "updated", updated.get("name"), server_id),
-    )
+    old_mode = existing.get("on_tool_change") or HOLD
+    new_mode = body.get("on_tool_change", old_mode)
+    mode_changed = new_mode != old_mode
+    if not mode_changed or body.keys() - {"on_tool_change"}:
+        await notify_config_change(
+            org_id,
+            user_id,
+            config_event("mcp_server", "updated", updated.get("name"), server_id),
+        )
+    if mode_changed:
+        # The mode decides whether a changed tool is held, so Admins get a
+        # notice of its own for it.
+        await notify_config_change(
+            org_id,
+            user_id,
+            _tool_change_mode_event(server_id, updated.get("name"), old_mode, new_mode),
+        )
 
     discovery = SKIPPED
     if (
@@ -393,7 +451,9 @@ async def update_mcp_server(server_id: int, request: Request) -> Any:
         and updated.get("approval_status") == APPROVED
         and (connection_changed or enabling)
     ):
-        discovery = await run_discovery(org_id, updated, ON_SAVE_DISCOVERY_SECONDS)
+        discovery = await run_discovery(
+            org_id, updated, ON_SAVE_DISCOVERY_SECONDS, actor_user_id=user_id
+        )
     updated = await mcp_servers_crud.get_mcp_server(org_id, server_id) or updated
     return {"server": _present(updated, request), "discovery": discovery}
 
@@ -435,11 +495,65 @@ async def discover_server_tools(server_id: int, request: Request) -> Any:
     if server.get("approval_status") != APPROVED:
         raise HTTPException(status_code=409, detail="This server is not approved")
 
-    result = await run_discovery(org_id, server, MANUAL_DISCOVERY_SECONDS)
+    result = await run_discovery(
+        org_id, server, MANUAL_DISCOVERY_SECONDS, actor_user_id=get_user_id(request)
+    )
     if result["status"] != "success":
         raise HTTPException(status_code=502, detail=result["error"])
     return {
         "status": "success",
         "tools_discovered": result["tools_discovered"],
         "changes": result["changes"],
+        "review": result["review"],
     }
+
+
+def _reviewed_tools(body: dict) -> list[dict]:
+    """The reviewed tools from the body, each once, or 400."""
+    tools = body.get("tools")
+    if not isinstance(tools, list) or not tools:
+        raise HTTPException(status_code=400, detail="tools must be a list with at least one tool")
+    decisions: dict[int, dict] = {}
+    for tool in tools:
+        if not isinstance(tool, dict):
+            raise HTTPException(status_code=400, detail="Each tool needs tool_id and offered_hash")
+        tool_id = tool.get("tool_id")
+        if type(tool_id) is not int or not 0 < tool_id <= MAX_ID:
+            raise HTTPException(status_code=400, detail="tool_id must be a tool's id")
+        if tool_id in decisions:
+            raise HTTPException(status_code=400, detail=f"Tool {tool_id} is listed twice")
+        decisions[tool_id] = {"tool_id": tool_id, "offered_hash": reviewed_hash(tool)}
+    return list(decisions.values())
+
+
+@router.post("/{server_id}/approve-definitions")
+async def approve_server_definitions(server_id: int, request: Request) -> Any:
+    """Approve the offered definitions of several tools of a server, all or none.
+    409 names the tools whose definition is not the reviewed one."""
+    require_admin(request)
+
+    org_id = get_org_id(request)
+    user_id = get_user_id(request)
+    decisions = _reviewed_tools(await json_object(request))
+
+    server = await mcp_servers_crud.get_mcp_server(org_id, server_id)
+    if not server:
+        raise HTTPException(status_code=404, detail="MCP server not found")
+
+    try:
+        tools = await decide_definitions(
+            org_id, user_id, decisions, approve=True, server_id=server_id
+        )
+    except ToolNotFound:
+        raise HTTPException(status_code=404, detail="Tool not found")
+    except StaleOffer as error:
+        return stale_offer_response(error)
+
+    # One notice for the whole review; the Agent Control log names every tool.
+    detail = "1 tool definition" if len(tools) == 1 else f"{len(tools)} tool definitions"
+    await notify_config_change(
+        org_id,
+        user_id,
+        config_event("mcp_server", "definitions_approved", server["name"], server_id, detail=detail),
+    )
+    return {"tools": tools}

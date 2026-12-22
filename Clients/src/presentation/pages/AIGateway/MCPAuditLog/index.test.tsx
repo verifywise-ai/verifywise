@@ -263,6 +263,69 @@ describe("MCPAuditLogPage", () => {
     expect(screen.getByRole("option", { name: "Denied by reviewer" })).toBeInTheDocument();
   });
 
+  it("lists the tool definition statuses in the status filter", async () => {
+    mockLoad();
+    renderWithProviders(<MCPAuditLogPage />);
+    await screen.findByText("120");
+
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[1]);
+
+    for (const name of [
+      "New tool",
+      "Tool changed",
+      "Tool restored",
+      "Tool approved",
+      "Tool rejected",
+      "Tool removed",
+    ]) {
+      expect(await screen.findByRole("option", { name })).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("option", { name: "Tool changed" }));
+    await waitFor(() =>
+      expect(mockGet).toHaveBeenCalledWith(expect.stringContaining("result_status=tool_changed")),
+    );
+  });
+
+  it("shows hidden characters in the summary of a tool definition row, untranslated", async () => {
+    const text = "Tool no longer offered by Docs: a\u202Eb";
+    mockLoad({
+      logs: [
+        { ...mockLogs[0], id: 8, result_status: "tool_removed", result_summary: text },
+        { ...mockLogs[1], id: 9, result_status: "success", result_summary: "Plain" },
+      ],
+    });
+    renderWithProviders(<MCPAuditLogPage />);
+
+    const summary = await screen.findByText("Tool no longer offered by Docs: a<U+202E>b");
+    expect(summary).toHaveAttribute("translate", "no");
+    expect(screen.getByText("Plain")).not.toHaveAttribute("translate");
+  });
+
+  it("names the system only on a tool definition row without an agent key", async () => {
+    mockLoad({
+      logs: [
+        {
+          ...mockLogs[0],
+          id: 8,
+          agent_key_id: null,
+          agent_key_name: null,
+          result_status: "tool_changed",
+          result_summary: "Changed: description",
+          latency_ms: null,
+        },
+        { ...mockLogs[1], result_summary: "By a deleted key" },
+        { ...mockLogs[0], id: 9, agent_key_id: null, agent_key_name: null },
+      ],
+    });
+    renderWithProviders(<MCPAuditLogPage />);
+
+    const row = (await screen.findByText("Changed: description")).closest("tr");
+    expect(row).toHaveTextContent("Tool changed");
+    expect(row).toHaveTextContent("System");
+    expect(screen.getByText("By a deleted key").closest("tr")).toHaveTextContent("Key #6");
+    expect(screen.getByText("Found 3 results").closest("tr")).not.toHaveTextContent("System");
+  });
+
   it("opens the invocation drawer when a row is clicked", async () => {
     mockLoad();
     renderWithProviders(<MCPAuditLogPage />);

@@ -39,6 +39,13 @@ export const MCP_STATUS_COLORS: Record<string, { bg: string; text: string }> = {
   // A person's decision on a held action, logged when they approve or deny it.
   approval_approved: { bg: vwPalette.status.success.bg, text: vwPalette.status.success.text },
   approval_denied: { bg: vwPalette.status.error.bg, text: vwPalette.status.error.text },
+  // A tool's definition: what a check found, and what an Admin decided.
+  tool_new: { bg: vwPalette.status.warning.bg, text: vwPalette.status.warning.text },
+  tool_changed: { bg: vwPalette.status.warning.bg, text: vwPalette.status.warning.text },
+  tool_restored: { bg: vwPalette.status.success.bg, text: vwPalette.status.success.text },
+  tool_approved: { bg: vwPalette.status.success.bg, text: vwPalette.status.success.text },
+  tool_rejected: { bg: vwPalette.status.error.bg, text: vwPalette.status.error.text },
+  tool_removed: { bg: vwPalette.status.warning.bg, text: vwPalette.status.warning.text },
   // Monitor-only keys: the call went through, so these use softer tones than
   // the blocked / denied / approval colours above.
   would_block: { bg: palette.status.warning.bg, text: palette.status.warning.text },
@@ -55,7 +62,28 @@ const MCP_STATUS_LABELS: Record<string, string> = {
   would_need_approval: "Would need approval",
   approval_approved: "Approved by reviewer",
   approval_denied: "Denied by reviewer",
+  tool_new: "New tool",
+  tool_changed: "Tool changed",
+  tool_restored: "Tool restored",
+  tool_approved: "Tool approved",
+  tool_rejected: "Tool rejected",
+  tool_removed: "Tool removed",
 };
+
+const TOOL_DEFINITION_STATUSES = new Set([
+  "tool_new",
+  "tool_changed",
+  "tool_restored",
+  "tool_approved",
+  "tool_rejected",
+  "tool_removed",
+]);
+
+/**
+ * Whether a log row is about a tool's definition. Such a row is not a tool
+ * call: it has no agent key, arguments or result, only a summary.
+ */
+export const isToolDefinitionStatus = (status: string) => TOOL_DEFINITION_STATUSES.has(status);
 
 /** A stored tool-call status ("approval_required") as screen text ("approval required"). */
 export const formatMcpStatus = (status: string) =>
@@ -75,7 +103,13 @@ export const formatMcpEventType = (type: string) => MCP_STATUS_LABELS[type] ?? t
  * (MCP proxy only).
  */
 export type MonitorOutcomeSource =
-  "guardrail" | "approval_rule" | "tool_acl" | "tool_requires_approval" | "tool_role" | "schema";
+  | "guardrail"
+  | "approval_rule"
+  | "tool_acl"
+  | "tool_requires_approval"
+  | "tool_role"
+  | "schema"
+  | "tool_definition";
 
 /**
  * The decision-provenance line for an invocation: which rule blocked, paused,
@@ -100,6 +134,8 @@ export function describeMcpDecision(
     if (source === "tool_role") return monitor("Would have been blocked by this key's tool roles");
     if (source === "schema")
       return monitor("Would have been blocked: arguments did not match the tool's schema");
+    if (source === "tool_definition")
+      return monitor("Would have been blocked: tool definition not approved");
     return monitor("Would have been blocked by a guardrail");
   }
   if (status === "would_need_approval") {

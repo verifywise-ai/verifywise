@@ -160,6 +160,21 @@ describe("NotificationBell", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/tasks/1");
   });
 
+  it("shows a tools changed notice and opens the tools to review", async () => {
+    mockNotifications = [
+      createNotification({
+        type: "ai_gateway_config_change",
+        title: "Tools changed on Search Server",
+        message: "2 tools are held until an Admin approves them",
+        action_url: "/ai-gateway/mcp/tools?server=3&review=1",
+      }),
+    ];
+    await openPopover();
+    expect(screen.getByText("2 tools are held until an Admin approves them")).toBeInTheDocument();
+    await userEvent.click(screen.getByText("Tools changed on Search Server"));
+    expect(mockNavigate).toHaveBeenCalledWith("/ai-gateway/mcp/tools?server=3&review=1");
+  });
+
   it("opens an old approval request link on that request", async () => {
     mockNotifications = [createNotification({ action_url: "/approval-requests/45" })];
     await openPopover();

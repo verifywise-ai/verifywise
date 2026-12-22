@@ -1,4 +1,4 @@
-import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 
 const mockNavigate = vi.fn();
@@ -181,6 +181,7 @@ describe("MCPServersPage", () => {
         url: "https://new.example.com",
         auth_type: "none",
         description: null,
+        on_tool_change: "hold",
         slug: "my-new-server",
       });
     });
@@ -240,7 +241,7 @@ describe("MCPServersPage", () => {
     fireEvent.change(screen.getByLabelText(/^Server name/), { target: { value: "Bearer Srv" } });
     fireEvent.change(screen.getByLabelText(/^URL/), { target: { value: "https://b.example.com" } });
 
-    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
     fireEvent.click(screen.getByRole("option", { name: "Bearer token" }));
 
     fireEvent.change(screen.getByLabelText(/^Bearer token/), { target: { value: "secret-token" } });
@@ -272,7 +273,7 @@ describe("MCPServersPage", () => {
     fireEvent.change(screen.getByLabelText(/^Server name/), { target: { value: "Key Srv" } });
     fireEvent.change(screen.getByLabelText(/^URL/), { target: { value: "https://k.example.com" } });
 
-    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
     fireEvent.click(screen.getByRole("option", { name: "API key" }));
 
     fireEvent.change(screen.getByLabelText(/^API key/), { target: { value: "abc123" } });
@@ -670,7 +671,7 @@ describe("MCPServersPage", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/^Bearer token/, { selector: "label" }).textContent).not.toContain("*");
 
-    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
     fireEvent.click(await screen.findByRole("option", { name: "API key" }));
 
     expect(screen.queryByText(/Leave blank to keep it/)).not.toBeInTheDocument();
@@ -735,7 +736,7 @@ describe("MCPServersPage", () => {
     }
 
     async function chooseAuth(name: string) {
-      fireEvent.mouseDown(screen.getByRole("combobox"));
+      fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
       fireEvent.click(await screen.findByRole("option", { name }));
     }
 
@@ -1310,5 +1311,250 @@ describe("MCPServersPage server approval", () => {
     fireEvent.click(await screen.findByRole("option", { name: "Rejected" }));
     expect(screen.queryByText("P1")).not.toBeInTheDocument();
     expect(screen.queryByText("A1")).not.toBeInTheDocument();
+  });
+});
+
+describe("MCPServersPage tool definition checks", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    auth.role = "Admin";
+    auth.userId = null;
+  });
+
+  const HOLD = "Hold the tool until it is approved";
+  const ALERT = "Alert and keep the approved version";
+  const ALERT_NOTE =
+    "Changed tools keep running on the approved version until you review them. After you reject a change, the tool is held on every later change until you approve one.";
+
+  async function load(overrides: Record<string, any> = {}) {
+    mockGet.mockResolvedValue({ data: { servers: [makeServer(overrides)] } });
+    renderWithProviders(<MCPServersPage />, { route: "/ai-gateway/mcp/servers" });
+    await screen.findByText("Search Server");
+  }
+
+  const modeSelect = () => within(screen.getByTestId("select-on-tool-change"));
+
+  function chooseMode(name: string) {
+    fireEvent.mouseDown(modeSelect().getByRole("combobox"));
+    fireEvent.click(screen.getByRole("option", { name }));
+  }
+
+  it("holds changed tools by default and explains the alert option when it is chosen", async () => {
+    mockPost.mockResolvedValue({ data: {} });
+    await load();
+    fireEvent.click(screen.getByRole("button", { name: "Add server" }));
+
+    expect(screen.getByText("When a tool changes")).toBeInTheDocument();
+    expect(modeSelect().getByText(HOLD)).toBeInTheDocument();
+    expect(screen.getByText("New tools always wait for approval.")).toBeInTheDocument();
+    expect(screen.queryByText(ALERT_NOTE)).not.toBeInTheDocument();
+
+    chooseMode(ALERT);
+    expect(screen.getByText(ALERT_NOTE)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^Server name/), { target: { value: "New one" } });
+    fireEvent.change(screen.getByLabelText(/^URL/), { target: { value: "https://n.example.com" } });
+    const buttons = screen.getAllByRole("button", { name: "Add server" });
+    fireEvent.click(buttons[buttons.length - 1]);
+
+    await waitFor(() =>
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/mcp/servers",
+        expect.objectContaining({ on_tool_change: "alert" }),
+      ),
+    );
+  });
+
+  it("preselects the stored setting on edit and sends the new one", async () => {
+    mockPatch.mockResolvedValue({ data: {} });
+    await load({ on_tool_change: "alert" });
+    fireEvent.click(screen.getByText("Search Server"));
+
+    expect(modeSelect().getByText(ALERT)).toBeInTheDocument();
+    chooseMode(HOLD);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() =>
+      expect(mockPatch).toHaveBeenCalledWith(
+        "/ai-gateway/mcp/servers/1",
+        expect.objectContaining({ on_tool_change: "hold" }),
+      ),
+    );
+  });
+
+  it("leaves the setting out of an edit that does not change it", async () => {
+    mockPatch.mockResolvedValue({ data: {} });
+    await load({ on_tool_change: "alert" });
+    fireEvent.click(screen.getByText("Search Server"));
+    fireEvent.change(screen.getByLabelText(/^Description/), { target: { value: "New text" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(mockPatch).toHaveBeenCalled());
+    expect(mockPatch.mock.calls[0][1]).toMatchObject({ description: "New text" });
+    expect(mockPatch.mock.calls[0][1]).not.toHaveProperty("on_tool_change");
+  });
+
+  it("neither shows the setting to an Editor nor sends it with a submission", async () => {
+    auth.role = "Editor";
+    mockPost.mockResolvedValue({ data: {} });
+    await load();
+    fireEvent.click(screen.getByRole("button", { name: "Submit server" }));
+    expect(screen.queryByText("When a tool changes")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("select-on-tool-change")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^Server name/), { target: { value: "Ed" } });
+    fireEvent.change(screen.getByLabelText(/^URL/), { target: { value: "https://e.example.com" } });
+    const buttons = screen.getAllByRole("button", { name: "Submit server" });
+    fireEvent.click(buttons[buttons.length - 1]);
+
+    await waitFor(() => expect(mockPost).toHaveBeenCalled());
+    expect(mockPost.mock.calls[0][1]).not.toHaveProperty("on_tool_change");
+  });
+
+  it.each([1, 3])("links %i to review to the filtered tools page for every role", async (count) => {
+    auth.role = "Auditor";
+    await load({ id: 3, tools_to_review: count });
+    fireEvent.click(screen.getByRole("button", { name: `${count} to review` }));
+    expect(mockNavigate).toHaveBeenCalledWith("/ai-gateway/mcp/tools?server=3&review=1", {
+      state: { from: "mcp-servers" },
+    });
+  });
+
+  it("shows no review link when nothing waits for review", async () => {
+    await load({ tools_to_review: 0 });
+    expect(screen.queryByText(/to review/)).not.toBeInTheDocument();
+  });
+
+  it("shows when the tools were last checked", async () => {
+    await load({
+      baseline_at: "2025-01-01T00:00:00Z",
+      last_tool_check_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+    });
+    expect(screen.getByText("Tools checked 5 minutes ago")).toBeInTheDocument();
+  });
+
+  it("says never checked when a server with approved tools has had no check yet", async () => {
+    await load({ baseline_at: "2025-01-01T00:00:00Z", last_tool_check_at: null });
+    expect(screen.getByText("Never checked")).toBeInTheDocument();
+  });
+
+  it("asks for a discovery only on an approved, active server without a first approval", async () => {
+    const none = { baseline_at: null, last_tool_check_at: null };
+    mockGet.mockResolvedValue({
+      data: {
+        servers: [
+          makeServer({ ...none }),
+          makeServer({ ...none, id: 2, name: "Off", is_active: false }),
+          makeServer({ ...none, id: 3, name: "Waiting", approval_status: "pending_review" }),
+        ],
+      },
+    });
+    renderWithProviders(<MCPServersPage />, { route: "/ai-gateway/mcp/servers" });
+    const hint = await screen.findAllByText("Run Discover tools to approve this server's tools");
+    expect(hint).toHaveLength(1);
+    expect(hint[0].closest("tr")).toHaveTextContent("Search Server");
+    expect(screen.queryByText("Never checked")).not.toBeInTheDocument();
+  });
+
+  it("still asks for a discovery after one that found no tools", async () => {
+    await load({ baseline_at: null, last_tool_check_at: "2025-01-01T00:00:00Z" });
+    expect(
+      screen.getByText("Run Discover tools to approve this server's tools"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Tools checked/)).not.toBeInTheDocument();
+  });
+
+  it("tells other roles that an Admin has to run Discover tools", async () => {
+    auth.role = "Auditor";
+    await load({ baseline_at: null, last_tool_check_at: null });
+    expect(screen.getByText("Waiting for an Admin to run Discover tools")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Run Discover tools to approve this server's tools"),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [3, "8 tools found. 3 tools need review"],
+    [1, "8 tools found. 1 tool needs review"],
+    [0, null],
+  ])("names %i tools to review after approving a server", async (needs_review, body) => {
+    mockPost.mockResolvedValue({
+      data: {
+        discovery: {
+          status: "success",
+          tools_discovered: 8,
+          review: { needs_review },
+          error: null,
+        },
+      },
+    });
+    await load({ approval_status: "pending_review" });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(await screen.findByText("Server approved")).toBeInTheDocument();
+    if (body) expect(screen.getByText(body)).toBeInTheDocument();
+    else expect(screen.queryByText(/needs? review/)).not.toBeInTheDocument();
+  });
+
+  it("warns when the tools of an approved server could not be read", async () => {
+    mockPost.mockResolvedValue({
+      data: { discovery: { status: "failed", tools_discovered: 0, error: "<b>No</b> tool list" } },
+    });
+    await load({ approval_status: "pending_review" });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(
+      await screen.findByText(
+        "Server approved. Its tools could not be read: <b>No</b> tool list. Run Discover tools to try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Server approved")).not.toBeInTheDocument();
+  });
+
+  it("marks only a server on the alert setting", async () => {
+    mockGet.mockResolvedValue({
+      data: {
+        servers: [
+          makeServer({ on_tool_change: "hold" }),
+          makeServer({ id: 2, name: "Weaker", on_tool_change: "alert" }),
+        ],
+      },
+    });
+    renderWithProviders(<MCPServersPage />, { route: "/ai-gateway/mcp/servers" });
+    const chip = await screen.findByText("Alert only");
+    expect(chip.closest("tr")).toHaveTextContent("Weaker");
+  });
+
+  const changes = { added: 2, removed: 0, changed: 1, unchanged: 5 };
+
+  it.each([
+    [{ changes, review: { needs_review: 3 } }, "2 new, 1 changed. 3 tools need review"],
+    [{ changes, review: { needs_review: 1 } }, "2 new, 1 changed. 1 tool needs review"],
+    [{ changes, review: { needs_review: 0 } }, "2 new, 1 changed"],
+    [{ changes, review: null }, "2 new, 1 changed"],
+    [{ review: { needs_review: 2 } }, "2 tools need review"],
+  ])("adds the tools to review to the Discover tools message (%#)", async (reply, body) => {
+    mockPost.mockResolvedValue({ data: { status: "success", tools_discovered: 8, ...reply } });
+    await load();
+    fireEvent.click(screen.getByRole("button", { name: "Discover tools" }));
+    expect(await screen.findByText(body)).toBeInTheDocument();
+  });
+
+  it("adds the tools to review to the message after a save", async () => {
+    mockPatch.mockResolvedValue({
+      data: {
+        server: makeServer(),
+        discovery: {
+          status: "success",
+          tools_discovered: 8,
+          changes,
+          review: { needs_review: 3 },
+          error: null,
+        },
+      },
+    });
+    await load();
+    fireEvent.click(screen.getByText("Search Server"));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Server saved")).toBeInTheDocument();
+    expect(screen.getByText("2 new, 1 changed. 3 tools need review")).toBeInTheDocument();
   });
 });

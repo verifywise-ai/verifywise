@@ -413,6 +413,10 @@ Note: Migrations run automatically on service startup via the `start` script. Ma
 docker compose exec backend npx sequelize db:migrate:undo
 ```
 
+### Connection poolers and the AI Gateway
+
+The AI Gateway checks MCP tool definitions every 10 minutes and holds a Postgres session advisory lock on a dedicated connection, so that only one gateway process runs the check at a time. A pooler in transaction mode (for example PgBouncer) between the gateway and Postgres breaks that lock. Connect the gateway to the database directly, or use session pooling.
+
 ### Database backup
 
 ```bash

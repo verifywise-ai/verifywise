@@ -86,7 +86,8 @@ def fakes(monkeypatch):
         state.refs_asked = (org_id, slug)
         return list(state.refs)
 
-    async def discover(org_id, server, budget):
+    async def discover(org_id, server, budget, *, actor_user_id):
+        state.discovery_actor = actor_user_id
         state.discovery.append(server["id"])
         return OK
 
@@ -190,6 +191,7 @@ class TestReview:
         out = await router.approve_mcp_server(9, _request())
         assert fakes.approvals == [(1, 9, "active", 7, None)]
         assert fakes.discovery == [9]
+        assert fakes.discovery_actor == 7
         assert out["discovery"] == OK
         assert [e["action"] for e in _events(fakes)] == ["approved"]
 

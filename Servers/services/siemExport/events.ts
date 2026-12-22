@@ -203,11 +203,24 @@ function redactMessages(messages: unknown): unknown {
   });
 }
 
+/**
+ * Agent Control statuses that need a look: a refused call, a tool definition not
+ * accepted, or a tool its server no longer offers.
+ */
+const WARNING_AGENT_STATUSES: ReadonlySet<unknown> = new Set([
+  "blocked",
+  "approval_denied",
+  "tool_new",
+  "tool_changed",
+  "tool_rejected",
+  "tool_removed",
+]);
+
 function severityOf(source: SiemSource, row: Record<string, unknown>): "INFO" | "WARNING" {
   if (source === "guardrail_decision" && row.action_taken === "blocked") return "WARNING";
   if (
     (source === "agent_action" || source === "agent_action_final") &&
-    (row.result_status === "blocked" || row.result_status === "approval_denied")
+    WARNING_AGENT_STATUSES.has(row.result_status)
   ) {
     return "WARNING";
   }
