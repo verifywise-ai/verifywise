@@ -241,7 +241,8 @@ async def approve_definition(
 ) -> None:
     """Make a definition the approved and offered one of its tool. An older
     approval no longer counts, and what was announced before may be announced
-    again. Rejections stay."""
+    again. Rejections stay. The definition no longer counts as accepted at the
+    upgrade, as a person has approved it now."""
     await db.execute(
         text("""
             UPDATE ai_gateway_mcp_tool_definitions
@@ -256,7 +257,7 @@ async def approve_definition(
     await db.execute(
         text("""
             UPDATE ai_gateway_mcp_tool_definitions
-            SET decision = 'approved', decided_by = :user_id, decided_at = NOW()
+            SET decision = 'approved', decided_by = :user_id, decided_at = NOW(), from_upgrade = FALSE
             WHERE organization_id = :org_id AND id = :definition_id AND tool_id = :tool_id
         """),
         {

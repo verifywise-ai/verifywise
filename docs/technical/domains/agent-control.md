@@ -603,8 +603,8 @@ without one.
 
 `a0027` accepts the tools a server already has: each gets one approved definition with no hash
 and no `decided_by`, and servers with tools get `baseline_at`. The migration sets
-`ai_gateway_mcp_tool_definitions.from_upgrade` on these rows and nothing changes it later. A server with no tools gets no
-baseline and waits for an Admin's discovery. Only description and input schema were stored, so on
+`ai_gateway_mcp_tool_definitions.from_upgrade` on these rows; only an Admin's approval of that
+definition clears it. A server with no tools gets no baseline and waits for an Admin's discovery. Only description and input schema were stored, so on
 the first discovery after the upgrade a tool whose description and input schema match (empty
 equals missing) has the hash and other fields filled in without a review or a log row. Otherwise
 it is `changed`. A downgrade deactivates tools that are held or blocked before it drops the

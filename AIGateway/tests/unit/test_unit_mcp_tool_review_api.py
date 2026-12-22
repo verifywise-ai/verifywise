@@ -388,6 +388,14 @@ class TestStatements:
         assert "decision IS DISTINCT FROM 'rejected'" in sql
         assert params == {"org_id": ORG, "tool_id": 2, "definition_id": 3}
 
+    async def test_approving_clears_the_upgrade_mark_of_that_definition_only(self):
+        session = FakeSession()
+        await defs.approve_definition(session, ORG, 2, 3, ADMIN, "", {})
+        [(sql, params)] = [(" ".join(s.split()), p) for s, p in session.queries if "from_upgrade" in s]
+        assert "SET decision = 'approved'" in sql and "from_upgrade = FALSE" in sql
+        assert "organization_id = :org_id AND id = :definition_id AND tool_id = :tool_id" in sql
+        assert params == {"org_id": ORG, "tool_id": 2, "definition_id": 3, "user_id": ADMIN}
+
     async def test_open_requests_of_the_tool_end_now(self):
         session = FakeSession()
         await approvals.end_open_requests(session, ORG, 2)

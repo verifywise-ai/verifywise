@@ -428,6 +428,44 @@ async def test_accepted_at_upgrade_is_read_from_the_approved_definition(env):
     assert [t["from_upgrade"] for t in await tools.get_tools_by_server(env.org, env.server)] == [True]
 
 
+async def test_an_admins_approval_ends_accepted_at_upgrade(env):
+    import crud.mcp_tools as tools
+    from routers.mcp_tools import _present
+
+    async def accepted_at_upgrade():
+        [tool] = await tools.get_all_tools(env.org)
+        return _present(tool, True)["accepted_at_upgrade"]
+
+    [tool] = await env.rows(
+        "INSERT INTO ai_gateway_mcp_tools (organization_id, server_id, tool_name, description, input_schema) "
+        "VALUES (:org, :server, 't', 'v1', '{}') RETURNING id"
+    )
+    # As migration a0027 leaves it: approved, without a hash.
+    await env.rows(
+        "WITH d AS (INSERT INTO ai_gateway_mcp_tool_definitions "
+        "(organization_id, tool_id, definition, decision, decided_at, from_upgrade) "
+        "SELECT organization_id, id, jsonb_build_object('name', tool_name, 'description', description, "
+        "'inputSchema', input_schema), 'approved', NOW(), TRUE FROM ai_gateway_mcp_tools WHERE id = :id RETURNING id) "
+        "UPDATE ai_gateway_mcp_tools SET approved_definition_id = d.id, offered_definition_id = d.id "
+        "FROM d WHERE ai_gateway_mcp_tools.id = :id",
+        id=tool["id"],
+    )
+    await env.rows("UPDATE ai_gateway_mcp_servers SET baseline_at = NOW() WHERE id = :server")
+    upgraded = (await env.tool())["approved_definition_id"]
+
+    await env.discover(_tool("v1", inputSchema={}))  # the regular check fills in the hash
+    assert (await env.definitions())["v1"]["definition_hash"]
+    assert await accepted_at_upgrade() is True
+
+    await env.discover(_tool("v2", inputSchema={}))
+    await env.decide("t")
+    assert await accepted_at_upgrade() is False
+    await env.discover(_tool("v1", inputSchema={}))
+    await env.decide("t")
+    assert (await env.tool())["approved_definition_id"] == upgraded
+    assert await accepted_at_upgrade() is False
+
+
 async def test_approving_over_an_upgraded_definition(env):
     await env.discover(actor=env.user)
     await env.rows(
