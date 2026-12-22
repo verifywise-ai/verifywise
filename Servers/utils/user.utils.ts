@@ -42,6 +42,7 @@ import { formatEntityFieldChanges, recordEntityFieldChangeBulk } from "./changeH
 import { runInSavepoint } from "../config/changeHistory.config";
 import logger, { logStructuredError } from "./logger/fileLogger";
 import { revokeUserOrganizationTokens } from "./refreshToken.utils";
+import { invalidateAuthContextAfterCommit } from "./authContext.utils";
 
 /**
  * Retrieves all users from the database.
@@ -683,6 +684,7 @@ export const removeUserFromOrganizationQuery = async (
      RETURNING id`,
     { replacements: { id }, type: QueryTypes.SELECT, transaction },
   )) as { id: number }[];
+  await invalidateAuthContextAfterCommit(transaction, [id]);
   return { removed: true, accountDeleted: deleted.length > 0 };
 };
 
@@ -714,6 +716,9 @@ export const deleteUserAccountQuery = async (
     type: QueryTypes.SELECT,
     transaction,
   })) as { id: number }[];
+  if (deleted.length > 0) {
+    await invalidateAuthContextAfterCommit(transaction, [id]);
+  }
   return deleted.length > 0;
 };
 
@@ -958,4 +963,5 @@ export const deleteDemoUsersQuery = async (
        AND NOT verifywise.user_has_organization_membership(u.id)`,
     { replacements: { userIds }, transaction },
   );
+  await invalidateAuthContextAfterCommit(transaction, userIds);
 };

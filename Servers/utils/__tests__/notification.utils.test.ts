@@ -10,7 +10,11 @@ jest.mock("../notificationAudit.utils", () => ({
 import { sequelize } from "../../database/db";
 import { recordNotificationSent } from "../notificationAudit.utils";
 import { asyncLocalStorage } from "../context/context";
-import { createNotificationQuery, createBulkNotificationsQuery } from "../notification.utils";
+import {
+  createNotificationQuery,
+  createBulkNotificationsQuery,
+  getNotificationsQuery,
+} from "../notification.utils";
 
 const query = sequelize.query as unknown as jest.Mock<(...a: any[]) => Promise<any>>;
 const record = recordNotificationSent as unknown as jest.Mock;
@@ -156,5 +160,49 @@ describe("notification audit entries", () => {
     );
     expect(requestTx.afterCommit).not.toHaveBeenCalled();
     expect(explicitTx.afterCommit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("getNotificationsQuery", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("returns one bounded page with the total of the whole list", async () => {
+    query.mockResolvedValueOnce([
+      { id: 2, title: "b", total_count: "7" },
+      { id: 1, title: "a", total_count: "7" },
+    ]);
+
+    const page = await getNotificationsQuery(5, 2, { limit: 5000, offset: 0 });
+
+    const [sql, opts] = query.mock.calls[0] as [string, any];
+    expect(sql).toContain("organization_id = :organizationId AND user_id = :userId");
+    expect(sql).toContain("ORDER BY created_at DESC, id DESC");
+    expect(opts.replacements).toMatchObject({ organizationId: 2, userId: 5, limit: 1000 });
+    expect(page).toMatchObject({ total: 7, limit: 1000, offset: 0, hasMore: true });
+    expect(page.notifications).toHaveLength(2);
+    expect(page.notifications[0]).not.toHaveProperty("total_count");
+  });
+
+  it("still reports the real total for a page past the end", async () => {
+    query.mockResolvedValueOnce([]).mockResolvedValueOnce([{ count: "7" }]);
+
+    const page = await getNotificationsQuery(5, 2, { is_read: false, limit: 10, offset: 20 });
+
+    const [countSql, opts] = query.mock.calls[1] as [string, any];
+    expect(countSql).toContain("organization_id = :organizationId AND user_id = :userId");
+    expect(countSql).toContain("is_read = :is_read");
+    expect(opts.replacements).toMatchObject({ organizationId: 2, userId: 5, is_read: false });
+    expect(page).toMatchObject({ notifications: [], total: 7, hasMore: false });
+  });
+
+  it("does not count again when the first page is empty", async () => {
+    query.mockResolvedValueOnce([]);
+
+    const page = await getNotificationsQuery(5, 2);
+
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(page.total).toBe(0);
   });
 });

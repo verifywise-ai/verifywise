@@ -31,17 +31,15 @@
 import { NextFunction, Request, Response } from "express";
 import { getTokenPayload } from "../utils/jwt.utils";
 import { STATUS_CODE } from "../utils/statusCode.utils";
-import { getUserByIdQuery } from "../utils/user.utils";
 import { asyncLocalStorage, readClientDateHeader } from "../utils/context/context";
 import { getTenantHash } from "../tools/getTenantHash";
-import { getRoleNameById } from "../utils/roleMap";
 import {
   getActiveApiTokenByHashQuery,
   hashApiToken,
   touchApiTokenLastUsedQuery,
 } from "../utils/tokens.utils";
 import { rlsEnforcement } from "./rls.middleware";
-import { isUserSuperAdmin } from "../utils/superAdmin.utils";
+import { getCachedAuthContext } from "../utils/authContext.utils";
 import { bearerTokenOf, requestTokenOf } from "../utils/requestToken.utils";
 import { activeGrantForAccessToken } from "../mcp/oauth";
 import { touchGrantLastUsedQuery } from "../utils/mcpOAuth.utils";
@@ -219,18 +217,15 @@ async function authenticate(
     // login, and is valid only while they are still a member of it.
     const isPureSuperAdminToken =
       decoded.organizationId === null || decoded.organizationId === undefined;
-    const user = isPureSuperAdminToken
-      ? await getUserByIdQuery(decoded.id)
-      : await getUserByIdQuery(decoded.id, null, decoded.organizationId);
-    if (!user) {
-      // A correctly-signed, unexpired token can still reference a user that no
-      // longer exists (deleted account, or a token minted against a different
-      // database): 401. An existing user removed from the organization: 403.
-      if (!isPureSuperAdminToken && (await getUserByIdQuery(decoded.id))) {
-        return res
-          .status(403)
-          .json(STATUS_CODE[403](req.t!("User does not belong to this organization")));
-      }
+    // Existence, membership and the super-admin flag from one joined query,
+    // cached in Redis for 30s and dropped at once when any of them changes.
+    // The role name is read live from the role map.
+    const authContext = await getCachedAuthContext(
+      decoded.id,
+      isPureSuperAdminToken ? null : decoded.organizationId,
+    );
+    if (!authContext) {
+      // A correctly-signed, unexpired token referencing a deleted user: 401.
       return res.status(401).json(
         STATUS_CODE[401]({
           message: req.t!("Unauthorized **"),
@@ -240,19 +235,19 @@ async function authenticate(
 
     if (isPureSuperAdminToken) {
       // Superadmin is the super_admins row, never the missing organization.
-      if (!(await isUserSuperAdmin(decoded.id))) {
+      if (!authContext.is_super_admin) {
         return res.status(403).json(STATUS_CODE[403](req.t!("Not allowed to access")));
       }
       req.userId = decoded.id;
       req.role = decoded.roleName;
       req.isSuperAdmin = true;
     } else {
-      // Validate the role in this organization hasn't changed since the token
-      // was issued. The expected role name is sourced live from the roles
-      // table (cached, TTL 60s, invalidated on role CRUD) so adding/renaming a
-      // role doesn't need a code change.
-      const expectedRoleName = await getRoleNameById(user.role_id!);
-      if (decoded.roleName !== expectedRoleName) {
+      if (authContext.role_id === null) {
+        return res
+          .status(403)
+          .json(STATUS_CODE[403](req.t!("User does not belong to this organization")));
+      }
+      if (decoded.roleName !== authContext.role_name) {
         return res.status(403).json(STATUS_CODE[403](req.t!("Not allowed to access")));
       }
 
@@ -261,9 +256,7 @@ async function authenticate(
       req.organizationId = decoded.organizationId;
       // tenantHash is the cache-key seed derived from organizationId.
       req.tenantHash = getTenantHash(decoded.organizationId);
-      // Elected SuperAdmin overlay: checked per request so grants/revokes
-      // take effect without a token refresh.
-      req.isSuperAdmin = await isUserSuperAdmin(decoded.id);
+      req.isSuperAdmin = authContext.is_super_admin;
     }
     req.authMethod = apiTokenRowId !== null ? "api_token" : "session";
     // For the MCP call log (mcp/callLog.ts): which connection or token it was.

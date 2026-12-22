@@ -24,7 +24,7 @@ const fetchNotifications = async (
   try {
     const userId = params._userId || 0;
 
-    const notifications = await getNotificationsQuery(userId, organizationId, {
+    const { notifications } = await getNotificationsQuery(userId, organizationId, {
       is_read: params.is_read,
       limit: params.limit || 50,
       offset: params.offset || 0,

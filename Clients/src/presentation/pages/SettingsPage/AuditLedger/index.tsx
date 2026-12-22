@@ -147,6 +147,7 @@ export default function AuditLedger() {
         {
           entity_type: filters.entity_type || undefined,
           entry_type: filters.entry_type || undefined,
+          user_name: filters.searchUser.trim() || undefined,
         },
         controller.signal,
       );
@@ -476,7 +477,9 @@ export default function AuditLedger() {
                     >
                       {filters.searchUser ? (
                         <>
-                          Showing {entries.length} matching of {total.toLocaleString()} entries
+                          Showing {Math.min(page * rowsPerPage + 1, total)}–
+                          {Math.min((page + 1) * rowsPerPage, total)} of {total.toLocaleString()}{" "}
+                          matching entries
                         </>
                       ) : (
                         <>

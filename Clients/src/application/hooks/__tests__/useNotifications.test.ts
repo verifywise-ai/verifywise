@@ -337,12 +337,20 @@ describe("useNotifications", () => {
         { ...mockNotification, id: 3, title: "Third" },
       ];
       vi.mocked(apiServices.get).mockResolvedValueOnce({
-        data: { data: pageNotifications },
+        data: {
+          data: {
+            notifications: pageNotifications,
+            total: 3,
+            limit: 10,
+            offset: 1,
+            hasMore: false,
+          },
+        },
       } as any);
 
       await act(() => result.current.loadMore());
 
-      expect(apiServices.get).toHaveBeenCalledWith("/notifications?limit=10&offset=1");
+      expect(apiServices.get).toHaveBeenCalledWith("/v1/notifications?limit=10&offset=1");
       await waitFor(() => {
         expect(result.current.notifications).toHaveLength(3);
         expect(result.current.hasMore).toBe(false);
@@ -391,7 +399,15 @@ describe("useNotifications", () => {
       });
 
       vi.mocked(apiServices.get).mockResolvedValueOnce({
-        data: { data: [mockNotification, { ...mockNotification, id: 2 }] },
+        data: {
+          data: {
+            notifications: [mockNotification, { ...mockNotification, id: 2 }],
+            total: 2,
+            limit: 10,
+            offset: 1,
+            hasMore: false,
+          },
+        },
       } as any);
 
       await act(() => result.current.loadMore());
