@@ -16,7 +16,10 @@ import { withdrawApprovalRequestQuery } from "./approvalRequest.utils";
 import { ApprovalRequestStatus } from "../domain.layer/enums/approval-workflow.enum";
 import { recordEntityDeletion } from "./changeHistory.base.utils";
 import { findUserFieldOutsideOrganization } from "./user.utils";
-import { ValidationException } from "../domain.layer/exceptions/custom.exception";
+import {
+  ConflictException,
+  ValidationException,
+} from "../domain.layer/exceptions/custom.exception";
 import { calculateVendorRiskScore } from "./vendorScorecard.utils";
 
 /**
@@ -651,6 +654,29 @@ export const deleteVendorByIdQuery = async (
     { replacements: { organizationId, id }, type: QueryTypes.SELECT, transaction },
   );
   if (!vendorRow) return false;
+
+  // Assessment data is never removed by default, so a vendor with assessments stays. The
+  // foreign key (vendor_assessments.vendor_id, no ON DELETE action) would refuse the delete
+  // anyway; this words the refusal. The vendor row is locked, and a new assessment needs a
+  // lock on it too, so the count cannot change before the delete.
+  const assessmentCount = await sequelize.query<{ count: number }>(
+    `SELECT COUNT(*)::int AS count FROM vendor_assessments
+      WHERE organization_id = :organizationId AND vendor_id = :id`,
+    { replacements: { organizationId, id }, type: QueryTypes.SELECT, transaction },
+  );
+  const assessments = assessmentCount[0]?.count ?? 0;
+  if (assessments > 0) {
+    throw new ConflictException(
+      `This vendor has ${assessments} assessments and cannot be deleted`,
+      "vendor",
+      undefined,
+      {
+        i18nKey: "This vendor has {count} assessments and cannot be deleted",
+        i18nVars: { count: assessments },
+        metadata: { assessments },
+      },
+    );
+  }
 
   await deleteVendorRisksForVendorQuery(id, organizationId, transaction, deletedBy);
   for (const sql of VENDOR_LEFTOVERS) {

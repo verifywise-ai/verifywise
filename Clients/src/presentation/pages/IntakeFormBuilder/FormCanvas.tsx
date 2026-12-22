@@ -1,12 +1,19 @@
-import { useState, useRef, useEffect, forwardRef, useImperativeHandle } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  forwardRef,
+  useImperativeHandle,
+  type ReactNode,
+} from "react";
 import { Box, Typography, IconButton, Tooltip, useTheme } from "@mui/material";
 import { Check, X, User, Mail, LayoutTemplate } from "lucide-react";
-import { FormField } from "./types";
+import { FormField, type BuilderMode } from "./types";
 import { FieldCard } from "./FieldCard";
 import { EuAiActStepCard } from "./EuAiActStepCard";
 import { radiusPx } from "../../themes/palette";
 
-function EmptyState() {
+function EmptyState({ vendor }: { vendor: boolean }) {
   const theme = useTheme();
   return (
     <Box
@@ -36,7 +43,7 @@ function EmptyState() {
         <LayoutTemplate size={32} color={theme.palette.text.accent} />
       </Box>
       <Typography sx={{ fontWeight: 600, color: theme.palette.text.primary, fontSize: "15px" }}>
-        Start building your form
+        {vendor ? "Add the first question of this section" : "Start building your form"}
       </Typography>
     </Box>
   );
@@ -48,9 +55,11 @@ function EmptyState() {
 function EditableFormTitle({
   value,
   onChange,
+  placeholder,
 }: {
   value: string;
   onChange: (name: string) => void;
+  placeholder: string;
 }) {
   const theme = useTheme();
   const [isEditing, setIsEditing] = useState(false);
@@ -95,7 +104,7 @@ function EditableFormTitle({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Untitled form"
+          placeholder={placeholder}
           style={{
             fontSize: "18px",
             fontWeight: 600,
@@ -167,7 +176,7 @@ function EditableFormTitle({
       }}
     >
       <Typography sx={{ fontWeight: 600, color: theme.palette.text.primary, fontSize: "18px" }}>
-        {value || "Untitled form"}
+        {value || placeholder}
       </Typography>
     </Box>
   );
@@ -389,6 +398,13 @@ interface FormCanvasProps {
   euAiActRiskStepEnabled?: boolean;
   /** Fields the schema checks found a problem on. */
   errorFieldIds?: Set<string>;
+  /**
+   * "vendor" is the vendor questionnaire builder, where the canvas shows one section: the title
+   * is the section's, and the empty state speaks of questions.
+   */
+  mode?: BuilderMode;
+  /** More badges on each field card, for settings the card does not know. */
+  renderFieldBadges?: (field: FormField) => ReactNode;
 }
 
 export interface FormCanvasHandle {
@@ -411,11 +427,14 @@ export const FormCanvas = forwardRef<FormCanvasHandle, FormCanvasProps>(function
     collectContactInfo,
     euAiActRiskStepEnabled,
     errorFieldIds,
+    mode = "intake",
+    renderFieldBadges,
   },
   ref,
 ) {
   const theme = useTheme();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const untitled = mode === "vendor" ? "Untitled section" : "Untitled form";
 
   useImperativeHandle(ref, () => ({
     scrollToBottom() {
@@ -470,12 +489,12 @@ export const FormCanvas = forwardRef<FormCanvasHandle, FormCanvasProps>(function
             }}
           >
             {onNameChange ? (
-              <EditableFormTitle value={formName} onChange={onNameChange} />
+              <EditableFormTitle value={formName} onChange={onNameChange} placeholder={untitled} />
             ) : (
               <Typography
                 sx={{ fontWeight: 600, color: theme.palette.text.primary, fontSize: "18px" }}
               >
-                {formName || "Untitled form"}
+                {formName || untitled}
               </Typography>
             )}
             {onDescriptionChange ? (
@@ -494,7 +513,7 @@ export const FormCanvas = forwardRef<FormCanvasHandle, FormCanvasProps>(function
           {euAiActRiskStepEnabled && <EuAiActStepCard />}
 
           {fields.length === 0 ? (
-            <EmptyState />
+            <EmptyState vendor={mode === "vendor"} />
           ) : (
             <Box
               sx={{
@@ -519,6 +538,7 @@ export const FormCanvas = forwardRef<FormCanvasHandle, FormCanvasProps>(function
                   onMoveDown={onMoveDown}
                   fields={fields}
                   hasLogicError={errorFieldIds?.has(field.id) ?? false}
+                  extraBadges={renderFieldBadges?.(field)}
                 />
               ))}
             </Box>

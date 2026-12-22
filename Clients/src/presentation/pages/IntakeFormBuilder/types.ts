@@ -372,6 +372,24 @@ export const ENTITY_FIELD_MAPPINGS: Record<IntakeEntityType, EntityFieldMapping[
 /**
  * Default palette items for drag-and-drop
  */
+/**
+ * Which builder the shared builder components serve: the intake form builder, or the vendor
+ * questionnaire builder (vendor assessments extension), which has fewer field types and none of
+ * the intake-only settings.
+ */
+export type BuilderMode = "intake" | "vendor";
+
+/** The field types a vendor questionnaire offers (the server refuses any other). */
+export const VENDOR_FIELD_TYPES: readonly FieldType[] = [
+  "text",
+  "textarea",
+  "select",
+  "multiselect",
+  "checkbox",
+  "date",
+  "number",
+];
+
 export const PALETTE_ITEMS: PaletteItem[] = [
   {
     type: "text",

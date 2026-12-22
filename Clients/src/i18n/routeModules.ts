@@ -48,6 +48,7 @@ export const I18N_MODULE_IDS = [
   "training",
   "useCaseLifecycle",
   "useCases",
+  "vendorPortal",
   "vendors",
 ] as const;
 
@@ -80,6 +81,10 @@ const PREFIX_RULES: ReadonlyArray<{ prefix: string; modules: readonly I18nModule
   { prefix: "/risk-management", modules: ["riskManagement"] },
   { prefix: "/risk-inheritance", modules: ["riskManagement"] },
   { prefix: "/vendors", modules: ["vendors"] },
+  // The questionnaire builder previews a questionnaire as the vendor portal shows it.
+  { prefix: "/vendors/assessments/questionnaires", modules: ["vendors", "vendorPortal"] },
+  // The portal itself: a vendor contact, with no account.
+  { prefix: "/vendor-portal", modules: ["vendorPortal"] },
   { prefix: "/policies", modules: ["policies"] },
   { prefix: "/file-manager", modules: ["evidence"] },
   { prefix: "/reporting", modules: ["reporting"] },

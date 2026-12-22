@@ -1,0 +1,31 @@
+<mjml>
+<mj-include path="./partials/email-head.mjml" />
+  <mj-body background-color="{{colorPageBackground}}">
+    <mj-section padding="32px 20px 20px">
+      <mj-column width="100%">
+        <mj-text align="center" padding="0 0 24px 0">
+          <span style="color: {{colorBrandPrimary}}; font-size: 22px; font-weight: 600; letter-spacing: -0.5px;">VerifyWise</span>
+        </mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-wrapper css-class="email-card" padding="40px">
+      <mj-section>
+        <mj-column width="100%">
+          <mj-text>
+                <h2 class="email-heading">{{heading}}</h2><p class="email-body">Hi {{contact_name}},</p><p class="email-body">{{organization_name}} reviewed the questionnaire you submitted about {{vendor_name}}.</p><table class="data-table">
+                <tr><td class="data-label">Questionnaire</td><td class="data-value">{{template_name}}</td></tr>
+                <tr><td class="data-label">Outcome</td><td class="data-value">{{outcome}}</td></tr>
+                </table><p class="email-body"><strong>Note from the reviewer</strong></p><p class="email-body">{{shared_note}}</p><p class="email-body">You can read your answers with the link in the email that invited you, for as long as that link is valid. There is nothing more for you to do.</p>
+          </mj-text>
+        </mj-column>
+      </mj-section>
+    </mj-wrapper>
+    <mj-section padding="32px 20px">
+      <mj-column width="100%">
+        <mj-text css-class="email-footer" align="center">
+          Sent with VerifyWise on behalf of {{organization_name}}
+        </mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>

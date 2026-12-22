@@ -243,6 +243,31 @@ const generateMfaToken = (
   );
 };
 
+/** How long a vendor portal session lasts. There is no refresh: the contact asks for a new code. */
+export const VENDOR_PORTAL_SESSION_LIFETIME_MS = 2 * ONE_HOUR_MS;
+
+/**
+ * Generates the session token of a vendor contact in the vendor portal
+ * (services/vendorAssessments/portalAccess.service.ts).
+ *
+ * It names one assessment and carries no user id or role, so `authenticateJWT`
+ * refuses it; only `authenticateVendorPortal` accepts `type: "vendor_portal"`.
+ * `invitation` ties it to the invitation link it was issued under, so a resent
+ * or revoked link ends the session.
+ */
+const generateVendorPortalToken = (payload: {
+  assessmentId: number;
+  organizationId: number;
+  contactRef: string;
+  invitation: string;
+}) => {
+  return signToken(
+    { ...payload, type: "vendor_portal" },
+    VENDOR_PORTAL_SESSION_LIFETIME_MS,
+    process.env.JWT_SECRET as string,
+  );
+};
+
 /**
  * Generates the one-hour access token an MCP client gets through the OAuth
  * flow (mcp/oauth.ts).
@@ -287,6 +312,7 @@ const generateMcpAuthorizationRequestToken = (payload: {
 
 export {
   getTokenPayload,
+  generateVendorPortalToken,
   generateMcpAccessToken,
   generateMcpAuthorizationRequestToken,
   generateOrganizationSelectionToken,

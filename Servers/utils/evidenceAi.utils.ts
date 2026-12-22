@@ -1,6 +1,7 @@
 import { sequelize } from "../database/db";
 import { buildVisibilityFilterForEvidence } from "./visibility.utils";
 import { buildFileAccessFilter } from "./fileUpload.utils";
+import { notVendorEvidence } from "./files/vendorEvidence";
 import type { QualityGrade } from "../domain.layer/interfaces/i.evidenceAi";
 import { logStructured } from "./logger/fileLogger";
 import { structItemInEuAiActSql } from "./euAiActStructItem.sql";
@@ -589,7 +590,12 @@ export const applySuggestionsQuery = async (
       return `SELECT :organizationId::int, :fileId::int, :frameworkType${i}, 'control', cs.id,
                      'evidence', :createdBy::int
                 FROM ${structTable} cs
-               WHERE cs.id IN (:controlIds${i})${structFilter ? ` AND ${structFilter}` : ""}`;
+               WHERE cs.id IN (:controlIds${i})${structFilter ? ` AND ${structFilter}` : ""}
+                 AND EXISTS (
+                       SELECT 1 FROM files f
+                        WHERE f.id = :fileId AND f.organization_id = :organizationId
+                          AND ${notVendorEvidence("f")}
+                     )`;
     },
   );
   if (selects.length === 0) return { applied_count: 0, links: [] };

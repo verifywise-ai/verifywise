@@ -29,6 +29,7 @@ export const BUILTIN_UI_PERMISSIONS = {
   "useCase.members": ADMIN,
   "risks.edit": EDITOR,
   "vendor.edit": EDITOR,
+  "vendorAssessment.review": APPROVER,
   "model.edit": EDITOR,
   "mrm.signoff": CONTRIBUTOR,
   "policy.edit": EDITOR,

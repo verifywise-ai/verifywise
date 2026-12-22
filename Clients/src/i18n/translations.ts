@@ -126,6 +126,11 @@ import {
   fr as useCaseLifecycleFr,
   es as useCaseLifecycleEs,
 } from "./modules/useCaseLifecycle";
+import {
+  de as vendorPortalDe,
+  fr as vendorPortalFr,
+  es as vendorPortalEs,
+} from "./modules/vendorPortal";
 import { de as vendorsDe, fr as vendorsFr, es as vendorsEs } from "./modules/vendors";
 import { de as commonDe, fr as commonFr, es as commonEs } from "./modules/common";
 
@@ -174,6 +179,7 @@ export const translations: Record<string, Record<string, string>> = {
     ...trainingDe,
     ...useCasesDe,
     ...useCaseLifecycleDe,
+    ...vendorPortalDe,
     ...vendorsDe,
     ...commonDe,
   },
@@ -220,6 +226,7 @@ export const translations: Record<string, Record<string, string>> = {
     ...trainingFr,
     ...useCasesFr,
     ...useCaseLifecycleFr,
+    ...vendorPortalFr,
     ...vendorsFr,
     ...commonFr,
   },
@@ -266,6 +273,7 @@ export const translations: Record<string, Record<string, string>> = {
     ...trainingEs,
     ...useCasesEs,
     ...useCaseLifecycleEs,
+    ...vendorPortalEs,
     ...vendorsEs,
     ...commonEs,
   },

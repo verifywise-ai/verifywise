@@ -27,6 +27,18 @@ describe("modulesForPath", () => {
     );
   });
 
+  // A vendor contact has no account: the portal gets its own dictionary and none of the staff ones.
+  it("loads only the portal's dictionary on the vendor portal", () => {
+    expect(modulesForPath("/vendor-portal")).toEqual([...BASELINE_I18N_MODULES, "vendorPortal"]);
+  });
+
+  it("loads the portal's dictionary where the builder previews a questionnaire", () => {
+    expect(modulesForPath("/vendors/assessments/questionnaires/12")).toEqual(
+      expect.arrayContaining(["vendors", "vendorPortal"]),
+    );
+    expect(modulesForPath("/vendors/assessments")).not.toContain("vendorPortal");
+  });
+
   it("loads the MCP tab's strings on both pages that show it", () => {
     expect(modulesForPath("/settings/mcp")).toEqual(
       expect.arrayContaining(["settings", "mcpConnect"]),

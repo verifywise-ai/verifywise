@@ -7,6 +7,7 @@ import { resolveFileExpiryOnCreate } from "./retention.utils";
 import { buildStorageKey, getFileStorage } from "../services/storage";
 import { deleteObjectOnCommit, registerPendingPut } from "../services/storage/transactionRegistry";
 import { StorageObjectRef } from "../services/storage/types";
+import { notVendorEvidence } from "./files/vendorEvidence";
 
 const sanitizeFilename = (name: string) => name.replace(/[^a-zA-Z0-9-_\.]/g, "_");
 
@@ -108,14 +109,20 @@ export const deleteFileById = async (
 ) => {
   // Clean up any virtual folder mappings for this file
   await sequelize.query(
-    `DELETE FROM file_folder_mappings WHERE organization_id = :organizationId AND file_id = :id`,
+    `DELETE FROM file_folder_mappings WHERE organization_id = :organizationId AND file_id = :id
+        AND NOT EXISTS (
+          SELECT 1 FROM files f
+           WHERE f.organization_id = :organizationId AND f.id = :id
+             AND NOT (${notVendorEvidence("f")})
+        )`,
     {
       replacements: { organizationId, id },
       transaction,
     },
   );
 
-  const query = `DELETE FROM files WHERE organization_id = :organizationId AND id = :id returning id, storage_provider, storage_key`;
+  // Vendor evidence is deleted only by the vendor assessments feature.
+  const query = `DELETE FROM files WHERE organization_id = :organizationId AND id = :id AND ${notVendorEvidence("")} returning id, storage_provider, storage_key`;
   const result = await sequelize.query(query, {
     replacements: { organizationId, id },
     mapToModel: true,
@@ -135,7 +142,7 @@ export const deleteFileById = async (
 };
 
 export const getFileById = async (id: number, organizationId: number) => {
-  const query = `SELECT * FROM files WHERE organization_id = :organizationId AND id = :id`;
+  const query = `SELECT * FROM files WHERE organization_id = :organizationId AND id = :id AND ${notVendorEvidence("")}`;
   const result = await sequelize.query(query, {
     replacements: { organizationId, id },
     mapToModel: true,
@@ -159,10 +166,12 @@ export const isFileAdminRole = (role: string) => role === "Admin" || role === "S
  *   members of a group attached to it (keep the last three in step with
  *   projectAccessSql, which decides who sees the project).
  *
+ * Vendor evidence (utils/files/vendorEvidence.ts) is readable by nobody here.
+ *
  * The caller must already restrict `alias.organization_id` to the caller's
  * organization.
  */
-export const fileAccessPredicate = (alias: string) => `(
+export const fileAccessPredicate = (alias: string) => `((
       ${alias}.project_id IS NULL
       OR ${alias}.uploaded_by = :fileAccessUserId
       OR EXISTS (
@@ -186,19 +195,31 @@ export const fileAccessPredicate = (alias: string) => `(
            AND fa_pg.organization_id = ${alias}.organization_id
            AND fa_gm.user_id = :fileAccessUserId
       )
-    )`;
+    ) AND ${notVendorEvidence(alias)})`;
+
+/**
+ * WHERE fragment for a reader with no per-file rule (an Admin, or a list with
+ * no reader): every file of the organization except vendor evidence.
+ */
+const vendorEvidenceFilter = (
+  alias: string,
+): { clause: string; replacements: Record<string, unknown> } => ({
+  clause: `AND ${notVendorEvidence(alias)}`,
+  replacements: {},
+});
 
 /**
  * canUserAccessFile's rule as a WHERE fragment over a joined files row, for
- * list queries. Empty for Admins. Otherwise the file must exist: a LEFT JOIN
- * that found no file would otherwise pass as an organization-level file.
+ * list queries. For Admins it only leaves out vendor evidence. Otherwise the
+ * file must exist: a LEFT JOIN that found no file would otherwise pass as an
+ * organization-level file.
  */
 export const buildFileAccessFilter = (
   alias: string,
   userId: number | null,
   role: string,
 ): { clause: string; replacements: Record<string, unknown> } => {
-  if (isFileAdminRole(role)) return { clause: "", replacements: {} };
+  if (isFileAdminRole(role)) return vendorEvidenceFilter(alias);
   return {
     clause: `AND ${alias}.id IS NOT NULL AND ${fileAccessPredicate(alias)}`,
     replacements: { fileAccessUserId: userId },
@@ -211,26 +232,28 @@ export interface FileReader {
   role: string;
 }
 
-/** buildFileAccessFilter for an optional reader: no reader, no filter. */
+/**
+ * buildFileAccessFilter for an optional reader: with no reader, only vendor
+ * evidence is left out.
+ */
 export const readableByFilter = (alias: string, reader?: FileReader) =>
-  reader
-    ? buildFileAccessFilter(alias, reader.userId, reader.role)
-    : { clause: "", replacements: {} };
+  reader ? buildFileAccessFilter(alias, reader.userId, reader.role) : vendorEvidenceFilter(alias);
 
 /**
  * The rule as an `extra` for assertOrgOwnsIds on the unaliased files table:
- * ids of files the reader cannot open then count as missing. None for an Admin.
+ * ids of files the reader cannot open then count as missing. For an Admin, and
+ * for a call with no reader (a system caller), only vendor evidence is missing.
  */
 export const fileReaderIdsSql = (
-  reader: FileReader,
-): { sql: string; replacements: Record<string, unknown> } | undefined => {
-  const { clause, replacements } = buildFileAccessFilter("files", reader.userId, reader.role);
-  return clause ? { sql: ` ${clause}`, replacements } : undefined;
+  reader?: FileReader,
+): { sql: string; replacements: Record<string, unknown> } => {
+  const { clause, replacements } = readableByFilter("files", reader);
+  return { sql: ` ${clause}`, replacements };
 };
 
 /**
- * Whether the user may read the file: an Admin any file of the organization;
- * anyone else see fileAccessPredicate. A missing file, or another
+ * Whether the user may read the file: an Admin any file of the organization
+ * that is not vendor evidence; anyone else see fileAccessPredicate. A missing file, or another
  * organization's, answers false like a forbidden one.
  */
 export const canUserAccessFile = async (
@@ -244,6 +267,7 @@ export const canUserAccessFile = async (
   const query = isFileAdminRole(role)
     ? `SELECT f.id FROM files f
         WHERE f.organization_id = :organizationId AND f.id = :fileId
+          AND ${notVendorEvidence("f")}
         LIMIT 1`
     : `SELECT f.id
          FROM files f
@@ -256,6 +280,24 @@ export const canUserAccessFile = async (
     type: QueryTypes.SELECT,
   });
 
+  return result.length > 0;
+};
+
+/**
+ * Whether the organization's file is vendor evidence, for a caller that skips
+ * canUserAccessFile (an Admin reading the history of a deleted file).
+ */
+export const isVendorEvidenceFile = async (
+  fileId: number,
+  organizationId: number,
+): Promise<boolean> => {
+  const result = await sequelize.query(
+    `SELECT f.id FROM files f
+      WHERE f.organization_id = :organizationId AND f.id = :fileId
+        AND NOT (${notVendorEvidence("f")})
+      LIMIT 1`,
+    { replacements: { organizationId, fileId }, type: QueryTypes.SELECT },
+  );
   return result.length > 0;
 };
 
