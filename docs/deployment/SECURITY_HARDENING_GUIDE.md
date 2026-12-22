@@ -262,15 +262,17 @@ services:
 
 ### CORS configuration
 
-CORS is configured to allow requests from:
+The browser session is an httpOnly cookie, so a page on an allowed origin can act as the signed-in user. The API accepts cross-origin requests from pages on these hostnames, on any port:
+
 - The configured `HOST` value
-- `localhost`
-- `127.0.0.1`
-- `::1` (IPv6 localhost)
+- The hostname of `FRONTEND_URL`
+- `localhost`, `127.0.0.1` and `::1`, but in production only when `HOST` or `FRONTEND_URL` is itself one of them (an install served from localhost)
+
+On a production deployment with its own domain, pages served from a visitor's own machine are refused. If you reach such a deployment through a local port forward (for example an SSH tunnel to `localhost`), set `CORS_ALLOW_LOCALHOST=true`. Leave it unset otherwise.
 
 Requests without an origin (mobile apps, curl, server-to-server) are allowed.
 
-For production with a custom domain, ensure your reverse proxy (nginx) handles CORS headers appropriately, or configure the `HOST` environment variable to match your domain.
+For production with a custom domain, set `FRONTEND_URL` to the address users open; `HOST` may stay unset.
 
 ### Outbound requests from extensions
 
