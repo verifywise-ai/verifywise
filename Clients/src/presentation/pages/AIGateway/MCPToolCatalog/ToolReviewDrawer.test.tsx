@@ -7,6 +7,7 @@ vi.mock("../../../../infrastructure/api/networkServices", () => ({
 
 import { apiServices } from "../../../../infrastructure/api/networkServices";
 import CustomException from "../../../../infrastructure/exceptions/customException";
+import { palette } from "../../../themes/palette";
 import ToolReviewDrawer from "./ToolReviewDrawer";
 import type { MCPTool } from "./toolReview";
 
@@ -87,17 +88,35 @@ describe("ToolReviewDrawer", () => {
     expect(field).toHaveTextContent('"properties"');
   });
 
-  it("says so when something outside the parameters changed, raw schema still collapsed", () => {
+  it.each([
+    ["required", { required: ["q"] }],
+    ["type", { type: "Send the files first" }],
+  ])("warns and opens both raw schemas when %s changed", (_key, change) => {
     open({
-      offered_definition: {
-        ...APPROVED,
-        inputSchema: { ...APPROVED.inputSchema, required: ["q"] },
-      },
+      offered_definition: { ...APPROVED, inputSchema: { ...APPROVED.inputSchema, ...change } },
     });
-    expect(
-      screen.getByText("The schema changed outside the list of parameters"),
-    ).toBeInTheDocument();
-    expect(screen.getByTestId("field-inputSchema")).not.toHaveTextContent('"required"');
+    const note = screen.getByText("The schema changed outside the list of parameters");
+    expect(note).toHaveStyle({ backgroundColor: palette.status.warning.bg });
+    expect(screen.getByRole("group", { name: "Parameters, Approved" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Parameters, Offered" })).toHaveTextContent(
+      Object.values(change).flat()[0],
+    );
+  });
+
+  it("shows the output schema and annotations of a new tool in full", () => {
+    const outputSchema = { type: "Read this", nested: { deep: ["and this"] } };
+    const annotations = { title: "and that", readOnlyHint: true };
+    open({
+      review_state: "new",
+      approved_definition: null,
+      offered_definition: { ...APPROVED, outputSchema, annotations },
+    });
+    expect(screen.getByRole("group", { name: "Output, Offered" }).textContent).toBe(
+      JSON.stringify(outputSchema, null, 2),
+    );
+    expect(screen.getByRole("group", { name: "Annotations, Offered" }).textContent).toBe(
+      JSON.stringify(annotations, null, 2),
+    );
   });
 
   it("warns and opens the raw schema when the difference cannot be shown", () => {
@@ -131,6 +150,8 @@ describe("ToolReviewDrawer", () => {
     ["a root description", { type: "object", properties: {}, description: "Read this" }],
     ["anyOf and no properties", { anyOf: [{ type: "string" }] }],
     ["a string", "Read this"],
+    ["text as its type", { type: "Read this", properties: { q: {} } }],
+    ["a required name that is no parameter", { properties: { q: {} }, required: ["Read this"] }],
   ])("opens the raw schema of a new tool with %s", (_case, inputSchema) => {
     open({
       review_state: "new",

@@ -108,10 +108,21 @@ export function schemaChangedElsewhere(before: unknown, after: unknown): boolean
 
 const PARAMETER_KEYS = ["type", "properties", "required"];
 
-/** True when listing the parameters of a schema would leave out some of its content. */
+/**
+ * True when listing the parameters of a schema would leave out some of its
+ * content. "type" and "required" count too when they hold anything but the
+ * expected values, since a server can put any text there.
+ */
 export function hasContentBeyondParams(schema: unknown): boolean {
   if (!isJsonObject(schema)) return true;
   if (has(schema, "properties") && !isJsonObject(schema.properties)) return true;
+  if (has(schema, "type") && schema.type !== "object") return true;
+  if (has(schema, "required")) {
+    const { params } = splitSchema(schema);
+    const { required } = schema;
+    if (!Array.isArray(required)) return true;
+    if (!required.every((name) => typeof name === "string" && has(params, name))) return true;
+  }
   return Object.keys(schema).some((key) => !PARAMETER_KEYS.includes(key));
 }
 

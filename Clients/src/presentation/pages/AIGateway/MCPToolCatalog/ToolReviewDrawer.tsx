@@ -74,6 +74,24 @@ const TEXT_PADDING_Y = 8;
 
 const noteSx = { fontSize: 13, color: palette.text.tertiary };
 
+/** Something the Admin has to read the raw text for. */
+function WarningNote({ children }: { children: string }) {
+  return (
+    <Typography
+      sx={{
+        fontSize: 13,
+        p: "8px 12px",
+        color: palette.status.warning.text,
+        backgroundColor: palette.status.warning.bg,
+        border: `1px solid ${palette.status.warning.border}`,
+        borderRadius: radiusPx.sm,
+      }}
+    >
+      {children}
+    </Typography>
+  );
+}
+
 /**
  * Text from the MCP server: a plain text node, hidden characters as codes. The
  * page translator must not touch it, or the Admin would review another text.
@@ -194,7 +212,7 @@ function Parameters({
     () => !oneSided && schemaChangedElsewhere(before, after),
     [oneSided, before, after],
   );
-  const [showRaw, setShowRaw] = useState(openRaw || unlistedContent);
+  const [showRaw, setShowRaw] = useState(openRaw || unlistedContent || elsewhere);
   const unlisted = changes.length - MAX_LISTED_PARAMS;
 
   return (
@@ -233,14 +251,12 @@ function Parameters({
         </Typography>
       )}
       {unlistedContent && (
-        <Typography sx={{ fontSize: 13 }}>
+        <WarningNote>
           {t("This schema has content outside the parameter list. Read the raw schema below.")}
-        </Typography>
+        </WarningNote>
       )}
       {elsewhere && (
-        <Typography sx={noteSx}>
-          {t("The schema changed outside the list of parameters")}
-        </Typography>
+        <WarningNote>{t("The schema changed outside the list of parameters")}</WarningNote>
       )}
       <Box>
         <CustomizableButton
@@ -375,20 +391,11 @@ function ReviewContent({
         )}
 
         {invisibleChange && (
-          <Typography
-            sx={{
-              fontSize: 13,
-              p: "8px 12px",
-              color: palette.status.warning.text,
-              backgroundColor: palette.status.warning.bg,
-              border: `1px solid ${palette.status.warning.border}`,
-              borderRadius: radiusPx.sm,
-            }}
-          >
+          <WarningNote>
             {t(
               "The server's definition differs from the approved one in a way this comparison cannot show. Compare the raw text below before approving.",
             )}
-          </Typography>
+          </WarningNote>
         )}
 
         {fields.map(({ field, status, before, after }) => {
