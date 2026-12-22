@@ -176,8 +176,8 @@ class FakeStore:
 @pytest.fixture
 def store(monkeypatch):
     fake = FakeStore()
-    for name, function in inspect.getmembers(defs, inspect.iscoroutinefunction):
-        replacement = getattr(fake, name)
+    for name, replacement in inspect.getmembers(fake, inspect.iscoroutinefunction):
+        function = getattr(defs, name)
         # The fake must not drift from the real signatures.
         assert list(inspect.signature(replacement).parameters) == list(inspect.signature(function).parameters)
         monkeypatch.setattr(defs, name, replacement)
@@ -547,10 +547,12 @@ async def test_every_statement_on_gateway_tables_is_limited_to_the_organization(
     arguments = {
         "db": db, "org_id": ORG, "server_id": SERVER, "tool_id": 2, "definition_id": 3, "user_id": ADMIN,
         "definition_hash": "h", "definition": {}, "description": "", "input_schema": {}, "state": "new",
-        "tool_name": "t", "offered_names": [],
+        "tool_name": "t", "offered_names": [], "tool_ids": [2], "risk_level": None, "requires_approval": None,
         "entry": {"tool_name": "t", "status": "tool_new", "summary": "s", "metadata": {}},
     }
     for _, function in inspect.getmembers(defs, inspect.iscoroutinefunction):
+        if "db" not in inspect.signature(function).parameters:
+            continue  # decide_definitions: a transaction made of the others
         await function(**{name: arguments[name] for name in inspect.signature(function).parameters})
 
     on_gateway_tables = [(sql, params) for sql, params in executed if "ai_gateway_mcp_" in sql]

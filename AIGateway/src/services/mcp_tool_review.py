@@ -29,6 +29,7 @@ TOOL_NEW = "tool_new"
 TOOL_CHANGED = "tool_changed"
 TOOL_RESTORED = "tool_restored"
 TOOL_APPROVED = "tool_approved"
+TOOL_REJECTED = "tool_rejected"
 
 # The only fields stored for a tool that was accepted at the upgrade.
 LEGACY_FIELDS = ("description", "inputSchema")
@@ -181,6 +182,33 @@ def log_entry(
             "offered_hash": offered_hash,
             "changed_fields": fields,
             "state": state,
+        },
+    }
+
+
+def decision_log_entry(
+    *,
+    approve: bool,
+    tool_id: int,
+    tool_name: str,
+    offered_hash: str,
+    approved_hash: Optional[str],
+    actor_id: int,
+    actor_name: str,
+) -> dict:
+    """The Agent Control log row for an Admin's decision on an offered definition.
+    ``approved_hash`` is the one approved until now, None when there is none or it
+    was accepted at the upgrade without a hash."""
+    verb = "approved" if approve else "rejected"
+    return {
+        "tool_name": tool_name,
+        "status": TOOL_APPROVED if approve else TOOL_REJECTED,
+        "summary": f"Definition {verb} by {actor_name}: {tool_name} ({short_hash(offered_hash)})",
+        "metadata": {
+            "tool_id": tool_id,
+            f"{verb}_hash": offered_hash,
+            "previous_hash": approved_hash,
+            "decided_by": actor_id,
         },
     }
 

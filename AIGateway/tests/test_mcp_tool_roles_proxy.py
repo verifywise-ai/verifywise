@@ -585,7 +585,7 @@ class TestCatalog:
         monkeypatch.setattr(tools_router, "get_all_tools", AsyncMock(return_value=rows))
         monkeypatch.setattr(tools_router, "get_org_id", lambda _r: 1)
 
-        out = await tools_router.list_tools(SimpleNamespace())
+        out = await tools_router.list_tools(SimpleNamespace(state=SimpleNamespace(role="Editor")))
 
         assert [t["agent_name"] for t in out["tools"]] == [
             "github-read_file",

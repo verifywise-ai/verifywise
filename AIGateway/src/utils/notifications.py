@@ -73,6 +73,7 @@ _CONFIG_ENTITIES: dict[str, tuple[str, str, str]] = {
     "guardrail_logs": ("Guardrail logs", "/ai-gateway/logs?tab=guardrails", "View logs"),
     "prompt": ("Prompt", "/ai-gateway/prompts", "View prompts"),
     "mcp_server": ("MCP server", "/ai-gateway/mcp/servers", "View MCP servers"),
+    "mcp_tool": ("MCP tool", "/ai-gateway/mcp/tools", "View MCP tools"),
     "mcp_agent_key": ("Agent key", "/ai-gateway/mcp/agent-keys", "View agent keys"),
     "mcp_guardrail": ("Agent Control guardrail", "/ai-gateway/mcp/guardrails", "View guardrails"),
     "mcp_approval": ("Approval request", "/ai-gateway/mcp/approvals", "View approvals"),

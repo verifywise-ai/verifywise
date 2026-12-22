@@ -1,7 +1,8 @@
 """Tool definitions of MCP servers and the review state of their tools.
 
-Every function takes the open session, so the caller owns the transaction: the
-state of a tool and the log row about it are committed together or not at all.
+Every function but decide_definitions takes the open session, so the caller owns
+the transaction: the state of a tool and the log row about it are committed
+together or not at all. decide_definitions is one whole transaction itself.
 """
 
 import json
@@ -9,8 +10,30 @@ from typing import Any, Optional
 
 from sqlalchemy import text
 
+import crud.mcp_approvals as mcp_approvals
+from database.db import get_db
+from services.mcp_tool_definitions import CHANGED, NEW, REJECTED
+from services.mcp_tool_review import decision_log_entry, tool_columns
+
 # Per tool, besides the approved, the offered and every rejected definition.
 KEPT_OTHER_DEFINITIONS = 20
+
+# The states in which a tool offers something an Admin can approve or reject.
+APPROVABLE_STATES = (NEW, CHANGED, REJECTED)
+REJECTABLE_STATES = (NEW, CHANGED)
+
+
+class ToolNotFound(Exception):
+    """A tool to decide on is not in this organization (or not on this server)."""
+
+
+class StaleOffer(Exception):
+    """These tools offer another definition than the one reviewed, or have
+    nothing to decide."""
+
+    def __init__(self, tool_names: list[str]):
+        super().__init__(f"Nothing to decide for: {', '.join(tool_names)}")
+        self.tool_names = tool_names
 
 
 def _decoded(value: Any) -> dict:
@@ -216,7 +239,20 @@ async def approve_definition(
     description: str,
     input_schema: Any,
 ) -> None:
-    """Make a definition the approved and offered one of its tool."""
+    """Make a definition the approved and offered one of its tool. An older
+    approval no longer counts, and what was announced before may be announced
+    again. Rejections stay."""
+    await db.execute(
+        text("""
+            UPDATE ai_gateway_mcp_tool_definitions
+            SET decision = NULL, decided_by = NULL, decided_at = NULL, announced_at = NULL
+            WHERE organization_id = :org_id
+              AND tool_id = :tool_id
+              AND id <> :definition_id
+              AND decision IS DISTINCT FROM 'rejected'
+        """),
+        {"org_id": org_id, "tool_id": tool_id, "definition_id": definition_id},
+    )
     await db.execute(
         text("""
             UPDATE ai_gateway_mcp_tool_definitions
@@ -368,3 +404,199 @@ async def insert_tool_log(db, org_id: int, server_id: int, entry: dict) -> None:
             "metadata": json.dumps(entry["metadata"]),
         },
     )
+
+
+async def get_tool_servers(db, org_id: int, tool_ids: list[int]) -> dict[int, int]:
+    """{tool id: server id} for the ids that are tools of this organization."""
+    result = await db.execute(
+        text("""
+            SELECT id, server_id FROM ai_gateway_mcp_tools
+            WHERE organization_id = :org_id
+              AND id = ANY(CAST(:tool_ids AS integer[]))
+        """),
+        {"org_id": org_id, "tool_ids": tool_ids},
+    )
+    return {row["id"]: row["server_id"] for row in result.mappings().all()}
+
+
+async def lock_tools(db, org_id: int, tool_ids: list[int]) -> list[dict]:
+    """Lock tools and return their state with the definition they offer now. Take
+    lock_server first: a discovery changes tools under that lock only."""
+    result = await db.execute(
+        text("""
+            SELECT t.id, t.server_id, t.tool_name, t.is_active, t.review_state,
+                   t.offered_definition_id,
+                   a.definition_hash AS approved_hash,
+                   o.definition_hash AS offered_hash,
+                   o.definition
+            FROM ai_gateway_mcp_tools t
+            LEFT JOIN ai_gateway_mcp_tool_definitions a
+                ON a.id = t.approved_definition_id AND a.organization_id = t.organization_id
+            LEFT JOIN ai_gateway_mcp_tool_definitions o
+                ON o.id = t.offered_definition_id AND o.organization_id = t.organization_id
+            WHERE t.organization_id = :org_id
+              AND t.id = ANY(CAST(:tool_ids AS integer[]))
+            ORDER BY t.id
+            FOR UPDATE OF t
+        """),
+        {"org_id": org_id, "tool_ids": tool_ids},
+    )
+    return [
+        {**row, "definition": _decoded(row["definition"])} for row in result.mappings().all()
+    ]
+
+
+async def reject_definition(
+    db, org_id: int, tool_id: int, definition_id: int, user_id: int
+) -> None:
+    """Refuse the offered definition. The tool is blocked, and holds on every
+    later change until an approval, also on a server set to alert."""
+    await db.execute(
+        text("""
+            UPDATE ai_gateway_mcp_tool_definitions
+            SET decision = 'rejected', decided_by = :user_id, decided_at = NOW()
+            WHERE organization_id = :org_id AND id = :definition_id AND tool_id = :tool_id
+        """),
+        {
+            "org_id": org_id,
+            "tool_id": tool_id,
+            "definition_id": definition_id,
+            "user_id": user_id,
+        },
+    )
+    await db.execute(
+        text("""
+            UPDATE ai_gateway_mcp_tools
+            SET review_state = 'rejected', hold_on_change = true, updated_at = NOW()
+            WHERE organization_id = :org_id AND id = :tool_id
+        """),
+        {"org_id": org_id, "tool_id": tool_id},
+    )
+
+
+async def set_governance(
+    db,
+    org_id: int,
+    tool_id: int,
+    risk_level: Optional[str],
+    requires_approval: Optional[bool],
+) -> None:
+    """Set the risk level and the approval flag of a tool; None keeps the value."""
+    await db.execute(
+        text("""
+            UPDATE ai_gateway_mcp_tools
+            SET risk_level = COALESCE(CAST(:risk_level AS text), risk_level),
+                requires_approval = COALESCE(
+                    CAST(:requires_approval AS boolean), requires_approval)
+            WHERE organization_id = :org_id AND id = :tool_id
+        """),
+        {
+            "org_id": org_id,
+            "tool_id": tool_id,
+            "risk_level": risk_level,
+            "requires_approval": requires_approval,
+        },
+    )
+
+
+async def get_decided_tools(db, org_id: int, tool_ids: list[int]) -> list[dict]:
+    """The tool rows after a decision."""
+    result = await db.execute(
+        text("""
+            SELECT id, server_id, tool_name, description, input_schema, risk_level,
+                   requires_approval, is_active, review_state, hold_on_change,
+                   approved_definition_id, offered_definition_id
+            FROM ai_gateway_mcp_tools
+            WHERE organization_id = :org_id
+              AND id = ANY(CAST(:tool_ids AS integer[]))
+            ORDER BY id
+        """),
+        {"org_id": org_id, "tool_ids": tool_ids},
+    )
+    return [dict(row) for row in result.mappings().all()]
+
+
+async def decide_definitions(
+    org_id: int,
+    user_id: int,
+    decisions: list[dict],
+    *,
+    approve: bool,
+    overrides: Optional[dict] = None,
+    server_id: Optional[int] = None,
+) -> list[dict]:
+    """Approve or reject the offered definition of tools, all or none.
+
+    ``decisions`` holds {"tool_id", "offered_hash"}, the hash being the one the
+    Admin reviewed. ``overrides`` may set risk_level and requires_approval with an
+    approval. With ``server_id``, tools of another server are not found.
+
+    Returns the updated tools. Raises ToolNotFound, or StaleOffer when a tool
+    offers something else now or has nothing to decide; nothing is written then."""
+    reviewed = {decision["tool_id"]: decision["offered_hash"] for decision in decisions}
+    tool_ids = sorted(reviewed)
+    overrides = overrides or {}
+
+    async with get_db() as db:
+        servers = await get_tool_servers(db, org_id, tool_ids)
+        if len(servers) != len(tool_ids):
+            raise ToolNotFound()
+        if server_id is not None and any(found != server_id for found in servers.values()):
+            raise ToolNotFound()
+
+        # The server rows first, in id order. A discovery holds that lock while it
+        # reads and writes tools, so what is compared below is what it left.
+        for locked_id in sorted(set(servers.values())):
+            if await lock_server(db, org_id, locked_id) is None:
+                raise ToolNotFound()
+        tools = await lock_tools(db, org_id, tool_ids)
+        if len(tools) != len(tool_ids):
+            raise ToolNotFound()
+
+        # A tool the server stopped offering has nothing to decide: approving it
+        # would switch it on again.
+        states = APPROVABLE_STATES if approve else REJECTABLE_STATES
+        stale = [
+            tool["tool_name"]
+            for tool in tools
+            if not tool["is_active"]
+            or tool["review_state"] not in states
+            or tool["offered_hash"] is None
+            or tool["offered_hash"] != reviewed[tool["id"]]
+        ]
+        if stale:
+            raise StaleOffer(stale)
+
+        actor_name = await get_display_name(db, user_id)
+        for tool in tools:
+            tool_id, definition_id = tool["id"], tool["offered_definition_id"]
+            if approve:
+                description, input_schema = tool_columns(tool["definition"])
+                await approve_definition(
+                    db, org_id, tool_id, definition_id, user_id, description, input_schema
+                )
+                if overrides:
+                    await set_governance(
+                        db,
+                        org_id,
+                        tool_id,
+                        overrides.get("risk_level"),
+                        overrides.get("requires_approval"),
+                    )
+                await mcp_approvals.end_open_requests(db, org_id, tool_id)
+            else:
+                await reject_definition(db, org_id, tool_id, definition_id, user_id)
+            entry = decision_log_entry(
+                approve=approve,
+                tool_id=tool_id,
+                tool_name=tool["tool_name"],
+                offered_hash=tool["offered_hash"],
+                approved_hash=tool["approved_hash"],
+                actor_id=user_id,
+                actor_name=actor_name,
+            )
+            await insert_tool_log(db, org_id, tool["server_id"], entry)
+
+        updated = await get_decided_tools(db, org_id, tool_ids)
+        await db.commit()
+    return updated

@@ -422,6 +422,24 @@ async def decide_approval(
     return None
 
 
+async def end_open_requests(db, org_id: int, tool_id: int) -> None:
+    """End the requests for calls to a tool that wait for a decision or are
+    approved and can still be used: they were made for the tool as it was. An
+    approved request has no "used" mark, it counts until expires_at, so that is
+    what ends it. Runs in the caller's transaction."""
+    await db.execute(
+        text("""
+            UPDATE ai_gateway_mcp_approval_requests
+            SET expires_at = NOW()
+            WHERE organization_id = :org_id
+              AND tool_id = :tool_id
+              AND status IN ('pending', 'approved')
+              AND expires_at > NOW()
+        """),
+        {"org_id": org_id, "tool_id": tool_id},
+    )
+
+
 async def delete_expired_approval_requests(
     default_days: int, min_days: int, batch_size: int = 5000
 ) -> int:
