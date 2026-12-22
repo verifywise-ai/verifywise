@@ -1273,6 +1273,7 @@
   "Slack URL is required": "L'URL Slack est requise",
   "Slack Webhook not found": "Webhook Slack introuvable",
   "SlackWebhook not found": "SlackWebhook introuvable",
+  "skill_second_approver_required must be a boolean": "skill_second_approver_required doit être un booléen",
   "slug is required": "slug est requis",
   "Slug is required": "Le slug est requis",
   "slugs must be a non-empty array": "slugs doit être un tableau non vide",

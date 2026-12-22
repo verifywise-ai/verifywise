@@ -11,6 +11,7 @@ interface FeatureSettingsRow {
   id: number;
   lifecycle_enabled: boolean;
   audit_ledger_enabled: boolean;
+  skill_second_approver_required: boolean;
   updated_at: string;
   updated_by: number | null;
 }
@@ -18,6 +19,7 @@ interface FeatureSettingsRow {
 interface FeatureSettingsUpdates {
   lifecycle_enabled?: boolean;
   audit_ledger_enabled?: boolean;
+  skill_second_approver_required?: boolean;
   updated_by?: number;
 }
 
@@ -36,6 +38,7 @@ export async function getFeatureSettingsQuery(organizationId: number): Promise<F
       id: 1,
       lifecycle_enabled: true,
       audit_ledger_enabled: true,
+      skill_second_approver_required: false,
       updated_at: new Date().toISOString(),
       updated_by: null,
     };
@@ -63,6 +66,11 @@ export async function updateFeatureSettingsQuery(
   if (updates.audit_ledger_enabled !== undefined) {
     setClauses.push("audit_ledger_enabled = :audit_ledger_enabled");
     replacements.audit_ledger_enabled = updates.audit_ledger_enabled;
+  }
+
+  if (updates.skill_second_approver_required !== undefined) {
+    setClauses.push("skill_second_approver_required = :skill_second_approver_required");
+    replacements.skill_second_approver_required = updates.skill_second_approver_required;
   }
 
   if (updates.updated_by !== undefined) {

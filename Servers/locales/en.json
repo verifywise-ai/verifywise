@@ -1308,6 +1308,7 @@
   "Slack URL is required": "Slack URL is required",
   "Slack Webhook not found": "Slack Webhook not found",
   "SlackWebhook not found": "SlackWebhook not found",
+  "skill_second_approver_required must be a boolean": "skill_second_approver_required must be a boolean",
   "slug is required": "slug is required",
   "Slug is required": "Slug is required",
   "slugs must be a non-empty array": "slugs must be a non-empty array",
