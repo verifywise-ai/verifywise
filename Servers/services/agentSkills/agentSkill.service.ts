@@ -25,6 +25,8 @@ import type {
   IAgentSkillVersion,
   SkillVersionStatus,
 } from "../../domain.layer/interfaces/i.agentSkill";
+import { NotificationEntityType } from "../../domain.layer/interfaces/i.notification";
+import { getUserIdsInOrganizationQuery } from "../../utils/agentDiscovery.utils";
 import {
   countSkillsInReviewQuery,
   decideVersionQuery,
@@ -66,6 +68,9 @@ import {
   trackEntityChanges,
 } from "../../utils/changeHistory.base.utils";
 import { getFeatureSettingsQuery } from "../../utils/featureSettings.utils";
+import { frontendBaseUrl } from "../../utils/frontendUrl.utils";
+import logger from "../../utils/logger/fileLogger";
+import { notifyReviewApproved, notifyReviewRejected } from "../inAppNotification.service";
 import type {
   DraftUpdateInput,
   SendBackInput,
@@ -652,14 +657,54 @@ async function withdraw(
   return true;
 }
 
+/**
+ * Tells the person who submitted the version what was decided, unless they
+ * decided it or are no longer a member. Call it after the commit with the
+ * detail read in that transaction. A failure is logged: the decision stands.
+ */
+async function notifySubmitter(
+  viewer: SkillViewer,
+  skill: SkillDetail,
+  versionId: number,
+): Promise<void> {
+  const { organizationId, userId } = viewer;
+  try {
+    const version = skill.versions.find(({ id }) => id === versionId);
+    if (!version || !("submitted_by" in version)) return;
+    const submitter = version.submitted_by;
+    if (!submitter || submitter.id === userId) return;
+    // The notification service sends to any user id it is given.
+    const members = await getUserIdsInOrganizationQuery([submitter.id], organizationId);
+    if (members.length === 0) return;
+
+    const notify = version.status === "approved" ? notifyReviewApproved : notifyReviewRejected;
+    await notify(
+      organizationId,
+      submitter.id,
+      {
+        type: NotificationEntityType.AGENT_SKILL,
+        id: skill.id,
+        name: skill.name,
+        projectName: "",
+      },
+      version.decided_by?.name || "Reviewer",
+      // Left empty, the approval email would quote the reviewer as saying "Looks good!".
+      version.decision_note ?? "No comment.",
+      frontendBaseUrl(),
+    );
+  } catch (error) {
+    logger.error("Failed to send the decision notice for an agent skill:", error);
+  }
+}
+
 /** Makes a version in review the current one. */
-export const approveVersion = (
+export async function approveVersion(
   viewer: SkillViewer,
   id: number,
   versionId: number,
   revision: number,
-): Promise<SkillDetail> =>
-  writeVersion("approve", viewer, id, versionId, revision, async (context) => {
+): Promise<SkillDetail> {
+  const skill = await writeVersion("approve", viewer, id, versionId, revision, async (context) => {
     const { version, target, transaction } = context;
     const { organizationId, userId } = viewer;
     if (await needsSecondPerson(viewer, version, transaction)) {
@@ -682,21 +727,34 @@ export const approveVersion = (
     );
     return true;
   });
+  await notifySubmitter(viewer, skill, versionId);
+  return skill;
+}
 
 /** Returns a version in review to its author with a note. */
-export const sendBackVersion = (
+export async function sendBackVersion(
   viewer: SkillViewer,
   id: number,
   versionId: number,
   { revision, note }: SendBackInput,
-): Promise<SkillDetail> =>
-  writeVersion("send_back", viewer, id, versionId, revision, async (context) => {
-    const { version, target, transaction } = context;
-    const decision = { status: "draft", note } as const;
-    if (!(await decideVersionQuery(target, decision, viewer.userId, transaction))) return false;
-    await record(viewer, id, inVersion("Sent back", version.version), "-", note, transaction);
-    return true;
-  });
+): Promise<SkillDetail> {
+  const skill = await writeVersion(
+    "send_back",
+    viewer,
+    id,
+    versionId,
+    revision,
+    async (context) => {
+      const { version, target, transaction } = context;
+      const decision = { status: "draft", note } as const;
+      if (!(await decideVersionQuery(target, decision, viewer.userId, transaction))) return false;
+      await record(viewer, id, inVersion("Sent back", version.version), "-", note, transaction);
+      return true;
+    },
+  );
+  await notifySubmitter(viewer, skill, versionId);
+  return skill;
+}
 
 /** Hides the skill from the default list; a version in review becomes a draft again. */
 export async function retireSkill(viewer: SkillViewer, id: number): Promise<SkillDetail> {

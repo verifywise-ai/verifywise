@@ -405,6 +405,7 @@ components:
         - user
         - shadow_ai_tool
         - ai_gateway
+        - agent_skill
 
     NotificationJSON:
       type: object

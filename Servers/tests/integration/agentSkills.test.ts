@@ -7,13 +7,28 @@ jest.setTimeout(60000);
  * who sees what, through the real middleware chain.
  */
 
+// Before the services load: ./setup mocks this too, but only for modules loaded after it.
+jest.mock("../../services/inAppNotification.service", () => ({
+  notifyReviewApproved: jest.fn().mockResolvedValue(undefined),
+  notifyReviewRejected: jest.fn().mockResolvedValue(undefined),
+}));
+
 import { Agent, Response } from "supertest";
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { deleteUserAccountQuery, removeUserFromOrganizationQuery } from "../../utils/user.utils";
 import { deleteOrganization } from "../../services/superAdmin.service";
 import { countSkillsInReview } from "../../services/agentSkills/agentSkill.service";
+import {
+  notifyReviewApproved,
+  notifyReviewRejected,
+} from "../../services/inAppNotification.service";
+import {
+  NotificationEntityType,
+  NotificationType,
+} from "../../domain.layer/interfaces/i.notification";
 import { updateFeatureSettingsQuery } from "../../utils/featureSettings.utils";
+import { createNotificationQuery } from "../../utils/notification.utils";
 import { createTestApp, testRequest } from "./setup";
 import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
 
@@ -280,6 +295,22 @@ describe("agent skill tables", () => {
       expect(await count("agent_skill_links")).toBe(0);
       expect(await count("agent_skills")).toBe(1);
     });
+  });
+
+  it("stores a notification about a skill", async () => {
+    const skill = await insertSkill(orgA, "Invoices", member);
+    const stored = await createNotificationQuery(
+      {
+        user_id: member,
+        type: NotificationType.REVIEW_APPROVED,
+        title: "Review approved",
+        message: "Approved",
+        entity_type: NotificationEntityType.AGENT_SKILL,
+        entity_id: skill,
+      },
+      orgA,
+    );
+    expect(stored).toMatchObject({ entity_type: "agent_skill", entity_id: skill });
   });
 
   describe("constraints", () => {
@@ -1047,6 +1078,140 @@ describe("agent skills API", () => {
       expect(await countSkillsInReview(otherOrgId)).toBe(0);
       ok(await step("owner", "withdraw", skill));
       expect(await countSkillsInReview(orgId)).toBe(before);
+    });
+  });
+
+  describe("count on Home", () => {
+    const countsFor = async (person: Person): Promise<Record<string, number | null>> => {
+      const res = await people[person].get("/api/v1/home/queue");
+      expect(res.status).toBe(200);
+      return res.body.data.counts;
+    };
+
+    it("counts the versions in review, without retired skills or other organizations", async () => {
+      const before = (await countsFor("admin")).skillsToReview as number;
+      expect(before).toEqual(expect.any(Number));
+      const foreign = await insertSkill(otherOrgId, uniqueName("Foreign"), outsider);
+      await insertVersion(otherOrgId, foreign, 1, "in_review");
+      await inReview();
+      const second = ok(await step("owner", "submit", await secondDraft()));
+      expect((await countsFor("admin")).skillsToReview).toBe(before + 2);
+
+      ok(await people.admin.post(`${BASE}/${second.id}/retire`));
+      expect((await countsFor("admin")).skillsToReview).toBe(before + 1);
+    });
+
+    it("goes by the permission, not the role name", async () => {
+      expect(await countsFor("adminWithoutWrite")).toHaveProperty("skillsToReview");
+      for (const person of ["owner", "reviewer", "auditor"] as const) {
+        expect(await countsFor(person)).not.toHaveProperty("skillsToReview");
+      }
+    });
+  });
+
+  describe("decision notice", () => {
+    const approvedNotice = jest.mocked(notifyReviewApproved);
+    const sentBackNotice = jest.mocked(notifyReviewRejected);
+    beforeEach(() => {
+      approvedNotice.mockClear();
+      sentBackNotice.mockClear();
+    });
+
+    /** The status another connection sees: a decision that is not committed does not show. */
+    const committedStatus = async (skill: Skill): Promise<string> => {
+      const [row] = await sequelize.query<{ status: string }>(
+        `SELECT status FROM agent_skill_versions WHERE id = :id`,
+        { replacements: { id: latest(skill).id }, type: QueryTypes.SELECT },
+      );
+      return row.status;
+    };
+
+    it.each([
+      ["approve", approvedNotice, sentBackNotice, "approved", "No comment."],
+      ["send-back", sentBackNotice, approvedNotice, "draft", "Name the source."],
+    ] as const)(
+      "tells the submitter once after %s is committed",
+      async (decision, notice, otherNotice, status, comment) => {
+        // Submitted by an Admin on the owner's skill: the submitter hears, not the owner.
+        const skill = ok(await step("otherAdmin", "submit", await draft("owner")));
+        expect(notice).not.toHaveBeenCalled();
+        let seen: string | undefined;
+        notice.mockImplementationOnce(async () => {
+          seen = await committedStatus(skill);
+        });
+
+        ok(await step("admin", decision, skill));
+
+        expect(seen).toBe(status);
+        expect(notice).toHaveBeenCalledTimes(1);
+        expect(notice).toHaveBeenCalledWith(
+          orgId,
+          ids.otherAdmin,
+          { type: "agent_skill", id: skill.id, name: skill.name, projectName: "" },
+          "admin Test",
+          comment,
+          expect.stringMatching(/^https?:/),
+        );
+        expect(otherNotice).not.toHaveBeenCalled();
+      },
+    );
+
+    it("goes to whoever submitted the version last", async () => {
+      const first = ok(await step("otherAdmin", "submit", await draft("owner")));
+      const returned = ok(await step("admin", "send-back", first));
+      ok(await step("admin", "approve", ok(await step("owner", "submit", returned))));
+      expect(sentBackNotice.mock.calls.map((call) => call[1])).toEqual([ids.otherAdmin]);
+      expect(approvedNotice.mock.calls.map((call) => call[1])).toEqual([ids.owner]);
+    });
+
+    it.each(["approve", "send-back"] as const)(
+      "keeps the decision when the notice for %s fails",
+      async (decision) => {
+        const notice = decision === "approve" ? approvedNotice : sentBackNotice;
+        const skill = await inReview();
+        notice.mockRejectedValueOnce(new Error("mail server down"));
+        ok(await step("admin", decision, skill));
+        expect(notice).toHaveBeenCalledTimes(1);
+        expect(await committedStatus(skill)).toBe(decision === "approve" ? "approved" : "draft");
+      },
+    );
+
+    it("sends nothing when the submitter decides, or the decision is refused", async () => {
+      ok(await step("admin", "approve", await inReview("admin")));
+      ok(await step("admin", "send-back", await inReview("admin")));
+      const skill = await inReview();
+      expect((await step("admin", "approve", skill, { revision: 99 })).status).toBe(409);
+      expect((await step("owner", "approve", skill)).status).toBe(403);
+      expect(approvedNotice).not.toHaveBeenCalled();
+      expect(sentBackNotice).not.toHaveBeenCalled();
+    });
+
+    it("sends nothing when the submitter left the organization or was deleted", async () => {
+      const suffix = Date.now();
+      const addLeaver = (label: string) =>
+        createTestUser(orgId, 3, `sk-${label}-${suffix}@test.com`, "Password123!");
+      const leaver = await addLeaver("leaver");
+      const deleted = await addLeaver("deleted");
+      // Still has an account, in the other organization.
+      await sequelize.query(
+        `INSERT INTO organization_members (organization_id, user_id, role_id)
+         VALUES (:otherOrgId, :leaver, 3)`,
+        { replacements: { otherOrgId, leaver } },
+      );
+      const submittedBy = async (userId: number): Promise<Skill> => {
+        const person = await agentFor(userId, "Editor");
+        const created = ok(await person.post(BASE).send({ name: uniqueName(), ...TEXT }), 201);
+        return ok(await person.post(`${versionUrl(created)}/submit`).send({ revision: 1 }));
+      };
+      const fromLeaver = await submittedBy(leaver);
+      const fromDeleted = await submittedBy(deleted);
+      await inTransaction((t) => removeUserFromOrganizationQuery(leaver, orgId, t));
+      await inTransaction((t) => deleteUserAccountQuery(deleted, t));
+
+      ok(await step("admin", "approve", fromLeaver));
+      ok(await step("admin", "send-back", fromDeleted));
+      expect(approvedNotice).not.toHaveBeenCalled();
+      expect(sentBackNotice).not.toHaveBeenCalled();
     });
   });
 

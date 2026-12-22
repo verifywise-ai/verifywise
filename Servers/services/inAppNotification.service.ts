@@ -60,6 +60,8 @@ export const buildEntityUrl = (entityType: NotificationEntityType, entityId: num
       return `/ai-gateway/settings`;
     case NotificationEntityType.AI_DETECTION_SCAN:
       return `/ai-detection/scans/${entityId}`;
+    case NotificationEntityType.AGENT_SKILL:
+      return `/agent-discovery/skills/${entityId}`;
     case NotificationEntityType.COMMENT:
     case NotificationEntityType.USER:
     default:
