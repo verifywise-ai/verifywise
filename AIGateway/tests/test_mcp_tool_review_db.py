@@ -421,6 +421,24 @@ async def test_a_request_is_only_stored_for_the_definition_the_call_saw(env):
     assert (await approvals.create_approval_request(env.org, native))["tool_id"] is None
 
 
+async def test_a_log_row_left_out_is_written_a_day_later(env):
+    async def written():
+        return [r["result_status"] for r in await env.logs()].count("tool_changed")
+
+    await env.discover(_tool(), actor=env.user)
+    for text in ("x", None, "y", "y"):
+        await env.discover(_tool(text) if text else _tool())
+    assert await written() == 1
+    await env.rows(
+        "UPDATE ai_gateway_mcp_tools SET logged_at = (SELECT jsonb_object_agg(key, NOW() - INTERVAL '24 hours') "
+        "FROM jsonb_each(logged_at)) WHERE server_id = :server"
+    )
+    await env.discover(_tool("y"))
+    await env.discover(_tool("y"))
+    assert await written() == 2
+    assert "skipped" not in (await env.tool())["logged_at"]
+
+
 async def test_a_flapping_tool_is_logged_once_a_day(env):
     async def flap():
         for i in range(3):

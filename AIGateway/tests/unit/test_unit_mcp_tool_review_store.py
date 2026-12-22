@@ -86,7 +86,8 @@ class FakeStore:
         return [
             {**t, "approved_hash": hash_of(t["approved_definition_id"]),
              "offered_hash": hash_of(t["offered_definition_id"]),
-             "has_text": bool(t["description"] or t["input_schema"])}
+             "has_text": bool(t["description"] or t["input_schema"]),
+             "log_row_skipped": "skipped" in t.get("logged_at", {})}
             for t in self.tools.values()
         ]
 
@@ -153,8 +154,13 @@ class FakeStore:
         logged_at = self.tools[tool_id].setdefault("logged_at", {})
         if kind in logged_at and self.hours - logged_at[kind] < 24:
             return False
+        if kind != "removed":
+            logged_at.pop("skipped", None)
         logged_at[kind] = self.hours
         return True
+
+    async def note_skipped_log_row(self, db, org_id, tool_id):
+        self.tools[tool_id].setdefault("logged_at", {})["skipped"] = self.hours
 
     async def set_offered(self, db, org_id, tool_id, definition_id, state):
         self.writes += 1
@@ -431,6 +437,32 @@ class TestLogLimit:
                 assert store.tool()["review_state"] == "approved"
             assert _statuses(store) == ["tool_changed", "tool_restored"] * day
             store.hours += 24
+
+    async def test_a_row_left_out_is_written_when_the_day_is_over(self, store):
+        await _baseline(store, _tool())
+        await _discover(_tool(description="x"))
+        await _discover(_tool())
+        await _discover(_tool(description="y"))
+        assert _statuses(store) == ["tool_changed", "tool_restored"]
+        store.hours = 23
+        await _discover(_tool(description="y"))
+        assert _statuses(store) == ["tool_changed", "tool_restored"]
+        store.hours = 24
+        for _ in range(3):
+            await _discover(_tool(description="y"))
+        # Once, for the state the tool is in, with the definition it offers now.
+        assert _statuses(store) == ["tool_changed", "tool_restored", "tool_changed"]
+        assert store.logs[-1]["metadata"]["offered_hash"] == store.offered()["definition_hash"]
+
+    async def test_a_restore_left_out_is_written_when_the_day_is_over(self, store):
+        await _baseline(store, _tool())
+        for text in ("x", "y"):
+            await _discover(_tool(description=text))
+            await _discover(_tool())
+        store.hours = 24
+        await _discover(_tool())
+        await _discover(_tool())
+        assert _statuses(store) == ["tool_changed", "tool_restored", "tool_restored"]
 
     async def test_the_first_time_a_rejected_definition_returns_is_always_logged(self, store):
         await _baseline(store, _tool())

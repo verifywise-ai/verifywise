@@ -27,12 +27,13 @@ logger = logging.getLogger(__name__)
 CHECK_CONCURRENCY = 5
 # As long as Discover tools has: a server that passes there passes here too.
 CHECK_SERVER_SECONDS = 25
-# No server starts after this. One that is running then has 25 s to list its
-# tools, mcp_proxy_service.CHECK_STORE_SECONDS (30) to have them saved and
-# CHECK_RECORD_SECONDS (10) for the outcome and the notice: 285 s at most, inside
-# the 300 s the backend's job waits. Only the short statement that records the
-# attempt has no limit of its own. The servers left over are first in line in the
-# next run.
+# To record the attempt; an Admin's discovery may hold the server's row meanwhile.
+CHECK_START_SECONDS = 5
+# No server starts after this. One that starts just before has 5 s to record the
+# attempt, 25 s to list its tools, mcp_proxy_service.CHECK_STORE_SECONDS (30) to
+# have them saved and CHECK_RECORD_SECONDS (10) for the outcome and the notice:
+# 290 s at most, inside the 300 s the backend's job waits. The servers left over
+# are first in line in the next run.
 CHECK_RUN_SECONDS = 220
 
 # After a notice about a server, further changes wait this long, unless an
@@ -100,7 +101,7 @@ async def _list_candidates() -> list[dict]:
 async def _check_server(org_id: int, server_id: int, summary: dict) -> None:
     """Check one server and count the outcome. Never raises."""
     try:
-        async with get_db() as db:
+        async with asyncio.timeout(CHECK_START_SECONDS), get_db() as db:
             server = await tool_definitions.start_tool_check(db, org_id, server_id)
             await db.commit()
         if server is None:

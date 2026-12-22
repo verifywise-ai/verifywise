@@ -72,6 +72,7 @@ async def get_server_tools(db, org_id: int, server_id: int) -> list[dict]:
         text("""
             SELECT t.id, t.tool_name, t.is_active, t.review_state, t.hold_on_change,
                    t.approved_definition_id, t.offered_definition_id,
+                   COALESCE(t.logged_at, CAST('{}' AS jsonb)) ? 'skipped' AS log_row_skipped,
                    a.definition_hash AS approved_hash,
                    o.definition_hash AS offered_hash,
                    (COALESCE(t.description, '') <> ''
@@ -298,12 +299,17 @@ async def claim_log_row(db, org_id: int, tool_id: int, kind: str) -> bool:
     """Whether a discovery may write a log row of this kind about the tool now:
     the state the tool comes into, or "removed". Once per kind in 24 hours, so a
     server that changes a tool at every check does not fill the log, while the
-    first time in each state is always logged. An Admin's decision starts anew."""
+    first time in each state is always logged. An Admin's decision starts anew.
+    A row about the tool's state settles the ones left out before it
+    (note_skipped_log_row); "removed" says nothing about the state."""
     result = await db.execute(
         text("""
             UPDATE ai_gateway_mcp_tools
-            SET logged_at = COALESCE(logged_at, CAST('{}' AS jsonb))
-                || jsonb_build_object(CAST(:kind AS text), NOW())
+            SET logged_at = (
+                    CASE WHEN CAST(:kind AS text) = 'removed'
+                         THEN COALESCE(logged_at, CAST('{}' AS jsonb))
+                         ELSE COALESCE(logged_at, CAST('{}' AS jsonb)) - 'skipped' END
+                ) || jsonb_build_object(CAST(:kind AS text), NOW())
             WHERE organization_id = :org_id
               AND id = :tool_id
               AND COALESCE(
@@ -315,6 +321,21 @@ async def claim_log_row(db, org_id: int, tool_id: int, kind: str) -> bool:
         {"org_id": org_id, "tool_id": tool_id, "kind": kind, "hours": LOG_INTERVAL_HOURS},
     )
     return result.mappings().first() is not None
+
+
+async def note_skipped_log_row(db, org_id: int, tool_id: int) -> None:
+    """Remember that claim_log_row left out a row about the tool's state. A later
+    check writes one for the state it is in then, so the log does not end on an
+    older state."""
+    await db.execute(
+        text("""
+            UPDATE ai_gateway_mcp_tools
+            SET logged_at = COALESCE(logged_at, CAST('{}' AS jsonb))
+                || jsonb_build_object('skipped', NOW())
+            WHERE organization_id = :org_id AND id = :tool_id
+        """),
+        {"org_id": org_id, "tool_id": tool_id},
+    )
 
 
 async def set_offered(db, org_id: int, tool_id: int, definition_id: int, state: str) -> None:

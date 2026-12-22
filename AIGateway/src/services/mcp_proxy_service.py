@@ -874,8 +874,17 @@ async def _compare_tool(
     ):
         await tool_definitions.set_offered(db, org_id, tool_id, definition["id"], state)
 
-    # Only the row may be left out; everything else has happened above.
-    if status is not None and await tool_definitions.claim_log_row(db, org_id, tool_id, state):
+    # Only the row may be left out; everything else has happened above. A row left
+    # out is made up for once the 24 hours are over, also when nothing changed since.
+    log_status = status
+    if status is None and before.get("log_row_skipped"):
+        log_status = tool_review.transition(None, None, state, offer.hash)
+    claimed = log_status is not None and await tool_definitions.claim_log_row(
+        db, org_id, tool_id, state
+    )
+    if status is not None and not claimed:
+        await tool_definitions.note_skipped_log_row(db, org_id, tool_id)
+    if claimed:
         fields: list[str] = []
         if state != APPROVED:
             approved = (
@@ -887,7 +896,7 @@ async def _compare_tool(
                 legacy=legacy,
             )
         entry = tool_review.log_entry(
-            status,
+            log_status,
             tool_id=tool_id,
             tool_name=name,
             state=state,

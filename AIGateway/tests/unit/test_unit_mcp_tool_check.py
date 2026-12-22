@@ -233,6 +233,21 @@ class TestRun:
             run.add(server_id)
         assert await check.run_tool_check() == _summary(checked=6, failed=2, notices=6)
 
+    async def test_a_server_row_that_stays_locked_does_not_hold_up_the_run(self, run, monkeypatch):
+        record = defs.start_tool_check
+
+        async def locked(db, org_id, server_id):
+            if server_id == 1:
+                await asyncio.Event().wait()
+            return await record(db, org_id, server_id)
+
+        monkeypatch.setattr(defs, "start_tool_check", locked)
+        monkeypatch.setattr(check, "CHECK_START_SECONDS", 0.01)
+        run.add(1)
+        run.add(2)
+        assert await check.run_tool_check() == _summary(checked=1, failed=1)
+        assert run.discovered == [(ORG, 2)]
+
     async def test_limits(self):
         assert (check.CHECK_SERVER_SECONDS, check.CHECK_RUN_SECONDS, check.NOTICE_QUIET_SECONDS) == (25, 220, 86_400)
 

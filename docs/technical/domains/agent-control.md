@@ -624,8 +624,8 @@ subdomains, `.example` and `.invalid` are skipped (`is_example_host`; the demo s
 
 Saving one server's tools, the wait for the lock included, may take 30 s in this check
 (`CHECK_STORE_SECONDS`); after that the transaction is rolled back and the server counts as failed.
-Recording the outcome and the notice have 10 s more (`CHECK_RECORD_SECONDS`), so a run ends after
-285 s at most.
+Recording the attempt before it may take 5 s (`CHECK_START_SECONDS`). Recording the outcome and the notice have 10 s more (`CHECK_RECORD_SECONDS`), so a run ends after
+290 s at most.
 
 A discovery an Admin starts has 28 s in all (`ADMIN_RUN_SECONDS`), as Express stops waiting after
 30 s: 25 s (Discover tools) or 10 s (create, edit, approve) to read the tools, and what is left, at
@@ -710,8 +710,9 @@ rows, with no agent key and no arguments.
 A discovery writes at most one row per tool in 24 hours for each state the tool comes into and for
 its removal (`claim_log_row`; the times are in `ai_gateway_mcp_tools.logged_at`). The first time in
 a state is always logged. A server that changes a tool at every check therefore does not fill the
-log: state, offered definition and hold are still updated, only the row is left out. An Admin's
-decision clears the times.
+log: state, offered definition and hold are still updated, only the row is left out. When the 24
+hours are over, the next check writes one row for the state the tool is in then, so the log does not
+end on an older state (`note_skipped_log_row`). An Admin's decision clears the times.
 
 What the summary carries (`log_entry` and `decision_log_entry` in `services/mcp_tool_review.py`;
 hashes are cut to 12 characters):
