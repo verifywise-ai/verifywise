@@ -16,6 +16,10 @@ asyncpg>=0.32.0
 # LiteLLM SDK (MIT licensed)
 # Pinned to a specific version — updated per VerifyWise release
 litellm==1.113.2
+# Google credentials for Vertex AI provider keys: LiteLLM exchanges them for a
+# token through google-auth, which it does not install itself. No Google Cloud
+# SDK is needed.
+google-auth[requests]>=2.63.7
 # Used directly to check MCP tool arguments against their input schema
 jsonschema==4.26.0
 # Used directly to match schema patterns with a timeout (stdlib re has none)

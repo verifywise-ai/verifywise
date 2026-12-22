@@ -1,6 +1,6 @@
 # VerifyWise - Development Guide
 
-> **Last Updated:** 2026-12-18
+> **Last Updated:** 2026-12-22
 
 This document contains cross-cutting rules for the VerifyWise codebase. Directory-scoped guides load automatically when working in each area:
 
@@ -35,14 +35,14 @@ Everything is in this repository. There is no separate plugin repository. The fo
 | What | Where | Reference |
 |------|-------|-----------|
 | Core frameworks (EU AI Act, ISO 42001, ISO 27001, NIST AI RMF; ids 1–4), and EU AI Act (organization) (id 29): EU AI Act controls and questions held on the organizational project | Hand-built tables, routes and pages (EU AI Act (organization) uses the EU AI Act ones) | `docs/technical/domains/compliance-frameworks.md` |
-| 25 bundled frameworks (SOC 2, GDPR, HIPAA, EN 18286, ...; ids 5–28 and 30) | `Servers/structures/<Name>/*.structure.ts`, registry `Servers/structures/index.ts` | `docs/technical/guides/adding-new-framework.md` |
+| 26 bundled frameworks (SOC 2, GDPR, HIPAA, EN 18286, ...; ids 5–28, 30 and 31) | `Servers/structures/<Name>/*.structure.ts`, registry `Servers/structures/index.ts` | `docs/technical/guides/adding-new-framework.md` |
 | 11 extensions (Slack, MLflow, Azure AI Foundry, Model lifecycle, Risk import, Jira Assets, Jira incidents, Dataset bulk upload, Framework import, Vendor assessments: questionnaires sent to vendor contacts, who answer in the vendor portal without an account; Copilot usage: every organization, on a deployment with the Microsoft app credentials set; checks the Microsoft 365 Copilot prompts of chosen teams against a list of sensitive uses) | `Servers/extensions/<key>/` + `Clients/src/presentation/pages/Extensions/` (Framework import: `Framework/Components/FrameworkImportModal.tsx`) | `docs/technical/infrastructure/extensions.md` |
 
 ---
 
 ## Project Overview
 
-VerifyWise is an AI governance platform supporting EU AI Act, ISO 42001, ISO 27001, NIST AI RMF, and 25 more built-in frameworks (SOC 2, GDPR, HIPAA, etc.), plus built-in extensions (integrations an Admin enables per organization).
+VerifyWise is an AI governance platform supporting EU AI Act, ISO 42001, ISO 27001, NIST AI RMF, and 26 more built-in frameworks (SOC 2, GDPR, HIPAA, etc.), plus built-in extensions (integrations an Admin enables per organization).
 
 ### Tech Stack
 
@@ -107,6 +107,10 @@ cd EvalServer/src && alembic upgrade head && uvicorn app:app --port 8000 --worke
 **Always work on a branch — never commit directly to `main`, `master`, or
 `develop`.** One branch per feature or fix.
 
+Pushes to `main`, `master` or `develop`, `gh pr merge`, destructive git
+commands (`reset --hard`, `clean`, `restore`, `checkout --`, `stash drop`) and
+`.env` reads are deny rules in `.claude/settings.json`. Change them there.
+
 ```bash
 # Branch naming
 feature/description    fix/description    docs/description
@@ -142,6 +146,7 @@ fine unasked; `gh pr create` is not.
 - **Minimum coverage:** 80%
 - **Frontend:** `cd Clients && npx vitest run` (Vitest — `npm run test` is `vitest watch` and never exits)
 - **Backend:** `cd Servers && npm run test` (Jest — this is `test:unit`; it *excludes* `tests/integration/`, which must be run separately)
+- **Changed files only:** `node scripts/claude/check.mjs` runs prettier, typecheck, eslint and the i18n audit of `Clients/` and `Servers/` against `origin/develop` (about 30 s); add `--tests` for the related tests too. Claude Code's push hook runs it without `--tests` (`docs/technical/guides/claude-checks.md`).
 
 ---
 
@@ -222,6 +227,7 @@ Read the relevant file BEFORE implementing changes in that area:
 | Readiness scoring (requirements + assessments + evidence) | `docs/technical/domains/readiness.md` |
 | Model Risk Management (MRM: bank model-risk governance — tiering, validation, findings, monitoring/ingestion, threshold eval, revalidation triggers, attestation; SR 26-2 / SS1/23 / OSFI E-23) | `docs/technical/domains/mrm.md` |
 | Data retention (audit record periods, ledger pruning and checkpoints, daily prune job, AI Gateway auto purge) | `docs/technical/domains/data-retention.md` |
+| SIEM export (deployment-level audit event stream: sources, event shape, redaction, outputs, delivery, status) | `docs/technical/infrastructure/siem-export.md` |
 | AI Detection | `docs/technical/domains/ai-detection.md` |
 | Risk management | `docs/technical/domains/risk-management.md` |
 | Vendors | `docs/technical/domains/vendors.md` |

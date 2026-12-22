@@ -8,6 +8,9 @@ switches a trigger off inside its transaction, which needs the table owner.
 """
 
 import os
+import re
+import sys
+from contextlib import asynccontextmanager
 from datetime import timedelta
 
 import pytest
@@ -259,3 +262,212 @@ async def test_a_seal_waits_for_a_transaction_still_writing_the_logs(conn):
         assert time.monotonic() - started >= 4.5
     finally:
         await other.close()
+
+
+# Row text (migration a0024): the exact text each row hash covers, exported to
+# the locked copy so a reader can recompute the hash without the database.
+ROW_INSERTS = {
+    "spend": (
+        "ai_gateway_spend_logs",
+        """
+        INSERT INTO ai_gateway_spend_logs
+            (organization_id, model, provider, cost_usd, metadata, request_messages, response_text)
+        VALUES ($1, 'gpt-x', 'openai', 0.0123, '{"b": 1, "a": "é"}', '[{"role": "user", "content": "hi"}]', 'hello')
+        RETURNING id
+        """,
+    ),
+    "guardrail": (
+        "ai_gateway_guardrail_logs",
+        """
+        INSERT INTO ai_gateway_guardrail_logs
+            (organization_id, guardrail_type, action_taken, matched_text)
+        VALUES ($1, 'pii', 'blocked', 'match ü')
+        RETURNING id
+        """,
+    ),
+    "agent_control": (
+        "ai_gateway_mcp_audit_logs",
+        """
+        INSERT INTO ai_gateway_mcp_audit_logs
+            (organization_id, tool_name, result_status, arguments, metadata)
+        VALUES ($1, 'read_file', 'allowed', '{"path": "/tmp/x"}', '{"k": [1, 2]}')
+        RETURNING id
+        """,
+    ),
+}
+
+
+@pytest.mark.parametrize("log_type", sorted(ROW_INSERTS))
+async def test_row_text_hashes_to_row_hash(conn, log_type):
+    table, insert = ROW_INSERTS[log_type]
+    org = await _org(conn)
+    row_id = await conn.fetchval(insert, org)
+    text, text_hash, row_hash = await conn.fetchrow(
+        f"""
+        SELECT ai_gateway_log_row_text_{log_type}(t),
+               encode(sha256(convert_to(ai_gateway_log_row_text_{log_type}(t), 'UTF8')), 'hex'),
+               ai_gateway_log_row_hash_{log_type}(t)
+        FROM {table} t WHERE t.id = $1
+        """,
+        row_id,
+    )
+    assert f'"id": {row_id}' in text
+    assert text_hash == row_hash
+
+
+async def test_log_exports_table_check_rejects_unknown_type(conn):
+    org = await _org(conn)
+    for log_type in ("spend", "guardrail", "agent_control", "audit_ledger"):
+        await conn.execute(
+            "INSERT INTO ai_gateway_log_exports (organization_id, log_type) VALUES ($1, $2)",
+            org,
+            log_type,
+        )
+    row = await conn.fetchrow(
+        "SELECT * FROM ai_gateway_log_exports WHERE organization_id = $1 AND log_type = 'spend'", org
+    )
+    assert row["exported_through"] == 0 and row["rows_pruned_before_copy"] == 0
+    assert row["last_success_at"] is None and row["last_error"] is None
+    with pytest.raises(asyncpg.CheckViolationError):
+        async with conn.transaction():
+            await conn.execute(
+                "INSERT INTO ai_gateway_log_exports (organization_id, log_type) VALUES ($1, 'audit')",
+                org,
+            )
+
+
+async def test_mcp_audit_retention_zero_allowed(conn):
+    # 0 means keep Agent Control logs indefinitely.
+    org = await _org(conn)
+    await conn.execute(
+        "INSERT INTO ai_gateway_guardrail_settings (organization_id) VALUES ($1) ON CONFLICT DO NOTHING",
+        org,
+    )
+    await conn.execute(
+        "UPDATE ai_gateway_guardrail_settings SET mcp_audit_retention_days = 0 WHERE organization_id = $1",
+        org,
+    )
+    with pytest.raises(asyncpg.CheckViolationError):
+        async with conn.transaction():
+            await conn.execute(
+                "UPDATE ai_gateway_guardrail_settings SET mcp_audit_retention_days = -1 "
+                "WHERE organization_id = $1",
+                org,
+            )
+
+
+# ---------------------------------------------------------------------------
+# crud.log_seals.prune_sealed_logs against this test's transaction
+# ---------------------------------------------------------------------------
+
+
+class _Result:
+    def __init__(self, rows, rowcount=0):
+        self._rows = rows
+        self.rowcount = rowcount
+
+    def scalar(self):
+        return self._rows[0][0] if self._rows else None
+
+    def mappings(self):
+        return self
+
+    def first(self):
+        return dict(self._rows[0]) if self._rows else None
+
+
+class _ConnSession:
+    """Runs the SQLAlchemy text() statements of crud.log_seals on the test's
+    asyncpg connection, so they see its rows and roll back with it. Commits
+    are no-ops: the whole test is one transaction."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    async def execute(self, stmt, params=None):
+        params = params or {}
+        names = []
+
+        def positional(match):
+            if match.group(1) not in names:
+                names.append(match.group(1))
+            return f"${names.index(match.group(1)) + 1}"
+
+        sql = re.sub(r"(?<!:):([a-z_]+)", positional, str(stmt))
+        args = [params[n] for n in names]
+        if sql.lstrip().upper().startswith("SELECT"):
+            return _Result(await self.conn.fetch(sql, *args))
+        status = await self.conn.execute(sql, *args)
+        return _Result([], rowcount=int(status.split()[-1]))
+
+    async def commit(self):
+        pass
+
+    async def rollback(self):
+        pass
+
+
+@pytest.fixture
+def log_seals_on(conn, monkeypatch):
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+    import crud.log_seals as log_seals
+
+    @asynccontextmanager
+    async def get_db():
+        yield _ConnSession(conn)
+
+    monkeypatch.setattr(log_seals, "get_db", get_db)
+    return log_seals
+
+
+async def _old_seals(conn, org, n):
+    for _ in range(n):
+        await _guardrail_logs(conn, org, 1, age=timedelta(days=40))
+        await _seal(conn, org)
+
+
+async def test_prune_holds_at_exported_through(conn, log_seals_on, monkeypatch):
+    monkeypatch.setattr(log_seals_on.settings, "log_export_enabled", True)
+    org = await _org(conn)
+    await _old_seals(conn, org, 5)
+    await conn.execute(
+        "INSERT INTO ai_gateway_log_exports (organization_id, log_type, exported_through) "
+        "VALUES ($1, 'guardrail', 2)",
+        org,
+    )
+    cutoff = await conn.fetchval("SELECT now() - interval '30 days'")
+
+    out = await log_seals_on.prune_sealed_logs(org, "guardrail", cutoff, max_batches=10)
+
+    assert out["deleted"] == 2
+    checkpoint = await conn.fetchval(
+        "SELECT max(through_seq) FROM ai_gateway_log_prune_checkpoints "
+        "WHERE organization_id = $1 AND log_type = 'guardrail'",
+        org,
+    )
+    assert checkpoint == 2
+    # The rows of seals 3 to 5 wait for the copy.
+    left = await conn.fetchval(
+        "SELECT count(*) FROM ai_gateway_guardrail_logs WHERE organization_id = $1", org
+    )
+    assert left == 3
+
+    # The copy catching up lets the next run go on.
+    await conn.execute(
+        "UPDATE ai_gateway_log_exports SET exported_through = 4 "
+        "WHERE organization_id = $1 AND log_type = 'guardrail'",
+        org,
+    )
+    out = await log_seals_on.prune_sealed_logs(org, "guardrail", cutoff, max_batches=10)
+    assert out["deleted"] == 2
+
+
+async def test_prune_db_unchanged_when_export_off(conn, log_seals_on, monkeypatch):
+    monkeypatch.setattr(log_seals_on.settings, "log_export_enabled", False)
+    org = await _org(conn)
+    await _old_seals(conn, org, 3)
+    cutoff = await conn.fetchval("SELECT now() - interval '30 days'")
+
+    out = await log_seals_on.prune_sealed_logs(org, "guardrail", cutoff, max_batches=10)
+
+    assert out["deleted"] == 3

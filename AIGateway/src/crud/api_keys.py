@@ -17,6 +17,7 @@ def _text(sql: str):
 from database.db import get_db
 from services import lookup_cache
 from utils.encryption import encrypt, decrypt, mask_api_key
+from utils.vertex import VERTEX_PROVIDER, service_account_email
 
 logger = logging.getLogger("uvicorn")
 
@@ -26,7 +27,8 @@ async def get_all_api_keys(organization_id: int) -> list[dict[str, Any]]:
     async with get_db() as db:
         result = await db.execute(
             text("""
-                SELECT id, provider, key_name, encrypted_key, api_base, is_active,
+                SELECT id, provider, key_name, encrypted_key, api_base,
+                       vertex_project, vertex_location, is_active,
                        created_at, updated_at
                 FROM ai_gateway_api_keys
                 WHERE organization_id = :org_id
@@ -38,12 +40,18 @@ async def get_all_api_keys(organization_id: int) -> list[dict[str, Any]]:
 
     masked = []
     for row in rows:
-        # A keyless row (a custom server without auth) has nothing to mask.
+        # A keyless row (a custom server without auth, or a Vertex key that uses
+        # the gateway's own identity) has nothing to mask.
         masked_key = "***" if row["encrypted_key"] else ""
         try:
             if row["encrypted_key"]:
                 plain = decrypt(row["encrypted_key"])
-                masked_key = mask_api_key(plain)
+                # A service account's email says which key it is and is not a secret
+                masked_key = (
+                    service_account_email(plain)
+                    if row["provider"] == VERTEX_PROVIDER
+                    else mask_api_key(plain)
+                )
         except Exception:
             pass
 
@@ -53,6 +61,8 @@ async def get_all_api_keys(organization_id: int) -> list[dict[str, Any]]:
             "key_name": row["key_name"],
             "masked_key": masked_key,
             "api_base": row["api_base"],
+            "vertex_project": row["vertex_project"],
+            "vertex_location": row["vertex_location"],
             "is_active": row["is_active"],
             "created_at": str(row["created_at"]),
             "updated_at": str(row["updated_at"]),
@@ -69,7 +79,8 @@ async def get_api_key_by_id(
         result = await db.execute(
             text("""
                 SELECT id, organization_id, provider, key_name, encrypted_key,
-                       api_base, is_active, created_at, updated_at
+                       api_base, vertex_project, vertex_location,
+                       is_active, created_at, updated_at
                 FROM ai_gateway_api_keys
                 WHERE organization_id = :org_id AND id = :id
             """),
@@ -88,6 +99,8 @@ async def create_api_key(
     key_name: str,
     api_key: Optional[str],
     api_base: Optional[str] = None,
+    vertex_project: Optional[str] = None,
+    vertex_location: Optional[str] = None,
 ) -> dict[str, Any]:
     """Create a new API key (encrypts the raw key; a missing key is stored as NULL)."""
     encrypted = encrypt(api_key.strip()) if api_key and api_key.strip() else None
@@ -97,12 +110,13 @@ async def create_api_key(
             text("""
                 INSERT INTO ai_gateway_api_keys
                     (organization_id, provider, key_name, encrypted_key, api_base,
-                     is_active, created_at, updated_at)
+                     vertex_project, vertex_location, is_active, created_at, updated_at)
                 VALUES
                     (:org_id, :provider, :key_name, :encrypted_key, :api_base,
-                     true, NOW(), NOW())
+                     :vertex_project, :vertex_location, true, NOW(), NOW())
                 RETURNING id, organization_id, provider, key_name, encrypted_key,
-                          api_base, is_active, created_at, updated_at
+                          api_base, vertex_project, vertex_location,
+                          is_active, created_at, updated_at
             """),
             {
                 "org_id": organization_id,
@@ -110,6 +124,8 @@ async def create_api_key(
                 "key_name": key_name,
                 "encrypted_key": encrypted,
                 "api_base": api_base,
+                "vertex_project": vertex_project,
+                "vertex_location": vertex_location,
             },
         )
         await db.commit()
@@ -137,9 +153,10 @@ async def update_api_key(
         set_clauses.append("encrypted_key = :encrypted_key")
         raw = (data["api_key"] or "").strip()
         params["encrypted_key"] = encrypt(raw) if raw else None
-    if "api_base" in data:
-        set_clauses.append("api_base = :api_base")
-        params["api_base"] = data["api_base"]
+    for column in ("api_base", "vertex_project", "vertex_location"):
+        if column in data:
+            set_clauses.append(f"{column} = :{column}")
+            params[column] = data[column]
 
     if not set_clauses:
         return await get_api_key_by_id(organization_id, key_id)
@@ -153,7 +170,8 @@ async def update_api_key(
                 SET """ + ", ".join(set_clauses) + """
                 WHERE organization_id = :org_id AND id = :id
                 RETURNING id, organization_id, provider, key_name, encrypted_key,
-                          api_base, is_active, created_at, updated_at
+                          api_base, vertex_project, vertex_location,
+                          is_active, created_at, updated_at
             """),
             params,
         )

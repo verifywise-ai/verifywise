@@ -25,6 +25,7 @@ import osfiE23Structure from "./OSFI-E-23/osfi-e23.structure";
 import en18286Structure from "./EN-18286/en-18286.structure";
 import en18286AiSystemsStructure from "./EN-18286/en-18286-ai-systems.structure";
 import saudiNaiiStructure from "./Saudi-NAII/saudi-naii.structure";
+import albertaPopaStructure from "./Alberta-POPA/alberta-popa.structure";
 
 export * from "./types";
 export {
@@ -65,6 +66,7 @@ export const FRAMEWORK_STRUCTURES: FrameworkStructure[] = [
   en18286Structure,
   en18286AiSystemsStructure,
   saudiNaiiStructure,
+  albertaPopaStructure,
 ];
 
 const BY_KEY = new Map<string, FrameworkStructure>();

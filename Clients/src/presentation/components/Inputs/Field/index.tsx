@@ -49,6 +49,8 @@ interface FieldProps extends Omit<OriginalFieldProps, "min" | "max"> {
   InputProps?: TextFieldProps["InputProps"];
   formHelperTextProps?: TextFieldProps["FormHelperTextProps"];
   autoFocus?: boolean;
+  /** `false` keeps the browser's spellchecker, which can send the text away, off a secret. */
+  spellCheck?: boolean;
   multiline?: boolean;
   minRows?: number;
   maxRows?: number;
@@ -69,6 +71,7 @@ const Field = forwardRef(
       optionalLabel,
       autoComplete,
       autoFocus,
+      spellCheck,
       placeholder,
       value,
       onChange,
@@ -194,6 +197,7 @@ const Field = forwardRef(
           inputProps={{
             "min": min,
             "max": max,
+            "spellCheck": spellCheck,
             "aria-describedby": describedBy,
             "aria-invalid": !!error,
             "aria-errormessage": error ? errorTextId : undefined,

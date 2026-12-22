@@ -610,6 +610,8 @@ export const de: Record<string, string> = {
   "Live updates": "Live-Aktualisierungen",
   "Lower values are more focused, higher values are more creative":
     "Niedrigere Werte sind fokussierter, höhere Werte sind kreativer",
+  "Create the endpoint for your key on the Endpoints page.":
+    "Erstellen Sie den Endpunkt für Ihren Schlüssel auf der Seite „Endpunkte“.",
   "No API keys available. Complete step 1 first.":
     "Keine API-Schlüssel verfügbar. Schritt 1 zuerst abschließen.",
   "No API keys available. Go to Settings to add one first.":
@@ -716,6 +718,7 @@ export const de: Record<string, string> = {
   "This setting applies to both AI Gateway log types.":
     "Diese Einstellung gilt für beide Protokolltypen des AI Gateway.",
   "Delete records": "Datensätze löschen",
+  "Failed to create API key": "API-Schlüssel konnte nicht erstellt werden",
   "Failed to save settings": "Einstellungen konnten nicht gespeichert werden",
   "Edit prompt messages, test with variables, and publish versions.":
     "Prompt-Nachrichten bearbeiten, mit Variablen testen und Versionen veröffentlichen.",
@@ -732,6 +735,41 @@ export const de: Record<string, string> = {
     "Der Server unter dieser Adresse war nicht erreichbar. Der Schlüssel wurde nicht geprüft.",
   "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.":
     "Der Server hat geantwortet, aber nicht als OpenAI-kompatible API. Prüfen Sie die Basis-URL, die meist auf /v1 endet.",
+  // Google Vertex AI keys; the last messages are the gateway's own (AIGateway/src/utils/vertex.py, routers/api_keys.py, services/vertex_auth.py, services/proxy_service.py)
+  "Google Vertex AI": "Google Vertex AI",
+  "Project ID": "Projekt-ID",
+  "Region": "Region",
+  "Service account key (JSON)": "Dienstkontoschlüssel (JSON)",
+  "Leave empty to use the gateway's own Google Cloud identity, if your deployment allows it.":
+    "Leer lassen, um die eigene Google-Cloud-Identität des Gateways zu verwenden, sofern Ihre Installation dies zulässt.",
+  "Gateway identity": "Identität des Gateways",
+  "Key name, project ID and region are required":
+    "Schlüsselname, Projekt-ID und Region sind erforderlich",
+  "This is not a service account key. Paste the whole content of the JSON key file.":
+    "Dies ist kein Dienstkontoschlüssel. Fügen Sie den gesamten Inhalt der JSON-Schlüsseldatei ein.",
+  "{model} can't be used for an endpoint. Google Vertex AI endpoints use Gemini and Claude chat models and Google text embedding models.":
+    "{model} kann nicht für einen Endpunkt verwendet werden. Endpunkte für Google Vertex AI verwenden Gemini- und Claude-Chatmodelle sowie Text-Embedding-Modelle von Google.",
+  "Could not reach Google. The key was not checked.":
+    "Google war nicht erreichbar. Der Schlüssel wurde nicht geprüft.",
+  "Enter a service account key. This deployment does not allow the gateway's own Google Cloud identity.":
+    "Geben Sie einen Dienstkontoschlüssel ein. Diese Installation lässt die eigene Google-Cloud-Identität des Gateways nicht zu.",
+  "The gateway has no Google Cloud identity.": "Das Gateway hat keine Google-Cloud-Identität.",
+  "{model} can't be used for an endpoint. From the model catalog, endpoints use chat and completion models of the providers listed here, and Google text embedding models on Vertex AI.":
+    "{model} kann nicht für einen Endpunkt verwendet werden. Aus dem Modellkatalog verwenden Endpunkte Chat- und Completion-Modelle der hier aufgeführten Anbieter sowie Text-Embedding-Modelle von Google auf Vertex AI.",
+  "Google refused the gateway's own Google Cloud identity.":
+    "Google hat die eigene Google-Cloud-Identität des Gateways abgelehnt.",
+  "Invalid API key — authentication failed":
+    "Ungültiger API-Schlüssel: Authentifizierung fehlgeschlagen",
+  "The service account key has no client_email.": "Im Dienstkontoschlüssel fehlt client_email.",
+  "The service account key has no private_key.": "Im Dienstkontoschlüssel fehlt private_key.",
+  "The private key in the service account key cannot be read.":
+    "Der private Schlüssel im Dienstkontoschlüssel kann nicht gelesen werden.",
+  "The service account key is too long.": "Der Dienstkontoschlüssel ist zu lang.",
+  "The stored service account key cannot be read.":
+    "Der gespeicherte Dienstkontoschlüssel kann nicht gelesen werden.",
+  "Enter a valid Google Cloud project ID.": "Geben Sie eine gültige Google-Cloud-Projekt-ID ein.",
+  "Enter a valid Google Cloud region, such as us-central1 or global.":
+    "Geben Sie eine gültige Google-Cloud-Region ein, zum Beispiel us-central1 oder global.",
   // Spend limits (Settings → Budget) and spend by tag (Dashboard)
   "{name} (revoked)": "{name} (widerrufen)",
   "Virtual key": "Virtueller Schlüssel",
@@ -873,6 +911,57 @@ export const de: Record<string, string> = {
   "Slug": "Slug",
   "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.":
     "Agenten sehen die Tools dieses Servers als {slug}-<tool>. Eine Änderung des Slugs benennt sie für jeden verbundenen Agenten um.",
+  "Locked copy in your bucket": "Gesperrte Kopie in Ihrem Bucket",
+  "Not set up. Whoever runs this deployment can switch on a nightly copy of these logs to a locked bucket you own.":
+    "Nicht eingerichtet. Wer diese Installation betreibt, kann eine nächtliche Kopie dieser Protokolle in einen gesperrten Bucket einschalten, der Ihnen gehört.",
+  "Set up a locked copy": "Gesperrte Kopie einrichten",
+  "Bucket: {bucket}": "Bucket: {bucket}",
+  "{type}: copied through {time}": "{type}: kopiert bis {time}",
+  "{type}: nothing copied yet": "{type}: noch nichts kopiert",
+  "{count} seals waiting": "{count} Siegel ausstehend",
+  "Last copy {time}": "Letzte Kopie {time}",
+  "{count} records were removed by retention before the copy was switched on.":
+    "{count} Datensätze wurden durch die Aufbewahrung entfernt, bevor die Kopie eingeschaltet wurde.",
+  "The bucket's lock is set in your cloud account. VerifyWise cannot see or change it.":
+    "Die Sperre des Buckets wird in Ihrem Cloud-Konto festgelegt. VerifyWise kann sie weder sehen noch ändern.",
+  "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
+    "Keine Kopie in den letzten 36 Stunden. Die Datenbankbereinigung wartet, bis die Kopie aufgeholt hat.",
+  "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
+    "Die letzte Kopie ist fehlgeschlagen: {error}. Die Datenbankbereinigung wartet, bis die Kopie aufgeholt hat.",
+  "SIEM export": "SIEM-Export",
+  "Not set up. Whoever runs this deployment can send these events to your SIEM.":
+    "Nicht eingerichtet. Wer diese Installation betreibt, kann diese Ereignisse an Ihr SIEM senden.",
+  "Set up SIEM export": "SIEM-Export einrichten",
+  "The SIEM export status could not be read.":
+    "Der Status des SIEM-Exports konnte nicht gelesen werden.",
+  "Sent through {time}": "Gesendet bis {time}",
+  "Nothing sent yet": "Noch nichts gesendet",
+  "{count} events waiting": "{count} Ereignisse ausstehend",
+  "Container logs": "Container-Logs",
+  "OTLP collector": "OTLP-Collector",
+  "Prompts included": "Prompts enthalten",
+  "Prompts not included": "Prompts nicht enthalten",
+  "{count} Agent Control records were removed before their final state was sent.":
+    "{count} Agent-Control-Datensätze wurden entfernt, bevor ihr Endzustand gesendet wurde.",
+  "The last export failed: {error}. Events wait in the database and are sent when it recovers.":
+    "Der letzte Export ist fehlgeschlagen: {error}. Ereignisse bleiben in der Datenbank und werden gesendet, sobald der Export wieder funktioniert.",
+  "No events sent for {minutes} minutes.":
+    "Seit {minutes} Minuten wurden keine Ereignisse gesendet.",
+  "Could not send to the container log output": "Senden an die Container-Log-Ausgabe nicht möglich",
+  "Could not send to the OTLP collector": "Senden an den OTLP-Collector nicht möglich",
+  "Stopped at a ledger entry whose hash was not finished":
+    "Angehalten bei einem Ledger-Eintrag, dessen Hash nicht abgeschlossen war",
+  "Could not read the {source} records": "Die Datensätze ({source}) konnten nicht gelesen werden",
+  "Up to date": "Auf dem neuesten Stand",
+  "The export has not run yet. If this stays, ask whoever runs the deployment to check the worker log.":
+    "Der Export ist noch nicht gelaufen. Wenn das so bleibt, bitten Sie die Person, die diese Installation betreibt, das Worker-Log zu prüfen.",
+  "Events have waited more than 15 minutes and nothing has been sent yet.":
+    "Ereignisse warten seit mehr als 15 Minuten und es wurde noch nichts gesendet.",
+  "audit ledger": "Audit-Ledger",
+  "gateway call": "Gateway-Aufrufe",
+  "guardrail decision": "Guardrail-Entscheidungen",
+  "Agent Control action": "Agent-Control-Aktionen",
+  "Agent Control final state": "Agent-Control-Endzustände",
 };
 
 export const fr: Record<string, string> = {
@@ -1489,6 +1578,8 @@ export const fr: Record<string, string> = {
   "Live updates": "Mises à jour en direct",
   "Lower values are more focused, higher values are more creative":
     "Les valeurs basses sont plus ciblées, les valeurs élevées sont plus créatives",
+  "Create the endpoint for your key on the Endpoints page.":
+    "Créez le point de terminaison de votre clé sur la page Points de terminaison.",
   "No API keys available. Complete step 1 first.":
     "Aucune clé API disponible. Terminez d'abord l'étape 1.",
   "No API keys available. Go to Settings to add one first.":
@@ -1595,6 +1686,7 @@ export const fr: Record<string, string> = {
   "This setting applies to both AI Gateway log types.":
     "Ce paramètre s'applique aux deux types de journaux de l'AI Gateway.",
   "Delete records": "Supprimer les enregistrements",
+  "Failed to create API key": "Impossible de créer la clé API",
   "Failed to save settings": "Impossible d'enregistrer les paramètres",
   "Edit prompt messages, test with variables, and publish versions.":
     "Modifiez les messages du prompt, testez avec des variables et publiez des versions.",
@@ -1611,6 +1703,42 @@ export const fr: Record<string, string> = {
     "Impossible de joindre le serveur à cette adresse. La clé n'a pas été vérifiée.",
   "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.":
     "Le serveur a répondu, mais pas comme une API compatible OpenAI. Vérifiez l'URL de base, qui se termine généralement par /v1.",
+  // Google Vertex AI keys; the last messages are the gateway's own (AIGateway/src/utils/vertex.py, routers/api_keys.py, services/vertex_auth.py, services/proxy_service.py)
+  "Google Vertex AI": "Google Vertex AI",
+  "Project ID": "ID du projet",
+  "Region": "Région",
+  "Service account key (JSON)": "Clé de compte de service (JSON)",
+  "Leave empty to use the gateway's own Google Cloud identity, if your deployment allows it.":
+    "Laissez vide pour utiliser la propre identité Google Cloud de la passerelle, si votre déploiement l'autorise.",
+  "Gateway identity": "Identité de la passerelle",
+  "Key name, project ID and region are required":
+    "Le nom de la clé, l'ID du projet et la région sont obligatoires",
+  "This is not a service account key. Paste the whole content of the JSON key file.":
+    "Ce n'est pas une clé de compte de service. Collez tout le contenu du fichier de clé JSON.",
+  "{model} can't be used for an endpoint. Google Vertex AI endpoints use Gemini and Claude chat models and Google text embedding models.":
+    "{model} ne peut pas être utilisé pour un point de terminaison. Les points de terminaison Google Vertex AI utilisent les modèles de chat Gemini et Claude et les modèles d'embedding de texte de Google.",
+  "Could not reach Google. The key was not checked.":
+    "Impossible de joindre Google. La clé n'a pas été vérifiée.",
+  "Enter a service account key. This deployment does not allow the gateway's own Google Cloud identity.":
+    "Saisissez une clé de compte de service. Ce déploiement n'autorise pas la propre identité Google Cloud de la passerelle.",
+  "The gateway has no Google Cloud identity.": "La passerelle n'a pas d'identité Google Cloud.",
+  "{model} can't be used for an endpoint. From the model catalog, endpoints use chat and completion models of the providers listed here, and Google text embedding models on Vertex AI.":
+    "{model} ne peut pas être utilisé pour un point de terminaison. Dans le catalogue de modèles, les points de terminaison utilisent les modèles de chat et de complétion des fournisseurs listés ici, ainsi que les modèles d'embedding de texte de Google sur Vertex AI.",
+  "Google refused the gateway's own Google Cloud identity.":
+    "Google a refusé la propre identité Google Cloud de la passerelle.",
+  "Invalid API key — authentication failed": "Clé API non valide : échec de l'authentification",
+  "The service account key has no client_email.":
+    "La clé de compte de service ne contient pas de client_email.",
+  "The service account key has no private_key.":
+    "La clé de compte de service ne contient pas de private_key.",
+  "The private key in the service account key cannot be read.":
+    "La clé privée contenue dans la clé de compte de service est illisible.",
+  "The service account key is too long.": "La clé de compte de service est trop longue.",
+  "The stored service account key cannot be read.":
+    "La clé de compte de service enregistrée est illisible.",
+  "Enter a valid Google Cloud project ID.": "Saisissez un ID de projet Google Cloud valide.",
+  "Enter a valid Google Cloud region, such as us-central1 or global.":
+    "Saisissez une région Google Cloud valide, par exemple us-central1 ou global.",
   // Spend limits (Settings → Budget) and spend by tag (Dashboard)
   "{name} (revoked)": "{name} (révoquée)",
   "Virtual key": "Clé virtuelle",
@@ -1754,6 +1882,56 @@ export const fr: Record<string, string> = {
   "Slug": "Identifiant (slug)",
   "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.":
     "Les agents voient les outils de ce serveur sous la forme {slug}-<outil>. Modifier l'identifiant les renomme pour chaque agent connecté.",
+  "Locked copy in your bucket": "Copie verrouillée dans votre bucket",
+  "Not set up. Whoever runs this deployment can switch on a nightly copy of these logs to a locked bucket you own.":
+    "Non configurée. La personne qui gère ce déploiement peut activer une copie nocturne de ces journaux vers un bucket verrouillé qui vous appartient.",
+  "Set up a locked copy": "Configurer une copie verrouillée",
+  "Bucket: {bucket}": "Bucket : {bucket}",
+  "{type}: copied through {time}": "{type} : copié jusqu'au {time}",
+  "{type}: nothing copied yet": "{type} : rien n'a encore été copié",
+  "{count} seals waiting": "{count} sceaux en attente",
+  "Last copy {time}": "Dernière copie {time}",
+  "{count} records were removed by retention before the copy was switched on.":
+    "{count} enregistrements ont été supprimés par la conservation avant l'activation de la copie.",
+  "The bucket's lock is set in your cloud account. VerifyWise cannot see or change it.":
+    "Le verrou du bucket est défini dans votre compte cloud. VerifyWise ne peut ni le voir ni le modifier.",
+  "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
+    "Aucune copie au cours des 36 dernières heures. Le nettoyage de la base de données attend que la copie ait rattrapé son retard.",
+  "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
+    "La dernière copie a échoué : {error}. Le nettoyage de la base de données attend que la copie ait rattrapé son retard.",
+  "SIEM export": "Export SIEM",
+  "Not set up. Whoever runs this deployment can send these events to your SIEM.":
+    "Non configuré. La personne qui exploite ce déploiement peut envoyer ces événements vers votre SIEM.",
+  "Set up SIEM export": "Configurer l'export SIEM",
+  "The SIEM export status could not be read.": "Impossible de lire l'état de l'export SIEM.",
+  "Sent through {time}": "Envoyé jusqu'à {time}",
+  "Nothing sent yet": "Rien n'a encore été envoyé",
+  "{count} events waiting": "{count} événements en attente",
+  "Container logs": "Journaux du conteneur",
+  "OTLP collector": "Collecteur OTLP",
+  "Prompts included": "Prompts inclus",
+  "Prompts not included": "Prompts non inclus",
+  "{count} Agent Control records were removed before their final state was sent.":
+    "{count} enregistrements Agent Control ont été supprimés avant l'envoi de leur état final.",
+  "The last export failed: {error}. Events wait in the database and are sent when it recovers.":
+    "Le dernier export a échoué : {error}. Les événements restent dans la base de données et sont envoyés dès que l'export fonctionne de nouveau.",
+  "No events sent for {minutes} minutes.": "Aucun événement envoyé depuis {minutes} minutes.",
+  "Could not send to the container log output":
+    "Envoi vers la sortie des journaux du conteneur impossible",
+  "Could not send to the OTLP collector": "Envoi vers le collecteur OTLP impossible",
+  "Stopped at a ledger entry whose hash was not finished":
+    "Arrêt sur une entrée du registre dont le hash n'était pas finalisé",
+  "Could not read the {source} records": "Impossible de lire les enregistrements ({source})",
+  "Up to date": "À jour",
+  "The export has not run yet. If this stays, ask whoever runs the deployment to check the worker log.":
+    "L'export ne s'est pas encore exécuté. Si cela persiste, demandez à la personne qui exploite ce déploiement de consulter le journal du worker.",
+  "Events have waited more than 15 minutes and nothing has been sent yet.":
+    "Des événements attendent depuis plus de 15 minutes et rien n'a encore été envoyé.",
+  "audit ledger": "registre d'audit",
+  "gateway call": "appels au gateway",
+  "guardrail decision": "décisions des garde-fous",
+  "Agent Control action": "actions Agent Control",
+  "Agent Control final state": "états finaux Agent Control",
 };
 
 export const es: Record<string, string> = {
@@ -2366,6 +2544,8 @@ export const es: Record<string, string> = {
   "Live updates": "Actualizaciones en directo",
   "Lower values are more focused, higher values are more creative":
     "Los valores más bajos son más enfocados, los más altos son más creativos",
+  "Create the endpoint for your key on the Endpoints page.":
+    "Cree el endpoint para su clave en la página Endpoints.",
   "No API keys available. Complete step 1 first.":
     "No hay claves de API disponibles. Complete primero el paso 1.",
   "No API keys available. Go to Settings to add one first.":
@@ -2473,6 +2653,7 @@ export const es: Record<string, string> = {
   "This setting applies to both AI Gateway log types.":
     "Este ajuste se aplica a ambos tipos de registros del AI Gateway.",
   "Delete records": "Eliminar registros",
+  "Failed to create API key": "No se pudo crear la clave de API",
   "Failed to save settings": "No se pudo guardar la configuración",
   "Edit prompt messages, test with variables, and publish versions.":
     "Edite los mensajes del prompt, pruebe con variables y publique versiones.",
@@ -2489,6 +2670,42 @@ export const es: Record<string, string> = {
     "No se pudo contactar con el servidor en esta dirección. La clave no se comprobó.",
   "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.":
     "El servidor respondió, pero no como una API compatible con OpenAI. Compruebe la URL base, que suele terminar en /v1.",
+  // Google Vertex AI keys; the last messages are the gateway's own (AIGateway/src/utils/vertex.py, routers/api_keys.py, services/vertex_auth.py, services/proxy_service.py)
+  "Google Vertex AI": "Google Vertex AI",
+  "Project ID": "ID del proyecto",
+  "Region": "Región",
+  "Service account key (JSON)": "Clave de cuenta de servicio (JSON)",
+  "Leave empty to use the gateway's own Google Cloud identity, if your deployment allows it.":
+    "Déjelo vacío para usar la propia identidad de Google Cloud de la pasarela, si su instalación lo permite.",
+  "Gateway identity": "Identidad de la pasarela",
+  "Key name, project ID and region are required":
+    "El nombre de la clave, el ID del proyecto y la región son obligatorios",
+  "This is not a service account key. Paste the whole content of the JSON key file.":
+    "Esto no es una clave de cuenta de servicio. Pegue todo el contenido del archivo de clave JSON.",
+  "{model} can't be used for an endpoint. Google Vertex AI endpoints use Gemini and Claude chat models and Google text embedding models.":
+    "{model} no se puede usar para un endpoint. Los endpoints de Google Vertex AI usan modelos de chat Gemini y Claude y modelos de embeddings de texto de Google.",
+  "Could not reach Google. The key was not checked.":
+    "No se pudo conectar con Google. La clave no se comprobó.",
+  "Enter a service account key. This deployment does not allow the gateway's own Google Cloud identity.":
+    "Introduzca una clave de cuenta de servicio. Esta instalación no permite la propia identidad de Google Cloud de la pasarela.",
+  "The gateway has no Google Cloud identity.": "La pasarela no tiene identidad de Google Cloud.",
+  "{model} can't be used for an endpoint. From the model catalog, endpoints use chat and completion models of the providers listed here, and Google text embedding models on Vertex AI.":
+    "{model} no se puede usar para un endpoint. Del catálogo de modelos, los endpoints usan modelos de chat y de completado de los proveedores que aparecen aquí, y modelos de embeddings de texto de Google en Vertex AI.",
+  "Google refused the gateway's own Google Cloud identity.":
+    "Google rechazó la propia identidad de Google Cloud de la pasarela.",
+  "Invalid API key — authentication failed": "Clave de API no válida: error de autenticación",
+  "The service account key has no client_email.":
+    "La clave de cuenta de servicio no tiene client_email.",
+  "The service account key has no private_key.":
+    "La clave de cuenta de servicio no tiene private_key.",
+  "The private key in the service account key cannot be read.":
+    "No se puede leer la clave privada de la clave de cuenta de servicio.",
+  "The service account key is too long.": "La clave de cuenta de servicio es demasiado larga.",
+  "The stored service account key cannot be read.":
+    "No se puede leer la clave de cuenta de servicio guardada.",
+  "Enter a valid Google Cloud project ID.": "Introduzca un ID de proyecto de Google Cloud válido.",
+  "Enter a valid Google Cloud region, such as us-central1 or global.":
+    "Introduzca una región de Google Cloud válida, por ejemplo us-central1 o global.",
   // Spend limits (Settings → Budget) and spend by tag (Dashboard)
   "{name} (revoked)": "{name} (revocada)",
   "Virtual key": "Clave virtual",
@@ -2630,4 +2847,55 @@ export const es: Record<string, string> = {
   "Slug": "Slug",
   "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.":
     "Los agentes ven las herramientas de este servidor como {slug}-<herramienta>. Cambiar el slug las renombra para cada agente conectado.",
+  "Locked copy in your bucket": "Copia bloqueada en su bucket",
+  "Not set up. Whoever runs this deployment can switch on a nightly copy of these logs to a locked bucket you own.":
+    "Sin configurar. Quien gestione este despliegue puede activar una copia nocturna de estos registros en un bucket bloqueado de su propiedad.",
+  "Set up a locked copy": "Configurar una copia bloqueada",
+  "Bucket: {bucket}": "Bucket: {bucket}",
+  "{type}: copied through {time}": "{type}: copiado hasta {time}",
+  "{type}: nothing copied yet": "{type}: aún no se ha copiado nada",
+  "{count} seals waiting": "{count} sellos pendientes",
+  "Last copy {time}": "Última copia {time}",
+  "{count} records were removed by retention before the copy was switched on.":
+    "{count} registros se eliminaron por la retención antes de activar la copia.",
+  "The bucket's lock is set in your cloud account. VerifyWise cannot see or change it.":
+    "El bloqueo del bucket se configura en su cuenta en la nube. VerifyWise no puede verlo ni cambiarlo.",
+  "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
+    "Ninguna copia en las últimas 36 horas. La limpieza de la base de datos espera hasta que la copia se ponga al día.",
+  "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
+    "La última copia falló: {error}. La limpieza de la base de datos espera hasta que la copia se ponga al día.",
+  "SIEM export": "Exportación a SIEM",
+  "Not set up. Whoever runs this deployment can send these events to your SIEM.":
+    "No configurado. Quien administra esta instalación puede enviar estos eventos a su SIEM.",
+  "Set up SIEM export": "Configurar la exportación a SIEM",
+  "The SIEM export status could not be read.":
+    "No se pudo leer el estado de la exportación a SIEM.",
+  "Sent through {time}": "Enviado hasta {time}",
+  "Nothing sent yet": "Aún no se ha enviado nada",
+  "{count} events waiting": "{count} eventos en espera",
+  "Container logs": "Registros del contenedor",
+  "OTLP collector": "Colector OTLP",
+  "Prompts included": "Prompts incluidos",
+  "Prompts not included": "Prompts no incluidos",
+  "{count} Agent Control records were removed before their final state was sent.":
+    "{count} registros de Agent Control se eliminaron antes de enviar su estado final.",
+  "The last export failed: {error}. Events wait in the database and are sent when it recovers.":
+    "La última exportación falló: {error}. Los eventos permanecen en la base de datos y se envían cuando se recupera.",
+  "No events sent for {minutes} minutes.": "No se han enviado eventos en {minutes} minutos.",
+  "Could not send to the container log output":
+    "No se pudo enviar a la salida de registros del contenedor",
+  "Could not send to the OTLP collector": "No se pudo enviar al colector OTLP",
+  "Stopped at a ledger entry whose hash was not finished":
+    "Detenido en una entrada del libro mayor cuyo hash no estaba terminado",
+  "Could not read the {source} records": "No se pudieron leer los registros ({source})",
+  "Up to date": "Al día",
+  "The export has not run yet. If this stays, ask whoever runs the deployment to check the worker log.":
+    "La exportación aún no se ha ejecutado. Si sigue así, pida a quien administra esta instalación que revise el registro del worker.",
+  "Events have waited more than 15 minutes and nothing has been sent yet.":
+    "Hay eventos esperando desde hace más de 15 minutos y aún no se ha enviado nada.",
+  "audit ledger": "registro de auditoría",
+  "gateway call": "llamadas al gateway",
+  "guardrail decision": "decisiones de guardrails",
+  "Agent Control action": "acciones de Agent Control",
+  "Agent Control final state": "estados finales de Agent Control",
 };
