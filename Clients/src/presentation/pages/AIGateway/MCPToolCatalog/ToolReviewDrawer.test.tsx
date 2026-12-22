@@ -47,6 +47,9 @@ function open(overrides: Partial<MCPTool> = {}) {
   return handlers;
 }
 
+const INVISIBLE =
+  "The server's definition differs from the approved one in a way this comparison cannot show. Compare the raw text below before approving.";
+
 describe("ToolReviewDrawer", () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -82,17 +85,80 @@ describe("ToolReviewDrawer", () => {
     expect(field).toHaveTextContent('"properties"');
   });
 
-  it("opens the raw schema when something outside the parameters changed", () => {
+  it("says so when something outside the parameters changed, raw schema still collapsed", () => {
     open({
       offered_definition: {
         ...APPROVED,
         inputSchema: { ...APPROVED.inputSchema, required: ["q"] },
       },
     });
-    expect(screen.getByTestId("field-inputSchema")).toHaveTextContent('"required"');
     expect(
       screen.getByText("The schema changed outside the list of parameters"),
     ).toBeInTheDocument();
+    expect(screen.getByTestId("field-inputSchema")).not.toHaveTextContent('"required"');
+  });
+
+  it("warns and opens the raw schema when the difference cannot be shown", () => {
+    open({ offered_definition: { ...APPROVED } });
+    expect(screen.getByText(INVISIBLE)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Parameters, Approved" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Parameters, Offered" })).toBeInTheDocument();
+  });
+
+  it("does not warn when a difference is marked", () => {
+    open();
+    expect(screen.queryByText(INVISIBLE)).not.toBeInTheDocument();
+  });
+
+  it("lists at most 200 parameters and says how many are left", () => {
+    const properties = Object.fromEntries(
+      Array.from({ length: 203 }, (_, i) => [`param_${i}`, "x"]),
+    );
+    open({
+      review_state: "new",
+      approved_definition: null,
+      offered_definition: { ...APPROVED, inputSchema: { properties } },
+    });
+    expect(screen.getByText("param_199")).toBeInTheDocument();
+    expect(screen.queryByText("param_200")).not.toBeInTheDocument();
+    expect(screen.getByText("and 3 more parameters, see the raw text")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show raw schema" }));
+    expect(screen.getByRole("group", { name: "Parameters, Offered" })).toHaveTextContent(
+      "param_202",
+    );
+  });
+
+  describe("line count", () => {
+    const observerStub = window.ResizeObserver;
+    const heights = (scroll: number, client: number) => {
+      vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(scroll);
+      vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(client);
+      // The stub in test/setup.ts never calls back.
+      window.ResizeObserver = class {
+        constructor(private readonly callback: ResizeObserverCallback) {}
+        observe() {
+          this.callback([], this);
+        }
+        unobserve() {}
+        disconnect() {}
+      };
+    };
+    afterEach(() => {
+      vi.restoreAllMocks();
+      window.ResizeObserver = observerStub;
+    });
+
+    it("counts the lines of a box that overflows, wrapped ones included", () => {
+      heights(50 * 20 + 16, 238);
+      open();
+      expect(screen.getAllByText("50 lines, scroll to read all").length).toBeGreaterThan(0);
+    });
+
+    it("says nothing under a box that fits", () => {
+      heights(36, 36);
+      open();
+      expect(screen.queryByText(/scroll to read all/)).not.toBeInTheDocument();
+    });
   });
 
   it("shows definition text literally, with hidden characters as codes", () => {
@@ -151,7 +217,10 @@ describe("ToolReviewDrawer", () => {
     mockPost.mockResolvedValue({ data: {} });
     open({ review_state: "new", approved_definition: null });
     expect(screen.queryByRole("group", { name: "Description, Approved" })).not.toBeInTheDocument();
-    expect(screen.getByTestId("field-inputSchema")).toHaveTextContent('"properties"');
+    const params = screen.getByTestId("field-inputSchema");
+    expect(params).toHaveTextContent("q");
+    expect(params).toHaveTextContent("Added");
+    expect(params).not.toHaveTextContent('"properties"');
 
     fireEvent.mouseDown(screen.getByRole("combobox"));
     fireEvent.click(screen.getByRole("option", { name: "High" }));
@@ -188,9 +257,36 @@ describe("ToolReviewDrawer", () => {
     mockPost.mockRejectedValue(new CustomException("x", 404, { detail: "Tool not found" }));
     const { onStale } = open();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-    expect(await screen.findByText("Tool not found")).toBeInTheDocument();
+    expect(await screen.findByText("Could not approve search_docs")).toBeInTheDocument();
+    expect(screen.getByText("Tool not found")).toBeInTheDocument();
     expect(onStale).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
+
+  it("names the tool when rejecting fails, hidden characters as codes", async () => {
+    mockPost.mockRejectedValue(new CustomException("x", 500, {}));
+    open({ tool_name: "docs\u200B" });
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    expect(await screen.findByText("Could not reject docs<U+200B>")).toBeInTheDocument();
+  });
+
+  it("cannot be closed while a request is in flight", async () => {
+    let fail: (error: unknown) => void = () => {};
+    mockPost.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    const { onClose } = open();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(close).toBeDisabled();
+    fireEvent.click(document.querySelector(".MuiBackdrop-root")!);
+    fireEvent.keyDown(screen.getByTestId("approve-definition"), { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+
+    fail(new CustomException("x", 500, {}));
+    await waitFor(() => expect(close).toBeEnabled());
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("cannot approve a definition it cannot show", () => {

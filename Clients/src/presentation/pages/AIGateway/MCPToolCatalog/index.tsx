@@ -100,7 +100,6 @@ export default function MCPToolCatalogPage() {
   const [alert, setAlert] = useState<{
     variant: "success" | "warning";
     title: string;
-    body: string;
   } | null>(null);
   const alertTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(alertTimer.current), []);
@@ -167,7 +166,7 @@ export default function MCPToolCatalogPage() {
   const filteredTools = useMemo(() => {
     let result = reviewOnly ? toReview : serverTools;
     if (filterRisk) {
-      result = result.filter((t) => t.risk_level === filterRisk);
+      result = result.filter((tool) => tool.risk_level === filterRisk);
     }
     return [...result].sort((a, b) => Number(!!b.needs_review) - Number(!!a.needs_review));
   }, [reviewOnly, toReview, serverTools, filterRisk]);
@@ -227,21 +226,22 @@ export default function MCPToolCatalogPage() {
     }
   };
 
-  const finishReview = (variant: "success" | "warning", title: string, body = "") => {
+  const finishReview = (variant: "success" | "warning", title: string) => {
     setReviewTool(null);
     setApproveAllTools(null);
     clearTimeout(alertTimer.current);
-    setAlert({ variant, title, body });
+    setAlert({ variant, title });
     alertTimer.current = setTimeout(() => setAlert(null), 6000);
     loadData();
   };
 
-  const handleStale = (toolNames: string[]) =>
-    finishReview(
-      "warning",
-      t("The definition changed. Reload and review it again"),
-      showHidden(toolNames.join(", ")),
-    );
+  // Tool names go in the title: Alert translates its body and turns links in it
+  // into a copy button, and the names are text from outside.
+  const handleStale = (toolNames: string[]) => {
+    const message = t("The definition changed. Reload and review it again");
+    const names = showHidden(toolNames.join(", "));
+    finishReview("warning", names ? `${message}: ${names}` : message);
+  };
 
   // ─── Render helpers ────────────────────────────────────────────────────────
 
@@ -305,51 +305,66 @@ export default function MCPToolCatalogPage() {
         { label: "Risk", width: 90 },
         { label: "Description" },
         { label: "Approval", width: 110, align: "center" },
-        { label: "", width: 50, align: "right" },
+        ...(isAdmin ? [{ label: "", width: 50, align: "right" as const }] : []),
       ]}
       rows={serverTools}
       rowKey={(tool) => tool.id}
-      onRowClick={(tool) => openEditModal(tool)}
+      onRowClick={isAdmin ? openEditModal : undefined}
       renderRow={(tool) => [
         <Box>
           <Stack direction="row" alignItems="center" gap="8px">
             <Wrench size={14} strokeWidth={1.5} color={palette.text.tertiary} />
-            <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{tool.tool_name}</Typography>
+            <Typography data-vw-no-translate="true" sx={{ fontSize: 13, fontWeight: 500 }}>
+              {showHidden(tool.tool_name)}
+            </Typography>
             {renderReviewState(tool)}
           </Stack>
           {tool.agent_name && (
-            <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mt: "2px", ml: "22px" }}>
-              {tool.agent_name}
+            <Typography
+              data-vw-no-translate="true"
+              sx={{ fontSize: 12, color: palette.text.tertiary, mt: "2px", ml: "22px" }}
+            >
+              {showHidden(tool.agent_name)}
             </Typography>
           )}
         </Box>,
         renderRiskBadge(tool.risk_level),
-        <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
-          {tool.description || "—"}
+        <Typography data-vw-no-translate="true" sx={{ fontSize: 12, color: palette.text.tertiary }}>
+          {tool.description ? showHidden(tool.description) : "—"}
         </Typography>,
         <Box
           sx={{ display: "flex", justifyContent: "center" }}
           onClick={(e) => e.stopPropagation()}
         >
-          <Toggle
-            checked={tool.requires_approval}
-            onChange={() => handleToggleApproval(tool)}
-            size="small"
-          />
+          {isAdmin ? (
+            <Toggle
+              checked={tool.requires_approval}
+              onChange={() => handleToggleApproval(tool)}
+              size="small"
+            />
+          ) : (
+            <Typography sx={{ fontSize: 12 }}>
+              {tool.requires_approval ? t("Yes") : t("No")}
+            </Typography>
+          )}
         </Box>,
-        <Box
-          sx={{ display: "flex", justifyContent: "flex-end" }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <IconButton
-            size="small"
-            onClick={() => openEditModal(tool)}
-            sx={{ p: 0.5 }}
-            aria-label="Edit tool"
-          >
-            <Pencil size={14} strokeWidth={1.5} color={palette.text.tertiary} />
-          </IconButton>
-        </Box>,
+        ...(isAdmin
+          ? [
+              <Box
+                sx={{ display: "flex", justifyContent: "flex-end" }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <IconButton
+                  size="small"
+                  onClick={() => openEditModal(tool)}
+                  sx={{ p: 0.5 }}
+                  aria-label="Edit tool"
+                >
+                  <Pencil size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+                </IconButton>
+              </Box>,
+            ]
+          : []),
       ]}
     />
   );
@@ -378,7 +393,7 @@ export default function MCPToolCatalogPage() {
         <Alert
           variant={alert.variant}
           title={alert.title}
-          body={alert.body}
+          body=""
           isToast
           onClick={() => setAlert(null)}
         />
@@ -516,7 +531,12 @@ export default function MCPToolCatalogPage() {
         onDecided={(decision) =>
           finishReview(
             "success",
-            decision === "approve" ? t("Definition approved") : t("Definition rejected"),
+            fill(
+              decision === "approve"
+                ? t("Definition approved: {tool}")
+                : t("Definition rejected: {tool}"),
+              { tool: showHidden(reviewTool?.tool_name ?? "") },
+            ),
           )
         }
         onStale={handleStale}
@@ -538,7 +558,9 @@ export default function MCPToolCatalogPage() {
         onClose={() => setIsModalOpen(false)}
         title="Edit tool settings"
         description={
-          editingTool ? `Configure risk level and approval for "${editingTool.tool_name}"` : ""
+          editingTool
+            ? `Configure risk level and approval for "${showHidden(editingTool.tool_name)}"`
+            : ""
         }
         onSubmit={handleSubmit}
         submitButtonText="Save changes"
@@ -555,12 +577,15 @@ export default function MCPToolCatalogPage() {
                 border: `1px solid ${palette.border.light}`,
               }}
             >
-              <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
-                {editingTool.tool_name}
+              <Typography data-vw-no-translate="true" sx={{ fontSize: 13, fontWeight: 500 }}>
+                {showHidden(editingTool.tool_name)}
               </Typography>
               {editingTool.description && (
-                <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mt: "4px" }}>
-                  {editingTool.description}
+                <Typography
+                  data-vw-no-translate="true"
+                  sx={{ fontSize: 12, color: palette.text.tertiary, mt: "4px" }}
+                >
+                  {showHidden(editingTool.description)}
                 </Typography>
               )}
               <Typography sx={{ fontSize: 11, color: palette.text.disabled, mt: "4px" }}>

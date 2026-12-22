@@ -56,9 +56,17 @@ describe("paramChanges", () => {
     ]);
   });
 
-  it("returns nothing for a schema that is not an object", () => {
+  it("lists every parameter as added when there was no schema object before", () => {
+    for (const none of [null, undefined, "text", 5, true, [1]]) {
+      expect(paramChanges(none, schema({ q: {}, r: "x" }))).toEqual([
+        { name: "q", kind: "added", after: "{}" },
+        { name: "r", kind: "added", after: "x" },
+      ]);
+    }
+  });
+
+  it("returns nothing when the offered schema is not an object", () => {
     for (const bad of [null, undefined, "text", 5, true, [1]]) {
-      expect(paramChanges(bad, schema({ q: {} }))).toEqual([]);
       expect(paramChanges(schema({ q: {} }), bad)).toEqual([]);
     }
   });

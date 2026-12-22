@@ -513,7 +513,7 @@ describe("MCPToolCatalogPage", () => {
       expect(mockPost).toHaveBeenCalledWith("/ai-gateway/mcp/tools/2/approve-definition", {
         offered_hash: "hash-2",
       });
-      expect(await screen.findByText("Definition approved")).toBeInTheDocument();
+      expect(await screen.findByText("Definition approved: changed_2")).toBeInTheDocument();
       await waitFor(() => expect(screen.queryByText("Offered 2")).not.toBeInTheDocument());
     });
 
@@ -526,7 +526,7 @@ describe("MCPToolCatalogPage", () => {
       fireEvent.click(screen.getByRole("button", { name: "Approve" }));
 
       expect(
-        await screen.findByText("The definition changed. Reload and review it again"),
+        await screen.findByText("The definition changed. Reload and review it again: changed_2"),
       ).toBeInTheDocument();
       await waitFor(() => expect(toolRequests()).toBe(2));
     });
@@ -539,6 +539,48 @@ describe("MCPToolCatalogPage", () => {
       expect(screen.queryByTestId("review-tool-2")).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
       expect(screen.queryByTestId("tool-review-drawer")).not.toBeInTheDocument();
+    });
+
+    it("gives a non-Admin no way to edit, and shows the approval setting as text", async () => {
+      auth.role = "Editor";
+      load([makeTool({ requires_approval: true })]);
+      fireEvent.click(await screen.findByText("search_docs"));
+      expect(screen.queryByText("Edit tool settings")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Edit tool" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+      expect(screen.getByText("Yes")).toBeInTheDocument();
+    });
+
+    it("shows hidden characters in the table and the edit modal", async () => {
+      load([makeTool({ tool_name: "docs\u200B", description: "Low\u202E" })]);
+      const name = await screen.findByText("docs<U+200B>");
+      const description = screen.getByText("Low<U+202E>");
+      expect(name.closest('[data-vw-no-translate="true"]')).not.toBeNull();
+      expect(description.closest('[data-vw-no-translate="true"]')).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Edit tool" }));
+      expect(screen.getAllByText("Low<U+202E>")).toHaveLength(2);
+      expect(screen.getAllByText("docs<U+200B>")).toHaveLength(2);
+    });
+
+    it("keeps Approve all open while the request runs, and after it fails", async () => {
+      let fail: (error: unknown) => void = () => {};
+      load(reviewSet, "/ai-gateway/mcp/tools?server=10");
+      mockPost.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+      fireEvent.click(await screen.findByRole("button", { name: "Approve all" }));
+      const dialog = screen.getByRole("dialog");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Approve all" }));
+
+      expect(within(dialog).getByRole("progressbar")).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+      expect(
+        within(dialog).queryByRole("button", { name: "Close dialog" }),
+      ).not.toBeInTheDocument();
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+      fail(new CustomException("x", 500, {}));
+      expect(await screen.findByText("Failed to approve the definitions")).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeEnabled();
     });
 
     it("approves every listed tool of a server, without the rejected ones", async () => {
@@ -571,7 +613,11 @@ describe("MCPToolCatalogPage", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Approve all" }));
       const dialog = screen.getByRole("dialog");
       fireEvent.click(within(dialog).getByRole("button", { name: "Approve all" }));
-      expect(await screen.findByText("new_1, changed_2")).toBeInTheDocument();
+      expect(
+        await screen.findByText(
+          "The definition changed. Reload and review it again: new_1, changed_2",
+        ),
+      ).toBeInTheDocument();
       await waitFor(() => expect(toolRequests()).toBe(2));
     });
 

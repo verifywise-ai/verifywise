@@ -53,13 +53,19 @@ export const de: Record<string, string> = {
     "Genehmigen Sie, was {server} jetzt für jedes Tool unten anbietet.",
   "Each tool keeps its risk level and approval setting.":
     "Jedes Tool behält seine Risikostufe und Genehmigungseinstellung.",
-  "Definition approved": "Definition genehmigt",
-  "Definition rejected": "Definition abgelehnt",
+  "Definition approved: {tool}": "Definition genehmigt: {tool}",
+  "Definition rejected: {tool}": "Definition abgelehnt: {tool}",
   "Definitions approved": "Definitionen genehmigt",
   "The definition changed. Reload and review it again":
     "Die Definition hat sich geändert. Laden Sie neu und prüfen Sie sie erneut",
   "Failed to approve the definitions": "Die Definitionen konnten nicht genehmigt werden",
-  "Failed to save the decision": "Die Entscheidung konnte nicht gespeichert werden",
+  "Could not approve {tool}": "{tool} konnte nicht genehmigt werden",
+  "Could not reject {tool}": "{tool} konnte nicht abgelehnt werden",
+  "The server's definition differs from the approved one in a way this comparison cannot show. Compare the raw text below before approving.":
+    "Die Definition des Servers weicht in einer Weise von der genehmigten ab, die dieser Vergleich nicht zeigen kann. Vergleichen Sie vor der Genehmigung den Rohtext unten.",
+  "and {count} more parameter, see the raw text": "und {count} weiterer Parameter, siehe Rohtext",
+  "and {count} more parameters, see the raw text": "und {count} weitere Parameter, siehe Rohtext",
+  "{count} lines, scroll to read all": "{count} Zeilen, zum vollständigen Lesen scrollen",
 };
 
 export const fr: Record<string, string> = {
@@ -114,13 +120,20 @@ export const fr: Record<string, string> = {
     "Approuvez ce que {server} propose maintenant pour chaque outil ci-dessous.",
   "Each tool keeps its risk level and approval setting.":
     "Chaque outil conserve son niveau de risque et son réglage d'approbation.",
-  "Definition approved": "Définition approuvée",
-  "Definition rejected": "Définition rejetée",
+  "Definition approved: {tool}": "Définition approuvée : {tool}",
+  "Definition rejected: {tool}": "Définition rejetée : {tool}",
   "Definitions approved": "Définitions approuvées",
   "The definition changed. Reload and review it again":
     "La définition a changé. Rechargez et examinez-la à nouveau",
   "Failed to approve the definitions": "Impossible d'approuver les définitions",
-  "Failed to save the decision": "Impossible d'enregistrer la décision",
+  "Could not approve {tool}": "Impossible d'approuver {tool}",
+  "Could not reject {tool}": "Impossible de rejeter {tool}",
+  "The server's definition differs from the approved one in a way this comparison cannot show. Compare the raw text below before approving.":
+    "La définition du serveur diffère de celle approuvée d'une manière que cette comparaison ne peut pas montrer. Comparez le texte brut ci-dessous avant d'approuver.",
+  "and {count} more parameter, see the raw text": "et {count} autre paramètre, voir le texte brut",
+  "and {count} more parameters, see the raw text":
+    "et {count} autres paramètres, voir le texte brut",
+  "{count} lines, scroll to read all": "{count} lignes, faites défiler pour tout lire",
 };
 
 export const es: Record<string, string> = {
@@ -175,11 +188,19 @@ export const es: Record<string, string> = {
     "Aprueba lo que {server} ofrece ahora para cada herramienta de la lista.",
   "Each tool keeps its risk level and approval setting.":
     "Cada herramienta conserva su nivel de riesgo y su ajuste de aprobación.",
-  "Definition approved": "Definición aprobada",
-  "Definition rejected": "Definición rechazada",
+  "Definition approved: {tool}": "Definición aprobada: {tool}",
+  "Definition rejected: {tool}": "Definición rechazada: {tool}",
   "Definitions approved": "Definiciones aprobadas",
   "The definition changed. Reload and review it again":
     "La definición cambió. Recarga y revísala de nuevo",
   "Failed to approve the definitions": "No se pudieron aprobar las definiciones",
-  "Failed to save the decision": "No se pudo guardar la decisión",
+  "Could not approve {tool}": "No se pudo aprobar {tool}",
+  "Could not reject {tool}": "No se pudo rechazar {tool}",
+  "The server's definition differs from the approved one in a way this comparison cannot show. Compare the raw text below before approving.":
+    "La definición del servidor difiere de la aprobada de una forma que esta comparación no puede mostrar. Compara el texto sin procesar de abajo antes de aprobar.",
+  "and {count} more parameter, see the raw text":
+    "y {count} parámetro más, consulta el texto sin procesar",
+  "and {count} more parameters, see the raw text":
+    "y {count} parámetros más, consulta el texto sin procesar",
+  "{count} lines, scroll to read all": "{count} líneas, desplázate para leerlo todo",
 };

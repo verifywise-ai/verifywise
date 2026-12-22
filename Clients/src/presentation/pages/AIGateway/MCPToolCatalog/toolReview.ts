@@ -13,7 +13,7 @@ export interface MCPTool {
   description: string | null;
   risk_level: "low" | "medium" | "high" | "critical";
   requires_approval: boolean;
-  input_schema: Record<string, any> | null;
+  input_schema: Record<string, unknown> | null;
   is_active: boolean;
   created_at: string;
   review_state?: ReviewState;

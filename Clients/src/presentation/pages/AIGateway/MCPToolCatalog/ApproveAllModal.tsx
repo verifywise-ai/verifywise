@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Box, Stack, Typography } from "@mui/material";
+import { CustomizableButton } from "../../../components/button/customizable-button";
 import StandardModal from "../../../components/Modals/StandardModal";
 import { apiServices } from "../../../../infrastructure/api/networkServices";
 import { getGatewayErrorText } from "../../../../application/utils/apiErrorReason";
@@ -54,14 +55,31 @@ export default function ApproveAllModal({
   return (
     <StandardModal
       isOpen
-      onClose={onClose}
+      // Escape must not close it either: the answer would have nowhere to go.
+      onClose={isSubmitting ? () => {} : onClose}
+      showCancelButton={!isSubmitting}
       title={t("Approve all definitions")}
       description={fill(t("Approve what {server} offers now for each tool below."), {
         server: serverName,
       })}
       onSubmit={approveAll}
-      submitButtonText={t("Approve all")}
       isSubmitting={isSubmitting}
+      customFooter={
+        <Stack direction="row" gap="8px" sx={{ ml: "auto" }}>
+          <CustomizableButton
+            variant="outlined"
+            text={t("Cancel")}
+            onClick={onClose}
+            isDisabled={isSubmitting}
+          />
+          <CustomizableButton
+            text={t("Approve all")}
+            onClick={approveAll}
+            loading={isSubmitting}
+            testId="confirm-approve-all"
+          />
+        </Stack>
+      }
       maxWidth="600px"
       fitContent
     >

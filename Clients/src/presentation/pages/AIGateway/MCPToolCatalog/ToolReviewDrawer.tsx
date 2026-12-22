@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, Divider, Drawer, IconButton, Stack, Typography } from "@mui/material";
 import { X } from "lucide-react";
 import Chip from "../../../components/Chip";
@@ -8,6 +8,7 @@ import { CustomizableButton } from "../../../components/button/customizable-butt
 import { apiServices } from "../../../../infrastructure/api/networkServices";
 import { getGatewayErrorText } from "../../../../application/utils/apiErrorReason";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
+import { fill, pluralKey } from "../../../../i18n/fill";
 import palette, { radiusPx } from "../../../themes/palette";
 import type { ChipVariant } from "../../../types/interfaces/i.chip";
 import { KEY_DISPLAY_BG } from "../shared";
@@ -63,6 +64,13 @@ const statusChip = (
   }
 };
 
+/** Parameter changes shown one by one; the raw schema always has them all. */
+const MAX_LISTED_PARAMS = 200;
+
+// Fixed, so the height of a text box gives its number of lines.
+const LINE_HEIGHT = 20;
+const TEXT_PADDING_Y = 8;
+
 const noteSx = { fontSize: 13, color: palette.text.tertiary };
 
 /**
@@ -70,29 +78,58 @@ const noteSx = { fontSize: 13, color: palette.text.tertiary };
  * page translator must not touch it, or the Admin would review another text.
  */
 function DefinitionText({ value, label, code }: { value: unknown; label: string; code?: boolean }) {
+  const { t } = useTranslation();
   const text = useMemo(() => showHidden(asText(value)), [value]);
+  const box = useRef<HTMLDivElement>(null);
+  // Lines as shown, wrapped ones included; 0 when the box shows them all.
+  // Padding with blank lines must not push text out of sight unnoticed.
+  const [hiddenLines, setHiddenLines] = useState(0);
+  useEffect(() => {
+    const element = box.current;
+    if (!element) return undefined;
+    const observer = new ResizeObserver(() => {
+      const { scrollHeight, clientHeight } = element;
+      setHiddenLines(
+        scrollHeight > clientHeight
+          ? Math.round((scrollHeight - 2 * TEXT_PADDING_Y) / LINE_HEIGHT)
+          : 0,
+      );
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [text]);
+
   return (
-    <Box
-      role="group"
-      aria-label={label}
-      tabIndex={0}
-      data-vw-no-translate="true"
-      sx={{
-        fontSize: 13,
-        ...(code && { fontFamily: "monospace", fontSize: 12 }),
-        whiteSpace: "pre-wrap",
-        overflowWrap: "anywhere",
-        overflow: "auto",
-        maxHeight: "240px",
-        minHeight: "34px",
-        p: "8px 12px",
-        backgroundColor: KEY_DISPLAY_BG,
-        border: `1px solid ${palette.border.light}`,
-        borderRadius: radiusPx.sm,
-      }}
-    >
-      {text}
-    </Box>
+    <>
+      <Box
+        ref={box}
+        role="group"
+        aria-label={label}
+        tabIndex={0}
+        data-vw-no-translate="true"
+        sx={{
+          fontSize: 13,
+          ...(code && { fontFamily: "monospace", fontSize: 12 }),
+          whiteSpace: "pre-wrap",
+          overflowWrap: "anywhere",
+          overflow: "auto",
+          maxHeight: "240px",
+          minHeight: "34px",
+          lineHeight: `${LINE_HEIGHT}px`,
+          p: `${TEXT_PADDING_Y}px 12px`,
+          backgroundColor: KEY_DISPLAY_BG,
+          border: `1px solid ${palette.border.light}`,
+          borderRadius: radiusPx.sm,
+        }}
+      >
+        {text}
+      </Box>
+      {hiddenLines > 0 && (
+        <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mt: "4px" }}>
+          {fill(t("{count} lines, scroll to read all"), { count: hiddenLines })}
+        </Typography>
+      )}
+    </>
   );
 }
 
@@ -139,19 +176,25 @@ function Sides({ label, before, after, single, code }: SidesProps) {
 }
 
 /** The input schema: its parameter changes, then the raw schema on request. */
-function Parameters({ label, before, after, single }: Omit<SidesProps, "code">) {
-  const { t } = useTranslation();
+function Parameters({
+  label,
+  before,
+  after,
+  single,
+  openRaw,
+}: Omit<SidesProps, "code"> & { openRaw: boolean }) {
+  const { t, lang } = useTranslation();
   const changes = useMemo(() => paramChanges(before, after), [before, after]);
   const elsewhere = useMemo(
     () => !single && schemaChangedElsewhere(before, after),
     [single, before, after],
   );
-  // Open from the start when the list above it does not tell the whole story.
-  const [showRaw, setShowRaw] = useState(single || elsewhere);
+  const [showRaw, setShowRaw] = useState(openRaw);
+  const unlisted = changes.length - MAX_LISTED_PARAMS;
 
   return (
     <Stack gap="12px">
-      {changes.map(({ name, kind, before: old, after: offered }) => {
+      {changes.slice(0, MAX_LISTED_PARAMS).map(({ name, kind, before: old, after: offered }) => {
         const chip = statusChip(t, kind);
         const shownName = showHidden(name);
         return (
@@ -165,11 +208,26 @@ function Parameters({ label, before, after, single }: Omit<SidesProps, "code">) 
               </Typography>
               {chip && <Chip label={chip.label} variant={chip.variant} uppercase={false} />}
             </Stack>
-            <Sides label={shownName} before={old} after={offered} single={false} code />
+            <Sides label={shownName} before={old} after={offered} single={single} code />
           </Box>
         );
       })}
-      {elsewhere && isJsonObject(before) && isJsonObject(after) && (
+      {unlisted > 0 && (
+        <Typography sx={noteSx}>
+          {fill(
+            t(
+              pluralKey(
+                lang,
+                unlisted,
+                "and {count} more parameter, see the raw text",
+                "and {count} more parameters, see the raw text",
+              ),
+            ),
+            { count: unlisted },
+          )}
+        </Typography>
+      )}
+      {elsewhere && (
         <Typography sx={noteSx}>
           {t("The schema changed outside the list of parameters")}
         </Typography>
@@ -193,12 +251,17 @@ function ReviewContent({
   onClose,
   onDecided,
   onStale,
-}: ToolReviewDrawerProps & { tool: MCPTool }) {
+  submitting,
+  setSubmitting,
+}: ToolReviewDrawerProps & {
+  tool: MCPTool;
+  submitting: Decision | null;
+  setSubmitting: (decision: Decision | null) => void;
+}) {
   const { t } = useTranslation();
   const [riskLevel, setRiskLevel] = useState<string>(tool.risk_level || "low");
   const [requiresApproval, setRequiresApproval] = useState(!!tool.requires_approval);
-  const [submitting, setSubmitting] = useState<Decision | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ title: string; reason: string } | null>(null);
 
   const approved = isJsonObject(tool.approved_definition) ? tool.approved_definition : null;
   const offered = isJsonObject(tool.offered_definition) ? tool.offered_definition : null;
@@ -212,10 +275,18 @@ function ReviewContent({
     [approved, offered],
   );
   const labels = FIELD_LABELS(t);
+  // The gateway compares hashes of the exact text, so it can tell 1 from 1.0 or
+  // two very large numbers apart. Parsed here, they are the same value.
+  const invisibleChange =
+    approved !== null &&
+    offered !== null &&
+    (tool.review_state === "changed" || isRejected) &&
+    fields.every(({ status }) => status === "same");
+  const toolName = showHidden(tool.tool_name);
 
   const decide = async (decision: Decision) => {
     setSubmitting(decision);
-    setError("");
+    setError(null);
     try {
       await apiServices.post(`/ai-gateway/mcp/tools/${tool.id}/${decision}-definition`, {
         offered_hash: tool.offered_hash,
@@ -229,7 +300,14 @@ function ReviewContent({
         onStale(stale);
         return;
       }
-      setError(getGatewayErrorText(err, t("Failed to save the decision")));
+      setError({
+        title: fill(
+          decision === "approve" ? t("Could not approve {tool}") : t("Could not reject {tool}"),
+          { tool: toolName },
+        ),
+        reason: getGatewayErrorText(err, ""),
+      });
+    } finally {
       setSubmitting(null);
     }
   };
@@ -249,7 +327,7 @@ function ReviewContent({
               data-vw-no-translate="true"
               sx={{ fontSize: 16, fontWeight: 600, overflowWrap: "anywhere" }}
             >
-              {showHidden(tool.tool_name)}
+              {toolName}
             </Typography>
             <ReviewStateChip tool={tool} />
           </Stack>
@@ -259,7 +337,13 @@ function ReviewContent({
             </Typography>
           )}
         </Stack>
-        <IconButton size="small" onClick={onClose} aria-label={t("Close")} sx={{ flexShrink: 0 }}>
+        <IconButton
+          size="small"
+          onClick={onClose}
+          disabled={submitting !== null}
+          aria-label={t("Close")}
+          sx={{ flexShrink: 0 }}
+        >
           <X size={16} />
         </IconButton>
       </Stack>
@@ -280,6 +364,23 @@ function ReviewContent({
           </Typography>
         )}
 
+        {invisibleChange && (
+          <Typography
+            sx={{
+              fontSize: 13,
+              p: "8px 12px",
+              color: palette.status.warning.text,
+              backgroundColor: palette.status.warning.bg,
+              border: `1px solid ${palette.status.warning.border}`,
+              borderRadius: radiusPx.sm,
+            }}
+          >
+            {t(
+              "The server's definition differs from the approved one in a way this comparison cannot show. Compare the raw text below before approving.",
+            )}
+          </Typography>
+        )}
+
         {fields.map(({ field, status, before, after }) => {
           const chip = neverApproved ? null : statusChip(t, status);
           const sides = { label: labels[field], before, after, single: neverApproved };
@@ -290,7 +391,7 @@ function ReviewContent({
                 {chip && <Chip label={chip.label} variant={chip.variant} uppercase={false} />}
               </Stack>
               {field === "inputSchema" ? (
-                <Parameters {...sides} />
+                <Parameters {...sides} openRaw={invisibleChange} />
               ) : (
                 <Sides {...sides} code={typeof after === "object" && after !== null} />
               )}
@@ -338,12 +439,18 @@ function ReviewContent({
         sx={{ p: "12px 16px" }}
       >
         {error && (
-          <Typography
-            role="alert"
-            sx={{ fontSize: 13, color: palette.status.error.text, mr: "auto" }}
-          >
-            {error}
-          </Typography>
+          <Box role="alert" data-vw-no-translate="true" sx={{ mr: "auto", minWidth: 0 }}>
+            <Typography
+              sx={{ fontSize: 13, color: palette.status.error.text, overflowWrap: "anywhere" }}
+            >
+              {error.title}
+            </Typography>
+            {error.reason && (
+              <Typography sx={{ fontSize: 12, color: palette.status.error.text }}>
+                {error.reason}
+              </Typography>
+            )}
+          </Box>
         )}
         {!isRejected && (
           <CustomizableButton
@@ -369,11 +476,13 @@ function ReviewContent({
 
 /** An Admin's review of the definition an MCP server offers for a tool. */
 export default function ToolReviewDrawer({ tool, onClose, ...handlers }: ToolReviewDrawerProps) {
+  // Held here because the drawer must stay open until the answer is in.
+  const [submitting, setSubmitting] = useState<Decision | null>(null);
   return (
     <Drawer
       anchor="right"
       open={tool !== null}
-      onClose={onClose}
+      onClose={submitting ? undefined : onClose}
       data-testid="tool-review-drawer"
       sx={{ "& .MuiDrawer-paper": { width: 880, maxWidth: "100vw", overflow: "hidden" } }}
     >
@@ -382,6 +491,8 @@ export default function ToolReviewDrawer({ tool, onClose, ...handlers }: ToolRev
           key={`${tool.id}-${tool.offered_hash}`}
           tool={tool}
           onClose={onClose}
+          submitting={submitting}
+          setSubmitting={setSubmitting}
           {...handlers}
         />
       )}

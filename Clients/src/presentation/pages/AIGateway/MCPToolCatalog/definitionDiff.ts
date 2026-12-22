@@ -71,10 +71,13 @@ function splitSchema(schema: JsonObject): { params: JsonObject; rest: JsonObject
   return { params: properties as JsonObject, rest };
 }
 
-/** Changes in the top-level properties of two input schemas. */
+/**
+ * Changes in the top-level properties of two input schemas. Without an object
+ * before, every parameter offered now counts as added.
+ */
 export function paramChanges(before: unknown, after: unknown): ParamChange[] {
-  if (!isJsonObject(before) || !isJsonObject(after)) return [];
-  const old = splitSchema(before).params;
+  if (!isJsonObject(after)) return [];
+  const old = isJsonObject(before) ? splitSchema(before).params : {};
   const offered = splitSchema(after).params;
   const changes: ParamChange[] = [];
   for (const name of Object.keys(old)) {
