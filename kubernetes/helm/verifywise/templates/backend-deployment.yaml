@@ -48,6 +48,10 @@ spec:
         - name: FRONTEND_URL
           valueFrom:
             configMapKeyRef: { name: verifywise-config, key: FRONTEND_URL }
+        {{- if .Values.corsAllowLocalhost }}
+        - name: CORS_ALLOW_LOCALHOST
+          value: "true"
+        {{- end }}
 
         - name: DB_HOST
           valueFrom:
