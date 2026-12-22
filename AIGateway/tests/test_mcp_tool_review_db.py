@@ -178,13 +178,42 @@ async def test_keeps_the_newest_other_definitions(env):
     await env.discover(_tool(), _tool(name="other"), actor=env.user)
     for i in range(25):
         await env.discover(_tool(f"v{i}"), _tool(name="other"))
+        if i == 0:
+            await env.rows(
+                "UPDATE ai_gateway_mcp_tool_definitions SET decision = 'rejected' WHERE id = :id",
+                id=(await env.tool())["offered_definition_id"],
+            )
     rows = await env.rows(
         "SELECT d.definition->>'description' AS description FROM ai_gateway_mcp_tool_definitions d "
         "JOIN ai_gateway_mcp_tools t ON t.id = d.tool_id WHERE t.server_id = :server AND t.tool_name = 't' "
         "ORDER BY d.id"
     )
-    assert [r["description"] for r in rows] == ["d"] + [f"v{i}" for i in range(4, 25)]
+    assert [r["description"] for r in rows] == ["d", "v0"] + [f"v{i}" for i in range(4, 25)]
     assert (await env.tool("other"))["approved_definition_id"]
+
+
+async def test_rows_without_a_definition(env):
+    await env.discover(actor=env.user)
+    await env.rows(
+        "INSERT INTO ai_gateway_mcp_tools (organization_id, server_id, tool_name, description, input_schema) VALUES "
+        "(:org, :server, 'same', 'd', '{\"type\": \"object\"}'), (:org, :server, 'differs', 'old', NULL), "
+        "(:org, :server, 'schema only', NULL, '{\"type\": \"object\"}'), "
+        "(:org, :server, 'empty', '', '{}'), (:org, :server, 'null schema', NULL, 'null')"
+    )
+    names = ["same", "differs", "schema only", "empty", "null schema"]
+    _, _, review = await env.discover(*[_tool(name=name) for name in names])
+    states = {name: (await env.tool(name))["review_state"] for name in names}
+    assert states == {
+        "same": "approved", "differs": "changed", "schema only": "changed", "empty": "new", "null schema": "new",
+    }
+    assert (await env.tool("differs"))["description"] == "old"
+    assert review["changed"] == ["differs", "schema only"] and review["new"] == ["empty", "null schema"]
+    [row] = await env.rows(
+        "SELECT * FROM ai_gateway_mcp_tool_definitions WHERE id = :id",
+        id=(await env.tool("differs"))["approved_definition_id"],
+    )
+    assert row["definition"] == {"name": "differs", "description": "old", "inputSchema": None}
+    assert (row["definition_hash"], row["decision"], row["decided_by"]) == (None, "approved", None)
 
 
 async def test_one_failing_tool_leaves_nothing_behind(env):

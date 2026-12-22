@@ -9,7 +9,7 @@ from typing import Any, Optional
 
 from sqlalchemy import text
 
-# Per tool, besides the approved and the offered definition.
+# Per tool, besides the approved, the offered and every rejected definition.
 KEPT_OTHER_DEFINITIONS = 20
 
 
@@ -40,13 +40,17 @@ async def lock_server(db, org_id: int, server_id: int) -> Optional[dict]:
 
 
 async def get_server_tools(db, org_id: int, server_id: int) -> list[dict]:
-    """The server's tools with the hashes of their approved and offered definitions."""
+    """The server's tools with the hashes of their approved and offered definitions.
+    ``has_text`` says whether the row holds a description or an input schema."""
     result = await db.execute(
         text("""
             SELECT t.id, t.tool_name, t.is_active, t.review_state, t.hold_on_change,
                    t.approved_definition_id, t.offered_definition_id,
                    a.definition_hash AS approved_hash,
-                   o.definition_hash AS offered_hash
+                   o.definition_hash AS offered_hash,
+                   (COALESCE(t.description, '') <> ''
+                    OR COALESCE(t.input_schema, CAST('{}' AS jsonb))
+                       NOT IN (CAST('{}' AS jsonb), CAST('null' AS jsonb))) AS has_text
             FROM ai_gateway_mcp_tools t
             LEFT JOIN ai_gateway_mcp_tool_definitions a
                 ON a.id = t.approved_definition_id AND a.organization_id = t.organization_id
@@ -144,6 +148,41 @@ async def add_definition(
         )
         row = result.mappings().first()
     return dict(row)
+
+
+async def adopt_stored_definition(db, org_id: int, tool_id: int) -> int:
+    """For a tool row written without a definition (seeded data): store its text as
+    the approved definition, without a hash, as the upgrade did (migration a0027).
+    Returns the definition's id."""
+    params = {"org_id": org_id, "tool_id": tool_id}
+    result = await db.execute(
+        text("""
+            INSERT INTO ai_gateway_mcp_tool_definitions
+                (organization_id, tool_id, definition, decision, decided_at)
+            SELECT organization_id, id,
+                   jsonb_build_object(
+                       'name', tool_name,
+                       'description', description,
+                       'inputSchema', input_schema
+                   ),
+                   'approved', NOW()
+            FROM ai_gateway_mcp_tools
+            WHERE organization_id = :org_id AND id = :tool_id
+            RETURNING id
+        """),
+        params,
+    )
+    definition_id = result.mappings().first()["id"]
+    await db.execute(
+        text("""
+            UPDATE ai_gateway_mcp_tools
+            SET approved_definition_id = :definition_id,
+                offered_definition_id = :definition_id
+            WHERE organization_id = :org_id AND id = :tool_id
+        """),
+        {**params, "definition_id": definition_id},
+    )
+    return definition_id
 
 
 async def complete_upgraded_definition(
@@ -252,7 +291,9 @@ async def deactivate_missing_tools(
 
 
 async def prune_definitions(db, org_id: int, server_id: int) -> None:
-    """Keep each tool's approved and offered definition and the newest others."""
+    """Keep each tool's approved and offered definition, every rejected one and the
+    newest others. Without its row a rejected definition would come back as merely
+    changed once a later approval has cleared hold_on_change."""
     await db.execute(
         text("""
             DELETE FROM ai_gateway_mcp_tool_definitions d
@@ -269,6 +310,7 @@ async def prune_definitions(db, org_id: int, server_id: int) -> None:
                   AND t.server_id = :server_id
                   AND o.id IS DISTINCT FROM t.approved_definition_id
                   AND o.id IS DISTINCT FROM t.offered_definition_id
+                  AND o.decision IS DISTINCT FROM 'rejected'
             ) others
             WHERE d.id = others.id
               AND d.organization_id = :org_id

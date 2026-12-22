@@ -641,12 +641,17 @@ async def _compare_tool(
 ) -> tuple[str, bool]:
     """Compare one offered tool with its approved definition. ``row`` is None for
     a tool that was just added. Returns its state and whether it is held."""
+    if row is not None and tool_review.is_unrecorded(row):
+        adopted_id = await tool_definitions.adopt_stored_definition(db, org_id, tool_id)
+        row = {**row, "approved_definition_id": adopted_id, "offered_definition_id": adopted_id}
+
     before = row or {}
     approved_id = before.get("approved_definition_id")
     approved_hash = before.get("approved_hash")
     definition = known.get((tool_id, offer.hash))
 
-    # Accepted at the upgrade: only the description and input schema are known.
+    # Accepted at the upgrade or adopted above: only the description and input
+    # schema are known.
     legacy = approved_id is not None and approved_hash is None
     if legacy and definition is None:
         approved = await tool_definitions.get_definition(db, org_id, approved_id)

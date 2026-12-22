@@ -83,7 +83,8 @@ class FakeStore:
 
         return [
             {**t, "approved_hash": hash_of(t["approved_definition_id"]),
-             "offered_hash": hash_of(t["offered_definition_id"])}
+             "offered_hash": hash_of(t["offered_definition_id"]),
+             "has_text": bool(t["description"] or t["input_schema"])}
             for t in self.tools.values()
         ]
 
@@ -119,6 +120,19 @@ class FakeStore:
             "decision": None, "decided_by": None, "announced_at": None,
         }
         return dict(self.definitions[definition_id])
+
+    async def adopt_stored_definition(self, db, org_id, tool_id):
+        self.writes += 1
+        definition_id = next(self._ids)
+        row = self.tools[tool_id]
+        self.definitions[definition_id] = {
+            "id": definition_id, "tool_id": tool_id, "definition_hash": None,
+            "definition": {"name": row["tool_name"], "description": row["description"],
+                           "inputSchema": row["input_schema"]},
+            "decision": "approved", "decided_by": None, "announced_at": None,
+        }
+        row.update(approved_definition_id=definition_id, offered_definition_id=definition_id)
+        return definition_id
 
     async def complete_upgraded_definition(self, db, org_id, definition_id, definition_hash, definition):
         self.writes += 1
@@ -344,16 +358,49 @@ class TestCompare:
         _, changes, _ = await _discover(_tool("b"), _tool(description="x"))
         assert store.tool()["is_active"] is True and store.logs == [] and changes["added"] == 1
 
-    async def test_row_without_any_definition_is_new(self, store):
-        """A row written straight to the table (demo data) on a server with a baseline."""
+
+def _seed(store, **over):
+    """A row written straight to the table, without a definition row."""
+    store.tools[1] = {
+        "id": 1, "tool_name": "seeded", "description": "text", "input_schema": SCHEMA, "is_active": True,
+        "review_state": "approved", "hold_on_change": False,
+        "approved_definition_id": None, "offered_definition_id": None, **over,
+    }
+
+
+@pytest.mark.asyncio
+class TestRowsWithoutDefinition:
+    async def test_matching_text_is_accepted_silently(self, store):
         await _baseline(store, _tool())
-        store.tools[1] = {
-            "id": 1, "tool_name": "seeded", "description": "text", "input_schema": SCHEMA, "is_active": True,
-            "review_state": "approved", "hold_on_change": False,
-            "approved_definition_id": None, "offered_definition_id": None,
-        }
+        _seed(store)
+        tool = _tool("seeded", "text", title="T")
+        _, changes, review = await _discover(_tool(), tool)
+        row = store.tool("seeded")
+        assert (row["review_state"], row["description"]) == ("approved", "text")
+        assert row["approved_definition_id"] == row["offered_definition_id"]
+        assert store.offered("seeded")["definition_hash"] == _hash(tool)
+        assert store.logs == [] and changes["unchanged"] == 2 and review == review_rules.new_review()
+
+    @pytest.mark.parametrize("text", [{}, {"description": None}, {"input_schema": {}}])
+    async def test_other_text_is_changed_and_keeps_the_stored_one(self, store, text):
+        await _baseline(store, _tool())
+        _seed(store, **text)
+        before = dict(store.tool("seeded"))
+        await _discover(_tool(), _tool("seeded", "other"))
+        row = store.tool("seeded")
+        assert row["review_state"] == "changed"
+        assert (row["description"], row["input_schema"]) == (before["description"], before["input_schema"])
+        approved = store.definitions[row["approved_definition_id"]]
+        assert approved["definition_hash"] is None and approved["decision"] == "approved"
+        assert [e["status"] for e in store.logs] == ["tool_changed"]
+        await _discover(_tool(), _tool("seeded", "other"))
+        assert len(store.logs) == 1
+
+    async def test_row_without_text_is_new(self, store):
+        await _baseline(store, _tool())
+        _seed(store, description=None, input_schema={})
         await _discover(_tool(), _tool("seeded"))
-        assert store.tool("seeded")["review_state"] == "new" and store.tool("seeded")["description"] is None
+        assert store.tool("seeded")["review_state"] == "new"
         assert [e["status"] for e in store.logs] == ["tool_new"]
 
 
@@ -404,7 +451,7 @@ class TestOddInput:
         await _discover(odd, actor=ADMIN)
         assert store.offered()["definition"]["description"] == 5
         assert store.offered()["definition"]["annotations"] == []
-        assert store.tool()["description"] == "5" and store.tool()["input_schema"] == "x"
+        assert store.tool()["description"] == "" and store.tool()["input_schema"] == {}
 
     async def test_unstorable_values_are_replaced_and_hashed_as_sent(self, store):
         odd = _tool(description="a\x00b\ud800", annotations={"k\x00": float("nan"), "n": [float("inf")]})
@@ -416,6 +463,13 @@ class TestOddInput:
         store.logs.clear()
         await _discover(_tool(description="a\ufffdb\ufffd", annotations=odd["annotations"]))
         assert ": no visible difference (" in store.logs[0]["summary"]
+
+    async def test_names_that_become_equal_when_stored_fail_the_discovery(self, store):
+        with pytest.raises(ValueError):
+            await _discover(_tool("a\x00"), _tool("a\ud800"), actor=ADMIN)
+        assert store.tools == {} and store.commits == 0
+        await _discover(_tool("a\x00", "first"), _tool("a\x00", "last"), actor=ADMIN)
+        assert store.tool("a\ufffd")["description"] == "last"
 
     @pytest.mark.parametrize("name", [None, 5, ["a"]])
     async def test_name_that_is_not_text_fails_the_whole_discovery(self, store, name):
@@ -446,6 +500,22 @@ class TestStaleDiscovery:
         store.server.update(auth_type=None, auth_config="{}")
         await _discover(_tool(), actor=ADMIN)
         assert store.commits == 1
+
+
+class TestToolColumns:
+    @pytest.mark.parametrize(
+        "definition, columns",
+        [
+            ({"description": "d", "inputSchema": SCHEMA}, ("d", SCHEMA)),
+            ({}, ("", {})),
+            ({"description": None, "inputSchema": None}, ("", {})),
+            ({"description": 5, "inputSchema": "x"}, ("", {})),
+            ({"description": ["d"], "inputSchema": [SCHEMA]}, ("", {})),
+            ({"description": {}, "inputSchema": True}, ("", {})),
+        ],
+    )
+    def test_only_text_and_objects_are_written(self, definition, columns):
+        assert review_rules.tool_columns(definition) == columns
 
 
 class TestCountChanges:
@@ -488,3 +558,20 @@ async def test_every_statement_on_gateway_tables_is_limited_to_the_organization(
     for sql, params in on_gateway_tables:
         assert "organization_id" in sql and ":org_id" in sql and params["org_id"] == ORG
     db.commit.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_pruning_spares_approved_offered_and_rejected_definitions():
+    db = MagicMock()
+    db.execute = AsyncMock()
+    await defs.prune_definitions(db, ORG, SERVER)
+    [(statement, params)] = [call.args for call in db.execute.await_args_list]
+    sql = " ".join(str(statement).split())
+    assert params == {"org_id": ORG, "server_id": SERVER, "kept": 20}
+    # The exclusions belong to the numbered rows, so spared ones do not use up the 20.
+    numbered = sql[sql.index("ROW_NUMBER()"):sql.index(") others")]
+    assert "o.id IS DISTINCT FROM t.approved_definition_id" in numbered
+    assert "o.id IS DISTINCT FROM t.offered_definition_id" in numbered
+    assert "o.decision IS DISTINCT FROM 'rejected'" in numbered
+    assert "ORDER BY o.first_offered_at DESC" in numbered
+    assert "others.position > :kept" in sql

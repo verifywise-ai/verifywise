@@ -64,15 +64,20 @@ class Offered:
 
 
 def offered_by_name(tools: list[dict]) -> dict[str, Offered]:
-    """The advertised tools, one per name. The last entry of a repeated name wins."""
+    """The advertised tools, one per name. The last entry of a repeated name wins.
+    Different names that would be stored as the same one are refused."""
     offered: dict[str, Offered] = {}
+    sent_names: dict[str, str] = {}
     for tool in tools:
         name = tool.get("name", "")
         if not isinstance(name, str):
             # Agents call a tool by its name, so it cannot be stored without one.
             raise ValueError("The server offers a tool whose name is not text")
+        stored_name = storable(name)
+        if sent_names.setdefault(stored_name, name) != name:
+            raise ValueError("The server offers two tools whose names cannot be told apart once stored")
         sent = canonical_definition(tool)
-        offered[storable(name)] = Offered(definition_hash(sent), storable(sent))
+        offered[stored_name] = Offered(definition_hash(sent), storable(sent))
     return offered
 
 
@@ -93,16 +98,26 @@ def same_connection(server: dict, fetched_for: dict) -> bool:
     return key(server) == key(fetched_for)
 
 
-def tool_columns(definition: dict) -> tuple[str, Any]:
-    """Description and input schema for the tool row, from an approved definition.
-    The description column is text, so a value of another type is written as JSON."""
+def tool_columns(definition: dict) -> tuple[str, dict]:
+    """Description and input schema for the tool row, from the definition being
+    approved. A description that is not text or a schema that is not an object is
+    left empty there; the definition itself keeps what the server sent."""
     description = definition.get("description")
-    if description is None:
-        description = ""
-    elif not isinstance(description, str):
-        description = json.dumps(description)
     schema = definition.get("inputSchema")
-    return description, {} if schema is None else schema
+    return (
+        description if isinstance(description, str) else "",
+        schema if isinstance(schema, dict) else {},
+    )
+
+
+def is_unrecorded(row: dict) -> bool:
+    """A tool row in use whose text was written without a definition (seeded data)."""
+    return (
+        row["review_state"] == APPROVED
+        and row["approved_definition_id"] is None
+        and row["offered_definition_id"] is None
+        and row["has_text"]
+    )
 
 
 def visible_changes(approved: Optional[dict], offered: dict, *, legacy: bool = False) -> list[str]:
