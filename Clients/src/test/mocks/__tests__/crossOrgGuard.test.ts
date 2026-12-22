@@ -158,7 +158,7 @@ describe("crossOrgGuard", () => {
     const res = await request("get", `/projects/${mockForeignProject.id}`);
 
     expect(res.status).toBe(500);
-    expect(JSON.stringify(res.data)).toContain("no decodable bearer token");
+    expect(JSON.stringify(res.data)).toContain("no active organization session");
   });
 
   it.each(["User does not belong to this organization", "Not allowed to access"])(

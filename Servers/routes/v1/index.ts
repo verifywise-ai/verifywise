@@ -63,8 +63,12 @@ import frameworkEvidenceSuggestionsRoutes from "./frameworkEvidenceSuggestions.r
 import copilotUsageRoutes from "./copilotUsage.route";
 import eventLogsRoutes from "./eventLogs.route";
 import notificationsRoutes from "./notifications.route";
+import authRoutes from "./auth.route";
 
 const router = express.Router();
+
+// Browser session identity and logout backed by the httpOnly access_token cookie.
+router.use("/auth", authRoutes);
 
 // Machine-ingestion surface: X-API-Key auth handled inside the controller,
 // not JWT. See controllers/shadowAiIngestion.ctrl.ts.

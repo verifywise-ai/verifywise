@@ -6,7 +6,7 @@ import type { CopilotUsageOverview } from "../../../../../application/repository
 import CopilotUsageConfiguration from "../CopilotUsageConfiguration";
 import {
   ACTIVE,
-  ADMIN_TOKEN,
+  ADMIN_SESSION,
   DEPLOYMENT_REGISTRATION,
   fakeCopilotUsageApi,
   NO_REGISTRATION,
@@ -33,7 +33,7 @@ function mount(
   });
   renderWithProviders(<CopilotUsageConfiguration />, {
     route: "/extensions/copilot-usage/settings",
-    preloadedAuth: { authToken: ADMIN_TOKEN },
+    preloadedAuth: { session: ADMIN_SESSION },
   });
   return calls;
 }

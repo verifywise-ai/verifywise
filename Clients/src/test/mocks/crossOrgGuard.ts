@@ -11,10 +11,9 @@
  * caller's own records, unknown ids and literal segments ("/file-manager/search")
  * fall through to the normal handlers.
  *
- * The caller's organization comes from the Authorization header that
- * customAxios adds from the Redux store, decoded with the app's own
- * extractUserToken, so the header path is exercised too. `callerOrgId` is an
- * escape hatch for code that doesn't go through customAxios.
+ * The caller's organization comes from the in-memory session claims in the
+ * Redux store (the access token itself is an httpOnly cookie). `callerOrgId`
+ * is an escape hatch for code that doesn't go through customAxios.
  *
  * The frontend counterpart of the backend isolation registry: adding an
  * entity is one entry in CROSS_ORG_ENTITIES.
@@ -24,8 +23,11 @@
 
 import { http, HttpResponse, type HttpHandler } from "msw/http";
 import { store } from "../../application/redux/store";
-import { clearAuthState, setAuthToken } from "../../application/redux/auth/authSlice";
-import { extractUserToken } from "../../application/tools/extractToken";
+import {
+  clearAuthState,
+  setSession,
+  type SessionClaims,
+} from "../../application/redux/auth/authSlice";
 import { mockFiles } from "./data/files";
 import { mockProjects } from "./data/projects";
 import { mockRisks } from "./data/risks";
@@ -102,12 +104,12 @@ export function crossOrgGuard({
 
   return CROSS_ORG_ENTITIES.flatMap(({ paths, records }) =>
     paths.map((path) =>
-      http.all(path, ({ request, params }) => {
+      http.all(path, ({ params }) => {
         const owner = records().find((r) => String(r.id) === String(params.id))?.organization_id;
         // Unknown id or a literal segment: not ours to judge.
         if (owner === undefined) return undefined;
         // The caller's own record: fall through to the success handler.
-        if (owner === (callerOrgId ?? orgFromBearerToken(request))) return undefined;
+        if (owner === (callerOrgId ?? orgFromSession())) return undefined;
         return HttpResponse.json({ message: REASON[status], data: detail }, { status });
       }),
     ),
@@ -119,38 +121,35 @@ export function crossOrgGuard({
  * pass because nobody was signed in would make every assertion vacuous. MSW
  * turns the throw into a 500, which fails the test visibly.
  */
-function orgFromBearerToken(request: Request): number {
-  const token = request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? "";
-  const orgId = Number(extractUserToken(token)?.organizationId);
-  if (!Number.isInteger(orgId) || orgId <= 0) {
+function orgFromSession(): number {
+  const orgId = store.getState().auth?.session?.organizationId;
+  if (orgId == null || !Number.isInteger(orgId) || orgId <= 0) {
     throw new Error(
-      "crossOrgGuard: the request carries no decodable bearer token. " +
+      "crossOrgGuard: there is no active organization session. " +
         "Call signInAs(orgId) first, or pass callerOrgId.",
     );
   }
   return orgId;
 }
 
-/**
- * An unsigned token the app can decode. extractUserToken does no signature
- * check, and in tests MSW answers the requests, so a real signature is moot.
- */
-export function fakeAuthToken(organizationId: number, userId = 1): string {
-  const encode = (value: object) => btoa(JSON.stringify(value));
-  const payload = {
+/** In-memory session claims for tests. */
+export function fakeSession(
+  organizationId: number | null,
+  userId = 1,
+  roleName = "Admin",
+): SessionClaims {
+  return {
     id: userId,
-    email: `user${userId}@org${organizationId}.test`,
+    roleName,
     organizationId,
-    tenantId: `tenant-${organizationId}`,
-    roleName: "Admin",
-    expire: Date.now() + 60 * 60 * 1000,
+    tenantId: organizationId != null ? `tenant-${organizationId}` : null,
+    isSuperAdmin: false,
   };
-  return `${encode({ alg: "none", typ: "JWT" })}.${encode(payload)}.unsigned`;
 }
 
-/** Put a token for `organizationId` in the store customAxios reads. Pair with signOut(). */
+/** Put a session for `organizationId` in the store customAxios reads. Pair with signOut(). */
 export function signInAs(organizationId: number, userId = 1): void {
-  store.dispatch(setAuthToken(fakeAuthToken(organizationId, userId)));
+  store.dispatch(setSession(fakeSession(organizationId, userId)));
 }
 
 export function signOut(): void {

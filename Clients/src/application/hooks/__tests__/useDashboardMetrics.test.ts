@@ -796,7 +796,7 @@ describe("dashboard cache scope", () => {
 
     clearSession(store.dispatch);
 
-    expect(store.getState().auth.authToken).toBeFalsy();
+    expect(store.getState().auth.session).toBeNull();
     expect(localStorage.getItem(CACHE_KEY)).toBeNull();
     expect(storageService.get("darkMode", false)).toBe(true);
     expect(storageService.get("tasksViewTab", "list")).toBe("deadline");

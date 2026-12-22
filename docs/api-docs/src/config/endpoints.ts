@@ -13477,6 +13477,21 @@ export const v1V1aiDetectionRepositoriesEndpoints: Endpoint[] = [
   },
 ];
 
+// v1: V1/Auth endpoints
+export const v1V1authEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/auth/session',
+    summary: "Get Auth Session",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Auth",
+  },
+];
+
 // v1: V1/Change Notices endpoints
 export const v1V1changeNoticesEndpoints: Endpoint[] = [
   {
@@ -16071,6 +16086,7 @@ export const allEndpoints = {
   v1V1aiApps: v1V1aiAppsEndpoints,
   v1V1aiDetection: v1V1aiDetectionEndpoints,
   v1V1aiDetectionRepositories: v1V1aiDetectionRepositoriesEndpoints,
+  v1V1auth: v1V1authEndpoints,
   v1V1changeNotices: v1V1changeNoticesEndpoints,
   v1V1copilotUsage: v1V1copilotUsageEndpoints,
   v1V1dashboard: v1V1dashboardEndpoints,

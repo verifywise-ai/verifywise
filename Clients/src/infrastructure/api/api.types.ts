@@ -88,16 +88,19 @@ export interface ApiResponse<T> {
  */
 export type RetriableRequestConfig = InternalAxiosRequestConfig & {
   _retry?: boolean;
-  /** Set by the request interceptor when it attached the session token. */
+  /** Set by the request interceptor when an in-memory browser session exists. */
   _sentWithSession?: boolean;
+  /** Prevents the session re-check after a refresh from recursively refreshing. */
+  _skipSessionRefresh?: boolean;
+  suppressGlobalErrorToast?: boolean;
 };
 
 /**
  * A request parked in the refresh queue while a token refresh is in flight.
- * `resolve` receives the new bearer token (or `null` when unavailable);
+ * `resolve` is called once the rotated session cookie is ready to retry;
  * `reject` receives the originating error.
  */
 export interface QueuedRequest {
-  resolve: (token: string | null) => void;
+  resolve: () => void;
   reject: (reason: unknown) => void;
 }

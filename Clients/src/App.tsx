@@ -131,7 +131,7 @@ const ConditionalThemeWrapper = ({ children }: { children: React.ReactNode }) =>
 function App() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { token, userId } = useAuth();
+  const { isAuthenticated, userId } = useAuth();
   const [alert, setAlert] = useState<AlertProps | null>(null);
   const { userPreferences } = useUserPreferences();
   const commandPalette = useCommandPalette();
@@ -155,12 +155,12 @@ function App() {
 
   // Derive modal visibility from onboarding state and current route
   // Only show modal if:
-  // 1. User is authenticated (has token and userId)
+  // 1. User is authenticated (has a session and userId)
   // 2. Onboarding is not complete (first login)
   // 3. Currently on the dashboard, Home or start-here route
   const showModal = useMemo(
-    () => token && userId && !state.isComplete && isOnboardingRoute,
-    [token, userId, state.isComplete, isOnboardingRoute],
+    () => isAuthenticated && userId && !state.isComplete && isOnboardingRoute,
+    [isAuthenticated, userId, state.isComplete, isOnboardingRoute],
   );
 
   // Once open, the modal stays mounted until it calls back, even after it saves
@@ -170,8 +170,8 @@ function App() {
   const setupModalOpen = useSelector(selectSetupModalOpen);
   useEffect(() => {
     if (showModal && !setupModalOpen) dispatch(setSetupModalOpen(true));
-    else if (!token && setupModalOpen) dispatch(setSetupModalOpen(false));
-  }, [dispatch, showModal, setupModalOpen, token]);
+    else if (!isAuthenticated && setupModalOpen) dispatch(setSetupModalOpen(false));
+  }, [dispatch, showModal, setupModalOpen, isAuthenticated]);
 
   const handleOnboardingDone = useCallback(() => {
     dispatch(setSetupModalOpen(false));
@@ -245,7 +245,7 @@ function App() {
                       </CommandPaletteErrorBoundary>
                     </Suspense>
                   )}
-                  {Boolean(token && userId) && (showModal || setupModalOpen) && (
+                  {Boolean(isAuthenticated && userId) && (showModal || setupModalOpen) && (
                     <SetupModal onComplete={handleOnboardingDone} onSkip={handleOnboardingDone} />
                   )}
                   <ChunkErrorBoundary>

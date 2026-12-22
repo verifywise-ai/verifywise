@@ -4,9 +4,8 @@ import Field from "../../../components/Inputs/Field";
 import { checkStringValidation } from "../../../../application/validations/stringValidation";
 import ConfirmationModal from "../../../components/Dialogs/ConfirmationModal";
 import Alert from "../../../components/Alert";
-import { store } from "../../../../application/redux/store";
-import { extractUserToken } from "../../../../application/tools/extractToken";
 import { CustomizableButton } from "../../../components/button/customizable-button";
+import { useAuth } from "../../../../application/hooks/useAuth";
 import { Save as SaveIcon } from "lucide-react";
 import CustomizableSkeleton from "../../../components/Skeletons";
 import CustomizableToast from "../../../components/Toast"; // Import CustomizableToast
@@ -20,9 +19,7 @@ import SettingsCard, {
 
 const PasswordForm: React.FC = () => {
   const theme = useTheme();
-  const state = store.getState();
-  const userData = extractUserToken(state.auth.authToken); // Extract user data from token
-  const { id } = userData || {};
+  const { userId: id } = useAuth();
 
   // State management
   const [currentPassword, setCurrentPassword] = useState<string>("");
@@ -165,7 +162,7 @@ const PasswordForm: React.FC = () => {
         setAlert((prev) => ({ ...prev, visible: false }));
       }, 3000); // Alert will disappear after 3 seconds
     }
-  }, [currentPassword, newPassword, confirmPassword]);
+  }, [currentPassword, newPassword, confirmPassword, id]);
 
   const handleCloseConfirmationModal = useCallback(() => {
     setIsConfirmationModalOpen(false);
