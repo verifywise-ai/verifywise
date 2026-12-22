@@ -73,7 +73,8 @@ first approval), `retired_at`, `retired_by`, `created_by`, `created_at`,
 characters), `source_url` (optional, `http` or `https` only, up to 2,000),
 `tools` (text array, up to 100 names of up to 255), `created_by`,
 `submitted_by`, `submitted_at`, `decided_by`, `decided_at`, `decision_note`
-(up to 2,000), `created_at`, `updated_at`.
+(up to 2,000), `revision` (integer, raised by one on every write),
+`created_at`, `updated_at`.
 A partial unique index allows one version per skill that is not approved.
 
 **`agent_skill_links`**: `organization_id`, `skill_id`, `agent_primitive_id`,
@@ -97,8 +98,10 @@ because the gateway then clears the key from its log rows; the guide says to
 revoke a key, not delete it, when its activity should stay with the agent.
 
 **`agent_skill_change_history`**, **`agent_team_change_history`**: the tables
-the shared change history needs for each entity. The parent id has no cascade,
-so the entries survive the deletion of a skill or team.
+the shared change history needs for each entity. As with the other history
+tables, the rows go when the skill or team is deleted, and the audit ledger
+keeps the entries when it is on. Approved skills cannot be deleted, so their
+history always stays.
 
 **Owners who leave.** A user can belong to several organizations, so leaving one
 does not always delete the account. `agent_skills.owner_id` and
@@ -117,21 +120,26 @@ approved -> new version (a draft copied from the current one)
 approved skill -> retire <-> restore
 ```
 
+- A new version gets the highest existing number plus one. A discarded number is
+  used again: it was never approved.
 - Only a draft can be edited. An approved version is never changed: the update
   statement itself requires `status = 'draft'`.
 - While a new version is a draft or in review, the approved one stays current.
 - Approving locks the skill row, sets the version to approved and moves
   `current_version_id` in one transaction. A decision on a version that is no
   longer in review answers 409.
-- The approver sends the `updated_at` of the version they read. If it differs,
-  the answer is 409, so nobody approves text they have not seen.
+- Saving, submitting, approving and sending back all send the `revision` the
+  person read. If it differs, the answer is 409, so nobody approves text they
+  have not seen and two editors cannot overwrite each other. A counter is used
+  because database timestamps are finer than the ones JavaScript sends back.
 - A draft can be discarded, which deletes that version row. If it was the
   skill's only version, the skill goes with it. A version in review has to be
   withdrawn or sent back first. An approved version cannot be deleted.
 - Only a skill with an approved version can be retired, so retiring never
   reveals a hidden draft. Retiring keeps the versions and links, hides the skill
   from the default list, and turns a version in review back into a draft.
-  Nothing can be edited, started, submitted or approved until it is restored.
+  Nothing, linked agents included, can be edited, started, submitted or approved
+  until it is restored.
 - An approved skill can only be retired, never deleted, so the record survives.
 - Names: hidden drafts may share a name, so creating one never reveals another.
   A name already used by an approved or retired skill is refused on create and
@@ -160,6 +168,10 @@ exist. Counts and lists leave out what the caller may not see. Everyone else
 sees the approved versions with who approved each one and when, in place of the
 change history. Skill history gets its own route so that it follows the skill's
 visibility. Team history is open to everyone.
+The audit ledger also holds draft changes; only people allowed to read the
+ledger see those (Admins by default), which is intended.
+
+"Admin" in the rest of this document means whoever holds `agentDiscovery.admin`.
 
 ### 4. API
 
@@ -179,8 +191,11 @@ and stays as it is; the new key-link routes go into a v1 router.
 - `GET | PUT /agent-primitives/:id/agent-keys` (the full list of key ids)
 
 Every id in a body is checked against the caller's organization. Only a skill
-with an approved version that is not retired can be newly linked to an agent;
-existing links stay when a skill is retired, and are shown as retired. Linking
+with an approved version that is not retired can be linked to an agent;
+existing links stay when a skill is retired, and are shown as retired. The links
+record what is in use, so they need no approval, and an agent in any review
+state can be linked. They point at the skill, not at one version: VerifyWise
+cannot know which version an agent has loaded. A revoked key can be linked, to keep its past activity. Linking
 a key that belongs to another agent answers 409 and names that agent. A team
 is saved with 1 to 50 members; a lead is optional. Deleting an agent removes it
 from its teams and never blocks, so a team can end up with no lead or no
@@ -199,7 +214,9 @@ holds it. Key links go into the agent's existing `agent_audit_log`.
 
 The **AI agents** page (`/agent-discovery`) gets a `TabBar`: Agents, Skills,
 Teams, each with its own search. The Agents tab is today's page, unchanged. The
-sidebar item and existing links stay.
+sidebar item and existing links stay. The tabs have their own addresses,
+`/agent-discovery/skills` and `/agent-discovery/teams`, which must be matched
+before `/agent-discovery/:id`. The Teams tab arrives with the second pull request.
 
 - **Skills tab:** table with name, owner, status, current version, number of
   agents and last update. Filters for status, owner and agent. "Add skill" for
@@ -208,6 +225,12 @@ sidebar item and existing links stay.
   source link, the text with a Copy button, the agents that use it, versions
   and history. The main button follows the state: Submit for review, Review, or
   New version. The text is shown as plain text, never as HTML.
+- **Review:** a drawer with the submitted fields and text, Approve, and Send back
+  with a note. From the second version on, it marks the lines that differ from
+  the current version, so a small change in a long text is not missed.
+- **Decision notice:** the person who submitted gets the existing "Review
+  approved" or "Changes requested" notification, unless they decided it
+  themselves.
 - **Add or edit skill:** pasting a `SKILL.md` that starts with `name` and
   `description` front matter fills in those two fields if they are empty. A
   line under the text says not to include passwords or keys.
@@ -221,7 +244,9 @@ sidebar item and existing links stay.
   the gateway cannot be reached, the card says so and the rest of the page works.
   The drawer's texts are in the `aiGateway` translation module, which
   `/agent-discovery` does not load today, so the route has to load them.
-- **Home queue:** "Skills waiting for review", for `agentDiscovery.admin`.
+- **Home page:** a "Skills waiting for review" count next to the agent one,
+  shown only to Admins. It is a count, not a queue item: queue items need a named
+  person, and any Admin can review a skill.
 
 All text in sentence case, with de, fr and es translations.
 
@@ -239,8 +264,7 @@ in `CLAUDE.md`. Swagger regenerated. A What's new entry at the next release.
   another organization refused in every body; two approvals at the same time;
   approving text that changed since it was read; an approved version cannot be
   edited; drafts missing from lists, counts, history, name conflicts and direct
-  reads for other users; an owner removed from the organization is cleared;
-  history survives a deletion.
+  reads for other users; an owner removed from the organization is cleared.
 - Frontend: tabs, buttons per state and role, gateway unavailable, empty lists.
 - After changing it: the agent list, agent page, review drawer and Azure sync
   still work, since they share the page and the `agent_primitives` table.
@@ -249,8 +273,19 @@ in `CLAUDE.md`. Swagger regenerated. A What's new entry at the next release.
 
 Two pull requests, each usable alone:
 
-1. Skills: data, lifecycle, permissions, tab, skill page, home queue, guide.
-2. Teams, key links, the two agent page cards, guide.
+1. Skills: data, lifecycle, permissions, tab, skill page and review, Home count,
+   decision notice, guide (four tables).
+2. Teams, key links, the two agent page cards, guide (four tables). The skills
+   part of the "Skills and teams" card ships with the first pull request.
+
+## Open questions for the user
+
+1. **Group sharing.** User groups already exist (`groups`, `group_members`). An
+   approved skill could be shown to everyone or only to chosen groups. Included
+   for skills in this work, or left for later as the non-goals say now?
+2. **Approving your own skill.** Allowed, or must a second person approve?
+3. **Auditors.** They see approved skills but not the change history or drafts.
+   Should they be able to read those too?
 
 ## Left to the builder
 
