@@ -15,6 +15,7 @@ import {
   useGatewayModels,
   slugify,
   endpointModelValue,
+  gatewayProviderId,
   extractVars,
   extractPromptRefs,
   resolveMessageVariables,
@@ -271,6 +272,95 @@ describe("AIGateway shared utilities", () => {
       expect(result.current.getModelsForProvider("bedrock")).toEqual([]);
     });
 
+    it("merges the Vertex AI catalog groups into one provider the gateway accepts", async () => {
+      // LiteLLM spreads Vertex models over several providers and lists some
+      // without the "vertex_ai/" prefix, a few both ways. The gateway accepts
+      // only Gemini, Claude and Google text embeddings, prefix included.
+      mockGet.mockResolvedValue({
+        data: {
+          data: {
+            providers: [
+              "openai",
+              "vertex_ai",
+              "vertex_ai-anthropic_models",
+              "vertex_ai-embedding-models",
+              "vertex_ai-language-models",
+              "vertex_ai-llama_models",
+              "vertex_ai-text-models",
+            ],
+            models: {
+              "openai": [
+                { id: "gpt-4o", mode: "chat" },
+                { id: "text-embedding-3-small", mode: "embedding" },
+              ],
+              "vertex_ai": [
+                { id: "vertex_ai/gemini-3.5-flash", mode: "chat" },
+                { id: "vertex_ai/gemini-2.5-flash-tts", mode: "audio_speech" },
+                { id: "vertex_ai/xai/grok-4.3", mode: "chat" },
+              ],
+              "vertex_ai-anthropic_models": [
+                { id: "vertex_ai/claude-haiku-4-5@20251001", mode: "chat" },
+              ],
+              "vertex_ai-embedding-models": [
+                { id: "text-embedding-005", mode: "embedding" },
+                { id: "text-multilingual-embedding-002", mode: "embedding" },
+                { id: "multimodalembedding@001", mode: "embedding" },
+              ],
+              "vertex_ai-language-models": [
+                { id: "gemini-3.5-flash", mode: "chat" },
+                { id: "gemini-2.5-pro", mode: "chat" },
+                { id: "gemini-2.5-flash-image", mode: "image_generation" },
+                { id: "medlm-large", mode: "chat" },
+              ],
+              "vertex_ai-llama_models": [
+                { id: "vertex_ai/meta/llama-3.3-70b-instruct-maas", mode: "chat" },
+              ],
+              "vertex_ai-text-models": [{ id: "text-unicorn", mode: "completion" }],
+            },
+          },
+        },
+      });
+
+      const { result } = renderHook(() => useGatewayModels());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+
+      expect(result.current.providerItems).toEqual([
+        { _id: "openai", name: "openai" },
+        { _id: "vertex_ai", name: "Google Vertex AI" },
+        { _id: "custom_openai", name: "Custom (OpenAI-compatible)" },
+      ]);
+      expect(result.current.getModelsForProvider("vertex_ai")).toEqual([
+        { _id: "vertex_ai/claude-haiku-4-5@20251001", name: "claude-haiku-4-5@20251001" },
+        { _id: "vertex_ai/gemini-2.5-pro", name: "gemini-2.5-pro" },
+        { _id: "vertex_ai/gemini-3.5-flash", name: "gemini-3.5-flash" },
+        { _id: "vertex_ai/text-embedding-005", name: "text-embedding-005" },
+        {
+          _id: "vertex_ai/text-multilingual-embedding-002",
+          name: "text-multilingual-embedding-002",
+        },
+      ]);
+      // Embedding models stay out of the other providers
+      expect(result.current.getModelsForProvider("openai")).toEqual([
+        { _id: "openai/gpt-4o", name: "gpt-4o" },
+      ]);
+    });
+
+    it("leaves Vertex AI out when the catalog has no model it can serve", async () => {
+      mockGet.mockResolvedValue({
+        data: {
+          data: {
+            providers: ["vertex_ai-llama_models"],
+            models: {
+              "vertex_ai-llama_models": [{ id: "vertex_ai/meta/llama-3.3-70b", mode: "chat" }],
+            },
+          },
+        },
+      });
+      const { result } = renderHook(() => useGatewayModels());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.providers).toEqual(["custom_openai"]);
+    });
+
     it("offers the custom provider with no catalog models", async () => {
       // The LiteLLM catalog never lists custom_openai; a custom server's
       // models are typed by the user, so the provider has an empty list.
@@ -358,6 +448,21 @@ describe("AIGateway shared utilities", () => {
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.providers).toEqual(["custom_openai"]);
       expect(result.current.error).toBeNull();
+    });
+  });
+
+  describe("gatewayProviderId", () => {
+    it.each([
+      "vertex_ai",
+      "vertex_ai-language-models",
+      "vertex_ai-anthropic_models",
+      "vertex_ai-embedding-models",
+    ])("maps the catalog group %s to the Vertex AI provider", (group) => {
+      expect(gatewayProviderId(group)).toBe("vertex_ai");
+    });
+
+    it.each(["openai", "gemini", "vertex_ai_beta", ""])("keeps %j as it is", (provider) => {
+      expect(gatewayProviderId(provider)).toBe(provider);
     });
   });
 

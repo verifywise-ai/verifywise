@@ -265,6 +265,36 @@ LOG_EXPORT_BUCKET_URL=gs://my-company-verifywise-logs/prod
 
 ---
 
+## SIEM export
+
+An optional job that sends the audit events of every organization on the deployment to the SIEM of whoever runs it. Off by default. See "Send audit events to your SIEM" in the [production deployment guide](PRODUCTION_DEPLOYMENT_GUIDE.md).
+
+| Variable | Description | Default | Required |
+|----------|-------------|---------|----------|
+| `SIEM_EXPORT_ENABLED` | Turn the export on. Required on the backend (schedules the job), the worker (runs it) and the AI Gateway (shows the status). With it on the worker only, no job is scheduled and nothing reports an error | off | No |
+| `SIEM_EXPORT_STDOUT` | Write one JSON line per event to the worker's stdout | `true` | No |
+| `SIEM_EXPORT_OTLP_ENDPOINT` | OTLP logs endpoint, for example `http://otel-collector:4318`. Empty: no OTLP output | unset | No |
+| `SIEM_EXPORT_OTLP_HEADERS` | Headers for the OTLP endpoint, `name=value,name2=value2`. Treat it as a secret | unset | No |
+| `SIEM_EXPORT_INCLUDE_PROMPTS` | Send prompts as stored, after the organization's guardrail masking | off | No |
+| `SIEM_EXPORT_LAG_SECONDS` | Wait this long before sending a row. Set the same value on the AI Gateway, which counts an event as waiting only once it is older than this | `120` | No |
+| `SIEM_EXPORT_MAX_ROWS_PER_SOURCE` | Most rows sent per organization and source, per run | `2000` | No |
+| `SIEM_EXPORT_MAX_ROWS_PER_RUN` | Most rows sent per run, across everything | `20000` | No |
+| `SIEM_EXPORT_MAX_SECONDS_PER_RUN` | Stop a run after this many seconds; the rest follow on the next run | `45` | No |
+| `SIEM_EXPORT_START_FROM` | Where the first run starts: `newest` (only events after the switch) or `beginning` | `newest` | No |
+
+- The worker reads all ten variables. The AI Gateway reads `SIEM_EXPORT_ENABLED`, `SIEM_EXPORT_STDOUT`, `SIEM_EXPORT_INCLUDE_PROMPTS`, `SIEM_EXPORT_LAG_SECONDS` and `SIEM_EXPORT_OTLP` (`true` when an OTLP endpoint is set). The backend reads `SIEM_EXPORT_ENABLED` to schedule the job.
+- Under Helm the backend gets only `SIEM_EXPORT_ENABLED`, so a wrong value elsewhere (an OTLP endpoint that is not a URL, a lag that is not a number) does not stop the job from being scheduled. The worker checks the settings on every run and logs `SIEM export failed: <reason>`; the worker log is the only place that error shows.
+- With the export on, at least one output is needed: `SIEM_EXPORT_STDOUT=true` or an OTLP endpoint.
+- On Helm these map to the `siemExport` values (`enabled`, `stdout`, `otlpEndpoint`, `otlpHeaders`, `includePrompts`, `lagSeconds`, `maxRowsPerSource`, `maxRowsPerRun`, `maxSecondsPerRun`, `startFrom`). The chart stores `otlpHeaders` in its secret as `SIEM_EXPORT_OTLP_HEADERS`, and the worker reads it from there.
+- Every organization on the deployment is exported to the same place. Use it only on a deployment that serves one customer.
+
+```bash
+SIEM_EXPORT_ENABLED=true
+SIEM_EXPORT_STDOUT=true
+```
+
+---
+
 ## Email configuration
 
 ### Provider selection
@@ -431,6 +461,7 @@ The backend and the EvalServer call the AI Gateway's internal API with a shared 
 | `AI_GATEWAY_QUOTA_TIERS` | Set on the AI Gateway. Monthly AI spend ceilings per organization, as JSON of tier name to US dollars, for example `{"standard": 500, "enterprise": 5000}`. An organization's own budget applies as well but cannot raise its ceiling. A request that would pass the ceiling gets HTTP 402. Spend starts from zero each calendar month. Empty turns quotas off. Assign a tier to an organization in SQL: `INSERT INTO verifywise.ai_gateway_org_quotas (organization_id, tier) VALUES (12, 'enterprise') ON CONFLICT (organization_id) DO UPDATE SET tier = EXCLUDED.tier` (a `monthly_ceiling_usd` on that row overrides the tier). Each ceiling must be a positive number, or the gateway does not start | No (default empty) |
 | `LOG_SEAL_ANCHOR_DATABASE_URL` | Set on the AI Gateway. A second PostgreSQL database, for example `postgresql://gateway_anchor:<password>@anchor-host:5432/log_seals`, that keeps a copy of every seal of the gateway's spend, guardrail and Agent Control logs, so a rewrite of the logs and their seals in the main database is still detected. Set it up with `AIGateway/scripts/log_seal_anchor.sql`, run as a different role than the one in the URL: the gateway's role may only insert and read. Use a separate server or account that the main database's administrators cannot change. Empty: seals stay in the main database only | No (default empty) |
 | `AI_GATEWAY_DEFAULT_QUOTA_TIER` | Set on the AI Gateway. The tier of an organization that has none assigned. Must be one of `AI_GATEWAY_QUOTA_TIERS`. Empty: such an organization's spend is counted but not capped | No (default empty) |
+| `VERTEX_SERVER_IDENTITY_ENABLED` | Set on the AI Gateway. `true` lets Admins (and custom roles with the LLM keys permission) add a Google Vertex AI provider key without a service account key; the gateway then calls Google with its own Google Cloud identity. With it on, the same roles in every organization on the deployment can call Vertex AI as the gateway, so use it only on a deployment with one organization. Turning it off stops the keys that have no service account key. Helm: `aiGateway.vertexServerIdentity`. See [Google Vertex AI without a stored key](PRODUCTION_DEPLOYMENT_GUIDE.md#google-vertex-ai-without-a-stored-key) | No (default `false`) |
 | `DB_POOL_SIZE` | Set on the AI Gateway. Database connections each gateway process keeps open | No (default `5`) |
 | `DB_MAX_OVERFLOW` | Set on the AI Gateway. Extra connections each gateway process may open under load. The gateway can hold workers × replicas × (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`) connections in all; keep that under the database's `max_connections`, with room for the backend | No (default `10`) |
 | `LOOKUP_CACHE_TTL_SECONDS` | Set on the AI Gateway. How long, in seconds, a gateway process may reuse a virtual key, an endpoint or an organization's guardrail configuration it has read, instead of querying the database on every request. A change made in VerifyWise (revoking a key, deactivating an endpoint, editing a guardrail) takes effect on the next request on every worker and replica, whatever this value is: the gateway raises a version counter in Redis that each request checks. The period bounds the two cases where that counter is not raised: a row edited directly in the database, and a change saved by a gateway process that could not reach Redis at that moment (it logs an error). A virtual key with a budget is always read from the database. Without Redis the gateway reads the database on every request. `0` turns the cache off | No (default `30`) |

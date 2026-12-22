@@ -16,6 +16,7 @@ from fastapi.responses import StreamingResponse
 
 from routers.models import build_model_catalog, build_models_grouped
 from services.tenant_proxy import (
+    check_before_stream,
     tenant_chat_completion,
     tenant_embedding,
     tenant_stream_completion,
@@ -72,6 +73,7 @@ async def chat_completion_stream(request: Request):
     if not endpoint_slug or not messages:
         raise HTTPException(status_code=400, detail="endpoint_slug and messages are required")
 
+    await check_before_stream(org_id, endpoint_slug, messages, role_id)
     stream = tenant_stream_completion(
         organization_id=org_id,
         endpoint_slug=endpoint_slug,
