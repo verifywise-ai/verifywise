@@ -40,6 +40,7 @@ import {
   updateOrganizationMemberRoleQuery,
 } from "../organizationMember.utils";
 import { grantSuperAdmin, revokeSuperAdmin } from "../superAdmin.utils";
+import { deleteOrganizationByIdQuery } from "../organization.utils";
 
 const row = { id: 1, role_id: 1, is_super_admin: false };
 const context = { ...row, role_name: "Admin" };
@@ -168,6 +169,18 @@ describe("invalidation", () => {
     await getCachedAuthContext(1, 10);
     await change();
     await getCachedAuthContext(1, 10);
+    expect(authQueries()).toBe(2);
+  });
+
+  it("happens for every member when their organization is deleted", async () => {
+    await getCachedAuthContext(1, 10);
+    mockQuery.mockImplementation(async (sql: string) =>
+      sql.includes("SELECT user_id FROM organization_members") ? [{ user_id: 1 }] : [row],
+    );
+
+    await deleteOrganizationByIdQuery(10, undefined as any);
+    await getCachedAuthContext(1, 10);
+
     expect(authQueries()).toBe(2);
   });
 });
