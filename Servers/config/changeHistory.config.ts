@@ -52,7 +52,8 @@ export type EntityType =
   | "model_risk"
   | "dataset"
   | "ai_gateway_endpoint"
-  | "ai_gateway_guardrail";
+  | "ai_gateway_guardrail"
+  | "agent_skill";
 
 /**
  * Field formatter function type
@@ -1177,6 +1178,27 @@ export const ENTITY_CONFIGS: { [key in EntityType]: EntityConfig } = {
     fieldFormatters: {
       is_active: GENERIC_FORMATTERS.boolean,
     },
+  },
+
+  // The skill text (content) is not tracked here: its versions hold it, and a
+  // tracked field would copy up to 100,000 characters into the history.
+  agent_skill: {
+    tableName: "agent_skill_change_history",
+    foreignKeyField: "agent_skill_id",
+    fieldsToTrack: ["name", "owner_id", "description", "source_url", "tools"],
+    fieldLabels: {
+      name: "Name",
+      owner_id: "Owner",
+      description: "Description",
+      source_url: "Source link",
+      tools: "Tools",
+    },
+    fieldFormatters: {
+      owner_id: GENERIC_FORMATTERS.user,
+      tools: GENERIC_FORMATTERS.array,
+    },
+    // A tool name can hold a comma, so the formatted lists can look the same.
+    fieldComparators: { tools: (value: unknown) => JSON.stringify(value) },
   },
 };
 

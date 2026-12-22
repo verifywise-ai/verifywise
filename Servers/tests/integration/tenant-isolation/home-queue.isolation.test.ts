@@ -27,6 +27,7 @@ import {
   seedPendingIntake,
   seedPolicy,
   seedRisk,
+  seedSkillInReview,
   seedVendor,
   utcToday,
 } from "../../factories/home-queue.factory";
@@ -80,6 +81,7 @@ async function seedOrg(orgId: number, me: number, label: string, n: number): Pro
     await seedAgent(orgId, `${label}-agent-${i}`);
     // Rejected agents are on neither the review count nor AI on the record.
     await seedAgent(orgId, `${label}-rejected-agent-${i}`, "rejected");
+    await seedSkillInReview(orgId, name("skill", i));
   }
 }
 
@@ -144,6 +146,7 @@ describe("Home queue tenant isolation", () => {
     expect(a).toEqual({
       intakeWaiting: 1,
       agentsToReview: 1,
+      skillsToReview: 1,
       // use case + model (one per finding) + AI app + agent (the rejected one is left out)
       aiOnRecord: 4,
       untreatedRisks: 1,
@@ -154,6 +157,7 @@ describe("Home queue tenant isolation", () => {
     expect(b).toEqual({
       intakeWaiting: 2,
       agentsToReview: 2,
+      skillsToReview: 2,
       aiOnRecord: 8,
       untreatedRisks: 2,
       vendorReviewsDue: 2,

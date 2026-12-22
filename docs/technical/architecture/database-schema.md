@@ -685,6 +685,81 @@ Also indexes `(organization_id, changed_at)` on `ai_gateway_endpoint_change_hist
 
 ---
 
+## Agent Skill Tables
+
+Migration `20261221200000`. Skills, their versions, the agents that use them and their change history. Rules: `docs/technical/domains/agent-registry.md`. All four tables carry the `tenant_isolation` RLS policy. User columns are FK `users(id)` ON DELETE SET NULL.
+
+The same migration adds `feature_settings.skill_second_approver_required` (BOOLEAN NOT NULL, default false) and the unique index `agent_primitives_id_organization_id_key` on `agent_primitives (id, organization_id)`.
+
+### agent_skills
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | SERIAL PK | UNIQUE with `organization_id`, the target of the composite foreign keys below |
+| `organization_id` | INTEGER NOT NULL | FK `organizations(id)` ON DELETE CASCADE |
+| `name` | VARCHAR(255) NOT NULL | not empty |
+| `owner_id` | INTEGER NULL | FK `users(id)` |
+| `current_version_id` | INTEGER NULL | the approved version everyone sees; `(current_version_id, id)` is an FK to `agent_skill_versions (id, skill_id)`, no ON DELETE action |
+| `retired_at`, `retired_by` | TIMESTAMPTZ / INTEGER NULL | set while the skill is retired |
+| `created_by` | INTEGER NULL | FK `users(id)` |
+| `created_at`, `updated_at` | TIMESTAMPTZ NOT NULL | default `now()` |
+
+Indexes: `idx_agent_skills_org (organization_id)` and unique `uq_agent_skill_approved_name (organization_id, lower(name)) WHERE current_version_id IS NOT NULL`.
+
+### agent_skill_versions
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | SERIAL PK | UNIQUE with `skill_id` |
+| `organization_id` | INTEGER NOT NULL | FK `organizations(id)` ON DELETE CASCADE |
+| `skill_id` | INTEGER NOT NULL | `(skill_id, organization_id)` is an FK to `agent_skills` ON DELETE CASCADE |
+| `version` | INTEGER NOT NULL | CHECK > 0; UNIQUE with `skill_id` |
+| `status` | VARCHAR(20) NOT NULL | `draft` (default), `in_review` or `approved` |
+| `description` | TEXT NOT NULL | 1 to 1,024 characters |
+| `content` | TEXT NOT NULL | the skill text, 1 to 100,000 characters |
+| `source_url` | TEXT NULL | `http` or `https`, up to 2,000 characters |
+| `tools` | TEXT[] NOT NULL | default empty, up to 100 names |
+| `created_by`, `updated_by` | INTEGER NULL | FK `users(id)` |
+| `renamed_by` | INTEGER NULL | FK `users(id)`; who last renamed the skill while this version was a draft or in review |
+| `submitted_by`, `submitted_at` | INTEGER / TIMESTAMPTZ NULL | the latest submission |
+| `decided_by`, `decided_at` | INTEGER / TIMESTAMPTZ NULL | the latest approval or send-back |
+| `decision_note` | TEXT NULL | up to 2,000 characters |
+| `revision` | INTEGER NOT NULL | default 1, raised by every write except renaming the skill while the version is a draft |
+| `created_at`, `updated_at` | TIMESTAMPTZ NOT NULL | default `now()` |
+
+Unique index `uq_agent_skill_open_version (skill_id) WHERE status <> 'approved'`: one version per skill that is not approved.
+
+### agent_skill_links
+
+The agents recorded as using a skill.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `organization_id` | INTEGER NOT NULL | FK `organizations(id)` ON DELETE CASCADE |
+| `skill_id` | INTEGER NOT NULL | `(skill_id, organization_id)` is an FK to `agent_skills` ON DELETE CASCADE |
+| `agent_primitive_id` | INTEGER NOT NULL | `(agent_primitive_id, organization_id)` is an FK to `agent_primitives` ON DELETE CASCADE |
+
+UNIQUE `(skill_id, agent_primitive_id)`; no primary key. Index `idx_agent_skill_links_org_agent (organization_id, agent_primitive_id)`.
+
+### agent_skill_change_history
+
+Pruned with the organization's audit records (`AUDIT_RECORD_TABLES`).
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | SERIAL PK | |
+| `organization_id` | INTEGER NOT NULL | FK `organizations(id)` ON DELETE CASCADE |
+| `agent_skill_id` | INTEGER NOT NULL | `(agent_skill_id, organization_id)` is an FK to `agent_skills` ON DELETE CASCADE |
+| `field_name`, `action` | VARCHAR(255) / VARCHAR(50) NULL | |
+| `old_value`, `new_value` | TEXT NULL | display text; the skill text is never copied here |
+| `changed_by_user_id` | INTEGER NULL | FK `users(id)` |
+| `changed_by_system` | BOOLEAN NOT NULL | default false |
+| `changed_at`, `created_at` | TIMESTAMP NOT NULL | default `now()` |
+
+Index `idx_agent_skill_change_history_org_changed (organization_id, changed_at)`.
+
+---
+
 ## Approval Workflow Tables
 
 ### Approval Workflows

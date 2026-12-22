@@ -173,3 +173,18 @@ describe("incident approval split out of incident.edit", () => {
     }
   });
 });
+
+// New keys, no legacy allowlist. Reviewers hold neither, Editors cannot read
+// other people's drafts, and Auditors read without writing.
+describe("agent skill permissions", () => {
+  it.each([
+    ["agentSkill.write", ["Admin", "Editor"]],
+    ["agentSkill.audit", ["Admin", "Auditor"]],
+  ])("%s is held by exactly %j", (key, roles) => {
+    const holders = BUILTIN_ROLES.filter((role) =>
+      BUILTIN_ROLE_PERMISSIONS[role].has(key as PermissionKey),
+    );
+    expect([...holders].sort()).toEqual(roles);
+    expect(ROLE_PERMISSIONS[key as PermissionKey]?.module).toBe("Agent skills");
+  });
+});

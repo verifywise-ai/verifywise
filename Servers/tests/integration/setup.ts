@@ -20,6 +20,8 @@ jest.mock("../../services/inAppNotification.service", () => ({
   notifyTaskUpdated: jest.fn().mockResolvedValue(undefined),
   notifyEvidenceStale: jest.fn().mockResolvedValue(undefined),
   notifyParentLevelChanged: jest.fn().mockResolvedValue(undefined),
+  notifyReviewApproved: jest.fn().mockResolvedValue(undefined),
+  notifyReviewRejected: jest.fn().mockResolvedValue(undefined),
   notifyApprovalAutoApproved: jest.fn().mockResolvedValue(undefined),
   notifyAiAppAssessmentsAssigned: jest.fn().mockResolvedValue(undefined),
   notifyTrainingAssigned: jest.fn().mockResolvedValue(undefined),

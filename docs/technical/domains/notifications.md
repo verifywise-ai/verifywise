@@ -169,6 +169,17 @@ Sent by `services/aiDetection/scanNotifications.ts` when a scan ends. Entity typ
 
 A scan is announced once: the notifier claims it by setting `ai_detection_scans.notified_at` in one conditional UPDATE before sending anything. Scans marked failed as stale after a crash or restart are announced too. The platform has no per-user email opt-out, so these emails go to every recipient listed.
 
+### Agent skill notifications
+
+Sent by `notifySubmitter` in `services/agentSkills/agentSkill.service.ts` after the decision on a skill version is committed. Entity type `agent_skill`; the link opens `/agent-discovery/skills/:id`. Rules in [Agent registry](./agent-registry.md#home-count-and-decision-notice).
+
+| Type | Trigger | Delivery | Recipients |
+|------|---------|----------|------------|
+| `review_approved` | Skill version approved | In-app + Email | The person who submitted the version |
+| `review_rejected` | Skill version sent back; the email carries the note | In-app + Email | The person who submitted the version |
+
+Nothing is sent when that person made the decision or is no longer a member of the organization. A failure to send is logged and leaves the decision in place. Migration `20261221213751-agent-skill-notification-entity-type.js` adds the entity type to the Postgres enum.
+
 ### Copilot usage notifications
 
 | Type | Trigger | Delivery | Recipients |
@@ -427,6 +438,7 @@ const key = `${tenantId}:${userId}`;
 | `services/slack/slackNotificationService.ts` | Slack integration |
 | `services/postMarketMonitoring/pmmScheduler.ts` | PMM notifications |
 | `services/aiDetection/scanNotifications.ts` | AI Detection scan notifications |
+| `services/agentSkills/agentSkill.service.ts` | Agent skill decision notices |
 
 ### Frontend
 
@@ -492,6 +504,7 @@ enum NotificationEntityType {
   MODEL = "model",
   INCIDENT = "incident",
   AI_DETECTION_SCAN = "ai_detection_scan",
+  AGENT_SKILL = "agent_skill",
   // ... more types
 }
 ```

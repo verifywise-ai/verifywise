@@ -565,6 +565,7 @@ const clearOrganizationReferencesToUser = async (
     { table: "invitations", model: null as any, fields: ["invited_by"] },
     { table: "copilot_usage_purposes", model: null as any, fields: ["owner_id"] },
     { table: "copilot_usage_approvals", model: null as any, fields: ["created_by"] },
+    { table: "agent_skills", model: null as any, fields: ["owner_id"] },
   ];
 
   for (let entry of usersFK) {

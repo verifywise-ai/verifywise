@@ -128,6 +128,7 @@ export const routeMapping: Record<string, string> = {
 
   // Agent discovery
   "/agent-discovery": "AI agents",
+  "/agent-discovery/skills": "Skills",
 
   // Framework tabs (note: /framework itself shows dashboard, no /framework/dashboard route)
   "/framework/framework-risks": "Framework risks",

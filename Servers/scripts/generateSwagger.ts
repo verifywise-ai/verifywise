@@ -570,6 +570,7 @@ export function deriveTag(basePath: string): string {
     "/api/v1/framework-import": "Extensions",
     "/api/v1/risk-import": "Risk import",
     "/api/v1/policies": "Policies",
+    "/api/v1/agent-skills": "Agent skills",
     "/api/ai-incident-managements": "Incidents",
     "/api/approval-workflows": "Approval Workflows",
     "/api/approval-requests": "Approval Workflows",

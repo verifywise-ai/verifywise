@@ -35,6 +35,8 @@ const SUPER = ["Admin", "SuperAdmin"] as const;
 const AUDIT = ["Admin", "Editor", "Auditor"] as const;
 /** Admins plus Reviewers, who sign off without editing (incident approval). */
 const APPROVER = ["Admin", "Reviewer"] as const;
+/** Admins plus Auditors, who read what is hidden from other roles. */
+const AUDITOR = ["Admin", "Auditor"] as const;
 
 export const ROLE_PERMISSIONS = {
   // ── Admin tier (was authorize(["Admin"])) ────────────────────────────────
@@ -452,6 +454,20 @@ export const ROLE_PERMISSIONS = {
     module: "Incidents",
     description: "Approve or reject AI incidents",
     legacyRoles: APPROVER,
+  },
+
+  // ── Agent skills (2026-12) ───────────────────────────────────────────────
+  // New keys, no legacy allowlist. Approving, retiring and changing the owner
+  // of a skill use agentDiscovery.admin.
+  "agentSkill.write": {
+    module: "Agent skills",
+    description: "Create agent skills, and edit and submit the ones you own or created",
+    legacyRoles: EDITOR,
+  },
+  "agentSkill.audit": {
+    module: "Agent skills",
+    description: "View every agent skill's drafts, reviews and change history",
+    legacyRoles: AUDITOR,
   },
 } satisfies Record<string, PermissionMeta>;
 

@@ -378,6 +378,7 @@ export const roleConfigurationContent: ArticleContent = {
         { feature: 'Vendors and vendor risks', admin: 'Full access', reviewer: 'View + approve', editor: 'Full access', auditor: 'View only' },
         { feature: 'Incidents', admin: 'Full access', reviewer: 'View + approve', editor: 'Report + edit', auditor: 'View only' },
         { feature: 'Policies', admin: 'Full access', reviewer: 'View + review', editor: 'Full access', auditor: 'View only' },
+        { feature: 'Agent skills', admin: 'Full access', reviewer: 'View approved', editor: 'Create + manage own', auditor: 'View only, drafts included' },
         { feature: 'Tasks', admin: 'Full access', reviewer: 'View assigned', editor: 'Create + manage own', auditor: 'View assigned' },
         { feature: 'Training', admin: 'Full access', reviewer: 'View only', editor: 'Create + edit', auditor: 'View only' },
         { feature: 'Evidence files', admin: 'Full access', reviewer: 'Upload + manage', editor: 'Upload + manage', auditor: 'View only' },
@@ -401,6 +402,10 @@ export const roleConfigurationContent: ArticleContent = {
     {
       type: 'paragraph',
       text: '"Approve" means approving or rejecting items where the user is an assigned approver in an approval workflow. Anyone assigned as an approver can act on that step, whatever their role. "Review" means approving or requesting changes on a policy the user is assigned to review.',
+    },
+    {
+      type: 'paragraph',
+      text: 'For agent skills, "own" means the skills an Editor owns or created. In a custom role, two permissions under **Agent skills** cover this: "Create agent skills, and edit and submit the ones you own or created" (Admin and Editor have it) and "View every agent skill\'s drafts, reviews and change history" (Admin and Auditor have it). Approving, sending back, retiring, restoring and changing the owner need the **AI agent discovery** admin permission, "Configure AI agent discovery runs and sources", which only Admins have by default. It also lets a role create and edit every skill, and manage the agents themselves.',
     },
     {
       type: 'heading',
