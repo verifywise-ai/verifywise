@@ -24,28 +24,28 @@ jest.mock("../../../services/vendorAssessments/email.service", () => ({
   sendCodeEmail: (...args: unknown[]) => mockSendCode(...args),
 }));
 
-// The shared setup (../setup) replaces the audit ledger and the in-app notifications with
-// stand-ins. This suite asserts both, so it runs the real ones: every append and every notice
-// here is awaited by the request that makes it, so nothing writes after the tables are emptied.
-// The two modules are also imported first, below: the setup registers its stand-ins when it is
-// loaded, and a module that is already loaded keeps the version it was loaded with.
+// The shared setup (../setup) replaces the audit ledger with a stand-in. This suite asserts the
+// entries themselves, so it runs the real one: every append here is awaited by the request that
+// makes it, so nothing writes after the tables are emptied. The module is also imported first,
+// below: the setup registers its stand-in when it is loaded, and a module that is already loaded
+// keeps the version it was loaded with.
+//
+// The in-app notifications stay the setup's stand-in (the real service publishes to Redis, which
+// this suite runs without); what staff are told is read from its calls.
 jest.mock("../../../utils/auditLedger.utils", () =>
   jest.requireActual("../../../utils/auditLedger.utils"),
-);
-jest.mock("../../../services/inAppNotification.service", () =>
-  jest.requireActual("../../../services/inAppNotification.service"),
 );
 
 jest.setTimeout(90000);
 
 import "../../../utils/auditLedger.utils";
-import "../../../services/inAppNotification.service";
 import { QueryTypes } from "sequelize";
 import { sequelize } from "../../../database/db";
 import { cleanupDatabase } from "../helpers";
 import { enableExtension } from "../jira-incidents/fixtures";
 import { createTestVendor } from "../../factories";
 import { createTestApp, testRequest } from "../setup";
+import { sendInAppNotification } from "../../../services/inAppNotification.service";
 import { generateToken } from "../../../utils/jwt.utils";
 import { VENDOR_EVIDENCE_SOURCE } from "../../../utils/files/vendorEvidence";
 import { hashAnswers } from "../../../services/vendorAssessments/response.service";
@@ -101,6 +101,13 @@ const SCHEMA = {
 
 const PDF = Buffer.from("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n");
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+
+/** The notices staff were sent about a submitted round, as the notification service was asked. */
+const mockNotify = sendInAppNotification as unknown as jest.Mock;
+const submissionNotices = (): Array<Record<string, any>> =>
+  mockNotify.mock.calls
+    .filter(([, notice]) => notice?.type === "vendor_assessment_submitted")
+    .map(([organizationId, notice]) => ({ organizationId, ...notice }));
 
 const rows = <T = Record<string, any>>(sql: string, replacements: Record<string, unknown> = {}) =>
   sequelize.query<any>(sql, { replacements, type: QueryTypes.SELECT }) as Promise<T[]>;
@@ -166,6 +173,7 @@ const upload = (web: Visitor, session: string, questionId: string, name: string,
     .attach("file", content, name);
 
 beforeEach(() => {
+  mockNotify.mockClear();
   mockSendInvitation.mockReset().mockResolvedValue(undefined);
   mockSendCode.mockReset().mockResolvedValue(undefined);
 });
@@ -554,13 +562,9 @@ describe("vendor portal session", () => {
     // Staff now read the answers, and were told.
     const staff = await admin.request.get(`${STAFF}/${sent.assessmentId}`);
     expect(staff.body.data.rounds[0]).toMatchObject({ round: 1, status: "submitted", answers });
-    const notices = await rows(
-      `SELECT user_id, type, action_url FROM notifications WHERE organization_id = :orgId
-          AND type = 'vendor_assessment_submitted'`,
-      { orgId: admin.orgId },
-    );
-    expect(notices).toEqual([
+    expect(submissionNotices()).toEqual([
       expect.objectContaining({
+        organizationId: admin.orgId,
         user_id: admin.userId,
         action_url: `/vendors/assessments/${sent.assessmentId}`,
       }),
@@ -577,11 +581,7 @@ describe("vendor portal session", () => {
     await save({ q_name: { value: "Chat assistant" }, q_policy: { value: "no" } });
     const results = await Promise.all([submit(), submit()]);
     expect(results.map((res) => res.status).sort()).toEqual([200, 409]);
-    const notices = await rows(
-      `SELECT id FROM notifications WHERE organization_id = :orgId AND type = 'vendor_assessment_submitted'`,
-      { orgId: admin.orgId },
-    );
-    expect(notices).toHaveLength(1);
+    expect(submissionNotices()).toHaveLength(1);
   });
 
   it("stops an open session on its next request once the invitation is revoked or cancelled", async () => {
