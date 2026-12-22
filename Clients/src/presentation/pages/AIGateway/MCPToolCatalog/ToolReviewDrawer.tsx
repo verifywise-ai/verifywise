@@ -20,10 +20,10 @@ import {
   isJsonObject,
   paramChanges,
   schemaChangedElsewhere,
-  showHidden,
   type FieldComparison,
   type FieldStatus,
 } from "./definitionDiff";
+import { showHidden } from "../showHidden";
 import { RISK_LEVEL_ITEMS, staleToolNames, type MCPTool } from "./toolReview";
 
 type Decision = "approve" | "reject";

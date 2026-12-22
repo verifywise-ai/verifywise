@@ -36,6 +36,7 @@ import {
   formatMcpStatus,
   isToolDefinitionStatus,
 } from "../shared";
+import { showHidden } from "../showHidden";
 import CustomizableSkeleton from "../../../components/Skeletons";
 import MCPTable from "../MCPTable";
 import MCPInvocationDrawer from "../MCPInvocationDrawer";
@@ -102,6 +103,7 @@ const STATUS_ITEMS = [
   { _id: "tool_restored", name: "Tool restored" },
   { _id: "tool_approved", name: "Tool approved" },
   { _id: "tool_rejected", name: "Tool rejected" },
+  { _id: "tool_removed", name: "Tool removed" },
 ];
 
 const PAGE_SIZE = 20;
@@ -515,9 +517,16 @@ export default function MCPAuditLogPage() {
                       <Typography variant="body2" color="text.secondary">
                         {log.latency_ms == null ? "—" : `${log.latency_ms}ms`}
                       </Typography>,
-                      <Typography variant="body2" color="text.secondary">
-                        {log.result_summary || "—"}
-                      </Typography>,
+                      // The summary of a definition row has names the server chose.
+                      isToolDefinitionStatus(log.result_status) && log.result_summary ? (
+                        <Typography variant="body2" color="text.secondary" translate="no">
+                          {showHidden(log.result_summary)}
+                        </Typography>
+                      ) : (
+                        <Typography variant="body2" color="text.secondary">
+                          {log.result_summary || "—"}
+                        </Typography>
+                      ),
                       <Typography variant="body2" color="text.tertiary" sx={{ fontSize: 12 }}>
                         {log.agent_key_name ||
                           log.key_name ||

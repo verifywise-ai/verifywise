@@ -276,6 +276,7 @@ describe("MCPAuditLogPage", () => {
       "Tool restored",
       "Tool approved",
       "Tool rejected",
+      "Tool removed",
     ]) {
       expect(await screen.findByRole("option", { name })).toBeInTheDocument();
     }
@@ -283,6 +284,21 @@ describe("MCPAuditLogPage", () => {
     await waitFor(() =>
       expect(mockGet).toHaveBeenCalledWith(expect.stringContaining("result_status=tool_changed")),
     );
+  });
+
+  it("shows hidden characters in the summary of a tool definition row, untranslated", async () => {
+    const text = "Tool no longer offered by Docs: a\u202Eb";
+    mockLoad({
+      logs: [
+        { ...mockLogs[0], id: 8, result_status: "tool_removed", result_summary: text },
+        { ...mockLogs[1], id: 9, result_status: "success", result_summary: "Plain" },
+      ],
+    });
+    renderWithProviders(<MCPAuditLogPage />);
+
+    const summary = await screen.findByText("Tool no longer offered by Docs: a<U+202E>b");
+    expect(summary).toHaveAttribute("translate", "no");
+    expect(screen.getByText("Plain")).not.toHaveAttribute("translate");
   });
 
   it("names the system only on a tool definition row without an agent key", async () => {

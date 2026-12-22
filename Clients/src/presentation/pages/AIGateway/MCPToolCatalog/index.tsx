@@ -32,7 +32,7 @@ import CustomizableSkeleton from "../../../components/Skeletons";
 import ApproveAllModal from "./ApproveAllModal";
 import ReviewStateChip from "./ReviewStateChip";
 import ToolReviewDrawer from "./ToolReviewDrawer";
-import { showHidden } from "./definitionDiff";
+import { showHidden } from "../showHidden";
 import { RISK_LEVEL_ITEMS, reviewChip, type MCPTool } from "./toolReview";
 
 // ─── Types ───────────────────────────────────────────────────────────────────

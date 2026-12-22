@@ -92,6 +92,22 @@ describe("MCPInvocationDrawer", () => {
     expect(screen.queryByText(/No result captured/)).not.toBeInTheDocument();
   });
 
+  it("shows hidden characters in the summary of a tool definition row, untranslated", async () => {
+    mockGet.mockResolvedValue({
+      data: {
+        data: {
+          ...baseDetail,
+          result_status: "tool_removed",
+          result_summary: "Tool no longer offered by Docs: a\u202Eb",
+        },
+      },
+    });
+    renderWithProviders(<MCPInvocationDrawer logId={42} open onClose={vi.fn()} />);
+
+    const summary = await screen.findByText("Tool no longer offered by Docs: a<U+202E>b");
+    expect(summary).toHaveAttribute("translate", "no");
+  });
+
   it("does not name the system on a tool call whose agent key is null", async () => {
     mockGet.mockResolvedValue({
       data: {

@@ -20,6 +20,7 @@ import {
   formatMcpStatus,
   isToolDefinitionStatus,
 } from "./shared";
+import { showHidden } from "./showHidden";
 import useFormattedDate from "../../../application/hooks/useFormattedDate";
 import { useTranslation } from "../../../application/hooks/useTranslation";
 import { fill } from "../../../i18n/fill";
@@ -183,10 +184,11 @@ export default function MCPInvocationDrawer({ logId, open, onClose }: Invocation
             </Box>
           )}
 
-          {/* The summary names what changed, or who decided. */}
+          {/* The summary names what changed, or who decided, and the tool as the
+              server calls it. */}
           {isDefinitionRow && row.result_summary && (
-            <Typography sx={{ fontSize: 13, overflowWrap: "anywhere" }}>
-              {row.result_summary}
+            <Typography translate="no" sx={{ fontSize: 13, overflowWrap: "anywhere" }}>
+              {showHidden(row.result_summary)}
             </Typography>
           )}
 

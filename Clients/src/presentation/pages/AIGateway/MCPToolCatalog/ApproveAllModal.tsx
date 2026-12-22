@@ -8,7 +8,7 @@ import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
 import palette, { radiusPx } from "../../../themes/palette";
 import ReviewStateChip from "./ReviewStateChip";
-import { showHidden } from "./definitionDiff";
+import { showHidden } from "../showHidden";
 import { staleToolNames, type MCPTool } from "./toolReview";
 
 interface ApproveAllModalProps {
