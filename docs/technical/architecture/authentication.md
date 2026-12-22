@@ -256,15 +256,21 @@ export const authenticateJWT = async (
     // 5. Load the user as a member of the token's organization (role_id is
     //    their role there). Not a member → 403; no account → 401. A token
     //    without an organization must belong to a super_admins row.
-    const user = await getUserByIdQuery(decoded.id, null, decoded.organizationId);
+    //    One joined query (users, organization_members, super_admins),
+    //    cached in Redis for 30 s: see "Auth context cache" below.
+    const user = await getCachedAuthContext(decoded.id, decoded.organizationId ?? null);
     if (!user) {
+      return res.status(401).json({ message: "Invalid token" });
+    }
+    if (decoded.organizationId && user.role_id === null) {
       return res.status(403).json({
         message: "User does not belong to this organization"
       });
     }
 
-    // 6. Verify role consistency with the membership
-    if ((await getRoleNameById(user.role_id!)) !== decoded.roleName) {
+    // 6. Verify role consistency with the membership. The role name is read
+    //    from the role map, not from the cached row.
+    if (user.role_name !== decoded.roleName) {
       return res.status(403).json({
         message: "Role has changed, please re-authenticate"
       });
@@ -281,6 +287,31 @@ export const authenticateJWT = async (
   }
 };
 ```
+
+### Auth context cache
+
+`getCachedAuthContext` (`Servers/utils/authContext.utils.ts`) answers step 5
+from Redis when it can. A cached entry never outlives a change of access:
+
+- Each user has a version counter in Redis (`auth:ctx:version:<userId>`). An
+  entry (`auth:ctx:<userId>:<organizationId|global>`, 30 s) counts only while it
+  carries the current version, so one `INCR` drops every entry of that user, in
+  every organization and on every backend replica.
+- An entry written by a request that read the database before the change
+  carries the old version and is ignored.
+- The membership, user-deletion and super-admin query helpers bump the version
+  after their transaction commits (`invalidateAuthContextAfterCommit`). A new
+  write path that changes `organization_members`, `super_admins` or deletes a
+  user must do the same.
+- Only the user id, the role id and the super-admin flag are cached. The role
+  name comes from the role map (`utils/roleMap.ts`), so renaming a role takes
+  effect when the role map is cleared, as before.
+- There is no in-process copy, and Redis is optional: when it is down or does
+  not answer within 150 ms, the database is asked, and lookups skip Redis for
+  the next 5 seconds.
+- An invalidation that cannot reach Redis is retried every second until it
+  lands (or until every older entry has expired). Meanwhile the replica that
+  made the change reads that user from the database.
 
 ## Role-Based Access Control (RBAC)
 
