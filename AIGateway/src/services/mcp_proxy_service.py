@@ -9,6 +9,7 @@ import itertools
 import json
 import logging
 import re
+import zlib
 from datetime import datetime, timezone
 from typing import Awaitable, Callable, Optional
 from urllib.parse import parse_qsl, quote, quote_plus, unquote, urlsplit
@@ -466,18 +467,76 @@ class _ReplyTooLarge(Exception):
     """The reply is longer than what is left of the limit."""
 
 
+def _content_encodings(resp: httpx.Response) -> list[str]:
+    names = resp.headers.get("content-encoding", "").lower().split(",")
+    return [name.strip() for name in names if name.strip() not in ("", "identity")]
+
+
+class _Unpacker:
+    """Unpacks a gzip or deflate body. It never produces more than it is asked
+    for: a few kilobytes can hold many megabytes, too much to unpack and then
+    measure."""
+
+    def __init__(self, encodings: list[str]):
+        self._gzip = encodings in (["gzip"], ["x-gzip"])
+        self.supported = self._gzip or encodings == ["deflate"]
+        self._stream = zlib.decompressobj(zlib.MAX_WBITS | 16 if self._gzip else zlib.MAX_WBITS)
+        self._started = False
+
+    def unpack(self, data: bytes, max_bytes: int) -> bytes:
+        """At most ``max_bytes`` (above 0) of what ``data`` holds."""
+        started, self._started = self._started, True
+        try:
+            return self._stream.decompress(data, max_bytes)
+        except zlib.error:
+            if started or self._gzip:
+                raise UpstreamResponseError("The reply could not be unpacked") from None
+        # Some servers send deflate without the zlib header.
+        self._stream = zlib.decompressobj(-zlib.MAX_WBITS)
+        try:
+            return self._stream.decompress(data, max_bytes)
+        except zlib.error:
+            raise UpstreamResponseError("The reply could not be unpacked") from None
+
+
+async def _read_packed(resp: httpx.Response, encodings: list[str], max_bytes: int) -> bytes:
+    """The unpacked body of a compressed reply. The limit holds for the bytes
+    received and for the bytes unpacked."""
+    unpacker = _Unpacker(encodings)
+    if not unpacker.supported and resp.is_error:
+        return b""  # the status says what is wrong
+    body = bytearray()
+    received = 0
+    async for chunk in resp.aiter_raw():
+        if chunk and not unpacker.supported:
+            raise ToolListError("The server's reply uses a compression the gateway does not accept")
+        received += len(chunk)
+        if received > max_bytes:
+            raise _ReplyTooLarge()
+        # One byte more than is left tells "too large" from "just fits".
+        body += unpacker.unpack(chunk, max_bytes - len(body) + 1)
+        if len(body) > max_bytes:
+            raise _ReplyTooLarge()
+    return bytes(body)
+
+
 async def _post_limited(
     client: httpx.AsyncClient, url: str, payload: dict, headers: dict, max_bytes: int
 ) -> tuple[httpx.Response, int]:
-    """POST and read at most ``max_bytes`` of the reply, counted after unpacking.
+    """POST and read at most ``max_bytes`` of the reply, JSON or event stream.
     Returns the complete response and its size; raises _ReplyTooLarge as soon as
-    more arrives."""
+    more arrives. A compressed reply is unpacked here, not by httpx, which would
+    unpack a whole chunk before its size can be checked."""
     async with client.stream("POST", url, json=payload, headers=headers) as resp:
-        body = bytearray()
-        async for chunk in resp.aiter_bytes():
-            if len(body) + len(chunk) > max_bytes:
-                raise _ReplyTooLarge()
-            body += chunk
+        encodings = _content_encodings(resp)
+        if encodings:
+            body = await _read_packed(resp, encodings, max_bytes)
+        else:
+            body = bytearray()
+            async for chunk in resp.aiter_bytes():
+                if len(body) + len(chunk) > max_bytes:
+                    raise _ReplyTooLarge()
+                body += chunk
         # The body is unpacked, so the headers about its packed form are wrong now.
         reply_headers = resp.headers.copy()
         for name in ("content-encoding", "content-length", "transfer-encoding"):
@@ -556,6 +615,7 @@ async def fetch_server_tools(
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
+            "Accept-Encoding": "identity",
             **(await auth_headers_for(auth_type, auth_config)),
         }
         tools: list[dict] = []

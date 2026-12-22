@@ -5,7 +5,9 @@ test_unit_mcp_tool_review_store.py; no network, database or waiting.
 """
 
 import asyncio
+import gzip
 import json
+import zlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -30,9 +32,10 @@ class Server:
 
     def __init__(self, *pages, session="sess-1", on_delete=None):
         self.pages, self.session, self.on_delete = list(pages), session, on_delete
-        self.seen = []
+        self.seen, self.encodings = [], set()
 
     async def __call__(self, request):
+        self.encodings.add(request.headers.get("accept-encoding"))
         if request.method == "DELETE":
             self.seen.append(("DELETE", request.headers.get("mcp-session-id")))
             if self.on_delete:
@@ -135,19 +138,17 @@ class TestLimits:
         assert out["error"] == "The server's reply was not a valid MCP response"
         assert store.tools == {}
 
-    async def test_compressed_replies_are_counted_unpacked(self, store, recorded):  # noqa: F811
-        import gzip
+    async def test_an_event_stream_has_the_same_limit(self, store, recorded):  # noqa: F811
+        def stream(body):
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body)
 
-        packed = gzip.compress(b" " * (rules.MAX_TOOL_LIST_BYTES + 1))
-        reply = httpx.Response(200, headers={"content-encoding": "gzip"}, stream=httpx.ByteStream(packed))
-        await _assert_refused(store, recorded, TOO_LARGE, reply)
+        async def endless():
+            while True:
+                yield b": keep-alive" + b" " * 1024 * 1024 + b"\n\n"
 
-    async def test_a_compressed_reply_is_read(self, store, recorded):  # noqa: F811
-        import gzip
-
-        packed = gzip.compress(json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"tools": [_tool()]}}).encode())
-        reply = httpx.Response(200, headers={"content-encoding": "gzip"}, stream=httpx.ByteStream(packed))
-        assert (await _discover(reply))["tools_discovered"] == 1
+        await _assert_refused(store, recorded, TOO_LARGE, stream(endless()))
+        reply = b"event: message\ndata: " + _reply(_tool()) + b"\n\n"
+        assert (await _discover(stream(reply)))["tools_discovered"] == 1
 
     async def test_number_of_tools(self, store, recorded):  # noqa: F811
         tools = [{"name": f"t{i}"} for i in range(rules.MAX_TOOLS_PER_SERVER)]
@@ -191,6 +192,90 @@ class TestLimits:
     async def test_a_tool_without_a_name(self, store, recorded, entry):  # noqa: F811
         await _assert_refused(
             store, recorded, "The server lists a tool without a name", {"tools": [_tool(), entry]}
+        )
+
+
+def _reply(*tools):
+    return json.dumps({"jsonrpc": "2.0", "id": 2, "result": {"tools": list(tools)}}).encode()
+
+
+def _raw_deflate(data):
+    packer = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+    return packer.compress(data) + packer.flush()
+
+
+def _packed(encoding, data, status=200):
+    return httpx.Response(status, headers={"content-encoding": encoding}, stream=httpx.ByteStream(data))
+
+
+class TestCompression:
+    async def test_the_server_is_asked_not_to_compress(self, store, recorded):  # noqa: F811
+        server = Server({"tools": [_tool()]})
+        await _discover(server=server)
+        assert server.encodings == {"identity"}
+
+    @pytest.mark.parametrize("encoding, pack", [
+        ("gzip", gzip.compress), ("X-GZIP", gzip.compress), ("identity, gzip", gzip.compress),
+        ("deflate", zlib.compress), ("deflate", _raw_deflate),
+    ])
+    async def test_a_small_compressed_reply_is_read(self, store, recorded, encoding, pack):  # noqa: F811
+        assert (await _discover(_packed(encoding, pack(_reply(_tool())))))["tools_discovered"] == 1
+
+    @pytest.mark.parametrize("encoding, pack", [
+        ("gzip", gzip.compress), ("deflate", zlib.compress), ("deflate", _raw_deflate),
+    ])
+    async def test_unpacking_stops_at_the_limit(self, store, recorded, monkeypatch, encoding, pack):  # noqa: F811
+        bomb = pack(b" " * 50 * 1024 * 1024)
+        assert len(bomb) < 64 * 1024  # arrives as one chunk
+        unpacked = []
+        real = zlib.decompressobj
+
+        class Recorded:
+            def __init__(self, *args):
+                self.inner = real(*args)
+
+            def decompress(self, data, max_length):
+                out = self.inner.decompress(data, max_length)
+                unpacked.append(len(out))
+                return out
+
+        monkeypatch.setattr(svc, "zlib", SimpleNamespace(
+            decompressobj=Recorded, error=zlib.error, MAX_WBITS=zlib.MAX_WBITS
+        ))
+        await _assert_refused(store, recorded, TOO_LARGE, _packed(encoding, bomb))
+        assert unpacked == [rules.MAX_TOOL_LIST_BYTES + 1]
+
+    async def test_the_received_bytes_are_limited_too(self, store, recorded):  # noqa: F811
+        """After the end of the packed data nothing more is unpacked."""
+        class Endless(httpx.AsyncByteStream):
+            sent = 0
+
+            async def __aiter__(self):
+                yield gzip.compress(_reply(_tool()))
+                while True:
+                    self.sent += 1
+                    yield b"x" * 1024 * 1024
+
+        stream = Endless()
+        reply = httpx.Response(200, headers={"content-encoding": "gzip"}, stream=stream)
+        await _assert_refused(store, recorded, TOO_LARGE, reply)
+        assert stream.sent == 5
+
+    @pytest.mark.parametrize("encoding", ["br", "zstd", "gzip, gzip"])
+    async def test_another_compression_fails(self, store, recorded, encoding):  # noqa: F811
+        await _assert_refused(
+            store, recorded, "The server's reply uses a compression the gateway does not accept",
+            _packed(encoding, b"packed"),
+        )
+
+    async def test_an_http_error_is_reported_whatever_its_compression(self, store, recorded):  # noqa: F811
+        await _assert_refused(
+            store, recorded, "The server rejected the credentials (HTTP 401)", _packed("br", b"packed", 401)
+        )
+
+    async def test_data_that_does_not_unpack_fails(self, store, recorded):  # noqa: F811
+        await _assert_refused(
+            store, recorded, "The server's reply was not a valid MCP response", _packed("gzip", b"plain")
         )
 
 
