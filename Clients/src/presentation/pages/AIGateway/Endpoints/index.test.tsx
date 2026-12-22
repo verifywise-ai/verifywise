@@ -294,6 +294,75 @@ describe("AIGateway - Endpoints", () => {
       expect(screen.queryByText(/can't be used for an endpoint/)).not.toBeInTheDocument();
     });
 
+    describe("for a Vertex AI model", () => {
+      beforeEach(() => {
+        const base = mockGetImplementation({
+          apiKeys: [
+            ...mockApiKeys,
+            { id: 9, key_name: "Google Cloud", provider: "vertex_ai", is_active: true },
+          ],
+        });
+        (apiServices.get as any).mockImplementation((url: string) =>
+          url.includes("/ai-gateway/providers")
+            ? Promise.resolve({
+                data: {
+                  data: {
+                    providers: ["vertex_ai-embedding-models", "vertex_ai-language-models"],
+                    models: {
+                      "vertex_ai-embedding-models": [
+                        { id: "text-embedding-005", mode: "embedding" },
+                      ],
+                      "vertex_ai-language-models": [{ id: "gemini-2.5-pro", mode: "chat" }],
+                    },
+                  },
+                },
+              })
+            : base(url),
+        );
+      });
+
+      it.each([
+        ["gemini-2.5-pro", "vertex_ai-language-models"],
+        ["text-embedding-005", "vertex_ai-embedding-models"],
+      ])("saves %s from %s as a vertex_ai model", async (model, group) => {
+        renderWithProviders(<EndpointsPage />, {
+          route: `/ai-gateway/endpoints?add=${model}&provider=${group}`,
+        });
+
+        const create = await screen.findByRole("button", { name: "Create endpoint" });
+        const combos = screen.getAllByRole("combobox");
+        expect(combos[0]).toHaveTextContent("Google Vertex AI");
+        expect(combos[1]).toHaveTextContent(model);
+        expect(combos[2]).toHaveTextContent("Google Cloud (vertex_ai)");
+
+        fireEvent.change(screen.getByLabelText(/^Endpoint name/), { target: { value: "Vertex" } });
+        fireEvent.click(create);
+        await waitFor(() => {
+          expect(apiServices.post).toHaveBeenCalledWith(
+            "/ai-gateway/endpoints",
+            expect.objectContaining({
+              provider: "vertex_ai",
+              model: `vertex_ai/${model}`,
+              api_key_id: 9,
+            }),
+            expect.anything(),
+          );
+        });
+      });
+
+      it("says which Vertex AI models an endpoint can use", async () => {
+        const model = "vertex_ai/meta/llama-3.3-70b-instruct-maas";
+        renderWithProviders(<EndpointsPage />, {
+          route: `/ai-gateway/endpoints?add=${encodeURIComponent(model)}&provider=vertex_ai-llama_models`,
+        });
+        expect(
+          await screen.findByText(
+            `${model} can't be used for an endpoint. Google Vertex AI endpoints use Gemini and Claude chat models and Google text embedding models.`,
+          ),
+        ).toBeInTheDocument();
+      });
+    });
+
     it("explains when the model cannot be used for an endpoint", async () => {
       renderWithProviders(<EndpointsPage />, {
         route: "/ai-gateway/endpoints?add=text-embedding-3-small&provider=openai",
@@ -301,7 +370,9 @@ describe("AIGateway - Endpoints", () => {
 
       await waitFor(() => {
         expect(
-          screen.getByText(/text-embedding-3-small can't be used for an endpoint/),
+          screen.getByText(
+            "text-embedding-3-small can't be used for an endpoint. From the model catalog, endpoints use chat and completion models of the providers listed here, and Google text embedding models on Vertex AI.",
+          ),
         ).toBeInTheDocument();
       });
       expect(screen.getAllByRole("combobox")[0]).not.toHaveTextContent("openai");

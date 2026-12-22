@@ -22,13 +22,15 @@ module.exports = {
     // so zod needs transforming too. transformIgnorePatterns below
     // allowlists those packages. openid-client (v6, ESM-only) with its deps
     // oauth4webapi and jose, and oidc-provider (test IdP), need the same.
+    // parse5 is ESM-only since v8, which package.json overrides force on cheerio
+    // (via mjml and juice).
     // css-what >= 8.1.0 (security override for ReDoS / selector injection) is
     // ESM-only and is required synchronously by CJS css-select@5 (via mjml ->
     // juice -> cheerio -> cheerio-select), so Jest must transform it too.
     "node_modules[\\\\/].+\\.js$": ["ts-jest", tsJestOptions],
   },
   transformIgnorePatterns: [
-    "/node_modules/(?!(ai|@ai-sdk|@workflow|@standard-schema|sanitize-html|htmlparser2|domhandler|domutils|dom-serializer|entities|domelementtype|zod|openid-client|oauth4webapi|jose|oidc-provider|css-what)/)",
+    "/node_modules/(?!(ai|@ai-sdk|@workflow|@standard-schema|sanitize-html|htmlparser2|domhandler|domutils|dom-serializer|entities|domelementtype|zod|openid-client|oauth4webapi|jose|oidc-provider|parse5|css-what)/)",
   ],
   modulePathIgnorePatterns: ["<rootDir>/dist/"],
   testPathIgnorePatterns: ["/helpers/"],

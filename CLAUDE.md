@@ -1,6 +1,6 @@
 # VerifyWise - Development Guide
 
-> **Last Updated:** 2026-12-18
+> **Last Updated:** 2026-12-19
 
 This document contains cross-cutting rules for the VerifyWise codebase. Directory-scoped guides load automatically when working in each area:
 
@@ -146,7 +146,7 @@ fine unasked; `gh pr create` is not.
 - **Minimum coverage:** 80%
 - **Frontend:** `cd Clients && npx vitest run` (Vitest — `npm run test` is `vitest watch` and never exits)
 - **Backend:** `cd Servers && npm run test` (Jest — this is `test:unit`; it *excludes* `tests/integration/`, which must be run separately)
-- **Changed files only:** `node scripts/claude/check.mjs` runs prettier, typecheck, eslint and the related tests of `Clients/` and `Servers/` against `origin/develop`. Claude Code's Stop and push hooks run it too (`docs/technical/guides/claude-checks.md`).
+- **Changed files only:** `node scripts/claude/check.mjs` runs prettier, typecheck, eslint and the i18n audit of `Clients/` and `Servers/` against `origin/develop` (about 30 s); add `--tests` for the related tests too. Claude Code's push hook runs it without `--tests` (`docs/technical/guides/claude-checks.md`).
 
 ---
 
@@ -227,6 +227,7 @@ Read the relevant file BEFORE implementing changes in that area:
 | Readiness scoring (requirements + assessments + evidence) | `docs/technical/domains/readiness.md` |
 | Model Risk Management (MRM: bank model-risk governance — tiering, validation, findings, monitoring/ingestion, threshold eval, revalidation triggers, attestation; SR 26-2 / SS1/23 / OSFI E-23) | `docs/technical/domains/mrm.md` |
 | Data retention (audit record periods, ledger pruning and checkpoints, daily prune job, AI Gateway auto purge) | `docs/technical/domains/data-retention.md` |
+| SIEM export (deployment-level audit event stream: sources, event shape, redaction, outputs, delivery, status) | `docs/technical/infrastructure/siem-export.md` |
 | AI Detection | `docs/technical/domains/ai-detection.md` |
 | Risk management | `docs/technical/domains/risk-management.md` |
 | Vendors | `docs/technical/domains/vendors.md` |
