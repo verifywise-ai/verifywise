@@ -35,9 +35,9 @@ import { useAuth } from "../../../../application/hooks/useAuth";
 import useUsers from "../../../../application/hooks/useUsers";
 import { User } from "../../../../domain/types/User";
 import { FileData } from "../../../../domain/types/File";
-import { attachFilesToEntity } from "../../../../application/repository/file.repository";
 import { useCanCheck } from "../../../../application/hooks/useCan";
 import { radiusPx } from "../../../themes/palette";
+import { attachPendingEvidence, EVIDENCE_ATTACH_FAILED } from "../shared/attachPendingEvidence";
 
 const FRAMEWORK_TYPE = "nist_ai_rmf";
 const ENTITY_TYPE = "subcategory";
@@ -247,34 +247,25 @@ const NISTAIRMFDrawerDialog: React.FC<NISTAIRMFDrawerProps> = ({
       });
 
       if (response.status === 200) {
-        if (evidence.pendingAttachFiles.length > 0 && subcategory?.id) {
-          try {
-            const fileIds = evidence.pendingAttachFiles.map((f) =>
-              typeof f.id === "number" ? f.id : parseInt(String(f.id)),
-            );
-            await attachFilesToEntity({
-              file_ids: fileIds,
-              framework_type: FRAMEWORK_TYPE,
-              entity_type: ENTITY_TYPE,
-              entity_id: subcategory.id,
-              link_type: "evidence",
-            });
-          } catch (attachError) {
-            if (process.env.NODE_ENV === "development") {
-              console.error("Error attaching existing files:", attachError);
-            }
-          }
-        }
+        const allAttached =
+          !subcategory?.id ||
+          (await attachPendingEvidence(evidence.pendingAttachFiles, {
+            framework_type: FRAMEWORK_TYPE,
+            entity_type: ENTITY_TYPE,
+            entity_id: subcategory.id,
+          }));
 
         const hasFiles =
           evidence.uploadFiles.length > 0 ||
           evidence.deletedFileIds.length > 0 ||
           evidence.pendingAttachFiles.length > 0;
         handleAlert({
-          variant: "success",
-          body: hasFiles
-            ? "Subcategory updated successfully with files"
-            : "Subcategory updated successfully",
+          variant: allAttached ? "success" : "error",
+          body: !allAttached
+            ? EVIDENCE_ATTACH_FAILED
+            : hasFiles
+              ? "Subcategory updated successfully with files"
+              : "Subcategory updated successfully",
         });
 
         evidence.resetPending();
@@ -295,7 +286,11 @@ const NISTAIRMFDrawerDialog: React.FC<NISTAIRMFDrawerProps> = ({
         }
         await fetchLinkedRisks();
 
-        onSaveSuccess?.(true, "Subcategory updated successfully", subcategory.id);
+        onSaveSuccess?.(
+          true,
+          allAttached ? "Subcategory updated successfully" : EVIDENCE_ATTACH_FAILED,
+          subcategory.id,
+        );
       } else {
         throw new Error(response.data?.message || "Failed to update subcategory");
       }

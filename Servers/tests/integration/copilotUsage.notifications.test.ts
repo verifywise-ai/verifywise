@@ -91,7 +91,7 @@ describe("copilot usage finding notifications", () => {
       type: "copilot_usage_finding",
       title: "New Copilot finding",
       message: 'Prompts in the team "One" matched the sensitive use "Emotion reading".',
-      action_url: "/shadow-ai/copilot",
+      action_url: "/shadow-ai/copilot?tab=findings",
       metadata: { finding_ids: [finding] },
     };
     expect(await sent()).toEqual(

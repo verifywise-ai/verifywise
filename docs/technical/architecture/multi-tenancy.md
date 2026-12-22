@@ -236,7 +236,7 @@ interface TokenPayload {
   name: string;
   surname: string;
   organizationId: number;  // Organization ID (used for data isolation)
-  tenantId: string;        // Legacy field (backward compat)
+  tenantId: string | null; // Public trust center hash (null without an organization); not used for data isolation
   roleName: string;        // User's role
   expire: Date;
 }

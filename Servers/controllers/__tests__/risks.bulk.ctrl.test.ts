@@ -65,6 +65,7 @@ jest.mock("../../utils/quantitativeRisk.utils", () => ({
 jest.mock("../../services/risk.service", () => ({
   createRiskService: jest.fn(),
   updateRiskService: jest.fn<any>(),
+  setRisksFieldInBulkService: jest.fn<any>(),
   QuantitativeRiskValidationError: class extends Error {},
 }));
 jest.mock("../../services/automations/automationProducer", () => ({
@@ -85,14 +86,13 @@ import {
   enqueueBulkRiskAutomation,
 } from "../../utils/risk.utils";
 import { parseBulkIds, assertOrgOwnsIds, withBulkTransaction } from "../../utils/bulkAction.utils";
-import { updateRiskService } from "../../services/risk.service";
+import { setRisksFieldInBulkService, updateRiskService } from "../../services/risk.service";
 import {
   notifyUserAssigned,
   notifyUserAssignedMany,
 } from "../../services/inAppNotification.service";
 import { enqueueRiskLinkRecompute } from "../../services/automations/automationProducer";
 import { sequelize } from "../../database/db";
-import { SYSTEM_RISK_VIEWER } from "../../utils/riskVisibility.utils";
 import {
   ForbiddenException,
   ValidationException,
@@ -107,6 +107,7 @@ const mockArchive = archiveRiskQuery as jest.MockedFunction<typeof archiveRiskQu
 const mockBulkArchive = archiveRisksInBulkQuery as unknown as jest.Mock<any>;
 const mockSnapshots = recordRiskSnapshots as jest.MockedFunction<typeof recordRiskSnapshots>;
 const mockUpdateService = updateRiskService as jest.MockedFunction<typeof updateRiskService>;
+const mockBulkEdit = setRisksFieldInBulkService as unknown as jest.Mock<any>;
 const mockNotify = notifyUserAssigned as jest.MockedFunction<typeof notifyUserAssigned>;
 const mockEnqueue = enqueueRiskLinkRecompute as jest.MockedFunction<
   typeof enqueueRiskLinkRecompute
@@ -167,9 +168,9 @@ describe("bulkUpdateProjectRisks", () => {
     });
     mockArchive.mockResolvedValue({ id: 1, risk_name: "R1" } as any);
     mockBulkArchive.mockResolvedValue([]);
-    mockUpdateService.mockImplementation(async (id: number, input: any, existing: any) => {
-      return { ...existing, ...input, id } as any;
-    });
+    mockBulkEdit.mockImplementation(async (risks: any[], change: any) =>
+      risks.map((before) => ({ before, after: { ...before, ...change } })),
+    );
     arrangeRows([]);
   });
 
@@ -197,16 +198,15 @@ describe("bulkUpdateProjectRisks", () => {
       expect(mockGetActive).toHaveBeenCalledWith([1, 2, 5], 4, TX);
 
       // Risk 2 already belongs to user 7: no write, no automation, no recompute.
-      expect(mockUpdateService).toHaveBeenCalledTimes(1);
-      expect(mockUpdateService).toHaveBeenCalledWith(
-        1,
+      // The changed risks are edited together, in one call, in the transaction.
+      expect(mockBulkEdit).toHaveBeenCalledTimes(1);
+      expect(mockBulkEdit).toHaveBeenCalledWith(
+        [expect.objectContaining({ id: 1, risk_owner: 3 })],
         { risk_owner: 7 },
-        expect.objectContaining({ id: 1, risk_owner: 3 }),
-        // The batch check already rejected hidden ids, so each edit runs as the system.
-        { userId: 9, organizationId: 4, viewer: SYSTEM_RISK_VIEWER, callerIsAdmin: false },
+        { userId: 9, organizationId: 4 },
         TX,
-        { recordSnapshots: false, runAutomations: false },
       );
+      expect(mockUpdateService).not.toHaveBeenCalled();
       // History snapshots are recorded once for the batch, in the transaction.
       expect(mockSnapshots).toHaveBeenCalledTimes(1);
       expect(mockSnapshots).toHaveBeenCalledWith(4, TX);
@@ -326,14 +326,14 @@ describe("bulkUpdateProjectRisks", () => {
       await bulkUpdateProjectRisks(req as Request, res as Response);
 
       expect(assertRiskReferencesInOrganization).toHaveBeenCalledWith({ risk_owner: 99 }, 4, TX);
-      expect(mockUpdateService).not.toHaveBeenCalled();
+      expect(mockBulkEdit).not.toHaveBeenCalled();
       expect(mockNotify).not.toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(400);
     });
 
     it("sends no notification and enqueues nothing when the transaction fails", async () => {
       arrangeRows([{ id: 1, risk_owner: 3, risk_name: "R1" }]);
-      mockUpdateService.mockRejectedValueOnce(new Error("write failed"));
+      mockBulkEdit.mockRejectedValueOnce(new Error("write failed"));
       const req = createReq({ ids: [1], action: "set_owner", ownerId: 7 });
       const res = createRes();
 
@@ -354,7 +354,7 @@ describe("bulkUpdateProjectRisks", () => {
       await bulkUpdateProjectRisks(req as Request, res as Response);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(mockUpdateService).not.toHaveBeenCalled();
+      expect(mockBulkEdit).not.toHaveBeenCalled();
     });
 
     it("returns 400 when ownerId is non-positive", async () => {
@@ -368,7 +368,7 @@ describe("bulkUpdateProjectRisks", () => {
   });
 
   describe("set_category", () => {
-    it("updates each active risk through updateRiskService and enqueues a recompute for each", async () => {
+    it("edits the changed risks in one bulk edit and enqueues a recompute for each", async () => {
       arrangeRows([{ id: 1, risk_category: ["Strategic risk"] }]);
       const req = createReq({
         ids: [1],
@@ -380,14 +380,11 @@ describe("bulkUpdateProjectRisks", () => {
       await bulkUpdateProjectRisks(req as Request, res as Response);
       await flush();
 
-      expect(mockUpdateService).toHaveBeenCalledWith(
-        1,
+      expect(mockBulkEdit).toHaveBeenCalledWith(
+        [expect.objectContaining({ id: 1 })],
         { risk_category: ["Strategic risk", "Operational risk"] },
-        expect.objectContaining({ id: 1 }),
-        // The batch check already rejected hidden ids, so each edit runs as the system.
-        { userId: 9, organizationId: 4, viewer: SYSTEM_RISK_VIEWER, callerIsAdmin: false },
+        { userId: 9, organizationId: 4 },
         TX,
-        { recordSnapshots: false, runAutomations: false },
       );
       expect(mockSnapshots).toHaveBeenCalledTimes(1);
       expect(mockBulkAutomation).toHaveBeenCalledWith(
@@ -430,8 +427,8 @@ describe("bulkUpdateProjectRisks", () => {
       await bulkUpdateProjectRisks(req as Request, res as Response);
       await flush();
 
-      expect(mockUpdateService).toHaveBeenCalledTimes(1);
-      expect(mockUpdateService.mock.calls[0][0]).toBe(3);
+      expect(mockBulkEdit).toHaveBeenCalledTimes(1);
+      expect(mockBulkEdit.mock.calls[0][0].map((r: any) => r.id)).toEqual([3]);
       expect(mockEnqueue.mock.calls.map((c) => c[1])).toEqual([3]);
       expect(res.json).toHaveBeenCalledWith({
         message: "OK",
@@ -447,7 +444,8 @@ describe("bulkUpdateProjectRisks", () => {
       await bulkUpdateProjectRisks(req as Request, res as Response);
       await flush();
 
-      expect(mockUpdateService).not.toHaveBeenCalled();
+      // The bulk edit gets no risk and writes nothing.
+      expect(mockBulkEdit.mock.calls.flatMap((c) => c[0])).toEqual([]);
       expect(mockEnqueue).not.toHaveBeenCalled();
       expect(mockSnapshots).not.toHaveBeenCalled();
       expect(mockBulkAutomation).not.toHaveBeenCalled();

@@ -17,7 +17,8 @@ def _text(sql: str):
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from crud.purge import PartialPurgeError, older_rows_remain, retention_cutoff
+from crud.log_seals import prune_sealed_logs
+from crud.purge import retention_cutoff
 from database.db import get_db
 
 
@@ -151,20 +152,31 @@ async def get_spend_by_user(
     """
     Return cost/requests/tokens grouped by user_id, with name via LEFT JOIN
     on users table.
+
+    Calls sent with a virtual key have no user: an app sends them, not a
+    person. Those rows are grouped by key instead, and carry the key's id and
+    name (virtual_key_id, virtual_key_name) with a null user_id. Rows with
+    neither (their key was deleted) form one group with both null.
     """
     sql = text("""
         SELECT
             sl.user_id,
             COALESCE(u.name, sl.user_id::text) AS user_name,
             u.email                             AS user_email,
+            vk.id                               AS virtual_key_id,
+            vk.name                             AS virtual_key_name,
             COALESCE(SUM(sl.cost_usd) FILTER (WHERE sl.cost_usd <> 'NaN'::numeric), 0)      AS total_cost,
             COUNT(*)                            AS total_requests,
             COALESCE(SUM(sl.total_tokens), 0)  AS total_tokens
         FROM ai_gateway_spend_logs sl
         LEFT JOIN users u ON u.id = sl.user_id
+        LEFT JOIN ai_gateway_virtual_keys vk
+               ON sl.user_id IS NULL
+              AND vk.id = sl.virtual_key_id
+              AND vk.organization_id = sl.organization_id
         WHERE sl.organization_id = :org_id
           AND sl.created_at BETWEEN :start_date AND :end_date
-        GROUP BY sl.user_id, u.name, u.email
+        GROUP BY sl.user_id, u.name, u.email, vk.id, vk.name
         ORDER BY total_cost DESC
     """)
     result = await db.execute(
@@ -560,6 +572,31 @@ async def get_spend_logs_detail(
     return {"rows": rows, "total": total}
 
 
+async def get_spend_log_body(
+    db: AsyncSession,
+    org_id: int,
+    log_id: int,
+) -> Optional[dict]:
+    """
+    The stored prompt and response of one spend log row, or None when the row
+    is not this organization's. Kept out of the list query so a page of rows
+    does not carry every request body. Either value is NULL when body logging
+    was off for the call.
+    """
+    result = await db.execute(
+        text(
+            """
+            SELECT id, request_messages, response_text
+            FROM ai_gateway_spend_logs
+            WHERE id = :log_id AND organization_id = :org_id
+            """
+        ),
+        {"log_id": log_id, "org_id": org_id},
+    )
+    row = result.fetchone()
+    return _row_to_dict(row) if row else None
+
+
 # ---------------------------------------------------------------------------
 # Purge old spend logs
 # ---------------------------------------------------------------------------
@@ -571,73 +608,16 @@ async def purge_spend_logs(
     max_batches: int = 50,
 ) -> dict:
     """
-    Delete spend logs older than retention_days for the given org.
-    Operates in batches of 1 000 rows, up to max_batches (50 000 rows max
-    per call by default) to avoid long-running transactions.
+    Delete spend logs older than retention_days for the given org: whole
+    sealed batches only, 1 000 rows per committed batch, up to max_batches
+    (see crud.log_seals.prune_sealed_logs). `db` is unused: the prune opens
+    its own sessions, since every batch commits on its own.
 
     Returns {"deleted": <total_deleted>, "batches": <batches_run>,
-    "capped": <the batch limit was reached and older rows remain>}.
+    "capped": <the batch limit was reached and rows of pruned seals remain>}.
     """
-    cutoff_at = retention_cutoff(retention_days)
-    if cutoff_at is None:
+    cutoff = retention_cutoff(retention_days)
+    if cutoff is None:
         return {"deleted": 0, "batches": 0, "capped": False}
-    cutoff = cutoff_at.isoformat()
-
-    total_deleted = 0
-    batches = 0
-    batch_size = 1000
-    hit_batch_limit = False
-
-    delete_sql = text("""
-        DELETE FROM ai_gateway_spend_logs
-        WHERE id IN (
-            SELECT id
-            FROM ai_gateway_spend_logs
-            WHERE organization_id = :org_id
-              AND created_at < :cutoff
-            LIMIT :batch_size
-        )
-    """)
-    remaining_sql = text("""
-        SELECT EXISTS (
-            SELECT 1
-            FROM ai_gateway_spend_logs
-            WHERE organization_id = :org_id
-              AND created_at < :cutoff
-        )
-    """)
-
-    try:
-        while batches < max_batches:
-            result = await db.execute(
-                delete_sql,
-                {"org_id": org_id, "cutoff": cutoff, "batch_size": batch_size},
-            )
-            # Commit each batch so a long purge never holds one big transaction
-            # and a later failure keeps the batches already deleted.
-            await db.commit()
-            deleted_this_batch = result.rowcount or 0
-            total_deleted += deleted_this_batch
-            batches += 1
-
-            if deleted_this_batch < batch_size:
-                # No more rows to delete
-                break
-            if batches == max_batches:
-                hit_batch_limit = True
-    except Exception as error:
-        # Report what the committed batches already deleted.
-        raise PartialPurgeError(total_deleted, error) from error
-
-    # The last allowed batch was full: capped only if older rows are actually
-    # left. Outside the try above, so a failing check never fails the purge.
-    capped = False
-    if hit_batch_limit:
-
-        async def check():
-            result = await db.execute(remaining_sql, {"org_id": org_id, "cutoff": cutoff})
-            return result.scalar()
-
-        capped = await older_rows_remain(check, "spend logs", org_id)
-
-    return {"deleted": total_deleted, "batches": batches, "capped": capped}
+    out = await prune_sealed_logs(org_id, "spend", cutoff, max_batches)
+    return {"deleted": out["deleted"], "batches": out["batches"], "capped": out["capped"]}

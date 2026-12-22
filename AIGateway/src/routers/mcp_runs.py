@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Request, status, HTTPException
 
-from utils.auth import get_org_id
+from utils.auth import get_org_id, get_role
 from crud.mcp_runs import list_runs, get_run
 
 router = APIRouter(prefix="/mcp/runs", tags=["mcp-runs"])
@@ -27,4 +27,13 @@ async def run_detail(run_id: str, request: Request):
     result = await get_run(org_id, run_id)
     if not result["entries"]:
         raise HTTPException(status_code=404, detail="Run not found")
-    return {"status": "success", "data": result}
+    # Stored prompts and responses are for Admins only, as on the Logs page
+    # (GET /spend/logs/{log_id}): they can hold personal or confidential data.
+    # Tool-call arguments and result summaries stay, as on the Activity page.
+    hidden = get_role(request) != "Admin"
+    if hidden:
+        for entry in result["entries"]:
+            if entry["kind"] == "model":
+                entry["request_messages"] = None
+                entry["response_text"] = None
+    return {"status": "success", "data": {**result, "bodies_hidden": hidden}}

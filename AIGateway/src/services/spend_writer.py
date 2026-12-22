@@ -29,6 +29,7 @@ from typing import Optional
 
 from config import settings
 from database.db import get_db
+from services import budget_alerts
 from services.proxy_service import (
     BUDGET_ADJUST,
     SPEND_INSERT,
@@ -148,8 +149,15 @@ async def _run(queue: asyncio.Queue) -> None:
                 await write(batch)
             except Exception as e:
                 logger.error(f"Spend writer failed on a batch of {len(batch)}: {e}")
+            _check_alerts(batch)
         if stopping:
             return
+
+
+def _check_alerts(batch: list[Settlement]) -> None:
+    """Check the budget alerts of the organizations and keys a batch spent on."""
+    for org_id, vk_id in {(s.spend["organization_id"], s.spend.get("virtual_key_id")) for s in batch}:
+        budget_alerts.after_spend(org_id, vk_id)
 
 
 def _released(batch: list[Settlement]) -> None:

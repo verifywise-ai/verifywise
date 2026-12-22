@@ -36,6 +36,7 @@ TOOL = {
     "id": 3,
     "tool_name": "search",
     "server_id": 9,
+    "server_slug": "example",
     "url": SERVER_URL,
     "auth_type": "none",
     "auth_config": {},
@@ -666,7 +667,7 @@ class TestSecondReviewRouter:
 
         tools = json.loads((await proxy.mcp_jsonrpc(_request(_rpc("tools/list", {})))).body)["result"]["tools"]
 
-        assert tools == [{"name": "search", "description": "", "inputSchema": {"type": "object"}}]
+        assert tools == [{"name": "example-search", "description": "", "inputSchema": {"type": "object"}}]
 
     async def test_odd_content_items_do_not_break_a_call_that_ran(self, handler_fakes):
         async def ok(**kwargs):

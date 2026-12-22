@@ -28,6 +28,7 @@ import CustomException from "../../../../infrastructure/exceptions/customExcepti
 const mockGet = apiServices.get as unknown as ReturnType<typeof vi.fn>;
 const mockPost = apiServices.post as unknown as ReturnType<typeof vi.fn>;
 const mockDelete = apiServices.delete as unknown as ReturnType<typeof vi.fn>;
+const mockPatch = apiServices.patch as unknown as ReturnType<typeof vi.fn>;
 
 function makeKey(overrides: Record<string, any> = {}) {
   return {
@@ -404,6 +405,119 @@ describe("AIGateway - VirtualKeys", () => {
     await waitFor(() => {
       expect(screen.getByText("Budget must be positive")).toBeInTheDocument();
     });
+  });
+
+  it("creates a key with tags", async () => {
+    mockLoad([]);
+    mockPost.mockResolvedValue({ data: { data: { id: 9, plain_key: "vk_plaintext_secret" } } });
+    renderWithProviders(<VirtualKeysPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Create key" })).not.toBeDisabled();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Chatbot" } });
+    fireEvent.change(screen.getByLabelText(/^Tags/), {
+      target: { value: "team=risk, project=chatbot" },
+    });
+    const submitButtons = screen.getAllByRole("button", { name: "Create key" });
+    fireEvent.click(submitButtons[submitButtons.length - 1]);
+
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/virtual-keys",
+        expect.objectContaining({
+          name: "Chatbot",
+          metadata: { team: "risk", project: "chatbot" },
+        }),
+      );
+    });
+  });
+
+  it("creates a key without tags without sending metadata", async () => {
+    mockLoad([]);
+    mockPost.mockResolvedValue({ data: { data: { id: 9, plain_key: "vk_plaintext_secret" } } });
+    renderWithProviders(<VirtualKeysPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Create key" })).not.toBeDisabled();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Plain" } });
+    const submitButtons = screen.getAllByRole("button", { name: "Create key" });
+    fireEvent.click(submitButtons[submitButtons.length - 1]);
+
+    await waitFor(() => expect(mockPost).toHaveBeenCalled());
+    expect(mockPost.mock.calls[0][1]).not.toHaveProperty("metadata");
+  });
+
+  it("refuses badly written tags before creating the key", async () => {
+    mockLoad([]);
+    renderWithProviders(<VirtualKeysPage />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Create key" })).not.toBeDisabled();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Chatbot" } });
+    fireEvent.change(screen.getByLabelText(/^Tags/), { target: { value: "team" } });
+    const submitButtons = screen.getAllByRole("button", { name: "Create key" });
+    fireEvent.click(submitButtons[submitButtons.length - 1]);
+
+    expect(
+      screen.getByText("Write each tag as name=value, for example team=risk"),
+    ).toBeInTheDocument();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it("shows a key's tags and edits them, keeping what the form cannot show", async () => {
+    mockLoad([
+      makeKey({ metadata: { team: "risk", owners: ["a", "b"] } }),
+      makeKey({ id: 2, name: "Gone key", revoked_at: "2025-02-01T00:00:00Z", is_active: false }),
+    ]);
+    mockPatch.mockResolvedValue({ data: {} });
+    renderWithProviders(<VirtualKeysPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("team=risk")).toBeInTheDocument();
+    });
+    // A revoked key makes no more calls, so it has nothing to tag.
+    expect(screen.getAllByRole("button", { name: "Edit tags" })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit tags" }));
+    const field = screen.getByLabelText(/^Tags/);
+    expect(field).toHaveValue("team=risk");
+    fireEvent.change(field, { target: { value: "team=growth, project=chatbot" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(mockPatch).toHaveBeenCalledWith("/ai-gateway/virtual-keys/1", {
+        metadata: { owners: ["a", "b"], team: "growth", project: "chatbot" },
+      });
+    });
+  });
+
+  it("clears a key's tags and shows a save error", async () => {
+    mockLoad([makeKey({ metadata: { team: "risk" } })]);
+    mockPatch.mockRejectedValueOnce(
+      new CustomException("Bad Request", 400, { detail: "metadata must be an object" }),
+    );
+    renderWithProviders(<VirtualKeysPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("team=risk")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Edit tags" }));
+    fireEvent.change(screen.getByLabelText(/^Tags/), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(mockPatch).toHaveBeenCalledWith("/ai-gateway/virtual-keys/1", { metadata: {} });
+    });
+    expect(await screen.findByText("metadata must be an object")).toBeInTheDocument();
   });
 
   it("revokes an active key via the confirmation modal", async () => {

@@ -20,6 +20,7 @@ from sqlalchemy import text
 import crud.mcp_servers as mcp_servers_crud
 from database.db import get_db
 from services.mcp_token_service import TokenError, auth_headers_for, invalidate, record_upstream_rejection
+from services.mcp_tool_names import exposed_name, name_map
 from utils.mcp_credentials import TOKEN_AUTH_TYPES
 from utils.rate_limit import check_rate_limit
 from utils.safe_outbound_url import UnsafeOutboundUrlError, assert_safe_outbound_url
@@ -47,9 +48,16 @@ async def authenticate_agent_key(bearer_token: str) -> dict:
         result = await db.execute(
             text("""
                 SELECT id, organization_id, name, allowed_tools, blocked_tools,
+                       allowed_server_ids,
                        rate_limit_rpm, is_active, revoked_at, expires_at,
-                       enforcement_mode, apply_tool_lists_to_hook
-                FROM ai_gateway_mcp_agent_keys
+                       enforcement_mode, apply_tool_lists_to_hook,
+                       ARRAY(
+                           SELECT akr.role_id FROM ai_gateway_mcp_agent_key_roles akr
+                           WHERE akr.agent_key_id = ak.id
+                             AND akr.organization_id = ak.organization_id
+                           ORDER BY akr.role_id
+                       ) AS role_ids
+                FROM ai_gateway_mcp_agent_keys ak
                 WHERE key_hash = :key_hash
             """),
             {"key_hash": key_hash},
@@ -99,14 +107,9 @@ def tool_acl_violation(agent_key: dict, tool_name: str) -> Optional[str]:
     return None
 
 
-def enforce_tool_acls(agent_key: dict, tool_name: str) -> None:
-    """
-    Check allowed_tools/blocked_tools on the agent key.
-    Raises ValueError if the tool is not permitted.
-    """
-    violation = tool_acl_violation(agent_key, tool_name)
-    if violation:
-        raise ValueError(violation)
+def allowed_servers(agent_key: dict) -> list[int]:
+    """The MCP servers an agent key may reach; empty means every server."""
+    return list(agent_key.get("allowed_server_ids") or [])
 
 
 # ─── Rate Limiting ──────────────────────────────────────────────────────────
@@ -131,34 +134,81 @@ async def enforce_mcp_rate_limits(
 
 # ─── Tool Resolution ───────────────────────────────────────────────────────
 
-async def resolve_tool(org_id: int, tool_name: str) -> dict:
+# A shortened exposed name: the first 55 characters of "<slug>-<tool>", "_",
+# then 8 hex characters of its sha256 (services.mcp_tool_names.exposed_name).
+_SHORT_NAME = re.compile(r".{55}_[0-9a-f]{8}", re.DOTALL)
+_SHORT_PREFIX = 55
+
+
+class AmbiguousToolName(ValueError):
+    """A bare tool name the calling key can reach on more than one server."""
+
+    def __init__(self, requested: str, names: list[str]):
+        self.requested = requested
+        self.names = names
+        super().__init__(
+            f"Tool name '{requested}' is on more than one server; call one of: {', '.join(names)}"
+        )
+
+
+async def resolve_tool(org_id: int, requested: str, *, reachable: Callable[[dict], bool]) -> dict:
     """
-    Look up which server hosts a tool.
-    Raises ValueError if not found or server inactive.
+    Find the tool an agent asked for, by its exposed name (<slug>-<tool>, or
+    the shortened form of a long one) or by its bare tool name.
+
+    Only active tools on active, approved servers are found. An exposed name
+    wins (on a collision, the longer slug, as in tools/list). Otherwise the
+    bare name: among the servers carrying it, those the key can reach. When
+    it can reach none, a single carrier is still returned (the caller refuses
+    with the reason); several are "not found", so no out-of-scope name leaks.
+    Raises ValueError when nothing matches, AmbiguousToolName when several
+    reachable tools do.
     """
+    short = requested[:_SHORT_PREFIX] if _SHORT_NAME.fullmatch(requested) else None
     async with get_db() as db:
         result = await db.execute(
             text("""
                 SELECT t.id, t.tool_name, t.description, t.input_schema, t.risk_level,
-                       t.requires_approval, t.server_id,
-                       s.url, s.auth_type, s.auth_config, s.is_active AS server_active,
+                       t.requires_approval, t.server_id, s.slug AS server_slug,
+                       s.url, s.auth_type, s.auth_config,
                        s.health_status, s.last_discovery_error
                 FROM ai_gateway_mcp_tools t
                 JOIN ai_gateway_mcp_servers s ON t.server_id = s.id
                 WHERE t.organization_id = :org_id
-                  AND t.tool_name = :tool_name
+                  AND s.organization_id = :org_id
                   AND t.is_active = true
-                ORDER BY s.is_active DESC, s.id ASC
-                LIMIT 1
+                  AND s.is_active = true
+                  AND s.approval_status = 'active'
+                  AND (
+                      t.tool_name = :name
+                      OR s.slug || '-' || t.tool_name = :name
+                      OR (CAST(:short AS text) IS NOT NULL
+                          AND LEFT(s.slug || '-' || t.tool_name, 55) = :short)
+                  )
+                ORDER BY s.id, t.id
             """),
-            {"org_id": org_id, "tool_name": tool_name},
+            {"org_id": org_id, "name": requested, "short": short},
         )
-        row = result.mappings().fetchone()
-        if not row:
-            raise ValueError(f"Tool not found: {tool_name}")
-        if not row["server_active"]:
-            raise ValueError(f"Server hosting tool '{tool_name}' is inactive")
-        return dict(row)
+        rows = [dict(r) for r in result.mappings().all()]
+
+    match = name_map(rows).get(requested)
+    if match is not None:
+        return match
+    bare = [r for r in rows if r["tool_name"] == requested]
+    candidates = [r for r in bare if reachable(r)]
+    if not candidates and len(bare) == 1:
+        # One server carries it but the key cannot reach it: resolved, so
+        # the access check refuses with its reason.
+        return bare[0]
+    if not candidates:
+        # Nothing, or several servers the key cannot reach: their names
+        # (and so their slugs) are not disclosed.
+        raise ValueError(f"Tool not found: {requested}")
+    if len(candidates) == 1:
+        return candidates[0]
+    raise AmbiguousToolName(
+        requested, sorted(exposed_name(r["server_slug"], r["tool_name"]) for r in candidates)
+    )
 
 
 # ─── SSE Response Parser ──────────────────────────────────────────────────

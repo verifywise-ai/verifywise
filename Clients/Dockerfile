@@ -17,15 +17,16 @@ COPY version.json /app/version.json
 # Step 4: Set working directory to /app/src for the client app
 WORKDIR /app/src
 
-# Step 5: Copy only package.json (not package-lock.json)
-# This allows npm to generate a fresh lock file for Linux Alpine with correct platform binaries
-COPY Clients/package.json ./
+# Step 5: Copy package.json, the lockfile and .npmrc
+# The lockfile pins every version, so a release image gets the dependency
+# tree CI tested. It lists the Linux Alpine (musl) native packages for x64
+# and arm64, so npm ci installs the right platform binaries.
+COPY Clients/package.json Clients/package-lock.json Clients/.npmrc ./
 
-# Step 6: Install dependencies fresh for Linux platform
-# This ensures platform-specific binaries (like @rollup/rollup-linux-x64-musl) are correctly installed
+# Step 6: Install exactly what the lockfile lists
 RUN npm config set fetch-timeout 600000 && \
     npm config set fetch-retries 5 && \
-    npm install --legacy-peer-deps
+    npm ci --legacy-peer-deps
 
 # Step 7: Copy the rest of the Clients application files
 COPY Clients/ .

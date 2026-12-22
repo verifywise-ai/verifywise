@@ -114,6 +114,8 @@ const getRefreshTokenPayload = (token: any): any => {
 const ONE_HOUR_MS = 1 * 3600 * 1000;
 const ORGANIZATION_SELECTION_LIFETIME_MS = 5 * 60 * 1000;
 const MCP_AUTHORIZATION_REQUEST_LIFETIME_MS = 10 * 60 * 1000;
+const MFA_CHALLENGE_LIFETIME_MS = 5 * 60 * 1000;
+const MFA_SETUP_LIFETIME_MS = 10 * 60 * 1000;
 const THIRTY_DAYS_MS = 1 * 3600 * 1000 * 24 * 30;
 /**
  * How long an invitation link (and its stored expires_at) stays valid. Its own
@@ -225,6 +227,23 @@ const generateOrganizationSelectionToken = (payload: { id: number; email: string
 };
 
 /**
+ * Generates the short-lived token that carries a user between password
+ * verification and the TOTP / recovery-code step (`mfa_challenge`), or forced
+ * enrollment when an Admin's MFA grace period has expired (`mfa_setup`).
+ * `authenticateJWT` rejects both types, so neither can call protected APIs.
+ */
+const generateMfaToken = (
+  payload: { id: number; email: string },
+  type: "mfa_challenge" | "mfa_setup",
+) => {
+  return signToken(
+    { ...payload, type },
+    type === "mfa_challenge" ? MFA_CHALLENGE_LIFETIME_MS : MFA_SETUP_LIFETIME_MS,
+    process.env.JWT_SECRET as string,
+  );
+};
+
+/**
  * Generates the one-hour access token an MCP client gets through the OAuth
  * flow (mcp/oauth.ts).
  *
@@ -271,6 +290,7 @@ export {
   generateMcpAccessToken,
   generateMcpAuthorizationRequestToken,
   generateOrganizationSelectionToken,
+  generateMfaToken,
   generateToken,
   generateInviteToken,
   generateInviteTokenUntil,

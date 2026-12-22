@@ -7,12 +7,8 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from crud.purge import (
-    MAX_RETENTION_DAYS,
-    PartialPurgeError,
-    older_rows_remain,
-    retention_cutoff,
-)
+from crud.log_seals import prune_sealed_logs
+from crud.purge import MAX_RETENTION_DAYS, retention_cutoff
 from config import settings
 from database.db import get_db
 from services import lookup_cache
@@ -292,17 +288,19 @@ def _validate_settings_input(data: dict) -> None:
     if data.get("mcp_audit_retention_days") is not None:
         value = data["mcp_audit_retention_days"]
         floor = settings.mcp_audit_retention_min_days
+        # 0 keeps the organization's logs indefinitely; the floor applies
+        # only to a period that deletes.
         if (
             isinstance(value, bool)
             or not isinstance(value, int)
-            or value < floor
-            or value > MAX_RETENTION_DAYS
+            or (value != 0 and (value < floor or value > MAX_RETENTION_DAYS))
         ):
             raise HTTPException(
                 status_code=400,
                 detail=(
                     "mcp_audit_retention_days must be an integer from "
-                    f"{floor} to {MAX_RETENTION_DAYS}, or null for the deployment default"
+                    f"{floor} to {MAX_RETENTION_DAYS}, 0 to keep indefinitely, "
+                    "or null for the deployment default"
                 ),
             )
 
@@ -555,79 +553,19 @@ async def get_guardrail_stats_by_day(
     return []
 
 
-_GUARDRAIL_LOGS_REMAIN_SQL = text(
-    """
-    SELECT EXISTS (
-        SELECT 1
-        FROM ai_gateway_guardrail_logs
-        WHERE organization_id = :org_id
-          AND created_at < :cutoff
-    )
-    """
-)
-
-
 async def purge_guardrail_logs(
     org_id: int, retention_days: int, max_batches: int = 50
 ) -> dict:
-    """Batch DELETE 1000 rows at a time, up to max_batches.
+    """Delete guardrail logs older than `retention_days`: whole sealed batches
+    only, 1000 rows per committed batch, up to max_batches (see
+    crud.log_seals.prune_sealed_logs).
 
     Returns {"deleted": <total>, "capped": <the batch limit was reached and
-    rows older than the cutoff remain>}. Each batch is committed on its own; a
-    failure after some batches raises PartialPurgeError carrying the rows
-    deleted so far.
+    rows of pruned seals remain>}. A failure after some batches raises
+    PartialPurgeError carrying the rows deleted so far.
     """
     cutoff = retention_cutoff(retention_days)
     if cutoff is None:
         return {"deleted": 0, "capped": False}
-    total_deleted = 0
-    batch_size = 1000
-    hit_batch_limit = False
-
-    try:
-        async with get_db() as db:
-            for batch in range(max_batches):
-                result = await db.execute(
-                    text(
-                        """
-                        DELETE FROM ai_gateway_guardrail_logs
-                        WHERE id IN (
-                            SELECT id
-                            FROM ai_gateway_guardrail_logs
-                            WHERE organization_id = :org_id
-                              AND created_at < :cutoff
-                            LIMIT :batch_size
-                        )
-                        """
-                    ),
-                    {
-                        "org_id": org_id,
-                        "cutoff": cutoff,
-                        "batch_size": batch_size,
-                    },
-                )
-                await db.commit()
-                deleted = result.rowcount or 0
-                total_deleted += deleted
-                if deleted < batch_size:
-                    break
-                if batch == max_batches - 1:
-                    hit_batch_limit = True
-    except Exception as error:
-        raise PartialPurgeError(total_deleted, error) from error
-
-    # The last allowed batch was full: capped only if older rows are actually
-    # left. Outside the try above, so a failing check never fails the purge.
-    capped = False
-    if hit_batch_limit:
-
-        async def check():
-            async with get_db() as db:
-                result = await db.execute(
-                    _GUARDRAIL_LOGS_REMAIN_SQL, {"org_id": org_id, "cutoff": cutoff}
-                )
-                return result.scalar()
-
-        capped = await older_rows_remain(check, "guardrail logs", org_id)
-
-    return {"deleted": total_deleted, "capped": capped}
+    out = await prune_sealed_logs(org_id, "guardrail", cutoff, max_batches)
+    return {"deleted": out["deleted"], "capped": out["capped"]}

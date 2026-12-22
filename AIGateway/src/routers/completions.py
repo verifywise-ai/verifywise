@@ -9,11 +9,14 @@ from pydantic import BaseModel
 from services.cost_service import estimate_prompt_cost
 from services.llm_service import (
     ProviderCallError,
+    UnsupportedParameterError,
     chat_completion,
+    check_model_params,
     embedding,
     stream_chat_completion,
 )
 from utils.redaction import redact_secrets
+from utils.vertex import VertexConfigError
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -72,6 +75,8 @@ def _provider_error(failure: ProviderCallError, api_key: str) -> JSONResponse:
     # LiteLLM's exceptions don't share one base class (most derive from the openai package's)
     if type(exc).__module__ == litellm.exceptions.__name__:
         message = redact_secrets(str(exc), api_key)[:ERROR_MESSAGE_LIMIT]
+    elif isinstance(exc, VertexConfigError):
+        message = str(exc)
     else:
         message = "The provider call failed"
     return JSONResponse(
@@ -134,8 +139,11 @@ async def chat_completions(request: Request, body: CompletionRequest):
         kwargs["tool_choice"] = body.tool_choice
     if body.top_p is not None:
         kwargs["top_p"] = body.top_p
-    if body.extra_params:
-        kwargs.update(body.extra_params)
+    try:
+        # llm_service checks them too; a stream could no longer answer 400 there
+        check_model_params(body.extra_params or {})
+    except UnsupportedParameterError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
     if body.stream:
         return StreamingResponse(
@@ -143,6 +151,7 @@ async def chat_completions(request: Request, body: CompletionRequest):
                 model=body.model,
                 messages=body.messages,
                 api_key=api_key,
+                extra_params=body.extra_params,
                 **kwargs,
             ),
             media_type="text/event-stream",
@@ -155,12 +164,15 @@ async def chat_completions(request: Request, body: CompletionRequest):
             api_key=api_key,
             num_retries=body.num_retries,
             fallback_models=body.fallback_models,
+            extra_params=body.extra_params,
             **kwargs,
         )
     except ProviderCallError as failure:
         return _provider_error(failure, api_key)
     # With fallbacks another model may have answered, so what it dropped is unknown
-    result["dropped_params"] = [] if body.fallback_models else _dropped_params(body.model, kwargs)
+    result["dropped_params"] = (
+        [] if body.fallback_models else _dropped_params(body.model, {**kwargs, **(body.extra_params or {})})
+    )
     return result
 
 
@@ -168,12 +180,14 @@ async def chat_completions(request: Request, body: CompletionRequest):
 async def embeddings(request: Request, body: EmbeddingRequest):
     api_key = _get_provider_key(request)
 
-    result = await embedding(
-        model=body.model,
-        input_text=body.input,
-        api_key=api_key,
-    )
-    return result
+    try:
+        return await embedding(
+            model=body.model,
+            input_text=body.input,
+            api_key=api_key,
+        )
+    except VertexConfigError as error:
+        return _provider_error(ProviderCallError(error), api_key)
 
 
 @router.post("/v1/cost-estimate")

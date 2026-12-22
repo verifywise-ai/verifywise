@@ -12,7 +12,7 @@ from sqlalchemy import text
 
 from crud.budget import get_budget, upsert_budget
 from database.db import get_db
-from utils.auth import get_org_id, require_admin
+from utils.auth import get_org_id, require_admin, require_internal_job
 
 logger = logging.getLogger("uvicorn")
 
@@ -71,12 +71,19 @@ async def upsert_org_budget(request: Request):
 @router.post("/reset")
 async def reset_all_budgets(request: Request):
     """Reset current_spend_usd to 0 for all budgets. Called by BullMQ monthly job."""
+    require_internal_job(request)
     async with get_db() as db:
         # Rows locked in organization order first, the order a spend batch
         # updates them in, so the two cannot deadlock.
         await db.execute(text("SELECT id FROM ai_gateway_budgets ORDER BY organization_id FOR UPDATE"))
         await db.execute(
-            text("UPDATE ai_gateway_budgets SET current_spend_usd = 0, updated_at = NOW()")
+            # period_start records when the reset ran: budget alerts wait for
+            # it on the 1st (services/budget_alerts.py). The time, not the
+            # month: the job runs on the Node clock, which may be in another
+            # time zone than the database.
+            text("""UPDATE ai_gateway_budgets
+                SET current_spend_usd = 0, period_start = NOW(), updated_at = NOW()
+            """)
         )
         await db.commit()
     return {"data": {"reset": True}}

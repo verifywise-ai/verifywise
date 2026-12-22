@@ -190,16 +190,13 @@ export function useFolderFiles(selectedFolder: SelectedFolder): UseFolderFilesRe
   );
 
   /**
-   * Get current folders for a file
+   * Get current folders for a file. Throws when they cannot be loaded: an empty
+   * list would read as "in no folder", and saving it would empty the file's folders.
    */
-  const getFileCurrentFolders = useCallback(async (fileId: number): Promise<IVirtualFolder[]> => {
-    try {
-      return await getFileFolders(fileId);
-    } catch (err) {
-      console.error("Error fetching file folders:", err);
-      return [];
-    }
-  }, []);
+  const getFileCurrentFolders = useCallback(
+    (fileId: number): Promise<IVirtualFolder[]> => getFileFolders(fileId),
+    [],
+  );
 
   // Load files when selected folder changes
   useEffect(() => {

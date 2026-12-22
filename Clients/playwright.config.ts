@@ -80,9 +80,9 @@ export default defineConfig({
     // Main tests: auth tests run without stored auth state
     {
       name: "auth-tests",
-      testMatch: /auth\.spec\.ts/,
+      testMatch: /(auth|mfa)\.spec\.ts/,
       grepInvert: FLAKY_TAG,
-      use: { ...devices["Desktop Chrome"] },
+      use: { ...devices["Desktop Chrome"], channel: browserChannel },
     },
     // Super-admin tests: reuse the stored super-admin auth state
     {

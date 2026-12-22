@@ -15,8 +15,8 @@ export const copilotUsageContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      title: 'Pilot organizations only',
-      text: 'The page appears once an Admin has enabled the Copilot usage extension, which is open to pilot organizations. See [[Set up Microsoft 365 Copilot]](shadow-ai/copilot-setup).',
+      title: 'Needs the Copilot usage extension',
+      text: 'The page appears once an Admin has enabled the Copilot usage extension. See [[Set up Microsoft 365 Copilot]](shadow-ai/copilot-setup).',
     },
     {
       type: 'table',
@@ -27,6 +27,7 @@ export const copilotUsageContent: ArticleContent = {
       ],
       rows: [
         { tab: 'Overview', shows: 'What was checked in the last 30 days, and what was not', who: 'Admins' },
+        { tab: 'Findings', shows: 'Which teams used Copilot for a sensitive use without an approval', who: 'Admins' },
         { tab: 'Sensitive uses', shows: 'The uses of Copilot you want to know about, and their approvals', who: 'Admins' },
       ],
     },
@@ -156,8 +157,48 @@ export const copilotUsageContent: ArticleContent = {
       text: 'When a check opens findings, Admins get a notification in VerifyWise and an email. You choose who gets them in the extension\'s settings. See [[Choose who is notified]](shadow-ai/copilot-setup#notifications).',
     },
     {
+      type: 'heading',
+      id: 'review-findings',
+      level: 2,
+      text: 'Review the findings',
+    },
+    {
       type: 'paragraph',
-      text: 'The Overview tab shows the number of open findings. There is no list of findings yet.',
+      text: 'The **Findings** tab lists every finding with its team, rule, number of prompts and people, and owner. It opens with the open findings. Use **Status** to see closed ones, or search by sensitive use or team.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Click the arrow in front of a finding to see when it started, its policy, the Copilot apps and the employees involved, with the number of prompts of each. VerifyWise never stores what they typed.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { text: 'If **Show employee names** is off, no employee is listed and small teams are not named. For a finding with fewer than 5 people, you see days instead of exact times, no apps, and "Fewer than 5" in place of small numbers.' },
+        { text: 'Apps and employees disappear when the retention period of the flagged prompts ends, or when you disconnect Microsoft 365. The finding and its totals stay.' },
+        { text: 'A finding also closes when you delete its sensitive use.' },
+      ],
+    },
+    {
+      type: 'heading',
+      id: 'dismiss-a-finding',
+      level: 2,
+      text: 'Dismiss a finding',
+    },
+    {
+      type: 'paragraph',
+      text: 'Dismiss a finding when it is a false alarm or needs no action:',
+    },
+    {
+      type: 'ordered-list',
+      items: [
+        { text: 'Click the arrow in front of the finding, then **Dismiss finding**.' },
+        { text: 'Choose a reason: the prompts do not match the sensitive use, fictional or test data, acceptable use, or other.' },
+        { text: 'Click **Dismiss**.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'The finding closes and can\'t be opened again. Set **Status** to **Closed** to see it with its reason. If more prompts were added after you opened the list, the finding stays open and you are asked to check it again. VerifyWise keeps checking the sensitive use, so later prompts can open a new finding. If that keeps happening, add an approval or change the sensitive use.',
     },
     {
       type: 'heading',
@@ -174,7 +215,7 @@ export const copilotUsageContent: ArticleContent = {
       rows: [
         { item: 'Prompts checked', meaning: 'Prompts the model gave an answer for.' },
         { item: 'Prompts not checked', meaning: 'Prompts that were read but got no result: they waited more than 7 days, the model gave no usable answer, or a sensitive use was changed during the check.' },
-        { item: 'Open findings', meaning: 'Findings that are open now.' },
+        { item: 'Open findings', meaning: 'Findings that are open now. Click **View findings** to see them.' },
         { item: 'Prompts read per day', meaning: 'Counted on the day of the check (UTC), which can be later than the day a prompt was sent.' },
         { item: 'Prompts by team, Prompts by app', meaning: 'Where Copilot is used most. "Other teams" holds teams you no longer cover.' },
         { item: 'People, by their latest check', meaning: 'How many people had new prompts, had none, or could not be read because Microsoft did not give their prompts.' },

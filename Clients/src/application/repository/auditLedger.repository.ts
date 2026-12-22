@@ -9,7 +9,7 @@ const EXPORT_TIMEOUT_MS = 15 * 60 * 1000;
 
 export interface AuditLedgerEntry {
   id: number;
-  entry_type: "event_log" | "change_history";
+  entry_type: "event_log" | "change_history" | "notification";
   user_id: number | null;
   user_name: string | null;
   user_surname: string | null;
@@ -42,6 +42,23 @@ export interface VerifyResult {
   actualHash?: string;
   /** Set when retention has removed the oldest records; `cutoff` is an ISO date. */
   prunedThrough?: { id: number; cutoff: string };
+  /** The nightly locked copy in the customer's bucket (Helm logExport). */
+  copy?: LedgerCopyStatus;
+}
+
+export interface LedgerCopyStatus {
+  enabled: boolean;
+  /** The last ledger entry id the copy holds; 0 when nothing was copied. */
+  exportedThrough: number;
+  /** When that entry was recorded, while it is still in the database. */
+  copiedThroughTime: string | null;
+  /** Something was copied, but retention has since removed the newest copied entry. */
+  copiedEntryPruned: boolean;
+  lastSuccessAt: string | null;
+  lastAttemptAt: string | null;
+  lastError: string | null;
+  /** Set when the server could not read the copy's status. */
+  statusUnavailable?: boolean;
 }
 
 interface GetAuditLedgerParams {

@@ -137,6 +137,8 @@ S3_SECRET_ACCESS_KEY=change-me
 |----------|-------------|---------|----------|
 | `JWT_SECRET` | Secret for signing access tokens | - | Yes |
 | `REFRESH_TOKEN_SECRET` | Secret for signing refresh tokens | - | Yes |
+| `MFA_ENFORCEMENT_ENABLED` | Require Admins to enroll in TOTP MFA | `false` | No |
+| `MFA_ENFORCEMENT_GRACE_DAYS` | Grace period (days) for Admins to enroll after MFA enforcement is enabled | `7` | No |
 
 **Security requirements:**
 - Minimum 64 characters (hex format recommended)
@@ -239,6 +241,60 @@ SHADOW_AI_SYSLOG_TLS_KEY_FILE=/certs/syslog.key
 
 ---
 
+## Locked copy of logs
+
+An optional nightly copy of the sealed AI Gateway logs and the audit ledger into a bucket you own that has a retention lock (GCS Bucket Lock or S3 Object Lock). Off by default. See "Locked copy of logs" in the [production deployment guide](PRODUCTION_DEPLOYMENT_GUIDE.md).
+
+| Variable | Description | Default | Required |
+|----------|-------------|---------|----------|
+| `LOG_EXPORT_ENABLED` | Show the copy status in the app and the gateway. Also turns on the cleanup hold: gateway log and audit ledger cleanup wait for the copy | off | No |
+| `LOG_EXPORT_BUCKET_URL` | Target bucket, `gs://bucket[/prefix]` or `s3://bucket[/prefix]` | unset | When enabled |
+| `LOG_EXPORT_MAX_SEALS` | Most seals copied per run; the rest follow on later runs | `20000` | No |
+| `LOG_EXPORT_MAX_LEDGER_ENTRIES` | Most audit ledger entries copied per run, across organizations; the rest follow on later runs | `200000` | No |
+
+- Set `LOG_EXPORT_ENABLED=true` to turn the copy on; `true` is the documented value. The backend, worker and AI Gateway also read `1`, `on`, `t`, `y` and `yes` (any case) as on, and everything else as off.
+- Set `LOG_EXPORT_ENABLED` and `LOG_EXPORT_BUCKET_URL` on the backend, the worker and the AI Gateway (the worker runs the audit ledger cleanup).
+- The copy job reads the same database variables as the backend. The bucket has no key in any variable: the job uses the pod's service account (GKE Workload Identity or EKS IRSA) or the host's cloud identity.
+- On Helm these map to `logExport.enabled`, `logExport.bucketUrl`, `logExport.maxSealsPerRun` and `logExport.maxLedgerEntriesPerRun`.
+- Helm only: `logExport.activeDeadlineSeconds` (default `21600`, 6 hours) stops a run that takes longer. Kubernetes counts it as failed, but the app records no failure for it; the Audit ledger page shows its 36-hour "no copy" warning instead. The job runs one at a time, so without it a hung upload would block every later run. Raise it if a large first copy needs more time.
+
+```bash
+LOG_EXPORT_ENABLED=true
+LOG_EXPORT_BUCKET_URL=gs://my-company-verifywise-logs/prod
+```
+
+---
+
+## SIEM export
+
+An optional job that sends the audit events of every organization on the deployment to the SIEM of whoever runs it. Off by default. See "Send audit events to your SIEM" in the [production deployment guide](PRODUCTION_DEPLOYMENT_GUIDE.md).
+
+| Variable | Description | Default | Required |
+|----------|-------------|---------|----------|
+| `SIEM_EXPORT_ENABLED` | Turn the export on. Required on the backend (schedules the job), the worker (runs it) and the AI Gateway (shows the status). With it on the worker only, no job is scheduled and nothing reports an error | off | No |
+| `SIEM_EXPORT_STDOUT` | Write one JSON line per event to the worker's stdout | `true` | No |
+| `SIEM_EXPORT_OTLP_ENDPOINT` | OTLP logs endpoint, for example `http://otel-collector:4318`. Empty: no OTLP output | unset | No |
+| `SIEM_EXPORT_OTLP_HEADERS` | Headers for the OTLP endpoint, `name=value,name2=value2`. Treat it as a secret | unset | No |
+| `SIEM_EXPORT_INCLUDE_PROMPTS` | Send prompts as stored, after the organization's guardrail masking | off | No |
+| `SIEM_EXPORT_LAG_SECONDS` | Wait this long before sending a row. Set the same value on the AI Gateway, which counts an event as waiting only once it is older than this | `120` | No |
+| `SIEM_EXPORT_MAX_ROWS_PER_SOURCE` | Most rows sent per organization and source, per run | `2000` | No |
+| `SIEM_EXPORT_MAX_ROWS_PER_RUN` | Most rows sent per run, across everything | `20000` | No |
+| `SIEM_EXPORT_MAX_SECONDS_PER_RUN` | Stop a run after this many seconds; the rest follow on the next run | `45` | No |
+| `SIEM_EXPORT_START_FROM` | Where the first run starts: `newest` (only events after the switch) or `beginning` | `newest` | No |
+
+- The worker reads all ten variables. The AI Gateway reads `SIEM_EXPORT_ENABLED`, `SIEM_EXPORT_STDOUT`, `SIEM_EXPORT_INCLUDE_PROMPTS`, `SIEM_EXPORT_LAG_SECONDS` and `SIEM_EXPORT_OTLP` (`true` when an OTLP endpoint is set). The backend reads `SIEM_EXPORT_ENABLED` to schedule the job.
+- Under Helm the backend gets only `SIEM_EXPORT_ENABLED`, so a wrong value elsewhere (an OTLP endpoint that is not a URL, a lag that is not a number) does not stop the job from being scheduled. The worker checks the settings on every run and logs `SIEM export failed: <reason>`; the worker log is the only place that error shows.
+- With the export on, at least one output is needed: `SIEM_EXPORT_STDOUT=true` or an OTLP endpoint.
+- On Helm these map to the `siemExport` values (`enabled`, `stdout`, `otlpEndpoint`, `otlpHeaders`, `includePrompts`, `lagSeconds`, `maxRowsPerSource`, `maxRowsPerRun`, `maxSecondsPerRun`, `startFrom`). The chart stores `otlpHeaders` in its secret as `SIEM_EXPORT_OTLP_HEADERS`, and the worker reads it from there.
+- Every organization on the deployment is exported to the same place. Use it only on a deployment that serves one customer.
+
+```bash
+SIEM_EXPORT_ENABLED=true
+SIEM_EXPORT_STDOUT=true
+```
+
+---
+
 ## Email configuration
 
 ### Provider selection
@@ -336,19 +392,19 @@ MLflow, Azure AI Foundry, Jira Assets and Jira incidents call the address an Adm
 
 ### Copilot usage
 
-Connects an organization to its Microsoft 365 tenant. It is open only to pilot organizations and needs a Microsoft Entra app registration that you own. It sends the text of the prompts it checks to the provider of the LLM key the organization chooses, and does not store that text. Details: [Extensions, Copilot usage](../technical/infrastructure/extensions.md#copilot-usage).
+Connects an organization to its Microsoft 365 tenant. It is available to every organization. The deployment can supply one Microsoft Entra app registration that you own as the default for all of them; without it, an Admin of each organization adds the organization's own app registration on the Copilot usage settings page. It sends the text of the prompts it checks to the provider of the LLM key the organization chooses, and does not store that text. Details: [Extensions, Copilot usage](../technical/infrastructure/extensions.md#copilot-usage).
 
 | Variable | Description | Required |
 |----------|-------------|----------|
-| `COPILOT_USAGE_CLIENT_ID` | Application (client) ID of the Entra app registration | For Copilot usage |
-| `COPILOT_USAGE_CERTIFICATE` | The app's public certificate, PEM | For Copilot usage |
-| `COPILOT_USAGE_PRIVATE_KEY` | The certificate's private key, PEM, without a passphrase | For Copilot usage |
-| `COPILOT_USAGE_HASH_KEY` | A random secret for the keyed hashes that stand for people and prompts. Keep it: after a change every person and prompt counts as new | For Copilot usage |
-| `COPILOT_USAGE_ORG_IDS` | Organization ids that may use it, comma separated (`3,7`), or `*` for all | For Copilot usage |
-| `COPILOT_USAGE_PROMPT_PREVIEW` | `true` lets Admins read recent prompts of the chosen teams live from Microsoft. Nothing is stored. Only for a test tenant; leave it unset for customers. It adds the Prompts tab | No |
+| `COPILOT_USAGE_CLIENT_ID` | Application (client) ID of the Entra app registration | No (the three credentials work as a set) |
+| `COPILOT_USAGE_CERTIFICATE` | The app's public certificate, PEM | No (the three credentials work as a set) |
+| `COPILOT_USAGE_PRIVATE_KEY` | The certificate's private key, PEM, without a passphrase | No (the three credentials work as a set) |
+| `COPILOT_USAGE_HASH_KEY` | A random secret for the keyed hashes that stand for people and prompts. When set, it becomes each organization's key the first time that organization needs one; when not set, each organization gets its own random key. After that the stored key is used and changing this variable has no effect, so people and prompts keep matching across processes and restarts | No |
+| `COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS` | Comma-separated organization ids whose Admins may read recent prompts of the chosen teams live from Microsoft. Nothing is stored. Only for a test tenant; never list a customer organization. There is no wildcard. It adds the Prompts tab for those organizations | No |
 
-- If any of the first four is missing or blank, Copilot usage is unavailable to every organization.
-- If `COPILOT_USAGE_ORG_IDS` is empty or does not list an organization, that organization does not see the extension in the catalog and its routes answer 404. The value is read on every request, but the backend only sees a changed environment after it restarts.
+- Every organization sees Copilot usage in the catalog and an Admin can enable it, whatever is set here.
+- With the first three set, they are the default for every organization. An organization that saves its own app registration uses that instead.
+- If any of the first three is missing or blank, the deployment has no default: the settings page then shows the Admin a form for the organization's own client ID, certificate and private key (stored encrypted, never shown again), and connecting fails until one is saved. The values are read on every request, but the backend only sees a changed environment after it restarts.
 - If the certificate or key is not valid PEM, or does not match the certificate registered in Entra, the connect step fails and nothing is stored.
 - Write a PEM value on one line, with a literal `\n` between its lines. The server turns each `\n` back into a line break.
 
@@ -356,15 +412,15 @@ Connects an organization to its Microsoft 365 tenant. It is open only to pilot o
 COPILOT_USAGE_CLIENT_ID=00000000-0000-0000-0000-000000000000
 COPILOT_USAGE_CERTIFICATE="-----BEGIN CERTIFICATE-----\nMIIC...\n-----END CERTIFICATE-----"
 COPILOT_USAGE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY-----"
+# Optional. Seeds each organization's key the first time one is needed; later changes have no effect.
 COPILOT_USAGE_HASH_KEY=<output of: openssl rand -hex 32>
-COPILOT_USAGE_ORG_IDS=2
 ```
 
-Set them on the backend and, with the same values, on the worker, which runs the syncs. `docker-compose.yml` passes only the variables it lists to each container, so uncomment the Copilot usage block of both, or use an env file as `docker-compose.prod.yml` does. The Ansible templates, the Kubernetes manifests and the Helm chart do not pass these variables yet.
+Set the ones you use on the backend and, with the same values, on the worker, which runs the syncs. `docker-compose.yml` passes only the variables it lists to each container, so uncomment the Copilot usage block of both, or use an env file as `docker-compose.prod.yml` does. The Ansible templates, the Kubernetes manifests and the Helm chart do not pass these variables yet.
 
 #### Entra app registration
 
-Create one app registration for the deployment, in your own Microsoft Entra tenant.
+Create one app registration for the deployment, in your own Microsoft Entra tenant. An organization that has no default available follows the same steps for its own app registration, with its Admin entering the client ID, certificate and private key on the Copilot usage settings page (the page shows the redirect URI to copy). While Microsoft 365 is connected the Admin can replace the organization's certificate and key (to renew it) but not change its client ID or remove it.
 
 1. **Supported account types:** accounts in any organizational directory (multi-tenant). Each customer organization consents to it in its own tenant.
 2. **Credential:** upload the public certificate under Certificates. Do not create a client secret: the app signs in with the certificate only.
@@ -400,9 +456,12 @@ The backend and the EvalServer call the AI Gateway's internal API with a shared 
 | `GUARDRAILS_PRELOAD_PII` | Set on the AI Gateway. Loads the PII detection engine (Presidio and its spaCy model) in the background when the gateway starts, so the first PII guardrail scan does not wait for it. Set to `false` to load it on first use instead | No (default `true`) |
 | `LLM_REQUEST_TIMEOUT_SECONDS` | Set on the AI Gateway. Longest wait for an LLM provider, in seconds. For a non-streamed chat completion or an embeddings call it covers the whole call; for a streamed response, the wait for the response to start and for each next chunk. A call that runs out of time ends with HTTP 504 on `/v1` (after the fallback endpoint, if one is set). Because the provider may still bill a call that was cut off, its estimated cost stays counted against the budget and is logged as an estimate. Must be greater than 0. Keep it below the `/v1` read timeout of your reverse proxy (300 seconds in the bundled nginx): otherwise the proxy gives up first, the client never sees the gateway's 504, and a fallback endpoint has no time left to answer | No (default `240`) |
 | `AI_GATEWAY_WORKERS` | Set on the AI Gateway. Number of gateway processes in the container. One process uses one CPU core, so more workers raise throughput on a host with spare cores. Each worker loads its own PII detection engine and opens its own database pool, so memory and connections grow with it. On Kubernetes prefer more replicas (`replicas.aiGateway`, or `aiGateway.autoscaling` in the Helm chart) | No (default `1`) |
+| `MCP_ARGUMENT_CHECK_WORKERS` | Set on the AI Gateway. Worker processes each gateway process starts to check the arguments of Agent Control (MCP proxy) tool calls against the tool's input schema. Each worker uses about 25 MB of memory. Each check has a hard limit of 2 seconds; after a check for a tool times out, that tool's calls are refused for 30 seconds without using a worker. One organization holds at most all but one of the workers at a time, so other organizations still get one; with a value of `1` no such sharing is possible, so keep at least `2` on a gateway shared by several organizations. A call whose check cannot get a free worker within 10 seconds is refused with JSON-RPC error `-32603` "Argument check unavailable, try again later". A value that is not a whole number of at least 1 falls back to the default. Rolling back gateway migration `a0023` deactivates MCP servers that are not approved and removes tool-role limits | No (default `2`) |
 | `RATE_LIMIT_FAIL_MODE` | Set on the AI Gateway. What the per-endpoint, per-key and per-agent rate limits do when Redis cannot answer: `closed` refuses the request with HTTP 503 and `Retry-After: 10`; `open` lets it through uncounted. The Agent Control hook always refuses (`deny`), whatever this says. Any other value stops the gateway at startup | No (default `closed`) |
 | `AI_GATEWAY_QUOTA_TIERS` | Set on the AI Gateway. Monthly AI spend ceilings per organization, as JSON of tier name to US dollars, for example `{"standard": 500, "enterprise": 5000}`. An organization's own budget applies as well but cannot raise its ceiling. A request that would pass the ceiling gets HTTP 402. Spend starts from zero each calendar month. Empty turns quotas off. Assign a tier to an organization in SQL: `INSERT INTO verifywise.ai_gateway_org_quotas (organization_id, tier) VALUES (12, 'enterprise') ON CONFLICT (organization_id) DO UPDATE SET tier = EXCLUDED.tier` (a `monthly_ceiling_usd` on that row overrides the tier). Each ceiling must be a positive number, or the gateway does not start | No (default empty) |
+| `LOG_SEAL_ANCHOR_DATABASE_URL` | Set on the AI Gateway. A second PostgreSQL database, for example `postgresql://gateway_anchor:<password>@anchor-host:5432/log_seals`, that keeps a copy of every seal of the gateway's spend, guardrail and Agent Control logs, so a rewrite of the logs and their seals in the main database is still detected. Set it up with `AIGateway/scripts/log_seal_anchor.sql`, run as a different role than the one in the URL: the gateway's role may only insert and read. Use a separate server or account that the main database's administrators cannot change. Empty: seals stay in the main database only | No (default empty) |
 | `AI_GATEWAY_DEFAULT_QUOTA_TIER` | Set on the AI Gateway. The tier of an organization that has none assigned. Must be one of `AI_GATEWAY_QUOTA_TIERS`. Empty: such an organization's spend is counted but not capped | No (default empty) |
+| `VERTEX_SERVER_IDENTITY_ENABLED` | Set on the AI Gateway. `true` lets Admins (and custom roles with the LLM keys permission) add a Google Vertex AI provider key without a service account key; the gateway then calls Google with its own Google Cloud identity. With it on, the same roles in every organization on the deployment can call Vertex AI as the gateway, so use it only on a deployment with one organization. Turning it off stops the keys that have no service account key. Helm: `aiGateway.vertexServerIdentity`. See [Google Vertex AI without a stored key](PRODUCTION_DEPLOYMENT_GUIDE.md#google-vertex-ai-without-a-stored-key) | No (default `false`) |
 | `DB_POOL_SIZE` | Set on the AI Gateway. Database connections each gateway process keeps open | No (default `5`) |
 | `DB_MAX_OVERFLOW` | Set on the AI Gateway. Extra connections each gateway process may open under load. The gateway can hold workers × replicas × (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`) connections in all; keep that under the database's `max_connections`, with room for the backend | No (default `10`) |
 | `LOOKUP_CACHE_TTL_SECONDS` | Set on the AI Gateway. How long, in seconds, a gateway process may reuse a virtual key, an endpoint or an organization's guardrail configuration it has read, instead of querying the database on every request. A change made in VerifyWise (revoking a key, deactivating an endpoint, editing a guardrail) takes effect on the next request on every worker and replica, whatever this value is: the gateway raises a version counter in Redis that each request checks. The period bounds the two cases where that counter is not raised: a row edited directly in the database, and a change saved by a gateway process that could not reach Redis at that moment (it logs an error). A virtual key with a budget is always read from the database. Without Redis the gateway reads the database on every request. `0` turns the cache off | No (default `30`) |

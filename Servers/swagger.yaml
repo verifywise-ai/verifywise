@@ -8508,7 +8508,7 @@ paths:
                   example: 4
       responses:
         '202':
-          description: 'Joined and logged in to the organization; the same body as a single-organization login'
+          description: 'Joined and logged in to the organization, with the same body as a single-organization login. For an account behind two-factor authentication the join stands but no session is issued: the body is `{ requiresSignIn: true }` and the user signs in through /users/login.'
         '401':
           description: 'Invalid email or password, or an invalid invitation link'
         '403':
@@ -11738,7 +11738,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11772,7 +11772,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11785,6 +11785,7 @@ paths:
   '/frameworks/{frameworkId}/impl/{level}/{id}':
     get:
       summary: 'Get implementation row'
+      description: 'Returns the implementation row with its struct fields (title, summary, questions, evidence_examples), the ids of its linked risks (risks) and related_requirements: the requirements of other frameworks it relates to, as { group, items: [{ framework, code, title, strength (direct or partial), rationale }] }, written for the requirement''s level 1 group. related_requirements is null for frameworks without mappings (today only OSFI E-23, id 26, has them).'
       responses:
         '200':
           description: 'Implementation row'
@@ -11800,13 +11801,12 @@ paths:
       security:
         -
           bearerAuth: []
-      description: 'Returns one implementation row (status, owner, reviewer, approver, due date, notes, evidence).'
       parameters:
         -
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11849,7 +11849,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11924,7 +11924,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -17184,70 +17184,6 @@ paths:
           description: Unauthorized
         '500':
           description: 'Internal server error'
-  /subscriptions:
-    get:
-      tags:
-        - Subscriptions
-      summary: 'Get Subscription Controller'
-      operationId: getSubscriptionController
-      security:
-        -
-          bearerAuth: []
-      responses:
-        '200':
-          description: Success
-        '401':
-          description: Unauthorized
-        '500':
-          description: 'Internal server error'
-    post:
-      tags:
-        - Subscriptions
-      summary: 'Create Subscription Controller'
-      operationId: createSubscriptionController
-      security:
-        -
-          bearerAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-      responses:
-        '201':
-          description: 'Created successfully'
-        '401':
-          description: Unauthorized
-        '500':
-          description: 'Internal server error'
-  '/subscriptions/{id}':
-    put:
-      tags:
-        - Subscriptions
-      summary: 'Update Subscription Controller'
-      operationId: updateSubscriptionController
-      security:
-        -
-          bearerAuth: []
-      parameters:
-        -
-          name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-      requestBody:
-        content:
-          application/json:
-            schema:
-              type: object
-      responses:
-        '200':
-          description: Success
-        '401':
-          description: Unauthorized
-        '500':
-          description: 'Internal server error'
   /tasks:
     get:
       tags:
@@ -18641,6 +18577,7 @@ paths:
       tags:
         - Automations
       summary: 'Create Automation'
+      description: 'A Send Teams message action (`send_teams_message`) takes `webhook_url`, a Teams Workflows webhook URL (https on logic.azure.com, api.powerplatform.com or logic.azure.us). It is stored encrypted and never returned. On update, an empty `webhook_url` keeps the saved one.'
       operationId: createAutomation
       security:
         -
@@ -18653,6 +18590,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)'
         '401':
           description: Unauthorized
         '500':
@@ -18747,6 +18686,7 @@ paths:
       tags:
         - Automations
       summary: 'Get Automation By Id'
+      description: 'A Send Teams message action comes back with `webhook_url` empty, `webhook_url_set` and `webhook_url_hint` (the URL host only).'
       operationId: getAutomationById
       security:
         -
@@ -18769,6 +18709,7 @@ paths:
       tags:
         - Automations
       summary: 'Update Automation'
+      description: 'A Send Teams message action (`send_teams_message`) takes `webhook_url`, a Teams Workflows webhook URL (https on logic.azure.com, api.powerplatform.com or logic.azure.us). It is stored encrypted and never returned. On update, an empty `webhook_url` keeps the saved one.'
       operationId: updateAutomation
       security:
         -
@@ -18788,6 +18729,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)'
         '401':
           description: Unauthorized
         '500':
@@ -27627,17 +27570,6 @@ paths:
       tags:
         - 'SSO Config'
       operationId: checkSSOStatus
-  /ssoConfig/orgs:
-    get:
-      summary: 'List S S O Orgs'
-      responses:
-        '200':
-          description: Success
-        '500':
-          description: 'Internal server error'
-      tags:
-        - 'SSO Config'
-      operationId: listSSOOrgs
   /ssoConfig:
     get:
       summary: 'Get S S O Config'
@@ -31936,7 +31868,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization, or Microsoft 365 has no such group: data is { message, code } with code group_not_found'
         '409':
-          description: 'data is { message, code } with code not_connected'
+          description: 'data is { message, code } with code not_connected or app_registration_missing'
         '500':
           description: 'Internal server error'
         '502':
@@ -31950,7 +31882,7 @@ paths:
   /v1/copilot-usage/prompts/preview:
     post:
       summary: 'Read recent Copilot prompts of the saved teams'
-      description: 'For test tenants; off unless the deployment sets COPILOT_USAGE_PROMPT_PREVIEW. Reads the chosen period live from Microsoft and answers the newest 200 prompts of up to 50 people. Each prompt has the result of its check when the viewer may open the results. Nothing is stored; each view is recorded in the audit ledger.'
+      description: 'For test tenants; off unless the deployment lists the organization in COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS. Reads the chosen period live from Microsoft and answers the newest 200 prompts of up to 50 people. Each prompt has the result of its check when the viewer may open the results. Nothing is stored; each view is recorded in the audit ledger.'
       requestBody:
         required: false
         content:
@@ -31983,7 +31915,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization, or data is { message, code } with code prompt_preview_off or group_not_found'
         '409':
-          description: 'data is { message, code } with code not_connected, no_teams, audit_ledger_off or permission_missing'
+          description: 'data is { message, code } with code not_connected, no_teams, audit_ledger_off, permission_missing or app_registration_missing'
         '500':
           description: 'Internal server error'
         '502':
@@ -32044,6 +31976,8 @@ paths:
           description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
         '404':
           description: 'Copilot usage is not available to the organization'
+        '409':
+          description: 'data is { message, code } with code app_registration_missing (no Microsoft app registration)'
         '500':
           description: 'Internal server error'
         '502':
@@ -32092,7 +32026,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization'
         '409':
-          description: 'data is { message, code } with code disconnect_first'
+          description: 'data is { message, code } with code disconnect_first or app_registration_missing (no Microsoft app registration)'
         '500':
           description: 'Internal server error'
         '502':
@@ -32140,7 +32074,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization'
         '409':
-          description: 'data is { message, code } with code tenant_in_use or disconnect_first'
+          description: 'data is { message, code } with code tenant_in_use, disconnect_first or app_registration_missing (no Microsoft app registration)'
         '500':
           description: 'Internal server error'
         '502':
@@ -32172,7 +32106,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization'
         '409':
-          description: 'data is { message, code } with code not_connected'
+          description: 'data is { message, code } with code not_connected or app_registration_missing (no Microsoft app registration)'
         '500':
           description: 'Internal server error'
         '502':
@@ -32210,6 +32144,118 @@ paths:
       tags:
         - 'v1: V1/Copilot Usage'
       operationId: disconnectCopilotUsage
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/app-registration:
+    get:
+      summary: 'Get the Microsoft app registration of Copilot usage'
+      description: 'Answers which app registration applies (the organization''s own wins over the deployment''s), its client ID, certificate thumbprint and expiry, and the redirect URI. Never the certificate, the private key or the hash key.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {source: {type: string, enum: [organization, deployment, none], description: 'Whose registration applies: the organization''s own, the deployment''s, or none'}, clientId: {type: string, format: uuid, nullable: true}, certificateThumbprint: {type: string, nullable: true, description: 'SHA-256 of the certificate, lowercase hex', example: 3f2a...}, certificateExpiresAt: {type: string, format: date-time, nullable: true}, redirectUri: {type: string, description: 'The redirect URI to add to the app registration'}, canEdit: {type: boolean, description: 'Whether the organization may save or remove its own registration'}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: getCopilotUsageAppRegistration
+      security:
+        -
+          bearerAuth: []
+    put:
+      summary: 'Save the organization''s own Microsoft app registration'
+      description: 'Saves or replaces the organization''s own app registration, checked first: a GUID client ID, a PEM certificate that has not expired and the unencrypted PEM private key that belongs to it. The certificate and the key are stored encrypted and never returned. While Microsoft 365 is connected, only a new certificate and key for the organization''s own saved registration with the same client ID are accepted. Answers the registration as GET does.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - clientId
+                - certificate
+                - privateKey
+              properties:
+                clientId:
+                  type: string
+                  maxLength: 20000
+                  description: 'Application (client) ID of the app registration'
+                  example: 00000000-0000-0000-0000-000000000000
+                certificate:
+                  type: string
+                  maxLength: 20000
+                  description: 'The certificate in PEM format'
+                privateKey:
+                  type: string
+                  maxLength: 20000
+                  description: 'The unencrypted private key of the certificate in PEM format'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {source: {type: string, enum: [organization, deployment, none], description: 'Whose registration applies: the organization''s own, the deployment''s, or none'}, clientId: {type: string, format: uuid, nullable: true}, certificateThumbprint: {type: string, nullable: true, description: 'SHA-256 of the certificate, lowercase hex', example: 3f2a...}, certificateExpiresAt: {type: string, format: date-time, nullable: true}, redirectUri: {type: string, description: 'The redirect URI to add to the app registration'}, canEdit: {type: boolean, description: 'Whether the organization may save or remove its own registration'}}}
+        '400':
+          description: 'data is { message, code } with code invalid_app_registration (a field missing, not text or over 20,000 characters), invalid_client_id, invalid_certificate, certificate_expired, invalid_private_key or key_mismatch'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '409':
+          description: 'data is { message, code } with code disconnect_first (Microsoft 365 is connected and the client ID differs or the organization has no saved registration of its own)'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: saveCopilotUsageAppRegistration
+      security:
+        -
+          bearerAuth: []
+    delete:
+      summary: 'Remove the organization''s own Microsoft app registration'
+      description: 'Removes the organization''s own app registration; the deployment''s, if any, applies again. The hash key stays. Refused while Microsoft 365 is connected. Answers the registration as GET does.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {source: {type: string, enum: [organization, deployment, none], description: 'Whose registration applies: the organization''s own, the deployment''s, or none'}, clientId: {type: string, format: uuid, nullable: true}, certificateThumbprint: {type: string, nullable: true, description: 'SHA-256 of the certificate, lowercase hex', example: 3f2a...}, certificateExpiresAt: {type: string, format: date-time, nullable: true}, redirectUri: {type: string, description: 'The redirect URI to add to the app registration'}, canEdit: {type: boolean, description: 'Whether the organization may save or remove its own registration'}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '409':
+          description: 'data is { message, code } with code disconnect_first (Microsoft 365 is connected)'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: removeCopilotUsageAppRegistration
       security:
         -
           bearerAuth: []
@@ -32669,3 +32715,312 @@ paths:
       security:
         -
           bearerAuth: []
+  /v1/copilot-usage/findings:
+    get:
+      summary: 'List the Copilot usage findings'
+      description: 'Open findings first, then by the latest prompt, at most 1000. All of it comes from what the checks stored; Microsoft is not asked, and prompt text is never stored. With employee names off, team is null for one that is not covered any more or is too small to be named. A finding of 1 to 4 people then has people null, prompts null when below 5, and only the day in first_seen_at and last_seen_at (noon UTC).'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {total: {type: integer, description: 'How many there are, also those beyond the first 1000'}, findings: {type: array, items: {type: object, properties: {id: {type: integer}, use: {type: string, description: 'Name of the sensitive use when the last prompt joined'}, rule: {type: string, enum: [prohibited, needs_approval]}, team: {type: string, nullable: true}, status: {type: string, enum: [open, closed]}, outcome: {type: string, nullable: true, description: 'Why it was closed: purpose_deleted, or dismissed_ and the reason of the dismissal'}, prompts: {type: integer, nullable: true}, people: {type: integer, nullable: true}, first_seen_at: {type: string, format: date-time}, last_seen_at: {type: string, format: date-time}, closed_at: {type: string, format: date-time, nullable: true}, owner: {type: object, nullable: true, properties: {id: {type: integer}, name: {type: string}, surname: {type: string}}}, policy: {type: object, nullable: true, properties: {id: {type: integer}, title: {type: string}}}, version: {type: string, description: 'Changes when a prompt joins the finding. Send it back to dismiss the finding.'}}}}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the organization.admin permission (Admin by default) (data is { message, code } with code results_not_allowed), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: getCopilotUsageFindings
+      security:
+        -
+          bearerAuth: []
+  '/v1/copilot-usage/findings/{id}':
+    get:
+      summary: 'Get the apps and the employees behind a Copilot usage finding'
+      description: 'Counted from the flagged prompts that are still stored: the retention period and disconnecting Microsoft 365 delete them, so the numbers can be lower than those of the finding. With employee names off, people is null, and so are stored_prompts and apps for a finding of 1 to 4 people. Never holds prompt text.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {id: {type: integer}, stored_prompts: {type: integer, nullable: true}, apps: {type: array, nullable: true, items: {type: object, properties: {app_class: {type: string}, prompts: {type: integer}}}}, people: {type: array, nullable: true, description: 'Latest first. Null while employee names are off', items: {type: object, properties: {name: {type: string, nullable: true}, email: {type: string, nullable: true}, prompts: {type: integer}, first_seen_at: {type: string, format: date-time}, last_seen_at: {type: string, format: date-time}}}}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the organization.admin permission (Admin by default) (data is { message, code } with code results_not_allowed), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization, or data is { message, code } with code finding_not_found'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: getCopilotUsageFinding
+      security:
+        -
+          bearerAuth: []
+  '/v1/copilot-usage/findings/{id}/dismiss':
+    post:
+      summary: 'Dismiss a Copilot usage finding'
+      description: 'Closes an open finding with a reason. It cannot be opened again. Later prompts that match the same sensitive use can open a new finding.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - reason
+                - version
+              properties:
+                reason:
+                  type: string
+                  enum: [wrong_use, fictional_data, acceptable_use, other]
+                version:
+                  type: string
+                  description: 'The version of the finding as the list gave it'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {id: {type: integer}, outcome: {type: string, enum: [dismissed_wrong_use, dismissed_fictional_data, dismissed_acceptable_use, dismissed_other]}}}
+        '400':
+          description: 'No known reason, or another field was sent: data is { message, code } with code invalid_dismiss_reason'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the organization.admin permission (Admin by default) (data is { message, code } with code results_not_allowed), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization, or data is { message, code } with code finding_not_found'
+        '409':
+          description: 'data is { message, code } with code finding_closed when it is closed already, or finding_changed when version is missing or prompts joined since the list was read'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: dismissCopilotUsageFinding
+      security:
+        -
+          bearerAuth: []
+  /users/login/mfa:
+    post:
+      summary: 'Verify Login Mfa'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: verifyLoginMfa
+  /users/login/mfa-setup/enroll:
+    post:
+      summary: 'Start Mfa Setup'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: startMfaSetup
+  /users/login/mfa-setup/verify:
+    post:
+      summary: 'Confirm Mfa Setup'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: confirmMfaSetup
+  /users/mfa/status:
+    get:
+      summary: 'Get Mfa Status Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: getMfaStatusHandler
+      security:
+        -
+          bearerAuth: []
+  /users/mfa/enroll:
+    post:
+      summary: 'Enroll Mfa Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: enrollMfaHandler
+      security:
+        -
+          bearerAuth: []
+  /users/mfa/verify:
+    post:
+      summary: 'Confirm Mfa Enrollment Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: confirmMfaEnrollmentHandler
+      security:
+        -
+          bearerAuth: []
+  /users/mfa/disable:
+    post:
+      summary: 'Disable Mfa Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: disableMfaHandler
+      security:
+        -
+          bearerAuth: []
+  /users/mfa/recovery-codes:
+    post:
+      summary: 'Rotate Recovery Codes Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - Users
+      operationId: rotateRecoveryCodesHandler
+      security:
+        -
+          bearerAuth: []
+  /ssoConfig/domains:
+    get:
+      summary: 'List Sso Domains'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: listSsoDomains
+      security:
+        -
+          bearerAuth: []
+    post:
+      summary: 'Add Sso Domain'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: addSsoDomain
+      security:
+        -
+          bearerAuth: []
+  '/ssoConfig/domains/{id}/verify':
+    post:
+      summary: 'Verify Sso Domain Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: verifySsoDomainHandler
+      security:
+        -
+          bearerAuth: []
+  '/ssoConfig/domains/{id}':
+    delete:
+      summary: 'Delete Sso Domain'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: deleteSsoDomain
+      security:
+        -
+          bearerAuth: []
+  /ssoConfig/login-mode:
+    get:
+      summary: 'Get S S O Login Mode'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: getSSOLoginMode
+  /ssoConfig/discover:
+    post:
+      summary: 'Discover S S O'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: discoverSSO
+  /ssoConfig/send-options:
+    post:
+      summary: 'Send S S O Options'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: sendSSOOptions

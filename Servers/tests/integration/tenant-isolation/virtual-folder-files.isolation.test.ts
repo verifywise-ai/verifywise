@@ -72,7 +72,10 @@ describe("Files in folders tenant isolation", () => {
       attacker.request.patch(`/api/files/${fileId}/folders`).send({ folder_ids });
     const kept = [{ organization_id: attacker.orgId, file_id: fileId, folder_id: ownFolder }];
 
-    expect((await update([ownFolder])).status).toBe(200);
+    const saved = await update([ownFolder]);
+    expect(saved.status).toBe(200);
+    // The answer is the folders just saved, not the ones before.
+    expect(saved.body.data.map((folder: { id: number }) => folder.id)).toEqual([ownFolder]);
     expect(await mappings()).toEqual(kept);
 
     expect((await update([foreignFolder])).status).toBe(404);
@@ -81,7 +84,9 @@ describe("Files in folders tenant isolation", () => {
       await assignFilesToFolderQuery(attacker.orgId, foreignFolder, [fileId], attacker.userId),
     ).toBe(0);
 
-    expect((await update([])).status).toBe(200);
+    const emptied = await update([]);
+    expect(emptied.status).toBe(200);
+    expect(emptied.body.data).toEqual([]);
     expect(await mappings()).toEqual([]);
   });
 
@@ -164,6 +169,56 @@ describe("Files in folders tenant isolation", () => {
     await run(REMOVE, open);
     await run(REMOVE, closed, otherUser);
     expect(await mappings()).toEqual([]);
+  });
+
+  it("the advisor attaches files and creates folders only for a role that can change files", async () => {
+    const { owner, attacker } = await seedTwoTenantContexts(3);
+    const auditor = await createTestUser(owner.orgId, 4, "auditor@test.com", "Password123!");
+    const file_id = await createTestFile(owner.orgId, owner.userId);
+    const link = { file_id, entity_type: "organization", entity_id: owner.orgId };
+    const orgOf = async () =>
+      (
+        (await sequelize.query(`SELECT org_id FROM files WHERE id = :file_id`, {
+          replacements: { file_id },
+          type: QueryTypes.SELECT,
+        })) as { org_id: number | null }[]
+      )[0].org_id;
+    const folders = () =>
+      sequelize.query(`SELECT name FROM virtual_folders WHERE organization_id = :orgId`, {
+        replacements: { orgId: owner.orgId },
+        type: QueryTypes.SELECT,
+      });
+    const run = (tool: string, params: object, userId = owner.userId) =>
+      writeToolExecutors.get(tool)!({ ...params, _userId: userId }, owner.orgId);
+
+    const noFiles = "Your role does not allow changing files";
+    const noFolders = "Your role does not allow changing folders";
+    const folder = { name: "From the advisor" };
+    for (const userId of [auditor, attacker.userId]) {
+      for (const [tool, params, message] of [
+        ["agent_attach_file_to_entity", link, noFiles],
+        ["agent_detach_file_from_entity", link, noFiles],
+        ["agent_create_virtual_folder", folder, noFolders],
+      ] as const) {
+        // Refused when asked for, and again when an approved call runs.
+        expect(
+          await (availableFileManagementTools as Record<string, Function>)[tool](
+            { ...params, _userId: userId },
+            owner.orgId,
+          ),
+        ).toEqual({ success: false, message });
+        await expect(run(tool, params, userId)).rejects.toThrow(message);
+      }
+    }
+    expect(await orgOf()).toBe(owner.orgId);
+    expect(await folders()).toEqual([]);
+
+    await run("agent_detach_file_from_entity", link);
+    expect(await orgOf()).toBeNull();
+    await run("agent_attach_file_to_entity", link);
+    expect(await orgOf()).toBe(owner.orgId);
+    await run("agent_create_virtual_folder", folder);
+    expect(await folders()).toEqual([folder]);
   });
 
   it("the advisor moves files only between use cases the user can change", async () => {

@@ -5,6 +5,7 @@ import { PolicyLinkedObjectsModel } from "../domain.layer/models/policy/policy_l
 import { assertOrgOwnsIds } from "./bulkAction.utils";
 import { policyExistsInOrganizationQuery } from "./policyManager.utils";
 import { riskIdVisibilitySql, riskVisibilitySql, RiskViewer } from "./riskVisibility.utils";
+import { fileReaderIdsSql } from "./fileUpload.utils";
 import {
   NotFoundException,
   ValidationException,
@@ -56,7 +57,13 @@ export const linkObjectsToPolicyQuery = async (
     ids: objectIds,
     organizationId,
     transaction,
-    extra: table === "risks" ? riskVisibilitySql(table, viewer) : undefined,
+    // A risk the viewer cannot see, or a file they cannot open, counts as missing.
+    extra:
+      table === "risks"
+        ? riskVisibilitySql(table, viewer)
+        : "system" in viewer
+          ? undefined
+          : fileReaderIdsSql(viewer),
   });
 
   const existingRows = (await sequelize.query(
@@ -251,6 +258,20 @@ export const deletePolicyLinkedObjectQuery = async (
  * Unlink one risk from every policy in the organization. Used when a risk is
  * archived and by DELETE /policy-linked/risk/:riskId.
  */
+/** unlinkRiskFromAllPoliciesQuery for many risks, in one statement. */
+export const unlinkRisksFromAllPoliciesQuery = async (
+  riskIds: number[],
+  organizationId: number,
+  transaction?: Transaction,
+): Promise<void> => {
+  if (riskIds.length === 0) return;
+  await sequelize.query(
+    `DELETE FROM policy_linked_objects
+      WHERE organization_id = :organizationId AND object_type = 'risk' AND object_id IN (:riskIds)`,
+    { replacements: { organizationId, riskIds }, transaction },
+  );
+};
+
 export const unlinkRiskFromAllPoliciesQuery = async (
   riskId: number,
   organizationId: number,

@@ -26,51 +26,6 @@ export const getSSOConfigQuery = async (
   return result[0][0];
 };
 
-export const getFirstEnabledSSOConfigQuery = async (
-  provider: SSOProvider,
-): Promise<SSOConfigurationModel | undefined> => {
-  const result = (await sequelize.query(
-    `SELECT * FROM sso_configurations
-       WHERE provider = :provider AND is_enabled = TRUE
-       ORDER BY id ASC LIMIT 1`,
-    { replacements: { provider } },
-  )) as [SSOConfigurationModel[], number];
-  return result[0][0];
-};
-
-export const getSSOCapableOrganizationsQuery = async (
-  provider: SSOProvider,
-): Promise<Array<{ id: number; name: string; ssoEnabled: boolean }>> => {
-  const result = (await sequelize.query(
-    `SELECT o.id, o.name, COALESCE(s.is_enabled, FALSE) AS sso_enabled
-       FROM organizations o
-       LEFT JOIN sso_configurations s
-         ON s.organization_id = o.id AND s.provider = :provider
-       ORDER BY o.name ASC`,
-    { replacements: { provider } },
-  )) as [Array<{ id: number; name: string; sso_enabled: boolean }>, number];
-  return result[0].map((r) => ({ id: r.id, name: r.name, ssoEnabled: !!r.sso_enabled }));
-};
-
-export const getSSOOrganizationProvidersQuery = async (): Promise<
-  Array<{ id: number; name: string; providers: Record<SSOProvider, boolean> }>
-> => {
-  const result = (await sequelize.query(
-    `SELECT o.id, o.name,
-            COALESCE(BOOL_OR(s.is_enabled) FILTER (WHERE s.provider = 'AzureAD'), FALSE) AS azure_ad,
-            COALESCE(BOOL_OR(s.is_enabled) FILTER (WHERE s.provider = 'OIDC'), FALSE) AS oidc
-       FROM organizations o
-       LEFT JOIN sso_configurations s ON s.organization_id = o.id
-       GROUP BY o.id, o.name
-       ORDER BY o.name ASC`,
-  )) as [Array<{ id: number; name: string; azure_ad: boolean; oidc: boolean }>, number];
-  return result[0].map((r) => ({
-    id: r.id,
-    name: r.name,
-    providers: { AzureAD: !!r.azure_ad, OIDC: !!r.oidc },
-  }));
-};
-
 export const getAzureADConfigForLoginQuery = async (
   organization_id: number,
   transaction: Transaction | null = null,

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { Box, Stack } from "@mui/material";
 import CustomizableSkeleton from "../../../components/Skeletons";
@@ -33,6 +33,13 @@ export default function AIAppDetail() {
     title?: string;
     body: string;
   } | null>(null);
+
+  // Auto-dismiss toasts after 3s, like the detail page's sections.
+  useEffect(() => {
+    if (!alert) return;
+    const timer = setTimeout(() => setAlert(null), 3000);
+    return () => clearTimeout(timer);
+  }, [alert]);
 
   const { data: app, isLoading, error } = useAiApp(appId);
   const updateStatusMutation = useUpdateAiAppStatus();

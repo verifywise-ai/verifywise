@@ -16,6 +16,7 @@ import {
   Trash2,
   ArrowDown,
   Mail,
+  MessageSquare,
   Settings,
   Clock,
   CornerDownRight,
@@ -190,7 +191,11 @@ const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
       onClick={() => onSelectItem(action.id, "action")}
     >
       <Stack direction="row" alignItems="center" spacing={1}>
-        <Mail size={16} strokeWidth={1.5} color={theme.palette.primary.main} />
+        {action.type === "send_teams_message" ? (
+          <MessageSquare size={16} strokeWidth={1.5} color={theme.palette.primary.main} />
+        ) : (
+          <Mail size={16} strokeWidth={1.5} color={theme.palette.primary.main} />
+        )}
         <Typography sx={{ fontSize: "13px", fontWeight: 500 }}>{action.name}</Typography>
       </Stack>
       {!readOnly && (
@@ -680,7 +685,15 @@ const AutomationBuilder: React.FC<AutomationBuilderProps> = ({
                       }}
                     >
                       <ListItemIcon sx={{ minWidth: 12 }}>
-                        <Mail size={20} strokeWidth={1.5} color={theme.palette.grey[400]} />
+                        {template.type === "send_teams_message" ? (
+                          <MessageSquare
+                            size={20}
+                            strokeWidth={1.5}
+                            color={theme.palette.grey[400]}
+                          />
+                        ) : (
+                          <Mail size={20} strokeWidth={1.5} color={theme.palette.grey[400]} />
+                        )}
                       </ListItemIcon>
                       <ListItemText
                         primary={template.name}

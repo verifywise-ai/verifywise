@@ -59,6 +59,8 @@ function formatValue(
   if (key === "mcp_audit_retention_days" && value === null) {
     return deploymentDefaultLabel(deploymentDefaultDays);
   }
+  // An organization's own 0 keeps Agent Control logs indefinitely.
+  if (key === "mcp_audit_retention_days" && value === 0) return "kept indefinitely";
   return `${value} days`;
 }
 

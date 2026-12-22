@@ -1,9 +1,14 @@
 import type { Transaction } from "sequelize";
+import { sequelize } from "../../database/db";
 import { encrypt } from "../../utils/encryption.utils";
-import { write } from "./connection.service";
+import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
+import { lockConnection, write } from "./connection.service";
 import { UNCLEAR_TO_OPEN } from "./copilotUsage.constants";
+import { hashKeyFor } from "./credentials.service";
+import { findingVersion } from "./hash";
 import type { ReasonCode } from "./outcome";
 import type { PurposeRule } from "./purposes.service";
+import { refuse, validateFields } from "./validation";
 
 /**
  * Flagged prompts (occurrences) and the findings they belong to. A sensitive use has at most
@@ -166,4 +171,64 @@ export async function closeFindingsOfPurpose(
     { orgId, purposeId },
     transaction,
   );
+}
+
+/** Why an Admin dismissed a finding. Stored as the outcome `dismissed_<reason>`. */
+const DISMISS_REASONS = ["wrong_use", "fictional_data", "acceptable_use", "other"] as const;
+export type DismissReason = (typeof DISMISS_REASONS)[number];
+
+export interface DismissedFinding {
+  id: number;
+  outcome: `dismissed_${DismissReason}`;
+}
+
+/**
+ * Closes an open finding with a reason. Its flagged prompts stay with it, so they never count
+ * towards a new finding; a later prompt can open one. Takes lockConnection, as every step of the
+ * sync does, so that no prompt joins the finding while it closes.
+ *
+ * `version` is the one the list gave. Prompts that joined since then are announced to nobody, so
+ * closing them unseen would hide them: the dismissal is refused instead.
+ */
+export async function dismissFinding(
+  orgId: number,
+  id: number,
+  input: unknown,
+): Promise<DismissedFinding> {
+  const { reason, version } = validateFields<{ reason: DismissReason; version: unknown }>(
+    input,
+    {
+      reason: (value) =>
+        DISMISS_REASONS.find((known) => known === value) ?? refuse("invalid_dismiss_reason"),
+      version: (value) => value,
+    },
+    "invalid_dismiss_reason",
+  );
+  if (!reason) return refuse("invalid_dismiss_reason");
+  return inOrganizationQueryScope(orgId, async () => {
+    const key = await hashKeyFor(orgId);
+    return sequelize.transaction(async (transaction) => {
+      await lockConnection(orgId, transaction);
+      const [finding] = await write<{ status: string; prompt_count: number }>(
+        `SELECT status, prompt_count FROM copilot_usage_findings
+          WHERE organization_id = :orgId AND id = :id;`,
+        { orgId, id },
+        transaction,
+      );
+      if (!finding) return refuse("finding_not_found");
+      if (finding.status !== "open") return refuse("finding_closed");
+      if (version !== findingVersion(key, orgId, id, finding.prompt_count)) {
+        return refuse("finding_changed");
+      }
+      const [dismissed] = await write<DismissedFinding>(
+        `UPDATE copilot_usage_findings
+            SET status = 'closed', outcome = :outcome, closed_at = now(), updated_at = now()
+          WHERE organization_id = :orgId AND id = :id AND status = 'open'
+          RETURNING id, outcome;`,
+        { orgId, id, outcome: `dismissed_${reason}` },
+        transaction,
+      );
+      return dismissed ?? refuse("finding_closed");
+    });
+  });
 }

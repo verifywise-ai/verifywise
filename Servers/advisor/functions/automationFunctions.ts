@@ -275,9 +275,29 @@ const getAutomationExecutiveSummary = async (
 // WRITE tools (Human Confirmation Flow)
 // ──────────────────────────────────────────────────────────────────
 
+/**
+ * A Teams webhook URL is a secret (anyone who has it can post to the channel),
+ * so it is never taken through the Advisor: the request, with its params, would
+ * be kept as a pending approval in plain text. It is typed in the Automations
+ * page, which stores it encrypted. A Teams action with no URL keeps the saved one.
+ */
+export async function refuseTypedTeamsWebhook(
+  params: Record<string, unknown>,
+): Promise<string | null> {
+  const actions = Array.isArray(params.actions) ? params.actions : [];
+  const typed = actions.some((action: any) => {
+    const url = action?.params?.webhook_url;
+    return typeof url === "string" && url.trim() !== "";
+  });
+  return typed
+    ? "A Teams webhook URL cannot be set through the Advisor. Enter it on the Automations page; leave webhook_url empty to keep a saved one."
+    : null;
+}
+
 const agentCreateAutomation = createWriteToolFn({
   toolName: "agent_create_automation",
   warningLevel: "warning",
+  precheckFn: refuseTypedTeamsWebhook,
   descriptionFn: (params) =>
     `Create automation "${params.name}" with trigger #${params.trigger_id} and ${(params.actions as any[])?.length || 0} action(s)`,
   executeFn: async (params, organizationId) => {
@@ -315,6 +335,7 @@ const agentCreateAutomation = createWriteToolFn({
 
 const agentUpdateAutomation = createWriteToolFn({
   toolName: "agent_update_automation",
+  precheckFn: refuseTypedTeamsWebhook,
   warningLevel: "warning",
   descriptionFn: (params) => {
     const fields = Object.keys(params).filter((k) => k !== "automation_id" && !k.startsWith("_"));

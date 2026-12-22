@@ -33,13 +33,14 @@ from services.llm_service import chat_completion, embedding, stream_chat_complet
 from services.proxy_service import (
     check_org_budget,
     check_rate_limit,
-    decrypt_endpoint_key,
+    fallback_endpoint,
     log_spend,
+    provider_access,
     reconcile_budget,
     run_guardrails,
-    _get_redis,
 )
-from utils.notifications import notify_budget_warning, notify_budget_exhausted, notify_virtual_key_budget_exhausted
+from services import budget_alerts
+from utils.vertex import VertexConfigError, VertexRequestError, check_embedding_input, check_messages
 
 logger = logging.getLogger("uvicorn")
 
@@ -70,7 +71,8 @@ async def resolve_endpoint(
                        e.rate_limit_rpm, e.prompt_id, e.prompt_label,
                        e.fallback_endpoint_id, e.is_active,
                        e.allowed_role_ids,
-                       k.encrypted_key, k.api_base, k.is_active AS key_is_active
+                       k.encrypted_key, k.api_base, k.is_active AS key_is_active,
+                       k.provider AS key_provider, k.vertex_project, k.vertex_location
                 FROM ai_gateway_endpoints e
                 JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id AND e.slug = :slug
@@ -95,7 +97,10 @@ async def resolve_endpoint(
                 detail=f"Your role does not have access to endpoint: {endpoint_slug}",
             )
 
-    return {**dict(row), "decrypted_key": decrypt_endpoint_key(row["encrypted_key"])}
+    try:
+        return {**dict(row), **provider_access(row)}
+    except VertexConfigError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Optional[dict]:
@@ -108,7 +113,8 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
                        e.rate_limit_rpm, e.prompt_id, e.prompt_label,
                        e.fallback_endpoint_id, e.is_active,
                        e.allowed_role_ids,
-                       k.encrypted_key, k.api_base, k.is_active AS key_is_active
+                       k.encrypted_key, k.api_base, k.is_active AS key_is_active,
+                       k.provider AS key_provider, k.vertex_project, k.vertex_location
                 FROM ai_gateway_endpoints e
                 JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id AND e.id = :id
@@ -118,7 +124,7 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
         row = result.mappings().fetchone()
     if not row or not row["is_active"] or not row["key_is_active"]:
         return None
-    return {**dict(row), "decrypted_key": decrypt_endpoint_key(row["encrypted_key"])}
+    return fallback_endpoint(row)
 
 
 # ─── Prompt Template Resolution ───────────────────────────────────────────────
@@ -270,63 +276,6 @@ async def build_final_messages(
     return scanned_messages
 
 
-# ─── Budget Alert ─────────────────────────────────────────────────────────────
-
-def _get_monthly_alert_ttl() -> tuple[str, int]:
-    """Get current month key and TTL for Redis alert dedup."""
-    from datetime import datetime, timezone
-    import calendar
-
-    now = datetime.now(timezone.utc)
-    month = now.strftime("%Y-%m")
-    days_in_month = calendar.monthrange(now.year, now.month)[1]
-    days_remaining = days_in_month - now.day + 1
-    return month, days_remaining * 86400
-
-
-async def _check_budget_alert(organization_id: int):
-    """Check budget alert threshold and send notification (Redis dedup)."""
-    try:
-        async with get_db() as db:
-            result = await db.execute(
-                text("""
-                    SELECT monthly_limit_usd, current_spend_usd,
-                           alert_threshold_pct, is_hard_limit
-                    FROM ai_gateway_budgets WHERE organization_id = :org_id
-                """),
-                {"org_id": organization_id},
-            )
-            budget = result.mappings().fetchone()
-
-        if not budget or not budget["monthly_limit_usd"]:
-            return
-        limit = float(budget["monthly_limit_usd"])
-        if limit <= 0:
-            return
-        spend_pct = (float(budget["current_spend_usd"]) / limit) * 100
-        threshold = budget["alert_threshold_pct"] or 80
-        if spend_pct < threshold:
-            return
-
-        month, ttl = _get_monthly_alert_ttl()
-        r = await _get_redis()
-
-        if spend_pct >= 100 and budget["is_hard_limit"]:
-            key = f"gw:alert:exhausted:{organization_id}:{month}"
-            if await r.get(key):
-                return
-            await r.set(key, "1", ex=ttl)
-            await notify_budget_exhausted(organization_id, dict(budget))
-        else:
-            key = f"gw:alert:warning:{organization_id}:{month}"
-            if await r.get(key):
-                return
-            await r.set(key, "1", ex=ttl)
-            await notify_budget_warning(organization_id, dict(budget))
-    except Exception as e:
-        logger.error(f"Budget alert check failed: {e}")
-
-
 # ─── Spend Logging ────────────────────────────────────────────────────────────
 
 def _truncate_log_text(text_str: str, max_len: int = MAX_LOG_TEXT_LENGTH) -> str:
@@ -437,7 +386,7 @@ async def _finalize_spend(
         logger.error(f"Failed to reconcile budget: {e}")
 
     # Budget alert (non-blocking)
-    await _check_budget_alert(organization_id)
+    budget_alerts.after_spend(organization_id)
 
 
 # ─── Chat Completion ──────────────────────────────────────────────────────────
@@ -469,6 +418,8 @@ async def tenant_chat_completion(
     final_messages = await build_final_messages(
         organization_id, endpoint, scanned_messages, metadata
     )
+    if endpoint.get("vertex"):
+        check_messages(final_messages)
 
     # Cost estimation + budget
     estimated_cost = 0.0
@@ -490,6 +441,7 @@ async def tenant_chat_completion(
             messages=final_messages,
             api_key=endpoint["decrypted_key"],
             api_base=endpoint.get("api_base"),
+            vertex=endpoint.get("vertex"),
             max_tokens=max_tokens or endpoint.get("max_tokens"),
             temperature=temperature if temperature is not None else endpoint.get("temperature"),
             top_p=top_p,
@@ -545,6 +497,19 @@ async def tenant_chat_completion(
 
 # ─── Streaming Chat Completion ────────────────────────────────────────────────
 
+async def check_before_stream(
+    organization_id: int, endpoint_slug: str, messages: list[dict], role_id: Optional[int] = None,
+) -> None:
+    """Refuse a request Vertex AI must not get while the answer can still be a
+    400: tenant_stream_completion runs after the response has started. Only a
+    refused message costs a look at the endpoint."""
+    try:
+        check_messages(messages)
+    except VertexRequestError:
+        if (await resolve_endpoint(organization_id, endpoint_slug, role_id)).get("vertex"):
+            raise
+
+
 async def tenant_stream_completion(
     organization_id: int,
     endpoint_slug: str,
@@ -572,6 +537,8 @@ async def tenant_stream_completion(
     final_messages = await build_final_messages(
         organization_id, endpoint, scanned_messages, metadata
     )
+    if endpoint.get("vertex"):
+        check_messages(final_messages)
 
     # Cost estimation + budget
     estimated_cost = 0.0
@@ -592,6 +559,7 @@ async def tenant_stream_completion(
             messages=final_messages,
             api_key=endpoint["decrypted_key"],
             api_base=endpoint.get("api_base"),
+            vertex=endpoint.get("vertex"),
             max_tokens=max_tokens or endpoint.get("max_tokens"),
             temperature=temperature if temperature is not None else endpoint.get("temperature"),
             top_p=top_p,
@@ -674,6 +642,9 @@ async def tenant_embedding(
     """Proxy a tenant-authenticated embedding request."""
     endpoint = await resolve_endpoint(organization_id, endpoint_slug, role_id)
 
+    if endpoint.get("vertex"):
+        check_embedding_input(endpoint["model"], input_data)
+
     # Guardrails on input
     if isinstance(input_data, list):
         scanned_items = []
@@ -713,6 +684,7 @@ async def tenant_embedding(
             input_text=input_list,
             api_key=endpoint["decrypted_key"],
             api_base=endpoint.get("api_base"),
+            vertex=endpoint.get("vertex"),
         )
 
         latency_ms = int((time.time() - start_time) * 1000)

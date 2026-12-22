@@ -72,7 +72,7 @@ function microsoft(
 
 beforeEach(() => {
   jest.resetAllMocks();
-  process.env.COPILOT_USAGE_PROMPT_PREVIEW = "true";
+  process.env.COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS = "1";
   mockAudit.mockResolvedValue(true);
   mockLedgerOn.mockResolvedValue(true);
   mockConnection.mockResolvedValue({ id: 5, status: "active", tenant_id: "t" });
@@ -84,7 +84,7 @@ beforeEach(() => {
   );
 });
 afterAll(() => {
-  delete process.env.COPILOT_USAGE_PROMPT_PREVIEW;
+  delete process.env.COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS;
 });
 
 it("answers newest first, with each person once in their first team", async () => {
@@ -248,7 +248,7 @@ it.each([
 });
 
 it.each([
-  ["prompt_preview_off", () => delete process.env.COPILOT_USAGE_PROMPT_PREVIEW],
+  ["prompt_preview_off", () => delete process.env.COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS],
   ["not_connected", () => mockConnection.mockResolvedValue({ id: 5, status: "pending" })],
   ["audit_ledger_off", () => mockLedgerOn.mockResolvedValue(false)],
   ["no_teams", () => mockTeams.mockResolvedValue([])],
@@ -311,7 +311,7 @@ describe("the period", () => {
   /** Group members read by the real client, over a connection that answers as `fetch` does. */
   const membersOver = (fetch: () => Promise<Response>) => {
     const { createGraphClient } = jest.requireActual("../graphClient");
-    const client = createGraphClient("11111111-2222-3333-4444-555555555555", {
+    const client = createGraphClient(1, "11111111-2222-3333-4444-555555555555", {
       fetch,
       getToken: async () => "token",
     });

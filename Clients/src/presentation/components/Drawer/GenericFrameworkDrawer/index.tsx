@@ -31,7 +31,7 @@ import EvidenceTab from "../shared/EvidenceTab";
 import CrossMappingsTab from "../shared/CrossMappingsTab";
 import { useEvidenceFiles } from "../shared/useEvidenceFiles";
 import { useLinkedRisks } from "../shared/useLinkedRisks";
-import { DrawerTab, LinkedRisk, StatusOption } from "../shared/types";
+import { DrawerTab, LinkedRisk, RequirementRelations, StatusOption } from "../shared/types";
 
 import Alert from "../../Alert";
 import NotesTab from "../../Notes/NotesTab";
@@ -44,7 +44,7 @@ import {
   getEntityById,
   updateEntityById,
 } from "../../../../application/repository/entity.repository";
-import { attachFilesToEntity } from "../../../../application/repository/file.repository";
+import { attachPendingEvidence, EVIDENCE_ATTACH_FAILED } from "../shared/attachPendingEvidence";
 import { useCanCheck } from "../../../../application/hooks/useCan";
 import { ADOPTION_LEVEL_OPTIONS } from "../../../../application/constants/adoptionLevels";
 import Select from "../../Inputs/Select";
@@ -133,6 +133,7 @@ const GenericFrameworkDrawer: React.FC<GenericFrameworkDrawerProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [alert, setAlert] = useState<AlertProps | null>(null);
   const [activeTab, setActiveTab] = useState("details");
+  const [relatedRequirements, setRelatedRequirements] = useState<RequirementRelations | null>(null);
   const [date, setDate] = useState<Dayjs | null>(null);
   // "" = not assessed; "0".."5" otherwise.
   const [adoptionLevel, setAdoptionLevel] = useState("");
@@ -185,6 +186,7 @@ const GenericFrameworkDrawer: React.FC<GenericFrameworkDrawerProps> = ({
     console.debug("[fw] GenericFrameworkDrawer fetchImpl", { url: baseUrl, entityId });
     // The drawer stays mounted across rows: never carry a level to another row.
     setAdoptionLevel("");
+    setRelatedRequirements(null);
     setIsLoading(true);
     try {
       const response = await getEntityById({ routeUrl: baseUrl });
@@ -206,6 +208,7 @@ const GenericFrameworkDrawer: React.FC<GenericFrameworkDrawerProps> = ({
           auditor_feedback: response.data.auditor_feedback || "",
         });
         setDate(response.data.due_date ? dayjs(response.data.due_date) : null);
+        setRelatedRequirements(response.data.related_requirements ?? null);
         setAdoptionLevel(
           response.data.adoption_level == null ? "" : String(response.data.adoption_level),
         );
@@ -311,36 +314,20 @@ const GenericFrameworkDrawer: React.FC<GenericFrameworkDrawerProps> = ({
 
       console.debug("[fw] GenericFrameworkDrawer PATCH response", { status: response.status });
       if (response.status === 200) {
-        if (evidence.pendingAttachFiles.length > 0) {
-          try {
-            const fileIds = evidence.pendingAttachFiles.map((f) =>
-              typeof f.id === "number" ? f.id : parseInt(String(f.id)),
-            );
-            console.debug("[fw] GenericFrameworkDrawer attaching existing files", {
-              fileIds,
-              frameworkType,
-              entityType,
-              entityId,
-            });
-            await attachFilesToEntity({
-              file_ids: fileIds,
-              framework_type: frameworkType,
-              entity_type: entityType,
-              entity_id: entityId,
-              project_id,
-              link_type: "evidence",
-            });
-          } catch (attachError) {
-            console.error("[fw] GenericFrameworkDrawer attach failed", attachError);
-          }
-        }
+        const allAttached = await attachPendingEvidence(evidence.pendingAttachFiles, {
+          framework_type: frameworkType,
+          entity_type: entityType,
+          entity_id: entityId,
+          project_id,
+        });
+        const savedMessage = allAttached ? "Saved" : EVIDENCE_ATTACH_FAILED;
 
-        handleAlert({ variant: "success", body: "Saved" });
+        handleAlert({ variant: allAttached ? "success" : "error", body: savedMessage });
         await fetchImpl();
         await fetchLinkedRisks();
         evidence.resetPending();
         risks.resetPending();
-        onSaveSuccess?.(true, "Saved", entityId);
+        onSaveSuccess?.(true, savedMessage, entityId);
       } else {
         throw new Error(response.data?.message || "Failed to save");
       }
@@ -433,6 +420,7 @@ const GenericFrameworkDrawer: React.FC<GenericFrameworkDrawerProps> = ({
             isEditingDisabled={isEditingDisabled}
             onAlert={handleAlert}
             onRiskUpdateSuccess={fetchLinkedRisks}
+            relatedRequirements={relatedRequirements}
           />
         </TabPanel>
 

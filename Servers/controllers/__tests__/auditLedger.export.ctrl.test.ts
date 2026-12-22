@@ -1,4 +1,4 @@
-import { describe, it, expect, jest, beforeEach } from "@jest/globals";
+import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals";
 import { EventEmitter } from "events";
 
 jest.mock("../../database/db", () => ({ sequelize: { query: jest.fn() } }));
@@ -22,6 +22,10 @@ jest.mock("../../utils/statusCode.utils", () => ({
     500: (data: any) => ({ message: "Internal Server Error", data }),
   },
 }));
+jest.mock("../../utils/logger/fileLogger", () => ({
+  __esModule: true,
+  default: { warn: jest.fn(), error: jest.fn(), info: jest.fn() },
+}));
 jest.mock("../../utils/i18n.utils", () => ({
   translateError: jest.fn((_req: any, err: any) => (err as Error).message),
 }));
@@ -30,6 +34,7 @@ import { exportAuditLedger, getAuditLedger, verifyAuditLedger } from "../auditLe
 import { sequelize } from "../../database/db";
 import { fetchAuditLedgerBatch } from "../../utils/auditLedgerExport.utils";
 import { appendToAuditLedger, verifyChain } from "../../utils/auditLedger.utils";
+import logger from "../../utils/logger/fileLogger";
 
 const fetchBatch = fetchAuditLedgerBatch as jest.MockedFunction<any>;
 const appendLedger = appendToAuditLedger as jest.MockedFunction<any>;
@@ -276,6 +281,19 @@ describe("auditLedger.ctrl - exportAuditLedger", () => {
 });
 
 describe("getAuditLedger", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("accepts entry_type=notification", async () => {
+    const query = sequelize.query as unknown as jest.MockedFunction<any>;
+    query.mockResolvedValueOnce([{ count: "0" }]).mockResolvedValueOnce([]);
+    const res = createRes();
+    await getAuditLedger(createReq({ entry_type: "notification" }), res);
+    expect(res.status).not.toHaveBeenCalledWith(400);
+    expect(query).toHaveBeenCalled();
+  });
+
   it("rejects an invalid entry_type with 400, like the export", async () => {
     const res = createRes();
     await getAuditLedger(createReq({ entry_type: "nope" }), res);
@@ -324,6 +342,26 @@ describe("exportAuditLedger stored text", () => {
 });
 
 describe("verifyAuditLedger", () => {
+  const saved = process.env.LOG_EXPORT_ENABLED;
+  const query = sequelize.query as jest.MockedFunction<any>;
+  const copyOff = {
+    enabled: false,
+    exportedThrough: 0,
+    copiedThroughTime: null,
+    copiedEntryPruned: false,
+    lastSuccessAt: null,
+    lastAttemptAt: null,
+    lastError: null,
+  };
+  beforeEach(() => {
+    jest.clearAllMocks();
+    delete process.env.LOG_EXPORT_ENABLED;
+  });
+  afterEach(() => {
+    if (saved === undefined) delete process.env.LOG_EXPORT_ENABLED;
+    else process.env.LOG_EXPORT_ENABLED = saved;
+  });
+
   it("returns the chain result with prunedThrough as is", async () => {
     const result = {
       status: "intact",
@@ -335,6 +373,141 @@ describe("verifyAuditLedger", () => {
     await verifyAuditLedger(createReq(), res);
     expect(verifyChain).toHaveBeenCalledWith(2);
     expect(res.status).toHaveBeenCalledWith(200);
-    expect(res.json).toHaveBeenCalledWith({ message: "OK", data: result });
+    expect(res.json).toHaveBeenCalledWith({ message: "OK", data: { ...result, copy: copyOff } });
+  });
+
+  it("reports the locked copy as off without reading the database", async () => {
+    (verifyChain as jest.MockedFunction<any>).mockResolvedValueOnce({
+      status: "intact",
+      totalEntries: 1,
+    });
+    const res = createRes();
+    await verifyAuditLedger(createReq(), res);
+    expect(query).not.toHaveBeenCalled();
+    expect(res.json.mock.calls[0][0].data.copy).toEqual(copyOff);
+  });
+
+  it("reads the org's audit_ledger copy progress when the copy is on", async () => {
+    process.env.LOG_EXPORT_ENABLED = "true";
+    (verifyChain as jest.MockedFunction<any>).mockResolvedValueOnce({
+      status: "intact",
+      totalEntries: 1,
+    });
+    query.mockResolvedValueOnce([
+      {
+        exported_through: "42",
+        last_success_at: new Date("2026-12-18T02:00:00.000Z"),
+        last_attempt_at: new Date("2026-12-18T02:00:00.000Z"),
+        last_error: null,
+        copied_through_time: new Date("2026-12-17T23:59:00.000Z"),
+      },
+    ]);
+    const res = createRes();
+    await verifyAuditLedger(createReq(), res);
+
+    const [sql, options] = query.mock.calls[0];
+    expect(sql).toContain("ai_gateway_log_exports");
+    expect(sql).toContain("e.organization_id = :organizationId");
+    expect(sql).toContain("e.log_type = 'audit_ledger'");
+    expect(options.replacements).toEqual({ organizationId: 2 });
+    expect(res.json.mock.calls[0][0].data.copy).toEqual({
+      enabled: true,
+      exportedThrough: 42,
+      copiedThroughTime: "2026-12-17T23:59:00.000Z",
+      copiedEntryPruned: false,
+      lastSuccessAt: "2026-12-18T02:00:00.000Z",
+      lastAttemptAt: "2026-12-18T02:00:00.000Z",
+      lastError: null,
+    });
+  });
+
+  it("guesses no time when the copied entry was pruned, and says so", async () => {
+    process.env.LOG_EXPORT_ENABLED = "true";
+    (verifyChain as jest.MockedFunction<any>).mockResolvedValueOnce({
+      status: "intact",
+      totalEntries: 1,
+    });
+    query.mockResolvedValueOnce([
+      {
+        exported_through: "42",
+        last_success_at: new Date("2026-12-18T02:00:00.000Z"),
+        last_attempt_at: new Date("2026-12-18T02:00:00.000Z"),
+        last_error: null,
+        copied_through_time: null,
+      },
+    ]);
+    const res = createRes();
+    await verifyAuditLedger(createReq(), res);
+    expect(query.mock.calls[0][0]).not.toContain("audit_ledger_retention_checkpoints");
+    expect(res.json.mock.calls[0][0].data.copy).toMatchObject({
+      exportedThrough: 42,
+      copiedThroughTime: null,
+      copiedEntryPruned: false,
+      copiedEntryPruned: true,
+    });
+  });
+
+  it("reports an enabled copy with no progress before the first run", async () => {
+    process.env.LOG_EXPORT_ENABLED = "true";
+    (verifyChain as jest.MockedFunction<any>).mockResolvedValueOnce({
+      status: "empty",
+      totalEntries: 0,
+    });
+    query.mockResolvedValueOnce([]);
+    const res = createRes();
+    await verifyAuditLedger(createReq(), res);
+    expect(res.json.mock.calls[0][0].data.copy).toEqual({ ...copyOff, enabled: true });
+  });
+
+  it("still returns the chain result when the copy status cannot be read", async () => {
+    process.env.LOG_EXPORT_ENABLED = "true";
+    const result = { status: "intact", totalEntries: 3 };
+    (verifyChain as jest.MockedFunction<any>).mockResolvedValueOnce(result);
+    query.mockRejectedValueOnce(new Error('relation "ai_gateway_log_exports" does not exist'));
+    const res = createRes();
+    await verifyAuditLedger(createReq(), res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({
+      message: "OK",
+      data: {
+        ...result,
+        copy: {
+          enabled: true,
+          exportedThrough: 0,
+          copiedThroughTime: null,
+          copiedEntryPruned: false,
+          lastSuccessAt: null,
+          lastAttemptAt: null,
+          lastError: null,
+          statusUnavailable: true,
+        },
+      },
+    });
+    expect(logger.error).toHaveBeenCalled();
+  });
+
+  it("passes the fixed failure text through as is", async () => {
+    process.env.LOG_EXPORT_ENABLED = "true";
+    (verifyChain as jest.MockedFunction<any>).mockResolvedValueOnce({
+      status: "intact",
+      totalEntries: 1,
+    });
+    query.mockResolvedValueOnce([
+      {
+        exported_through: 0,
+        last_success_at: null,
+        last_attempt_at: new Date("2026-12-18T02:00:00.000Z"),
+        last_error: "upload to the bucket failed",
+        copied_through_time: null,
+      },
+    ]);
+    const res = createRes();
+    await verifyAuditLedger(createReq(), res);
+    expect(res.json.mock.calls[0][0].data.copy).toMatchObject({
+      enabled: true,
+      exportedThrough: 0,
+      lastSuccessAt: null,
+      lastError: "upload to the bucket failed",
+    });
   });
 });

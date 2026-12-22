@@ -21,8 +21,19 @@ _TIMEOUT = 5.0  # seconds
 _background: set[asyncio.Task] = set()
 
 
-async def _send_notification(payload: dict[str, Any]) -> None:
-    """POST a notification payload to Express. Fire-and-forget."""
+# Errors raised once the whole request may have reached the backend, while
+# waiting for or reading its answer. An error while writing the request
+# means the backend never got all of it, so nothing was sent.
+_NO_ANSWER = (httpx.ReadTimeout, httpx.ReadError, httpx.RemoteProtocolError)
+
+
+async def _send_notification(payload: dict[str, Any]) -> Optional[bool]:
+    """POST a notification payload to Express. Never raises (failures are
+    logged). True: the backend took it. False: it was not delivered (the
+    backend could not be reached, or refused it with a 4xx). None: unknown,
+    the request was sent but no answer came in time, or a 5xx came back,
+    possibly from a proxy after the backend sent it; the backend sends the
+    emails before it answers."""
     try:
         async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
             resp = await client.post(
@@ -37,8 +48,18 @@ async def _send_notification(payload: dict[str, Any]) -> None:
                 logger.warning(
                     f"Notification callback returned {resp.status_code}: {resp.text[:200]}"
                 )
+                # A 4xx is a refusal before any work. A 5xx can come from a
+                # proxy after the backend already sent it, so it is unknown.
+                return False if resp.status_code < 500 else None
+            return True
+    except _NO_ANSWER as e:
+        logger.warning(f"Notification callback got no answer (fire-and-forget): {e}")
+        return None
     except Exception as e:
+        # Everything else fails before the backend has the request: it can't
+        # be reached, the URL or proxy is wrong, the payload can't be encoded.
         logger.warning(f"Notification callback failed (fire-and-forget): {e}")
+        return False
 
 
 # Entity key -> (label shown to admins, frontend path, button label). The
@@ -55,12 +76,14 @@ _CONFIG_ENTITIES: dict[str, tuple[str, str, str]] = {
     "mcp_agent_key": ("Agent key", "/ai-gateway/mcp/agent-keys", "View agent keys"),
     "mcp_guardrail": ("Agent Control guardrail", "/ai-gateway/mcp/guardrails", "View guardrails"),
     "mcp_approval": ("Approval request", "/ai-gateway/mcp/approvals", "View approvals"),
+    "mcp_tool_role": ("Tool role", "/ai-gateway/mcp/tool-roles", "View tool roles"),
 }
 
 
 # Changes that also email admins. Every config change gets an in-app notice;
 # email is kept for changes that weaken or remove a control or change what the
-# gateway can reach, so routine edits and approval decisions do not flood
+# gateway can reach, and for MCP server submissions an Admin must review (and
+# rejections), so routine edits and tool-call approval decisions do not flood
 # admin inboxes.
 _EMAIL_EVENTS: frozenset[tuple[str, str]] = frozenset({
     ("mcp_agent_key", "revoked"),
@@ -72,9 +95,12 @@ _EMAIL_EVENTS: frozenset[tuple[str, str]] = frozenset({
     ("api_key", "deleted"),
     ("mcp_server", "created"),
     ("mcp_server", "deleted"),
+    ("mcp_server", "submitted"),
+    ("mcp_server", "rejected"),
     ("guardrail", "deleted"),
     ("guardrail", "disabled"),
     ("mcp_guardrail", "deleted"),
+    ("mcp_tool_role", "deleted"),
 })
 
 
@@ -129,9 +155,9 @@ async def notify_config_change(
 async def notify_budget_warning(
     organization_id: int,
     budget: dict[str, Any],
-) -> None:
+) -> Optional[bool]:
     """Notify admins that budget threshold has been crossed."""
-    await _send_notification({
+    return await _send_notification({
         "type": "budget_warning",
         "organization_id": organization_id,
         "budget": budget,
@@ -141,9 +167,9 @@ async def notify_budget_warning(
 async def notify_budget_exhausted(
     organization_id: int,
     budget: dict[str, Any],
-) -> None:
+) -> Optional[bool]:
     """Notify admins that budget hard limit has been hit."""
-    await _send_notification({
+    return await _send_notification({
         "type": "budget_exhausted",
         "organization_id": organization_id,
         "budget": budget,
@@ -179,9 +205,9 @@ async def notify_virtual_key_budget_exhausted(
     key_name: str,
     spend: float,
     limit: float,
-) -> None:
+) -> Optional[bool]:
     """Notify admins that a virtual key's budget is exhausted."""
-    await _send_notification({
+    return await _send_notification({
         "type": "virtual_key_budget_exhausted",
         "organization_id": organization_id,
         "key_name": key_name,

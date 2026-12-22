@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     # gateway's 504 and a fallback endpoint has no time left to answer.
     llm_request_timeout_seconds: float = Field(default=240.0, gt=0)
 
+    # Let a Vertex AI provider key without a service account key use the
+    # gateway's own Google Cloud identity (VERTEX_SERVER_IDENTITY_ENABLED).
+    # With it on, the Admins of every organization on the deployment can call
+    # Vertex AI as the gateway, so it is meant for single-organization
+    # deployments. Turning it off stops existing keys of that kind.
+    vertex_server_identity_enabled: bool = False
+
     # MCP Gateway
     mcp_tool_cache_ttl_seconds: int = 300
     mcp_session_ttl_seconds: int = 3600
@@ -65,6 +72,31 @@ class Settings(BaseSettings):
     # batches (SPEND_LOG_ASYNC). false writes them before the response.
     spend_log_async: bool = True
 
+    # A second PostgreSQL database that keeps a copy of every log seal
+    # (LOG_SEAL_ANCHOR_DATABASE_URL, e.g. postgresql://user:pw@host:5432/db).
+    # Its role should only insert and read log_seal_anchors (set up with
+    # scripts/log_seal_anchor.sql), so someone who can change this deployment's
+    # database cannot rewrite the logs and their seals unnoticed. Empty: off.
+    log_seal_anchor_database_url: str = ""
+
+    # A nightly locked copy of the sealed logs in a bucket the customer owns
+    # (Helm logExport). LOG_EXPORT_ENABLED holds the database cleanup of these
+    # logs until the copy has the rows (crud/log_export.py), and the status
+    # shows LOG_EXPORT_BUCKET_URL. Off: cleanup runs as without the copy.
+    log_export_enabled: bool = False
+    log_export_bucket_url: str = ""
+
+    # SIEM export of audit events (the backend worker's job, Helm siemExport).
+    # The gateway only reports it: GET /log-integrity shows these switches and
+    # how far the export has got (crud/siem_export.py). Off: nothing is read.
+    siem_export_enabled: bool = False
+    siem_export_stdout: bool = True
+    siem_export_otlp: bool = False
+    siem_export_include_prompts: bool = False
+    # Same value as the worker's: a row counts as waiting only once it is older
+    # than this, as the worker sends it no sooner.
+    siem_export_lag_seconds: int = Field(default=120, ge=0)
+
     # Per-organization monthly AI spend ceilings set by the deployment, which an
     # organization's own budget cannot raise (services/spend_quota.py).
     # AI_GATEWAY_QUOTA_TIERS: JSON of tier name to monthly ceiling in USD, e.g.
@@ -75,6 +107,11 @@ class Settings(BaseSettings):
     # AI_GATEWAY_DEFAULT_QUOTA_TIER: the tier of an organization that has none
     # assigned. Empty: such an organization's spend is counted but not capped.
     ai_gateway_default_quota_tier: str = ""
+
+    @field_validator("log_seal_anchor_database_url", "log_export_bucket_url", mode="before")
+    @classmethod
+    def _trim_anchor_url(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
     @field_validator("ai_gateway_internal_key", mode="before")
     @classmethod

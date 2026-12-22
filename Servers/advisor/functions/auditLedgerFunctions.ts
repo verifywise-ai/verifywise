@@ -30,7 +30,12 @@ const fetchEventLogs = async (
 ): Promise<any> => {
   if (!(await canReadAuditLedger(organizationId, userId))) return AUDIT_LEDGER_REFUSAL;
   try {
-    const conditions: string[] = ["organization_id = :organization_id"];
+    // Notification entries (one per message sent) would crowd out the
+    // changes the advisor is asked about; the entity trail keeps them.
+    const conditions: string[] = [
+      "organization_id = :organization_id",
+      "entry_type <> 'notification'",
+    ];
     const replacements: Record<string, any> = { organization_id: organizationId };
 
     if (params.entity_type) {

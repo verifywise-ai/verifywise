@@ -1,3 +1,20 @@
+/**
+ * On the CodeQL `js/insufficient-password-hash` alert on `getTenantHash`:
+ * -----------------------------------------------------------------------
+ * CodeQL's SensitiveNode heuristic classifies the entire return value of
+ * `loginWithPassword` as password data. In `user.ctrl.ts`, the login result's
+ * `organization.organization_id` (an integer database primary key) flows
+ * through `completeOrganizationLogin` -> `generateUserTokens` into
+ * `getTenantHash`, where CodeQL reports it as a password hashed with a fast
+ * algorithm. No password ever reaches this function: passwords are bcrypt-
+ * hashed in the User model, and this hash only derives the public, non-secret
+ * trust-center tenant identifier embedded in JWTs.
+ *
+ * This file is excluded from CodeQL analysis via the `paths-ignore:` block in
+ * `.github/workflows/codeql.yml` (see the matching justification comment
+ * there). The exclusion can be removed once the shared-schema migration
+ * allows this deprecated module to be deleted.
+ */
 import { createHash } from "crypto";
 import { sequelize } from "../database/db";
 

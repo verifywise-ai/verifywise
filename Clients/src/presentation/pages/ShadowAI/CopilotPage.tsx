@@ -20,6 +20,7 @@ import TabBar from "../../components/TabBar";
 import { radiusPx } from "../../themes/palette";
 import { COPILOT_USAGE_SETTINGS_PATH } from "../Extensions/copilot-usage/microsoftConnect";
 import { FeedbackAlert, Note } from "../Extensions/copilot-usage/parts";
+import { CopilotFindings } from "./CopilotFindings";
 import { CopilotOverview } from "./CopilotOverview";
 import { CopilotPrompts } from "./CopilotPrompts";
 import { CopilotPurposes } from "./CopilotPurposes";
@@ -27,7 +28,7 @@ import { COPILOT_PERIODS } from "./copilotReport";
 import { useCopilotReport } from "./useCopilotReport";
 
 /**
- * An overview of the chosen teams' use of Microsoft 365 Copilot and of what was checked, the
+ * An overview of the chosen teams' use of Microsoft 365 Copilot and of what was checked, the findings, the
  * sensitive uses the organization lists and, on a deployment with the prompt preview, recent prompts.
  * GET /access says who may open what. The setup stays on the extension's settings page.
  */
@@ -135,13 +136,13 @@ function missingReason({ connection, teams }: CopilotUsageOverview) {
   return null;
 }
 
-type Tab = "overview" | "prompts" | "purposes";
+type Tab = "overview" | "findings" | "prompts" | "purposes";
 
 function CopilotTabs({ access }: { access: CopilotUsageAccess }) {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const tabs: Tab[] = [
-    ...(access.results ? (["overview"] as const) : []),
+    ...(access.results ? (["overview", "findings"] as const) : []),
     ...(access.prompt_preview ? (["prompts"] as const) : []),
     ...(access.purposes ? (["purposes"] as const) : []),
   ];
@@ -170,6 +171,7 @@ function CopilotTabs({ access }: { access: CopilotUsageAccess }) {
   const tabItems = {
     purposes: { label: t("Sensitive uses"), value: "purposes", icon: "ClipboardCheck" as const },
     overview: { label: t("Overview"), value: "overview", icon: "ChartColumn" as const },
+    findings: { label: t("Findings"), value: "findings", icon: "AlertTriangle" as const },
     prompts: {
       label: t("Prompts"),
       value: "prompts",
@@ -239,7 +241,13 @@ function CopilotTabs({ access }: { access: CopilotUsageAccess }) {
             )}
           />
         )}
-        {tab === "overview" && <CopilotOverview canOpenPrompts={access.prompt_preview} />}
+        {tab === "overview" && (
+          <CopilotOverview
+            canOpenPrompts={access.prompt_preview}
+            onOpenFindings={() => setParams({ tab: "findings" }, { replace: true })}
+          />
+        )}
+        {tab === "findings" && <CopilotFindings />}
         {tab === "purposes" && <CopilotPurposes canOpenSettings={access.settings} />}
         {isPrompts &&
           !overview &&

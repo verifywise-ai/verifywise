@@ -21,7 +21,20 @@ import {
   startSignIn,
 } from "./connection.service";
 import { isPromptPreviewEnabled } from "./copilotUsage.availability";
-import { COPILOT_USAGE_ERRORS, CopilotUsageError } from "./copilotUsage.errors";
+import {
+  APP_REGISTRATION_ERRORS,
+  COPILOT_USAGE_ERRORS,
+  CopilotCredentialsError,
+  CopilotUsageError,
+} from "./copilotUsage.errors";
+import {
+  getAppRegistration,
+  removeAppRegistration,
+  saveAppRegistration,
+  type AppRegistrationView,
+} from "./credentials.service";
+import { dismissFinding } from "./findings.service";
+import { getFindingDetails, listFindings } from "./findingsList.service";
 import { previewPrompts } from "./prompts.service";
 import {
   addStarterPurposes,
@@ -61,12 +74,17 @@ function text(req: Request, name: string): string {
  * - CopilotUsageError → its status, with `{ message, code }`: the translated message and the
  *   stable code the screen reacts to. As everywhere, STATUS_CODE puts it in `data` for a
  *   4xx and in `error` for a 502
+ * - CopilotCredentialsError (the app registration) → 400, or 409 for disconnect_first, the same way
  * - anything else → 500 with a generic message. Only the error's name and SQLSTATE are
  *   logged: a database error quotes its statement.
  */
 function sendError(req: Request, res: Response, err: unknown, functionName: string) {
   if (err instanceof CopilotUsageError) {
     const message = req.t!(COPILOT_USAGE_ERRORS[err.code][1]);
+    return res.status(err.status).json(STATUS_CODE[err.status]({ message, code: err.code }));
+  }
+  if (err instanceof CopilotCredentialsError) {
+    const message = req.t!(APP_REGISTRATION_ERRORS[err.code][1]);
     return res.status(err.status).json(STATUS_CODE[err.status]({ message, code: err.code }));
   }
   const { name, original } = (err ?? {}) as { name?: string; original?: { code?: string } };
@@ -86,7 +104,7 @@ const handle =
     }
   };
 
-// ---- Access and coverage -------------------------------------------------
+// ---- Access, coverage and findings ---------------------------------------
 
 /** Open to every member: the answer is four booleans about the caller. */
 export const getCopilotUsageAccess = handle("getCopilotUsageAccess", (req) => getAccess(req));
@@ -107,6 +125,20 @@ export const requireCopilotResults = async (
 
 export const getCopilotUsageCoverage = handle("getCopilotUsageCoverage", (req) =>
   getCoverage(orgId(req)),
+);
+
+export const getCopilotUsageFindings = handle("getCopilotUsageFindings", (req) =>
+  listFindings(orgId(req)),
+);
+
+/** The answer can name employees, so no cache may keep it. */
+export const getCopilotUsageFinding = async (req: Request, res: Response): Promise<any> => {
+  res.setHeader("Cache-Control", "no-store");
+  return answerFinding(req, res);
+};
+
+const answerFinding = handle("getCopilotUsageFinding", (req) =>
+  getFindingDetails(orgId(req), pathId(req)),
 );
 
 // ---- Settings ------------------------------------------------------------
@@ -155,7 +187,7 @@ const logChange = (
 
 export const getCopilotUsageSettings = handle("getCopilotUsageSettings", async (req) => ({
   ...(await getOverview(orgId(req))),
-  prompt_preview: isPromptPreviewEnabled(),
+  prompt_preview: isPromptPreviewEnabled(orgId(req)),
 }));
 
 export const updateCopilotUsageSettings = handle("updateCopilotUsageSettings", async (req) => {
@@ -186,6 +218,20 @@ export const updateCopilotUsageSettings = handle("updateCopilotUsageSettings", a
     });
   }
   return after;
+});
+
+// ---- Closing findings ----------------------------------------------------
+
+/** The log names no sensitive use and no team, as for the purposes. */
+export const dismissCopilotUsageFinding = handle("dismissCopilotUsageFinding", async (req) => {
+  const finding = await dismissFinding(orgId(req), pathId(req), req.body);
+  await logChange(
+    req,
+    "Update",
+    "dismissCopilotUsageFinding",
+    `Closed Copilot usage finding ${finding.id} (${finding.outcome})`,
+  );
+  return finding;
 });
 
 // ---- Teams ---------------------------------------------------------------
@@ -399,3 +445,66 @@ export const disconnectCopilotUsage = handle("disconnectCopilotUsage", async (re
   await disconnect(orgId(req), userId(req));
   return getConnection(orgId(req));
 });
+
+// ---- App registration ----------------------------------------------------
+// The body holds the private key: it goes to the service and nowhere else, and the answer is
+// the view, field by field, so nothing the service returns besides can reach the browser.
+
+const MAX_REGISTRATION_FIELD = 20000;
+const REGISTRATION_FIELDS = ["clientId", "certificate", "privateKey"] as const;
+
+/** The three fields, each a string of up to 20,000 characters; the service checks the rest. */
+function registrationInput(req: Request): Record<(typeof REGISTRATION_FIELDS)[number], string> {
+  const body = req.body;
+  const valid =
+    body !== null &&
+    typeof body === "object" &&
+    !Array.isArray(body) &&
+    REGISTRATION_FIELDS.every(
+      (name) => typeof body[name] === "string" && body[name].length <= MAX_REGISTRATION_FIELD,
+    );
+  if (!valid) throw new CopilotUsageError("invalid_app_registration");
+  return { clientId: body.clientId, certificate: body.certificate, privateKey: body.privateKey };
+}
+
+const registrationView = (view: AppRegistrationView): AppRegistrationView => ({
+  source: view.source,
+  clientId: view.clientId,
+  certificateThumbprint: view.certificateThumbprint,
+  certificateExpiresAt: view.certificateExpiresAt,
+  redirectUri: view.redirectUri,
+  canEdit: view.canEdit,
+});
+
+export const getCopilotUsageAppRegistration = handle(
+  "getCopilotUsageAppRegistration",
+  async (req) => registrationView(await getAppRegistration(orgId(req))),
+);
+
+export const saveCopilotUsageAppRegistration = handle(
+  "saveCopilotUsageAppRegistration",
+  async (req) => {
+    const view = registrationView(await saveAppRegistration(orgId(req), registrationInput(req)));
+    await logChange(
+      req,
+      "Update",
+      "saveCopilotUsageAppRegistration",
+      `Saved the Microsoft app registration of Copilot usage: client ID ${view.clientId}, thumbprint ${view.certificateThumbprint}`,
+    );
+    return view;
+  },
+);
+
+export const removeCopilotUsageAppRegistration = handle(
+  "removeCopilotUsageAppRegistration",
+  async (req) => {
+    const view = registrationView(await removeAppRegistration(orgId(req)));
+    await logChange(
+      req,
+      "Delete",
+      "removeCopilotUsageAppRegistration",
+      "Removed the Microsoft app registration of Copilot usage",
+    );
+    return view;
+  },
+);

@@ -238,6 +238,7 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
       "copilot_usage_connections",
       "copilot_usage_connect_attempts",
       "copilot_usage_teams",
+      "copilot_usage_credentials",
       "copilot_usage_purposes",
       "copilot_usage_approvals",
       "copilot_usage_people",
@@ -495,6 +496,17 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     testFile: "saudi-naii.isolation.test.ts",
   },
   {
+    // Alberta Protection of Privacy Act (bundled framework 31, organization
+    // wide). Its requirement rows and their risk junction are served only
+    // through the generic /api/frameworks impl routes, keyed by the
+    // organization's own projects_frameworks link, so a hand-written file
+    // covers both tables.
+    name: "alberta_popa_requirements",
+    tables: ["alberta_popa_requirements", "alberta_popa_requirements__risks"],
+    baseRoute: "/api/frameworks",
+    testFile: "alberta-popa.isolation.test.ts",
+  },
+  {
     // Slack extension connections. Every connection belongs to an
     // organization; management routes and delivery filter by it, so a
     // hand-written file covers the routes and the delivery query.
@@ -579,6 +591,15 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     name: "mcp-call-logs",
     tables: ["mcp_call_logs"],
     baseRoute: "/api/v1/mcp-calls",
+  },
+  {
+    // SSO email domains an organization claims. No RLS policy: the public sign-in
+    // lookup and the cross-organization conflict check read across organizations,
+    // as for sso_configurations. Isolation is enforced in the queries.
+    name: "sso-domains",
+    tables: ["sso_domains"],
+    baseRoute: "/api/ssoConfig/domains",
+    testFile: "sso-domains.isolation.test.ts",
   },
 ];
 

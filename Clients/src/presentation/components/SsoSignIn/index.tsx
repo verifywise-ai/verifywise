@@ -5,6 +5,7 @@ import { setExpiration } from "../../../application/redux/auth/authSlice";
 import { startSession } from "../../../application/utils/clearSession";
 import { takeMcpAuthorizationReturn } from "../../../application/utils/mcpAuthorizeReturn";
 import {
+  SSO_LAST_ORG_STORAGE_KEY,
   SSO_MESSAGES,
   clearSsoAttempt,
   createCodeChallenge,
@@ -119,6 +120,8 @@ export const SsoSignIn: React.FC<SsoSignInProps> = ({
         startSession(dispatch, event.data.token);
         dispatch(setExpiration(event.data.expirationDate));
         localStorage.setItem("root_version", __APP_VERSION__);
+        // The login page offers this organization's buttons first next time.
+        if (organizationId) localStorage.setItem(SSO_LAST_ORG_STORAGE_KEY, String(organizationId));
         setIsSubmitting(false);
         navigate(takeMcpAuthorizationReturn() ?? "/");
       } else if (event.data?.type === errorType) {
@@ -137,6 +140,7 @@ export const SsoSignIn: React.FC<SsoSignInProps> = ({
     provider,
     successType,
     errorType,
+    organizationId,
   ]);
 
   const handleClick = () => {

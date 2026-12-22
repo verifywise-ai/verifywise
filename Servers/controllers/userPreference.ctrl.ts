@@ -26,6 +26,11 @@ export async function getPreferencesByUser(req: Request, res: Response) {
   );
   logger.debug(`Fetching user preference with user ID: ${userId}`);
 
+  // Preferences are personal: a caller reads only their own.
+  if (Number(userId) !== req.userId) {
+    return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
+  }
+
   try {
     const userPreference = await getPreferencesByUserQuery(Number(userId));
     if (userPreference) {
@@ -60,7 +65,6 @@ export async function getPreferencesByUser(req: Request, res: Response) {
 export async function createUserPreferences(req: Request, res: Response) {
   const functionName = "createUserPreferences";
 
-  const transaction = await sequelize.transaction();
   const preferenceData = req.body;
 
   if (!preferenceData.user_id || !preferenceData.date_format) {
@@ -74,6 +78,13 @@ export async function createUserPreferences(req: Request, res: Response) {
     logStructured("error", `Invalid user_id: ${preferenceData.user_id}`, functionName, fileName);
     return res.status(400).json(STATUS_CODE[400](req.t!("Invalid user_id")));
   }
+
+  // Preferences are personal: a caller creates only their own.
+  if (preferenceData.user_id !== req.userId) {
+    return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
+  }
+
+  const transaction = await sequelize.transaction();
 
   logStructured("processing", `Starting User Preferences creation`, functionName, fileName);
   logger.debug(`Creating user preference with user ID: ${preferenceData.user_id}`);
@@ -147,11 +158,17 @@ export async function createUserPreferences(req: Request, res: Response) {
 export async function updateUserPreferences(req: Request, res: Response) {
   const functionName = "updateUserPreferences";
 
-  const transaction = await sequelize.transaction();
   const preferenceData = req.body;
   const userId = parseInt(
     Array.isArray(req.params.userId) ? req.params.userId[0] : req.params.userId,
   );
+
+  // Preferences are personal: a caller changes only their own.
+  if (userId !== req.userId) {
+    return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
+  }
+
+  const transaction = await sequelize.transaction();
 
   logStructured("processing", `Starting User Preferences update`, functionName, fileName);
   logger.debug(`Updating user preference with user ID: ${userId}`);

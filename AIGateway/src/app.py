@@ -18,6 +18,8 @@ from routers.guardrails import router as guardrails_router
 from routers.proxy import router as proxy_router, wait_for_stream_accounting
 from routers.api_keys import router as api_keys_router
 from routers.budget import router as budget_router
+from routers.spend_limits import router as spend_limits_router
+from routers.log_integrity import router as log_integrity_router
 from routers.endpoints import router as endpoints_router
 from routers.spend import router as spend_router
 from routers.guardrails_crud import router as guardrails_crud_router
@@ -33,12 +35,14 @@ from routers.mcp_audit import router as mcp_audit_router
 from routers.mcp_runs import router as mcp_runs_router
 from routers.mcp_guardrails import router as mcp_guardrails_router
 from routers.mcp_tools import router as mcp_tools_router
+from routers.mcp_tool_roles import router as mcp_tool_roles_router
 from routers.mcp_proxy import router as mcp_proxy_router
 from routers.mcp_hook import router as mcp_hook_router
 from routers.tenant_chat import router as tenant_chat_router
 from middlewares.auth import include_internal_router
-from services import spend_writer
+from services import budget_alerts, spend_writer
 from services.guardrail_service import preload_pii_engine, shutdown_scan_executor
+from services.mcp_argument_worker import shutdown_argument_workers
 from database.db import get_db
 from sqlalchemy import text
 
@@ -113,7 +117,12 @@ async def lifespan(_app: FastAPI):
             "The spend writer was still writing at shutdown: some spend rows "
             "or budget releases of the last calls may be missing"
         )
+    # After the writer: its last batches start alert checks.
+    if not await budget_alerts.flush(timeout=5):
+        logger.warning("Budget alert checks were still running at shutdown: an alert may be missing")
     shutdown_scan_executor()
+    # MCP argument check worker processes: terminate and join them.
+    await shutdown_argument_workers()
 
 
 app = FastAPI(
@@ -160,6 +169,7 @@ include_internal_router(app, models_router, tags=["Internal"])
 # CRUD routes (Express backend → Gateway, authenticated via internal key + tenant headers)
 include_internal_router(app, api_keys_router, tags=["CRUD"])
 include_internal_router(app, budget_router, tags=["CRUD"])
+include_internal_router(app, spend_limits_router, tags=["CRUD"])
 include_internal_router(app, endpoints_router, tags=["CRUD"])
 include_internal_router(app, spend_router, tags=["CRUD"])
 include_internal_router(app, guardrails_router, tags=["CRUD"])
@@ -169,6 +179,7 @@ include_internal_router(app, prompts_router, tags=["CRUD"])
 include_internal_router(app, risk_router, tags=["CRUD"])
 include_internal_router(app, cache_router, tags=["CRUD"])
 include_internal_router(app, retention_router, tags=["CRUD"])
+include_internal_router(app, log_integrity_router, tags=["CRUD"])
 
 # MCP Gateway CRUD routes (internal)
 include_internal_router(app, mcp_agent_keys_router, tags=["MCP CRUD"])
@@ -178,6 +189,7 @@ include_internal_router(app, mcp_audit_router, tags=["MCP CRUD"])
 include_internal_router(app, mcp_runs_router, tags=["MCP CRUD"])
 include_internal_router(app, mcp_guardrails_router, tags=["MCP CRUD"])
 include_internal_router(app, mcp_tools_router, tags=["MCP CRUD"])
+include_internal_router(app, mcp_tool_roles_router, tags=["MCP CRUD"])
 
 # Tenant proxy routes (Express proxy → Gateway, JWT-authenticated via headers)
 # Chat, streaming, embeddings, providers, model catalog

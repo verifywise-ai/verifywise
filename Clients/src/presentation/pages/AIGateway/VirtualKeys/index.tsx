@@ -12,6 +12,7 @@ import {
   TriangleAlert,
   AlertTriangle,
   RotateCcw,
+  Tags,
 } from "lucide-react";
 import { EmptyState } from "../../../components/EmptyState";
 import EmptyStateTip from "../../../components/EmptyState/EmptyStateTip";
@@ -41,6 +42,7 @@ import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
 import dayjs from "dayjs";
+import { formatKeyTags, keyTags, otherMetadata, parseKeyTags } from "./keyTags";
 
 interface CreateVirtualKeyPayload {
   name: string;
@@ -51,7 +53,20 @@ interface CreateVirtualKeyPayload {
   blocked_models?: string[];
   allowed_providers?: string[];
   blocked_providers?: string[];
+  metadata?: Record<string, string>;
 }
+
+const EMPTY_CREATE_FORM = {
+  name: "",
+  max_budget_usd: "",
+  rate_limit_rpm: "",
+  expires_at: "",
+  allowed_models: "",
+  blocked_models: "",
+  allowed_providers: "",
+  blocked_providers: "",
+  tags: "",
+};
 
 const isExpired = (key: VirtualKey) => !!key.expires_at && new Date(key.expires_at) < new Date();
 
@@ -102,7 +117,7 @@ interface VirtualKey {
   max_budget_usd: number | null;
   current_spend_usd: number;
   rate_limit_rpm: number | null;
-  metadata: Record<string, string>;
+  metadata: Record<string, unknown> | null;
   expires_at: string | null;
   is_active: boolean;
   revoked_at: string | null;
@@ -121,16 +136,7 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
 
   // Create modal
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [createForm, setCreateForm] = useState({
-    name: "",
-    max_budget_usd: "",
-    rate_limit_rpm: "",
-    expires_at: "",
-    allowed_models: "",
-    blocked_models: "",
-    allowed_providers: "",
-    blocked_providers: "",
-  });
+  const [createForm, setCreateForm] = useState(EMPTY_CREATE_FORM);
   const [createError, setCreateError] = useState("");
   const [createSubmitting, setCreateSubmitting] = useState(false);
 
@@ -138,6 +144,12 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
   const [isKeyDisplayOpen, setIsKeyDisplayOpen] = useState(false);
   const [newKey, setNewKey] = useState("");
   const [copied, setCopied] = useState(false);
+
+  // Edit tags modal
+  const [tagsTarget, setTagsTarget] = useState<VirtualKey | null>(null);
+  const [tagsText, setTagsText] = useState("");
+  const [tagsError, setTagsError] = useState("");
+  const [tagsSubmitting, setTagsSubmitting] = useState(false);
 
   // Revoke confirmation modal
   const [revokeTarget, setRevokeTarget] = useState<VirtualKey | null>(null);
@@ -207,10 +219,16 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
       setCreateError("Name is required");
       return;
     }
+    const parsedTags = parseKeyTags(createForm.tags);
+    if ("error" in parsedTags) {
+      setCreateError(tr(parsedTags.error));
+      return;
+    }
     setCreateSubmitting(true);
     setCreateError("");
     try {
       const payload: CreateVirtualKeyPayload = { name: createForm.name.trim() };
+      if (Object.keys(parsedTags.tags).length) payload.metadata = parsedTags.tags;
       if (createForm.max_budget_usd) payload.max_budget_usd = Number(createForm.max_budget_usd);
       if (createForm.rate_limit_rpm) payload.rate_limit_rpm = Number(createForm.rate_limit_rpm);
       if (createForm.expires_at) payload.expires_at = new Date(createForm.expires_at).toISOString();
@@ -232,16 +250,7 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
       const res = await apiServices.post<Record<string, any>>("/ai-gateway/virtual-keys", payload);
       const created = res?.data?.data;
       setIsCreateOpen(false);
-      setCreateForm({
-        name: "",
-        max_budget_usd: "",
-        rate_limit_rpm: "",
-        expires_at: "",
-        allowed_models: "",
-        blocked_models: "",
-        allowed_providers: "",
-        blocked_providers: "",
-      });
+      setCreateForm(EMPTY_CREATE_FORM);
 
       if (created?.plain_key) {
         setNewKey(created.plain_key);
@@ -253,6 +262,35 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
       setCreateError(getGatewayErrorText(err, "Failed to create virtual key"));
     } finally {
       setCreateSubmitting(false);
+    }
+  };
+
+  const openTags = (key: VirtualKey) => {
+    setTagsTarget(key);
+    setTagsText(formatKeyTags(keyTags(key.metadata)));
+    setTagsError("");
+  };
+
+  const handleSaveTags = async () => {
+    if (!tagsTarget) return;
+    const parsed = parseKeyTags(tagsText);
+    if ("error" in parsed) {
+      setTagsError(tr(parsed.error));
+      return;
+    }
+    setTagsSubmitting(true);
+    setTagsError("");
+    try {
+      // What the form can't show (set through the API) is kept as it is.
+      await apiServices.patch(`/ai-gateway/virtual-keys/${tagsTarget.id}`, {
+        metadata: { ...otherMetadata(tagsTarget.metadata), ...parsed.tags },
+      });
+      setTagsTarget(null);
+      await loadData();
+    } catch (err: unknown) {
+      setTagsError(getGatewayErrorText(err, "Failed to save tags"));
+    } finally {
+      setTagsSubmitting(false);
     }
   };
 
@@ -296,16 +334,7 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
       text="Create key"
       icon={<CirclePlus size={14} strokeWidth={1.5} />}
       onClick={() => {
-        setCreateForm({
-          name: "",
-          max_budget_usd: "",
-          rate_limit_rpm: "",
-          expires_at: "",
-          allowed_models: "",
-          blocked_models: "",
-          allowed_providers: "",
-          blocked_providers: "",
-        });
+        setCreateForm(EMPTY_CREATE_FORM);
         setCreateError("");
         setIsCreateOpen(true);
       }}
@@ -448,6 +477,18 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
                           {key.rate_limit_rpm} RPM
                         </Typography>
                       )}
+                      {Object.entries(keyTags(key.metadata)).map(([name, value]) => (
+                        <Typography
+                          key={`tag-${name}`}
+                          sx={{
+                            fontSize: 12,
+                            color: palette.text.secondary,
+                            overflowWrap: "anywhere",
+                          }}
+                        >
+                          {`${name}=${value}`}
+                        </Typography>
+                      ))}
                       {restrictionLabels(key).map((label) => (
                         <Typography
                           key={label}
@@ -500,6 +541,16 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
                 </Stack>
 
                 <Stack direction="row" alignItems="center" gap="4px">
+                  {!key.revoked_at && (
+                    <IconButton
+                      size="small"
+                      onClick={() => openTags(key)}
+                      sx={{ p: 0.5 }}
+                      aria-label={tr("Edit tags")}
+                    >
+                      <Tags size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+                    </IconButton>
+                  )}
                   {key.is_active && !key.revoked_at && (
                     <IconButton
                       size="small"
@@ -582,6 +633,13 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
             value={createForm.blocked_providers}
             onChange={(e) => setCreateForm((p) => ({ ...p, blocked_providers: e.target.value }))}
           />
+          <Field
+            label="Tags"
+            placeholder="e.g., team=risk, project=chatbot (comma-separated)"
+            helperText="Spend from this key carries these tags in spend reports. Apps cannot change them."
+            value={createForm.tags}
+            onChange={(e) => setCreateForm((p) => ({ ...p, tags: e.target.value }))}
+          />
           <DatePicker
             label="Expiry date"
             date={createForm.expires_at ? dayjs(createForm.expires_at) : null}
@@ -592,6 +650,32 @@ export default function AIGatewayVirtualKeysPage({ embedded }: { embedded?: bool
           {createError && (
             <Typography sx={{ fontSize: 12, color: palette.status.error.text }}>
               {createError}
+            </Typography>
+          )}
+        </Stack>
+      </StandardModal>
+
+      {/* Edit Tags Modal */}
+      <StandardModal
+        isOpen={tagsTarget !== null}
+        onClose={() => setTagsTarget(null)}
+        title="Edit tags"
+        description="Spend from this key carries these tags in spend reports. Apps cannot change them. New tags apply to calls made from now on."
+        onSubmit={handleSaveTags}
+        submitButtonText="Save"
+        isSubmitting={tagsSubmitting}
+        maxWidth="480px"
+      >
+        <Stack gap="16px">
+          <Field
+            label="Tags"
+            placeholder="e.g., team=risk, project=chatbot (comma-separated)"
+            value={tagsText}
+            onChange={(e) => setTagsText(e.target.value)}
+          />
+          {tagsError && (
+            <Typography sx={{ fontSize: 12, color: palette.status.error.text }}>
+              {tagsError}
             </Typography>
           )}
         </Stack>

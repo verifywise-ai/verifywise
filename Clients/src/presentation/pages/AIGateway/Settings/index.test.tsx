@@ -44,6 +44,9 @@ import AIGatewaySettingsPage from "./index";
 
 const mockGet = apiServices.get as unknown as ReturnType<typeof vi.fn>;
 const mockPost = apiServices.post as unknown as ReturnType<typeof vi.fn>;
+
+// The key form shows a failure itself, so there is no toast
+const shownInForm = { suppressGlobalErrorToast: true };
 const mockPut = apiServices.put as unknown as ReturnType<typeof vi.fn>;
 const mockDelete = apiServices.delete as unknown as ReturnType<typeof vi.fn>;
 
@@ -107,6 +110,19 @@ describe("AIGateway - Settings", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Prod OpenAI")).toBeInTheDocument();
+    });
+  });
+
+  it("shows the spend limits section below the budget on the Budget tab", async () => {
+    mockParams = { tab: "budget" };
+    renderWithProviders(<AIGatewaySettingsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/No budget configured/)).toBeInTheDocument();
+    });
+    expect(screen.getByText("Spend limits")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockGet).toHaveBeenCalledWith("/ai-gateway/spend-limits");
     });
   });
 
@@ -180,15 +196,17 @@ describe("AIGateway - Settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add key" }));
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys/verify", {
-        provider: "openai",
-        api_key: "sk-abcdefghijklmnopqrstuvwxyz",
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys/verify",
+        { provider: "openai", api_key: "sk-abcdefghijklmnopqrstuvwxyz" },
+        shownInForm,
+      );
     });
     await waitFor(() => {
       expect(mockPost).toHaveBeenCalledWith(
         "/ai-gateway/keys",
         expect.objectContaining({ provider: "openai" }),
+        shownInForm,
       );
     });
   });
@@ -220,7 +238,33 @@ describe("AIGateway - Settings", () => {
     await waitFor(() => {
       expect(screen.getByText("Key rejected by provider")).toBeInTheDocument();
     });
-    expect(mockPost).not.toHaveBeenCalledWith("/ai-gateway/keys", expect.anything());
+    expect(mockPost.mock.calls.map(([url]) => url)).toEqual(["/ai-gateway/keys/verify"]);
+  });
+
+  it.each([
+    ["a client error", new CustomException("x", 400, { detail: "Bad key" }), "Bad key"],
+    ["a server error", new CustomException("x", 500, {}), "Failed to create API key"],
+    ["an expired session", new CustomException("x", 401, {}), "Failed to create API key"],
+    ["a network error", new Error("Network Error"), "Failed to create API key"],
+  ])("shows %s in the form, for the check and for the save", async (_name, error, text) => {
+    mockPost.mockRejectedValue(error);
+    renderWithProviders(<AIGatewaySettingsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add key" }));
+    fireEvent.change(screen.getByLabelText(/^Key name/), { target: { value: "Test key" } });
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+    fireEvent.click(screen.getByRole("option", { name: "OpenAI" }));
+    fireEvent.change(screen.getByLabelText(/^API key/), {
+      target: { value: "sk-abcdefghijklmnopqrstuvwxyz" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+
+    mockPost.mockResolvedValueOnce({ data: { data: { valid: true } } });
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenLastCalledWith("/ai-gateway/keys", expect.anything(), shownInForm);
+    });
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it("shows base URL field and optional key for custom provider", async () => {
@@ -252,17 +296,22 @@ describe("AIGateway - Settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add key" }));
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys/verify", {
-        provider: "custom_openai",
-        api_base: "http://10.0.0.5:8000/v1",
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys/verify",
+        { provider: "custom_openai", api_base: "http://10.0.0.5:8000/v1" },
+        shownInForm,
+      );
     });
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys", {
-        key_name: "Lab vLLM",
-        provider: "custom_openai",
-        api_base: "http://10.0.0.5:8000/v1",
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys",
+        {
+          key_name: "Lab vLLM",
+          provider: "custom_openai",
+          api_base: "http://10.0.0.5:8000/v1",
+        },
+        shownInForm,
+      );
     });
   });
 
@@ -293,6 +342,7 @@ describe("AIGateway - Settings", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/ai-gateway/keys",
         expect.objectContaining({ provider: "custom_openai" }),
+        shownInForm,
       );
     });
     await waitFor(() => {
@@ -327,6 +377,7 @@ describe("AIGateway - Settings", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/ai-gateway/keys",
         expect.objectContaining({ provider: "openai" }),
+        shownInForm,
       );
     });
     await waitFor(() => {
@@ -360,6 +411,7 @@ describe("AIGateway - Settings", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/ai-gateway/keys",
         expect.objectContaining({ provider: "custom_openai" }),
+        shownInForm,
       );
     });
     await waitFor(() => {
@@ -429,11 +481,15 @@ describe("AIGateway - Settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add key" }));
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys", {
-        key_name: "Test key",
-        provider: "openai",
-        api_key: "sk-abcdefghijklmnopqrstuvwxyz",
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys",
+        {
+          key_name: "Test key",
+          provider: "openai",
+          api_key: "sk-abcdefghijklmnopqrstuvwxyz",
+        },
+        shownInForm,
+      );
     });
   });
 
@@ -456,6 +512,237 @@ describe("AIGateway - Settings", () => {
     });
     expect(screen.getByText(/http:\/\/10\.0\.0\.5:8000\/v1/)).toBeInTheDocument();
     expect(screen.getByText(/No key/)).toBeInTheDocument();
+  });
+
+  describe("Google Vertex AI key", () => {
+    const accountType = "service_account";
+    const serviceAccount = JSON.stringify({
+      type: accountType,
+      project_id: "pasted-project",
+      client_email: "gateway@pasted-project.iam.gserviceaccount.com",
+      private_key: "-----BEGIN PRIVATE KEY-----\nSECRET\n-----END PRIVATE KEY-----\n",
+    });
+
+    // The development request log must not print a private key
+    const unlogged = { ...shownInForm, omitBodyFromLog: true };
+
+    function mockVerify(result: Record<string, unknown>) {
+      mockPost.mockImplementation((url: string) =>
+        Promise.resolve({ data: url.includes("/keys/verify") ? { data: result } : {} }),
+      );
+    }
+
+    function selectProvider(name: string) {
+      fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+      fireEvent.click(screen.getByRole("option", { name }));
+    }
+
+    function type(label: RegExp, value: string) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+
+    const submit = () => fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+
+    async function openVertexForm() {
+      renderWithProviders(<AIGatewaySettingsPage />);
+      fireEvent.click(await screen.findByRole("button", { name: "Add key" }));
+      type(/^Key name/, "Vertex key");
+      selectProvider("Google Vertex AI");
+    }
+
+    it("sends the trimmed project and region with the key, to verify and to save", async () => {
+      mockVerify({ valid: true, message: "Google accepted the key." });
+      await openVertexForm();
+      expect(screen.queryByLabelText(/^API key/)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Base URL/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText(/^Service account key \(JSON\)/).tagName).toBe("TEXTAREA");
+
+      type(/^Project ID/, " my-project ");
+      type(/^Region/, " us-central1 ");
+      type(/^Service account key/, `\n${serviceAccount}\n`);
+      submit();
+
+      const request = {
+        provider: "vertex_ai",
+        vertex_project: "my-project",
+        vertex_location: "us-central1",
+        api_key: serviceAccount,
+      };
+      await waitFor(() => {
+        expect(mockPost).toHaveBeenCalledWith(
+          "/ai-gateway/keys",
+          { key_name: "Vertex key", ...request },
+          unlogged,
+        );
+      });
+      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys/verify", request, unlogged);
+      await waitFor(() => {
+        expect(screen.queryByLabelText(/^Project ID/)).not.toBeInTheDocument();
+      });
+      expect(screen.queryByText("Google accepted the key.")).not.toBeInTheDocument();
+    });
+
+    it("keeps the browser's spellcheck and autofill away from the private key", async () => {
+      await openVertexForm();
+      const key = screen.getByLabelText(/^Service account key/);
+      expect(key).toHaveAttribute("spellcheck", "false");
+      expect(key).toHaveAttribute("autocomplete", "off");
+      expect(screen.getByLabelText(/^Project ID/)).not.toHaveAttribute("spellcheck");
+    });
+
+    it("fills an empty project ID from the pasted key", async () => {
+      await openVertexForm();
+      type(/^Service account key/, serviceAccount);
+      expect(screen.getByLabelText(/^Project ID/)).toHaveValue("pasted-project");
+    });
+
+    it("keeps a project ID the user entered", async () => {
+      await openVertexForm();
+      type(/^Project ID/, "my-project");
+      type(/^Service account key/, serviceAccount);
+      expect(screen.getByLabelText(/^Project ID/)).toHaveValue("my-project");
+    });
+
+    it("replaces the project ID of the key that was pasted before", async () => {
+      await openVertexForm();
+      type(/^Service account key/, serviceAccount);
+      const other = serviceAccount.replace(/pasted-project/g, "other-project");
+      type(/^Service account key/, other);
+      expect(screen.getByLabelText(/^Project ID/)).toHaveValue("other-project");
+      // Also when the field is emptied first
+      type(/^Service account key/, "");
+      type(/^Service account key/, serviceAccount);
+      expect(screen.getByLabelText(/^Project ID/)).toHaveValue("pasted-project");
+    });
+
+    it("keeps a project ID typed after a key was pasted", async () => {
+      await openVertexForm();
+      type(/^Service account key/, serviceAccount);
+      type(/^Project ID/, "my-project");
+      type(/^Service account key/, serviceAccount.replace(/pasted-project/g, "other-project"));
+      expect(screen.getByLabelText(/^Project ID/)).toHaveValue("my-project");
+    });
+
+    it("sends no api_key at all when the key is left empty", async () => {
+      mockVerify({ valid: true });
+      await openVertexForm();
+      expect(
+        screen.getByText(
+          "Leave empty to use the gateway's own Google Cloud identity, if your deployment allows it.",
+        ),
+      ).toBeInTheDocument();
+      type(/^Project ID/, "my-project");
+      type(/^Region/, "global");
+      type(/^Service account key/, "  ");
+      submit();
+
+      await waitFor(() => {
+        expect(mockPost).toHaveBeenCalledWith(
+          "/ai-gateway/keys",
+          {
+            key_name: "Vertex key",
+            provider: "vertex_ai",
+            vertex_project: "my-project",
+            vertex_location: "global",
+          },
+          unlogged,
+        );
+      });
+    });
+
+    it("shows why the gateway's own identity is refused and saves nothing", async () => {
+      const refused =
+        "Enter a service account key. This deployment does not allow the gateway's own Google Cloud identity.";
+      mockPost.mockRejectedValue(
+        new CustomException("Request failed with status code 400", 400, { detail: refused }),
+      );
+      await openVertexForm();
+      type(/^Project ID/, "my-project");
+      type(/^Region/, "global");
+      submit();
+
+      expect(await screen.findByText(refused)).toBeInTheDocument();
+      expect(mockPost).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["project ID", /^Region/, "global"],
+      ["region", /^Project ID/, "my-project"],
+    ])("requires a %s", async (_name, filledLabel, value) => {
+      await openVertexForm();
+      type(filledLabel, value);
+      submit();
+      expect(
+        await screen.findByText("Key name, project ID and region are required"),
+      ).toBeInTheDocument();
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("refuses another kind of key without calling the gateway or quoting it", async () => {
+      await openVertexForm();
+      type(/^Project ID/, "my-project");
+      type(/^Region/, "global");
+      type(/^Service account key/, "AIzaSECRET");
+      submit();
+      const error = await screen.findByText(/This is not a service account key/);
+      expect(error.textContent).not.toContain("SECRET");
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("tells the user when Google could not be reached", async () => {
+      const unreachable = "Could not reach Google. The key was not checked.";
+      mockVerify({ valid: true, message: unreachable });
+      await openVertexForm();
+      type(/^Region/, "us-central1");
+      type(/^Service account key/, serviceAccount);
+      submit();
+      expect(await screen.findByText(unreachable)).toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Project ID/)).not.toBeInTheDocument();
+    });
+
+    it("drops the pasted key when the provider changes", async () => {
+      // A custom server takes any key: a private key left in the form would be sent to it
+      await openVertexForm();
+      type(/^Service account key/, serviceAccount);
+      selectProvider("Custom (OpenAI-compatible)");
+      expect(screen.getByLabelText(/^API key/)).toHaveValue("");
+
+      type(/^API key/, "server-token");
+      selectProvider("Google Vertex AI");
+      expect(screen.getByLabelText(/^Service account key/)).toHaveValue("");
+    });
+
+    it("lists the project, the region and whose identity the key uses", async () => {
+      const vertexRow = { provider: "vertex_ai", vertex_project: "my-project" };
+      mockLoad({
+        keys: [
+          makeApiKey({
+            ...vertexRow,
+            id: 4,
+            key_name: "With key",
+            vertex_location: "us-central1",
+            masked_key: "gateway@my-project.iam.gserviceaccount.com",
+          }),
+          makeApiKey({
+            ...vertexRow,
+            id: 5,
+            key_name: "Without key",
+            vertex_location: "global",
+            masked_key: "",
+          }),
+        ],
+      });
+      renderWithProviders(<AIGatewaySettingsPage />);
+
+      const withKey = (await screen.findByText("With key")).parentElement;
+      expect(withKey).toHaveTextContent(
+        "vertex_ai · my-project · us-central1 · gateway@my-project.iam.gserviceaccount.com",
+      );
+      expect(screen.getByText("Without key").parentElement).toHaveTextContent(
+        "vertex_ai · my-project · global · Gateway identity",
+      );
+      expect(screen.queryByText(/No key/)).not.toBeInTheDocument();
+    });
   });
 
   it("deletes an API key after confirming", async () => {

@@ -21,7 +21,7 @@ import { CustomizableButton } from "../../../components/button/customizable-butt
 import { apiServices } from "../../../../infrastructure/api/networkServices";
 import { getGatewayErrorText } from "../../../../application/utils/apiErrorReason";
 import palette from "../../../themes/palette";
-import { palette as vwPalette, radiusPx } from "../../../themes/palette";
+import { palette as vwPalette, radiusPx, risk as riskTokens } from "../../../themes/palette";
 import { cameFromMcpServers, useCardSx } from "../shared";
 import MCPTable from "../MCPTable";
 import CustomizableSkeleton from "../../../components/Skeletons";
@@ -33,8 +33,10 @@ interface MCPTool {
   server_id: number;
   server_name?: string;
   tool_name: string;
+  /** The exact name agents see, built by the gateway; never rebuilt here. */
+  agent_name?: string;
   description: string | null;
-  risk_level: "low" | "medium" | "high";
+  risk_level: "low" | "medium" | "high" | "critical";
   requires_approval: boolean;
   input_schema: Record<string, any> | null;
   is_active: boolean;
@@ -55,24 +57,14 @@ const RISK_LEVEL_ITEMS = [
   { _id: "low", name: "Low" },
   { _id: "medium", name: "Medium" },
   { _id: "high", name: "High" },
+  { _id: "critical", name: "Critical" },
 ];
 
 const RISK_COLORS: Record<string, { bg: string; text: string; border: string }> = {
-  low: {
-    bg: vwPalette.status.success.bg,
-    text: vwPalette.status.success.text,
-    border: vwPalette.status.success.border,
-  },
-  medium: {
-    bg: vwPalette.status.warning.bg,
-    text: vwPalette.risk.high.text,
-    border: vwPalette.status.warning.border,
-  },
-  high: {
-    bg: vwPalette.accent.red.bg,
-    text: vwPalette.status.error.text,
-    border: vwPalette.status.error.border,
-  },
+  low: riskTokens.low,
+  medium: riskTokens.medium,
+  high: riskTokens.high,
+  critical: riskTokens.critical,
 };
 
 // ─── Component ───────────────────────────────────────────────────────────────
@@ -270,10 +262,17 @@ export default function MCPToolCatalogPage() {
       rowKey={(tool) => tool.id}
       onRowClick={(tool) => openEditModal(tool)}
       renderRow={(tool) => [
-        <Stack direction="row" alignItems="center" gap="8px">
-          <Wrench size={14} strokeWidth={1.5} color={palette.text.tertiary} />
-          <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{tool.tool_name}</Typography>
-        </Stack>,
+        <Box>
+          <Stack direction="row" alignItems="center" gap="8px">
+            <Wrench size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+            <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{tool.tool_name}</Typography>
+          </Stack>
+          {tool.agent_name && (
+            <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mt: "2px", ml: "22px" }}>
+              {tool.agent_name}
+            </Typography>
+          )}
+        </Box>,
         renderRiskBadge(tool.risk_level),
         <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
           {tool.description || "—"}
@@ -446,15 +445,20 @@ export default function MCPToolCatalogPage() {
             </Box>
           )}
 
-          <Select
-            id="risk-level"
-            label="Risk level"
-            placeholder="Select risk level"
-            value={form.risk_level}
-            items={RISK_LEVEL_ITEMS}
-            onChange={(e) => setForm((p) => ({ ...p, risk_level: e.target.value as string }))}
-            getOptionValue={(item) => item._id}
-          />
+          <Box>
+            <Select
+              id="risk-level"
+              label="Risk level"
+              placeholder="Select risk level"
+              value={form.risk_level}
+              items={RISK_LEVEL_ITEMS}
+              onChange={(e) => setForm((p) => ({ ...p, risk_level: e.target.value as string }))}
+              getOptionValue={(item) => item._id}
+            />
+            <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mt: "6px" }}>
+              Tool roles reach this tool only when their highest risk level is at or above this one.
+            </Typography>
+          </Box>
 
           <Stack direction="row" justifyContent="space-between" alignItems="center">
             <Box>

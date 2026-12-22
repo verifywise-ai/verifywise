@@ -2,6 +2,10 @@
 // Spread into ../translations.ts alongside the domain modules.
 
 export const de: Record<string, string> = {
+  "Related requirements": "Verwandte Anforderungen",
+  "Direct": "Direkt",
+  "Mapped for the group this requirement belongs to. Direct: they ask for much the same thing. Partial: they overlap.":
+    "Zugeordnet für die Gruppe, zu der diese Anforderung gehört. Direkt: Beide verlangen im Wesentlichen dasselbe. Teilweise: Sie überschneiden sich.",
   "Microsoft 365 Copilot": "Microsoft 365 Copilot",
   "days": "Tage",
   "open": "offen",
@@ -743,6 +747,10 @@ export const de: Record<string, string> = {
   "Create new LLM key": "Neuen LLM-Schlüssel erstellen",
   "Create treatment plans": "Behandlungspläne erstellen",
   "Delete account": "Konto löschen",
+  "Personal details": "Persönliche Daten",
+  "Change password": "Passwort ändern",
+  "Note that deleting your account will remove all data from our system. This is permanent and non-recoverable.":
+    "Beachten Sie, dass beim Löschen Ihres Kontos alle Daten aus unserem System entfernt werden. Dies ist dauerhaft und kann nicht rückgängig gemacht werden.",
   "Delete API key": "API-Schlüssel löschen",
   "Delete chat": "Chat löschen",
   "Delete demo data": "Demodaten löschen",
@@ -2462,6 +2470,8 @@ export const de: Record<string, string> = {
   "An unexpected error occurred. Please try again.":
     "Ein unerwarteter Fehler ist aufgetreten. Bitte erneut versuchen.",
   "Annex category saved successfully": "Anhangskategorie erfolgreich gespeichert",
+  "Saved, but some files could not be attached":
+    "Gespeichert, aber einige Dateien konnten nicht angehängt werden",
   "Annex control saved successfully": "Anhangskontrolle erfolgreich gespeichert",
   "Annualized Loss (ALE)": "Annualisierter Verlust (ALE)",
   "Anthropic": "Anthropic",
@@ -4596,6 +4606,8 @@ export const de: Record<string, string> = {
     "Lieferantenrecherche, Framework-Anforderungen in Berichten und Freigaben für Anwendungsfälle",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "Die EU-KI-Verordnung für die Organisation, Saudi NAII und MCP-Anmeldung",
+  "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
+    "Zwei-Faktor-Authentifizierung, Prüfung der Copilot-Nutzung und Ausgabenlimits im AI Gateway",
   "OpenID Connect sign-in, use case templates and evidence suggestions":
     "OpenID-Connect-Anmeldung, Vorlagen für Anwendungsfälle und Nachweisvorschläge",
   // Unified sidebar (phase 2)
@@ -4840,6 +4852,10 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Related requirements": "Exigences liées",
+  "Direct": "Direct",
+  "Mapped for the group this requirement belongs to. Direct: they ask for much the same thing. Partial: they overlap.":
+    "Correspondances établies pour le groupe auquel appartient cette exigence. Direct : elles demandent pour l’essentiel la même chose. Partiel : elles se recoupent.",
   "Microsoft 365 Copilot": "Microsoft 365 Copilot",
   "days": "jours",
   "open": "ouvertes",
@@ -5584,6 +5600,10 @@ export const fr: Record<string, string> = {
   "Create new LLM key": "Créer une nouvelle clé LLM",
   "Create treatment plans": "Créer des plans de traitement",
   "Delete account": "Supprimer le compte",
+  "Personal details": "Informations personnelles",
+  "Change password": "Changer le mot de passe",
+  "Note that deleting your account will remove all data from our system. This is permanent and non-recoverable.":
+    "Notez que la suppression de votre compte efface toutes vos données de notre système. Cette action est définitive et irréversible.",
   "Delete API key": "Supprimer la clé API",
   "Delete chat": "Supprimer le chat",
   "Delete demo data": "Supprimer les données de démonstration",
@@ -7305,6 +7325,8 @@ export const fr: Record<string, string> = {
   "An unexpected error occurred. Please try again.":
     "Une erreur inattendue s'est produite. Veuillez réessayer.",
   "Annex category saved successfully": "Catégorie d'annexe enregistrée avec succès",
+  "Saved, but some files could not be attached":
+    "Enregistré, mais certains fichiers n'ont pas pu être joints",
   "Annex control saved successfully": "Contrôle d'annexe enregistré avec succès",
   "Annualized Loss (ALE)": "Perte annualisée (ALE)",
   "Anthropic": "Anthropic",
@@ -9435,6 +9457,8 @@ export const fr: Record<string, string> = {
     "Recherche sur les fournisseurs, exigences des référentiels dans les rapports et approbation des cas d'usage",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "L'AI Act de l'UE pour l'organisation, le NAII saoudien et la connexion MCP",
+  "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
+    "Authentification à deux facteurs, contrôle de l'utilisation de Copilot et plafonds de dépenses dans l'AI Gateway",
   "OpenID Connect sign-in, use case templates and evidence suggestions":
     "Connexion OpenID Connect, modèles de cas d'usage et suggestions de preuves",
 
@@ -9683,6 +9707,10 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Related requirements": "Requisitos relacionados",
+  "Direct": "Directo",
+  "Mapped for the group this requirement belongs to. Direct: they ask for much the same thing. Partial: they overlap.":
+    "Correspondencias definidas para el grupo al que pertenece este requisito. Directo: piden prácticamente lo mismo. Parcial: se solapan.",
   "Microsoft 365 Copilot": "Microsoft 365 Copilot",
   "days": "días",
   "open": "abiertas",
@@ -10425,6 +10453,10 @@ export const es: Record<string, string> = {
   "Create new LLM key": "Crear nueva clave de LLM",
   "Create treatment plans": "Crear planes de tratamiento",
   "Delete account": "Eliminar cuenta",
+  "Personal details": "Datos personales",
+  "Change password": "Cambiar contraseña",
+  "Note that deleting your account will remove all data from our system. This is permanent and non-recoverable.":
+    "Tenga en cuenta que eliminar su cuenta borrará todos sus datos de nuestro sistema. Esto es permanente y no se puede recuperar.",
   "Delete API key": "Eliminar clave de API",
   "Delete chat": "Eliminar chat",
   "Delete demo data": "Eliminar datos de demostración",
@@ -12139,6 +12171,8 @@ export const es: Record<string, string> = {
   "An unexpected error occurred. Please try again.":
     "Se produjo un error inesperado. Vuelva a intentarlo.",
   "Annex category saved successfully": "Categoría del anexo guardada correctamente",
+  "Saved, but some files could not be attached":
+    "Guardado, pero no se pudieron adjuntar algunos archivos",
   "Annex control saved successfully": "Control del anexo guardado correctamente",
   "Annualized Loss (ALE)": "Pérdida anualizada (ALE)",
   "Anthropic": "Anthropic",
@@ -14276,6 +14310,8 @@ export const es: Record<string, string> = {
     "Investigación de proveedores, requisitos de marcos en los informes y aprobación de casos de uso",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "La Ley de IA de la UE para la organización, el NAII saudí y el inicio de sesión de MCP",
+  "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
+    "Autenticación de dos factores, control del uso de Copilot y límites de gasto en el AI Gateway",
   "OpenID Connect sign-in, use case templates and evidence suggestions":
     "Inicio de sesión con OpenID Connect, plantillas de casos de uso y sugerencias de evidencias",
   // Unified sidebar (phase 2)

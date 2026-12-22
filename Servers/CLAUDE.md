@@ -1,6 +1,6 @@
 # Servers — Backend Development Guide
 
-> **Last Updated:** 2026-12-12
+> **Last Updated:** 2026-12-19
 
 ---
 
@@ -14,6 +14,8 @@ Shared-schema isolation with `organization_id` column on all tenant-scoped table
 | `public`     | PostgreSQL extensions only (uuid-ossp, pgcrypto). Also `public.organizations` and `public.users` which EvalServer FKs reference (since EvalServer starts in parallel). |
 
 **Access:** `req.organizationId` from auth middleware. Queries use unqualified table names (resolved by `search_path`): `SELECT * FROM projects WHERE organization_id = :orgId AND id = :id`.
+
+**Organization scope check:** `npm run check:org-scope` (CI, Lint and Build) fails on a new query or Sequelize call on a table with `organization_id` that never names the organization. Scope it, or put `// org-scope: <reason>` on the line before it. Details: tenant-isolation runbook §7.1.
 
 **Security runbook:** `docs/technical/security/tenant-isolation.md` defines the deny-by-default policy, SuperAdmin exception rules, context propagation rules, and the isolation test matrix. Read it before adding or modifying tenant-scoped endpoints.
 
@@ -169,9 +171,9 @@ Bug fixes to existing unversioned endpoints stay on their legacy router in `rout
 
 ### Frameworks and Extensions
 
-- **Frameworks 5–28 and 30** (SOC 2, GDPR, HIPAA, ...) are declared in `structures/<Name>/*.structure.ts` (registry `structures/index.ts`) and served by the generic `routes/frameworkImpl.route.ts`. Migrations `require("../../dist/structures")`, so run `npm run build` before `npm run migrate-db`. Guide: `docs/technical/guides/adding-new-framework.md`.
+- **Frameworks 5–28, 30 and 31** (SOC 2, GDPR, HIPAA, ...) are declared in `structures/<Name>/*.structure.ts` (registry `structures/index.ts`) and served by the generic `routes/frameworkImpl.route.ts`. Migrations `require("../../dist/structures")`, so run `npm run build` before `npm run migrate-db`. Guide: `docs/technical/guides/adding-new-framework.md`.
 - **Framework wording needs no migration** (all 29 frameworks, plus each framework's description; names are never synced). On startup, `services/frameworkTextSync` rewrites struct text that differs from `structures/`. To change wording: edit the TS, bump that framework's text revision (`textRevision` in its `.structure.ts`, or its entry in `services/frameworkTextSync/builtins.ts` for EU AI Act, ISO 42001, ISO 27001 and NIST AI RMF), then run `npm run framework-text:record`; `structures/__tests__/frameworkTextRevisions.test.ts` fails otherwise. Adding, removing or reordering items still needs a migration. Details: "Changing an existing framework's text" in the guide.
-- **Extensions** live in `extensions/<key>/`. They are mounted at `/api/extensions/<key>` **after** the `/api/extensions` catalog router, and gated with `requireExtensionEnabled("<key>")`. Read config with `ExtensionService.getRuntimeConfiguration(key, orgId)`. Reference: `docs/technical/infrastructure/extensions.md`. Newer ones (Framework import, Copilot usage) mount under `/api/v1` instead. Copilot usage is open only to organizations in `COPILOT_USAGE_ORG_IDS` and answers 404 to the rest (`extensions/copilot-usage/copilotUsage.availability.ts`).
+- **Extensions** live in `extensions/<key>/`. They are mounted at `/api/extensions/<key>` **after** the `/api/extensions` catalog router, and gated with `requireExtensionEnabled("<key>")`. Read config with `ExtensionService.getRuntimeConfiguration(key, orgId)`. Reference: `docs/technical/infrastructure/extensions.md`. Newer ones (Framework import, Copilot usage) mount under `/api/v1` instead. Copilot usage is listed for every organization (`extensions/copilot-usage/copilotUsage.availability.ts`). The deployment's Microsoft app (`COPILOT_USAGE_CLIENT_ID`, `_CERTIFICATE`, `_PRIVATE_KEY`) is an optional default; an Admin can save the organization's own, which wins (`credentials.service.ts`). `COPILOT_USAGE_HASH_KEY` is optional: it only seeds each organization's stored hash key the first time one is needed; after that the stored key is used and changing the variable has no effect.
 
 ### Background Jobs (BullMQ)
 
@@ -324,27 +326,28 @@ the scanner's own tests (`npm run test:i18n-scripts`) run in the
 
 Read the relevant file BEFORE implementing changes in that area:
 
-| When working on...                                | Read this file                                               |
-| ------------------------------------------------- | ------------------------------------------------------------ |
-| Controller/route/utils patterns                   | `docs/technical/guides/backend-patterns.md`                  |
-| Adding a new feature (full guide)                 | `docs/technical/guides/adding-new-feature.md`                |
-| Adding a new framework                            | `docs/technical/guides/adding-new-framework.md`              |
-| Extensions (catalog, gate, config)                | `docs/technical/infrastructure/extensions.md`                |
-| Extension sync engine (providers, runs, schedule) | `docs/technical/infrastructure/extensions.md#scheduled-sync` |
-| API conventions                                   | `docs/technical/guides/api-conventions.md`                   |
-| Code style (short version)                        | `docs/technical/guides/code-style.md`                        |
-| Detailed backend coding standards                 | `CodeRules/04-backend/`                                      |
-| TypeScript standards & naming                     | `CodeRules/02-typescript/`                                   |
-| API routes & endpoints                            | `docs/technical/api/endpoints.md`                            |
-| Background jobs (BullMQ)                          | `docs/technical/infrastructure/automations.md`               |
-| Email templates (MJML; values escaped by default) | `docs/technical/infrastructure/email-service.md`             |
-| PDF/DOCX reporting                                | `docs/technical/infrastructure/pdf-generation.md`            |
-| File upload system                                | `docs/technical/infrastructure/file-storage.md`              |
-| Error handling & exceptions                       | `docs/claude/error-handling.md`                              |
-| Logging system                                    | `docs/claude/logging.md`                                     |
-| Middleware (rate limit, RBAC, JWT, Redis)         | `docs/claude/middleware.md`                                  |
-| Database schema                                   | `docs/technical/architecture/database-schema.md`             |
-| Multi-tenancy architecture                        | `docs/technical/architecture/multi-tenancy.md`               |
-| Tenant isolation security runbook                 | `docs/technical/security/tenant-isolation.md`                |
+| When working on...                                                    | Read this file                                               |
+| --------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Controller/route/utils patterns                                       | `docs/technical/guides/backend-patterns.md`                  |
+| Adding a new feature (full guide)                                     | `docs/technical/guides/adding-new-feature.md`                |
+| Adding a new framework                                                | `docs/technical/guides/adding-new-framework.md`              |
+| Extensions (catalog, gate, config)                                    | `docs/technical/infrastructure/extensions.md`                |
+| Extension sync engine (providers, runs, schedule)                     | `docs/technical/infrastructure/extensions.md#scheduled-sync` |
+| SIEM export job (scheduled audit event stream to the operator's SIEM) | `docs/technical/infrastructure/siem-export.md`               |
+| API conventions                                                       | `docs/technical/guides/api-conventions.md`                   |
+| Code style (short version)                                            | `docs/technical/guides/code-style.md`                        |
+| Detailed backend coding standards                                     | `CodeRules/04-backend/`                                      |
+| TypeScript standards & naming                                         | `CodeRules/02-typescript/`                                   |
+| API routes & endpoints                                                | `docs/technical/api/endpoints.md`                            |
+| Background jobs (BullMQ)                                              | `docs/technical/infrastructure/automations.md`               |
+| Email templates (MJML; values escaped by default)                     | `docs/technical/infrastructure/email-service.md`             |
+| PDF/DOCX reporting                                                    | `docs/technical/infrastructure/pdf-generation.md`            |
+| File upload system                                                    | `docs/technical/infrastructure/file-storage.md`              |
+| Error handling & exceptions                                           | `docs/claude/error-handling.md`                              |
+| Logging system                                                        | `docs/claude/logging.md`                                     |
+| Middleware (rate limit, RBAC, JWT, Redis)                             | `docs/claude/middleware.md`                                  |
+| Database schema                                                       | `docs/technical/architecture/database-schema.md`             |
+| Multi-tenancy architecture                                            | `docs/technical/architecture/multi-tenancy.md`               |
+| Tenant isolation security runbook                                     | `docs/technical/security/tenant-isolation.md`                |
 
 > All `docs/` paths are relative to the repository root.

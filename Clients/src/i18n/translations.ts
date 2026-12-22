@@ -61,6 +61,7 @@ import {
   fr as authenticationFr,
   es as authenticationEs,
 } from "./modules/authentication";
+import { de as mfaDe, fr as mfaFr, es as mfaEs } from "./modules/mfa";
 import {
   de as automationsDe,
   fr as automationsFr,
@@ -144,6 +145,7 @@ export const translations: Record<string, Record<string, string>> = {
     ...aiTrustIndexDe,
     ...approvalsDe,
     ...authenticationDe,
+    ...mfaDe,
     ...automationsDe,
     ...changeNoticeDe,
     ...dashboardDe,
@@ -189,6 +191,7 @@ export const translations: Record<string, Record<string, string>> = {
     ...aiTrustIndexFr,
     ...approvalsFr,
     ...authenticationFr,
+    ...mfaFr,
     ...automationsFr,
     ...changeNoticeFr,
     ...dashboardFr,
@@ -234,6 +237,7 @@ export const translations: Record<string, Record<string, string>> = {
     ...aiTrustIndexEs,
     ...approvalsEs,
     ...authenticationEs,
+    ...mfaEs,
     ...automationsEs,
     ...changeNoticeEs,
     ...dashboardEs,

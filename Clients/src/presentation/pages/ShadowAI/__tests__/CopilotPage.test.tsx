@@ -154,15 +154,40 @@ describe("who may open the page", () => {
   it("shows Overview only when nothing else may be opened, without a call that answers 403", async () => {
     const calls = mount(READY, undefined, "", RESULTS_ONLY);
     await screen.findByText("Prompts checked");
-    expect(tabs()).toEqual(["Overview"]);
+    expect(tabs()).toEqual(["Overview", "Findings"]);
     expect(screen.queryByRole("button", { name: "Copilot settings" })).not.toBeInTheDocument();
     expect(routesOf(calls)).toEqual(["GET /access", "GET /coverage"]);
+  });
+
+  it("leads from the number of open findings to their list", async () => {
+    const calls = fakeCopilotUsageApi({
+      "GET /access": () => RESULTS_ONLY,
+      "GET /coverage": () => coverage({ open_findings: 2 }),
+      "GET /findings": () => ({ findings: [], total: 0 }),
+    });
+    renderWithProviders(
+      <>
+        <CopilotPage />
+        <Location />
+      </>,
+      { route: "/shadow-ai/copilot", preloadedAuth: { authToken: ADMIN_TOKEN } },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "View findings" }));
+    expect(await screen.findByText("No findings yet")).toBeInTheDocument();
+    // It asks for the coverage again: wait, so that the request does not end up in the next test.
+    expect(await screen.findByText(/prompts checked, 0 not checked/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(routesOf(calls).filter((route) => route === "GET /coverage")).toHaveLength(2),
+    );
+    expect(selectedTab()).toBe("Findings");
+    expect(screen.getByTestId("location")).toHaveTextContent("/shadow-ai/copilot?tab=findings");
+    expect(routesOf(calls)).toContain("GET /findings");
   });
 
   it("shows organization.admin alone Overview and Sensitive uses, without GET /settings", async () => {
     const calls = mount(READY, undefined, "", { ...RESULTS_ONLY, purposes: true });
     await screen.findByText("Prompts checked");
-    expect(tabs()).toEqual(["Overview", "Sensitive uses"]);
+    expect(tabs()).toEqual(["Overview", "Findings", "Sensitive uses"]);
     fireEvent.click(screen.getByRole("tab", { name: /Sensitive uses/ }));
     await screen.findByText(/^No sensitive uses yet/);
     expect(screen.queryByRole("button", { name: "Copilot settings" })).not.toBeInTheDocument();
@@ -193,7 +218,7 @@ describe("the tabs", () => {
   it("start with Overview, so that opening the page reads nothing from Microsoft", async () => {
     const calls = mount(READY, undefined, "");
     await screen.findByText("Prompts checked");
-    expect(tabs()).toEqual(["Overview", "Prompts", "Sensitive uses"]);
+    expect(tabs()).toEqual(["Overview", "Findings", "Prompts", "Sensitive uses"]);
     expect(selectedTab()).toBe("Overview");
     expect(reads(calls)).toBe(0);
     expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
@@ -204,7 +229,7 @@ describe("the tabs", () => {
   it("have no Prompts without the preview", async () => {
     const calls = mount(READY, undefined, "", { ...ALL, prompt_preview: false });
     await screen.findByText("Prompts checked");
-    expect(tabs()).toEqual(["Overview", "Sensitive uses"]);
+    expect(tabs()).toEqual(["Overview", "Findings", "Sensitive uses"]);
     expect(routesOf(calls)).not.toContain("GET /settings");
   });
 

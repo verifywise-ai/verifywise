@@ -38,11 +38,17 @@ import {
   ProviderIcon,
   API_KEY_PROVIDERS,
   CUSTOM_OPENAI_PROVIDER,
+  VERTEX_PROVIDER,
 } from "../shared";
 import CustomizableSkeleton from "../../../components/Skeletons";
 import Alert from "../../../components/Alert";
 import VirtualKeysTab from "../VirtualKeys/index";
-import { validateApiKeyFormat } from "../../../../application/utils/apiKeyValidation";
+import SpendLimits from "./SpendLimits";
+import LogIntegrity from "./LogIntegrity";
+import {
+  serviceAccountProjectId,
+  validateApiKeyFormat,
+} from "../../../../application/utils/apiKeyValidation";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import { getGatewayErrorText } from "../../../../application/utils/apiErrorReason";
 import {
@@ -62,32 +68,94 @@ const TABS = [
 ];
 
 /**
- * Verify messages for a custom server that saved but could not be confirmed.
+ * Verify messages for a key that saved but could not be confirmed, per provider.
  * They match the gateway's UNREACHABLE_MESSAGE and NOT_COMPATIBLE_MESSAGE
- * (AIGateway/src/routers/api_keys.py) exactly; any other message shows nothing.
+ * (AIGateway/src/routers/api_keys.py) and the UNREACHABLE_MESSAGE of
+ * services/vertex_auth.py exactly; any other message shows nothing.
  */
 const UNREACHABLE_MESSAGE = "Could not reach the server at this address. The key was not checked.";
 const NOT_COMPATIBLE_MESSAGE =
   "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.";
-const CUSTOM_KEY_NOTICES = new Set([UNREACHABLE_MESSAGE, NOT_COMPATIBLE_MESSAGE]);
+const GOOGLE_UNREACHABLE_MESSAGE = "Could not reach Google. The key was not checked.";
+const KEY_NOTICES: Record<string, string[]> = {
+  [CUSTOM_OPENAI_PROVIDER]: [UNREACHABLE_MESSAGE, NOT_COMPATIBLE_MESSAGE],
+  [VERTEX_PROVIDER]: [GOOGLE_UNREACHABLE_MESSAGE],
+};
 
-const EMPTY_KEY_FORM = { key_name: "", provider: "", api_key: "", api_base: "" };
+const EMPTY_KEY_FORM = {
+  key_name: "",
+  provider: "",
+  api_key: "",
+  api_base: "",
+  vertex_project: "",
+  vertex_location: "",
+};
+type KeyForm = typeof EMPTY_KEY_FORM;
+
+/**
+ * The form after a provider change. A service account key is dropped, so it is
+ * never sent to another provider's server, and so is another provider's key.
+ */
+function withProvider(form: KeyForm, provider: string): KeyForm {
+  const vertexChanged = (form.provider === VERTEX_PROVIDER) !== (provider === VERTEX_PROVIDER);
+  return { ...form, provider, ...(vertexChanged ? { api_key: "" } : {}) };
+}
+
+/**
+ * The form after a service account key change. The project ID follows the key
+ * while it is empty or still the previous key's; one the user typed stays.
+ */
+function withServiceAccountKey(form: KeyForm, apiKey: string): KeyForm {
+  const project = form.vertex_project.trim();
+  const followsKey = !project || project === serviceAccountProjectId(form.api_key);
+  return {
+    ...form,
+    api_key: apiKey,
+    vertex_project: followsKey ? serviceAccountProjectId(apiKey) : form.vertex_project,
+  };
+}
+
+/** What is missing before the key can be checked, or "" when the form is complete. */
+function missingKeyFields(form: KeyForm): string {
+  if (form.provider === VERTEX_PROVIDER) {
+    const complete = form.key_name && form.vertex_project.trim() && form.vertex_location.trim();
+    return complete ? "" : "Key name, project ID and region are required";
+  }
+  const secret = form.provider === CUSTOM_OPENAI_PROVIDER ? form.api_base.trim() : form.api_key;
+  return form.key_name && form.provider && secret ? "" : "All fields are required";
+}
 
 /**
  * Request bodies for verifying and saving a key. A custom server sends its base
- * URL and, only when one was entered, its key; hosted providers never send a
- * base URL.
+ * URL and a Vertex AI key its project and region, both with a key only when one
+ * was entered; other providers send just their key.
  */
-function buildKeyRequest(form: typeof EMPTY_KEY_FORM) {
-  if (form.provider !== CUSTOM_OPENAI_PROVIDER) {
-    return { provider: form.provider, api_key: form.api_key };
-  }
+function buildKeyRequest(form: KeyForm) {
   const apiKey = form.api_key.trim();
-  return {
-    provider: form.provider,
-    api_base: form.api_base.trim(),
-    ...(apiKey ? { api_key: apiKey } : {}),
-  };
+  const optionalKey = apiKey ? { api_key: apiKey } : {};
+  if (form.provider === CUSTOM_OPENAI_PROVIDER) {
+    return { provider: form.provider, api_base: form.api_base.trim(), ...optionalKey };
+  }
+  if (form.provider === VERTEX_PROVIDER) {
+    return {
+      provider: form.provider,
+      vertex_project: form.vertex_project.trim(),
+      vertex_location: form.vertex_location.trim(),
+      ...optionalKey,
+    };
+  }
+  return { provider: form.provider, api_key: form.api_key };
+}
+
+/**
+ * Sends a key request. The form shows a failure itself, so there is no toast, and
+ * the development request log leaves out a service account key.
+ */
+function postKey(path: string, body: { provider: string; key_name?: string }) {
+  return apiServices.post<Record<string, any>>(path, body, {
+    suppressGlobalErrorToast: true,
+    ...(body.provider === VERTEX_PROVIDER ? { omitBodyFromLog: true } : {}),
+  });
 }
 
 const SEVERITY_COLORS: Record<string, string> = {
@@ -188,7 +256,7 @@ export default function AIGatewaySettingsPage() {
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
   const [keyForm, setKeyForm] = useState({ ...EMPTY_KEY_FORM });
   const [keyError, setKeyError] = useState("");
-  // Shown after a custom key is saved without being checked (server unreachable).
+  // Shown after a key is saved that could not be confirmed (KEY_NOTICES).
   const [keyNotice, setKeyNotice] = useState("");
   const [keySubmitting, setKeySubmitting] = useState(false);
   const [keyDeleteTarget, setKeyDeleteTarget] = useState<any>(null);
@@ -333,10 +401,9 @@ export default function AIGatewaySettingsPage() {
   }, [activeTab, loadRiskData]);
 
   const handleCreateKey = async () => {
-    const isCustom = keyForm.provider === CUSTOM_OPENAI_PROVIDER;
-    const missingSecret = isCustom ? !keyForm.api_base.trim() : !keyForm.api_key;
-    if (!keyForm.key_name || !keyForm.provider || missingSecret) {
-      setKeyError("All fields are required");
+    const missing = missingKeyFields(keyForm);
+    if (missing) {
+      setKeyError(missing);
       return;
     }
 
@@ -352,10 +419,7 @@ export default function AIGatewaySettingsPage() {
     try {
       // Step 2: Live provider verification
       const keyRequest = buildKeyRequest(keyForm);
-      const verifyRes = await apiServices.post<Record<string, any>>(
-        "/ai-gateway/keys/verify",
-        keyRequest,
-      );
+      const verifyRes = await postKey("/ai-gateway/keys/verify", keyRequest);
       if (verifyRes?.data?.data?.valid === false) {
         setKeyError(verifyRes.data.data.message || "API key verification failed");
         setKeySubmitting(false);
@@ -363,9 +427,9 @@ export default function AIGatewaySettingsPage() {
       }
 
       // Step 3: Save
-      await apiServices.post("/ai-gateway/keys", { key_name: keyForm.key_name, ...keyRequest });
+      await postKey("/ai-gateway/keys", { key_name: keyForm.key_name, ...keyRequest });
       const verifyMessage = verifyRes?.data?.data?.message;
-      setKeyNotice(isCustom && CUSTOM_KEY_NOTICES.has(verifyMessage) ? verifyMessage : "");
+      setKeyNotice(KEY_NOTICES[keyForm.provider]?.includes(verifyMessage) ? verifyMessage : "");
       setIsKeyModalOpen(false);
       setKeyForm({ ...EMPTY_KEY_FORM });
       await loadData();
@@ -712,8 +776,16 @@ export default function AIGatewaySettingsPage() {
                               </Typography>
                               <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
                                 {key.provider}
-                                {key.api_base ? <> &middot; {key.api_base}</> : null} &middot;{" "}
-                                {key.masked_key || "No key"}
+                                {key.api_base ? <> &middot; {key.api_base}</> : null}
+                                {key.vertex_project ? <> &middot; {key.vertex_project}</> : null}
+                                {key.vertex_location ? (
+                                  <> &middot; {key.vertex_location}</>
+                                ) : null}{" "}
+                                &middot;{" "}
+                                {key.masked_key ||
+                                  (key.provider === VERTEX_PROVIDER
+                                    ? "Gateway identity"
+                                    : "No key")}
                               </Typography>
                             </Box>
                           </Stack>
@@ -747,93 +819,96 @@ export default function AIGatewaySettingsPage() {
 
             {/* ─── Budget tab ───────────────────────────────────────────── */}
             {activeTab === "budget" && (
-              <Box sx={cardSx}>
-                <Stack gap="12px">
-                  <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
-                    <Box>
-                      <Typography sx={sectionTitleSx}>Budget</Typography>
-                      <Typography sx={{ fontSize: 13, color: palette.text.tertiary, mt: "4px" }}>
-                        Set a monthly spending limit. When hard limit is enabled, requests are
-                        rejected once exceeded.
-                      </Typography>
-                    </Box>
-                    <CustomizableButton
-                      text={budget ? "Edit budget" : "Set budget"}
-                      icon={<Pencil size={14} strokeWidth={1.5} />}
-                      onClick={openBudgetModal}
-                    />
-                  </Stack>
+              <Stack gap="16px">
+                <Box sx={cardSx}>
+                  <Stack gap="12px">
+                    <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+                      <Box>
+                        <Typography sx={sectionTitleSx}>Budget</Typography>
+                        <Typography sx={{ fontSize: 13, color: palette.text.tertiary, mt: "4px" }}>
+                          Set a monthly spending limit. When hard limit is enabled, requests are
+                          rejected once exceeded.
+                        </Typography>
+                      </Box>
+                      <CustomizableButton
+                        text={budget ? "Edit budget" : "Set budget"}
+                        icon={<Pencil size={14} strokeWidth={1.5} />}
+                        onClick={openBudgetModal}
+                      />
+                    </Stack>
 
-                  {budget ? (
-                    <Stack gap="12px">
-                      <Stack direction="row" justifyContent="space-between">
-                        <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
-                          Monthly limit
-                        </Typography>
-                        <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
-                          ${Number(budget.monthly_limit_usd).toFixed(2)}
-                        </Typography>
-                      </Stack>
-                      <Stack direction="row" justifyContent="space-between">
-                        <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
-                          Current spend
-                        </Typography>
-                        <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
-                          ${Number(budget.current_spend_usd).toFixed(4)}
-                        </Typography>
-                      </Stack>
-                      {Number(budget.monthly_limit_usd) > 0 && (
-                        <Box
-                          sx={{
-                            height: 6,
-                            borderRadius: radiusPx.md,
-                            backgroundColor: palette.border.light,
-                            overflow: "hidden",
-                          }}
-                        >
+                    {budget ? (
+                      <Stack gap="12px">
+                        <Stack direction="row" justifyContent="space-between">
+                          <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
+                            Monthly limit
+                          </Typography>
+                          <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
+                            ${Number(budget.monthly_limit_usd).toFixed(2)}
+                          </Typography>
+                        </Stack>
+                        <Stack direction="row" justifyContent="space-between">
+                          <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
+                            Current spend
+                          </Typography>
+                          <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
+                            ${Number(budget.current_spend_usd).toFixed(4)}
+                          </Typography>
+                        </Stack>
+                        {Number(budget.monthly_limit_usd) > 0 && (
                           <Box
                             sx={{
-                              height: "100%",
-                              width: `${Math.min(100, (Number(budget.current_spend_usd) / Number(budget.monthly_limit_usd)) * 100)}%`,
-                              backgroundColor:
-                                (Number(budget.current_spend_usd) /
-                                  Number(budget.monthly_limit_usd)) *
-                                  100 >=
-                                budget.alert_threshold_pct
-                                  ? palette.status.error.text
-                                  : palette.brand.primary,
+                              height: 6,
                               borderRadius: radiusPx.md,
-                              transition: "width 0.3s",
+                              backgroundColor: palette.border.light,
+                              overflow: "hidden",
                             }}
-                          />
-                        </Box>
-                      )}
-                      <Stack direction="row" justifyContent="space-between">
-                        <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
-                          Alert threshold
-                        </Typography>
-                        <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
-                          {budget.alert_threshold_pct}%
-                        </Typography>
+                          >
+                            <Box
+                              sx={{
+                                height: "100%",
+                                width: `${Math.min(100, (Number(budget.current_spend_usd) / Number(budget.monthly_limit_usd)) * 100)}%`,
+                                backgroundColor:
+                                  (Number(budget.current_spend_usd) /
+                                    Number(budget.monthly_limit_usd)) *
+                                    100 >=
+                                  budget.alert_threshold_pct
+                                    ? palette.status.error.text
+                                    : palette.brand.primary,
+                                borderRadius: radiusPx.md,
+                                transition: "width 0.3s",
+                              }}
+                            />
+                          </Box>
+                        )}
+                        <Stack direction="row" justifyContent="space-between">
+                          <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
+                            Alert threshold
+                          </Typography>
+                          <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
+                            {budget.alert_threshold_pct}%
+                          </Typography>
+                        </Stack>
+                        <Stack direction="row" justifyContent="space-between">
+                          <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
+                            Hard limit
+                          </Typography>
+                          <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
+                            {budget.is_hard_limit ? "Yes (requests rejected)" : "No (alert only)"}
+                          </Typography>
+                        </Stack>
                       </Stack>
-                      <Stack direction="row" justifyContent="space-between">
-                        <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
-                          Hard limit
-                        </Typography>
-                        <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
-                          {budget.is_hard_limit ? "Yes (requests rejected)" : "No (alert only)"}
-                        </Typography>
-                      </Stack>
-                    </Stack>
-                  ) : (
-                    <EmptyState
-                      icon={Wallet}
-                      message="No budget configured. All requests are allowed without cost limits."
-                      showBorder
-                    />
-                  )}
-                </Stack>
-              </Box>
+                    ) : (
+                      <EmptyState
+                        icon={Wallet}
+                        message="No budget configured. All requests are allowed without cost limits."
+                        showBorder
+                      />
+                    )}
+                  </Stack>
+                </Box>
+                <SpendLimits />
+              </Stack>
             )}
 
             {/* ─── Virtual keys tab ─────────────────────────────────────── */}
@@ -1010,6 +1085,8 @@ export default function AIGatewaySettingsPage() {
                     </Box>
                   </Stack>
                 </Box>
+
+                <LogIntegrity />
 
                 {/* Request body logging card */}
                 <Box sx={cardSx}>
@@ -1486,7 +1563,7 @@ export default function AIGatewaySettingsPage() {
             placeholder="Select provider"
             value={keyForm.provider}
             items={API_KEY_PROVIDERS}
-            onChange={(e) => setKeyForm((p) => ({ ...p, provider: e.target.value as string }))}
+            onChange={(e) => setKeyForm((p) => withProvider(p, e.target.value as string))}
             getOptionValue={(item) => item._id}
             isRequired
           />
@@ -1501,14 +1578,48 @@ export default function AIGatewaySettingsPage() {
               isRequired
             />
           )}
-          <Field
-            label={keyForm.provider === CUSTOM_OPENAI_PROVIDER ? "API key (optional)" : "API key"}
-            placeholder="sk-..."
-            value={keyForm.api_key}
-            onChange={(e) => setKeyForm((p) => ({ ...p, api_key: e.target.value }))}
-            autoComplete="off"
-            isRequired={keyForm.provider !== CUSTOM_OPENAI_PROVIDER}
-          />
+          {keyForm.provider === VERTEX_PROVIDER ? (
+            <>
+              <Field
+                label="Project ID"
+                placeholder="my-project-123"
+                value={keyForm.vertex_project}
+                onChange={(e) => setKeyForm((p) => ({ ...p, vertex_project: e.target.value }))}
+                autoComplete="off"
+                isRequired
+              />
+              <Field
+                label="Region"
+                placeholder="us-central1"
+                value={keyForm.vertex_location}
+                onChange={(e) => setKeyForm((p) => ({ ...p, vertex_location: e.target.value }))}
+                autoComplete="off"
+                isRequired
+              />
+              <Field
+                label="Service account key (JSON)"
+                helperText={t(
+                  "Leave empty to use the gateway's own Google Cloud identity, if your deployment allows it.",
+                )}
+                value={keyForm.api_key}
+                onChange={(e) => setKeyForm((p) => withServiceAccountKey(p, e.target.value))}
+                autoComplete="off"
+                spellCheck={false}
+                multiline
+                minRows={4}
+                maxRows={8}
+              />
+            </>
+          ) : (
+            <Field
+              label={keyForm.provider === CUSTOM_OPENAI_PROVIDER ? "API key (optional)" : "API key"}
+              placeholder="sk-..."
+              value={keyForm.api_key}
+              onChange={(e) => setKeyForm((p) => ({ ...p, api_key: e.target.value }))}
+              autoComplete="off"
+              isRequired={keyForm.provider !== CUSTOM_OPENAI_PROVIDER}
+            />
+          )}
           {keyError && (
             <Typography sx={{ fontSize: 12, color: palette.status.error.text }}>
               {keyError}

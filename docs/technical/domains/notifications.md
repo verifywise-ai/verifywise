@@ -175,7 +175,7 @@ A scan is announced once: the notifier claims it by setting `ai_detection_scans.
 |------|---------|----------|------------|
 | `copilot_usage_finding` | A check of Microsoft 365 Copilot prompts opened one or more findings | In-app + Email | The Admins chosen in the extension's settings (all by default), plus the owner of the sensitive use for their own findings |
 
-One message per person and check, dedup by `copilot_usage_findings.notified_at`. Rules in [Extensions](../infrastructure/extensions.md#finding-notifications). Link: `/shadow-ai/copilot`. `metadata`: `{ finding_ids }`.
+One message per person and check, dedup by `copilot_usage_findings.notified_at`. Rules in [Extensions](../infrastructure/extensions.md#finding-notifications). Link: `/shadow-ai/copilot?tab=findings`. `metadata`: `{ finding_ids }`.
 
 #### Deadline escalation dedup
 
@@ -557,6 +557,27 @@ await notifyTaskAssigned(
   "https://app.verifywise.ai"
 );
 ```
+
+## Audit ledger entries
+
+Notifications sent for an organization through the in-app, email, Slack and Teams senders are recorded in its audit ledger as an entry of type `notification` (`recordNotificationSent` in `Servers/utils/notificationAudit.utils.ts`). Entries are metadata only.
+
+| Field | Value |
+|-------|-------|
+| `event_type` | the channel: `in_app`, `email`, `slack` or `teams` |
+| `action` | `sent` or `failed` |
+| `entity_type` / `entity_id` | the related item, when the caller knows it |
+| `description` | `<Channel> to <recipient>: <subject>`; failures append `(failed: <error>)` |
+
+- Subject and error are cut to 200 characters. Errors come from `notificationErrorText`, which keeps the message only and replaces any URL with `[url]`.
+- Recipients: in-app `user <id>`; email the address; Slack `#<channel>`; Teams `Teams workflow (https://<host>/…)`. The webhook path, query, tokens and message bodies are never stored.
+- In-app entries written inside a transaction are recorded only after it commits: the caller's transaction, or with none passed the request's RLS transaction (RLS enforcement on). With no transaction they are recorded at once.
+- `recordNotificationSent` queues appends per organization and runs them in call order, so a bulk send or a burst from any channel holds at most one pooled connection per organization for the ledger. Organizations do not wait on each other.
+- Each append runs in an RLS scope bound to the notification's organization (`inOrganizationQueryScope`), not whatever request or queue context the send started in.
+- A ledger write never blocks or fails a send: `recordNotificationSent` catches and logs its own errors.
+- Not recorded: password reset emails, organizations whose audit ledger is off, and Slack connections with no organization (legacy rows, which never deliver).
+- The Audit ledger page has a Notification filter and chip, and `GET /api/audit-ledger` and its export accept `entry_type=notification`.
+- The advisor's `fetch_event_logs` tool leaves notification entries out; `get_audit_trail_for_entity` keeps them.
 
 ## Related Documentation
 

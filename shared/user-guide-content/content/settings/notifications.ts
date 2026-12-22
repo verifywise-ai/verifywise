@@ -20,7 +20,7 @@ export const notificationsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'VerifyWise notifies you about governance events such as tasks assigned to you, approval requests and decisions, approaching risk deadlines, policy reviews, training due dates, vendor reviews and AI Detection scan results.',
+      text: 'VerifyWise notifies you about governance events such as tasks assigned to you, approval requests and decisions, approaching risk deadlines, policy reviews, training due dates, vendor reviews, AI Detection scan results and new Microsoft 365 Copilot findings.',
     },
     {
       type: 'heading',
@@ -123,7 +123,7 @@ export const notificationsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'You can choose which notification types each Slack channel receives in the Slack extension. In-app and email notifications can\'t be turned off per user.',
+      text: 'You can choose which notification types each Slack channel receives in the Slack extension. In-app and email notifications can\'t be turned off per user. For Microsoft 365 Copilot findings, an Admin chooses which Admins get them in the extension\'s settings. See [[Choose who is notified]](shadow-ai/copilot-setup#notifications).',
     },
     {
       type: 'heading',

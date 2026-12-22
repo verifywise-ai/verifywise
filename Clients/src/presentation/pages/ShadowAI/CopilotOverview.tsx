@@ -5,7 +5,7 @@ import type { CopilotUsageCoverage } from "../../../application/repository/copil
 import { useCopilotCoverage } from "../../../application/hooks/useCopilotCoverage";
 import useFormattedDate from "../../../application/hooks/useFormattedDate";
 import { useTranslation } from "../../../application/hooks/useTranslation";
-import { fill, pluralKey } from "../../../i18n/fill";
+import { fill } from "../../../i18n/fill";
 import { CustomizableButton } from "../../components/button/customizable-button";
 import { DashboardCard } from "../../components/Cards/DashboardCard";
 import { StatCard } from "../../components/Cards/StatCard";
@@ -13,7 +13,7 @@ import { VWBarChart } from "../../components/Charts/VWCharts";
 import { palette } from "../../themes/palette";
 import { FeedbackAlert, Note } from "../Extensions/copilot-usage/parts";
 import { runReason } from "../Extensions/copilot-usage/syncMessages";
-import { addUp, copilotAppName, type Count } from "./copilotReport";
+import { addUp, checkedText, copilotAppName, type Count } from "./copilotReport";
 
 const CHART_HEIGHT = 220;
 /** Room for one horizontal bar with its name; the chart drops names that do not fit. */
@@ -34,8 +34,15 @@ const TWO_COLUMNS = {
  * use is never covered, and a number of 0 says nothing about that.
  *
  * `canOpenPrompts`: whether the viewer has the Prompts tab, which shows the result of each prompt.
+ * `onOpenFindings`: opens the Findings tab.
  */
-export function CopilotOverview({ canOpenPrompts = false }: { canOpenPrompts?: boolean }) {
+export function CopilotOverview({
+  canOpenPrompts = false,
+  onOpenFindings,
+}: {
+  canOpenPrompts?: boolean;
+  onOpenFindings?: () => void;
+}) {
   const { t } = useTranslation();
   const { data, isFetching, refetch } = useCopilotCoverage();
 
@@ -100,7 +107,9 @@ export function CopilotOverview({ canOpenPrompts = false }: { canOpenPrompts?: b
           }}
         />
       )}
-      {hasResults && <Results coverage={data} canOpenPrompts={canOpenPrompts} />}
+      {hasResults && (
+        <Results coverage={data} canOpenPrompts={canOpenPrompts} onOpenFindings={onOpenFindings} />
+      )}
       <Note>
         {t(
           "Never covered: people outside the chosen teams, Copilot Studio agents, personal Copilot accounts, and Copilot experiences that do not save history. People without a Microsoft 365 Copilot licence may be missing.",
@@ -195,29 +204,21 @@ function Beginning({ coverage }: { coverage: CopilotUsageCoverage }) {
 function Results({
   coverage,
   canOpenPrompts,
+  onOpenFindings,
 }: {
   coverage: CopilotUsageCoverage;
   canOpenPrompts: boolean;
+  onOpenFindings?: () => void;
 }) {
   const { t, lang } = useTranslation();
   const formatDate = useFormattedDate();
-  const { prompts, days, last_finished_at: lastFinishedAt } = coverage;
+  const { prompts, last_finished_at: lastFinishedAt } = coverage;
   const { open_findings: openFindings } = coverage;
 
   return (
     <>
       <Typography sx={{ fontSize: "13px", color: palette.text.primary }}>
-        {fill(
-          t(
-            pluralKey(
-              lang,
-              prompts.checked,
-              "Last {days} days: {checked} prompt checked, {notChecked} not checked.",
-              "Last {days} days: {checked} prompts checked, {notChecked} not checked.",
-            ),
-          ),
-          { days, checked: prompts.checked, notChecked: prompts.not_checked },
-        )}
+        {checkedText(coverage, t, lang)}
       </Typography>
       {lastFinishedAt && (
         <Note>
@@ -263,6 +264,15 @@ function Results({
           <Note>
             {t("This does not mean that there was no sensitive use: some use is never checked.")}
           </Note>
+        )}
+        {openFindings > 0 && onOpenFindings && (
+          <CustomizableButton
+            variant="outlined"
+            text={t("View findings")}
+            testId="button-copilot-view-findings"
+            onClick={onOpenFindings}
+            sx={{ mt: "8px" }}
+          />
         )}
       </Box>
       <Usage coverage={coverage} />

@@ -13,6 +13,9 @@ import {
 } from "@mui/material";
 import { AlertTriangle } from "lucide-react";
 import { CustomizableButton } from "../../../components/button/customizable-button";
+import { VWLink } from "../../../components/Link/VWLink";
+import { useUserGuideSidebarContext } from "../../../components/UserGuide/UserGuideSidebarContext";
+import { LOCKED_COPY_GUIDE } from "../../../../application/utils/lockedCopyStatus";
 import { EmptyState } from "../../../components/EmptyState";
 import singleTheme from "../../../themes/v1SingleTheme";
 import { useDataRetention } from "../../../../application/hooks/useDataRetention";
@@ -30,6 +33,32 @@ import {
 
 const cellStyle = singleTheme.tableStyles.primary.body.cell;
 const headerCellStyle = singleTheme.tableStyles.primary.header.cell;
+// Rows open nothing (each has its own Edit button), so they drop the theme's pointer and hover tint.
+const rowStyle = {
+  ...singleTheme.tableStyles.primary.body.row,
+  "&:hover": { cursor: "default" },
+  "&:hover td": { backgroundColor: "inherit" },
+};
+
+/** Shown when the deployment copies logs to a locked bucket (Helm logExport). */
+function LockedCopyNote() {
+  const theme = useTheme();
+  const { t } = useTranslation();
+  const { open: openGuide } = useUserGuideSidebarContext();
+  return (
+    <Typography
+      sx={{ fontSize: 13, color: theme.palette.text.secondary }}
+      data-testid="retention-locked-copy"
+    >
+      {t(
+        "Removed AI Gateway logs and audit records stay in your locked bucket. Cleanup waits for the copy.",
+      )}{" "}
+      <VWLink onClick={() => openGuide(LOCKED_COPY_GUIDE)} testId="retention-locked-copy-guide">
+        {t("Learn more")}
+      </VWLink>
+    </Typography>
+  );
+}
 
 export default function DataRetention() {
   const theme = useTheme();
@@ -111,6 +140,7 @@ export default function DataRetention() {
           })}
         </Typography>
       )}
+      {data?.lockedCopy && <LockedCopyNote />}
       <TableContainer sx={singleTheme.tableStyles.primary.frame}>
         <Table>
           <TableHead>
@@ -126,11 +156,7 @@ export default function DataRetention() {
             {rows.map((row) => {
               const { title, description } = ROW_TITLES[row.key];
               return (
-                <TableRow
-                  key={row.key}
-                  sx={singleTheme.tableStyles.primary.body.row}
-                  data-testid={`retention-row-${row.key}`}
-                >
+                <TableRow key={row.key} sx={rowStyle} data-testid={`retention-row-${row.key}`}>
                   <TableCell sx={cellStyle}>
                     <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{t(title)}</Typography>
                     {description && (

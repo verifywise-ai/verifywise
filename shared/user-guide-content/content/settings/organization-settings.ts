@@ -30,6 +30,10 @@ export const organizationSettingsContent: ArticleContent = {
       ],
     },
     {
+      type: 'paragraph',
+      text: 'The page is split into four cards: **Organization details** (name and logo), **File retention**, **Defaults for new use cases** and **Still-live check**. Each card has its own save button and saves only its own settings. A new logo is saved as soon as you upload it.',
+    },
+    {
       type: 'callout',
       variant: 'info',
       text: 'Only Admins, or custom roles with the organization permission, can change the organization name, the logo and the defaults on this page. Other users can see them but can\'t make changes.',
@@ -181,7 +185,7 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Use the **MCP** section under **Settings** to connect Claude Code, Claude, ChatGPT or another MCP client to VerifyWise. Only Admins see this section. The server runs in your VerifyWise deployment, so there is nothing to install. The connection is limited to your own organization.',
+      text: 'Use the **MCP** section under **Settings** to connect Claude Code, Claude, ChatGPT or another MCP client to VerifyWise. Only Admins see this section. It has two tabs: **Connect**, with the setup steps below, and **Call log**. The server runs in your VerifyWise deployment, so there is nothing to install. The connection is limited to your own organization.',
     },
     {
       type: 'ordered-list',
@@ -228,11 +232,25 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The **Call log** at the bottom of the MCP section lists every call MCP clients made in your organization, newest first, including calls that were refused. Each row shows who made the call, the tool, the client, the outcome and how long it took. Select a row to see the arguments, any error, the IP address and the user agent. You can filter the list by outcome or by tool.',
+      text: 'The **Call log** tab of the MCP section lists every call MCP clients made in your organization, newest first, including calls that were refused. Each row shows who made the call, the tool, the client, the outcome and how long it took. Select a row to see the arguments, any error, the IP address and the user agent. You can filter the list by outcome or by tool.',
     },
     {
       type: 'paragraph',
       text: 'Values that look like secrets, such as passwords and tokens, are removed from the arguments before they are stored, and tool results are not stored at all. Calls are deleted with your other audit records once they pass the audit retention period set under **Data retention**.',
+    },
+    {
+      type: 'heading',
+      id: 'audit-ledger-notifications',
+      level: 2,
+      text: 'Notifications in the audit ledger',
+    },
+    {
+      type: 'paragraph',
+      text: 'The **Audit ledger** section in Settings also lists the notifications VerifyWise sends for your organization. Choose **Notification** in the entry type filter (it shows **All entry types** until you pick one) to see only those. Each entry shows the channel (in-app, email, Slack or Teams), whether it was sent or failed, the recipient and the subject, and the type and ID of the related item when there is one. The audit ledger export can be limited to notifications the same way.',
+    },
+    {
+      type: 'paragraph',
+      text: 'The message text is not stored. A Slack entry shows the channel name, and a Teams entry shows only the host of the workflow URL, never the rest of it. A failed send keeps a short error with any web addresses removed. Password reset emails are not recorded, and nothing is recorded while the audit ledger is turned off for your organization.',
     },
     {
       type: 'heading',
@@ -303,7 +321,7 @@ export const organizationSettingsContent: ArticleContent = {
         { bold: 'Audit records', text: 'Includes the audit ledger, event log, change history, AI Advisor actions and file access logs. They are kept indefinitely until you pick a period of 1, 2, 3, 5, 7 or 10 years. A daily cleanup then removes older records.' },
         { bold: 'AI Gateway logs', text: 'Guardrail and spend logs have their own periods. Turn on Delete automatically to remove old logs every day. It is off by default, and VerifyWise asks you to confirm before turning it on or shortening a period while it is on.' },
         { bold: 'Evidence files', text: 'The default retention policy for new files is set here; each file can set its own. Evidence files are archived, not deleted, when their retention ends: they are marked as expired and stay available under Expired files in the file manager.' },
-        { bold: 'Agent Control logs', text: 'Tool-call logs and decided approvals use the deployment default period until you set your own. Turn off Use the deployment default and enter a whole number of days, from the deployment\'s minimum (7 by default) up to 3650. A daily cleanup removes older records, and VerifyWise asks you to confirm before shortening the period.' },
+        { bold: 'Agent Control logs', text: 'Tool-call logs and decided approvals use the deployment default period until you set your own. Turn off Use the deployment default and enter a whole number of days, from the deployment\'s minimum (7 by default) up to 3650, or 0 to keep them indefinitely. A daily cleanup removes older records. VerifyWise asks you to confirm before shortening the period, including a change from 0 to a number of days.' },
         { bold: 'Other records', text: 'Model risk metrics and Shadow AI data can be changed here too. Server logs are set by your deployment and shown read only.' },
       ],
     },

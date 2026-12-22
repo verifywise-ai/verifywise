@@ -29,6 +29,9 @@ interface RunDetailDrawerProps {
 
 export default function RunDetailDrawer({ runId, onClose }: RunDetailDrawerProps) {
   const [entries, setEntries] = useState<RunEntry[]>([]);
+  // The gateway leaves out the prompts and responses of model calls for
+  // anyone but an Admin, and says so.
+  const [bodiesHidden, setBodiesHidden] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -40,7 +43,10 @@ export default function RunDetailDrawer({ runId, onClose }: RunDetailDrawerProps
       const res = await apiServices.get<Record<string, any>>(
         `/ai-gateway/mcp/runs/${encodeURIComponent(runId)}`,
       );
-      if (!cancelled) setEntries(res?.data?.data?.entries ?? []);
+      if (!cancelled) {
+        setEntries(res?.data?.data?.entries ?? []);
+        setBodiesHidden(res?.data?.data?.bodies_hidden === true);
+      }
     } catch {
       if (!cancelled) setError(true);
     } finally {
@@ -95,7 +101,11 @@ export default function RunDetailDrawer({ runId, onClose }: RunDetailDrawerProps
                   {e.model}
                 </Typography>
               </Stack>
-              {e.kind === "model" ? (
+              {e.kind === "model" && bodiesHidden ? (
+                <Typography variant="caption" color="text.secondary">
+                  Only Admins can see the prompt and response.
+                </Typography>
+              ) : e.kind === "model" ? (
                 <>
                   <Typography variant="caption" color="text.secondary">
                     Prompt

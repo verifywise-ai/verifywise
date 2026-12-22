@@ -36,9 +36,9 @@ import {
   getEntityById,
   updateEntityById,
 } from "../../../../application/repository/entity.repository";
-import { attachFilesToEntity } from "../../../../application/repository/file.repository";
 import { ISO27001GetSubClauseById } from "../../../../application/repository/subClause_iso.repository";
 import { useCanCheck } from "../../../../application/hooks/useCan";
+import { attachPendingEvidence, EVIDENCE_ATTACH_FAILED } from "../shared/attachPendingEvidence";
 
 const FRAMEWORK_TYPE = "iso_27001";
 const ENTITY_TYPE = "subclause";
@@ -300,27 +300,23 @@ const VWISO27001ClauseDrawerDialog = ({
       });
 
       if (response.status === 200) {
-        if (evidence.pendingAttachFiles.length > 0 && subClause?.id) {
-          try {
-            const fileIds = evidence.pendingAttachFiles.map((f) => parseInt(String(f.id)));
-            await attachFilesToEntity({
-              file_ids: fileIds,
-              framework_type: FRAMEWORK_TYPE,
-              entity_type: ENTITY_TYPE,
-              entity_id: subClause.id,
-              project_id: project_id,
-              link_type: "evidence",
-            });
-          } catch (attachError) {
-            console.error("Failed to attach files:", attachError);
-          }
-        }
+        const allAttached =
+          !subClause?.id ||
+          (await attachPendingEvidence(evidence.pendingAttachFiles, {
+            framework_type: FRAMEWORK_TYPE,
+            entity_type: ENTITY_TYPE,
+            entity_id: subClause.id,
+            project_id: project_id,
+          }));
 
-        handleAlert({ variant: "success", body: "Clause updated successfully" });
+        handleAlert({
+          variant: allAttached ? "success" : "error",
+          body: allAttached ? "Clause updated successfully" : EVIDENCE_ATTACH_FAILED,
+        });
         await fetchSubClauseData();
         evidence.resetPending();
         risks.resetPending();
-        onSaveSuccess?.(true, "Clause saved successfully");
+        onSaveSuccess?.(true, allAttached ? "Clause saved successfully" : EVIDENCE_ATTACH_FAILED);
       } else {
         throw new Error(response.data?.message || "Failed to save clause");
       }

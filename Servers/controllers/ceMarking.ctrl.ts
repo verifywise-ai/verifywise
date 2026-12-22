@@ -1,16 +1,24 @@
 import { Request, Response } from "express";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import { sequelize } from "../database/db";
-import { QueryTypes } from "sequelize";
+import { QueryTypes, Transaction } from "sequelize";
 import { countSubControlsEUByProjectId, countAnswersEUByProjectId } from "../utils/eu.utils";
 import logger from "../utils/logger/fileLogger";
 import { logEvent } from "../utils/logger/dbLogger";
+import { insertRows } from "../utils/insertRows.utils";
 
 /** 400 messages for a bad `linkedIncidents` list (translated per request). */
 export const LINKED_INCIDENTS_NOT_A_LIST_MESSAGE =
   "Linked incidents must be a list of incident ids.";
 export const LINKED_INCIDENTS_NOT_FOUND_MESSAGE =
   "Some linked incidents do not exist in your organization.";
+/** 400 messages for a bad `linkedPolicies` or `linkedEvidences` list. */
+export const LINKED_POLICIES_NOT_A_LIST_MESSAGE = "Linked policies must be a list of policy ids.";
+export const LINKED_POLICIES_NOT_FOUND_MESSAGE =
+  "Some linked policies do not exist in your organization.";
+export const LINKED_EVIDENCE_NOT_A_LIST_MESSAGE = "Linked evidence must be a list of file ids.";
+export const LINKED_EVIDENCE_NOT_FOUND_MESSAGE =
+  "Some linked evidence files do not exist in your organization.";
 
 /**
  * Parses the `linkedIncidents` of a CE marking update: a list of positive
@@ -33,6 +41,54 @@ export const parseLinkedIncidentIds = (value: unknown): number[] | null => {
   }
   return ids;
 };
+
+/**
+ * The linked policy, evidence or incident ids of a CE marking update, checked
+ * before anything is written: a list of positive integer ids (see
+ * parseLinkedIncidentIds), every one of them a row of the organization in
+ * `table`. "not_a_list" and "not_found" are answered with 400.
+ */
+async function checkLinkedIds(
+  value: unknown,
+  table: "policy_manager" | "files" | "ai_incident_managements",
+  organizationId: number,
+  transaction: Transaction,
+): Promise<number[] | "not_a_list" | "not_found"> {
+  const ids = parseLinkedIncidentIds(value);
+  if (!ids) return "not_a_list";
+  if (ids.length === 0) return ids;
+  const found = (await sequelize.query(
+    `SELECT id FROM ${table} WHERE organization_id = :organizationId AND id IN (:ids)`,
+    { replacements: { organizationId, ids }, type: QueryTypes.SELECT, transaction },
+  )) as { id: number }[];
+  return found.length === ids.length ? ids : "not_found";
+}
+
+/** Replace a CE marking's links in one table: one DELETE and one INSERT. */
+async function replaceLinks(
+  table: "ce_marking_policies" | "ce_marking_evidences" | "ce_marking_incidents",
+  column: "policy_id" | "file_id" | "incident_id",
+  ceMarkingId: number,
+  organizationId: number,
+  ids: number[],
+  userId: number,
+  transaction: Transaction,
+): Promise<void> {
+  await sequelize.query(
+    `DELETE FROM ${table} WHERE ce_marking_id = :ceMarkingId AND organization_id = :organizationId`,
+    { replacements: { ceMarkingId, organizationId }, type: QueryTypes.DELETE, transaction },
+  );
+  await insertRows(
+    table,
+    ids.map((id) => ({
+      ce_marking_id: ceMarkingId,
+      organization_id: organizationId,
+      [column]: id,
+      linked_by: userId,
+    })),
+    { transaction, sqlValues: { linked_at: "NOW()" } },
+  );
+}
 
 // Default conformity steps - will be created for each new CE Marking record
 const DEFAULT_CONFORMITY_STEPS = [
@@ -169,8 +225,12 @@ export const getCEMarking = async (req: Request, res: Response) => {
 
     // Get linked policies
     const linkedPolicies = await sequelize.query(
-      `SELECT policy_id FROM ce_marking_policies
-       WHERE ce_marking_id = :ceMarkingId AND organization_id = :organizationId`,
+      // Only policies that exist in this organization: a deleted policy
+      // leaves its link behind (no foreign key), and the join hides it.
+      `SELECT c.policy_id FROM ce_marking_policies c
+       JOIN policy_manager p ON p.id = c.policy_id AND p.organization_id = c.organization_id
+       WHERE c.ce_marking_id = :ceMarkingId AND c.organization_id = :organizationId
+       ORDER BY c.policy_id`,
       {
         replacements: { ceMarkingId: ceMarking.id, organizationId },
         type: QueryTypes.SELECT,
@@ -179,8 +239,11 @@ export const getCEMarking = async (req: Request, res: Response) => {
 
     // Get linked evidences
     const linkedEvidences = await sequelize.query(
-      `SELECT file_id FROM ce_marking_evidences
-       WHERE ce_marking_id = :ceMarkingId AND organization_id = :organizationId`,
+      // Only files that exist in this organization (as for policies).
+      `SELECT c.file_id FROM ce_marking_evidences c
+       JOIN files f ON f.id = c.file_id AND f.organization_id = c.organization_id
+       WHERE c.ce_marking_id = :ceMarkingId AND c.organization_id = :organizationId
+       ORDER BY c.file_id`,
       {
         replacements: { ceMarkingId: ceMarking.id, organizationId },
         type: QueryTypes.SELECT,
@@ -378,34 +441,53 @@ export const updateCEMarking = async (req: Request, res: Response) => {
     const existing: any = existingResult[0];
     const auditEntries: any[] = [];
 
-    // Linked incidents: positive integer ids of incidents in this
-    // organization, checked before anything is written.
-    let linkedIncidentIds: number[] | undefined;
-    if (updates.linkedIncidents !== undefined) {
-      const parsed = parseLinkedIncidentIds(updates.linkedIncidents);
-      if (!parsed) {
+    // Linked policies, evidence and incidents: positive integer ids of rows
+    // in this organization, all checked before anything is written. The
+    // counts stored with them are the server's, not the caller's.
+    const linkChecks = [
+      {
+        field: "linkedPolicies",
+        table: "policy_manager",
+        countField: "policiesLinked",
+        notAList: () => req.t!(LINKED_POLICIES_NOT_A_LIST_MESSAGE),
+        notFound: () => req.t!(LINKED_POLICIES_NOT_FOUND_MESSAGE),
+      },
+      {
+        field: "linkedEvidences",
+        table: "files",
+        countField: "evidenceLinked",
+        notAList: () => req.t!(LINKED_EVIDENCE_NOT_A_LIST_MESSAGE),
+        notFound: () => req.t!(LINKED_EVIDENCE_NOT_FOUND_MESSAGE),
+      },
+      {
+        field: "linkedIncidents",
+        table: "ai_incident_managements",
+        countField: "totalIncidents",
+        notAList: () => req.t!(LINKED_INCIDENTS_NOT_A_LIST_MESSAGE),
+        notFound: () => req.t!(LINKED_INCIDENTS_NOT_FOUND_MESSAGE),
+      },
+    ] as const;
+    const linkedIds: Partial<Record<(typeof linkChecks)[number]["field"], number[]>> = {};
+    for (const check of linkChecks) {
+      if (updates[check.field] === undefined) continue;
+      const result = await checkLinkedIds(
+        updates[check.field],
+        check.table,
+        organizationId,
+        transaction,
+      );
+      if (result === "not_a_list" || result === "not_found") {
         await transaction.rollback();
-        return res.status(400).json(STATUS_CODE[400](req.t!(LINKED_INCIDENTS_NOT_A_LIST_MESSAGE)));
+        return res
+          .status(400)
+          .json(STATUS_CODE[400](result === "not_a_list" ? check.notAList() : check.notFound()));
       }
-      if (parsed.length > 0) {
-        const found = (await sequelize.query(
-          `SELECT id FROM ai_incident_managements
-            WHERE organization_id = :organizationId AND id IN (:ids)`,
-          {
-            replacements: { organizationId, ids: parsed },
-            type: QueryTypes.SELECT,
-            transaction,
-          },
-        )) as { id: number }[];
-        if (found.length !== parsed.length) {
-          await transaction.rollback();
-          return res.status(400).json(STATUS_CODE[400](req.t!(LINKED_INCIDENTS_NOT_FOUND_MESSAGE)));
-        }
-      }
-      linkedIncidentIds = parsed;
-      // The count is the server's, not the caller's.
-      updates.totalIncidents = parsed.length;
+      linkedIds[check.field] = result;
+      updates[check.countField] = result.length;
     }
+    const linkedPolicyIds = linkedIds.linkedPolicies;
+    const linkedEvidenceIds = linkedIds.linkedEvidences;
+    const linkedIncidentIds = linkedIds.linkedIncidents;
 
     // Build update query for main CE Marking table
     const updateFields: string[] = [];
@@ -512,30 +594,17 @@ export const updateCEMarking = async (req: Request, res: Response) => {
       }
     }
 
-    // Handle linked policies updates
-    if (updates.linkedPolicies && Array.isArray(updates.linkedPolicies)) {
-      // Remove existing linked policies
-      await sequelize.query(
-        `DELETE FROM ce_marking_policies WHERE ce_marking_id = :ceMarkingId AND organization_id = :organizationId`,
-        {
-          replacements: { ceMarkingId: existing.id, organizationId },
-          type: QueryTypes.DELETE,
-          transaction,
-        },
+    // Handle linked policies updates (validated above)
+    if (linkedPolicyIds) {
+      await replaceLinks(
+        "ce_marking_policies",
+        "policy_id",
+        existing.id,
+        organizationId,
+        linkedPolicyIds,
+        userId,
+        transaction,
       );
-
-      // Add new linked policies
-      for (const policyId of updates.linkedPolicies) {
-        await sequelize.query(
-          `INSERT INTO ce_marking_policies (ce_marking_id, organization_id, policy_id, linked_by, linked_at)
-           VALUES (:ceMarkingId, :organizationId, :policyId, :userId, NOW())`,
-          {
-            replacements: { ceMarkingId: existing.id, organizationId, policyId, userId },
-            type: QueryTypes.INSERT,
-            transaction,
-          },
-        );
-      }
 
       // Audit trail for policies change
       await sequelize.query(
@@ -547,7 +616,7 @@ export const updateCEMarking = async (req: Request, res: Response) => {
             ceMarkingId: existing.id,
             organizationId,
             oldValue: existing.policies_linked?.toString() || "0",
-            newValue: updates.linkedPolicies.length.toString(),
+            newValue: linkedPolicyIds.length.toString(),
             userId,
           },
           type: QueryTypes.INSERT,
@@ -556,30 +625,17 @@ export const updateCEMarking = async (req: Request, res: Response) => {
       );
     }
 
-    // Handle linked evidence updates
-    if (updates.linkedEvidences && Array.isArray(updates.linkedEvidences)) {
-      // Remove existing linked evidence
-      await sequelize.query(
-        `DELETE FROM ce_marking_evidences WHERE ce_marking_id = :ceMarkingId AND organization_id = :organizationId`,
-        {
-          replacements: { ceMarkingId: existing.id, organizationId },
-          type: QueryTypes.DELETE,
-          transaction,
-        },
+    // Handle linked evidence updates (validated above)
+    if (linkedEvidenceIds) {
+      await replaceLinks(
+        "ce_marking_evidences",
+        "file_id",
+        existing.id,
+        organizationId,
+        linkedEvidenceIds,
+        userId,
+        transaction,
       );
-
-      // Add new linked evidence
-      for (const fileId of updates.linkedEvidences) {
-        await sequelize.query(
-          `INSERT INTO ce_marking_evidences (ce_marking_id, organization_id, file_id, linked_by, linked_at)
-           VALUES (:ceMarkingId, :organizationId, :fileId, :userId, NOW())`,
-          {
-            replacements: { ceMarkingId: existing.id, organizationId, fileId, userId },
-            type: QueryTypes.INSERT,
-            transaction,
-          },
-        );
-      }
 
       // Audit trail for evidence change
       await sequelize.query(
@@ -591,7 +647,7 @@ export const updateCEMarking = async (req: Request, res: Response) => {
             ceMarkingId: existing.id,
             organizationId,
             oldValue: existing.evidence_linked?.toString() || "0",
-            newValue: updates.linkedEvidences.length.toString(),
+            newValue: linkedEvidenceIds.length.toString(),
             userId,
           },
           type: QueryTypes.INSERT,
@@ -602,28 +658,15 @@ export const updateCEMarking = async (req: Request, res: Response) => {
 
     // Handle linked incidents updates (validated above)
     if (linkedIncidentIds) {
-      // Remove existing linked incidents
-      await sequelize.query(
-        `DELETE FROM ce_marking_incidents WHERE ce_marking_id = :ceMarkingId AND organization_id = :organizationId`,
-        {
-          replacements: { ceMarkingId: existing.id, organizationId },
-          type: QueryTypes.DELETE,
-          transaction,
-        },
+      await replaceLinks(
+        "ce_marking_incidents",
+        "incident_id",
+        existing.id,
+        organizationId,
+        linkedIncidentIds,
+        userId,
+        transaction,
       );
-
-      // Add new linked incidents
-      for (const incidentId of linkedIncidentIds) {
-        await sequelize.query(
-          `INSERT INTO ce_marking_incidents (ce_marking_id, organization_id, incident_id, linked_by, linked_at)
-           VALUES (:ceMarkingId, :organizationId, :incidentId, :userId, NOW())`,
-          {
-            replacements: { ceMarkingId: existing.id, organizationId, incidentId, userId },
-            type: QueryTypes.INSERT,
-            transaction,
-          },
-        );
-      }
 
       // Audit trail for incidents change
       await sequelize.query(
@@ -646,19 +689,21 @@ export const updateCEMarking = async (req: Request, res: Response) => {
 
     // Handle conformity steps updates
     if (updates.conformitySteps && Array.isArray(updates.conformitySteps)) {
+      // Only this CE marking's steps can be edited: a step id of another use
+      // case's CE marking is ignored like an unknown one. Read once for all.
+      const ownSteps = (await sequelize.query(
+        `SELECT * FROM ce_marking_conformity_steps
+          WHERE ce_marking_id = :ceMarkingId AND organization_id = :organizationId`,
+        {
+          replacements: { ceMarkingId: existing.id, organizationId },
+          type: QueryTypes.SELECT,
+          transaction,
+        },
+      )) as any[];
+      const stepsById = new Map(ownSteps.map((row) => [Number(row.id), row]));
       for (const step of updates.conformitySteps) {
         if (step.id) {
-          // Get existing step
-          const existingStepResult = await sequelize.query(
-            `SELECT * FROM ce_marking_conformity_steps WHERE id = :stepId AND organization_id = :organizationId`,
-            {
-              replacements: { stepId: step.id, organizationId },
-              type: QueryTypes.SELECT,
-              transaction,
-            },
-          );
-
-          const existingStep: any = existingStepResult[0];
+          const existingStep: any = stepsById.get(Number(step.id));
           if (existingStep) {
             const stepUpdates: string[] = [];
             const stepValues: any[] = [];
@@ -738,10 +783,12 @@ export const updateCEMarking = async (req: Request, res: Response) => {
               stepSetClauseParts.push("updated_at = NOW()");
 
               stepReplacements.organizationId = organizationId;
+              stepReplacements.ceMarkingId = existing.id;
               await sequelize.query(
                 `UPDATE ce_marking_conformity_steps
                  SET ${stepSetClauseParts.join(", ")}
-                 WHERE id = :stepId AND organization_id = :organizationId`,
+                 WHERE id = :stepId AND ce_marking_id = :ceMarkingId
+                   AND organization_id = :organizationId`,
                 {
                   replacements: stepReplacements,
                   type: QueryTypes.UPDATE,

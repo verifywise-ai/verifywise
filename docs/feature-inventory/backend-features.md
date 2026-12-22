@@ -1561,16 +1561,6 @@ The backend mounts **116 route modules** (including 7 extension routers). Each s
 | PUT | `/enable` | JWT, authorize(['Admin']) | `enableSSO` |
 | PUT | `/disable` | JWT, authorize(['Admin']) | `disableSSO` |
 
-## `routes/subscription.route.ts`
-- **Base path(s):** `/api/subscriptions`
-- **Controller:** `../controllers/subscriptions.ctrl`
-
-| Method | Pattern | Middleware / Auth | Controller |
-|---|---|---|---|
-| GET | `/` | JWT | `getSubscriptionController` |
-| POST | `/` | JWT | `createSubscriptionController` |
-| PUT | `/:id` | JWT | `updateSubscriptionController` |
-
 ## `routes/superAdmin.route.ts`
 - **Base path(s):** `/api/super-admin`
 - **Controller:** `controllers/superAdmin.ctrl.ts`
@@ -2565,7 +2555,6 @@ The backend mounts **116 route modules** (including 7 extension routers). Each s
 | `/api/pmm` | `routes/postMarketMonitoring.route.ts` | `controllers/postMarketMonitoring.ctrl.ts` | 20 | JWT |
 | `/api/search` | `routes/search.route.ts` | `controllers/search.ctrl.ts` | 1 | JWT |
 | `/api/slackWebhooks` (deprecated alias) | `routes/slackWebhook.route.ts` | `controllers/slackWebhook.ctrl.ts` | 6 | JWT, extension:slack, authorize('extension.admin') |
-| `/api/subscriptions` | `routes/subscription.route.ts` | `../controllers/subscriptions.ctrl` | 3 | JWT |
 | `/api/telemetry` | `routes/telemetry.route.ts` | `controllers/telemetry.ctrl.ts` | 1 | public/special |
 | `/api/tiers` | `routes/tiers.route.ts` | `controllers/tiers.ctrl.ts` | 1 | JWT |
 | `/api/version` | `routes/version.route.ts` | `controllers/version.ctrl.ts` | 1 | public/special |
@@ -2575,9 +2564,9 @@ The backend mounts **116 route modules** (including 7 extension routers). Each s
 
 **Key controllers / services / utils:**
 
-- Controllers: ../controllers/automations.ctrl, ../controllers/githubToken.ctrl, ../controllers/subscriptions.ctrl, controllers/auditLedger.ctrl.ts, controllers/ceMarking.ctrl.ts, controllers/customField.ctrl.ts, controllers/dashboard.ctrl.ts, controllers/featureSettings.ctrl.ts, controllers/internal.ctrl.ts, controllers/llmKey.ctrl.ts, controllers/logger.ctrl.ts, controllers/notes.ctrl.ts, controllers/notification.ctrl.ts, controllers/observability.ctrl.ts, controllers/organization.ctrl.ts, controllers/postMarketMonitoring.ctrl.ts, controllers/search.ctrl.ts, controllers/slackWebhook.ctrl.ts, controllers/telemetry.ctrl.ts, controllers/tiers.ctrl.ts, controllers/version.ctrl.ts, controllers/virtualKeyProxy.ctrl.ts, controllers/vwmailer.ctrl.ts, controllers/webhook.ctrl.ts
+- Controllers: ../controllers/automations.ctrl, ../controllers/githubToken.ctrl, controllers/auditLedger.ctrl.ts, controllers/ceMarking.ctrl.ts, controllers/customField.ctrl.ts, controllers/dashboard.ctrl.ts, controllers/featureSettings.ctrl.ts, controllers/internal.ctrl.ts, controllers/llmKey.ctrl.ts, controllers/logger.ctrl.ts, controllers/notes.ctrl.ts, controllers/notification.ctrl.ts, controllers/observability.ctrl.ts, controllers/organization.ctrl.ts, controllers/postMarketMonitoring.ctrl.ts, controllers/search.ctrl.ts, controllers/slackWebhook.ctrl.ts, controllers/telemetry.ctrl.ts, controllers/tiers.ctrl.ts, controllers/version.ctrl.ts, controllers/virtualKeyProxy.ctrl.ts, controllers/vwmailer.ctrl.ts, controllers/webhook.ctrl.ts
 - Services: notification.service.ts, notificationService.ts, notificationSubscriber.service.ts, inAppNotification.service.ts, webhook.service.ts, emailService.ts, proactiveNotify.ts
-- Utils: organization.utils.ts, subscription.utils.ts, featureSettings.utils.ts, customField.utils.ts, logger/*, observability/*
+- Utils: organization.utils.ts, featureSettings.utils.ts, customField.utils.ts, logger/*, observability/*
 
 **Key models:**
 
@@ -2585,7 +2574,6 @@ The backend mounts **116 route modules** (including 7 extension routers). Each s
 |---|---|
 | `OrganizationModel` | `organizations` |
 | `TiersModel` | `tiers` |
-| `SubscriptionModel` | `subscriptions` |
 | `SlackWebhookModel` | `slack_webhooks` |
 | `GitHubTokenModel` | `github_tokens` |
 | `AutomationModel` | `automations` |
@@ -2843,7 +2831,6 @@ Major models registered in `database/db.ts`, grouped by functional domain. The f
 |---|---|
 | `OrganizationModel` | `organizations` |
 | `TiersModel` | `tiers` |
-| `SubscriptionModel` | `subscriptions` |
 | `SlackWebhookModel` | `slack_webhooks` |
 | `GitHubTokenModel` | `github_tokens` |
 | `AutomationModel` | `automations` |

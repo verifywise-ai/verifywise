@@ -200,6 +200,12 @@ one out (`DELETE /virtual-folders/:id/files/:fileId`), `GET` and `PATCH /files/:
 missing one. One such file refuses the whole `POST`. The history outlives the file, and an Admin can still
 read a deleted file's. The advisor's `agent_assign_file_to_folder` and `agent_remove_file_from_folder`
 follow the folder routes' rules: `file.edit`, and a file the acting user can open.
+`agent_create_virtual_folder` needs `file.edit` or `policy.edit`, as `POST /virtual-folders` does, and
+`agent_attach_file_to_entity` and `agent_detach_file_from_entity` need `file.edit`.
+
+**Linking files to a requirement:** `POST /files/attach` answers 404 "File not found" for a file the caller
+cannot open, as for a missing one; `POST /files/attach-bulk` reports it as failed and links the others. The
+requirement drawers (`Drawer/shared/attachPendingEvidence.ts`) then say "Saved, but some files could not be attached".
 
 ### Files
 
@@ -725,7 +731,8 @@ Every model, risk and training id the write adds must be the organization's
 write transaction); otherwise 400. Ids the stored row already links to are not
 re-checked, so evidence that points at a since-deleted record stays editable.
 Every file in `evidence_files` must be one of the organization's files too, or
-the answer is 400.
+the answer is 400. A file the record does not link yet must also be one the caller can open, with the same
+400 as a missing file; files it already links are not checked again.
 
 The advisor's evidence tools (`agent_create_evidence`, `agent_update_evidence`,
 `agent_delete_evidence`) follow the same rules for the acting user: the write
@@ -754,6 +761,12 @@ AI-suggested template controls) it lists only the files the caller can open.
 `POST /files/attach` answers 404 for a file the organization does not have;
 `POST /files/attach-bulk` reports it per file as `success: false`. Putting files
 in folders answers 404 in the same way, for the folder as well.
+
+Files the caller cannot open (`fileAccessPredicate`) count as missing, with the same answer as an
+unknown id, in the ids of `body.delete` on `POST /files` (403; these must also be files of the
+target use case), in `PATCH /files/bulk-tags` (403),
+and in evidence files linked to a policy (403). `fileReaderIdsSql` (`utils/fileUpload.utils.ts`)
+adds that rule to `assertOrgOwnsIds`; it adds nothing for an Admin.
 
 ### File Manager
 

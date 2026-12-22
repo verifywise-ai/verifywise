@@ -81,7 +81,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "get_organization_detail",
       description:
-        "Get detailed information about the current organization including name, creation date, member count, and subscription status.",
+        "Get detailed information about the current organization including name, creation date, member count, and project count.",
       parameters: {
         type: "object",
         properties: {},
@@ -108,19 +108,6 @@ export const toolsDefinition: any[] = [
             description: "Maximum number of invitations to return. Default returns all.",
           },
         },
-        required: [],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "get_subscription_info",
-      description:
-        "Get the current subscription information for the organization including tier, status, start date, and end date.",
-      parameters: {
-        type: "object",
-        properties: {},
         required: [],
       },
     },

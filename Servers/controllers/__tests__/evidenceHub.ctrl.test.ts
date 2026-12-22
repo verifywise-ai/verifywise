@@ -376,12 +376,13 @@ describe("evidence write checks (review round 2)", () => {
       expect.objectContaining({ mapped_model_ids: [1] }),
       9,
       transaction,
+      { userId: 3, role: "Editor" },
     );
 
     // The stored row is updated in place after the check: read it at call time.
     let storedLinks: unknown;
     (assertEvidenceLinksInOrganization as jest.Mock).mockImplementationOnce(
-      async (_links: any, _org: any, _tx: any, stored: any) => {
+      async (_links: any, _org: any, _tx: any, _reader: any, stored: any) => {
         storedLinks = [...stored.mapped_model_ids];
       },
     );
@@ -390,6 +391,7 @@ describe("evidence write checks (review round 2)", () => {
       expect.objectContaining({ mapped_model_ids: [1, 3] }),
       9,
       transaction,
+      { userId: 3, role: "Editor" },
       expect.anything(),
     );
     expect(storedLinks).toEqual([1, 2]);

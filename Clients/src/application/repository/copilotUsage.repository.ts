@@ -4,7 +4,7 @@ import { getApiErrorReason } from "../utils/apiErrorReason";
 /**
  * The Copilot usage extension's routes (Servers/routes/v1/copilotUsage.route.ts). Every one
  * needs the extension enabled for the organization, and organization.admin for the purposes,
- * the approvals and the coverage, or extension.admin for the rest; only the access needs nothing
+ * the approvals, the coverage and the findings, or extension.admin for the rest; only the access needs nothing
  * more. The screens show failures themselves, so none raises the global error toast.
  */
 
@@ -245,6 +245,57 @@ export interface CopilotUsageCoverage {
   earlier_cut?: boolean;
 }
 
+export interface CopilotUsageFinding {
+  id: number;
+  /** The sensitive use, as it was named when the last prompt joined. */
+  use: string;
+  rule: CopilotUsagePurposeRule;
+  /** Null for a team that must not be named while employee names are off. */
+  team: string | null;
+  status: "open" | "closed";
+  /** Why it was closed: purpose_deleted, or dismissed_ and a CopilotUsageDismissReason. */
+  outcome: string | null;
+  /** Null: fewer than 5, when people is null. */
+  prompts: number | null;
+  /** Null: fewer than 5, while employee names are off. */
+  people: number | null;
+  /** Only the day counts, here and in last_seen_at, when people is null. */
+  first_seen_at: string;
+  last_seen_at: string;
+  closed_at: string | null;
+  owner: CopilotUsagePurposeOwner | null;
+  policy: { id: number; title: string } | null;
+  /** Changes when a prompt joins. A dismissal sends it back. */
+  version: string;
+}
+
+export type CopilotUsageDismissReason = "wrong_use" | "fictional_data" | "acceptable_use" | "other";
+
+export interface CopilotUsageFindings {
+  /** Open ones first, then by the latest prompt. */
+  findings: CopilotUsageFinding[];
+  /** Can be more than the list holds. */
+  total: number;
+}
+
+export interface CopilotUsageFindingDetails {
+  id: number;
+  /**
+   * Flagged prompts not deleted yet. The numbers below count only these. Null, as the apps, for
+   * fewer than 5 people while employee names are off.
+   */
+  stored_prompts: number | null;
+  apps: Array<{ app_class: string; prompts: number }> | null;
+  /** Null while employee names are off. */
+  people: Array<{
+    name: string | null;
+    email: string | null;
+    prompts: number;
+    first_seen_at: string;
+    last_seen_at: string;
+  }> | null;
+}
+
 const payload = <T>(response: { data: unknown }): T => (response.data as { data: T }).data;
 
 async function post<T>(path: string, body: unknown = {}, config = {}): Promise<T> {
@@ -262,6 +313,20 @@ export async function getCopilotUsageAccess(): Promise<CopilotUsageAccess> {
 export async function getCopilotUsageCoverage(): Promise<CopilotUsageCoverage> {
   return payload(await apiServices.get(`${BASE}/coverage`, QUIET));
 }
+
+export async function getCopilotUsageFindings(): Promise<CopilotUsageFindings> {
+  return payload(await apiServices.get(`${BASE}/findings`, QUIET));
+}
+
+export async function getCopilotUsageFinding(id: number): Promise<CopilotUsageFindingDetails> {
+  return payload(await apiServices.get(`${BASE}/findings/${id}`, QUIET));
+}
+
+/** Refused when prompts joined the finding after this version of it was read. */
+export const dismissCopilotUsageFinding = (
+  { id, version }: Pick<CopilotUsageFinding, "id" | "version">,
+  reason: CopilotUsageDismissReason,
+) => post<{ id: number; outcome: string }>(`/findings/${id}/dismiss`, { reason, version });
 
 export async function getCopilotUsage(): Promise<CopilotUsageOverview> {
   return payload(await apiServices.get(`${BASE}/settings`, QUIET));
@@ -293,6 +358,38 @@ export const completeCopilotUsageConsent = (input: { state: string; error?: stri
   post<CopilotUsageConnection>("/connection/consent/complete", input, { omitBodyFromLog: true });
 
 export const checkCopilotUsageConnection = () => post<CopilotUsageConnection>("/connection/check");
+
+/** Which Microsoft app Copilot usage signs in with (camelCase, as the server sends it). */
+export interface CopilotUsageAppRegistration {
+  /** `organization`: saved by this organization. `deployment`: the server's own. */
+  source: "organization" | "deployment" | "none";
+  clientId: string | null;
+  certificateThumbprint: string | null;
+  certificateExpiresAt: string | null;
+  /** The address the app registration must list as a redirect URI. */
+  redirectUri: string;
+  canEdit: boolean;
+}
+
+export interface CopilotUsageAppRegistrationInput {
+  clientId: string;
+  certificate: string;
+  privateKey: string;
+}
+
+export async function getCopilotUsageAppRegistration(): Promise<CopilotUsageAppRegistration> {
+  return payload(await apiServices.get(`${BASE}/app-registration`, QUIET));
+}
+
+/** Refused (409 disconnect_first) while Microsoft 365 is connected. */
+export const saveCopilotUsageAppRegistration = (input: CopilotUsageAppRegistrationInput) =>
+  put<CopilotUsageAppRegistration>("/app-registration", input);
+
+export async function removeCopilotUsageAppRegistration(): Promise<CopilotUsageAppRegistration> {
+  // apiServices.delete has already unwrapped the envelope.
+  return (await apiServices.delete<CopilotUsageAppRegistration>(`${BASE}/app-registration`, QUIET))
+    .data;
+}
 
 export async function disconnectCopilotUsage(): Promise<CopilotUsageConnection> {
   // apiServices.delete has already unwrapped the envelope.

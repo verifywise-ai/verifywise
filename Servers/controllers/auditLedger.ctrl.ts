@@ -15,6 +15,11 @@ import {
   ledgerRowValues,
 } from "../utils/auditLedgerExport.utils";
 import { redactRowText } from "../utils/logger/redact";
+import {
+  getLedgerCopyStatus,
+  type LedgerCopyStatus,
+} from "../services/logExport/copyStatus.service";
+import logger from "../utils/logger/fileLogger";
 import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper";
 
 import { translateError } from "../utils/i18n.utils";
@@ -101,6 +106,32 @@ export async function getAuditLedger(req: Request, res: Response): Promise<any> 
   }
 }
 
+// A status read that fails never hides the chain result. The page says only
+// that the status could not be read: nothing is known about the copy itself.
+const COPY_STATUS_UNREADABLE: LedgerCopyStatus = {
+  enabled: true,
+  exportedThrough: 0,
+  copiedThroughTime: null,
+  copiedEntryPruned: false,
+  lastSuccessAt: null,
+  lastAttemptAt: null,
+  lastError: null,
+  statusUnavailable: true,
+};
+
+async function readLedgerCopyStatus(organizationId: number): Promise<LedgerCopyStatus> {
+  try {
+    return await getLedgerCopyStatus(organizationId);
+  } catch (error) {
+    logger.error(
+      `Could not read the locked copy status for organization ${organizationId}: ${
+        (error as Error)?.message ?? error
+      }`,
+    );
+    return COPY_STATUS_UNREADABLE;
+  }
+}
+
 export async function verifyAuditLedger(req: Request, res: Response): Promise<any> {
   logProcessing({
     description: "starting verifyAuditLedger",
@@ -112,7 +143,10 @@ export async function verifyAuditLedger(req: Request, res: Response): Promise<an
 
   try {
     const organizationId = req.organizationId!;
-    const result = await verifyChain(organizationId);
+    const [result, copy] = await Promise.all([
+      verifyChain(organizationId),
+      readLedgerCopyStatus(organizationId),
+    ]);
 
     await logSuccess({
       eventType: "Read",
@@ -123,7 +157,7 @@ export async function verifyAuditLedger(req: Request, res: Response): Promise<an
       organizationId: req.organizationId!,
     });
 
-    return res.status(200).json(STATUS_CODE[200](result));
+    return res.status(200).json(STATUS_CODE[200]({ ...result, copy }));
   } catch (error) {
     await logFailure({
       eventType: "Read",

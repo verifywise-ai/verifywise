@@ -19,8 +19,8 @@ export const copilotSetupContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      title: 'Pilot organizations only',
-      text: 'Copilot usage is open to pilot organizations. If you don\'t see a Copilot usage card on the Extensions page, it isn\'t available to your organization yet. Contact VerifyWise to join the pilot.',
+      title: 'Which Microsoft app it signs in with',
+      text: 'Copilot usage is available to every organization. If whoever runs your VerifyWise deployment has set up a Microsoft app, you can connect right away. If not, add your organization\'s own app registration first. See [[Use your own app registration]](shadow-ai/copilot-setup#own-app-registration).',
     },
     {
       type: 'heading',
@@ -37,6 +37,42 @@ export const copilotSetupContent: ArticleContent = {
         { bold: 'An LLM key', text: 'in VerifyWise. The provider of this key receives the prompts and checks them.' },
         { bold: 'Told employees', text: 'You have to confirm that your employees know their Copilot prompts will be checked. Find out first whether you need an agreement with a works council.' },
       ],
+    },
+    {
+      type: 'heading',
+      id: 'own-app-registration',
+      level: 2,
+      text: 'Use your own app registration',
+    },
+    {
+      type: 'paragraph',
+      text: 'When the deployment has no Microsoft app of its own, the Copilot usage settings page shows a **Microsoft app registration** section. An Admin adds the app of your organization there. It is also shown once you have saved one, so you can replace or remove it. If the deployment does have a Microsoft app, you don\'t need this.',
+    },
+    {
+      type: 'ordered-list',
+      items: [
+        { text: 'In Microsoft Entra, create a new app registration. Under **Supported account types**, choose **Accounts in any organizational directory (Multitenant)**. Copy its **Application (client) ID**.' },
+        { text: 'Open **Settings** > **Extensions**, click **Enable** on the Copilot usage card, then **Configure**. Under **Microsoft app registration**, click **Copy** next to the redirect URI.' },
+        { text: 'In the app registration, add that address as a **Web** redirect URI.' },
+        { text: 'Create a certificate and upload its public part under **Certificates & secrets**. Don\'t create a client secret: the app signs in with the certificate.' },
+        { text: 'Under **Token configuration**, add a groups claim and select **Directory roles**. Without it every sign-in is refused, even for a Global Administrator.' },
+        { text: 'Back in VerifyWise, paste the client ID into **Application (client) ID**, the certificate into **Certificate (PEM)** and its private key into **Private key (PEM)**. The key must have no passphrase.' },
+        { text: 'Click **Save app registration**.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'VerifyWise checks the client ID, that the certificate has not expired and that the key matches it, and stores the certificate and key encrypted. Afterwards the page shows the client ID, the certificate thumbprint and when it expires, never the key. Before the certificate expires, click **Replace** and add a new one.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: 'Renew the certificate while connected',
+      text: 'While Microsoft 365 is connected you can still click **Replace** to add a new certificate and key; the client ID stays the same and the connection, teams and findings are kept. If the status says the connection needs attention because the old certificate expired, click **Check again** after saving. To change the client ID or remove the app registration, disconnect first, then connect again. Removing it makes Copilot usage use the deployment\'s Microsoft app if there is one, and otherwise stops it from connecting.',
+    },
+    {
+      type: 'paragraph',
+      text: 'You don\'t add API permissions to the app registration yourself. The Microsoft 365 administrator grants them when you connect, in the next section.',
     },
     {
       type: 'heading',

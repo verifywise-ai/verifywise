@@ -13,7 +13,7 @@ import {
   useCaseRefusalForTool,
 } from "./useCaseScope";
 import { MODEL_WRITE_REFUSED } from "./modelWriteScope";
-import { userHasPermission } from "../../utils/userPermission.utils";
+import { userEffectivePermissions, userHasPermission } from "../../utils/userPermission.utils";
 import {
   createFolderQuery,
   getFolderByIdQuery,
@@ -378,6 +378,17 @@ async function folderMoveRefusal(
   return mayOpen ? null : `File #${fileId} not found.`;
 }
 
+/** Why the acting user may not create a folder; null when they may (the folder route's rule). */
+async function folderCreateRefusal(
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<string | null> {
+  const permissions = await userEffectivePermissions(organizationId, actingUserId(params));
+  return permissions.has("file.edit") || permissions.has("policy.edit")
+    ? null
+    : "Your role does not allow changing folders";
+}
+
 async function assertOwnFolder(folderId: number, organizationId: number): Promise<void> {
   if (!(await getFolderByIdQuery(organizationId, folderId))) {
     throw new Error(`Folder #${folderId} not found.`);
@@ -386,11 +397,11 @@ async function assertOwnFolder(folderId: number, organizationId: number): Promis
 
 /**
  * Why the acting user may not attach or detach the file; null when they may.
- * A file's use case decides who can open it, so a file in a use case takes
+ * It takes file.edit. A file's use case decides who can open it, so a file in a use case takes
  * write access to that use case (the tool bridge's rule for a project_id). A
  * model's files take model.edit as well.
  */
-async function fileMoveRefusal(
+export async function fileMoveRefusal(
   toolName: string,
   params: Record<string, unknown>,
   organizationId: number,
@@ -402,6 +413,9 @@ async function fileMoveRefusal(
     !(await userHasPermission(organizationId, actingUserId(params), "model.edit"))
   ) {
     return MODEL_WRITE_REFUSED;
+  }
+  if (!(await userHasPermission(organizationId, actingUserId(params), "file.edit"))) {
+    return FILE_WRITE_REFUSED;
   }
   if ((await actingProjectViewer(params, organizationId)) === NO_PROJECT_VIEWER) return notFound;
 
@@ -535,9 +549,13 @@ const agentDetachFileFromEntity = createWriteToolFn({
 const agentCreateVirtualFolder = createWriteToolFn({
   toolName: "agent_create_virtual_folder",
   warningLevel: "warning",
+  precheckFn: folderCreateRefusal,
   descriptionFn: (params) =>
     `Create virtual folder "${params.name}"${params.parent_folder_id ? ` under folder #${params.parent_folder_id}` : ""}`,
   executeFn: async (params, organizationId) => {
+    const refusal = await folderCreateRefusal(params, organizationId);
+    if (refusal) throw new Error(refusal);
+
     const parentId = (params.parent_folder_id as number) || undefined;
     if (parentId) await assertOwnFolder(parentId, organizationId);
 

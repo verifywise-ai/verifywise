@@ -75,7 +75,7 @@ beforeEach(() => {
 });
 
 describe("handleRiskAnomalyJob", () => {
-  it("notifies (inApp+teams) for each org that has an anomaly, iterating all orgs", async () => {
+  it("notifies (inApp) for each org that has an anomaly, iterating all orgs", async () => {
     mockDetectRiskAnomaly.mockResolvedValue({
       isAnomaly: true,
       count24h: 5,
@@ -92,9 +92,7 @@ describe("handleRiskAnomalyJob", () => {
     expect(mockNotifyProactive).toHaveBeenCalledTimes(2);
     const [orgId, payload] = mockNotifyProactive.mock.calls[0];
     expect(orgId).toBe(1);
-    expect(payload.channels).toEqual(
-      expect.objectContaining({ inApp: true, teams: expect.anything() }),
-    );
+    expect(payload.channels).toEqual(expect.objectContaining({ inApp: true }));
   });
 
   it("does NOT notify when there is no anomaly", async () => {
@@ -113,7 +111,7 @@ describe("handleRiskAnomalyJob", () => {
 });
 
 describe("handleComplianceScoreJob", () => {
-  it("notifies (slack+teams) per org when a compliance drop is detected", async () => {
+  it("notifies (slack) per org when a compliance drop is detected", async () => {
     mockDetectComplianceDrop.mockResolvedValue([
       { framework_type: "ISO 42001", latest_score: 70, previous_score: 80, drop: 10 },
     ]);
@@ -124,9 +122,7 @@ describe("handleComplianceScoreJob", () => {
     expect(mockDetectComplianceDrop).toHaveBeenCalledTimes(2);
     expect(mockNotifyProactive).toHaveBeenCalledTimes(2);
     const [, payload] = mockNotifyProactive.mock.calls[0];
-    expect(payload.channels).toEqual(
-      expect.objectContaining({ slack: expect.anything(), teams: expect.anything() }),
-    );
+    expect(payload.channels).toEqual(expect.objectContaining({ slack: expect.anything() }));
   });
 
   it("does NOT notify when no framework dropped", async () => {
@@ -139,7 +135,7 @@ describe("handleComplianceScoreJob", () => {
 });
 
 describe("handleTaskOverdueJob", () => {
-  it("notifies (slack+teams) per org when overdue tasks exist", async () => {
+  it("notifies (slack) per org when overdue tasks exist", async () => {
     mockFindOverdueTasks.mockResolvedValue([{ id: 11 }, { id: 12 }]);
 
     await handleTaskOverdueJob();
@@ -148,9 +144,7 @@ describe("handleTaskOverdueJob", () => {
     expect(mockFindOverdueTasks).toHaveBeenCalledTimes(2);
     expect(mockNotifyProactive).toHaveBeenCalledTimes(2);
     const [, payload] = mockNotifyProactive.mock.calls[0];
-    expect(payload.channels).toEqual(
-      expect.objectContaining({ slack: expect.anything(), teams: expect.anything() }),
-    );
+    expect(payload.channels).toEqual(expect.objectContaining({ slack: expect.anything() }));
   });
 
   it("does NOT notify when there are no overdue tasks", async () => {
@@ -163,7 +157,7 @@ describe("handleTaskOverdueJob", () => {
 });
 
 describe("handleWeeklyDigestJob", () => {
-  it("notifies (inApp+email+slack+teams) for every org", async () => {
+  it("notifies (inApp+email+slack) for every org", async () => {
     mockBuildWeeklyDigest.mockResolvedValue({
       openRisks: 3,
       overdueTasks: [],
@@ -182,7 +176,6 @@ describe("handleWeeklyDigestJob", () => {
         inApp: true,
         email: expect.anything(),
         slack: expect.anything(),
-        teams: expect.anything(),
       }),
     );
   });

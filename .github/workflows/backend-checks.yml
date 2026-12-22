@@ -12,12 +12,18 @@ on:
       - "Servers/**"
       - ".github/workflows/backend-checks.yml"
       - "scripts/security/**"
+      # New organization tables there must reach the org scope table list.
+      - "AIGateway/src/database/migrations/**"
+      - "EvalServer/src/database/migrations/**"
   push:
     branches: ["master", "develop"]
     paths:
       - "Servers/**"
       - ".github/workflows/backend-checks.yml"
       - "scripts/security/**"
+      # New organization tables there must reach the org scope table list.
+      - "AIGateway/src/database/migrations/**"
+      - "EvalServer/src/database/migrations/**"
   # Nightly full run on develop. A push to develop runs only the quick checks
   # (the PR already ran the database suites and the coverage gate), so this is
   # what catches two PRs that pass alone but break together.
@@ -144,6 +150,13 @@ jobs:
       - name: API documentation drift check
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run check:api-drift
+
+      # Database access on a table with organization_id has to name the
+      # organization. Static (no database): fails only on findings that are
+      # not in scripts/orgScope/orgScopedQueries.baseline.json.
+      - name: Organization scope check (queries on org tables)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run check:org-scope
 
       - name: Dependency vulnerability audit
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -293,6 +306,11 @@ jobs:
       # policyClauses.rls sets RLS_ENFORCEMENT_ENABLED itself before the database
       # module loads (like tenant-isolation/rls.enforcement), so it runs with
       # RLS on here although this job's matrix leg is RLS off.
+      # The batched read and write suites (batchedWrites, hotlist.batchReads,
+      # pageLoadReads, ...) compare the batched queries with the per-row ones they
+      # replaced, and the link and visibility suites (ceMarkingLinks, nistRiskLinks,
+      # trustCentreVisibility, ...) check organization scoping. Both need real SQL.
+      #
       # (#4617-10) Cross-tenant suites that live at tests/integration/ root —
       # login, projects, tasks, vendors and governance-os.cross-tenant — are
       # matched by the alternation below (previously only approval-workflows
@@ -302,7 +320,7 @@ jobs:
       - name: Run database-backed regression suites
         if: matrix.suite == 'regression-suites'
         run: |
-          npm run test:integration -- --testPathPatterns='tests/integration/(login|projects|tasks|vendors|workflow-audit-log|user-deletion-fks|reporting-rls-policies|report-run-visibility|framework-gap-workflow|report-scope-membership|report-scope-authorization|workflow-approval-gate|audit-ledger-retention|file-manager|approval-workflows|rate-limiting/limiter-wiring|governance-os\.cross-tenant|home-queue-sources|modelWriteRules|modelRiskFormula|modelRiskFormula\.migration|useCaseBundledFrameworks|advisorUseCaseWrites|framework-text-sync|nist-measure-subcategories|scheduled-report-visibility|policyClauses|policyClauses\.rls|copilotUsage\.(connection|teams|purposes|approvals|people|findings|saveStep|sync|syncPrivacy|retention|coverage|notifications))\.test\.ts'
+          npm run test:integration -- --testPathPatterns='tests/integration/(login|projects|tasks|vendors|workflow-audit-log|user-deletion-fks|reporting-rls-policies|report-run-visibility|framework-gap-workflow|report-scope-membership|report-scope-authorization|workflow-approval-gate|audit-ledger-retention|file-manager|approval-workflows|rate-limiting/limiter-wiring|governance-os\.cross-tenant|home-queue-sources|modelWriteRules|modelRiskFormula|modelRiskFormula\.migration|useCaseBundledFrameworks|advisorUseCaseWrites|advisorUseCaseScope|framework-text-sync|nist-measure-subcategories|scheduled-report-visibility|policyClauses|policyClauses\.rls|batchedWrites|bulkActions\.batched|ceMarkingLinks|frameworkBuild\.batched|frameworkRiskLinks\.orgScope|frameworkTrees\.batchReads|governanceActivationAssignees|hotlist\.batchReads|insertRows\.chunks|nistRiskLinks|pageLoadReads|shadowAiRuleRecipients|trustCentreVisibility|writePaths\.batched|copilotUsage\.(connection|teams|purposes|approvals|people|findings|saveStep|sync|syncPrivacy|retention|coverage|notifications|findingsList))\.test\.ts'
 
       # The risk link suites (tests/integration/riskLinks.*.test.ts) used to run
       # only locally, so when c1047bb7c narrowed recompute to derived related_to
@@ -337,6 +355,12 @@ jobs:
       - name: Run schema-drift tenant isolation audit
         if: matrix.suite == 'smoke-and-audit'
         run: npx ts-node scripts/auditTenantIsolationCoverage.ts
+
+      # Needs the same migrated database: every table with organization_id
+      # must be in the list the organization scope check reads.
+      - name: Verify the organization table list is current
+        if: matrix.suite == 'smoke-and-audit'
+        run: npm run check:org-scope -- --verify-tables
 
   # Not on push: the PR already ran it; the nightly run covers develop.
   coverage:

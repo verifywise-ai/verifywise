@@ -14,6 +14,8 @@ import {
 } from "../repository/copilotUsage.repository";
 import { aiAppQueryKeys } from "./useAiApps";
 import { useAuth } from "./useAuth";
+import { COPILOT_COVERAGE_QUERY_KEY } from "./useCopilotCoverage";
+import { COPILOT_FINDINGS_QUERY_KEY } from "./useCopilotFindings";
 
 const usePurposesQueryKey = () => ["copilot-usage-purposes", useAuth().organizationId];
 
@@ -44,6 +46,9 @@ function usePurposesWrite<Input, Result>(
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey });
+      // A finding shows the owner and the policy, and deleting a purpose closes its findings.
+      void queryClient.invalidateQueries({ queryKey: COPILOT_FINDINGS_QUERY_KEY });
+      void queryClient.invalidateQueries({ queryKey: COPILOT_COVERAGE_QUERY_KEY });
     },
   });
 }

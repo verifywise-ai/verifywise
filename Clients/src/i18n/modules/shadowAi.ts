@@ -358,6 +358,52 @@ export const de: Record<string, string> = {
     "Die letzte abgeschlossene Prüfung liegt mehr als 7 Tage zurück. Neue Prompts, die länger als 7 Tage warten, werden übersprungen, daher werden manche möglicherweise nie geprüft.",
   "“Not checked” counts only prompts that were read. Prompts not read yet, and those of people who are not readable, are in neither number.":
     "„Nicht geprüft“ zählt nur Prompts, die gelesen wurden. Noch nicht gelesene Prompts und die von nicht lesbaren Personen sind in keiner der beiden Zahlen enthalten.",
+  "Findings": "Feststellungen",
+  "View findings": "Feststellungen ansehen",
+  "Could not load the findings.": "Die Feststellungen konnten nicht geladen werden.",
+  "No findings yet": "Noch keine Feststellungen",
+  "No open findings": "Keine offenen Feststellungen",
+  "No findings match these filters": "Keine Feststellung passt zu diesen Filtern",
+  "A finding means that prompts of a team matched a sensitive use without an approval. A language model makes the match and can be wrong, so talk to the team first.":
+    "Eine Feststellung bedeutet, dass Prompts eines Teams zu einer sensiblen Nutzung ohne Genehmigung passen. Ein Sprachmodell trifft diese Zuordnung und kann sich irren. Sprechen Sie deshalb zuerst mit dem Team.",
+  "Search sensitive uses or teams": "Sensible Nutzungen oder Teams suchen",
+  "This list holds only the first {count} of {total} findings.":
+    "Diese Liste enthält nur die ersten {count} von {total} Feststellungen.",
+  "Sensitive use": "Sensible Nutzung",
+  "Details of {name}, {team}": "Details zu {name}, {team}",
+  "Fewer than 5": "Weniger als 5",
+  "First seen": "Zuerst gesehen",
+  "The sensitive use was deleted": "Die sensible Nutzung wurde gelöscht",
+  "Dismiss finding": "Feststellung verwerfen",
+  "Select a reason": "Grund auswählen",
+  "The prompts do not match this sensitive use":
+    "Die Prompts passen nicht zu dieser sensiblen Nutzung",
+  "Fictional or test data": "Fiktive Daten oder Testdaten",
+  "Acceptable use": "Zulässige Nutzung",
+  "This closes the finding. VerifyWise keeps checking this sensitive use, so later prompts can open a new one.":
+    "Damit wird die Feststellung geschlossen. VerifyWise prüft diese sensible Nutzung weiter, sodass spätere Prompts eine neue Feststellung auslösen können.",
+  "Could not dismiss the finding. Try again.":
+    "Die Feststellung konnte nicht verworfen werden. Versuchen Sie es erneut.",
+  "The finding was dismissed.": "Die Feststellung wurde verworfen.",
+  "Dismissed: the prompts do not match this sensitive use":
+    "Verworfen: Die Prompts passen nicht zu dieser sensiblen Nutzung",
+  "Dismissed: fictional or test data": "Verworfen: fiktive Daten oder Testdaten",
+  "Dismissed: acceptable use": "Verworfen: zulässige Nutzung",
+  "Dismissed: other reason": "Verworfen: anderer Grund",
+  "Apps": "Apps",
+  "Could not load the details.": "Die Details konnten nicht geladen werden.",
+  "The flagged prompts behind this finding are no longer stored, so apps and employees are not shown.":
+    "Die markierten Prompts zu dieser Feststellung sind nicht mehr gespeichert. Apps und Mitarbeitende werden deshalb nicht angezeigt.",
+  "Apps are not shown because fewer than 5 people were involved.":
+    "Apps werden nicht angezeigt, weil weniger als 5 Personen beteiligt waren.",
+  "Employee names are turned off in Copilot settings.":
+    "Die Namen der Mitarbeitenden sind in den Copilot-Einstellungen ausgeschaltet.",
+  "Apps and employees count only the prompts that are still stored: {count} of {total}.":
+    "Bei Apps und Mitarbeitenden zählen nur die Prompts, die noch gespeichert sind: {count} von {total}.",
+  "Employees": "Mitarbeitende",
+  "Name not known": "Name nicht bekannt",
+  "Their prompts matched this sensitive use. That does not mean that they broke a rule.":
+    "Ihre Prompts passen zu dieser sensiblen Nutzung. Das bedeutet nicht, dass sie gegen eine Regel verstoßen haben.",
 };
 
 export const fr: Record<string, string> = {
@@ -712,6 +758,51 @@ export const fr: Record<string, string> = {
     "La dernière vérification terminée date de plus de 7 jours. Les nouveaux prompts qui attendent plus de 7 jours sont ignorés, certains ne seront donc peut-être jamais vérifiés.",
   "“Not checked” counts only prompts that were read. Prompts not read yet, and those of people who are not readable, are in neither number.":
     "« Non vérifiés » ne compte que les prompts qui ont été lus. Les prompts pas encore lus et ceux des personnes non lisibles ne figurent dans aucun des deux chiffres.",
+  "Findings": "Constats",
+  "View findings": "Voir les constats",
+  "Could not load the findings.": "Impossible de charger les constats.",
+  "No findings yet": "Aucun constat pour l'instant",
+  "No open findings": "Aucun constat ouvert",
+  "No findings match these filters": "Aucun constat ne correspond à ces filtres",
+  "A finding means that prompts of a team matched a sensitive use without an approval. A language model makes the match and can be wrong, so talk to the team first.":
+    "Un constat signifie que des prompts d'une équipe correspondent à un usage sensible sans approbation. C'est un modèle de langage qui fait ce rapprochement et il peut se tromper : parlez d'abord avec l'équipe.",
+  "Search sensitive uses or teams": "Rechercher un usage sensible ou une équipe",
+  "This list holds only the first {count} of {total} findings.":
+    "Cette liste ne contient que les {count} premiers constats sur {total}.",
+  "Sensitive use": "Usage sensible",
+  "Details of {name}, {team}": "Détails de {name}, {team}",
+  "Fewer than 5": "Moins de 5",
+  "First seen": "Vu pour la première fois",
+  "The sensitive use was deleted": "L'usage sensible a été supprimé",
+  "Dismiss finding": "Écarter le constat",
+  "Select a reason": "Sélectionnez un motif",
+  "The prompts do not match this sensitive use":
+    "Les prompts ne correspondent pas à cet usage sensible",
+  "Fictional or test data": "Données fictives ou de test",
+  "Acceptable use": "Usage acceptable",
+  "This closes the finding. VerifyWise keeps checking this sensitive use, so later prompts can open a new one.":
+    "Le constat sera clos. VerifyWise continue de vérifier cet usage sensible : d'autres prompts peuvent donc ouvrir un nouveau constat.",
+  "Could not dismiss the finding. Try again.": "Impossible d'écarter le constat. Réessayez.",
+  "The finding was dismissed.": "Le constat a été écarté.",
+  "Dismissed: the prompts do not match this sensitive use":
+    "Écarté : les prompts ne correspondent pas à cet usage sensible",
+  "Dismissed: fictional or test data": "Écarté : données fictives ou de test",
+  "Dismissed: acceptable use": "Écarté : usage acceptable",
+  "Dismissed: other reason": "Écarté : autre motif",
+  "Apps": "Applications",
+  "Could not load the details.": "Impossible de charger les détails.",
+  "The flagged prompts behind this finding are no longer stored, so apps and employees are not shown.":
+    "Les prompts signalés à l'origine de ce constat ne sont plus enregistrés : les applications et les employés ne sont donc pas affichés.",
+  "Apps are not shown because fewer than 5 people were involved.":
+    "Les applications ne sont pas affichées, car moins de 5 personnes étaient concernées.",
+  "Employee names are turned off in Copilot settings.":
+    "Les noms des employés sont désactivés dans les paramètres de Copilot.",
+  "Apps and employees count only the prompts that are still stored: {count} of {total}.":
+    "Les applications et les employés ne comptent que les prompts encore enregistrés : {count} sur {total}.",
+  "Employees": "Employés",
+  "Name not known": "Nom inconnu",
+  "Their prompts matched this sensitive use. That does not mean that they broke a rule.":
+    "Leurs prompts correspondent à cet usage sensible. Cela ne veut pas dire qu'ils ont enfreint une règle.",
 };
 
 export const es: Record<string, string> = {
@@ -1062,4 +1153,49 @@ export const es: Record<string, string> = {
     "La última comprobación terminada fue hace más de 7 días. Los prompts nuevos que esperan más de 7 días se omiten, así que es posible que algunos nunca se comprueben.",
   "“Not checked” counts only prompts that were read. Prompts not read yet, and those of people who are not readable, are in neither number.":
     "«Sin comprobar» solo cuenta los prompts que se leyeron. Los prompts aún no leídos y los de las personas no legibles no están en ninguna de las dos cifras.",
+  "Findings": "Hallazgos",
+  "View findings": "Ver los hallazgos",
+  "Could not load the findings.": "No se pudieron cargar los hallazgos.",
+  "No findings yet": "Todavía no hay hallazgos",
+  "No open findings": "No hay hallazgos abiertos",
+  "No findings match these filters": "Ningún hallazgo coincide con estos filtros",
+  "A finding means that prompts of a team matched a sensitive use without an approval. A language model makes the match and can be wrong, so talk to the team first.":
+    "Un hallazgo significa que hay prompts de un equipo que coinciden con un uso sensible sin aprobación. La coincidencia la determina un modelo de lenguaje y puede equivocarse, así que hable primero con el equipo.",
+  "Search sensitive uses or teams": "Buscar usos sensibles o equipos",
+  "This list holds only the first {count} of {total} findings.":
+    "Esta lista solo contiene los primeros {count} de {total} hallazgos.",
+  "Sensitive use": "Uso sensible",
+  "Details of {name}, {team}": "Detalles de {name}, {team}",
+  "Fewer than 5": "Menos de 5",
+  "First seen": "Visto por primera vez",
+  "The sensitive use was deleted": "El uso sensible se eliminó",
+  "Dismiss finding": "Descartar hallazgo",
+  "Select a reason": "Seleccione un motivo",
+  "The prompts do not match this sensitive use": "Los prompts no coinciden con este uso sensible",
+  "Fictional or test data": "Datos ficticios o de prueba",
+  "Acceptable use": "Uso aceptable",
+  "This closes the finding. VerifyWise keeps checking this sensitive use, so later prompts can open a new one.":
+    "Esto cierra el hallazgo. VerifyWise sigue comprobando este uso sensible, por lo que otros prompts pueden abrir un hallazgo nuevo.",
+  "Could not dismiss the finding. Try again.":
+    "No se pudo descartar el hallazgo. Inténtelo de nuevo.",
+  "The finding was dismissed.": "El hallazgo se descartó.",
+  "Dismissed: the prompts do not match this sensitive use":
+    "Descartado: los prompts no coinciden con este uso sensible",
+  "Dismissed: fictional or test data": "Descartado: datos ficticios o de prueba",
+  "Dismissed: acceptable use": "Descartado: uso aceptable",
+  "Dismissed: other reason": "Descartado: otro motivo",
+  "Apps": "Aplicaciones",
+  "Could not load the details.": "No se pudieron cargar los detalles.",
+  "The flagged prompts behind this finding are no longer stored, so apps and employees are not shown.":
+    "Los prompts marcados de este hallazgo ya no están guardados, por lo que no se muestran las aplicaciones ni los empleados.",
+  "Apps are not shown because fewer than 5 people were involved.":
+    "No se muestran las aplicaciones porque participaron menos de 5 personas.",
+  "Employee names are turned off in Copilot settings.":
+    "Los nombres de los empleados están desactivados en la configuración de Copilot.",
+  "Apps and employees count only the prompts that are still stored: {count} of {total}.":
+    "Las aplicaciones y los empleados solo cuentan los prompts que siguen guardados: {count} de {total}.",
+  "Employees": "Empleados",
+  "Name not known": "Nombre desconocido",
+  "Their prompts matched this sensitive use. That does not mean that they broke a rule.":
+    "Sus prompts coinciden con este uso sensible. Eso no significa que hayan incumplido una regla.",
 };

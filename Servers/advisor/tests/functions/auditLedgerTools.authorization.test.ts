@@ -79,4 +79,20 @@ describe("audit ledger advisor tools apply auditLedger.super", () => {
       expect(result[rowsKey][0].description).toBe("failed: password=[REDACTED]");
     });
   });
+
+  // Notification entries are frequent; they would crowd the most recent rows
+  // the advisor reads, so fetch_event_logs leaves them out.
+  it("fetch_event_logs leaves notification entries out", async () => {
+    await availableAuditLedgerTools.fetch_event_logs({}, ORG, 5);
+    expect(String(mockQuery.mock.calls[0][0])).toContain("entry_type <> 'notification'");
+  });
+
+  it("get_audit_trail_for_entity keeps notification entries", async () => {
+    await availableAuditLedgerTools.get_audit_trail_for_entity(
+      { entity_type: "risk", entity_id: 3 },
+      ORG,
+      5,
+    );
+    expect(String(mockQuery.mock.calls[0][0])).not.toContain("notification");
+  });
 });

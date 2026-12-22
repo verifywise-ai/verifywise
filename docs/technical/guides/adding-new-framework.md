@@ -1,7 +1,7 @@
 # Adding a New Compliance Framework
 
 This guide covers adding a framework to the **structure registry** in
-`Servers/structures/`. The 25 bundled frameworks (ids 5–28 and 30: SOC 2, GDPR, HIPAA,
+`Servers/structures/`. The 26 bundled frameworks (ids 5–28, 30 and 31: SOC 2, GDPR, HIPAA,
 ...) work this way. A registry framework needs no custom tables, routes,
 controllers or UI. You declare its hierarchy in one TypeScript file, and the
 generic endpoints (`/api/frameworks/:frameworkId/...`) and the generic UI
@@ -18,7 +18,7 @@ generic endpoints (`/api/frameworks/:frameworkId/...`) and the generic UI
 
 | | Core (hand-built) | Registry (structure file) |
 |---|---|---|
-| Frameworks | EU AI Act (1), ISO 42001 (2), ISO 27001 (3), NIST AI RMF (4) | 25 frameworks, ids 5–28 and 30 |
+| Frameworks | EU AI Act (1), ISO 42001 (2), ISO 27001 (3), NIST AI RMF (4) | 26 frameworks, ids 5–28, 30 and 31 |
 | Structure | Hand-written files in `Servers/structures/{EU-AI-Act,ISO-42001,ISO-27001,NIST-AI-RMF}/`, not in the registry | One `*.structure.ts` per framework, listed in `FRAMEWORK_STRUCTURES` |
 | Tables | Bespoke (`controls_eu`, `subclauses_iso`, `subclauses_iso27001`, `nist_ai_rmf_subcategories`, ...) | Generated from the structure's `tables` / `cols` |
 | API | Per-framework routers (`/api/eu-ai-act`, `/api/iso-42001`, `/api/iso-27001`, `/api/nist-ai-rmf`) | Generic `/api/frameworks/:frameworkId/...` |
@@ -161,8 +161,8 @@ Three-level frameworks also set:
 ### 1. Write the structure file
 
 Create `Servers/structures/<Name>/<key>.structure.ts` with a default export.
-Use the next unused id. Ids 1–30 are taken (29 is EU AI Act (organization),
-which is not in the registry), so the next is **31**. Check the
+Use the next unused id. Ids 1–31 are taken (29 is EU AI Act (organization),
+which is not in the registry), so the next is **32**. Check the
 registry and `SELECT max(id) FROM verifywise.frameworks` first. Table names
 must not collide with existing tables.
 
@@ -322,7 +322,7 @@ a title within its clause) and the text it should hold from the TS under
 `Servers/structures`. To change built-in wording, edit the TS, bump the
 `textRevision` of its entry in `builtins.ts`, and run
 `npm run framework-text:record`. The `frameworks` row's description is synced
-for all 28 frameworks (bundled: `seed.description`; built-ins: `description`
+for all 30 frameworks (bundled: `seed.description`; built-ins: `description`
 in `builtins.ts`). Names are never synced, because code looks frameworks up by
 name (for example `WHERE name = 'EU AI Act'` and the client's badge map).
 
@@ -360,6 +360,21 @@ adds `adoption_level` and its CHECK to that framework's level 2 impl table
 read of the framework fails with "column i.adoption_level does not exist".
 The level names come from `Clients/src/application/constants/adoptionLevels.ts`
 and `Servers/services/reporting/adoptionLevel.ts`, which today hold SDAIA's.
+
+## Related requirements (optional)
+
+A framework can list how its requirements relate to other frameworks'
+(OSFI E-23 does, to NIST AI RMF and ISO 42001). The mappings live in code,
+in `<Name>/<key>.related.ts`, registered by framework id in
+`Servers/structures/relatedRequirements.ts`; nothing is stored per
+organization and no migration is needed. They are written per level 1 group
+(`group` is the start of its title) and apply to every requirement in it. A
+requirement finds its group by the code its title starts with ("2.1.4", "A.1"),
+so rewording a title keeps its mappings. `getImplByIdQuery` returns them as
+`related_requirements` (null when none), and the drawer's Cross mappings tab
+shows them above Linked risks. `structures/__tests__/relatedRequirements.test.ts`
+checks every registered framework: each group mapped exactly once and every
+requirement code unique.
 
 ## Checklist
 
