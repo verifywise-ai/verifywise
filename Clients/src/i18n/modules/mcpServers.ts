@@ -86,6 +86,14 @@ export const de: Record<string, string> = {
   "This schema has content outside the parameter list. Read the raw schema below.":
     "Dieses Schema enthält Inhalte außerhalb der Parameterliste. Lesen Sie das Rohschema unten.",
   "Waiting for an Admin to run Discover tools": "Ein Admin muss zuerst „Tools entdecken“ ausführen",
+  "Would have been blocked: tool definition not approved":
+    "Wäre blockiert worden: Tool-Definition nicht genehmigt",
+  "New tool": "Neues Tool",
+  "Tool changed": "Tool geändert",
+  "Tool restored": "Tool wiederhergestellt",
+  "Tool approved": "Tool genehmigt",
+  "Tool rejected": "Tool abgelehnt",
+  "Tool removed": "Tool entfernt",
 };
 
 export const fr: Record<string, string> = {
@@ -175,6 +183,14 @@ export const fr: Record<string, string> = {
     "Ce schéma contient des éléments en dehors de la liste des paramètres. Lisez le schéma brut ci-dessous.",
   "Waiting for an Admin to run Discover tools":
     "En attente qu'un administrateur lance « Découvrir des outils »",
+  "Would have been blocked: tool definition not approved":
+    "Aurait été bloqué : définition de l'outil non approuvée",
+  "New tool": "Nouvel outil",
+  "Tool changed": "Outil modifié",
+  "Tool restored": "Outil rétabli",
+  "Tool approved": "Outil approuvé",
+  "Tool rejected": "Outil rejeté",
+  "Tool removed": "Outil retiré",
 };
 
 export const es: Record<string, string> = {
@@ -265,4 +281,12 @@ export const es: Record<string, string> = {
     "Este esquema tiene contenido fuera de la lista de parámetros. Lee el esquema sin procesar de abajo.",
   "Waiting for an Admin to run Discover tools":
     "A la espera de que un administrador ejecute «Descubrir herramientas»",
+  "Would have been blocked: tool definition not approved":
+    "Habría sido bloqueado: definición de la herramienta no aprobada",
+  "New tool": "Herramienta nueva",
+  "Tool changed": "Herramienta modificada",
+  "Tool restored": "Herramienta restaurada",
+  "Tool approved": "Herramienta aprobada",
+  "Tool rejected": "Herramienta rechazada",
+  "Tool removed": "Herramienta retirada",
 };

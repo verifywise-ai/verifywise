@@ -868,14 +868,6 @@ export const de: Record<string, string> = {
     "Wäre durch die Tool-Rollen dieses Schlüssels blockiert worden",
   "Would have been blocked: arguments did not match the tool's schema":
     "Wäre blockiert worden: Die Argumente entsprachen nicht dem Schema des Tools",
-  "Would have been blocked: tool definition not approved":
-    "Wäre blockiert worden: Tool-Definition nicht genehmigt",
-  "New tool": "Neues Tool",
-  "Tool changed": "Tool geändert",
-  "Tool restored": "Tool wiederhergestellt",
-  "Tool approved": "Tool genehmigt",
-  "Tool rejected": "Tool abgelehnt",
-  "Tool removed": "Tool entfernt",
   "Add tool role": "Tool-Rolle hinzufügen",
   "Edit tool role": "Tool-Rolle bearbeiten",
   "Delete tool role": "Tool-Rolle löschen",
@@ -1848,14 +1840,6 @@ export const fr: Record<string, string> = {
     "Aurait été bloqué par les rôles d'outils de cette clé",
   "Would have been blocked: arguments did not match the tool's schema":
     "Aurait été bloqué : les arguments ne correspondaient pas au schéma de l'outil",
-  "Would have been blocked: tool definition not approved":
-    "Aurait été bloqué : définition de l'outil non approuvée",
-  "New tool": "Nouvel outil",
-  "Tool changed": "Outil modifié",
-  "Tool restored": "Outil rétabli",
-  "Tool approved": "Outil approuvé",
-  "Tool rejected": "Outil rejeté",
-  "Tool removed": "Outil retiré",
   "Add tool role": "Ajouter un rôle d'outils",
   "Edit tool role": "Modifier le rôle d'outils",
   "Delete tool role": "Supprimer le rôle d'outils",
@@ -2821,14 +2805,6 @@ export const es: Record<string, string> = {
     "Habría sido bloqueado por los roles de herramientas de esta clave",
   "Would have been blocked: arguments did not match the tool's schema":
     "Habría sido bloqueado: los argumentos no coincidían con el esquema de la herramienta",
-  "Would have been blocked: tool definition not approved":
-    "Habría sido bloqueado: definición de la herramienta no aprobada",
-  "New tool": "Herramienta nueva",
-  "Tool changed": "Herramienta modificada",
-  "Tool restored": "Herramienta restaurada",
-  "Tool approved": "Herramienta aprobada",
-  "Tool rejected": "Herramienta rechazada",
-  "Tool removed": "Herramienta retirada",
   "Add tool role": "Añadir rol de herramientas",
   "Edit tool role": "Editar rol de herramientas",
   "Delete tool role": "Eliminar rol de herramientas",
