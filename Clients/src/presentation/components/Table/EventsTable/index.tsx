@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import React, { useState, useCallback, useMemo, useEffect } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 import {
   Table,
   TableBody,
@@ -37,14 +37,13 @@ import {
 import { chartTheme } from "../../../themes/chartTheme";
 import StatusBadge from "../../StatusBadge";
 import { pageOfLabel } from "../pageOfLabel";
+import {
+  EVENTS_TABLE_SORTING_KEY,
+  readSavedEventsSort,
+  type EventsTableSort,
+} from "../../../../application/hooks/useEvents";
 
-const EVENTS_TABLE_SORTING_KEY = "verifywise_events_table_sorting";
-
-type SortDirection = "asc" | "desc" | null;
-type SortConfig = {
-  key: string;
-  direction: SortDirection;
-};
+type SortConfig = EventsTableSort;
 
 const SelectorVertical = (props: any) => <ChevronsUpDown size={16} {...props} />;
 
@@ -80,6 +79,7 @@ const EventsTable: React.FC<IEventsTableProps> = ({
   users = [],
   isLoading,
   paginated = true,
+  serverPagination,
 }) => {
   const formatDate = useFormattedDate();
   const theme = useTheme();
@@ -88,23 +88,10 @@ const EventsTable: React.FC<IEventsTableProps> = ({
     getPaginationRowCount("eventTracker", DEFAULT_ROWS_PER_PAGE),
   );
 
-  // Initialize sorting state from localStorage or default to no sorting
-  const [sortConfig, setSortConfig] = useState<SortConfig>(() => {
-    const saved = localStorage.getItem(EVENTS_TABLE_SORTING_KEY);
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {
-        return { key: "", direction: null };
-      }
-    }
-    return { key: "", direction: null };
-  });
-
-  // Save sorting state to localStorage whenever it changes
-  useEffect(() => {
-    localStorage.setItem(EVENTS_TABLE_SORTING_KEY, JSON.stringify(sortConfig));
-  }, [sortConfig]);
+  // Without server pagination the table sorts its own rows and remembers how.
+  // With it, the page owns the sort and the server applies it to every event.
+  const [localSort, setLocalSort] = useState<SortConfig>(readSavedEventsSort);
+  const sortConfig = serverPagination?.sort ?? localSort;
 
   // Format users data like other tables do
   const formattedUsers = useMemo(() => {
@@ -114,36 +101,56 @@ const EventsTable: React.FC<IEventsTableProps> = ({
     }));
   }, [users]);
 
-  const handleChangePage = useCallback((_: unknown, newPage: number) => {
-    setPage(newPage);
-  }, []);
+  const activePage = serverPagination ? serverPagination.page : page;
+  const activeRowsPerPage = serverPagination ? serverPagination.rowsPerPage : rowsPerPage;
 
-  const handleChangeRowsPerPage = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
-    const newRowsPerPage = parseInt(event.target.value, 10);
-    setRowsPerPage(newRowsPerPage);
-    setPaginationRowCount("eventTracker", newRowsPerPage);
-    setPage(0);
-  }, []);
-
-  // Sorting handlers
-  const handleSort = useCallback((columnId: string) => {
-    setSortConfig((prevConfig) => {
-      if (prevConfig.key === columnId) {
-        // Toggle direction if same column, or clear if already descending
-        if (prevConfig.direction === "asc") {
-          return { key: columnId, direction: "desc" };
-        } else if (prevConfig.direction === "desc") {
-          return { key: "", direction: null };
-        }
+  const handleChangePage = useCallback(
+    (_: unknown, newPage: number) => {
+      if (serverPagination) {
+        serverPagination.onPageChange(newPage);
+      } else {
+        setPage(newPage);
       }
-      // New column or first sort
-      return { key: columnId, direction: "asc" };
-    });
-  }, []);
+    },
+    [serverPagination],
+  );
+
+  const handleChangeRowsPerPage = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      const newRowsPerPage = parseInt(event.target.value, 10);
+      if (serverPagination) {
+        serverPagination.onRowsPerPageChange(event);
+      } else {
+        setRowsPerPage(newRowsPerPage);
+        setPaginationRowCount("eventTracker", newRowsPerPage);
+        setPage(0);
+      }
+    },
+    [serverPagination],
+  );
+
+  // Sorting handlers: ascending, then descending, then no sort.
+  const handleSort = useCallback(
+    (columnId: string) => {
+      let next: SortConfig = { key: columnId, direction: "asc" };
+      if (sortConfig.key === columnId) {
+        if (sortConfig.direction === "asc") next = { key: columnId, direction: "desc" };
+        else if (sortConfig.direction === "desc") next = { key: "", direction: null };
+      }
+      if (serverPagination) {
+        serverPagination.onSortChange(next);
+      } else {
+        setLocalSort(next);
+        localStorage.setItem(EVENTS_TABLE_SORTING_KEY, JSON.stringify(next));
+      }
+    },
+    [sortConfig, serverPagination],
+  );
 
   // Sort the events data based on current sort configuration
   const sortedData = useMemo(() => {
-    if (!data || !sortConfig.key || !sortConfig.direction) {
+    // Server-paginated rows arrive sorted; sorting one page here would mislead.
+    if (!data || serverPagination || !sortConfig.key || !sortConfig.direction) {
       return data || [];
     }
 
@@ -201,7 +208,7 @@ const EventsTable: React.FC<IEventsTableProps> = ({
       if (aValue > bValue) return sortConfig.direction === "asc" ? 1 : -1;
       return 0;
     });
-  }, [data, sortConfig, formattedUsers]);
+  }, [data, sortConfig, formattedUsers, serverPagination]);
 
   const tableHeader = useMemo(
     () => (
@@ -275,7 +282,13 @@ const EventsTable: React.FC<IEventsTableProps> = ({
     () => (
       <TableBody>
         {sortedData?.length > 0 ? (
-          sortedData.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage).map((event) => (
+          (serverPagination
+            ? sortedData
+            : sortedData.slice(
+                activePage * activeRowsPerPage,
+                activePage * activeRowsPerPage + activeRowsPerPage,
+              )
+          ).map((event) => (
             <TableRow
               key={event.id}
               sx={{
@@ -370,7 +383,7 @@ const EventsTable: React.FC<IEventsTableProps> = ({
         )}
       </TableBody>
     ),
-    [sortedData, page, rowsPerPage, formattedUsers, formatDate],
+    [sortedData, activePage, activeRowsPerPage, serverPagination, formattedUsers, formatDate],
   );
 
   if (isLoading) {
@@ -417,16 +430,16 @@ const EventsTable: React.FC<IEventsTableProps> = ({
           <TableBody>
             <TableRow>
               <TablePagination
-                count={sortedData?.length ?? 0}
-                page={page}
+                count={serverPagination ? serverPagination.totalCount : (sortedData?.length ?? 0)}
+                page={activePage}
                 onPageChange={handleChangePage}
-                rowsPerPage={rowsPerPage}
-                rowsPerPageOptions={[5, 10, 15, 25]}
+                rowsPerPage={activeRowsPerPage}
+                rowsPerPageOptions={[5, 10, 15, 25, 50]}
                 onRowsPerPageChange={handleChangeRowsPerPage}
                 ActionsComponent={(props) => <TablePaginationActions {...props} />}
                 labelRowsPerPage="Rows per page"
                 labelDisplayedRows={({ page, count }) =>
-                  pageOfLabel(page + 1, Math.max(0, Math.ceil(count / rowsPerPage)))
+                  pageOfLabel(page + 1, Math.max(0, Math.ceil(count / activeRowsPerPage)))
                 }
                 slotProps={{
                   select: {

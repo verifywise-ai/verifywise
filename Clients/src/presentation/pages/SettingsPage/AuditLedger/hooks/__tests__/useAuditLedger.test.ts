@@ -112,33 +112,9 @@ describe("useAuditLedger", () => {
     });
   });
 
-  it("filters entries client-side by searchUser", async () => {
+  it("sends searchUser to the server (debounced) so all ledger pages are filtered", async () => {
     mockGetAuditLedger.mockResolvedValue({
-      entries: [
-        buildEntry({ id: 1, user_name: "Jane", user_surname: "Doe" }),
-        buildEntry({ id: 2, user_name: "John", user_surname: "Smith" }),
-      ],
-      total: 2,
-      limit: 10,
-      offset: 0,
-      hasMore: false,
-    });
-    const { result } = renderHook(() => useAuditLedger());
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-
-    act(() => {
-      result.current.updateFilters({ searchUser: "john" });
-    });
-
-    await waitFor(() => {
-      expect(result.current.entries).toHaveLength(1);
-      expect(result.current.entries[0].user_name).toBe("John");
-    });
-  });
-
-  it("handles missing user_name/surname gracefully when filtering", async () => {
-    mockGetAuditLedger.mockResolvedValue({
-      entries: [buildEntry({ user_name: null, user_surname: null })],
+      entries: [buildEntry({ id: 2, user_name: "John", user_surname: "Smith" })],
       total: 1,
       limit: 10,
       offset: 0,
@@ -148,10 +124,25 @@ describe("useAuditLedger", () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     act(() => {
-      result.current.updateFilters({ searchUser: "nomatch" });
+      result.current.handleChangePage(null, 2);
+    });
+    await waitFor(() => expect(result.current.page).toBe(2));
+
+    act(() => {
+      result.current.updateFilters({ searchUser: "john" });
     });
 
-    await waitFor(() => expect(result.current.entries).toHaveLength(0));
+    await waitFor(
+      () => {
+        expect(mockGetAuditLedger).toHaveBeenLastCalledWith({
+          limit: 10,
+          offset: 0,
+          user_name: "john",
+        });
+      },
+      { timeout: 2_000 },
+    );
+    expect(result.current.page).toBe(0);
   });
 
   it("verifies the ledger successfully", async () => {
