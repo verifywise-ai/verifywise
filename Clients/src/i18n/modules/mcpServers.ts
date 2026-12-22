@@ -64,8 +64,10 @@ export const de: Record<string, string> = {
   "Failed to approve the definitions": "Die Definitionen konnten nicht genehmigt werden",
   "Could not approve {tool}": "{tool} konnte nicht genehmigt werden",
   "Could not reject {tool}": "{tool} konnte nicht abgelehnt werden",
-  "The server's definition differs from the approved one in a way this comparison cannot show. Compare the raw text below before approving.":
-    "Die Definition des Servers weicht in einer Weise von der genehmigten ab, die dieser Vergleich nicht zeigen kann. Vergleichen Sie vor der Genehmigung den Rohtext unten.",
+  "The server's definition differs from the approved one in a way this screen cannot show. The two versions can look identical, raw text included. This happens with number formatting such as 1 and 1.0. Reject it unless you trust this server.":
+    "Die Definition des Servers unterscheidet sich von der genehmigten auf eine Weise, die dieser Bildschirm nicht zeigen kann. Die beiden Versionen können identisch aussehen, auch im Rohtext. Das passiert bei der Schreibweise von Zahlen, etwa 1 und 1.0. Lehnen Sie sie ab, es sei denn, Sie vertrauen diesem Server.",
+  "Server approved. Its tools could not be read: {error}. Run Discover tools to try again.":
+    "Server genehmigt. Seine Tools konnten nicht gelesen werden: {error}. Führen Sie „Tools entdecken“ aus, um es erneut zu versuchen.",
   "and {count} more parameter, see the raw text": "und {count} weiterer Parameter, siehe Rohtext",
   "and {count} more parameters, see the raw text": "und {count} weitere Parameter, siehe Rohtext",
   "{count} lines, scroll to read all": "{count} Zeilen, zum vollständigen Lesen scrollen",
@@ -149,8 +151,10 @@ export const fr: Record<string, string> = {
   "Failed to approve the definitions": "Impossible d'approuver les définitions",
   "Could not approve {tool}": "Impossible d'approuver {tool}",
   "Could not reject {tool}": "Impossible de rejeter {tool}",
-  "The server's definition differs from the approved one in a way this comparison cannot show. Compare the raw text below before approving.":
-    "La définition du serveur diffère de celle approuvée d'une manière que cette comparaison ne peut pas montrer. Comparez le texte brut ci-dessous avant d'approuver.",
+  "The server's definition differs from the approved one in a way this screen cannot show. The two versions can look identical, raw text included. This happens with number formatting such as 1 and 1.0. Reject it unless you trust this server.":
+    "La définition du serveur diffère de celle approuvée d'une manière que cet écran ne peut pas montrer. Les deux versions peuvent sembler identiques, texte brut compris. Cela arrive avec l'écriture des nombres, comme 1 et 1.0. Rejetez-la, sauf si vous faites confiance à ce serveur.",
+  "Server approved. Its tools could not be read: {error}. Run Discover tools to try again.":
+    "Serveur approuvé. Ses outils n'ont pas pu être lus : {error}. Lancez « Découvrir des outils » pour réessayer.",
   "and {count} more parameter, see the raw text": "et {count} autre paramètre, voir le texte brut",
   "and {count} more parameters, see the raw text":
     "et {count} autres paramètres, voir le texte brut",
@@ -236,8 +240,10 @@ export const es: Record<string, string> = {
   "Failed to approve the definitions": "No se pudieron aprobar las definiciones",
   "Could not approve {tool}": "No se pudo aprobar {tool}",
   "Could not reject {tool}": "No se pudo rechazar {tool}",
-  "The server's definition differs from the approved one in a way this comparison cannot show. Compare the raw text below before approving.":
-    "La definición del servidor difiere de la aprobada de una forma que esta comparación no puede mostrar. Compara el texto sin procesar de abajo antes de aprobar.",
+  "The server's definition differs from the approved one in a way this screen cannot show. The two versions can look identical, raw text included. This happens with number formatting such as 1 and 1.0. Reject it unless you trust this server.":
+    "La definición del servidor difiere de la aprobada de una forma que esta pantalla no puede mostrar. Las dos versiones pueden parecer idénticas, incluso en el texto sin procesar. Ocurre con el formato de los números, como 1 y 1.0. Recházala, salvo que confíes en este servidor.",
+  "Server approved. Its tools could not be read: {error}. Run Discover tools to try again.":
+    "Servidor aprobado. No se pudieron leer sus herramientas: {error}. Ejecuta «Descubrir herramientas» para volver a intentarlo.",
   "and {count} more parameter, see the raw text":
     "y {count} parámetro más, consulta el texto sin procesar",
   "and {count} more parameters, see the raw text":

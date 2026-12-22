@@ -31,8 +31,10 @@ const KEYS_BY_ROUTE: Record<string, string[]> = {
     "Waiting for an Admin to run Discover tools",
     "{count} tool needs review",
     "{count} tools need review",
+    "Server approved. Its tools could not be read: {error}. Run Discover tools to try again.",
   ],
   "/ai-gateway/mcp/tools": [
+    "The server's definition differs from the approved one in a way this screen cannot show. The two versions can look identical, raw text included. This happens with number formatting such as 1 and 1.0. Reject it unless you trust this server.",
     "Accepted at upgrade",
     "This tool was already in use when definition checks were turned on. Nobody reviewed its definition.",
   ],

@@ -1487,6 +1487,20 @@ describe("MCPServersPage tool definition checks", () => {
     else expect(screen.queryByText(/needs? review/)).not.toBeInTheDocument();
   });
 
+  it("warns when the tools of an approved server could not be read", async () => {
+    mockPost.mockResolvedValue({
+      data: { discovery: { status: "failed", tools_discovered: 0, error: "<b>No</b> tool list" } },
+    });
+    await load({ approval_status: "pending_review" });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(
+      await screen.findByText(
+        "Server approved. Its tools could not be read: <b>No</b> tool list. Run Discover tools to try again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Server approved")).not.toBeInTheDocument();
+  });
+
   it("marks only a server on the alert setting", async () => {
     mockGet.mockResolvedValue({
       data: {

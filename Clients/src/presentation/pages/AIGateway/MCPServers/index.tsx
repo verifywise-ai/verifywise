@@ -590,13 +590,25 @@ export default function MCPServersPage() {
       const res = await request();
       // Approving a server discovers its tools; some may need review.
       const discovery: Discovery | undefined = res?.data?.discovery;
-      showAlert(
-        "success",
-        successTitle,
-        discovery && reviewSummary(t, discovery.review)
-          ? discoveryBody(t, discovery.tools_discovered, discovery.changes, discovery.review)
-          : undefined,
-      );
+      if (discovery?.status === "failed") {
+        // Only the reply to an approval has a discovery.
+        const message = t(
+          "Server approved. Its tools could not be read: {error}. Run Discover tools to try again.",
+        );
+        showAlert(
+          "warning",
+          "",
+          fill(message, { error: discovery.error || t("Discovery failed") }),
+        );
+      } else {
+        showAlert(
+          "success",
+          successTitle,
+          discovery && reviewSummary(t, discovery.review)
+            ? discoveryBody(t, discovery.tools_discovered, discovery.changes, discovery.review)
+            : undefined,
+        );
+      }
     } catch (err: any) {
       showAlert("error", failureTitle, getGatewayErrorText(err, failureTitle));
     }

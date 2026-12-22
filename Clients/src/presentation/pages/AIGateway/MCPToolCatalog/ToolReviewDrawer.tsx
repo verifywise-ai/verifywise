@@ -212,8 +212,8 @@ function Parameters({
     () => !oneSided && schemaChangedElsewhere(before, after),
     [oneSided, before, after],
   );
-  const [showRaw, setShowRaw] = useState(openRaw || unlistedContent || elsewhere);
   const unlisted = changes.length - MAX_LISTED_PARAMS;
+  const [showRaw, setShowRaw] = useState(openRaw || unlistedContent || elsewhere || unlisted > 0);
 
   return (
     <Stack gap="12px">
@@ -236,7 +236,7 @@ function Parameters({
         );
       })}
       {unlisted > 0 && (
-        <Typography sx={noteSx}>
+        <WarningNote>
           {fill(
             t(
               pluralKey(
@@ -248,7 +248,7 @@ function Parameters({
             ),
             { count: unlisted },
           )}
-        </Typography>
+        </WarningNote>
       )}
       {unlistedContent && (
         <WarningNote>
@@ -393,7 +393,7 @@ function ReviewContent({
         {invisibleChange && (
           <WarningNote>
             {t(
-              "The server's definition differs from the approved one in a way this comparison cannot show. Compare the raw text below before approving.",
+              "The server's definition differs from the approved one in a way this screen cannot show. The two versions can look identical, raw text included. This happens with number formatting such as 1 and 1.0. Reject it unless you trust this server.",
             )}
           </WarningNote>
         )}

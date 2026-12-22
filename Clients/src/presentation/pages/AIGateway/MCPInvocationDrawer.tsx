@@ -190,14 +190,18 @@ export default function MCPInvocationDrawer({ logId, open, onClose }: Invocation
             </Typography>
           )}
 
-          <Box>
-            <Typography sx={labelSx}>Tool use ID</Typography>
-            <Typography sx={{ fontSize: 12, fontFamily: "monospace", wordBreak: "break-all" }}>
-              {row.tool_use_id || "—"}
-            </Typography>
-          </Box>
+          {(!isDefinitionRow || row.tool_use_id) && (
+            <>
+              <Box>
+                <Typography sx={labelSx}>Tool use ID</Typography>
+                <Typography sx={{ fontSize: 12, fontFamily: "monospace", wordBreak: "break-all" }}>
+                  {row.tool_use_id || "—"}
+                </Typography>
+              </Box>
 
-          <Divider />
+              <Divider />
+            </>
+          )}
 
           {(!isDefinitionRow || hasArguments) && (
             <>
@@ -232,26 +236,30 @@ export default function MCPInvocationDrawer({ logId, open, onClose }: Invocation
             </>
           )}
 
-          <Box>
-            <Typography sx={labelSx}>Events</Typography>
-            <Stack gap="6px">
-              {(row.events || []).map((e: InvocationEvent, i: number) => (
-                <Stack key={i} direction="row" justifyContent="space-between" gap="12px">
-                  <Typography sx={{ fontSize: 12 }}>
-                    {tr(formatMcpEventType(e.type))}
-                    {e.detail ? ` · ${e.detail}` : ""}
-                  </Typography>
-                  <Typography
-                    sx={{ fontSize: 12, color: palette.text.tertiary, whiteSpace: "nowrap" }}
-                  >
-                    {formatDate(e.at)}
-                  </Typography>
+          {(!isDefinitionRow || (row.events ?? []).length > 0) && (
+            <>
+              <Box>
+                <Typography sx={labelSx}>Events</Typography>
+                <Stack gap="6px">
+                  {(row.events || []).map((e: InvocationEvent, i: number) => (
+                    <Stack key={i} direction="row" justifyContent="space-between" gap="12px">
+                      <Typography sx={{ fontSize: 12 }}>
+                        {tr(formatMcpEventType(e.type))}
+                        {e.detail ? ` · ${e.detail}` : ""}
+                      </Typography>
+                      <Typography
+                        sx={{ fontSize: 12, color: palette.text.tertiary, whiteSpace: "nowrap" }}
+                      >
+                        {formatDate(e.at)}
+                      </Typography>
+                    </Stack>
+                  ))}
                 </Stack>
-              ))}
-            </Stack>
-          </Box>
+              </Box>
 
-          <Divider />
+              <Divider />
+            </>
+          )}
 
           <Box>
             <Box

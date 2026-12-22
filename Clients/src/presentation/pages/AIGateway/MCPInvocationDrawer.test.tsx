@@ -86,6 +86,8 @@ describe("MCPInvocationDrawer", () => {
       screen.getByText("Definition approved by Sam Lee: search_docs (ab12cd34)"),
     ).toBeInTheDocument();
     expect(screen.queryByText("Arguments")).not.toBeInTheDocument();
+    expect(screen.queryByText("Tool use ID")).not.toBeInTheDocument();
+    expect(screen.queryByText("Events")).not.toBeInTheDocument();
     expect(screen.queryByText("Result")).not.toBeInTheDocument();
     expect(screen.queryByText(/No result captured/)).not.toBeInTheDocument();
   });
@@ -133,6 +135,7 @@ describe("MCPInvocationDrawer", () => {
       expect(screen.getByText("search_docs")).toBeInTheDocument();
     });
 
+    expect(screen.getByText("Tool use ID")).toBeInTheDocument();
     expect(screen.getByText("—")).toBeInTheDocument();
     expect(screen.getByText("— · —")).toBeInTheDocument();
   });
