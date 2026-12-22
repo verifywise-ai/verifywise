@@ -801,7 +801,7 @@ export default function MCPServersPage() {
               { label: "Health", width: 170 },
               { label: "Tools", width: 180 },
               { label: "Endpoint" },
-              { label: "Added", width: 200 },
+              { label: "Added", width: 110 },
               { label: "Active", width: 80, align: "center" },
               { label: "", width: 90, align: "right" },
             ]}
