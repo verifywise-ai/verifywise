@@ -398,7 +398,10 @@ class TestInputScan:
 
 # ─── MCP proxy tools/call ────────────────────────────────────────────────────
 
-TOOL = {"id": 3, "server_id": 7, "server_slug": "srv", "url": "https://mcp.example/mcp", "auth_type": "none", "auth_config": {}}
+TOOL = {
+    "id": 3, "server_id": 7, "server_slug": "srv", "url": "https://mcp.example/mcp",
+    "auth_type": "none", "auth_config": {}, "review_state": "approved",
+}
 
 
 def _key(mode="enforce", **over):

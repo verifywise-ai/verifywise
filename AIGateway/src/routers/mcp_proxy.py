@@ -67,7 +67,7 @@ from services.mcp_proxy_service import (
     forward_tool_call,
 )
 from services.mcp_tool_access import reachable, tool_access_denial
-from services.mcp_tool_definitions import REJECTED, definition_block, definition_refusal
+from services.mcp_tool_definitions import REJECTED, definition_block, definition_refusal, owns_name
 from services.mcp_tool_names import name_map
 from services.mcp_token_service import TokenError, is_token_error_message, note_token_outcome
 from services.mcp_session import create_session, get_backend_session, set_backend_session
@@ -233,17 +233,18 @@ async def mcp_jsonrpc(request: Request):
     # ── tools/list ──────────────────────────────────────────────────────
     if method == "tools/list":
         monitor = is_monitor(agent_key)
-        # Tools whose definition is not approved are dropped before names are
-        # settled, as in resolve_tool, so they never win a name collision.
+        # As in resolve_tool: a held tool that was approved before keeps its
+        # name reserved (not listed, not given to another tool), one that was
+        # never approved takes no name.
         all_tools = [
-            t
-            for t in await get_all_tools(org_id, active_servers_only=True)
-            if definition_refusal(t, monitor) is None
+            t for t in await get_all_tools(org_id, active_servers_only=True) if owns_name(t)
         ]
         roles = await _key_roles(agent_key)
 
         def visible(t: dict) -> bool:
-            # A monitor-only key sees every remaining tool: its tool lists, server scope
+            if definition_refusal(t, monitor):
+                return False
+            # A monitor-only key sees every other tool: its tool lists, server scope
             # and roles are evaluated and recorded per call (tools/call), not
             # enforced. An enforce key sees what tools/call lets it call.
             return monitor or reachable(agent_key, roles, t)

@@ -41,6 +41,7 @@ TOOL = {
     "auth_type": "none",
     "auth_config": {},
     "requires_approval": False,
+    "review_state": "approved",
 }
 
 

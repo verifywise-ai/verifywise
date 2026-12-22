@@ -19,6 +19,7 @@ from conftest import FakeSession, make_get_db
 from services.guardrail_service import ScanResult
 from services.mcp_guardrail_service import InputRules
 from services.mcp_tool_definitions import definition_block, definition_refusal
+from services.mcp_tool_names import exposed_name
 
 pytestmark = pytest.mark.asyncio
 
@@ -202,10 +203,14 @@ class TestRules:
     async def test_definition_block(self, state, mode, hold, expected):
         assert definition_block(_tool(1, "a", "search", 1, state, mode, hold)) == expected
 
-    async def test_defaults_for_callers_outside_the_proxy(self):
-        assert definition_block({}) is None
-        # A missing server mode counts as hold.
-        assert definition_block({"review_state": "changed"}) == "changed"
+    async def test_missing_review_columns_hold_the_tool(self):
+        assert definition_block({}) == "new"
+        assert definition_block({"review_state": None}) == "new"
+        assert definition_refusal({}, monitor=True) == "new"
+        changed = {"review_state": "changed"}
+        assert definition_block({**changed, "hold_on_change": False}) == "changed"
+        assert definition_block({**changed, "on_tool_change": "alert"}) == "changed"
+        assert definition_block({"review_state": "approved"}) is None
 
     async def test_monitor_key_is_refused_only_without_an_approved_definition(self):
         changed = _tool(1, "a", "search", 1, "changed")
@@ -243,13 +248,6 @@ class TestList:
         assert [t["name"] for t in tools] == ["a-changed", "a-rejected"]
         assert tools[0]["description"] == "approved changed"
         assert tools[0]["inputSchema"] == SCHEMA
-
-    async def test_blocked_tool_does_not_take_an_exposed_name(self, fakes):
-        # Both are exposed as "a-b-c"; the longer slug would win.
-        fakes.tools = [_tool(1, "a", "b-c", 1), _tool(2, "a-b", "c", 2, "new")]
-        assert await _listed() == ["a-b-c"]
-        assert "result" in await _call("a-b-c")
-        assert fakes.forwarded[0]["server_url"] == "https://a.test/mcp"
 
 
 class TestCall:
@@ -318,6 +316,17 @@ class TestMonitorCall:
         assert await _listed() == []
         _assert_refused(fakes, await _call("a-search"), message, state)
 
+    async def test_access_denial_and_never_approved_refuse_once(self, fakes):
+        fakes.key = _key("monitor", blocked_tools=["search"])
+        fakes.tools = [_tool(1, "a", "search", 1, "new")]
+        # One blocked row for the definition; the would-be access denial stays
+        # visible in its events.
+        _assert_refused(fakes, await _call("a-search"), WAITING, "new")
+        (event,) = fakes.audits[0]["events"]
+        assert event["type"] == "would_block"
+        assert event["source"] == "tool_acl"
+        assert event["detail"] == "Agent key blocks tool: a-search"
+
 
 class TestNameLookup:
     @pytest.mark.parametrize("state", ["new", "changed", "rejected"])
@@ -351,15 +360,6 @@ class TestNameLookup:
         assert body["error"] == {"code": -32003, "message": "Tool not allowed: search"}
         assert fakes.audits[0]["server_id"] == 1
 
-    async def test_exposed_name_of_a_held_tool_yields_to_a_usable_bare_name(self, fakes):
-        fakes.tools = [_tool(1, "a", "search", 1, "new"), _tool(2, "b", "a-search", 2)]
-        assert "result" in await _call("a-search")
-        assert fakes.forwarded[0]["server_url"] == "https://b.test/mcp"
-
-    async def test_exposed_name_collision_between_held_tools_is_refused(self, fakes):
-        fakes.tools = [_tool(1, "a", "b-c", 1, "new"), _tool(2, "a-b", "c", 2, "changed")]
-        _assert_refused(fakes, await _call("a-b-c"), WAITING, "changed", server_id=2)
-
     async def test_monitor_key_prefers_a_tool_with_an_approved_definition(self, fakes):
         fakes.key = _key("monitor")
         fakes.tools = [_tool(1, "a", "search", 1, "new"), _tool(2, "b", "search", 2, "changed")]
@@ -377,9 +377,96 @@ class TestNameLookup:
         assert body["error"]["message"].endswith("call one of: a-search, b-search")
 
 
+class TestExposedNames:
+    """A call that names a tool with its server prefix gets that tool or a
+    refusal, never another server's tool. What is listed can be called and
+    reaches the tool it was listed for."""
+
+    async def _assert_listed_is_callable(self, fakes, expected):
+        """expected: listed name -> the server its call must reach."""
+        assert await _listed() == list(expected)
+        for name, slug in expected.items():
+            fakes.forwarded.clear()
+            assert "result" in await _call(name)
+            assert fakes.forwarded[0]["server_url"] == f"https://{slug}.test/mcp"
+        for spy in (fakes.rate, fakes.check_arguments, fakes.scan):
+            spy.reset_mock()
+        fakes.forwarded.clear()
+        fakes.audits.clear()
+
+    @pytest.mark.parametrize("state,message", [("changed", WAITING), ("rejected", REJECTED)])
+    async def test_held_tool_is_not_replaced_by_a_matching_bare_name(self, fakes, state, message):
+        # Server b names its tool like the exposed name of a's tool.
+        fakes.tools = [_tool(1, "a", "search", 1, state), _tool(2, "b", "a-search", 2)]
+        await self._assert_listed_is_callable(fakes, {"b-a-search": "b"})
+        _assert_refused(fakes, await _call("a-search"), message, state)
+
+    @pytest.mark.parametrize("state,message", [("changed", WAITING), ("rejected", REJECTED)])
+    async def test_held_tool_keeps_a_collided_name(self, fakes, state, message):
+        # Both are exposed as "a-b-c"; the longer slug owns the name.
+        fakes.tools = [_tool(1, "a", "b-c", 1), _tool(2, "a-b", "c", 2, state)]
+        # Listed as it was while a-b's tool was still approved.
+        await self._assert_listed_is_callable(fakes, {"b-c": "a"})
+        _assert_refused(fakes, await _call("a-b-c"), message, state, server_id=2)
+
+    async def test_loser_is_listed_the_same_before_and_after_the_change(self, fakes):
+        fakes.tools = [_tool(1, "a", "b-c", 1), _tool(2, "a-b", "c", 2)]
+        assert await _listed() == ["b-c", "a-b-c"]
+        fakes.tools[1] = _tool(2, "a-b", "c", 2, "changed")
+        assert await _listed() == ["b-c"]
+
+    async def test_loser_whose_bare_name_is_reserved_is_not_listed(self, fakes):
+        # "a-b-c" is exposed by held a-b/c and wanted by a/b-c; the bare name
+        # "b-c" is the exposed name of held b/c.
+        fakes.tools = [
+            _tool(1, "a", "b-c", 1), _tool(2, "a-b", "c", 2, "changed"), _tool(3, "b", "c", 3, "changed"),
+        ]
+        assert await _listed() == []
+        _assert_refused(fakes, await _call("b-c"), WAITING, "changed", server_id=3)
+
+    @pytest.mark.parametrize("state", ["new", "rejected"])
+    async def test_never_approved_tool_yields_to_a_bare_name(self, fakes, state):
+        fakes.tools = [
+            _tool(1, "a", "search", 1, state, approved_definition_id=None), _tool(2, "b", "a-search", 2),
+        ]
+        await self._assert_listed_is_callable(fakes, {"b-a-search": "b"})
+        assert "result" in await _call("a-search")
+        assert fakes.forwarded[0]["server_url"] == "https://b.test/mcp"
+
+    @pytest.mark.parametrize("state", ["new", "rejected"])
+    async def test_never_approved_tool_yields_a_collided_name(self, fakes, state):
+        fakes.tools = [
+            _tool(1, "a", "b-c", 1), _tool(2, "a-b", "c", 2, state, approved_definition_id=None),
+        ]
+        await self._assert_listed_is_callable(fakes, {"a-b-c": "a"})
+
+    async def test_never_approved_tool_yields_to_the_held_owner_of_the_name(self, fakes):
+        # a-b/c is new and yields; "a-b-c" then belongs to a/b-c, which is held,
+        # so the call is refused and not sent to z's tool of that bare name.
+        fakes.tools = [
+            _tool(1, "a", "b-c", 1, "changed"),
+            _tool(2, "a-b", "c", 2, "new"),
+            _tool(3, "z", "a-b-c", 3),
+        ]
+        await self._assert_listed_is_callable(fakes, {"z-a-b-c": "z"})
+        _assert_refused(fakes, await _call("a-b-c"), WAITING, "changed", server_id=1)
+
+    async def test_monitor_key_still_runs_the_changed_owner_of_the_name(self, fakes):
+        fakes.key = _key("monitor")
+        fakes.tools = [_tool(1, "a", "search", 1, "changed"), _tool(2, "b", "a-search", 2)]
+        await self._assert_listed_is_callable(fakes, {"a-search": "a", "b-a-search": "b"})
+
+    async def test_shortened_name_of_a_held_tool_is_refused(self, fakes):
+        slug, bare = "analytics-warehouse-production", "summarise_quarterly_revenue_by_region_and_line"
+        name = exposed_name(slug, bare)
+        assert len(name) == 64 and name != f"{slug}-{bare}"
+        fakes.tools = [_tool(1, slug, bare, 1, "changed"), _tool(2, "b", name, 2)]
+        _assert_refused(fakes, await _call(name), WAITING, "changed")
+
+
 class TestQueries:
-    """definition_block has defaults, so a query that forgets a column would
-    open held tools. Every query that feeds the proxy selects them."""
+    """Every query that feeds the proxy selects the review columns; without
+    them definition_block would hold every tool."""
 
     async def _sql(self, monkeypatch, module, call):
         class Session(FakeSession):
@@ -411,6 +498,7 @@ class TestQueries:
         for column in REVIEW_COLUMNS:
             assert column in selected
         assert "t.organization_id = :org_id" in sql
+        assert "s.organization_id = :org_id" in sql
         assert params["org_id"] == 1
 
     async def test_resolve_tool_selects_the_review_columns(self, monkeypatch):

@@ -377,6 +377,7 @@ class TestUnsafeServerUrlOnToolCall:
             return {
                 "id": 5, "tool_name": "search", "server_id": 9, "server_slug": "meta",
                 "url": "http://169.254.169.254/", "requires_approval": False,
+                "review_state": "approved",
             }
 
         async def audit(**kwargs):

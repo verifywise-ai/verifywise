@@ -27,6 +27,7 @@ from services.mcp_tool_definitions import (
     block_reason,
     definition_refusal,
     matches_legacy,
+    owns_name,
     review_state,
 )
 from services.mcp_tool_names import exposed_name, name_map
@@ -173,10 +174,13 @@ async def resolve_tool(
     it can reach none, a single carrier is still returned (the caller refuses
     with the reason); several are "not found", so no out-of-scope name leaks.
 
-    A tool whose definition is not approved (definition_refusal, which depends
-    on whether the key is monitor-only) answers only when no tool the key could
-    run does, so the caller can refuse and log it. It never makes a name
-    ambiguous and never wins a collision against a usable tool.
+    Tools whose definition is not approved (definition_refusal, which depends
+    on whether the key is monitor-only) are returned for the caller to refuse
+    and log. An exposed name stays with the tool that owned it: held or not, it
+    is returned and the call never moves to another tool. A tool that was never
+    approved owns no name and yields. For a bare name, a held or blocked tool
+    answers only when no tool the key could run does, so it never makes the
+    name ambiguous.
     Raises ValueError when nothing matches, AmbiguousToolName when several
     reachable tools do.
     """
@@ -209,11 +213,11 @@ async def resolve_tool(
         )
         rows = [dict(r) for r in result.mappings().all()]
 
-    usable = [r for r in rows if definition_refusal(r, monitor) is None]
-    match = name_map(usable).get(requested)
+    match = name_map([r for r in rows if owns_name(r)]).get(requested)
     if match is not None:
         return match
-    usable_bare = [r for r in usable if r["tool_name"] == requested]
+    bare = [r for r in rows if r["tool_name"] == requested]
+    usable_bare = [r for r in bare if definition_refusal(r, monitor) is None]
     candidates = [r for r in usable_bare if reachable(r)]
     if len(candidates) == 1:
         return candidates[0]
@@ -224,11 +228,10 @@ async def resolve_tool(
 
     # Nothing the key could run. A held or blocked tool is returned so the
     # definition check refuses it with its reason; with several, the first.
-    blocked = [r for r in rows if definition_refusal(r, monitor) is not None]
-    match = name_map(blocked).get(requested)
+    match = name_map(rows).get(requested)
     if match is not None:
         return match
-    blocked_bare = [r for r in blocked if r["tool_name"] == requested]
+    blocked_bare = [r for r in bare if definition_refusal(r, monitor) is not None]
     for r in blocked_bare:
         if reachable(r):
             return r

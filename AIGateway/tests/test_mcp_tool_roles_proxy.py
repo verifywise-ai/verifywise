@@ -46,6 +46,7 @@ def _tool(id, slug, name, server_id, risk="low", **over):
         "url": f"https://{slug}.example/mcp",
         "auth_type": "none",
         "auth_config": {},
+        "review_state": "approved",
     }
     row.update(over)
     return row

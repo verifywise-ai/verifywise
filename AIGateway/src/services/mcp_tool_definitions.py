@@ -96,12 +96,12 @@ def block_reason(state: str, hold_on_change: bool, on_tool_change: str) -> str |
 def definition_block(tool: dict) -> str | None:
     """block_reason for a tool row joined with its server's on_tool_change.
 
-    The defaults are for callers outside the MCP proxy. Every query that feeds
-    tools/list or tools/call must select the review columns: without them a held
-    tool would count as approved."""
+    Fails closed: a row without its review state counts as new, and a missing
+    hold flag or server mode counts as hold. Every query that feeds tools/list
+    or tools/call must therefore select the review columns."""
     return block_reason(
-        tool.get("review_state", APPROVED),
-        tool.get("hold_on_change", False),
+        tool.get("review_state") or NEW,
+        tool.get("hold_on_change", True),
         tool.get("on_tool_change", HOLD),
     )
 
@@ -116,6 +116,13 @@ def definition_refusal(tool: dict, monitor: bool) -> str | None:
     if block and monitor and tool.get("approved_definition_id") is not None:
         return None
     return block
+
+
+def owns_name(tool: dict) -> bool:
+    """True when the tool runs or was approved before, so its exposed name is
+    its own even while it is held. A blocked tool that was never approved owns
+    none: it cannot take over a name another tool answers to."""
+    return definition_block(tool) is None or tool.get("approved_definition_id") is not None
 
 
 def short_hash(h: str | None) -> str:

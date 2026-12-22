@@ -39,6 +39,7 @@ async def get_all_tools(org_id: int, active_servers_only: bool = False) -> list[
                 FROM ai_gateway_mcp_tools t
                 JOIN ai_gateway_mcp_servers s ON t.server_id = s.id
                 WHERE t.organization_id = :org_id
+                  AND s.organization_id = :org_id
                   AND t.is_active = true
                   AND (:active_servers_only = false OR (s.is_active = true AND s.approval_status = 'active'))
                 ORDER BY t.tool_name
@@ -88,6 +89,7 @@ async def get_tool_by_name(org_id: int, tool_name: str) -> Optional[dict]:
                 FROM ai_gateway_mcp_tools t
                 JOIN ai_gateway_mcp_servers s ON t.server_id = s.id
                 WHERE t.organization_id = :org_id
+                  AND s.organization_id = :org_id
                   AND t.tool_name = :tool_name
                   AND t.is_active = true
             """),

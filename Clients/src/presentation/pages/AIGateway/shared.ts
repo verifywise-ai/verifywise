@@ -105,7 +105,8 @@ export function describeMcpDecision(
     if (source === "tool_role") return monitor("Would have been blocked by this key's tool roles");
     if (source === "schema")
       return monitor("Would have been blocked: arguments did not match the tool's schema");
-    if (source === "tool_definition") return monitor("Tool definition waiting for review");
+    if (source === "tool_definition")
+      return monitor("Would have been blocked: tool definition not approved");
     return monitor("Would have been blocked by a guardrail");
   }
   if (status === "would_need_approval") {
