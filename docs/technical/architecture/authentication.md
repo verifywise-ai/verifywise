@@ -276,7 +276,11 @@ from Redis when it can. A cached entry never outlives a change of access:
   name comes from the role map (`utils/roleMap.ts`), so renaming a role takes
   effect when the role map is cleared, as before.
 - There is no in-process copy, and Redis is optional: when it is down or does
-  not answer within 150 ms, the database is asked.
+  not answer within 150 ms, the database is asked, and lookups skip Redis for
+  the next 5 seconds.
+- An invalidation that cannot reach Redis is retried every second until it
+  lands (or until every older entry has expired). Meanwhile the replica that
+  made the change reads that user from the database.
 
 ## Role-Based Access Control (RBAC)
 

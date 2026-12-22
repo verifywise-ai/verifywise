@@ -26,6 +26,14 @@ export const AUTH_CONTEXT_TTL_SECONDS = 30;
 const VERSION_TTL_SECONDS = 3600;
 /** A Redis brownout must never stall the auth hot path. */
 const REDIS_TIMEOUT_MS = 150;
+/** After a slow or failed command, lookups skip Redis for this long. */
+const REDIS_COOLDOWN_MS = 5_000;
+const INVALIDATION_RETRY_MS = 1_000;
+
+let skipRedisUntil = 0;
+/** Users whose invalidation has not reached Redis yet, and when to give up. */
+const pendingInvalidations = new Map<number, number>();
+let retryTimer: NodeJS.Timeout | undefined;
 
 /** What is cached. The role name is not: see getCachedAuthContext. */
 export interface AuthMembershipRow {
@@ -48,18 +56,27 @@ const versionKey = (userId: number) => `auth:ctx:version:${userId}`;
 const entryKey = (userId: number, organizationId: number | null) =>
   `auth:ctx:${userId}:${organizationId ?? "global"}`;
 
-/** Runs a Redis command, or answers undefined when Redis is down, slow or failing. */
-async function tryRedis<T>(command: () => Promise<T>): Promise<T | undefined> {
+/**
+ * Runs a Redis command, or answers undefined when Redis is down, slow or
+ * failing. After such a failure lookups go straight to the database for a few
+ * seconds, so a Redis that hangs does not add its timeout to every request;
+ * `always` is for invalidations, which must be tried regardless.
+ */
+async function tryRedis<T>(command: () => Promise<T>, always = false): Promise<T | undefined> {
   if (redisClient.status !== "ready") return undefined;
+  if (!always && Date.now() < skipRedisUntil) return undefined;
   let timer: NodeJS.Timeout | undefined;
   try {
-    return await Promise.race([
+    const result = await Promise.race([
       command(),
       new Promise<undefined>((resolve) => {
         timer = setTimeout(() => resolve(undefined), REDIS_TIMEOUT_MS);
       }),
     ]);
+    if (result === undefined) skipRedisUntil = Date.now() + REDIS_COOLDOWN_MS;
+    return result;
   } catch (error) {
+    skipRedisUntil = Date.now() + REDIS_COOLDOWN_MS;
     logger.debug(`Auth context cache command failed: ${error}`);
     return undefined;
   } finally {
@@ -102,6 +119,10 @@ async function getMembership(
   userId: number,
   organizationId: number | null,
 ): Promise<AuthMembershipRow | null> {
+  // This user's access changed and Redis has not been told yet: no entry of
+  // theirs can be trusted here.
+  if (pendingInvalidations.has(userId)) return getAuthMembershipQuery(userId, organizationId);
+
   const key = entryKey(userId, organizationId);
   const cached = await tryRedis(() => redisClient.mget(versionKey(userId), key));
   if (!cached) return getAuthMembershipQuery(userId, organizationId);
@@ -132,15 +153,53 @@ export async function getCachedAuthContext(
   return { ...row, role_name: roleName ?? null };
 }
 
-/** Drops every cached context of a user, in all organizations and on all replicas. */
+/**
+ * Drops every cached context of a user, in all organizations and on all
+ * replicas. When Redis cannot be reached the bump is retried until it lands or
+ * every entry written before it has expired; until then this replica reads
+ * that user from the database.
+ */
 export async function invalidateAuthContext(userId: number): Promise<void> {
-  await tryRedis(() =>
-    redisClient
-      .multi()
-      .incr(versionKey(userId))
-      .expire(versionKey(userId), VERSION_TTL_SECONDS)
-      .exec(),
+  const bumped = await tryRedis(
+    () =>
+      redisClient
+        .multi()
+        .incr(versionKey(userId))
+        .expire(versionKey(userId), VERSION_TTL_SECONDS)
+        .exec(),
+    true,
   );
+  if (bumped) {
+    pendingInvalidations.delete(userId);
+    return;
+  }
+  if (!pendingInvalidations.has(userId)) {
+    logger.warn(`Auth context invalidation for user ${userId} did not reach Redis; retrying`);
+    pendingInvalidations.set(userId, Date.now() + (AUTH_CONTEXT_TTL_SECONDS + 5) * 1000);
+  }
+  scheduleInvalidationRetry();
+}
+
+function scheduleInvalidationRetry(): void {
+  if (retryTimer) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = undefined;
+    const now = Date.now();
+    for (const [userId, giveUpAt] of pendingInvalidations) {
+      // Past this point no entry from before the change is left to drop.
+      if (now >= giveUpAt) pendingInvalidations.delete(userId);
+      else void invalidateAuthContext(userId);
+    }
+  }, INVALIDATION_RETRY_MS);
+  retryTimer.unref?.();
+}
+
+/** Forgets the Redis cooldown and pending retries. For tests. */
+export function resetAuthContextCacheState(): void {
+  skipRedisUntil = 0;
+  pendingInvalidations.clear();
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = undefined;
 }
 
 /**
