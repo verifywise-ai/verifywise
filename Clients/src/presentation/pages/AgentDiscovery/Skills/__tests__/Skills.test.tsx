@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http } from "msw/http";
 import { Route, Routes, useLocation } from "react-router";
+import { useCan } from "../../../../../application/hooks/useCan";
 import { AlertHost } from "../../../../../test/AlertHost";
 import { server } from "../../../../../test/mocks/server";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
@@ -34,6 +35,9 @@ function Address() {
 }
 const address = () => screen.getByTestId("address").textContent;
 
+/** Shows once the permissions answer is applied: the role has no built-in permissions. */
+const AuditPermission = () => (useCan("agentSkill.audit") ? <div>May audit skills</div> : null);
+
 function mount({
   skills = [listItem()],
   permissions = [],
@@ -47,6 +51,7 @@ function mount({
     <>
       <AlertHost />
       <Address />
+      <AuditPermission />
       <Routes>
         <Route path="/agent-discovery/skills" element={<Skills />} />
         <Route path="*" element={null} />
@@ -95,16 +100,14 @@ describe("the skills table", () => {
         .getAllByRole("cell")
         .map((cell) => cell.textContent);
 
-    await waitFor(async () =>
-      expect(await cells("Invoice check")).toEqual([
-        "Invoice check",
-        "Ada Byron",
-        "Approved",
-        "2",
-        "3",
-        "05-11-2026",
-      ]),
-    );
+    expect(await cells("Invoice check")).toEqual([
+      "Invoice check",
+      "Ada Byron",
+      "Approved",
+      "2",
+      "3",
+      "05-11-2026",
+    ]);
     expect(await cells("New idea")).toEqual([
       "New idea",
       "No owner",
@@ -205,6 +208,7 @@ describe("adding", () => {
   it("does not offer it with neither", async () => {
     mount({ permissions: ["agentSkill.audit"] });
     await row("Invoice check");
+    await screen.findByText("May audit skills");
     expect(addSkill()).not.toBeInTheDocument();
   });
 

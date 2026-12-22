@@ -92,7 +92,6 @@ export const de: Record<string, string> = {
     "Die Änderungen konnten nicht gespeichert werden. Versuchen Sie es erneut.",
   "The new name is saved, the other changes are not.":
     "Der neue Name ist gespeichert, die anderen Änderungen nicht.",
-  "Name is required": "Name ist erforderlich",
   "Name must be 255 characters or fewer": "Der Name darf höchstens 255 Zeichen lang sein",
   "Description is required": "Beschreibung ist erforderlich",
   "Description must be 1,024 characters or fewer":
@@ -214,7 +213,6 @@ export const fr: Record<string, string> = {
     "Impossible d'enregistrer les modifications. Réessayez.",
   "The new name is saved, the other changes are not.":
     "Le nouveau nom est enregistré, mais pas les autres modifications.",
-  "Name is required": "Le nom est obligatoire",
   "Name must be 255 characters or fewer": "Le nom ne doit pas dépasser 255 caractères",
   "Description is required": "La description est obligatoire",
   "Description must be 1,024 characters or fewer":
@@ -335,7 +333,6 @@ export const es: Record<string, string> = {
     "No se pudieron guardar los cambios. Inténtelo de nuevo.",
   "The new name is saved, the other changes are not.":
     "El nuevo nombre está guardado, pero los demás cambios no.",
-  "Name is required": "El nombre es obligatorio",
   "Name must be 255 characters or fewer": "El nombre debe tener 255 caracteres como máximo",
   "Description is required": "La descripción es obligatoria",
   "Description must be 1,024 characters or fewer":
