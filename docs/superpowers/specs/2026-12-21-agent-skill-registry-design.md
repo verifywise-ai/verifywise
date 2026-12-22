@@ -1,6 +1,6 @@
 # Agent and skill registry: skills, teams and the Agent Control link
 
-Date: 2026-12-21 · Status: draft, waiting for the user's approval
+Date: 2026-12-21 · Status: design settled with the user 2026-12-21
 
 ## Why
 
@@ -73,9 +73,12 @@ first approval), `retired_at`, `retired_by`, `created_by`, `created_at`,
 characters), `source_url` (optional, `http` or `https` only, up to 2,000),
 `tools` (text array, up to 100 names of up to 255), `created_by`,
 `submitted_by`, `submitted_at`, `decided_by`, `decided_at`, `decision_note`
-(up to 2,000), `revision` (integer, raised by one on every write),
+(up to 2,000), `updated_by`, `revision` (integer, raised by one on every write),
 `created_at`, `updated_at`.
 A partial unique index allows one version per skill that is not approved.
+
+**`feature_settings`** gets `skill_second_approver_required` (boolean, not null,
+default false).
 
 **`agent_skill_links`**: `organization_id`, `skill_id`, `agent_primitive_id`,
 unique together, both cascade.
@@ -147,21 +150,27 @@ approved skill -> retire <-> restore
 
 ### 3. Who can do what
 
-New permission `agentSkill.write` (Admin and Editor by default, can be granted
-to custom roles). Approval, teams and key links use the existing
+New permissions `agentSkill.write` (Admin and Editor by default) and
+`agentSkill.audit` (Admin and Auditor by default, read only). Both can be
+granted to custom roles. Approval, teams and key links use the existing
 `agentDiscovery.admin` (Admin by default).
 
 | Action | Who |
 |---|---|
 | See approved and retired skills, teams, key links | Everyone signed in to the organization |
-| See drafts, versions in review, decision notes and the change history | The skill's owner, its creator, `agentDiscovery.admin` |
+| See drafts, versions in review, decision notes and the change history | The skill's owner, its creator, `agentDiscovery.admin`, `agentSkill.audit` |
 | Create a skill | `agentSkill.write` |
 | Edit a draft, submit, withdraw, start a version, discard a draft, set the agents that use it, rename before the first approval | Owner or creator with `agentSkill.write`, or `agentDiscovery.admin` |
 | Approve, send back, retire, restore, change the owner, rename after the first approval | `agentDiscovery.admin` |
 | Create, edit, delete teams; link keys | `agentDiscovery.admin` |
 
 An Admin may approve a skill they submitted, so an organization with one Admin
-can still work. The history shows both names.
+can still work. The history shows both names. The organization switch "Require a
+second person to approve skills" (off by default, Admins only, in Settings)
+changes that: whoever created, last edited or submitted a version cannot approve
+it (403 with the reason, and the button is disabled with the same text). Sending
+back is always allowed. The switch is read when the decision is made, so it also
+covers versions already in review.
 
 Someone who may not see a draft gets the same 404 as for a skill that does not
 exist. Counts and lists leave out what the caller may not see. Everyone else
@@ -278,14 +287,13 @@ Two pull requests, each usable alone:
 2. Teams, key links, the two agent page cards, guide (four tables). The skills
    part of the "Skills and teams" card ships with the first pull request.
 
-## Open questions for the user
+## Decisions by the user, 2026-12-21
 
-1. **Group sharing.** User groups already exist (`groups`, `group_members`). An
-   approved skill could be shown to everyone or only to chosen groups. Included
-   for skills in this work, or left for later as the non-goals say now?
-2. **Approving your own skill.** Allowed, or must a second person approve?
-3. **Auditors.** They see approved skills but not the change history or drafts.
-   Should they be able to read those too?
+1. No group sharing now. It stays a non-goal.
+2. Approving your own skill is allowed, with an organization switch, off by
+   default, that requires a second person.
+3. Auditors can read drafts, decision notes and the change history of every
+   skill, and change nothing.
 
 ## Left to the builder
 
