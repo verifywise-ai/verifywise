@@ -712,7 +712,9 @@ its removal (`claim_log_row`; the times are in `ai_gateway_mcp_tools.logged_at`)
 a state is always logged. A server that changes a tool at every check therefore does not fill the
 log: state, offered definition and hold are still updated, only the row is left out. When the 24
 hours are over, the next check writes one row for the state the tool is in then, so the log does not
-end on an older state (`note_skipped_log_row`). An Admin's decision clears the times.
+end on an older state (`note_skipped_log_row`). A removal row that was left out is not made up for: a
+tool that is dropped, comes back and is dropped again within 24 hours has one removal row. An Admin's
+decision clears the times.
 
 What the summary carries (`log_entry` and `decision_log_entry` in `services/mcp_tool_review.py`;
 hashes are cut to 12 characters):
