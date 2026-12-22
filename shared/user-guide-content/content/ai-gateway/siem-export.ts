@@ -104,7 +104,7 @@ export const siemExportContent: ArticleContent = {
         { field: '`organization_id`', content: 'The organization the event belongs to.' },
         { field: '`source_table`, `source_id`', content: 'The table and row the event comes from.' },
         { field: '`occurred_at`', content: 'When it happened, in UTC (ISO 8601).' },
-        { field: '`severity`', content: '`WARNING` for a blocked guardrail decision and for an Agent Control call that was blocked or whose approval was denied. `INFO` for everything else.' },
+        { field: '`severity`', content: '`WARNING` for a blocked guardrail decision, for an Agent Control call that was blocked or whose approval was denied, and for an MCP tool that is new, changed or rejected. `INFO` for everything else.' },
       ],
     },
     {

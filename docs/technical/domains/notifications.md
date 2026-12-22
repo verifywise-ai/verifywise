@@ -558,6 +558,16 @@ await notifyTaskAssigned(
 );
 ```
 
+## Agent Control: MCP tool changes
+
+When an MCP server offers new or changed tools, the organization's Admins (except the one who ran
+the discovery) get an in-app notification and an email, template `ai-gateway-tools-changed.mjml`,
+type `ai_gateway_config_change`. The gateway sends `tool_definitions_changed` to
+`/api/internal/ai-gateway/notify`; `notifyToolDefinitionsChanged`
+(`services/aiGateway/aiGatewayNotifications.ts`) lists up to 10 tools. Tool and server names come
+from the MCP server or the form, so they are cut to one line and escaped in the email. How often a
+notice is sent: `agent-control.md`, "Tool definition checks".
+
 ## Audit ledger entries
 
 Notifications sent for an organization through the in-app, email, Slack and Teams senders are recorded in its audit ledger as an entry of type `notification` (`recordNotificationSent` in `Servers/utils/notificationAudit.utils.ts`). Entries are metadata only.

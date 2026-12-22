@@ -723,6 +723,8 @@ Each run holds a Postgres advisory lock inside one transaction for up to `maxSec
 
 The lock only works on a direct connection. If a pooler in transaction mode (for example PgBouncer) sits between the worker and Postgres, it can hand the lock to another connection and break it. Point the worker at the database directly, or use session pooling.
 
+The same applies to the AI Gateway: its 10-minute check of MCP tool definitions holds a session advisory lock on a dedicated connection, so that only one gateway process runs it at a time. A pooler in transaction mode between the gateway and Postgres breaks that lock.
+
 ---
 
 ## Google Vertex AI without a stored key

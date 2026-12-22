@@ -206,6 +206,23 @@ describe("siem export event builders", () => {
     expect(m("success")).toBe("INFO");
   });
 
+  it("severity WARNING for a tool definition that waits or was refused", () => {
+    const m = (source: "agent_action" | "agent_action_final", status: string) =>
+      parse(
+        buildEvent(
+          source,
+          { id: 1, organization_id: 1, created_at: new Date(), result_status: status },
+          OPTS,
+        ),
+      ).severity;
+    for (const status of ["tool_new", "tool_changed", "tool_rejected"]) {
+      expect(m("agent_action", status)).toBe("WARNING");
+      expect(m("agent_action_final", status)).toBe("WARNING");
+    }
+    expect(m("agent_action", "tool_approved")).toBe("INFO");
+    expect(m("agent_action", "tool_restored")).toBe("INFO");
+  });
+
   it("drops columns not in the allowlist", () => {
     const ev = parse(buildEvent("gateway_call", spendRow({ new_col: "x" }), OPTS));
     expect(ev).not.toHaveProperty("new_col");

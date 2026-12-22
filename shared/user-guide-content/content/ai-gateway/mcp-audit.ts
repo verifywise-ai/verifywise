@@ -10,7 +10,7 @@ export const mcpAuditContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Activity page records every tool call your AI agents make, both MCP tool calls through the gateway and native tool calls such as Bash reported by the Agent Control hook. It\'s your compliance trail for agent activity, covering what was called, who called it, whether it succeeded and how long it took.',
+      text: 'The Activity page records every tool call your AI agents make, both MCP tool calls through the gateway and native tool calls such as Bash reported by the Agent Control hook. It\'s your compliance trail for agent activity, covering what was called, who called it, whether it succeeded and how long it took. It also records changes to MCP tools and the decisions on them.',
     },
     {
       type: 'paragraph',
@@ -104,10 +104,10 @@ export const mcpAuditContent: ArticleContent = {
       ],
       rows: [
         { field: 'Tool', description: 'The name of the tool that was called, in monospace font.' },
-        { field: 'Status', description: 'Color-coded chip showing the outcome: success, error, blocked, rate limited, approval required, Approved by reviewer, Denied by reviewer, Would block or Would need approval.' },
+        { field: 'Status', description: 'Color-coded chip showing the outcome, one of the status values below.' },
         { field: 'Latency', description: 'Round-trip time in milliseconds.' },
         { field: 'Summary', description: 'A truncated summary of the tool\'s response (up to 500 characters). Shows a dash if no summary is available.' },
-        { field: 'Agent key', description: 'The name of the agent key that made the call.' },
+        { field: 'Agent key', description: 'The name of the agent key that made the call. Rows about a tool\'s definition show "System"; the summary names the Admin for a decision.' },
         { field: 'Time', description: 'When the call happened.' },
       ],
     },
@@ -126,18 +126,27 @@ export const mcpAuditContent: ArticleContent = {
       items: [
         { bold: 'success', text: 'The tool was called and returned a result without reporting an error.' },
         { bold: 'error', text: 'The tool call failed: the MCP server could not be reached or answered with an error, or the tool ran and reported a failure in its result (for example, an unknown record). The result summary shows the message.' },
-        { bold: 'blocked', text: 'A guardrail rule blocked the call before it reached the server.' },
+        { bold: 'blocked', text: 'The gateway refused the call before it reached the server, for example because of a guardrail rule or because the tool is waiting for review or was rejected. The summary says why.' },
         { bold: 'rate limited', text: 'The agent key exceeded its requests-per-minute limit.' },
         { bold: 'approval required', text: 'The tool requires approval. An approval request was created.' },
         { bold: 'Approved by reviewer', text: 'A person approved a held call on the Approvals page. The summary names who approved it and the reason they gave.' },
         { bold: 'Denied by reviewer', text: 'A person denied a held call on the Approvals page. The summary names who denied it and the reason they gave.' },
-        { bold: 'Would block', text: 'A monitor only agent key made the call, and a guardrail or the key\'s tool lists would have blocked it. The call went through.' },
+        { bold: 'Would block', text: 'A monitor only agent key made the call, and an enforcing key would have been refused, for example by a guardrail, the key\'s tool lists or an unapproved tool definition. The call went through.' },
+        { bold: 'New tool', text: 'A server offered a tool that nobody has approved.' },
+        { bold: 'Tool changed', text: 'A server offered a definition that differs from the approved one. The summary names what changed and whether the tool is held.' },
+        { bold: 'Tool restored', text: 'A server went back to the approved definition.' },
+        { bold: 'Tool approved', text: 'An Admin approved a tool definition. A server\'s first discovery writes one row per tool, marked "First approval".' },
+        { bold: 'Tool rejected', text: 'An Admin rejected a tool definition.' },
         { bold: 'Would need approval', text: 'A monitor only agent key made the call, and it would have needed approval. The call went through and no approval request was created.' },
       ],
     },
     {
       type: 'paragraph',
       text: 'Open a Would block or Would need approval entry to see the rule behind it, for example "Would have been blocked by No emails". When there is no rule, the drawer names the reason the gateway recorded: the key\'s tool list, or the tool\'s own approval setting (only for calls through the MCP proxy). Otherwise it says the call would have been blocked by a guardrail, or would have needed approval. Every match is also listed in the entry\'s events, labelled Would block or Would need approval, with the time it was checked.',
+    },
+    {
+      type: 'paragraph',
+      text: 'New tool, Tool changed, Tool restored, Tool approved and Tool rejected are not tool calls. They have no arguments, result or latency, and the stat cards and charts leave them out. To follow one up, open **MCP tools** and review the tool. A tool that was already approved when the upgrade added this check has no "Tool approved" row.',
     },
     {
       type: 'heading',
@@ -153,7 +162,7 @@ export const mcpAuditContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Filter by tool', text: 'Text field. Type a tool name (e.g., "greet") to show only calls to that tool.' },
-        { bold: 'Status', text: 'Dropdown to filter by result status: All statuses, Success, Error, Blocked, Rate limited, Approval required, Approved by reviewer, Denied by reviewer, Would block or Would need approval.' },
+        { bold: 'Status', text: 'Dropdown to filter by result status: All statuses, Success, Error, Blocked, Rate limited, Approval required, Approved by reviewer, Denied by reviewer, Would block, Would need approval, New tool, Tool changed, Tool restored, Tool approved or Tool rejected.' },
       ],
     },
     {
@@ -193,7 +202,7 @@ export const mcpAuditContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Each row has the entry\'s time, agent key, tool, status, summary, the rule that decided it, latency, session and the tool call\'s arguments as stored, so values your guardrails mask stay masked. Tool results are not included.',
+      text: 'Each row has the entry\'s time, agent key, tool, status, summary, the rule that decided it, latency, session and the tool call\'s arguments as stored, so values your guardrails mask stay masked. Tool results are not included. Rows about tool definitions are included; their summary names the changed fields and a short fingerprint of each version.',
     },
     {
       type: 'paragraph',
