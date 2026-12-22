@@ -262,13 +262,13 @@ services:
 
 ### CORS configuration
 
-The browser session is an httpOnly cookie, so a page on an allowed origin can act as the signed-in user. The API accepts cross-origin requests from pages on these hostnames, on any port:
+The browser session is an httpOnly cookie, so a page on an allowed origin can read the signed-in user's data through the API. The API accepts cross-origin requests from pages on these hostnames, on any port:
 
-- The configured `HOST` value
 - The hostname of `FRONTEND_URL`
-- `localhost`, `127.0.0.1` and `::1`, but in production only when `HOST` or `FRONTEND_URL` is itself one of them (an install served from localhost)
+- The configured `HOST` value (a bind address such as `0.0.0.0` is ignored)
+- `localhost`, `127.0.0.1` and `::1` outside production. In production they are accepted only when `FRONTEND_URL` is itself on one of them (an install served from localhost), or when `FRONTEND_URL` is unset and `HOST` is unset or a loopback name
 
-On a production deployment with its own domain, pages served from a visitor's own machine are refused. If you reach such a deployment through a local port forward (for example an SSH tunnel to `localhost`), set `CORS_ALLOW_LOCALHOST=true`. Leave it unset otherwise.
+On a production deployment whose `FRONTEND_URL` is a domain, pages served from a visitor's own machine are refused, whatever `HOST` is. If you reach such a deployment through a local port forward (for example `kubectl port-forward` or an SSH tunnel to `localhost`), set `CORS_ALLOW_LOCALHOST=true` (Helm: `corsAllowLocalhost: true`). Leave it unset otherwise.
 
 Requests without an origin (mobile apps, curl, server-to-server) are allowed.
 

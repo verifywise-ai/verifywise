@@ -32,28 +32,40 @@ function hostnameOfUrl(url: string | undefined): string | undefined {
   }
 }
 
+const isLoopback = (hostname: string): boolean => LOOPBACK_HOSTNAMES.includes(hostname);
+
+/** A bind address ("listen on every interface") is not a place a page is served from. */
+const UNSPECIFIED_ADDRESSES = ["0.0.0.0", "::"];
+
 /**
  * The hostnames whose pages may call the API: the configured `HOST` and the
  * hostname of `FRONTEND_URL`, or localhost when neither is set.
  *
- * Loopback names (localhost, 127.0.0.1, ::1) are added outside production,
- * and in production only when the deployment itself is served from one of
- * them or `CORS_ALLOW_LOCALHOST=true`. On a deployment with its own domain,
- * a page served from a visitor's own machine is not the app.
+ * Loopback names (localhost, 127.0.0.1, ::1) are always allowed outside
+ * production. In production `FRONTEND_URL` decides: when it names a domain,
+ * a page served from a visitor's own machine is not the app, so loopback
+ * names are refused, even when `HOST` was left at a localhost default.
+ * They stay allowed when the deployment itself is served from localhost, or
+ * with `CORS_ALLOW_LOCALHOST=true` (access through a local port forward).
  */
 export function allowedCorsHostnames(env: CorsEnvironment): string[] {
-  const configured = [
-    env.HOST ? normalizeHostname(env.HOST) : undefined,
-    hostnameOfUrl(env.FRONTEND_URL),
-  ].filter((hostname): hostname is string => Boolean(hostname));
-  const hostnames = configured.length > 0 ? configured : ["localhost"];
+  const host = env.HOST ? normalizeHostname(env.HOST) : undefined;
+  const frontend = hostnameOfUrl(env.FRONTEND_URL);
+  const configured = [host, frontend].filter(
+    (hostname): hostname is string =>
+      Boolean(hostname) && !UNSPECIFIED_ADDRESSES.includes(hostname as string),
+  );
 
-  const allowLoopback =
-    env.NODE_ENV !== "production" ||
-    env.CORS_ALLOW_LOCALHOST === "true" ||
-    hostnames.some((hostname) => LOOPBACK_HOSTNAMES.includes(hostname));
-
-  return [...new Set(allowLoopback ? [...hostnames, ...LOOPBACK_HOSTNAMES] : hostnames)];
+  if (env.NODE_ENV !== "production" || env.CORS_ALLOW_LOCALHOST === "true") {
+    return [...new Set([...configured, ...LOOPBACK_HOSTNAMES])];
+  }
+  if (frontend && !isLoopback(frontend)) {
+    return [...new Set(configured.filter((hostname) => !isLoopback(hostname)))];
+  }
+  if (configured.length === 0 || configured.some(isLoopback)) {
+    return [...new Set([...configured, ...LOOPBACK_HOSTNAMES])];
+  }
+  return [...new Set(configured)];
 }
 
 /**

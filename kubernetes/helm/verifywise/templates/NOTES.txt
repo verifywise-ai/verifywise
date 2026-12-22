@@ -19,6 +19,10 @@ VerifyWise has been installed as release "{{ .Release.Name }}" in namespace "{{ 
 {{- else }}
      Ingress is disabled. Port-forward to reach the app:
      kubectl port-forward -n {{ .Release.Namespace }} svc/frontend 8080:80
+{{- if and (not .Values.corsAllowLocalhost) (not (regexMatch "^https?://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:|/|$)" .Values.frontendUrl)) }}
+     frontendUrl is not a localhost address, so sign-in through the port-forward
+     is refused. Reinstall with --set corsAllowLocalhost=true to allow it.
+{{- end }}
 {{- end }}
 
 3. Log in as super-admin:

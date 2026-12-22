@@ -194,6 +194,11 @@ siemExport:
 #   • cloud HTTPS:    https://your-domain.com
 frontendUrl: http://localhost
 
+# When frontendUrl is a domain, the API refuses browser requests from pages on
+# localhost. Set this to true only if you open the app through a local port
+# forward (kubectl port-forward) while frontendUrl stays the domain.
+corsAllowLocalhost: false
+
 # Cluster DNS domain, used for the backend address the frontend's nginx
 # proxies /api and /v1 to. Change it only if your cluster is not cluster.local.
 clusterDomain: cluster.local

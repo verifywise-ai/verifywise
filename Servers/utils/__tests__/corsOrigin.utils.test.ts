@@ -17,23 +17,49 @@ describe("allowedCorsHostnames", () => {
   it("allows the hostname of FRONTEND_URL as well as HOST", () => {
     const hostnames = allowedCorsHostnames({
       NODE_ENV: "production",
-      HOST: "0.0.0.0",
+      HOST: "api.example.com",
       FRONTEND_URL: "https://App.Example.com:8443/",
     });
 
-    expect(hostnames).toEqual(["0.0.0.0", "app.example.com"]);
+    expect(hostnames).toEqual(["api.example.com", "app.example.com"]);
+  });
+
+  it.each(["0.0.0.0", "::"])("does not allow the bind address %s as an origin", (HOST) => {
+    const hostnames = allowedCorsHostnames({
+      NODE_ENV: "production",
+      HOST,
+      FRONTEND_URL: "https://app.example.com",
+    });
+
+    expect(hostnames).toEqual(["app.example.com"]);
+  });
+
+  it("refuses loopback origins when FRONTEND_URL names a domain and HOST is a localhost default", () => {
+    const hostnames = allowedCorsHostnames({
+      NODE_ENV: "production",
+      HOST: "localhost",
+      FRONTEND_URL: "https://app.example.com",
+    });
+
+    expect(hostnames).toEqual(["app.example.com"]);
   });
 
   it.each([
-    ["HOST is a loopback name", { HOST: "localhost", FRONTEND_URL: "https://app.example.com" }],
     ["FRONTEND_URL is on localhost", { HOST: "0.0.0.0", FRONTEND_URL: "http://localhost:8080" }],
     ["FRONTEND_URL is on ::1", { FRONTEND_URL: "http://[::1]:8080" }],
+    ["only a loopback HOST is configured", { HOST: "127.0.0.1" }],
     ["nothing is configured", {}],
     ["CORS_ALLOW_LOCALHOST is on", { HOST: "app.example.com", CORS_ALLOW_LOCALHOST: "true" }],
   ])("keeps loopback origins in production when %s", (_name, env) => {
     const hostnames = allowedCorsHostnames({ NODE_ENV: "production", ...env });
 
     expect(hostnames).toEqual(expect.arrayContaining(LOOPBACK));
+  });
+
+  it("allows only HOST when it names a domain and FRONTEND_URL is unset", () => {
+    expect(allowedCorsHostnames({ NODE_ENV: "production", HOST: "app.example.com" })).toEqual([
+      "app.example.com",
+    ]);
   });
 
   it("does not treat an unset HOST as localhost when FRONTEND_URL names a domain", () => {
