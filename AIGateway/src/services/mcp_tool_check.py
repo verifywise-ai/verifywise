@@ -30,8 +30,8 @@ CHECK_SERVER_SECONDS = 10
 # job waits. The servers left over are first in line in the next run.
 CHECK_RUN_SECONDS = 240
 
-# After a notice about a server, further changes wait this long, unless every
-# tool of it was dealt with before.
+# After a notice about a server, further changes wait this long, unless an
+# Admin has decided on everything before.
 NOTICE_QUIET_SECONDS = 86_400
 NOTICE_MAX_TOOLS = 10
 
@@ -139,9 +139,9 @@ async def announce(
     definitions in ``review["to_announce"]``. Returns whether a notice was sent.
 
     Each definition is announced once between two approvals. For a day after a
-    notice nothing more is sent about the server, unless none of its tools was
-    left waiting for review in between; what is held back stays unmarked, so a
-    later discovery sends it. The marks are committed before the notice goes out
+    notice nothing more is sent about the server, unless a decision of an Admin
+    left none of its tools waiting for review; what is held back stays unmarked,
+    so a later discovery sends it. The marks are committed before the notice goes out
     and stay if sending fails."""
     names = [tool["tool_name"] for tool in review["to_announce"]]
     if not names:

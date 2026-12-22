@@ -405,8 +405,9 @@ async def notice_is_recent(db, org_id: int, server_id: int, quiet_seconds: int) 
 
 
 async def end_quiet_period(db, org_id: int, server_id: int) -> None:
-    """Forget the server's last notice when none of its tools waits for review,
-    so that the next change is announced at once."""
+    """After an Admin's decision: forget the server's last notice when none of its
+    tools waits for review, so that the next change is announced at once. Not for
+    a discovery: a server that keeps taking changes back would reset the wait."""
     await db.execute(
         text("""
             UPDATE ai_gateway_mcp_servers s

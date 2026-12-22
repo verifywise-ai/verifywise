@@ -485,13 +485,18 @@ async def test_regular_check_and_notice(env, monkeypatch):
     assert await discover_and_announce(_tool("v3"), _tool("n", name="n")) is True
     assert notify.await_count == 3
 
-    # A partial decision keeps the day; taking the changes back ends it.
+    # A partial decision keeps the day, and so does a server that takes its changes back.
     assert await discover_and_announce(_tool("v3"), _tool("n2", name="n")) is False
     await env.decide("t", approve=False)
     assert await discover_and_announce(_tool("v3"), _tool("n3", name="n")) is False
     assert await discover_and_announce(_tool("v2"), _tool("n", name="n")) is False
     [row] = await env.rows("SELECT last_tool_notice_at FROM ai_gateway_mcp_servers WHERE id = :server")
-    assert row["last_tool_notice_at"] is None
+    assert row["last_tool_notice_at"] is not None
+    assert await discover_and_announce(_tool("v2"), _tool("n4", name="n")) is False
+    assert (await env.tool("n"))["review_state"] == "changed"
+    await env.rows(
+        "UPDATE ai_gateway_mcp_servers SET last_tool_notice_at = NOW() - INTERVAL '24 hours' WHERE id = :server"
+    )
     assert await discover_and_announce(_tool("v2"), _tool("n4", name="n")) is True
     assert notify.await_count == 4
 

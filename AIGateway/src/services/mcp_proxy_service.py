@@ -617,7 +617,6 @@ async def store_discovered_tools(
         await tool_definitions.deactivate_missing_tools(db, org_id, server_id, list(offered))
         await tool_definitions.prune_definitions(db, org_id, server_id)
         await tool_definitions.mark_tools_checked(db, org_id, server_id)
-        await tool_definitions.end_quiet_period(db, org_id, server_id)
         await db.commit()
 
     changes = tool_review.count_changes(

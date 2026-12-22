@@ -397,13 +397,26 @@ class TestAnnounce:
         await _run(store, _tool(description="v2"), _tool("b"))
         assert [_names(n) for n in store.notices] == [["search"], ["b"]]
 
-    async def test_no_wait_once_the_server_took_its_changes_back(self, store):
+    async def test_a_restore_by_the_server_does_not_end_the_wait(self, store):
         await _run(store, _tool(), actor=ADMIN)
         await _run(store, _tool(description="v2"))
-        await _run(store, _tool())
-        assert store.last_notice is None
+        assert (await _run(store, _tool()))["review"]["needs_review"] == 0
+
+        store.now = check.NOTICE_QUIET_SECONDS - 1
+        out = await _run(store, _tool(description="v3"))
+        assert out["review"]["needs_review"] == 1 and store.tool()["review_state"] == "changed"
+        assert len(store.notices) == 1
+
+        store.now += 1
         await _run(store, _tool(description="v3"))
         assert len(store.notices) == 2
+
+    async def test_a_server_that_alternates_sends_one_notice(self, store):
+        await _run(store, _tool(), actor=ADMIN)
+        for i in range(12):
+            await _run(store, _tool() if i % 2 else _tool(description=f"v{i}"))
+            store.now += 600
+        assert len(store.notices) == 1
 
     @pytest.mark.parametrize("offer", [
         lambda i: [_tool(description=f"v{i}")],  # another description every time
