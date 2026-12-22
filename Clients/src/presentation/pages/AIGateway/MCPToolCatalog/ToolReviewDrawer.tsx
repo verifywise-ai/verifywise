@@ -1,0 +1,390 @@
+import { useMemo, useState } from "react";
+import { Box, Divider, Drawer, IconButton, Stack, Typography } from "@mui/material";
+import { X } from "lucide-react";
+import Chip from "../../../components/Chip";
+import Select from "../../../components/Inputs/Select";
+import Toggle from "../../../components/Inputs/Toggle";
+import { CustomizableButton } from "../../../components/button/customizable-button";
+import { apiServices } from "../../../../infrastructure/api/networkServices";
+import { getGatewayErrorText } from "../../../../application/utils/apiErrorReason";
+import { useTranslation } from "../../../../application/hooks/useTranslation";
+import palette, { radiusPx } from "../../../themes/palette";
+import type { ChipVariant } from "../../../types/interfaces/i.chip";
+import { KEY_DISPLAY_BG } from "../shared";
+import ReviewStateChip from "./ReviewStateChip";
+import {
+  asText,
+  compareDefinitions,
+  isJsonObject,
+  paramChanges,
+  schemaChangedElsewhere,
+  showHidden,
+  type FieldComparison,
+  type FieldStatus,
+} from "./definitionDiff";
+import { RISK_LEVEL_ITEMS, staleToolNames, type MCPTool } from "./toolReview";
+
+type Decision = "approve" | "reject";
+type Translate = (key: string) => string;
+
+interface ToolReviewDrawerProps {
+  /** The tool as it was listed when the Admin opened it; null when closed. */
+  tool: MCPTool | null;
+  onClose: () => void;
+  onDecided: (decision: Decision) => void;
+  /** The server offers another definition than the one shown here. */
+  onStale: (toolNames: string[]) => void;
+}
+
+const FIELD_LABELS = (t: Translate): Record<FieldComparison["field"], string> => ({
+  name: t("Name"),
+  title: t("Title"),
+  description: t("Description"),
+  inputSchema: t("Parameters"),
+  outputSchema: t("Output"),
+  annotations: t("Annotations"),
+});
+
+const statusChip = (
+  t: Translate,
+  status: FieldStatus,
+): { label: string; variant: ChipVariant } | null => {
+  switch (status) {
+    case "changed":
+      return { label: t("Changed"), variant: "warning" };
+    case "added":
+      return { label: t("Added"), variant: "info" };
+    case "removed":
+      return { label: t("Removed"), variant: "error" };
+    case "unrecorded":
+      return { label: t("Not recorded before"), variant: "default" };
+    default:
+      return null;
+  }
+};
+
+const noteSx = { fontSize: 13, color: palette.text.tertiary };
+
+/**
+ * Text from the MCP server: a plain text node, hidden characters as codes. The
+ * page translator must not touch it, or the Admin would review another text.
+ */
+function DefinitionText({ value, label, code }: { value: unknown; label: string; code?: boolean }) {
+  const text = useMemo(() => showHidden(asText(value)), [value]);
+  return (
+    <Box
+      role="group"
+      aria-label={label}
+      tabIndex={0}
+      data-vw-no-translate="true"
+      sx={{
+        fontSize: 13,
+        ...(code && { fontFamily: "monospace", fontSize: 12 }),
+        whiteSpace: "pre-wrap",
+        overflowWrap: "anywhere",
+        overflow: "auto",
+        maxHeight: "240px",
+        minHeight: "34px",
+        p: "8px 12px",
+        backgroundColor: KEY_DISPLAY_BG,
+        border: `1px solid ${palette.border.light}`,
+        borderRadius: radiusPx.sm,
+      }}
+    >
+      {text}
+    </Box>
+  );
+}
+
+interface SidesProps {
+  label: string;
+  before: unknown;
+  after: unknown;
+  /** One column: there is no approved definition to compare with. */
+  single: boolean;
+  code?: boolean;
+}
+
+/** Approved and offered next to each other, or only offered. */
+function Sides({ label, before, after, single, code }: SidesProps) {
+  const { t } = useTranslation();
+  const sides = [
+    ...(single ? [] : [{ heading: t("Approved"), value: before }]),
+    { heading: t("Offered"), value: after },
+  ];
+  return (
+    <Box
+      sx={{
+        display: "grid",
+        gridTemplateColumns: single ? "minmax(0, 1fr)" : "repeat(2, minmax(0, 1fr))",
+        gap: "12px",
+      }}
+    >
+      {sides.map(({ heading, value }) => (
+        <Box key={heading}>
+          {!single && (
+            <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mb: "4px" }}>
+              {heading}
+            </Typography>
+          )}
+          {asText(value) === "" ? (
+            <Typography sx={{ ...noteSx, py: "8px" }}>{t("Empty")}</Typography>
+          ) : (
+            <DefinitionText value={value} label={`${label}, ${heading}`} code={code} />
+          )}
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
+/** The input schema: its parameter changes, then the raw schema on request. */
+function Parameters({ label, before, after, single }: Omit<SidesProps, "code">) {
+  const { t } = useTranslation();
+  const changes = useMemo(() => paramChanges(before, after), [before, after]);
+  const elsewhere = useMemo(
+    () => !single && schemaChangedElsewhere(before, after),
+    [single, before, after],
+  );
+  // Open from the start when the list above it does not tell the whole story.
+  const [showRaw, setShowRaw] = useState(single || elsewhere);
+
+  return (
+    <Stack gap="12px">
+      {changes.map(({ name, kind, before: old, after: offered }) => {
+        const chip = statusChip(t, kind);
+        const shownName = showHidden(name);
+        return (
+          <Box key={name}>
+            <Stack direction="row" alignItems="center" gap="8px" sx={{ mb: "4px" }}>
+              <Typography
+                data-vw-no-translate="true"
+                sx={{ fontSize: 13, fontFamily: "monospace", overflowWrap: "anywhere" }}
+              >
+                {shownName}
+              </Typography>
+              {chip && <Chip label={chip.label} variant={chip.variant} uppercase={false} />}
+            </Stack>
+            <Sides label={shownName} before={old} after={offered} single={false} code />
+          </Box>
+        );
+      })}
+      {elsewhere && isJsonObject(before) && isJsonObject(after) && (
+        <Typography sx={noteSx}>
+          {t("The schema changed outside the list of parameters")}
+        </Typography>
+      )}
+      <Box>
+        <CustomizableButton
+          variant="text"
+          size="small"
+          text={showRaw ? t("Hide raw schema") : t("Show raw schema")}
+          onClick={() => setShowRaw((shown) => !shown)}
+          testId="toggle-raw-schema"
+        />
+      </Box>
+      {showRaw && <Sides label={label} before={before} after={after} single={single} code />}
+    </Stack>
+  );
+}
+
+function ReviewContent({
+  tool,
+  onClose,
+  onDecided,
+  onStale,
+}: ToolReviewDrawerProps & { tool: MCPTool }) {
+  const { t } = useTranslation();
+  const [riskLevel, setRiskLevel] = useState<string>(tool.risk_level || "low");
+  const [requiresApproval, setRequiresApproval] = useState(!!tool.requires_approval);
+  const [submitting, setSubmitting] = useState<Decision | null>(null);
+  const [error, setError] = useState("");
+
+  const approved = isJsonObject(tool.approved_definition) ? tool.approved_definition : null;
+  const offered = isJsonObject(tool.offered_definition) ? tool.offered_definition : null;
+  // Never approved, so nothing to compare with and no risk level set by a person yet.
+  const neverApproved = approved === null;
+  const isRejected = tool.review_state === "rejected";
+  const canDecide = !!tool.offered_hash && offered !== null && submitting === null;
+
+  const fields = useMemo(
+    () => (offered ? compareDefinitions(approved ?? {}, offered) : []),
+    [approved, offered],
+  );
+  const labels = FIELD_LABELS(t);
+
+  const decide = async (decision: Decision) => {
+    setSubmitting(decision);
+    setError("");
+    try {
+      await apiServices.post(`/ai-gateway/mcp/tools/${tool.id}/${decision}-definition`, {
+        offered_hash: tool.offered_hash,
+        ...(decision === "approve" &&
+          neverApproved && { risk_level: riskLevel, requires_approval: requiresApproval }),
+      });
+      onDecided(decision);
+    } catch (err) {
+      const stale = staleToolNames(err);
+      if (stale) {
+        onStale(stale);
+        return;
+      }
+      setError(getGatewayErrorText(err, t("Failed to save the decision")));
+      setSubmitting(null);
+    }
+  };
+
+  return (
+    <>
+      <Stack
+        direction="row"
+        justifyContent="space-between"
+        alignItems="flex-start"
+        gap="8px"
+        sx={{ p: "20px 16px 16px" }}
+      >
+        <Stack gap="6px" sx={{ minWidth: 0 }}>
+          <Stack direction="row" alignItems="center" gap="8px" flexWrap="wrap">
+            <Typography
+              data-vw-no-translate="true"
+              sx={{ fontSize: 16, fontWeight: 600, overflowWrap: "anywhere" }}
+            >
+              {showHidden(tool.tool_name)}
+            </Typography>
+            <ReviewStateChip tool={tool} />
+          </Stack>
+          {tool.server_name && (
+            <Typography data-vw-no-translate="true" sx={noteSx}>
+              {tool.server_name}
+            </Typography>
+          )}
+        </Stack>
+        <IconButton size="small" onClick={onClose} aria-label={t("Close")} sx={{ flexShrink: 0 }}>
+          <X size={16} />
+        </IconButton>
+      </Stack>
+      <Divider />
+
+      <Stack gap="20px" sx={{ flex: 1, minHeight: 0, overflow: "auto", p: "16px" }}>
+        {isRejected && (
+          <Typography sx={{ fontSize: 13 }}>{t("This definition was rejected")}</Typography>
+        )}
+        {tool.review_state === "changed" && tool.available && (
+          <Typography sx={{ fontSize: 13 }}>
+            {t("Agents still get the approved version")}
+          </Typography>
+        )}
+        {!offered && (
+          <Typography sx={{ fontSize: 13 }}>
+            {t("The offered definition is not available. Reload the page.")}
+          </Typography>
+        )}
+
+        {fields.map(({ field, status, before, after }) => {
+          const chip = neverApproved ? null : statusChip(t, status);
+          const sides = { label: labels[field], before, after, single: neverApproved };
+          return (
+            <Box key={field} data-testid={`field-${field}`}>
+              <Stack direction="row" alignItems="center" gap="8px" sx={{ mb: "8px" }}>
+                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{labels[field]}</Typography>
+                {chip && <Chip label={chip.label} variant={chip.variant} uppercase={false} />}
+              </Stack>
+              {field === "inputSchema" ? (
+                <Parameters {...sides} />
+              ) : (
+                <Sides {...sides} code={typeof after === "object" && after !== null} />
+              )}
+            </Box>
+          );
+        })}
+
+        {neverApproved && offered && (
+          <>
+            <Divider />
+            <Box sx={{ maxWidth: "320px" }}>
+              <Select
+                id="review-risk-level"
+                label={t("Risk level")}
+                placeholder={t("Select risk level")}
+                value={riskLevel}
+                items={RISK_LEVEL_ITEMS}
+                onChange={(e) => setRiskLevel(e.target.value as string)}
+                getOptionValue={(item) => item._id}
+              />
+            </Box>
+            <Stack direction="row" justifyContent="space-between" alignItems="center">
+              <Box>
+                <Typography sx={{ fontSize: 13 }}>{t("Requires approval")}</Typography>
+                <Typography sx={noteSx}>
+                  {t("When enabled, tool invocations must be approved before execution.")}
+                </Typography>
+              </Box>
+              <Toggle
+                ariaLabel={t("Requires approval")}
+                checked={requiresApproval}
+                onChange={() => setRequiresApproval((value) => !value)}
+              />
+            </Stack>
+          </>
+        )}
+      </Stack>
+
+      <Divider />
+      <Stack
+        direction="row"
+        justifyContent="flex-end"
+        alignItems="center"
+        gap="8px"
+        sx={{ p: "12px 16px" }}
+      >
+        {error && (
+          <Typography
+            role="alert"
+            sx={{ fontSize: 13, color: palette.status.error.text, mr: "auto" }}
+          >
+            {error}
+          </Typography>
+        )}
+        {!isRejected && (
+          <CustomizableButton
+            variant="outlined"
+            text={t("Reject")}
+            onClick={() => decide("reject")}
+            isDisabled={!canDecide}
+            loading={submitting === "reject"}
+            testId="reject-definition"
+          />
+        )}
+        <CustomizableButton
+          text={isRejected ? t("Approve anyway") : t("Approve")}
+          onClick={() => decide("approve")}
+          isDisabled={!canDecide}
+          loading={submitting === "approve"}
+          testId="approve-definition"
+        />
+      </Stack>
+    </>
+  );
+}
+
+/** An Admin's review of the definition an MCP server offers for a tool. */
+export default function ToolReviewDrawer({ tool, onClose, ...handlers }: ToolReviewDrawerProps) {
+  return (
+    <Drawer
+      anchor="right"
+      open={tool !== null}
+      onClose={onClose}
+      data-testid="tool-review-drawer"
+      sx={{ "& .MuiDrawer-paper": { width: 880, maxWidth: "100vw", overflow: "hidden" } }}
+    >
+      {tool && (
+        <ReviewContent
+          key={`${tool.id}-${tool.offered_hash}`}
+          tool={tool}
+          onClose={onClose}
+          {...handlers}
+        />
+      )}
+    </Drawer>
+  );
+}

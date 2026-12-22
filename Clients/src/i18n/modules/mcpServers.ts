@@ -1,4 +1,4 @@
-// MCP server authentication strings for de, fr and es. English is the key.
+// MCP server authentication and tool review strings for de, fr and es. English is the key.
 // Spread into ../translations.ts. Other areas stay in that file for now.
 
 export const de: Record<string, string> = {
@@ -29,6 +29,37 @@ export const de: Record<string, string> = {
     "Aktueller Schlüssel: {hint}. Leer lassen, um ihn beizubehalten.",
   "Enter the server URL first": "Geben Sie zuerst die Server-URL ein",
   "Could not find the token URL": "Die Token-URL konnte nicht gefunden werden",
+  "New": "Neu",
+  "Changed, running": "Geändert, aktiv",
+  "Removed": "Entfernt",
+  "Not recorded before": "Zuvor nicht erfasst",
+  "Offered": "Angeboten",
+  "Annotations": "Annotationen",
+  "{count} tool needs review": "{count} Tool muss geprüft werden",
+  "{count} tools need review": "{count} Tools müssen geprüft werden",
+  "{state}, review {tool}": "{state}, {tool} prüfen",
+  "Agents still get the approved version": "Agenten erhalten weiterhin die genehmigte Version",
+  "This definition was rejected": "Diese Definition wurde abgelehnt",
+  "The offered definition is not available. Reload the page.":
+    "Die angebotene Definition ist nicht verfügbar. Laden Sie die Seite neu.",
+  "The schema changed outside the list of parameters":
+    "Das Schema hat sich außerhalb der Parameterliste geändert",
+  "Show raw schema": "Rohschema anzeigen",
+  "Hide raw schema": "Rohschema ausblenden",
+  "Approve anyway": "Trotzdem genehmigen",
+  "Approve all": "Alle genehmigen",
+  "Approve all definitions": "Alle Definitionen genehmigen",
+  "Approve what {server} offers now for each tool below.":
+    "Genehmigen Sie, was {server} jetzt für jedes Tool unten anbietet.",
+  "Each tool keeps its risk level and approval setting.":
+    "Jedes Tool behält seine Risikostufe und Genehmigungseinstellung.",
+  "Definition approved": "Definition genehmigt",
+  "Definition rejected": "Definition abgelehnt",
+  "Definitions approved": "Definitionen genehmigt",
+  "The definition changed. Reload and review it again":
+    "Die Definition hat sich geändert. Laden Sie neu und prüfen Sie sie erneut",
+  "Failed to approve the definitions": "Die Definitionen konnten nicht genehmigt werden",
+  "Failed to save the decision": "Die Entscheidung konnte nicht gespeichert werden",
 };
 
 export const fr: Record<string, string> = {
@@ -59,6 +90,37 @@ export const fr: Record<string, string> = {
     "Clé actuelle : {hint}. Laissez vide pour la conserver.",
   "Enter the server URL first": "Saisissez d'abord l'URL du serveur",
   "Could not find the token URL": "Impossible de trouver l'URL du jeton",
+  "New": "Nouveau",
+  "Changed, running": "Modifié, en service",
+  "Removed": "Supprimé",
+  "Not recorded before": "Non enregistré auparavant",
+  "Offered": "Proposé",
+  "Annotations": "Annotations",
+  "{count} tool needs review": "{count} outil à examiner",
+  "{count} tools need review": "{count} outils à examiner",
+  "{state}, review {tool}": "{state}, examiner {tool}",
+  "Agents still get the approved version": "Les agents reçoivent toujours la version approuvée",
+  "This definition was rejected": "Cette définition a été rejetée",
+  "The offered definition is not available. Reload the page.":
+    "La définition proposée n'est pas disponible. Rechargez la page.",
+  "The schema changed outside the list of parameters":
+    "Le schéma a changé en dehors de la liste des paramètres",
+  "Show raw schema": "Afficher le schéma brut",
+  "Hide raw schema": "Masquer le schéma brut",
+  "Approve anyway": "Approuver quand même",
+  "Approve all": "Tout approuver",
+  "Approve all definitions": "Approuver toutes les définitions",
+  "Approve what {server} offers now for each tool below.":
+    "Approuvez ce que {server} propose maintenant pour chaque outil ci-dessous.",
+  "Each tool keeps its risk level and approval setting.":
+    "Chaque outil conserve son niveau de risque et son réglage d'approbation.",
+  "Definition approved": "Définition approuvée",
+  "Definition rejected": "Définition rejetée",
+  "Definitions approved": "Définitions approuvées",
+  "The definition changed. Reload and review it again":
+    "La définition a changé. Rechargez et examinez-la à nouveau",
+  "Failed to approve the definitions": "Impossible d'approuver les définitions",
+  "Failed to save the decision": "Impossible d'enregistrer la décision",
 };
 
 export const es: Record<string, string> = {
@@ -89,4 +151,35 @@ export const es: Record<string, string> = {
     "Clave actual: {hint}. Déjalo en blanco para conservarla.",
   "Enter the server URL first": "Introduce primero la URL del servidor",
   "Could not find the token URL": "No se pudo encontrar la URL del token",
+  "New": "Nuevo",
+  "Changed, running": "Modificado, en uso",
+  "Removed": "Eliminado",
+  "Not recorded before": "No registrado antes",
+  "Offered": "Ofrecido",
+  "Annotations": "Anotaciones",
+  "{count} tool needs review": "{count} herramienta por revisar",
+  "{count} tools need review": "{count} herramientas por revisar",
+  "{state}, review {tool}": "{state}, revisar {tool}",
+  "Agents still get the approved version": "Los agentes siguen recibiendo la versión aprobada",
+  "This definition was rejected": "Esta definición fue rechazada",
+  "The offered definition is not available. Reload the page.":
+    "La definición ofrecida no está disponible. Recarga la página.",
+  "The schema changed outside the list of parameters":
+    "El esquema cambió fuera de la lista de parámetros",
+  "Show raw schema": "Mostrar el esquema sin procesar",
+  "Hide raw schema": "Ocultar el esquema sin procesar",
+  "Approve anyway": "Aprobar de todos modos",
+  "Approve all": "Aprobar todo",
+  "Approve all definitions": "Aprobar todas las definiciones",
+  "Approve what {server} offers now for each tool below.":
+    "Aprueba lo que {server} ofrece ahora para cada herramienta de la lista.",
+  "Each tool keeps its risk level and approval setting.":
+    "Cada herramienta conserva su nivel de riesgo y su ajuste de aprobación.",
+  "Definition approved": "Definición aprobada",
+  "Definition rejected": "Definición rechazada",
+  "Definitions approved": "Definiciones aprobadas",
+  "The definition changed. Reload and review it again":
+    "La definición cambió. Recarga y revísala de nuevo",
+  "Failed to approve the definitions": "No se pudieron aprobar las definiciones",
+  "Failed to save the decision": "No se pudo guardar la decisión",
 };

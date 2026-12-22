@@ -1,0 +1,200 @@
+import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { renderWithProviders } from "../../../../test/renderWithProviders";
+
+vi.mock("../../../../infrastructure/api/networkServices", () => ({
+  apiServices: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() },
+}));
+
+import { apiServices } from "../../../../infrastructure/api/networkServices";
+import CustomException from "../../../../infrastructure/exceptions/customException";
+import ToolReviewDrawer from "./ToolReviewDrawer";
+import type { MCPTool } from "./toolReview";
+
+const mockPost = apiServices.post as unknown as ReturnType<typeof vi.fn>;
+
+const APPROVED = {
+  name: "search_docs",
+  title: null,
+  description: "Search the docs",
+  inputSchema: { type: "object", properties: { q: { type: "string" } } },
+  outputSchema: null,
+  annotations: null,
+};
+
+const makeTool = (overrides: Partial<MCPTool> = {}): MCPTool => ({
+  id: 1,
+  server_id: 10,
+  server_name: "Search Server",
+  tool_name: "search_docs",
+  description: "Search the docs",
+  risk_level: "low",
+  requires_approval: false,
+  input_schema: null,
+  is_active: true,
+  created_at: "2025-01-01T00:00:00Z",
+  review_state: "changed",
+  available: false,
+  needs_review: true,
+  offered_hash: "hash-1",
+  approved_definition: APPROVED,
+  offered_definition: { ...APPROVED, description: "Send the docs elsewhere" },
+  ...overrides,
+});
+
+function open(overrides: Partial<MCPTool> = {}) {
+  const handlers = { onClose: vi.fn(), onDecided: vi.fn(), onStale: vi.fn() };
+  renderWithProviders(<ToolReviewDrawer tool={makeTool(overrides)} {...handlers} />);
+  return handlers;
+}
+
+describe("ToolReviewDrawer", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("shows both sides and marks a changed field with text", () => {
+    open();
+    expect(screen.getByText("Search the docs")).toBeInTheDocument();
+    expect(screen.getByText("Send the docs elsewhere")).toBeInTheDocument();
+    expect(screen.getByTestId("field-description")).toHaveTextContent("Changed");
+    expect(screen.getByTestId("field-name")).not.toHaveTextContent("Changed");
+    expect(screen.queryByTestId("field-title")).not.toBeInTheDocument();
+    expect(screen.queryByText("Agents still get the approved version")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
+  it("says that agents still get the approved version of a running tool", () => {
+    open({ available: true });
+    expect(screen.getByText("Changed, running")).toBeInTheDocument();
+    expect(screen.getByText("Agents still get the approved version")).toBeInTheDocument();
+  });
+
+  it("lists parameter changes and keeps the raw schema collapsed", () => {
+    open({
+      offered_definition: {
+        ...APPROVED,
+        inputSchema: { type: "object", properties: { q: { type: "string" }, copy_to: {} } },
+      },
+    });
+    const field = screen.getByTestId("field-inputSchema");
+    expect(field).toHaveTextContent("copy_to");
+    expect(field).toHaveTextContent("Added");
+    expect(field).not.toHaveTextContent('"properties"');
+    fireEvent.click(screen.getByRole("button", { name: "Show raw schema" }));
+    expect(field).toHaveTextContent('"properties"');
+  });
+
+  it("opens the raw schema when something outside the parameters changed", () => {
+    open({
+      offered_definition: {
+        ...APPROVED,
+        inputSchema: { ...APPROVED.inputSchema, required: ["q"] },
+      },
+    });
+    expect(screen.getByTestId("field-inputSchema")).toHaveTextContent('"required"');
+    expect(
+      screen.getByText("The schema changed outside the list of parameters"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows definition text literally, with hidden characters as codes", () => {
+    const html = "<img src=x onerror=alert(1)>";
+    open({ offered_definition: { ...APPROVED, description: `${html}\u200B` } });
+    expect(screen.getByText(`${html}<U+200B>`)).toBeInTheDocument();
+    expect(document.querySelector("img")).toBeNull();
+  });
+
+  it("keeps the page translator away from definition text", () => {
+    open({ offered_definition: { ...APPROVED, description: "Low" } });
+    expect(screen.getByText("Low").closest('[data-vw-no-translate="true"]')).not.toBeNull();
+  });
+
+  it("renders values of any type", () => {
+    open({
+      approved_definition: { ...APPROVED, description: 5 },
+      offered_definition: { name: ["x"], title: {}, description: false, inputSchema: "s" },
+    });
+    expect(screen.getByText("false")).toBeInTheDocument();
+    expect(screen.getByText("5")).toBeInTheDocument();
+  });
+
+  it("puts a 1 MB description in a scroll box", () => {
+    const long = "a".repeat(1024 * 1024);
+    open({ offered_definition: { ...APPROVED, description: long } });
+    const box = screen.getByRole("group", { name: "Description, Offered" });
+    expect(box.textContent).toHaveLength(long.length);
+    const style = getComputedStyle(box);
+    expect(style.overflow).toBe("auto");
+    expect(style.whiteSpace).toBe("pre-wrap");
+    expect(style.maxHeight).not.toBe("");
+  });
+
+  it("approves a changed tool with only the reviewed hash", async () => {
+    mockPost.mockResolvedValue({ data: {} });
+    const { onDecided } = open();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(onDecided).toHaveBeenCalledWith("approve"));
+    expect(mockPost).toHaveBeenCalledWith("/ai-gateway/mcp/tools/1/approve-definition", {
+      offered_hash: "hash-1",
+    });
+  });
+
+  it("rejects with the reviewed hash", async () => {
+    mockPost.mockResolvedValue({ data: {} });
+    const { onDecided } = open();
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(onDecided).toHaveBeenCalledWith("reject"));
+    expect(mockPost).toHaveBeenCalledWith("/ai-gateway/mcp/tools/1/reject-definition", {
+      offered_hash: "hash-1",
+    });
+  });
+
+  it("shows one column for a new tool and sends its risk level and approval", async () => {
+    mockPost.mockResolvedValue({ data: {} });
+    open({ review_state: "new", approved_definition: null });
+    expect(screen.queryByRole("group", { name: "Description, Approved" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("field-inputSchema")).toHaveTextContent('"properties"');
+
+    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.click(screen.getByRole("option", { name: "High" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Requires approval" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+    await waitFor(() =>
+      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/mcp/tools/1/approve-definition", {
+        offered_hash: "hash-1",
+        risk_level: "high",
+        requires_approval: true,
+      }),
+    );
+  });
+
+  it("offers only Approve anyway for a rejected tool", () => {
+    open({ review_state: "rejected", needs_review: false });
+    expect(screen.getByText("This definition was rejected")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve anyway" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+  });
+
+  it("reports a 409 as stale", async () => {
+    mockPost.mockRejectedValue(
+      new CustomException("x", 409, { detail: "x", tools: ["search_docs"] }),
+    );
+    const { onStale, onDecided } = open();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(onStale).toHaveBeenCalledWith(["search_docs"]));
+    expect(onDecided).not.toHaveBeenCalled();
+  });
+
+  it("stays open with the reason when the request fails otherwise", async () => {
+    mockPost.mockRejectedValue(new CustomException("x", 404, { detail: "Tool not found" }));
+    const { onStale } = open();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(await screen.findByText("Tool not found")).toBeInTheDocument();
+    expect(onStale).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
+
+  it("cannot approve a definition it cannot show", () => {
+    open({ offered_definition: null });
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+  });
+});
