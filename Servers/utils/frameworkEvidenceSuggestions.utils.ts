@@ -26,6 +26,7 @@ import { sequelize } from "../database/db";
 import { getStructureById } from "../structures";
 import { structItemInEuAiActSql } from "./euAiActStructItem.sql";
 import { buildFileAccessFilter } from "./fileUpload.utils";
+import { notVendorEvidence } from "./files/vendorEvidence";
 import { buildVisibilityFilterForEvidence } from "./visibility.utils";
 
 export const EU_AI_ACT_FRAMEWORK_ID = 1;
@@ -998,7 +999,8 @@ export const getLinkedFileQuery = async (
             u.name AS uploader_name, u.surname AS uploader_surname
        FROM files f
        LEFT JOIN users u ON u.id = f.uploaded_by
-      WHERE f.id = :fileId AND f.organization_id = :organizationId`,
+      WHERE f.id = :fileId AND f.organization_id = :organizationId
+        AND ${notVendorEvidence("f")}`,
     {
       replacements: { fileId, organizationId },
       type: QueryTypes.SELECT,

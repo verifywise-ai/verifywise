@@ -8,6 +8,7 @@
  */
 
 import type { FrameworkStructure } from "../../../structures/types";
+import { notVendorEvidence } from "../../../utils/files/vendorEvidence";
 
 /** L2 requirements with their L1 group, ordered group then requirement. */
 export const l2RequirementsSql = ({
@@ -51,6 +52,7 @@ export const EVIDENCE_SQL = `
   SELECT DISTINCT fel.entity_type, fel.entity_id, f.id AS file_id, f.filename
     FROM file_entity_links fel
     JOIN files f ON f.id = fel.file_id AND f.organization_id = fel.organization_id
+     AND ${notVendorEvidence("f")}
    WHERE fel.organization_id = :organizationId
      AND fel.framework_type = :frameworkType
      AND fel.link_type = 'evidence'

@@ -26,6 +26,8 @@ import { riskMitigationContent } from './risk-management/risk-mitigation';
 import { vendorManagementContent } from './risk-management/vendor-management';
 import { vendorRisksContent } from './risk-management/vendor-risks';
 import { vendorRiskListContent } from './risk-management/vendor-risk-list';
+import { vendorAssessmentsContent } from './risk-management/vendor-assessments';
+import { vendorPortalContent } from './risk-management/vendor-portal';
 import { euAiActContent } from './compliance/eu-ai-act';
 import { iso42001Content } from './compliance/iso-42001';
 import { iso27001Content } from './compliance/iso-27001';
@@ -171,6 +173,8 @@ export const articleContentMap: Record<string, ArticleContent> = {
   'risk-management/vendor-management': vendorManagementContent,
   'risk-management/vendor-risks': vendorRisksContent,
   'risk-management/vendor-risk-list': vendorRiskListContent,
+  'risk-management/vendor-assessments': vendorAssessmentsContent,
+  'risk-management/vendor-portal': vendorPortalContent,
   // Compliance
   'compliance/eu-ai-act': euAiActContent,
   'compliance/iso-42001': iso42001Content,

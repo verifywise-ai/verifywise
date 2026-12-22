@@ -27,6 +27,8 @@ import {
   FormField,
   generateFieldId,
   createFieldFromPalette,
+  VENDOR_FIELD_TYPES,
+  type BuilderMode,
 } from "./types";
 import { EditorSection } from "./EditorSection";
 import {
@@ -780,10 +782,21 @@ interface FieldPaletteProps {
   disabled?: boolean;
   fieldCount?: number;
   onAddField: (field: FormField) => void;
+  /** "vendor" offers only the field types of a vendor questionnaire, and no Advanced group. */
+  mode?: BuilderMode;
 }
 
-export function FieldPalette({ disabled = false, fieldCount = 0, onAddField }: FieldPaletteProps) {
+export function FieldPalette({
+  disabled = false,
+  fieldCount = 0,
+  onAddField,
+  mode = "intake",
+}: FieldPaletteProps) {
   const theme = useTheme();
+  const isVendor = mode === "vendor";
+  const items = isVendor
+    ? PALETTE_ITEMS.filter((item) => VENDOR_FIELD_TYPES.includes(item.type))
+    : PALETTE_ITEMS;
   const handleAddPaletteItem = (item: PaletteItem) => {
     const field = createFieldFromPalette(item, fieldCount);
     onAddField(field);
@@ -811,18 +824,20 @@ export function FieldPalette({ disabled = false, fieldCount = 0, onAddField }: F
       <Box sx={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column" }}>
         <Box sx={{ p: "8px" }}>
           <Box sx={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            {PALETTE_ITEMS.map((item) => (
+            {items.map((item) => (
               <ClickablePaletteItem key={item.type} item={item} onAdd={handleAddPaletteItem} />
             ))}
           </Box>
         </Box>
-        <Box sx={{ p: "8px", borderTop: `1px solid ${theme.palette.border.dark}` }}>
-          <EditorSection title="Advanced">
-            {ADVANCED_PALETTE_ITEMS.map((item) => (
-              <ClickablePaletteItem key={item.type} item={item} onAdd={handleAddPaletteItem} />
-            ))}
-          </EditorSection>
-        </Box>
+        {!isVendor && (
+          <Box sx={{ p: "8px", borderTop: `1px solid ${theme.palette.border.dark}` }}>
+            <EditorSection title="Advanced">
+              {ADVANCED_PALETTE_ITEMS.map((item) => (
+                <ClickablePaletteItem key={item.type} item={item} onAdd={handleAddPaletteItem} />
+              ))}
+            </EditorSection>
+          </Box>
+        )}
       </Box>
     </Box>
   );

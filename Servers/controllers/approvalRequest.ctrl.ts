@@ -34,6 +34,7 @@ import {
   ApprovalOverride,
 } from "../utils/approvalRequest.utils";
 import { POLICY_REQUEST_ELSEWHERE_MESSAGE } from "../constants/policyApproval";
+import { getFileById } from "../utils/files/file.utils";
 import { roleHasPermission } from "../utils/rolePermissions.utils";
 import { TransientApprovalError } from "../advisor/approval/approvalGateway";
 import {
@@ -137,6 +138,20 @@ export async function createApprovalRequest(req: Request, res: Response): Promis
           ],
         }),
       );
+    }
+
+    // A file request is for a File Manager file of the organization: an unknown
+    // id, another organization's or vendor evidence (getFileById) is missing.
+    if (entity_type === EntityType.FILE) {
+      const fileId = Number(entity_id);
+      const file =
+        Number.isSafeInteger(fileId) && fileId > 0
+          ? await getFileById(fileId, organizationId)
+          : null;
+      if (!file) {
+        await transaction.rollback();
+        return res.status(404).json(STATUS_CODE[404](req.t!("File not found")));
+      }
     }
 
     // Get workflow and steps

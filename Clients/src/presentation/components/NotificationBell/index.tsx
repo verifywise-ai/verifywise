@@ -90,6 +90,7 @@ const getNotificationColor = (type: string): string => {
     training_due_soon: vwPalette.riskMark.medium, // Amber
     training_overdue: vwPalette.riskMark.critical, // Red
     vendor_review_due: vwPalette.riskMark.medium, // Amber
+    vendor_assessment_submitted: vwPalette.status.info.text, // Blue
     file_uploaded: chartTheme.entity.indigo, // Indigo (phase 1: series 1)
     comment_added: chartTheme.entity.indigo, // Indigo (phase 1: series 1)
     mention: chartTheme.entity.pink, // Rose in phase 1

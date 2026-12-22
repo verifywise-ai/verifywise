@@ -9,6 +9,7 @@ import type { LLMProvider } from "../../domain.layer/interfaces/i.llmKey";
 import { getUserRoleInOrganization } from "../../utils/userPermission.utils";
 import { roleInfoHasPermission } from "../../utils/rolePermissions.utils";
 import { canUserAccessFile } from "../../utils/fileUpload.utils";
+import { notVendorEvidence } from "../../utils/files/vendorEvidence";
 import { structItemInEuAiActSql } from "../../utils/euAiActStructItem.sql";
 
 export interface AnalyzeDocumentParams {
@@ -88,7 +89,8 @@ const analyzeDocument = async (
     const [fileRows] = await sequelize.query(
       `SELECT id, filename, type, content, storage_provider, storage_key, uploaded_time
          FROM files
-        WHERE id = :fileId AND organization_id = :organizationId`,
+        WHERE id = :fileId AND organization_id = :organizationId
+          AND ${notVendorEvidence("")}`,
       { replacements: { fileId: file_id, organizationId } },
     );
     const file = (fileRows as any[])[0];

@@ -36,6 +36,7 @@ import {
 } from "../utils/files/file.utils";
 import { isRetentionPolicy } from "../utils/retention.utils";
 import { isReportFileSource } from "../utils/reporting.utils";
+import { isVendorEvidenceSource } from "../utils/files/vendorEvidence";
 import { sequelize } from "../database/db";
 import { ApprovalWorkflowStepModel } from "../domain.layer/models/approvalWorkflow/approvalWorkflowStep.model";
 import { ApprovalRequestStatus } from "../domain.layer/enums/approval-workflow.enum";
@@ -264,13 +265,14 @@ export const uploadFile = async (req: Request, res: Response): Promise<any> => {
     // Report sources mark generated reports, which the Reports page lists and
     // its Admin delete removes. Only report generation may write one, so an
     // upload labelled as a report cannot become deletable from there.
-    if (isReportFileSource(source)) {
+    // Vendor evidence is written only by the vendor portal, never by a staff upload.
+    if (isReportFileSource(source) || isVendorEvidenceSource(source)) {
       await logFailure({
         eventType: "Error",
-        description: `Upload refused: report file source "${source}"`,
+        description: `Upload refused: reserved file source "${source}"`,
         functionName: "uploadFile",
         fileName: "fileManager.ctrl.ts",
-        error: new Error("Report file source on upload"),
+        error: new Error("Reserved file source on upload"),
         userId,
         organizationId: orgId,
       });

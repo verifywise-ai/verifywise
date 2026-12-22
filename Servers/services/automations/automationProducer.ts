@@ -793,6 +793,25 @@ export async function scheduleMcpOAuthCleanup() {
   );
 }
 
+export async function scheduleVendorAssessmentCleanup() {
+  logger.info("Adding vendor assessment cleanup job to the queue...");
+  // Daily at 3:50 AM, after the MCP sign-in cleanup. Forgets expired vendor portal codes
+  // and the hashes of expired or revoked invitation links, never assessment data
+  // (actions/vendorAssessmentCleanup.ts). Idempotent by scheduler id; no obliterate.
+  await automationQueue.upsertJobScheduler(
+    "vendor_assessment_cleanup",
+    { pattern: "50 3 * * *" },
+    {
+      name: "vendor_assessment_cleanup",
+      data: { type: "vendor_assessment" },
+      opts: {
+        removeOnComplete: true,
+        removeOnFail: FAILED_JOB_RETENTION,
+      },
+    },
+  );
+}
+
 export async function scheduleCopilotUsageRetention() {
   logger.info("Adding Copilot usage retention job to the queue...");
   // Daily at 4:15 AM, after the other prunes. Deletes expired Copilot usage results of every

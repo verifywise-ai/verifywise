@@ -91,6 +91,19 @@ export const CHANGE_NOTICES: readonly ChangeNoticeEntry[] = [
     showMeTestId: "nav-item-frameworks",
     guidePath: "compliance/eu-ai-act",
   },
+  {
+    id: "vendor-assessments-2026-12",
+    routes: ["/vendors/assessments"],
+    variant: "standard",
+    title: "Vendors has an Assessments tab",
+    items: [
+      "Send a questionnaire to a contact at a vendor.",
+      "The contact answers in the vendor portal, without an account.",
+      "Read the answers and the uploaded files here once they are submitted.",
+    ],
+    showMeTestId: "nav-item-vendors",
+    guidePath: "risk-management/vendor-assessments",
+  },
 ];
 
 export const GLOBAL_NOTICE: ChangeNoticeEntry | null =

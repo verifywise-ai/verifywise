@@ -387,7 +387,7 @@ export const collections: Collection[] = [
     title: 'Risk management',
     description: 'Identify, assess, and mitigate risks across your AI systems and vendors.',
     icon: 'AlertTriangle',
-    articleCount: 6,
+    articleCount: 8,
     articles: [
       {
         id: 'risk-assessment',
@@ -425,6 +425,18 @@ export const collections: Collection[] = [
         title: 'Vendor risks list',
         description: 'Find, filter, add, export and restore vendor risks on the Risks tab.',
         keywords: ['vendor', 'risk', 'risks tab', 'heat map', 'blast radius', 'duplicates', 'coverage', 'filter', 'export', 'restore', 'deleted'],
+      },
+      {
+        id: 'vendor-assessments',
+        title: 'Vendor assessments',
+        description: 'Build questionnaires, send them to vendor contacts and read the answers and evidence.',
+        keywords: ['vendor', 'assessment', 'questionnaire', 'due diligence', 'third-party', 'invitation', 'evidence', 'extension', 'supplier'],
+      },
+      {
+        id: 'vendor-portal',
+        title: 'The vendor portal',
+        description: 'What a vendor contact sees: signing in with a code, answering, uploading files and submitting.',
+        keywords: ['vendor', 'portal', 'contact', 'code', 'sign in', 'link', 'invitation', 'upload', 'submit', 'questionnaire'],
       },
     ],
   },

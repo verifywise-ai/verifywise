@@ -2,6 +2,20 @@
 // Spread into ../translations.ts. Other areas stay in that file for now.
 
 export const de: Record<string, string> = {
+  "Vendor assessments": "Anbieterbewertungen",
+  "Send a due diligence questionnaire to a vendor contact, who answers it and uploads evidence in a separate portal.":
+    "Senden Sie einen Due-Diligence-Fragebogen an eine Kontaktperson beim Anbieter, die ihn in einem separaten Portal beantwortet und Nachweise hochlädt.",
+  "Vendor assessments enabled.": "Anbieterbewertungen aktiviert.",
+  "Vendor assessments disabled.": "Anbieterbewertungen deaktiviert.",
+  "The Assessments tab is hidden in Vendors, and invitation links stop working for vendor contacts. Questionnaires, assessments, answers and evidence are kept.":
+    "Der Tab „Bewertungen“ wird unter Anbieter ausgeblendet, und Einladungslinks funktionieren für Kontaktpersonen der Anbieter nicht mehr. Fragebögen, Bewertungen, Antworten und Nachweise bleiben erhalten.",
+  "Vendors → Assessments": "Anbieter → Bewertungen",
+  "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set, so invitation links cannot be built. Ask the person who runs this deployment to set it.":
+    "Anbieterbewertungen können noch nicht aktiviert werden. Die App-Adresse (FRONTEND_URL) ist nicht festgelegt, daher können keine Einladungslinks erstellt werden. Bitten Sie die Person, die diese Installation betreibt, sie festzulegen.",
+  "Vendor assessments cannot be enabled yet. Email is not set up, so invitations and sign-in codes cannot be sent. Ask the person who runs this deployment to set it up.":
+    "Anbieterbewertungen können noch nicht aktiviert werden. E-Mail ist nicht eingerichtet, daher können keine Einladungen und Anmeldecodes gesendet werden. Bitten Sie die Person, die diese Installation betreibt, E-Mail einzurichten.",
+  "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set and email is not set up, so invitations cannot be sent. Ask the person who runs this deployment to set both.":
+    "Anbieterbewertungen können noch nicht aktiviert werden. Die App-Adresse (FRONTEND_URL) ist nicht festgelegt und E-Mail ist nicht eingerichtet, daher können keine Einladungen gesendet werden. Bitten Sie die Person, die diese Installation betreibt, beides einzurichten.",
   "Choose": "Auswählen",
   "Choose a project and issue type to map statuses.":
     "Wählen Sie ein Projekt und einen Vorgangstyp, um Status zuzuordnen.",
@@ -1327,6 +1341,20 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Vendor assessments": "Évaluations des fournisseurs",
+  "Send a due diligence questionnaire to a vendor contact, who answers it and uploads evidence in a separate portal.":
+    "Envoyez un questionnaire de diligence raisonnable à un contact chez le fournisseur, qui y répond et importe des justificatifs dans un portail séparé.",
+  "Vendor assessments enabled.": "Évaluations des fournisseurs activées.",
+  "Vendor assessments disabled.": "Évaluations des fournisseurs désactivées.",
+  "The Assessments tab is hidden in Vendors, and invitation links stop working for vendor contacts. Questionnaires, assessments, answers and evidence are kept.":
+    "L'onglet Évaluations est masqué dans Fournisseurs, et les liens d'invitation ne fonctionnent plus pour les contacts des fournisseurs. Les questionnaires, évaluations, réponses et justificatifs sont conservés.",
+  "Vendors → Assessments": "Fournisseurs → Évaluations",
+  "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set, so invitation links cannot be built. Ask the person who runs this deployment to set it.":
+    "Les évaluations des fournisseurs ne peuvent pas encore être activées. L'adresse de l'application (FRONTEND_URL) n'est pas définie, les liens d'invitation ne peuvent donc pas être créés. Demandez à la personne qui gère ce déploiement de la définir.",
+  "Vendor assessments cannot be enabled yet. Email is not set up, so invitations and sign-in codes cannot be sent. Ask the person who runs this deployment to set it up.":
+    "Les évaluations des fournisseurs ne peuvent pas encore être activées. L'e-mail n'est pas configuré, les invitations et les codes de connexion ne peuvent donc pas être envoyés. Demandez à la personne qui gère ce déploiement de le configurer.",
+  "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set and email is not set up, so invitations cannot be sent. Ask the person who runs this deployment to set both.":
+    "Les évaluations des fournisseurs ne peuvent pas encore être activées. L'adresse de l'application (FRONTEND_URL) n'est pas définie et l'e-mail n'est pas configuré, les invitations ne peuvent donc pas être envoyées. Demandez à la personne qui gère ce déploiement de configurer les deux.",
   "Choose": "Choisir",
   "Choose a project and issue type to map statuses.":
     "Choisissez un projet et un type de ticket pour mapper les statuts.",
@@ -2641,6 +2669,20 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Vendor assessments": "Evaluaciones de proveedores",
+  "Send a due diligence questionnaire to a vendor contact, who answers it and uploads evidence in a separate portal.":
+    "Envíe un cuestionario de diligencia debida a un contacto del proveedor, que lo responde y sube evidencias en un portal independiente.",
+  "Vendor assessments enabled.": "Evaluaciones de proveedores activadas.",
+  "Vendor assessments disabled.": "Evaluaciones de proveedores deshabilitadas.",
+  "The Assessments tab is hidden in Vendors, and invitation links stop working for vendor contacts. Questionnaires, assessments, answers and evidence are kept.":
+    "La pestaña Evaluaciones se oculta en Proveedores y los enlaces de invitación dejan de funcionar para los contactos de los proveedores. Los cuestionarios, las evaluaciones, las respuestas y las evidencias se conservan.",
+  "Vendors → Assessments": "Proveedores → Evaluaciones",
+  "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set, so invitation links cannot be built. Ask the person who runs this deployment to set it.":
+    "Las evaluaciones de proveedores aún no se pueden activar. La dirección de la aplicación (FRONTEND_URL) no está definida, por lo que no se pueden crear enlaces de invitación. Pida a la persona que gestiona esta instalación que la defina.",
+  "Vendor assessments cannot be enabled yet. Email is not set up, so invitations and sign-in codes cannot be sent. Ask the person who runs this deployment to set it up.":
+    "Las evaluaciones de proveedores aún no se pueden activar. El correo electrónico no está configurado, por lo que no se pueden enviar invitaciones ni códigos de acceso. Pida a la persona que gestiona esta instalación que lo configure.",
+  "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set and email is not set up, so invitations cannot be sent. Ask the person who runs this deployment to set both.":
+    "Las evaluaciones de proveedores aún no se pueden activar. La dirección de la aplicación (FRONTEND_URL) no está definida y el correo electrónico no está configurado, por lo que no se pueden enviar invitaciones. Pida a la persona que gestiona esta instalación que configure ambos.",
   "Choose": "Elegir",
   "Choose a project and issue type to map statuses.":
     "Elija un proyecto y un tipo de incidencia para asignar los estados.",
