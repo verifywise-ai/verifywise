@@ -55,15 +55,17 @@ def _transport(pages, seen, session="sess-1"):
 
 
 NO_CHANGES = {"added": 0, "removed": 0, "changed": 0, "unchanged": 0}
+REVIEW = {"baseline": True, "needs_review": 0}
 
 
 @pytest.fixture
 def recorded(monkeypatch):
     calls = {"store": [], "result": []}
 
-    async def store(org_id, server_id, tools):
+    async def store(org_id, server_id, tools, *, actor_user_id, fetched_for):
         calls["store"].append((org_id, server_id, tools))
-        return [{"tool_name": t["name"]} for t in tools], {**NO_CHANGES, "added": len(tools)}
+        calls["store_context"] = (actor_user_id, fetched_for)
+        return [{"tool_name": t["name"]} for t in tools], {**NO_CHANGES, "added": len(tools)}, REVIEW
 
     async def record(org_id, server_id, error):
         calls["result"].append((org_id, server_id, error))
@@ -114,13 +116,40 @@ class TestRunDiscovery:
             "status": "success",
             "tools_discovered": 2,
             "changes": {**NO_CHANGES, "added": 2},
+            "review": REVIEW,
             "error": None,
         }
         assert recorded["result"] == [(1, 5, None)]
 
+    async def test_store_gets_the_admin_and_the_settings_used_for_the_fetch(self, recorded):
+        server = _server(auth_type=None, auth_config=None, approval_status="active")
+        await svc.run_discovery(1, server, 10, transport=_transport([[]], []), actor_user_id=7)
+        assert recorded["store_context"] == (
+            7,
+            {"url": server["url"], "auth_type": "none", "auth_config": {}, "approval_status": "active"},
+        )
+        await svc.run_discovery(1, server, 10, transport=_transport([[]], []))
+        assert recorded["store_context"][0] is None
+
+    async def test_server_changed_during_the_fetch(self, recorded, monkeypatch):
+        async def stale(*args, **kwargs):
+            raise svc.StaleDiscovery()
+
+        monkeypatch.setattr(svc, "store_discovered_tools", stale)
+        out = await svc.run_discovery(1, _server(), 10, transport=_transport([[{"name": "a"}]], []))
+        assert out == {
+            "status": "failed",
+            "tools_discovered": 0,
+            "changes": None,
+            "review": None,
+            "error": "The server changed while its tools were being read. Run discovery again",
+        }
+        # The stored health belongs to the new settings.
+        assert recorded["result"] == []
+
     async def test_zero_tools_is_success(self, recorded):
         out = await svc.run_discovery(1, _server(), 10, transport=_transport([[]], []))
-        assert out == {"status": "success", "tools_discovered": 0, "changes": NO_CHANGES, "error": None}
+        assert out == {"status": "success", "tools_discovered": 0, "changes": NO_CHANGES, "review": REVIEW, "error": None}
         assert recorded["store"] == [(1, 5, [])]
 
     async def test_budget_exceeded_fails_without_storing(self, recorded):
@@ -139,7 +168,7 @@ class TestRunDiscovery:
         assert out["error"] == "The server rejected the credentials (HTTP 401)"
 
     async def test_store_failure_returns_failed_and_records(self, recorded, monkeypatch):
-        async def boom(org_id, server_id, tools):
+        async def boom(*args, **kwargs):
             raise RuntimeError("db down")
 
         monkeypatch.setattr(svc, "store_discovered_tools", boom)
@@ -148,6 +177,7 @@ class TestRunDiscovery:
             "status": "failed",
             "tools_discovered": 0,
             "changes": None,
+            "review": None,
             "error": "Could not save the discovered tools",
         }
         assert recorded["result"] == [(1, 5, "Could not save the discovered tools")]
@@ -163,97 +193,97 @@ class TestRunDiscovery:
             "status": "failed",
             "tools_discovered": 0,
             "changes": None,
+            "review": None,
             "error": "The server rejected the credentials (HTTP 401)",
         }
 
 
-def _row(name, description="d", schema=None, active=True):
-    return {"tool_name": name, "description": description, "input_schema": schema, "is_active": active}
-
-
-class TestDiffDiscoveredTools:
-    def test_first_discovery_counts_everything_as_added(self):
-        out = svc.diff_discovered_tools([], [{"name": "a"}, {"name": "b"}])
-        assert out == {**NO_CHANGES, "added": 2}
-
-    def test_no_changes(self):
-        existing = [_row("a", "d", '{"type": "object"}'), _row("b", None, None)]
-        tools = [
-            {"name": "a", "description": "d", "inputSchema": {"type": "object"}},
-            {"name": "b", "description": "", "inputSchema": {}},
-        ]
-        assert svc.diff_discovered_tools(existing, tools) == {**NO_CHANGES, "unchanged": 2}
-
-    def test_description_and_schema_changes(self):
-        existing = [_row("a", "old"), _row("b", "d", {"type": "object"}), _row("c")]
-        tools = [
-            {"name": "a", "description": "new"},
-            {"name": "b", "description": "d", "inputSchema": {"type": "object", "required": ["q"]}},
-            {"name": "c", "description": "d"},
-        ]
-        assert svc.diff_discovered_tools(existing, tools) == {**NO_CHANGES, "changed": 2, "unchanged": 1}
-
-    def test_removed_counts_only_active_tools(self):
-        existing = [_row("a"), _row("gone"), _row("long_gone", active=False)]
-        out = svc.diff_discovered_tools(existing, [{"name": "a", "description": "d"}])
-        assert out == {**NO_CHANGES, "removed": 1, "unchanged": 1}
-
-    def test_returning_inactive_tool_counts_as_added(self):
-        out = svc.diff_discovered_tools([_row("a", active=False)], [{"name": "a", "description": "d"}])
-        assert out == {**NO_CHANGES, "added": 1}
-
-    def test_empty_list_removes_all_active(self):
-        out = svc.diff_discovered_tools([_row("a"), _row("b")], [])
-        assert out == {**NO_CHANGES, "removed": 2}
-
-    def test_schema_key_order_is_not_a_change(self):
-        existing = [_row("a", "d", '{"b": 1, "a": 2}')]
-        tools = [{"name": "a", "description": "d", "inputSchema": {"a": 2, "b": 1}}]
-        assert svc.diff_discovered_tools(existing, tools) == {**NO_CHANGES, "unchanged": 1}
-
-
-def _fake_db(existing_rows):
-    """A get_db replacement that records every statement and returns existing_rows."""
+def _fake_db(rows_for):
+    """A get_db replacement that records every statement. ``rows_for`` maps a
+    piece of SQL to the rows a statement containing it returns."""
     executed = []
 
-    result = MagicMock()
-    result.mappings.return_value.all.return_value = existing_rows
+    async def execute(stmt, params=None):
+        sql = str(stmt)
+        executed.append((sql, params))
+        rows = next((rows for piece, rows in rows_for.items() if piece in sql), [])
+        result = MagicMock()
+        result.mappings.return_value.all.return_value = rows
+        result.mappings.return_value.first.return_value = rows[0] if rows else None
+        return result
 
     db = MagicMock()
     db.commit = AsyncMock()
-
-    async def execute(stmt, params=None):
-        executed.append((str(stmt), params))
-        return result
-
     db.execute = execute
 
     @asynccontextmanager
     async def get_db():
         yield db
 
-    return get_db, executed
+    return get_db, executed, db
+
+
+FETCHED_FOR = {"url": "https://x/mcp", "auth_type": "none", "auth_config": {}, "approval_status": "active"}
+SERVER_ROW = {"id": 5, **FETCHED_FOR, "baseline_at": None, "on_tool_change": "hold"}
+DEFINITION_ROW = {"id": 30, "tool_id": 20, "definition_hash": "h", "decision": None, "announced_at": None}
 
 
 @pytest.mark.asyncio
 class TestStoreDiscoveredTools:
-    async def test_locks_the_server_row_before_reading_tools(self, monkeypatch):
-        get_db, executed = _fake_db([])
+    """The statements of the store step; the rules are tested in
+    unit/test_unit_mcp_tool_review_store.py."""
+
+    async def _store(self, monkeypatch, tools, actor=7, server=SERVER_ROW):
+        get_db, executed, db = _fake_db({
+            "FOR NO KEY UPDATE": [server],
+            "INSERT INTO ai_gateway_mcp_tools": [{"id": 20}],
+            "INSERT INTO ai_gateway_mcp_tool_definitions": [DEFINITION_ROW],
+            "FROM users": [{"name": None}],
+        })
         monkeypatch.setattr(svc, "get_db", get_db)
-        await svc.store_discovered_tools(1, 5, [{"name": "a"}])
+        out = await svc.store_discovered_tools(1, 5, tools, actor_user_id=actor, fetched_for=FETCHED_FOR)
+        return out, executed, db
+
+    async def test_locks_the_server_row_before_reading_tools(self, monkeypatch):
+        _, executed, db = await self._store(monkeypatch, [{"name": "a"}])
         assert "FOR NO KEY UPDATE" in executed[0][0]
         assert executed[0][1] == {"org_id": 1, "server_id": 5}
+        db.commit.assert_awaited_once()
 
     async def test_duplicate_names_are_stored_once(self, monkeypatch):
-        get_db, executed = _fake_db([])
-        monkeypatch.setattr(svc, "get_db", get_db)
         tools = [{"name": "a", "description": "first"}, {"name": "b"}, {"name": "a", "description": "last"}]
-        stored, changes = await svc.store_discovered_tools(1, 5, tools)
+        (stored, changes, _), executed, _ = await self._store(monkeypatch, tools)
         assert [t["tool_name"] for t in stored] == ["a", "b"]
-        assert stored[0]["description"] == "last"
         assert changes == {**NO_CHANGES, "added": 2}
         inserts = [p for sql, p in executed if "INSERT INTO ai_gateway_mcp_tools" in sql]
         assert [p["tool_name"] for p in inserts] == ["a", "b"]
+        approved = [p["description"] for sql, p in executed if "SET description = :description" in sql]
+        assert approved == ["last", ""]
+
+    async def test_first_approval_names_the_user_id_without_a_name(self, monkeypatch):
+        _, executed, _ = await self._store(monkeypatch, [{"name": "a"}])
+        [log] = [p for sql, p in executed if "INSERT INTO ai_gateway_mcp_audit_logs" in sql]
+        assert log["status"] == "tool_approved"
+        assert log["summary"].startswith("First approval by user 7: a (")
+
+    async def test_no_baseline_and_no_actor_only_reads(self, monkeypatch):
+        out, executed, db = await self._store(monkeypatch, [{"name": "a"}], actor=None)
+        assert out[0] == [] and out[1] == NO_CHANGES
+        assert len(executed) == 1
+        db.commit.assert_not_awaited()
+
+    async def test_too_deep_definition_fails_before_anything_is_written(self, monkeypatch):
+        deep = {}
+        for _ in range(100_000):
+            deep = {"a": deep}
+        get_db, executed, db = _fake_db({"FOR NO KEY UPDATE": [SERVER_ROW]})
+        monkeypatch.setattr(svc, "get_db", get_db)
+        monkeypatch.setattr(svc.mcp_servers_crud, "record_discovery_result", AsyncMock())
+        monkeypatch.setattr(svc, "fetch_server_tools", AsyncMock(return_value=[{"name": "ok"}, {"name": "a", "inputSchema": deep}]))
+        out = await svc.run_discovery(1, _server(), 10, actor_user_id=7)
+        assert out["error"] == "Could not save the discovered tools"
+        assert executed == []
+        db.commit.assert_not_awaited()
 
 
 class TestErrorMessages:

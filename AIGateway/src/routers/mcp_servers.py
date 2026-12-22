@@ -42,7 +42,7 @@ def _validate_slug(slug: str) -> None:
         )
 
 
-SKIPPED = {"status": "skipped", "tools_discovered": 0, "changes": None, "error": None}
+SKIPPED = {"status": "skipped", "tools_discovered": 0, "changes": None, "review": None, "error": None}
 
 # Only an approved server is discovered and serves tools to agents.
 APPROVED = "active"
@@ -183,7 +183,9 @@ async def create_mcp_server(request: Request) -> Any:
 
     discovery = SKIPPED
     if server.get("is_active", True):
-        discovery = await run_discovery(org_id, server, ON_SAVE_DISCOVERY_SECONDS)
+        discovery = await run_discovery(
+            org_id, server, ON_SAVE_DISCOVERY_SECONDS, actor_user_id=user_id
+        )
     server = await mcp_servers_crud.get_mcp_server(org_id, server["id"]) or server
     return {"server": _present(server, request), "discovery": discovery}
 
@@ -273,7 +275,9 @@ async def approve_mcp_server(server_id: int, request: Request) -> Any:
 
     discovery = SKIPPED
     if updated.get("is_active", True):
-        discovery = await run_discovery(org_id, updated, ON_SAVE_DISCOVERY_SECONDS)
+        discovery = await run_discovery(
+            org_id, updated, ON_SAVE_DISCOVERY_SECONDS, actor_user_id=user_id
+        )
     updated = await mcp_servers_crud.get_mcp_server(org_id, server_id) or updated
     return {"server": _present(updated, request), "discovery": discovery}
 
@@ -393,7 +397,9 @@ async def update_mcp_server(server_id: int, request: Request) -> Any:
         and updated.get("approval_status") == APPROVED
         and (connection_changed or enabling)
     ):
-        discovery = await run_discovery(org_id, updated, ON_SAVE_DISCOVERY_SECONDS)
+        discovery = await run_discovery(
+            org_id, updated, ON_SAVE_DISCOVERY_SECONDS, actor_user_id=user_id
+        )
     updated = await mcp_servers_crud.get_mcp_server(org_id, server_id) or updated
     return {"server": _present(updated, request), "discovery": discovery}
 
@@ -435,11 +441,14 @@ async def discover_server_tools(server_id: int, request: Request) -> Any:
     if server.get("approval_status") != APPROVED:
         raise HTTPException(status_code=409, detail="This server is not approved")
 
-    result = await run_discovery(org_id, server, MANUAL_DISCOVERY_SECONDS)
+    result = await run_discovery(
+        org_id, server, MANUAL_DISCOVERY_SECONDS, actor_user_id=get_user_id(request)
+    )
     if result["status"] != "success":
         raise HTTPException(status_code=502, detail=result["error"])
     return {
         "status": "success",
         "tools_discovered": result["tools_discovered"],
         "changes": result["changes"],
+        "review": result["review"],
     }

@@ -18,8 +18,11 @@ from fastapi import Request, HTTPException
 from sqlalchemy import text
 
 import crud.mcp_servers as mcp_servers_crud
+import crud.mcp_tool_definitions as tool_definitions
+import services.mcp_tool_review as tool_review
 from database.db import get_db
 from services.mcp_token_service import TokenError, auth_headers_for, invalidate, record_upstream_rejection
+from services.mcp_tool_definitions import APPROVED, block_reason, matches_legacy, review_state
 from services.mcp_tool_names import exposed_name, name_map
 from utils.mcp_credentials import TOKEN_AUTH_TYPES
 from utils.rate_limit import check_rate_limit
@@ -514,144 +517,198 @@ async def fetch_server_tools(
     return await _with_token_retry(auth_type, auth_config, _attempt)
 
 
-def _schema(value) -> dict:
-    """A stored or advertised input schema as a dict (jsonb may come back as text)."""
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except ValueError:
-            return {}
-    return value or {}
+class StaleDiscovery(Exception):
+    """The server's address, credentials or approval changed, or the server was
+    deleted, after its tools were fetched."""
 
 
-def diff_discovered_tools(existing: list[dict], tools: list[dict]) -> dict:
-    """Count what a discovery run changes against the server's stored tools.
-
-    A previously deactivated tool that comes back counts as added. Removed means
-    an active tool the server no longer offers.
-    """
-    active = {row["tool_name"]: row for row in existing if row.get("is_active")}
-    advertised = {tool.get("name", ""): tool for tool in tools}
-
-    changes = {"added": 0, "removed": 0, "changed": 0, "unchanged": 0}
-    for name, tool in advertised.items():
-        row = active.get(name)
-        if row is None:
-            changes["added"] += 1
-        elif (row.get("description") or "") != (tool.get("description") or "") or _schema(
-            row.get("input_schema")
-        ) != _schema(tool.get("inputSchema")):
-            changes["changed"] += 1
-        else:
-            changes["unchanged"] += 1
-    changes["removed"] = sum(1 for name in active if name not in advertised)
-    return changes
+STALE_DISCOVERY_ERROR = "The server changed while its tools were being read. Run discovery again"
 
 
 async def store_discovered_tools(
-    org_id: int, server_id: int, tools: list[dict]
-) -> tuple[list[dict], dict]:
-    """Database phase of discovery: upsert advertised tools, deactivate the rest.
+    org_id: int,
+    server_id: int,
+    tools: list[dict],
+    *,
+    actor_user_id: Optional[int],
+    fetched_for: dict,
+) -> tuple[list[dict], dict, dict]:
+    """Database phase of discovery: compare what the server offers with the
+    approved definitions, set each tool's review state and log what changed, in
+    one transaction. An approved description or schema is never overwritten.
 
-    Returns the stored tools, one per name, and the counts from
-    diff_discovered_tools.
+    The first discovery an Admin (``actor_user_id``) starts approves the tools as
+    found. Without that baseline and without an Admin nothing is written.
+
+    ``fetched_for`` holds the url, auth_type, auth_config and approval_status the
+    tools were fetched with; raises StaleDiscovery when the server has others now.
+
+    Returns the offered tools, one per name, the counts of
+    ``mcp_tool_review.count_changes`` and the ``mcp_tool_review.new_review`` dict.
     """
-    # A server that lists a name twice gets one row; the last entry wins, as the
-    # upserts below would do anyway.
-    advertised = {tool.get("name", ""): tool for tool in tools}
-    discovered_tools = []
+    offered = tool_review.offered_by_name(tools)
 
     async with get_db() as db:
-        # Lock the server row so two discoveries of one server run one after the
-        # other; otherwise both diff against the same old rows and report the
-        # same changes. NO KEY UPDATE, not UPDATE: inserts into tables with a
-        # foreign key to this row (audit logs) take KEY SHARE and must not wait.
-        await db.execute(
-            text("""
-                SELECT id FROM ai_gateway_mcp_servers
-                WHERE organization_id = :org_id AND id = :server_id
-                FOR NO KEY UPDATE
-            """),
-            {"org_id": org_id, "server_id": server_id},
-        )
-        existing = await db.execute(
-            text("""
-                SELECT tool_name, description, input_schema, is_active
-                FROM ai_gateway_mcp_tools
-                WHERE organization_id = :org_id AND server_id = :server_id
-            """),
-            {"org_id": org_id, "server_id": server_id},
-        )
-        changes = diff_discovered_tools([dict(r) for r in existing.mappings().all()], tools)
+        server = await tool_definitions.lock_server(db, org_id, server_id)
+        if server is None or not tool_review.same_connection(server, fetched_for):
+            raise StaleDiscovery()
 
-        for tool_name, tool in advertised.items():
-            description = tool.get("description", "")
-            input_schema = tool.get("inputSchema", {})
+        baseline = server["baseline_at"] is None
+        review = tool_review.new_review(baseline and actor_user_id is not None)
+        if baseline and actor_user_id is None:
+            return [], tool_review.count_changes(set(), {}), review
 
-            await db.execute(
-                text("""
-                    INSERT INTO ai_gateway_mcp_tools
-                        (organization_id, server_id, tool_name, description,
-                         input_schema, is_active)
-                    VALUES
-                        (:org_id, :server_id, :tool_name, :description,
-                         CAST(:input_schema AS jsonb), true)
-                    ON CONFLICT (organization_id, server_id, tool_name)
-                    DO UPDATE SET
-                        description = EXCLUDED.description,
-                        input_schema = EXCLUDED.input_schema,
-                        is_active = true,
-                        updated_at = NOW()
-                """),
-                {
-                    "org_id": org_id,
-                    "server_id": server_id,
-                    "tool_name": tool_name,
-                    "description": description,
-                    "input_schema": json.dumps(input_schema),
-                },
-            )
-            discovered_tools.append({
-                "tool_name": tool_name,
-                "description": description,
-                "input_schema": input_schema,
-            })
+        existing = {
+            row["tool_name"]: row
+            for row in await tool_definitions.get_server_tools(db, org_id, server_id)
+        }
+        known = {
+            (row["tool_id"], row["definition_hash"]): row
+            for row in await tool_definitions.get_server_definitions(db, org_id, server_id)
+        }
+        actor_name = await tool_definitions.get_display_name(db, actor_user_id) if baseline else ""
 
-        if advertised:
-            await db.execute(
-                text("""
-                    UPDATE ai_gateway_mcp_tools
-                    SET is_active = false, updated_at = NOW()
-                    WHERE organization_id = :org_id
-                      AND server_id = :server_id
-                      AND is_active = true
-                      AND tool_name != ALL(:tool_names)
-                """),
-                {
-                    "org_id": org_id,
-                    "server_id": server_id,
-                    "tool_names": list(advertised),
-                },
-            )
-        else:
-            await db.execute(
-                text("""
-                    UPDATE ai_gateway_mcp_tools
-                    SET is_active = false, updated_at = NOW()
-                    WHERE organization_id = :org_id
-                      AND server_id = :server_id
-                      AND is_active = true
-                """),
-                {"org_id": org_id, "server_id": server_id},
-            )
+        stored = []
+        for name, offer in offered.items():
+            row = existing.get(name)
+            tool_id = row["id"] if row else await tool_definitions.insert_tool(db, org_id, server_id, name)
+            if baseline:
+                state, held = APPROVED, False
+                await _approve_first(
+                    db, org_id, server_id, tool_id, name, offer, known, actor_user_id, actor_name
+                )
+            else:
+                state, held = await _compare_tool(
+                    db, org_id, server, tool_id, name, row, offer, known, review
+                )
+            stored.append({"tool_id": tool_id, "tool_name": name, "state": state, "held": held})
 
+        await tool_definitions.deactivate_missing_tools(db, org_id, server_id, list(offered))
+        await tool_definitions.prune_definitions(db, org_id, server_id)
+        await tool_definitions.mark_tools_checked(db, org_id, server_id)
         await db.commit()
 
-    logger.info(
-        "Discovered %d tools from server %s for org %s",
-        len(discovered_tools), server_id, org_id,
+    changes = tool_review.count_changes(
+        {name for name, row in existing.items() if row["is_active"]},
+        {tool["tool_name"]: tool["state"] for tool in stored},
     )
-    return discovered_tools, changes
+    logger.info("Discovered %d tools from server %s for org %s", len(stored), server_id, org_id)
+    return stored, changes, review
+
+
+async def _approve_first(
+    db,
+    org_id: int,
+    server_id: int,
+    tool_id: int,
+    name: str,
+    offer: tool_review.Offered,
+    known: dict,
+    actor_user_id: int,
+    actor_name: str,
+) -> None:
+    """Baseline: approve a tool as the server offers it, in the Admin's name."""
+    definition = known.get((tool_id, offer.hash)) or await tool_definitions.add_definition(
+        db, org_id, tool_id, offer.hash, offer.definition
+    )
+    description, input_schema = tool_review.tool_columns(offer.definition)
+    await tool_definitions.approve_definition(
+        db, org_id, tool_id, definition["id"], actor_user_id, description, input_schema
+    )
+    entry = tool_review.log_entry(
+        tool_review.TOOL_APPROVED,
+        tool_id=tool_id,
+        tool_name=name,
+        state=APPROVED,
+        approved_hash=offer.hash,
+        offered_hash=offer.hash,
+        fields=[],
+        actor_name=actor_name,
+    )
+    await tool_definitions.insert_tool_log(db, org_id, server_id, entry)
+
+
+async def _compare_tool(
+    db,
+    org_id: int,
+    server: dict,
+    tool_id: int,
+    name: str,
+    row: Optional[dict],
+    offer: tool_review.Offered,
+    known: dict,
+    review: dict,
+) -> tuple[str, bool]:
+    """Compare one offered tool with its approved definition. ``row`` is None for
+    a tool that was just added. Returns its state and whether it is held."""
+    before = row or {}
+    approved_id = before.get("approved_definition_id")
+    approved_hash = before.get("approved_hash")
+    definition = known.get((tool_id, offer.hash))
+
+    # Accepted at the upgrade: only the description and input schema are known.
+    legacy = approved_id is not None and approved_hash is None
+    if legacy and definition is None:
+        approved = await tool_definitions.get_definition(db, org_id, approved_id)
+        if matches_legacy(approved, await tool_definitions.as_stored(db, offer.definition)):
+            await tool_definitions.complete_upgraded_definition(
+                db, org_id, approved_id, offer.hash, offer.definition
+            )
+            legacy, approved_hash = False, offer.hash
+            definition = {"id": approved_id, "decision": "approved", "announced_at": None}
+
+    if definition is None:
+        definition = await tool_definitions.add_definition(
+            db, org_id, tool_id, offer.hash, offer.definition
+        )
+
+    # An empty hash equals none: a legacy tool that differs is changed, not new.
+    state = review_state("" if legacy else approved_hash, offer.hash, definition["decision"])
+    reason = block_reason(state, before.get("hold_on_change", False), server["on_tool_change"])
+    status = tool_review.transition(
+        before.get("review_state"), before.get("offered_hash"), state, offer.hash
+    )
+
+    if (
+        row is None
+        or not row["is_active"]
+        or row["review_state"] != state
+        or row["offered_definition_id"] != definition["id"]
+    ):
+        await tool_definitions.set_offered(db, org_id, tool_id, definition["id"], state)
+
+    if status is not None:
+        fields: list[str] = []
+        if state != APPROVED:
+            approved = (
+                await tool_definitions.get_definition(db, org_id, approved_id) if approved_id else None
+            )
+            fields = tool_review.visible_changes(
+                approved,
+                await tool_definitions.get_definition(db, org_id, definition["id"]),
+                legacy=legacy,
+            )
+        entry = tool_review.log_entry(
+            status,
+            tool_id=tool_id,
+            tool_name=name,
+            state=state,
+            approved_hash=approved_hash,
+            offered_hash=offer.hash,
+            fields=fields,
+            held=reason is not None,
+        )
+        await tool_definitions.insert_tool_log(db, org_id, server["id"], entry)
+
+    tool_review.add_to_review(
+        review,
+        tool_name=name,
+        state=state,
+        status=status,
+        held=reason is not None,
+        announce=definition["decision"] is None and definition["announced_at"] is None,
+    )
+    return state, reason is not None
 
 
 def describe_discovery_error(exc: BaseException, budget_seconds) -> str:
@@ -685,13 +742,25 @@ async def run_discovery(
     server: dict,
     budget_seconds,
     transport: Optional[httpx.AsyncBaseTransport] = None,
+    *,
+    actor_user_id: Optional[int] = None,
 ) -> dict:
     """Discover a server's tools within a budget and record the outcome.
+    ``actor_user_id`` is the Admin who started it, None for the regular check.
 
     Only the network phase is bounded, so a timeout never leaves a half-written
     tool list. Never raises: failures come back as status "failed".
     """
     server_id = server.get("id")
+    fetched_for = {
+        "url": server.get("url"),
+        "auth_type": server.get("auth_type") or "none",
+        "auth_config": server.get("auth_config") or {},
+        "approval_status": server.get("approval_status"),
+    }
+
+    def failed(error: str) -> dict:
+        return {"status": "failed", "tools_discovered": 0, "changes": None, "review": None, "error": error}
 
     async def record_failure(error: str) -> None:
         try:
@@ -702,9 +771,9 @@ async def run_discovery(
     try:
         tools = await asyncio.wait_for(
             fetch_server_tools(
-                server["url"],
-                server.get("auth_type") or "none",
-                server.get("auth_config") or {},
+                fetched_for["url"],
+                fetched_for["auth_type"],
+                fetched_for["auth_config"],
                 transport=transport,
             ),
             timeout=budget_seconds,
@@ -713,17 +782,29 @@ async def run_discovery(
         error = describe_discovery_error(exc, budget_seconds)
         logger.warning("MCP discovery failed for server %s: %s", server_id, error)
         await record_failure(error)
-        return {"status": "failed", "tools_discovered": 0, "changes": None, "error": error}
+        return failed(error)
 
     try:
-        stored, changes = await store_discovered_tools(org_id, server["id"], tools)
+        stored, changes, review = await store_discovered_tools(
+            org_id, server["id"], tools, actor_user_id=actor_user_id, fetched_for=fetched_for
+        )
         await mcp_servers_crud.record_discovery_result(org_id, server["id"], None)
+    except StaleDiscovery:
+        # The health on the row belongs to the new settings, so it is left alone.
+        logger.info("MCP discovery of server %s was discarded: the server changed", server_id)
+        return failed(STALE_DISCOVERY_ERROR)
     except Exception:  # noqa: BLE001 — database or malformed-tool failure
         logger.exception("MCP discovery could not save tools for server %s", server_id)
         error = "Could not save the discovered tools"
         await record_failure(error)
-        return {"status": "failed", "tools_discovered": 0, "changes": None, "error": error}
-    return {"status": "success", "tools_discovered": len(stored), "changes": changes, "error": None}
+        return failed(error)
+    return {
+        "status": "success",
+        "tools_discovered": len(stored),
+        "changes": changes,
+        "review": review,
+        "error": None,
+    }
 
 
 # ─── Tool Call Forwarding ──────────────────────────────────────────────────

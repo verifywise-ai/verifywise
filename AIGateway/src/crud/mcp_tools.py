@@ -1,4 +1,3 @@
-import json
 from typing import Any, Optional
 from sqlalchemy import text
 
@@ -130,56 +129,6 @@ async def get_tools_by_server(org_id: int, server_id: int) -> list[dict]:
     return []
 
 
-async def upsert_tools(org_id: int, server_id: int, tools: list[dict]) -> int:
-    """Bulk upsert tools from discovery. Returns count of upserted tools."""
-    if not tools:
-        return 0
-
-    count = 0
-    async with get_db() as db:
-        for tool in tools:
-            input_schema = tool.get("input_schema") or tool.get("inputSchema")
-            if input_schema is not None and not isinstance(input_schema, str):
-                input_schema = json.dumps(input_schema)
-
-            await db.execute(
-                text("""
-                    INSERT INTO ai_gateway_mcp_tools (
-                        organization_id,
-                        server_id,
-                        tool_name,
-                        description,
-                        input_schema,
-                        is_active
-                    ) VALUES (
-                        :org_id,
-                        :server_id,
-                        :tool_name,
-                        :description,
-                        :input_schema,
-                        true
-                    )
-                    ON CONFLICT (organization_id, server_id, tool_name)
-                    DO UPDATE SET
-                        description = EXCLUDED.description,
-                        input_schema = EXCLUDED.input_schema,
-                        is_active = true,
-                        updated_at = NOW()
-                """),
-                {
-                    "org_id": org_id,
-                    "server_id": server_id,
-                    "tool_name": tool.get("tool_name") or tool.get("name"),
-                    "description": tool.get("description"),
-                    "input_schema": input_schema,
-                },
-            )
-            count += 1
-
-        await db.commit()
-    return count
-
-
 async def update_tool(org_id: int, tool_id: int, data: dict) -> Optional[dict]:
     """Update tool governance fields (risk_level, requires_approval)."""
     allowed_fields = {"risk_level", "requires_approval"}
@@ -237,45 +186,3 @@ async def update_tool(org_id: int, tool_id: int, data: dict) -> Optional[dict]:
             "updated_at": str(row["updated_at"]) if row["updated_at"] else None,
         }
     return None
-
-
-async def deactivate_stale_tools(
-    org_id: int, server_id: int, active_names: list[str]
-) -> int:
-    """Deactivate tools not in the active_names list. Returns count of deactivated."""
-    if not active_names:
-        # Deactivate all tools for the server
-        async with get_db() as db:
-            result = await db.execute(
-                text("""
-                    UPDATE ai_gateway_mcp_tools
-                    SET is_active = false, updated_at = NOW()
-                    WHERE organization_id = :org_id
-                      AND server_id = :server_id
-                      AND is_active = true
-                """),
-                {"org_id": org_id, "server_id": server_id},
-            )
-            await db.commit()
-            return result.rowcount
-        return 0
-
-    async with get_db() as db:
-        result = await db.execute(
-            text("""
-                UPDATE ai_gateway_mcp_tools
-                SET is_active = false, updated_at = NOW()
-                WHERE organization_id = :org_id
-                  AND server_id = :server_id
-                  AND is_active = true
-                  AND tool_name != ALL(:active_names)
-            """),
-            {
-                "org_id": org_id,
-                "server_id": server_id,
-                "active_names": active_names,
-            },
-        )
-        await db.commit()
-        return result.rowcount
-    return 0
