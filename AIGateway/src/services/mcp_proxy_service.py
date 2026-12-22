@@ -417,16 +417,19 @@ def _parse_sse_response(text_body: str, request_id=None) -> dict:
     raise UpstreamResponseError(f"No JSON-RPC response in SSE body: {text_body[:200]}")
 
 
-def _parse_response(resp: httpx.Response, request_id=None) -> dict:
-    """Parse an MCP response — handles both JSON and SSE content types."""
+def _parse_response(resp: httpx.Response, request_id=None, text: Optional[str] = None) -> dict:
+    """Parse an MCP response — handles both JSON and SSE content types.
+    ``text`` is the body if the caller has decoded it; otherwise the charset the
+    server declares is used."""
     content_type = resp.headers.get("content-type", "")
     if "text/event-stream" in content_type:
-        return _parse_sse_response(resp.text, request_id)
+        return _parse_sse_response(resp.text if text is None else text, request_id)
     try:
-        data = resp.json()
+        data = resp.json() if text is None else json.loads(text)
     except ValueError:
+        shown = (resp.text if text is None else text)[:200]
         raise UpstreamResponseError(
-            f"Upstream sent a non-JSON response ({content_type or 'no content type'}): {resp.text[:200]}"
+            f"Upstream sent a non-JSON response ({content_type or 'no content type'}): {shown}"
         ) from None
     if not isinstance(data, dict):
         raise UpstreamResponseError("Upstream sent a JSON response that is not a JSON-RPC object")
@@ -485,6 +488,8 @@ class _Unpacker:
 
     def unpack(self, data: bytes, max_bytes: int) -> bytes:
         """At most ``max_bytes`` (above 0) of what ``data`` holds."""
+        if self._stream.eof:
+            return b""  # zlib would keep what follows, and copy it at every call
         started, self._started = self._started, True
         try:
             return self._stream.decompress(data, max_bytes)
@@ -548,9 +553,15 @@ async def _post_limited(
 
 
 def _rpc_result(resp: httpx.Response):
-    """The result member of a JSON-RPC reply, as the server sent it."""
+    """The result member of a JSON-RPC reply, as the server sent it. The body is
+    read as UTF-8 whatever charset the server declares: some of Python's codecs
+    take very long on a long text."""
     resp.raise_for_status()
-    data = _parse_response(resp)
+    try:
+        text = resp.content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ToolListError("The server's reply is not valid UTF-8") from None
+    data = _parse_response(resp, text=text)
     if "error" in data:
         error = data["error"]
         message = error.get("message") if isinstance(error, dict) else str(error)
@@ -602,7 +613,7 @@ async def fetch_server_tools(
     """Network phase of discovery: initialize, initialized, every tools/list page.
 
     Raises ToolListError when the replies hold more than MAX_TOOL_LIST_BYTES or
-    MAX_TOOLS_PER_SERVER, or no list of tools."""
+    MAX_TOOLS_PER_SERVER, more than MAX_TOOL_PAGES pages, or no list of tools."""
 
     async def _handshake_post(client: httpx.AsyncClient, url: str, payload: dict, headers: dict):
         try:
@@ -669,6 +680,9 @@ async def fetch_server_tools(
                         raise ToolListError(f"The server lists more than {MAX_TOOLS_PER_SERVER} tools")
                     if not cursor:
                         break
+                else:
+                    # Storing a part would switch off the tools on the other pages.
+                    raise ToolListError(f"The server's tool list has more than {MAX_TOOL_PAGES} pages")
         finally:
             if "Mcp-Session-Id" in headers:
                 _close_session_later(url, headers, transport)
@@ -965,8 +979,9 @@ async def run_discovery(
         await record_failure(error)
         return failed(error)
 
+    store_limit = asyncio.timeout(CHECK_STORE_SECONDS if is_check else None)
     try:
-        async with asyncio.timeout(CHECK_STORE_SECONDS if is_check else None):
+        async with store_limit:
             stored, changes, review = await store_discovered_tools(
                 org_id, server["id"], tools, actor_user_id=actor_user_id, fetched_for=fetched_for
             )
@@ -982,7 +997,11 @@ async def run_discovery(
         return failed(error)
     except Exception:  # noqa: BLE001 — database or malformed-tool failure, or the time was up
         logger.exception("MCP discovery could not save tools for server %s", server_id)
-        error = "Could not save the discovered tools"
+        error = (
+            f"Saving the discovered tools took longer than {CHECK_STORE_SECONDS} seconds"
+            if store_limit.expired()
+            else "Could not save the discovered tools"
+        )
         await record_failure(error)
         return failed(error)
 
@@ -1118,11 +1137,14 @@ async def forward_tool_call(
 
 async def _close_session(client: httpx.AsyncClient, url: str, headers: dict) -> None:
     """End a backend session nobody will reuse (best effort; a server may
-    answer 405 if it does not support explicit termination)."""
+    answer 405 if it does not support explicit termination). The limit is for
+    the whole request: httpx only limits each read, so a server that keeps
+    sending could hold the connection open for ever."""
     try:
-        async with client.stream("DELETE", url, headers=headers):
-            pass  # the reply is not read
-    except httpx.HTTPError as exc:
+        async with asyncio.timeout(SESSION_CLOSE_SECONDS):
+            async with client.stream("DELETE", url, headers=headers):
+                pass  # the reply is not read
+    except (httpx.HTTPError, TimeoutError) as exc:
         logger.debug("MCP session close failed: %r", exc)
 
 

@@ -159,6 +159,15 @@ class TestLimits:
             store, recorded, "The server lists more than 1000 tools", *_pages(tools[:600], tools[600:] + [{"name": "x"}])
         )
 
+    async def test_number_of_pages(self, store, recorded):  # noqa: F811
+        pages = [[_tool()], *[[] for _ in range(svc.MAX_TOOL_PAGES - 1)]]
+        assert (await _discover(*_pages(*pages)))["status"] == "success"
+        store.tools.clear()
+        store.server["baseline_at"] = None
+        await _assert_refused(
+            store, recorded, "The server's tool list has more than 20 pages", *_pages(*pages, [_tool("beyond")])
+        )
+
     async def test_size_of_a_definition(self, store, recorded):  # noqa: F811
         def sized(name, size):
             empty = len(rules.canonical_bytes(rules.canonical_definition({"name": name, "description": ""})))
@@ -234,6 +243,10 @@ class TestCompression:
             def __init__(self, *args):
                 self.inner = real(*args)
 
+            @property
+            def eof(self):
+                return self.inner.eof
+
             def decompress(self, data, max_length):
                 out = self.inner.decompress(data, max_length)
                 unpacked.append(len(out))
@@ -261,6 +274,41 @@ class TestCompression:
         await _assert_refused(store, recorded, TOO_LARGE, reply)
         assert stream.sent == 5
 
+    @pytest.mark.parametrize("encoding, pack", [
+        ("gzip", gzip.compress), ("deflate", zlib.compress), ("deflate", _raw_deflate),
+    ])
+    async def test_nothing_is_unpacked_after_the_end(self, monkeypatch, encoding, pack):
+        """zlib keeps, and copies each time, whatever it is given after the end."""
+        fed = []
+        real = zlib.decompressobj
+
+        class Recorded:
+            def __init__(self, *args):
+                self.inner = real(*args)
+
+            @property
+            def eof(self):
+                return self.inner.eof
+
+            def decompress(self, data, max_length):
+                fed.append(data)
+                return self.inner.decompress(data, max_length)
+
+        monkeypatch.setattr(svc, "zlib", SimpleNamespace(
+            decompressobj=Recorded, error=zlib.error, MAX_WBITS=zlib.MAX_WBITS
+        ))
+        packed = pack(b"tools")
+
+        async def body():
+            for chunk in (packed[:4], packed[4:], b"junk", b"junk"):
+                yield chunk
+
+        reply = httpx.Response(200, content=body())
+        assert await svc._read_packed(reply, [encoding], len(packed) + 8) == b"tools"
+        assert b"junk" not in fed
+        with pytest.raises(svc._ReplyTooLarge):  # the rest still counts
+            await svc._read_packed(httpx.Response(200, content=body()), [encoding], len(packed) + 7)
+
     @pytest.mark.parametrize("encoding", ["br", "zstd", "gzip, gzip"])
     async def test_another_compression_fails(self, store, recorded, encoding):  # noqa: F811
         await _assert_refused(
@@ -276,6 +324,48 @@ class TestCompression:
     async def test_data_that_does_not_unpack_fails(self, store, recorded):  # noqa: F811
         await _assert_refused(
             store, recorded, "The server's reply was not a valid MCP response", _packed("gzip", b"plain")
+        )
+
+
+class TestCharset:
+    @staticmethod
+    def _page(body, media_type, charset):
+        if media_type == "text/event-stream":
+            body = b"data: " + body + b"\n\n"
+        return httpx.Response(200, headers={"content-type": f"{media_type}; charset={charset}"}, content=body)
+
+    @pytest.mark.parametrize("media_type", ["application/json", "text/event-stream"])
+    @pytest.mark.parametrize("charset", ["punycode", "utf-16", "latin-1", "utf-8"])
+    async def test_a_reply_is_read_as_utf_8(self, store, recorded, media_type, charset):  # noqa: F811
+        body = json.dumps(
+            {"jsonrpc": "2.0", "id": 2, "result": {"tools": [_tool(description="für €")]}}, ensure_ascii=False
+        ).encode()
+        assert (await _discover(self._page(body, media_type, charset)))["tools_discovered"] == 1
+        assert store.tool()["description"] == "für €"
+
+    @pytest.mark.parametrize("media_type", ["application/json", "text/event-stream"])
+    async def test_the_declared_charset_is_never_used(self, store, recorded, monkeypatch, media_type):  # noqa: F811
+        def text(_self):
+            raise AssertionError("decoded with the charset of the server")
+
+        monkeypatch.setattr(httpx.Response, "text", property(text))
+        await _assert_refused(
+            store, recorded, "The server's reply was not a valid MCP response",
+            self._page(b"no json", media_type, "punycode"),
+        )
+
+        async def handshake(_request):
+            return self._page(b"no json", media_type, "punycode")
+
+        out = await _discover(server=handshake)
+        assert out["error"] == "The server's reply was not a valid MCP response"
+
+    @pytest.mark.parametrize("media_type", ["application/json", "text/event-stream"])
+    @pytest.mark.parametrize("charset", ["latin-1", "utf-8"])
+    async def test_another_encoding_fails(self, store, recorded, media_type, charset):  # noqa: F811
+        body = _reply(_tool()).replace(b'"jsonrpc"', b'"\xfc": 1, "jsonrpc"')
+        await _assert_refused(
+            store, recorded, "The server's reply is not valid UTF-8", self._page(body, media_type, charset)
         )
 
 
@@ -317,6 +407,38 @@ class TestSession:
         out = await _discover(server=Server({"tools": [_tool()]}, on_delete=error))
         assert out["status"] == "success" and recorded == [None]
 
+    async def test_a_close_that_never_ends_is_given_up(self, store, recorded, monkeypatch):  # noqa: F811
+        """httpx limits each read, not the request, so a server could hold it open."""
+        assert svc.SESSION_CLOSE_SECONDS == 5
+        monkeypatch.setattr(svc, "SESSION_CLOSE_SECONDS", 0.01)
+        server, given_up = Server({"tools": [_tool()]}), []
+
+        class Transport(httpx.AsyncBaseTransport):
+            closed = 0
+
+            async def handle_async_request(self, request):
+                if request.method != "DELETE":
+                    await request.aread()
+                    return await server(request)
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    given_up.append(request.method)
+
+            async def aclose(self):
+                self.closed += 1
+
+        transport = Transport()
+        out = await svc.run_discovery(
+            ORG, {"id": SERVER, "name": "Docs", **FETCHED}, 10, transport=transport, actor_user_id=ADMIN
+        )
+        [closing] = svc._closing_sessions
+        _, pending = await asyncio.wait([closing], timeout=2)
+        closing.cancel()
+        assert not pending and closing.exception() is None
+        assert given_up == ["DELETE"] and transport.closed == 2  # the discovery's client and this one
+        assert out["status"] == "success"
+
     async def test_a_server_without_sessions_gets_no_delete(self, store, recorded):  # noqa: F811
         server = Server({"tools": [_tool()]}, session=None)
         await _discover(server=server)
@@ -357,7 +479,9 @@ class TestStoreTimeout:
         summary = await check.run_tool_check()
         assert (summary["checked"], summary["failed"], summary["remaining"]) == (1, 1, 0)
         assert stuck.cancelled == [1]
-        assert stuck.recorded == [(1, "Could not save the discovered tools"), (2, None)]
+        assert stuck.recorded == [
+            (1, "Saving the discovered tools took longer than 0 seconds"), (2, None)
+        ]
         assert run.connection.unlocked()
 
     async def test_recording_the_failure_is_limited_too(self, stuck, monkeypatch):
@@ -370,6 +494,11 @@ class TestStoreTimeout:
         monkeypatch.setattr(svc.mcp_servers_crud, "record_discovery_result", never)
         out = await svc.run_discovery(ORG, {"id": 1, **FETCHED}, 10)
         assert out["status"] == "failed"
+
+    async def test_another_timeout_is_not_called_too_slow(self, stuck, monkeypatch):
+        monkeypatch.setattr(svc, "store_discovered_tools", AsyncMock(side_effect=TimeoutError()))
+        out = await svc.run_discovery(ORG, {"id": 1, **FETCHED}, 10)
+        assert out["error"] == "Could not save the discovered tools"
 
     async def test_a_discovery_an_admin_started_has_no_store_limit(self, stuck, monkeypatch):
         monkeypatch.setattr(svc, "CHECK_STORE_SECONDS", 0)

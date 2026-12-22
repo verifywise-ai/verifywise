@@ -96,9 +96,16 @@ class TestProtocol:
 
     async def test_page_cap(self):
         seen = []
-        pages = [[{"name": f"t{i}"}] for i in range(svc.MAX_TOOL_PAGES + 5)]
+        pages = [[{"name": f"t{i}"}] for i in range(svc.MAX_TOOL_PAGES)]
         tools = await svc.fetch_server_tools("https://x/mcp", "none", {}, transport=_transport(pages, seen))
-        assert len(tools) == svc.MAX_TOOL_PAGES
+        assert len(tools) == svc.MAX_TOOL_PAGES == 20
+
+        seen.clear()
+        with pytest.raises(svc.ToolListError, match="^The server's tool list has more than 20 pages$"):
+            await svc.fetch_server_tools(
+                "https://x/mcp", "none", {}, transport=_transport([*pages, [{"name": "beyond"}]], seen)
+            )
+        assert [method for method, *_ in seen].count("tools/list") == 20
 
     async def test_sends_api_key_header(self):
         from utils.mcp_credentials import normalize_auth_config

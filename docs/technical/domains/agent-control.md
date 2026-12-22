@@ -537,7 +537,7 @@ Registration is what feeds the proxy's tool catalog.
   http or https only, no embedded username or password, and cloud metadata (169.254.169.254) and
   `0.0.0.0` are refused. Private network addresses are allowed (on-prem).
 - **Discovery** (`services/mcp_proxy_service.py`): `fetch_server_tools` (bounded, sends
-  `notifications/initialized`, follows `nextCursor` up to 20 pages), `store_discovered_tools`,
+  `notifications/initialized`, follows `nextCursor`, at most 20 pages), `store_discovered_tools`,
   `run_discovery`. It runs on create, on an edit that changes the URL, auth type or credentials,
   when a server is approved and when it is switched on, with a 10-second budget. The Discover
   tools button (Admin) reruns it with a 25-second budget. The upstream session is closed (DELETE)
@@ -633,9 +633,11 @@ Every discovery refuses a list above these limits (constants in `services/mcp_to
 | `MAX_TOOLS_PER_SERVER` | 1000 tools |
 | `MAX_DEFINITION_BYTES` | 256 KB for the canonical form of one definition |
 | `MAX_TOOL_NAME_LENGTH` | 255 characters; a tool without a name is refused too |
+| `MAX_TOOL_PAGES` (`services/mcp_proxy_service.py`) | at most 20 pages |
 
 Discovery asks for uncompressed replies. gzip and deflate are still accepted and unpacked only up
-to the limit; any other compression is refused.
+to the limit; any other compression is refused. Replies are read as UTF-8 whatever charset the
+server declares, and one that is not valid UTF-8 is refused.
 
 A reply without a tool list is a failed discovery, not an empty list. A valid empty list while the
 server has active tools fails the regular check ("The server listed no tools; run Discover tools to

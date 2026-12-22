@@ -53,13 +53,17 @@ async def _run_lock():
     break it."""
     async with engine.connect() as connection:
         key = {"key": TOOL_CHECK_LOCK_KEY}
-        result = await connection.execute(text("SELECT pg_try_advisory_lock(:key)"), key)
-        locked = bool(result.scalar())
+        locked = None  # not known
         try:
+            result = await connection.execute(text("SELECT pg_try_advisory_lock(:key)"), key)
+            locked = bool(result.scalar())
             await connection.commit()
             yield locked
         finally:
-            if locked:
+            if locked is None:
+                # Broken off while asking: the connection may have the lock.
+                await connection.invalidate()
+            elif locked:
                 try:
                     await connection.execute(text("SELECT pg_advisory_unlock(:key)"), key)
                     await connection.commit()

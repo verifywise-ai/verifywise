@@ -149,6 +149,14 @@ class TestRun:
             await check.run_tool_check()
         assert run.connection.invalidated
 
+    @pytest.mark.parametrize("error", [asyncio.CancelledError, RuntimeError])
+    async def test_a_connection_that_may_have_the_lock_is_thrown_away(self, run, error):
+        """The lock can be taken although the reply never arrived."""
+        run.connection.execute = AsyncMock(side_effect=error())
+        with pytest.raises(error):
+            await check.run_tool_check()
+        assert run.connection.invalidated and run.connection.execute.await_count == 1
+
     async def test_a_cancelled_commit_after_taking_the_lock_releases_it(self, run):
         run.connection.commit = AsyncMock(side_effect=[asyncio.CancelledError(), None])
         with pytest.raises(asyncio.CancelledError):
