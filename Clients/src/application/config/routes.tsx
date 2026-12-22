@@ -87,6 +87,9 @@ const DatasetEditorPage = lazyRoute(
 );
 const AgentDiscovery = lazyRoute(() => import("../../presentation/pages/AgentDiscovery"));
 const AgentSkills = lazyRoute(() => import("../../presentation/pages/AgentDiscovery/Skills"));
+const AgentSkillDetail = lazyRoute(
+  () => import("../../presentation/pages/AgentDiscovery/Skills/SkillDetail"),
+);
 const AgentDetail = lazyRoute(() => import("../../presentation/pages/AgentDiscovery/AgentDetail"));
 const ModelInventory = lazyRoute(() => import("../../presentation/pages/ModelInventory"));
 const AIApps = lazyRoute(() => import("../../presentation/pages/AIApps"));
@@ -838,6 +841,14 @@ export const createRoutes = (
       element={
         <Suspense fallback={<LazyFallback />}>
           <AgentSkills />
+        </Suspense>
+      }
+    />
+    <Route
+      path="/agent-discovery/skills/:id"
+      element={
+        <Suspense fallback={<LazyFallback />}>
+          <AgentSkillDetail />
         </Suspense>
       }
     />

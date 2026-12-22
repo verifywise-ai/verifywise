@@ -101,6 +101,14 @@ export interface SkillCreateInput extends SkillDraftFields {
   name: string;
 }
 
+/** A step of one version. A version that is sent back needs a note. */
+export type SkillVersionStep = {
+  skillId: number;
+  versionId: number;
+  /** The revision of the text the person saw. */
+  revision: number;
+} & ({ step: "submit" | "withdraw" | "approve" } | { step: "send-back"; note: string });
+
 export interface SkillDraftUpdate {
   skillId: number;
   versionId: number;

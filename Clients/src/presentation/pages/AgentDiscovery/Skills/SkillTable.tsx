@@ -105,7 +105,11 @@ export function SkillTable({ skills, onRowClick }: SkillTableProps) {
 }
 
 /** The status, and for an approved skill also its newer version that is not approved yet. */
-function SkillStatus({ skill: { status, open_version: open } }: { skill: SkillListItem }) {
+export function SkillStatus({
+  skill: { status, open_version: open },
+}: {
+  skill: Pick<SkillListItem, "status" | "open_version">;
+}) {
   const { t } = useTranslation();
   const { label, variant } = SKILL_STATUS_DISPLAY[status];
   return (

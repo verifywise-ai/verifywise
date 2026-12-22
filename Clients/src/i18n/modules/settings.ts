@@ -1324,6 +1324,11 @@ export const de: Record<string, string> = {
   "Copied to your locked bucket. Retention has since removed the newest copied entry.":
     "In Ihren gesperrten Bucket kopiert. Die Aufbewahrung hat den neuesten kopierten Eintrag inzwischen entfernt.",
   "Could not read the copy status.": "Der Status der Kopie konnte nicht gelesen werden.",
+  "Require a second person to approve skills":
+    "Zweite Person für die Genehmigung von Skills verlangen",
+  "Whoever created, last edited or submitted a skill version cannot approve it.":
+    "Wer eine Skill-Version erstellt, zuletzt bearbeitet oder eingereicht hat, kann sie nicht genehmigen.",
+  "Could not load this setting.": "Diese Einstellung konnte nicht geladen werden.",
 };
 
 export const fr: Record<string, string> = {
@@ -2638,6 +2643,11 @@ export const fr: Record<string, string> = {
   "Copied to your locked bucket. Retention has since removed the newest copied entry.":
     "Copié dans votre bucket verrouillé. La conservation a depuis supprimé l'entrée copiée la plus récente.",
   "Could not read the copy status.": "Impossible de lire l'état de la copie.",
+  "Require a second person to approve skills":
+    "Exiger une deuxième personne pour approuver les compétences",
+  "Whoever created, last edited or submitted a skill version cannot approve it.":
+    "La personne qui a créé, modifié en dernier ou soumis une version de compétence ne peut pas l'approuver.",
+  "Could not load this setting.": "Impossible de charger ce paramètre.",
 };
 
 export const es: Record<string, string> = {
@@ -3946,4 +3956,9 @@ export const es: Record<string, string> = {
   "Copied to your locked bucket. Retention has since removed the newest copied entry.":
     "Copiado a su bucket bloqueado. La retención ha eliminado desde entonces la entrada copiada más reciente.",
   "Could not read the copy status.": "No se pudo leer el estado de la copia.",
+  "Require a second person to approve skills":
+    "Exigir una segunda persona para aprobar habilidades",
+  "Whoever created, last edited or submitted a skill version cannot approve it.":
+    "Quien creó, editó por última vez o envió una versión de una habilidad no puede aprobarla.",
+  "Could not load this setting.": "No se pudo cargar esta configuración.",
 };

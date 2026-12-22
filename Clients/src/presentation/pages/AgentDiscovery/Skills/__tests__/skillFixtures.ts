@@ -3,6 +3,7 @@ import type {
   SkillDetail,
   SkillInsiderVersion,
   SkillListItem,
+  SkillVersion,
 } from "../../../../../domain/interfaces/i.agentSkill";
 
 export const TOKEN = [
@@ -45,6 +46,20 @@ export const draftVersion = (changes: Partial<SkillInsiderVersion> = {}): SkillI
   updated_at: "2026-11-05T12:00:00.000Z",
   submitted_by: null,
   submitted_at: null,
+  ...changes,
+});
+
+/** An approved version as those see it who may not see drafts. */
+export const publicVersion = (changes: Partial<SkillVersion> = {}): SkillVersion => ({
+  id: 11,
+  version: 1,
+  status: "approved",
+  description: "Checks an invoice",
+  content: "# Invoice check\nCompare the totals.",
+  source_url: null,
+  tools: ["Read"],
+  decided_by: { id: 2, name: "Bo Lind" },
+  decided_at: "2026-11-06T12:00:00.000Z",
   ...changes,
 });
 

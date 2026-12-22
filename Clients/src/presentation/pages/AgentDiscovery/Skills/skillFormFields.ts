@@ -25,6 +25,7 @@ const CONTENT_MAX = 100_000;
 const SOURCE_URL_MAX = 2000;
 const TOOLS_MAX = 100;
 const TOOL_NAME_MAX = 255;
+const NOTE_MAX = 2000;
 
 /** Characters as the server counts them: an emoji is one, not two. */
 const characters = (text: string): number => Array.from(text).length;
@@ -52,7 +53,8 @@ export const toInput = (values: SkillFormValues): SkillCreateInput => ({
   ],
 });
 
-function isWebAddress(url: string): boolean {
+/** An http or https address: the only kind that is shown as a link. */
+export function isWebAddress(url: string): boolean {
   // The URL parser alone accepts "https:/host" and drops line breaks.
   if (!/^https?:\/\/\S+$/i.test(url)) return false;
   try {
@@ -63,12 +65,26 @@ function isWebAddress(url: string): boolean {
   }
 }
 
+/** What is wrong with a trimmed name, in English: translate it with `t()`. */
+export function nameError(name: string): string | undefined {
+  if (!name) return "Name is required";
+  if (characters(name) > NAME_MAX) return "Name must be 255 characters or fewer";
+  return undefined;
+}
+
+/** What is wrong with the trimmed note of a version that is sent back. */
+export function noteError(note: string): string | undefined {
+  if (!note) return "Add a note that says what to change";
+  if (characters(note) > NOTE_MAX) return "Note must be 2,000 characters or fewer";
+  return undefined;
+}
+
 /** What is wrong with each field, in English: translate the texts with `t()`. */
 export function validateSkill(input: SkillCreateInput): SkillFormErrors {
   const errors: SkillFormErrors = {};
 
-  if (!input.name) errors.name = "Name is required";
-  else if (characters(input.name) > NAME_MAX) errors.name = "Name must be 255 characters or fewer";
+  const wrongName = nameError(input.name);
+  if (wrongName) errors.name = wrongName;
 
   if (!input.description) errors.description = "Description is required";
   else if (characters(input.description) > DESCRIPTION_MAX) {

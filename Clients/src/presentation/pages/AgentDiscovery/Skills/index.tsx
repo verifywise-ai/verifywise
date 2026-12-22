@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Stack } from "@mui/material";
-import { useQuery } from "@tanstack/react-query";
 import { BookOpen, CirclePlus } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAgentSkills } from "../../../../application/hooks/useAgentSkills";
 import { useCanCheck } from "../../../../application/hooks/useCan";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
-import { getAllEntities } from "../../../../application/repository/entity.repository";
 import { showAlert } from "../../../../application/tools/alertUtils";
 import {
   SKILL_LIST_STATUSES,
@@ -22,15 +20,14 @@ import CustomizableSkeleton from "../../../components/Skeletons";
 import type { FilterColumn, FilterCondition } from "../../../components/Table/FilterBy";
 import { FilterChips } from "../../../components/Table/FilterChips";
 import { AgentRegistryTabs } from "../AgentRegistryTabs";
+import { toRouteId } from "../toRouteId";
+import { useAgentNames } from "../useAgentNames";
 import { useUserNames } from "../useUserNames";
 import { SkillFormModal } from "./SkillFormModal";
 import { SKILL_STATUS_DISPLAY } from "./skillLabels";
 import { SkillTable } from "./SkillTable";
 
 const FILTER_PARAMS = ["status", "owner", "agent"] as const;
-
-const toId = (value: string | null): number | undefined =>
-  value && /^[1-9]\d{0,8}$/.test(value) ? Number(value) : undefined;
 
 /** The Skills tab of the AI agents page. Its filters are kept in the address. */
 export default function Skills() {
@@ -51,8 +48,8 @@ export default function Skills() {
   const filters: SkillFilters = {
     search: search || undefined,
     status: SKILL_LIST_STATUSES.find((status) => status === params.get("status")),
-    owner: toId(params.get("owner")),
-    agent: toId(params.get("agent")),
+    owner: toRouteId(params.get("owner")),
+    agent: toRouteId(params.get("agent")),
   };
   const isFiltered = Object.values(filters).some((value) => value !== undefined);
   const { data: skills, isFetching, refetch } = useAgentSkills(filters);
@@ -168,13 +165,7 @@ export default function Skills() {
 function useFilterColumns(): FilterColumn[] {
   const { t } = useTranslation();
   const { users, formatUser } = useUserNames();
-  const { data: agents } = useQuery({
-    queryKey: ["agent-primitives", "names"],
-    queryFn: async (): Promise<Array<{ id: number; display_name: string }>> => {
-      const response = await getAllEntities({ routeUrl: "/agent-primitives" });
-      return response?.data ?? [];
-    },
-  });
+  const { data: agents } = useAgentNames();
 
   return useMemo(
     () => [

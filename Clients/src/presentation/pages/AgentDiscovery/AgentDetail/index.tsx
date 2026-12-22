@@ -27,6 +27,7 @@ import ManualAgentModal from "../../../components/Modals/AgentDiscovery/ManualAg
 import { palette, radiusPx } from "../../../themes/palette";
 import LifecycleStepper from "./LifecycleStepper";
 import ActivityTimeline from "./ActivityTimeline";
+import { AgentSkills } from "./AgentSkills";
 
 const sectionCardStyle = {
   border: `1px solid ${palette.border.dark}`,
@@ -449,6 +450,13 @@ export default function AgentDetail() {
               </FieldBlock>
             </Box>
           )}
+        </Box>
+
+        {/* ── Skills ────────────────────────────────────────────── */}
+        <Box sx={sectionCardStyle}>
+          <SectionTitle title="Skills" subtitle="The skills recorded for this agent" />
+          {/* The key keeps one agent's skills off the next agent's page. */}
+          <AgentSkills key={agent.id} agentId={agent.id} />
         </Box>
 
         {/* ── Activity / process ────────────────────────────────── */}
