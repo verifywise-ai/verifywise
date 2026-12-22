@@ -1,6 +1,6 @@
 # Restricted raw-prompt store
 
-Date: 2026-12-22. Status: draft for approval, checked against the code. Size: medium.
+Date: 2026-12-22. Status: draft for approval, checked against the code. Size: large, in two pull requests (see Order of work).
 
 ## Intent
 
@@ -51,7 +51,7 @@ What would make this a failure: a log that is called redacted and shows the orig
 - `RAW_PROMPT_ENCRYPTION_KEY` is set on the AI Gateway only: 32 random bytes in base64. The Compose files give every service the same env file today, so they get an additional, optional env file that only the gateway reads. In Helm it comes from its own Secret. Unlike `ENCRYPTION_KEY` it is never padded or defaulted. An invalid key, or one equal to `ENCRYPTION_KEY`, counts as not configured and is logged as an error at startup.
 - AI Gateway → Settings → Guardrail settings gets the switch **Keep original prompts in a restricted store**, off by default, Admin only. It can be switched on only while the key is configured and the organization's audit ledger is on. The page says which of the two is missing.
 - Switching it on or off is written to the audit ledger first and saved after. If the entry cannot be written, nothing changes. If saving then fails, a second entry says so.
-- While the store is on, the organization's audit ledger cannot be turned off. The ledger setting says why.
+- While the store is on, the organization's audit ledger cannot be turned off. The ledger setting says why. Once the store is off it can be, and the originals that remain cannot be opened until it is on again.
 - It is independent of "Log request body". With the store on and body logging off, originals are kept and the normal log has no prompt.
 - With the store off, everything works as it does today, including what "Log request body" stores.
 
@@ -59,13 +59,16 @@ What would make this a failure: a log that is called redacted and shows the orig
 
 One row per request, for both `/v1` chat and in-app chat, streamed or not:
 
-- The messages exactly as the caller sent them, before guardrails and before the endpoint's system prompt or template is added. For in-app chat also the template variables.
-- Organization, time, endpoint, model, virtual key or user, agent run id, guardrail outcome (`allowed` or `blocked`), and the reference the spend rows carry in `metadata.raw_prompt_ref`. Failed attempts, fallbacks and cache hits of one request share one row. `allowed` means the guardrails let it through, not that a model answered: a later budget refusal or a provider error does not change it.
+- The messages (not tool definitions or model settings) exactly as the caller sent them, before guardrails and before the endpoint's system prompt or template is added. For in-app chat also the template variables.
+- Organization, time, endpoint, model, virtual key or user, agent run id, guardrail outcome (`allowed` or `blocked`), and the reference the spend rows carry in `metadata.raw_prompt_ref`. The reference is one of the gateway's reserved fields, so a caller, a key's tags or in-app `metadata` cannot set it. Failed attempts, fallbacks and cache hits of one request share one row. `allowed` means the guardrails let it through, not that a model answered: a later budget refusal or a provider error does not change it.
 - **Blocked prompts are stored.** They are what an investigation looks for first, and nothing else keeps them.
-- Requests refused before the guardrails (bad key, rate limit, budget) are not stored.
+- Requests refused before the guardrails (bad key, rate limit, and on `/v1` the budget) are not stored.
 - Text is never cut. If the whole request is over 10 MB, embedded images, audio and files are replaced by their type, size and SHA-256, and the row is marked incomplete.
+- Content is compressed before it is encrypted. Agents send their whole conversation on every turn, so the store grows much faster than the number of calls suggests. The deployment guide and the retention setting say so.
 
-The row is written in the background and never delays or refuses a call. A failed write is retried while the gateway runs. A prompt that could not be stored is counted, with the time of the last failure, and shown as a warning on the settings card; the log row then says "The original was not stored". If the key disappears while the switch is on, the same warning appears.
+The row is written in the background, from memory with a fixed limit, and what is waiting is written at shutdown. When the memory is full, a call waits for its own write for at most 5 seconds. A failed write is retried for a few minutes. No call is refused because its prompt could not be stored.
+
+A prompt that was given up is counted per organization, with the time of the last failure, and shown as a warning on the settings card. The count is saved once the database answers. A crash of the gateway loses what was waiting without counting it. The original can then be missing without a warning, so opening it from its log row says "The original was not stored". If retention removed it, it says that instead. If the key disappears while the switch is on, prompts are not stored and the same warning appears.
 
 ### Encryption
 
@@ -78,11 +81,12 @@ The row is written in the background and never delays or refuses a call. A faile
 Applies while the store is on. It changes only what is logged, never what the model gets.
 
 - Every message is covered: system, user, assistant and tool, plain text, text parts and tool-call arguments. Images, audio and files are replaced by their type and size.
-- What is replaced: every match of the organization's active guardrail rules, for block rules too, and always a standard list of personal data (names, email addresses, phone numbers, card and bank numbers, IP addresses, national ids). Placeholders use the organization's existing formats.
+- What is replaced: every match of the organization's active guardrail rules, for block rules too, and always a standard list of personal data (names, email addresses, phone numbers, card and bank numbers, IP addresses, national ids), and passwords, tokens and API keys. Placeholders use the organization's existing formats.
 - Text that could not be checked is not logged. If detection is unavailable, a rule fails, or a request is over 200,000 characters (newest messages are checked first), the text in question is replaced by "[Not logged: could not be redacted]".
-- Redaction runs in its own process with its own copy of the detection model. Guardrail scans share one thread today, and a second scan of whole conversations there would slow down every other call. The process starts only once an organization uses the store. Its memory and speed are measured first, and the numbers go into the deployment guide.
+- Redaction runs in its own process with its own copy of the detection model. Guardrail scans share one thread today, and a second scan of whole conversations there would slow down every other call. The process starts once an organization uses the store, one per gateway process.
+- The chart fixes the gateway pod at 1 GiB of memory and 1 CPU. A second model may not fit, and a pod that runs out of memory takes every call with it. So the pod's limits become chart values, memory and speed are measured before anything else is built, and the deployment guide gives the values to set before the key is added. If the numbers are bad, this part of the design comes back for a decision.
 - An agent sends its whole conversation again on every turn. A message already redacted with the same rules is not scanned again: the result is kept in memory for a short time, under a keyed hash of the message.
-- Redaction starts when the guardrails pass and runs next to the model call. If it is not finished when the call is recorded, it gets 5 more seconds and then the text above is stored. Usually nobody waits for this. The calls that record before they answer can: in-app chat, `/v1` calls under a hard budget or spend limit, and all calls when `SPEND_LOG_ASYNC` is off or its queue is full.
+- Redaction starts when the guardrails pass and runs next to the model call. If it is not finished when the call is recorded, it gets 5 more seconds and then the text above is stored. The call is handed to the spend writer only after that, so one slow prompt does not hold up the others; until then the budget counts the call's estimate. Usually nobody waits for this. The calls that record before they answer can: in-app chat, `/v1` calls under a hard budget or spend limit, and all calls when `SPEND_LOG_ASYNC` is off or its queue is full.
 - In-app chat redacts before it cuts to 3 messages and 2,048 characters. Its `error_message` and the values in its `metadata` are redacted too.
 - Provider errors go to the application log without their text: only the error type and status.
 - `matched_text` stores the placeholder instead of the match, for embeddings too. The cache preview stays empty.
@@ -94,8 +98,8 @@ Automatic detection misses things: it works best on English text, and nothing fi
 
 - New permission `gatewayRawPrompts.read`, "Read original AI Gateway prompts". `legacyRoles` is empty, so only a custom role can have it. The pure super admin does not have it.
 - An Admin can still grant it to a custom role and assign that role to somebody. An Admin who wants to read originals would have to give up the Admin role in that organization. That is a trace, not a wall: the ledger entry for a changed role names this permission when it is granted or removed. Today it says only that the role's permissions were replaced.
-- `GET /api/v1/ai-gateway/raw-prompts` lists rows without their text. `POST /api/v1/ai-gateway/raw-prompts/{id}/read` returns one prompt. Both are Express routes behind `authorize("gatewayRawPrompts.read")`, limited to the caller's organization.
-- Order of a read: check that the ledger is on, get the decrypted prompt from the gateway, write the entry, answer. If the entry is not written, for whatever reason, the answer is an error without the prompt.
+- `GET /api/v1/ai-gateway/raw-prompts` lists rows without their text, filtered by time, endpoint and guardrail outcome. `POST /api/v1/ai-gateway/raw-prompts/{id}/read` returns one prompt. Both are Express routes behind `authorize("gatewayRawPrompts.read")`, limited to the caller's organization.
+- Order of a read: check that the ledger is on, get the decrypted prompt from the gateway, write the entry, answer. If the entry is not written, for whatever reason, the answer is an error without the prompt. A prompt that does not open (missing or wrong key) gives an error and no entry, because nothing was read.
 - The entry holds who, when, the prompt's id, the request's time and the endpoint. Never the text. Reading the same prompt twice makes two entries.
 - The gateway's own endpoints for this refuse requests that came through the general proxy (`x-verifywise-proxy`), so there is no way around the permission or the ledger.
 - Answers carry `Cache-Control: no-store`, are kept out of request logs, and the page drops the text when it is closed.
@@ -105,7 +109,7 @@ What the ledger cannot see: somebody who holds both the key and access to the da
 
 ### Screens
 
-- **Logs, expanded row.** The prompt is labelled "Prompt (redacted)" when it was redacted. With the new permission the expanded row has a "View original prompt" button, with "This is recorded in the audit ledger" next to it. The redacted prompt itself stays Admin-only, so nobody sees both: a member has one role per organization, and no built-in role has the permission.
+- **Logs, expanded row.** The prompt is labelled "Prompt (redacted)" when the row has a reference to an original, which means it was redacted. With the new permission the expanded row has a "View original prompt" button, with "This is recorded in the audit ledger" next to it. The redacted prompt itself stays Admin-only, so nobody sees both: a member has one role per organization, and no built-in role has the permission.
 - **Logs, new tab "Original prompts"**, visible only with the permission: time, endpoint, key or user, guardrail outcome, and the view button. This is the only way to a blocked prompt, which has no row in the request log.
 - **Settings card.** The switch, what is missing, the warning, and that responses are logged as returned. The sentence about 2,048 characters is corrected.
 - **Agent run view.** Shows the redacted prompt like the Logs page, without a button.
@@ -120,10 +124,33 @@ What the ledger cannot see: somebody who holds both the key and access to the da
 - A small script, `AIGateway/scripts/read_raw_prompt_copy.py`, opens prompts from a downloaded copy with the key. Without it a prompt would be unreadable once retention has removed it from the database.
 - Switching the store off stops new rows. Existing ones stay readable and follow their retention.
 
+### What is shared with existing code
+
+Taken as it is: the seal, retention, locked-copy and seal-database code; `require_internal_job` (refuses the general proxy) and `aiGatewayRequest`; `authorize` and custom roles; `mask_text`, which already fails instead of returning unchecked text; `clean_cut`, so a cut never splits a placeholder; `redact_secrets` for passwords and keys.
+
+Turned into common code, because this is the second use:
+
+| Common piece | Today | Second user |
+|---|---|---|
+| Worker processes with a time limit, restart after a timeout, and fair shares per organization | Inside `services/mcp_argument_worker.py`, only for MCP argument checks | Redaction for logs |
+| "No record, no answer" for reading sensitive content: check the ledger, read, record, then answer | Inside the Copilot prompt preview | Reading originals |
+| Turning every guardrail rule into a masking rule | Inside `_load_result_rules`, for stored tool results | Redaction for logs |
+| AES-256-GCM with a given key and context | `utils/encryption.py`, tied to `ENCRYPTION_KEY` | The store's key. Existing values keep opening |
+| One list of log types with table, settle time and seal size | Repeated in `log_seals.py`, `log_export.py` and others | The fourth log type |
+| Showing a stored conversation | Inside the Logs page; the run view prints JSON | Originals, and the run view |
+
+Redaction for logs is one module that takes text or messages and returns what may be logged. Both spend paths call it. Redacting responses later would call it too.
+
+Left apart on purpose:
+
+- **No general vault for sensitive content.** The Copilot extension is the only other feature that shows raw prompts, and it reads them from Microsoft and does not keep them. There is no second user.
+- **The spend writer is not generalised.** It also settles budgets, and its rules for a failed commit are about money. The store gets its own small queue.
+- **The two spend paths are not merged.** That is a separate clean-up.
+
 ### Data (gateway migration `a0030`)
 
 - `ai_gateway_raw_prompts`: the columns above, the encrypted text, the key fingerprint and the incomplete mark, with the same guard trigger as the other log tables and no foreign key except `organization_id`.
-- `ai_gateway_guardrail_settings`: `store_raw_prompts` (default false), `raw_prompt_retention_days` (null keeps indefinitely, else 1 to 3650).
+- `ai_gateway_guardrail_settings`: `store_raw_prompts` (default false), `raw_prompt_retention_days` (null keeps indefinitely, else 1 to 3650), and the number and last time of prompts not stored.
 - The fixed log-type lists are extended: the checks on seals, checkpoints, removals and exports, and the functions that map a type to its table.
 - A downgrade refuses to run while the table has rows.
 
@@ -135,6 +162,11 @@ What the ledger cannot see: somebody who holds both the key and access to the da
 - The integration tests cover: no permission, Admin, another organization, ledger off, refusal to turn the ledger off, ledger write failing, the general proxy, and a wrong or missing key.
 - One test sends a prompt with personal data, once with a provider error, and searches every normal log table, the cache preview, the application log and the SIEM output for it. Agent Control rows and response text are left out, as in the non-goals.
 
+## Order of work
+
+1. **Common code.** The table above and the chart values, with no change in behaviour: the existing tests for MCP argument checks, tool-result masking, encryption, seals and the Copilot preview pass unchanged. Measuring the redaction process belongs here.
+2. **The store.** Everything else. The switch ships together with redaction and reading, so originals are never kept in a version where nobody can open them.
+
 ## Decisions to approve
 
 1. Off by default, per organization, and not possible without its own key.
@@ -145,7 +177,8 @@ What the ledger cannot see: somebody who holds both the key and access to the da
 6. Default retention is indefinite.
 7. While the store is on, the audit ledger cannot be turned off.
 8. Responses, tool-call arguments in the Agent Control log and `/v1` tags are not redacted by this work.
-9. Redaction gets its own process, which costs the gateway extra memory for a second detection model.
+9. Redaction gets its own process. The gateway needs more memory and CPU while the store is used, and the operator has to raise the pod's limits first.
+10. Two pull requests: common code first, then the store.
 
 ## Left to the builder
 
