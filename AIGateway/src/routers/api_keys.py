@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 
+from config import settings
 from crud.api_keys import (
     get_all_api_keys,
     get_api_key_by_id,
@@ -18,6 +19,7 @@ from crud.api_keys import (
     update_api_key,
     delete_api_key,
 )
+from services import vertex_auth
 from utils.auth import (
     get_org_id,
     get_user_id,
@@ -27,6 +29,13 @@ from utils.auth import (
 from utils.encryption import decrypt
 from utils.notifications import config_event, notify_config_change
 from utils.safe_outbound_url import UnsafeOutboundUrlError, assert_safe_outbound_url
+from utils.vertex import (
+    VERTEX_PROVIDER,
+    VertexConfigError,
+    clean_location,
+    clean_project,
+    clean_service_account,
+)
 
 logger = logging.getLogger("uvicorn")
 
@@ -40,10 +49,12 @@ router = APIRouter(prefix="/keys", tags=["API Keys"])
 # accepted here.
 # custom_openai is the exception: any OpenAI-compatible server (vLLM, Ollama, LM Studio),
 # stored with a base URL in api_base and an optional key.
+# vertex_ai is the other one: a project and a region in columns of their own, and a service
+# account key (JSON) as the key.
 CUSTOM_PROVIDER = "custom_openai"
 VALID_PROVIDERS = {
     "openai", "anthropic", "gemini", "xai", "mistral", "openrouter", "together_ai", "cohere",
-    CUSTOM_PROVIDER,
+    CUSTOM_PROVIDER, VERTEX_PROVIDER,
 }
 
 BASE_URL_ERROR = (
@@ -60,6 +71,12 @@ NOT_COMPATIBLE_MESSAGE = (
     "The server answered, but not as an OpenAI-compatible API. "
     "Check the base URL, which usually ends in /v1."
 )
+NO_SERVER_IDENTITY_ERROR = (
+    "Enter a service account key. This deployment does not allow the gateway's own "
+    "Google Cloud identity."
+)
+# How each Vertex column of a key row is checked
+VERTEX_FIELDS = {"vertex_project": clean_project, "vertex_location": clean_location}
 
 
 def _require_string_key(body: dict) -> None:
@@ -80,6 +97,43 @@ def _safe_api_base(raw: str) -> str:
     if parts.query or parts.fragment:
         raise HTTPException(status_code=400, detail=BASE_URL_ERROR)
     return url.rstrip("/")
+
+
+
+def _refuse_vertex_fields(body: dict) -> None:
+    """Project and region belong to a Vertex AI key; an empty one is dropped from the body."""
+    for field in VERTEX_FIELDS:
+        if body.pop(field, None) not in (None, ""):
+            raise HTTPException(status_code=400, detail=f"{field} is only for Google Vertex AI")
+
+
+def _clean_vertex_fields(body: dict, fields) -> dict:
+    """The named project and region fields of the body, each checked."""
+    if body.get("api_base"):
+        raise HTTPException(status_code=400, detail="api_base is only for custom servers")
+    try:
+        return {field: VERTEX_FIELDS[field](body.get(field)) for field in fields}
+    except VertexConfigError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+def _require_server_identity(request: Request) -> None:
+    """The gateway's own Google Cloud identity: Admins only, where the deployment allows it."""
+    require_llm_keys_admin(request)
+    if not settings.vertex_server_identity_enabled:
+        raise HTTPException(status_code=400, detail=NO_SERVER_IDENTITY_ERROR)
+
+
+def _clean_vertex_key(request: Request, api_key: str | None) -> str | None:
+    """The service account key as it is stored, or None for the gateway's own identity."""
+    if not (api_key or "").strip():
+        _require_server_identity(request)
+        return None
+    try:
+        return clean_service_account(api_key)
+    except VertexConfigError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
 
 # Provider verification endpoints. Each must reject a bad key (401/403); a public
 # endpoint that answers any key would report every key as valid.
@@ -225,10 +279,16 @@ async def verify_api_key(request: Request):
     _require_string_key(body)
     provider = body.get("provider", "").lower()
     api_key = body.get("api_key") or ""
+    if provider != VERTEX_PROVIDER:
+        _refuse_vertex_fields(body)
 
     if provider == CUSTOM_PROVIDER:
         api_base = _safe_api_base(body.get("api_base") or "")
         return {"data": await _check_provider_key(provider, api_key, api_base=api_base)}
+
+    if provider == VERTEX_PROVIDER:
+        _clean_vertex_fields(body, VERTEX_FIELDS)
+        return {"data": await vertex_auth.check_credentials(_clean_vertex_key(request, api_key))}
 
     if not provider or not api_key:
         raise HTTPException(status_code=400, detail="provider and api_key are required")
@@ -249,6 +309,9 @@ async def verify_saved_api_key(key_id: int, request: Request):
     if provider == CUSTOM_PROVIDER:
         # The probe goes to an address the row names: like the unsaved check, Admins only.
         require_llm_keys_admin(request)
+    elif provider == VERTEX_PROVIDER and key.get("encrypted_key") is None:
+        _require_server_identity(request)
+        return {"data": await vertex_auth.check_credentials(None)}
     elif not key.get("encrypted_key"):
         return {"data": {"valid": False, "message": "No key is stored"}}
 
@@ -265,6 +328,12 @@ async def verify_saved_api_key(key_id: int, request: Request):
         return {"data": await _check_provider_key(
             provider, api_key, api_base=_safe_api_base(key.get("api_base") or "")
         )}
+    if provider == VERTEX_PROVIDER:
+        try:
+            stored = clean_service_account(api_key)
+        except VertexConfigError:
+            return {"data": {"valid": False, "message": "Stored key cannot be read"}}
+        return {"data": await vertex_auth.check_credentials(stored)}
     if provider == "google":
         provider = "gemini"
     # The wizard runs this check on every open: a 403 for missing permissions must not
@@ -298,12 +367,13 @@ async def create_key(request: Request):
     api_key = body.get("api_key")
     api_base = body.get("api_base")
     is_custom = provider == CUSTOM_PROVIDER
+    is_vertex = provider == VERTEX_PROVIDER
     if is_custom:
         # A base URL lets the gateway call any reachable host, so Admins only (as on update).
         require_llm_keys_admin(request)
     _require_string_key(body)
 
-    if not provider or not key_name or (not api_key and not is_custom):
+    if not provider or not key_name or (not api_key and not is_custom and not is_vertex):
         raise HTTPException(
             status_code=400, detail="provider, key_name, and api_key are required"
         )
@@ -314,6 +384,14 @@ async def create_key(request: Request):
             detail=f"Invalid provider '{provider}'. Must be one of: {', '.join(sorted(VALID_PROVIDERS))}",
         )
 
+    vertex_fields = {}
+    if is_vertex:
+        vertex_fields = _clean_vertex_fields(body, VERTEX_FIELDS)
+        api_key = _clean_vertex_key(request, api_key)
+        api_base = None
+    else:
+        _refuse_vertex_fields(body)
+
     if is_custom:
         if not api_base:
             raise HTTPException(status_code=400, detail="api_base is required for a custom server")
@@ -322,7 +400,7 @@ async def create_key(request: Request):
     elif api_base:
         raise HTTPException(status_code=400, detail="api_base is only for custom servers")
 
-    key = await create_api_key(org_id, provider, key_name, api_key, api_base)
+    key = await create_api_key(org_id, provider, key_name, api_key, api_base, **vertex_fields)
 
     # Fire-and-forget notification
     await notify_config_change(
@@ -344,7 +422,9 @@ async def update_key(key_id: int, request: Request):
     existing = await get_api_key_by_id(org_id, key_id)
     if not existing:
         raise HTTPException(status_code=404, detail="API key not found")
-    row_is_custom = str(existing.get("provider") or "").strip().lower() == CUSTOM_PROVIDER
+    row_provider = str(existing.get("provider") or "").strip().lower()
+    row_is_custom = row_provider == CUSTOM_PROVIDER
+    row_is_vertex = row_provider == VERTEX_PROVIDER
 
     if "provider" in body:
         provider = str(body.get("provider") or "").strip().lower()
@@ -357,12 +437,25 @@ async def update_key(key_id: int, request: Request):
             raise HTTPException(
                 status_code=400, detail="The provider cannot be switched to or from a custom server"
             )
+        if (provider == VERTEX_PROVIDER) != row_is_vertex:
+            raise HTTPException(
+                status_code=400, detail="The provider cannot be switched to or from Google Vertex AI"
+            )
         body["provider"] = provider
 
     if "api_key" in body and body["api_key"] is not None and not isinstance(body["api_key"], str):
         raise HTTPException(status_code=400, detail="api_key must be a string")
 
-    if row_is_custom:
+    if not row_is_vertex:
+        _refuse_vertex_fields(body)
+
+    if row_is_vertex:
+        # The key can stay as it is: its token only ever goes to Google
+        body.update(_clean_vertex_fields(body, [f for f in VERTEX_FIELDS if f in body]))
+        body.pop("api_base", None)
+        if "api_key" in body:
+            body["api_key"] = _clean_vertex_key(request, body["api_key"])
+    elif row_is_custom:
         # Only a custom server may clear its key (api_key "" or null stores NULL)
         if "api_base" in body:
             body["api_base"] = _safe_api_base(body["api_base"] or "")

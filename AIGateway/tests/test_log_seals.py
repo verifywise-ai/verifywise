@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 import crud.log_export as log_export
 import crud.log_seal_anchor as log_seal_anchor
 import crud.log_seals as log_seals
+import crud.siem_export as siem_export
 import routers.log_integrity as log_integrity
 from crud.purge import PartialPurgeError
 
@@ -326,8 +327,11 @@ async def test_status_route_returns_the_export_block(monkeypatch):
         "get_status",
         AsyncMock(return_value={"log_types": [], "copy": "off", "export": export}),
     )
+    monkeypatch.setattr(
+        siem_export, "siem_status", AsyncMock(return_value={"enabled": False})
+    )
     out = await log_integrity.get_log_integrity(_request(role="Auditor"))
-    assert out == {"data": [], "copy": "off", "export": export}
+    assert out == {"data": [], "copy": "off", "export": export, "siem": {"enabled": False}}
 
 
 # ---------------------------------------------------------------------------
