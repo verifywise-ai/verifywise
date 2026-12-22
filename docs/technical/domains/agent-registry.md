@@ -29,7 +29,7 @@ All four tables have `organization_id` and the `tenant_isolation` row level secu
 | Table | Holds |
 |-------|-------|
 | `agent_skills` | Name, `owner_id`, `current_version_id`, `retired_at`, `retired_by`, `created_by`. `current_version_id` is the approved version everyone sees, null until the first approval |
-| `agent_skill_versions` | `version`, `status` (`draft`, `in_review`, `approved`), `description`, `content`, `source_url`, `tools`, who created, last edited, submitted and decided it, `decision_note`, `revision` |
+| `agent_skill_versions` | `version`, `status` (`draft`, `in_review`, `approved`), `description`, `content`, `source_url`, `tools`, who created, last edited, submitted and decided it, who renamed the skill while the version was open (`renamed_by`), `decision_note`, `revision` |
 | `agent_skill_links` | The agents (`agent_primitives`) recorded as using a skill. A link names the skill, not a version |
 | `agent_skill_change_history` | The shared change history columns |
 
@@ -119,7 +119,7 @@ The list hides retired skills unless `status=retired` or an agent filter is give
 
 - Every write runs in a transaction that first locks the skill row (`FOR UPDATE`), so two people acting on one skill run one after the other. Changing the owner locks the new owner's membership row before the skill row, in the order that removing a member takes the two locks.
 - `revision` on a version rises with every write to it. Save, submit, discard, withdraw, approve and send back send the revision the person read. A different one answers 409, so nobody approves or discards text they have not seen and two editors cannot overwrite each other.
-- A rename raises the revision of a version in review and makes the person who renamed it the last editor: the name is part of what gets approved, so an open review has to be read again. Sending the same name changes nothing.
+- A rename sets `renamed_by` on the open version and leaves `updated_by`, the last editor of the text, as it was. It also raises the revision of a version in review: the name is part of what gets approved, so an open review has to be read again. A draft keeps its revision, because the form saves the name first and then the draft with the revision it holds. Sending the same name changes nothing.
 - The review drawer keeps the version and revision it opened with. After a refusal it loads the skill again and says whether the version changed or is no longer in review.
 - Discard sends the revision in the query string (`?revision=`), because the request has no body. The page sends the one shown when the confirmation opened, even if the skill loaded again behind it.
 
@@ -129,7 +129,7 @@ Drafts of skills that were never approved may share a name, so creating one does
 
 ## Second approver switch
 
-Settings > Features > "Require a second person to approve skills", off by default. With it on, whoever created, last edited or submitted a version cannot approve it (403). The person who starts a new version counts as its creator, and renaming a skill in review counts as an edit of that version. Sending back is always allowed.
+Settings > Features > "Require a second person to approve skills", off by default. With it on, whoever created, last edited or submitted a version, or last renamed the skill while that version was open, cannot approve it (403). The person who starts a new version counts as its creator. Withdrawing, sending back and submitting again keep `renamed_by`; a new version starts without it. Sending back is always allowed.
 
 The switch is read when the decision is made, so it also covers versions already in review. When it is the only thing that stops an approval, the detail leaves `approve` out of `allowed` and sets `approve_blocked_reason: "second_person"`. The drawer then shows a disabled Approve button with the reason.
 
@@ -223,7 +223,7 @@ Run the integration tests a second time with `RLS_ENFORCEMENT_ENABLED=true` and 
 - Decision notices are in English only, and the request waits for the email to be handed over. The approval email shows "No comment.", because approving takes no note.
 - A submitter who is no longer the owner, is not the creator and cannot read all drafts gets a notice whose link answers 404 while the skill has no approved version.
 - Skill rows in the table open with the mouse only, as agent rows do.
-- With the switch on, an organization with one Admin cannot approve the skills that Admin created, last edited or submitted.
+- With the switch on, an organization with one Admin cannot approve the skills that Admin created, last edited, renamed or submitted.
 
 ## Related documentation
 

@@ -41,7 +41,9 @@ const SkillApproverSetting: React.FC = () => {
           {t("Require a second person to approve skills")}
         </Typography>
         <Typography sx={{ fontSize: 13, color: theme.palette.text.secondary }}>
-          {t("Whoever created, last edited or submitted a skill version cannot approve it.")}
+          {t(
+            "Whoever created, last edited, renamed or submitted a skill version cannot approve it.",
+          )}
         </Typography>
         {!isLoading && !settings && (
           <Typography sx={{ fontSize: 13, color: theme.palette.status.error.text }}>

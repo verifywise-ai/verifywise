@@ -4,7 +4,7 @@ export interface FeatureSettings {
   id: number;
   lifecycle_enabled: boolean;
   audit_ledger_enabled: boolean;
-  /** Whoever created, last edited or submitted a skill version may not approve it. */
+  /** Whoever created, last edited, renamed or submitted a skill version may not approve it. */
   skill_second_approver_required: boolean;
   updated_at: string;
   updated_by: number | null;

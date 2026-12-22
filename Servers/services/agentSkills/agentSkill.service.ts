@@ -44,6 +44,7 @@ import {
   lockAgentsQuery,
   lockMemberQuery,
   lockVisibleSkillQuery,
+  recordRenameQuery,
   replaceSkillAgentsQuery,
   SkillAgent,
   SkillDraftFields,
@@ -54,7 +55,6 @@ import {
   SkillRow,
   SkillVersionWithPeople,
   submitVersionQuery,
-  touchVersionInReviewQuery,
   updateDraftQuery,
   updateSkillQuery,
   withdrawVersionQuery,
@@ -149,7 +149,7 @@ const M = {
   versionNotFound: "Version not found",
   notAllowed: "You do not have permission to do this with the skill",
   secondPerson:
-    "Your organization requires a second person to approve skills. You created, last edited or submitted this version.",
+    "Your organization requires a second person to approve skills. You created, last edited, renamed or submitted this version.",
   changedSinceRead: "This version changed since you opened it. Reload it and try again.",
   nameTaken: "Another approved or retired skill already uses this name",
   nameTakenOnApproval:
@@ -243,9 +243,12 @@ async function needsSecondPerson(
   version: IAgentSkillVersion,
   transaction?: Transaction,
 ): Promise<boolean> {
-  const workedOnIt = [version.created_by, version.updated_by, version.submitted_by].includes(
-    viewer.userId,
-  );
+  const workedOnIt = [
+    version.created_by,
+    version.updated_by,
+    version.renamed_by,
+    version.submitted_by,
+  ].includes(viewer.userId);
   if (!workedOnIt) return false;
   const settings = await getFeatureSettingsQuery(viewer.organizationId, transaction);
   return settings.skill_second_approver_required;
@@ -516,9 +519,7 @@ export async function updateSkill(
     if (Object.keys(changes).length > 0) {
       if (changes.name !== undefined) {
         await requireFreeName(viewer, changes.name, id, transaction);
-        // The name is part of what gets approved: an open review has to be read again,
-        // and whoever renamed the skill is the last editor of the version.
-        await touchVersionInReviewQuery(organizationId, id, userId, transaction);
+        await recordRenameQuery(organizationId, id, userId, transaction);
       }
       await withUniqueName(M.nameTaken, () =>
         updateSkillQuery(organizationId, id, changes, transaction),

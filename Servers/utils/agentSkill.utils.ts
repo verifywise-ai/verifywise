@@ -448,8 +448,12 @@ export const decideVersionQuery = (
     transaction,
   );
 
-/** Counts a change to what an open review is about as an edit of the version, so the review is stale. */
-export async function touchVersionInReviewQuery(
+/**
+ * Records who renamed the skill on its open version, if it has one. The name is
+ * part of what gets approved, so a review that is open becomes stale. A draft
+ * keeps its revision: the form saves the name first and then the draft.
+ */
+export async function recordRenameQuery(
   organizationId: number,
   skillId: number,
   userId: number,
@@ -457,8 +461,10 @@ export async function touchVersionInReviewQuery(
 ): Promise<void> {
   await sequelize.query(
     `UPDATE agent_skill_versions
-        SET revision = revision + 1, updated_by = :userId, updated_at = now()
-      WHERE organization_id = :organizationId AND skill_id = :skillId AND status = 'in_review'`,
+        SET renamed_by = :userId,
+            revision = CASE WHEN status = 'in_review' THEN revision + 1 ELSE revision END,
+            updated_at = CASE WHEN status = 'in_review' THEN now() ELSE updated_at END
+      WHERE organization_id = :organizationId AND skill_id = :skillId AND status <> 'approved'`,
     { replacements: { organizationId, skillId, userId }, transaction },
   );
 }

@@ -73,7 +73,9 @@ first approval), `retired_at`, `retired_by`, `created_by`, `created_at`,
 characters), `source_url` (optional, `http` or `https` only, up to 2,000),
 `tools` (text array, up to 100 names of up to 255), `created_by`,
 `submitted_by`, `submitted_at`, `decided_by`, `decided_at`, `decision_note`
-(up to 2,000), `updated_by`, `revision` (integer, raised by one on every write),
+(up to 2,000), `updated_by`, `renamed_by` (who last renamed the skill while the
+version was open), `revision` (integer, raised by one on every write except
+renaming the skill while the version is a draft),
 `created_at`, `updated_at`.
 A partial unique index allows one version per skill that is not approved.
 
@@ -172,10 +174,10 @@ granted to custom roles. Approval, teams and key links use the existing
 An Admin may approve a skill they submitted, so an organization with one Admin
 can still work. The history shows both names. The organization switch "Require a
 second person to approve skills" (off by default, Admins only, in Settings)
-changes that: whoever created, last edited or submitted a version cannot approve
-it (403 with the reason, and the button is disabled with the same text).
-Renaming a skill in review counts as an edit of that version. Sending back is
-always allowed. The switch is read when the decision is made, so it also
+changes that: whoever created, last edited or submitted a version, or last
+renamed the skill while that version was open, cannot approve it (403 with the
+reason, and the button is disabled with the same text). Sending back is always
+allowed. The switch is read when the decision is made, so it also
 covers versions already in review.
 
 Someone who may not see a draft gets the same 404 as for a skill that does not

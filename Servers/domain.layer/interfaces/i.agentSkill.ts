@@ -38,7 +38,10 @@ export interface IAgentSkillVersion {
   decided_by: number | null;
   decided_at: Date | null;
   decision_note: string | null;
+  /** Who last edited the text or its details. */
   updated_by: number | null;
+  /** Who last renamed the skill while this version was a draft or in review. */
+  renamed_by: number | null;
   /** Raised by one on every write, so a stale edit can be refused. */
   revision: number;
   created_at: Date;

@@ -85,6 +85,8 @@ module.exports = {
           decision_note TEXT CHECK (char_length(decision_note) <= 2000),
           updated_by INTEGER
             REFERENCES verifywise.users(id) ON DELETE SET NULL,
+          renamed_by INTEGER
+            REFERENCES verifywise.users(id) ON DELETE SET NULL,
           revision INTEGER NOT NULL DEFAULT 1,
           created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
           updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),

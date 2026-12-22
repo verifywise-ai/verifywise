@@ -1965,5 +1965,5 @@
   "This version is not in review": "Diese Version befindet sich nicht in Prüfung",
   "Tools must be a list of names": "Tools müssen eine Liste von Namen sein",
   "You do not have permission to do this with the skill": "Sie haben keine Berechtigung, dies mit dem Skill zu tun",
-  "Your organization requires a second person to approve skills. You created, last edited or submitted this version.": "Ihre Organisation verlangt, dass eine zweite Person Skills genehmigt. Sie haben diese Version erstellt, zuletzt bearbeitet oder eingereicht."
+  "Your organization requires a second person to approve skills. You created, last edited, renamed or submitted this version.": "Ihre Organisation verlangt, dass eine zweite Person Skills genehmigt. Sie haben diese Version erstellt, zuletzt bearbeitet, umbenannt oder eingereicht."
 }

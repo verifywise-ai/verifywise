@@ -720,10 +720,11 @@ Indexes: `idx_agent_skills_org (organization_id)` and unique `uq_agent_skill_app
 | `source_url` | TEXT NULL | `http` or `https`, up to 2,000 characters |
 | `tools` | TEXT[] NOT NULL | default empty, up to 100 names |
 | `created_by`, `updated_by` | INTEGER NULL | FK `users(id)` |
+| `renamed_by` | INTEGER NULL | FK `users(id)`; who last renamed the skill while this version was a draft or in review |
 | `submitted_by`, `submitted_at` | INTEGER / TIMESTAMPTZ NULL | the latest submission |
 | `decided_by`, `decided_at` | INTEGER / TIMESTAMPTZ NULL | the latest approval or send-back |
 | `decision_note` | TEXT NULL | up to 2,000 characters |
-| `revision` | INTEGER NOT NULL | default 1, raised by every write |
+| `revision` | INTEGER NOT NULL | default 1, raised by every write except renaming the skill while the version is a draft |
 | `created_at`, `updated_at` | TIMESTAMPTZ NOT NULL | default `now()` |
 
 Unique index `uq_agent_skill_open_version (skill_id) WHERE status <> 'approved'`: one version per skill that is not approved.

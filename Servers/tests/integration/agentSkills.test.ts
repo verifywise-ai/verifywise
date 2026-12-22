@@ -165,7 +165,7 @@ describe("agent skill tables", () => {
       await sequelize.query(
         `UPDATE agent_skill_versions
             SET created_by = :member, submitted_by = :member, decided_by = :member,
-                updated_by = :member
+                updated_by = :member, renamed_by = :member
           WHERE id = :version`,
         { replacements: { member, version } },
       );
@@ -201,7 +201,7 @@ describe("agent skill tables", () => {
       ]);
       expect(
         await select(
-          `SELECT id, status, created_by, submitted_by, decided_by, updated_by
+          `SELECT id, status, created_by, submitted_by, decided_by, updated_by, renamed_by
              FROM agent_skill_versions`,
         ),
       ).toEqual([
@@ -212,6 +212,7 @@ describe("agent skill tables", () => {
           submitted_by: null,
           decided_by: null,
           updated_by: null,
+          renamed_by: null,
         },
       ]);
       expect(
@@ -1288,36 +1289,94 @@ describe("agent skills API", () => {
       },
     );
 
-    describe("after a rename in review", () => {
-      const rename = async (skill: Skill, name = uniqueName("Renamed")) =>
-        ok(await people.admin.patch(`${BASE}/${skill.id}`).send({ name }));
+    describe("after a rename", () => {
+      const rename = async (person: Person, skill: Skill, name = uniqueName("Renamed")) =>
+        ok(await people[person].patch(`${BASE}/${skill.id}`).send({ name }));
+      const save = async (person: Person, skill: Skill, content: string) =>
+        ok(
+          await people[person]
+            .patch(versionUrl(skill))
+            .send({ revision: latest(skill).revision, content }),
+        );
+      const expectBlocked = async (person: Person, skill: Skill) => {
+        const seen = await read(person, skill);
+        expect(seen).toMatchObject(blocked);
+        expect(seen.allowed).not.toContain("approve");
+        await expectRefused(skill, 403, only(everyWrite(person, skill), "approve"));
+        expect((await step(person, "approve", skill)).body.data).toBe(
+          "Your organization requires a second person to approve skills. You created, last edited, renamed or submitted this version.",
+        );
+      };
 
-      it("refuses whoever renamed it while the switch is on, and lets another Admin approve", async () => {
+      it("refuses whoever renamed it in review, and lets another Admin approve", async () => {
         const skill = await inReview("owner");
         await setSecondApprover(true);
         expect((await read("admin", skill)).allowed).toContain("approve");
 
-        const renamed = await rename(skill);
-        expect(renamed).toMatchObject(blocked);
-        expect(renamed.allowed).not.toContain("approve");
-        expect(latest(renamed)).toMatchObject({ revision: 3, updated_by: { id: ids.admin } });
-        await expectRefused(renamed, 403, only(everyWrite("admin", renamed), "approve"));
-        const refused = await step("admin", "approve", renamed);
-        expect(refused.body.data).toMatch(/second person/i);
+        const renamed = await rename("admin", skill);
+        expect(latest(renamed)).toMatchObject({ revision: 3, updated_by: { id: ids.owner } });
+        await expectBlocked("admin", renamed);
         ok(await step("otherAdmin", "approve", renamed));
       });
 
+      it("still refuses whoever edited the text last when somebody else renames it", async () => {
+        await setSecondApprover(true);
+        const edited = await save("admin", await draft("owner"), "By admin");
+        const submitted = ok(await step("owner", "submit", edited));
+        const renamed = await rename("otherAdmin", submitted);
+        expect(latest(renamed).updated_by).toMatchObject({ id: ids.admin });
+        await expectBlocked("admin", renamed);
+        await expectBlocked("otherAdmin", renamed);
+        ok(await step("adminWithoutWrite", "approve", renamed));
+      });
+
+      it("refuses whoever renamed a draft that somebody else saves and submits", async () => {
+        await setSecondApprover(true);
+        const renamed = await rename("admin", await draft("owner"));
+        const saved = await save("owner", renamed, "By owner");
+        const submitted = ok(await step("owner", "submit", saved));
+        await expectBlocked("admin", submitted);
+        ok(await step("otherAdmin", "approve", submitted));
+      });
+
+      it.each<Step>(["withdraw", "send-back"])(
+        "still refuses whoever renamed it after %s and another round",
+        async (back) => {
+          await setSecondApprover(true);
+          const renamed = await rename("admin", await inReview("owner"));
+          const returned = ok(await step("otherAdmin", back, renamed));
+          const again = ok(await step("owner", "submit", returned));
+          await expectBlocked("admin", again);
+          ok(await step("otherAdmin", "approve", again));
+        },
+      );
+
+      it("does not count a rename for the next version", async () => {
+        await setSecondApprover(true);
+        const renamed = await rename("admin", await inReview("owner"));
+        const first = ok(await step("otherAdmin", "approve", renamed));
+        const second = ok(await people.owner.post(`${BASE}/${first.id}/versions`), 201);
+        ok(await step("admin", "approve", ok(await step("owner", "submit", second))));
+      });
+
+      it("leaves the revision of a draft, so a form can save the name first and then the text", async () => {
+        const shown = await draft("owner");
+        const renamed = await rename("owner", shown);
+        expect(latest(renamed)).toEqual(latest(shown));
+        expect(latest(await save("owner", shown, "After the name")).revision).toBe(2);
+      });
+
       it("lets whoever renamed it approve while the switch is off", async () => {
-        ok(await step("admin", "approve", await rename(await inReview("owner"))));
+        ok(await step("admin", "approve", await rename("admin", await inReview("owner"))));
       });
 
       it("changes nothing when the name stays the same", async () => {
-        const skill = await inReview("owner");
         await setSecondApprover(true);
-        const before = await stored(skill);
-        const same = await rename(skill, skill.name);
-        expect(await stored(skill)).toEqual(before);
-        ok(await step("admin", "approve", same));
+        for (const skill of [await draft("owner"), await inReview("owner")]) {
+          const before = await stored(skill);
+          await rename("admin", skill, skill.name);
+          expect(await stored(skill)).toEqual(before);
+        }
       });
     });
 
