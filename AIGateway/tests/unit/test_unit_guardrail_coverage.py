@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+from routers import tenant_chat
 from services import guardrail_service as gs
 from services import mcp_approval_match, mcp_guardrail_service, proxy_service, tenant_proxy
 
@@ -224,7 +225,7 @@ async def test_without_a_template_metadata_stays_tags(rules):
 async def test_a_variable_is_scanned_with_the_words_around_it(rules, template):
     rules({**MASK, "config": {"type": "regex", "pattern": r"Customer: \d+"}})
     messages, _ = await tenant_proxy.build_final_messages(ORG, ENDPOINT, CHAT, {"name": 555, "plan": "x"})
-    assert messages[0]["content"] == "[REDACTED] x"
+    assert messages[0]["content"] == "Customer: [REDACTED] x"
 
 
 async def test_the_templates_own_text_never_blocks(rules, monkeypatch):
@@ -249,16 +250,16 @@ async def test_a_variable_in_an_assistant_message_is_scanned(rules, monkeypatch)
         await tenant_proxy.build_final_messages(ORG, ENDPOINT, CHAT, {"name": "SECRETWORD"})
 
 
-async def test_an_unpublished_prompt_keeps_the_tags(rules, monkeypatch):
+async def test_an_unpublished_prompt_stores_no_metadata(rules, monkeypatch):
     rules()
 
     async def none(*_args):
         return None
 
     monkeypatch.setattr(tenant_proxy, "_resolve_prompt_by_label", none)
-    messages, tags = await tenant_proxy.build_final_messages(ORG, ENDPOINT, CHAT, {"team": "sales"})
+    messages, tags = await tenant_proxy.build_final_messages(ORG, ENDPOINT, CHAT, {"name": "Ada"})
     assert messages == [{"role": "system", "content": "Endpoint prompt"}, *CHAT]
-    assert tags == {"team": "sales"}
+    assert tags == {}
 
 
 @pytest.mark.parametrize("streamed", [False, True])
@@ -309,3 +310,61 @@ async def test_a_fallback_does_not_store_the_first_templates_values(rules, templ
     assert rows == [(5, None), (6, {"team": "sales"})]
     # The estimate uses the endpoint's own output limit
     assert estimates == [100, 4096]
+
+
+def _filled(before, value, after=""):
+    return before + value + after, [(len(before), len(before) + len(value))]
+
+
+def _regex(pattern, action="block"):
+    return {**BLOCK, "id": 8, "action": action, "config": {"type": "regex", "pattern": pattern}}
+
+
+@pytest.mark.parametrize("pattern, filled, blocked", [
+    # Found in the value alone, although the template hides its edge
+    (r"\b[1-9]\d{10}\b", _filled("Look up customer_", "12345678901"), True),
+    (r"^\d{6}$", _filled("Code: ", "123456", "."), True),
+    # An anchored lookahead matches at the start of the text, not at the value
+    (r"^(?=.*\bprod\b)(?=.*\bdelete\b)", _filled("Task: ", "delete the prod database"), True),
+    (r"^(?=.*\bprod\b)(?=.*\bdelete\b)", _filled("On prod: ", "delete it"), True),
+    # Only the value and the words before it together
+    (r"phone \d+", _filled("phone ", "555"), True),
+    # The template matches by itself
+    (r"confidential.*", _filled("Keep this confidential. Customer: ", "Ada"), False),
+    (r"^(?=.*confidential)", _filled("", "Ada", " is confidential"), False),
+    (r"confidential", _filled("", "Ada", " is confidential"), False),
+    (r"phone \d+", _filled("phone 1 ", "Ada"), False),
+])
+def test_only_what_a_value_causes_counts(pattern, filled, blocked):
+    text, spans = filled
+    assert gs.scan_text(text, [_regex(pattern)], {}, within=spans).blocked is blocked
+
+
+def test_masking_a_value_leaves_the_template_and_reports_it_once():
+    text, spans = _filled("Secret: ", "SECRETWORD", " end")
+    result = gs.scan_text(text, [_regex(r"(Secret: )?SECRETWORD( end)?", "mask")], {}, within=spans)
+    assert result.masked_text == "Secret: [REDACTED] end"
+    assert [d.matched_text for d in result.detections] == ["SECRETWORD"]
+
+
+def test_a_value_split_over_two_variables_is_found():
+    assert gs.scan_text("SECRETWORD", [BLOCK], {}, within=[(0, 6), (6, 10)]).blocked
+
+
+def test_a_long_template_does_not_count_against_the_value(monkeypatch):
+    monkeypatch.setattr(gs, "REGEX_SCAN_SECONDS", -1)
+    text, spans = _filled("x " * CAP, "a short question")
+    assert not gs.scan_text(text, [BLOCK], {}, within=spans).blocked
+
+
+@pytest.mark.parametrize("value", ["1000", -5, 0, True, 1.5, 128001])
+async def test_an_output_limit_that_is_no_number_in_range_is_refused(monkeypatch, value):
+    async def body():
+        return {"endpoint_slug": "a", "messages": CHAT, "max_tokens": value}
+
+    for name in ("get_org_id", "get_user_id", "get_role_id"):
+        monkeypatch.setattr(tenant_chat, name, lambda _request: 1)
+    for route in (tenant_chat.chat_completion, tenant_chat.chat_completion_stream):
+        with pytest.raises(HTTPException) as refused:
+            await route(SimpleNamespace(json=body))
+        assert refused.value.status_code == 400

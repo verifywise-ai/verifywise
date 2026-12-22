@@ -597,8 +597,8 @@ async def run_guardrails(
     `config` is an optional pre-fetched (rules, settings) tuple so the caller can
     avoid a redundant get_guardrail_config fetch.
 
-    `within`, one list of (start, end) spans per message (string content), counts
-    only what touches a span; the text around it is context.
+    `within`, one list of (start, end) spans per message (string content), marks
+    values filled into a trusted text: only what they cause counts.
     """
     rules, guardrail_settings = config if config is not None else await get_guardrail_config(organization_id)
     if not rules:

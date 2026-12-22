@@ -13,7 +13,7 @@ import re
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Iterator
 
 logger = logging.getLogger(__name__)
@@ -404,15 +404,6 @@ def _apply_mask(
     return apply_mask_with_spans(text, detections, settings)[0]
 
 
-def _touches(detection: Detection, spans: list[tuple[int, int]]) -> bool:
-    """Whether a detection covers any of the spans, or is a rule that failed."""
-    if detection.error:
-        return True
-    if detection.start == detection.end:
-        return any(start <= detection.start <= end for start, end in spans)
-    return any(detection.start < end and detection.end > start for start, end in spans)
-
-
 def _nothing_to_scan(text: str, guardrail_rules: list[dict]) -> bool:
     return not text or not guardrail_rules
 
@@ -449,6 +440,91 @@ def detect_text(
                 pii_unavailable=failed.matched_text == PII_UNAVAILABLE_TEXT,
             )
     return detections
+
+
+# Characters around a filled-in value that are scanned with it. Enough for the
+# words that decide a detection; a long template must not count against the caller.
+VALUE_CONTEXT = 500
+
+
+def _overlaps(detection: Detection, start: int, end: int) -> bool:
+    return detection.start < end and detection.end > start
+
+
+def _context_chunks(length: int, spans: list[tuple[int, int]]) -> list[tuple[int, int, list[tuple[int, int]]]]:
+    """(start, end, spans inside) of the stretches of text around the values."""
+    chunks: list[tuple[int, int, list[tuple[int, int]]]] = []
+    for span in spans:
+        start, end = max(0, span[0] - VALUE_CONTEXT), min(length, span[1] + VALUE_CONTEXT)
+        if chunks and start <= chunks[-1][1]:
+            chunks[-1] = (chunks[-1][0], end, [*chunks[-1][2], span])
+        else:
+            chunks.append((start, end, [span]))
+    return chunks
+
+
+def _detect_in_values(
+    text: str,
+    spans: list[tuple[int, int]],
+    guardrail_rules: list[dict],
+    settings: dict,
+) -> list[Detection]:
+    """What the rules find in values filled into a trusted text (a prompt
+    template). spans: where the values are, in order and not overlapping.
+
+    Each value is scanned on its own, then with the text around it, because
+    nearby words decide some detections and a match can run across an edge. In
+    context a match counts only if the values cause it: one the same rule also
+    makes at the same place without them is the template's own. Mask
+    detections are cut to the values, so the template's text is never changed."""
+    found: list[Detection] = []
+    for start, end in spans:
+        for d in detect_text(text[start:end], guardrail_rules, settings):
+            found.append(d if d.error else replace(d, start=d.start + start, end=d.end + start))
+
+    for chunk_start, chunk_end, inside in _context_chunks(len(text), spans):
+        bare, pos = [], chunk_start
+        for start, end in inside:
+            bare.append(text[pos:start])
+            pos = end
+        without = detect_text("".join([*bare, text[pos:chunk_end]]), guardrail_rules, settings)
+        own = {(d.guardrail_id, d.entity_type, d.start) for d in without}
+
+        def place_without_values(at: int) -> int | None:
+            """Where position `at` is once the values are taken out; None inside a value."""
+            removed = 0
+            for start, end in inside:
+                if start < at < end:
+                    return None
+                if end <= at and end > start:
+                    removed += end - start
+            return at - removed - chunk_start
+
+        for d in detect_text(text[chunk_start:chunk_end], guardrail_rules, settings):
+            if d.error:
+                # Also without the values: the rule is broken, or the template's
+                # doing. The scan of the values alone reports a broken rule.
+                if not any(o.error and o.guardrail_id == d.guardrail_id for o in without):
+                    found.append(d)
+                continue
+            d = replace(d, start=d.start + chunk_start, end=d.end + chunk_start)
+            if (d.guardrail_id, d.entity_type, place_without_values(d.start)) in own:
+                continue
+            touched = [(max(d.start, start), min(d.end, end)) for start, end in inside if _overlaps(d, start, end)]
+            known = [
+                f for f in found
+                if (f.guardrail_id, f.entity_type) == (d.guardrail_id, d.entity_type)
+                and any(f.start <= start and f.end >= end for start, end in touched)
+            ]
+            if touched and len(known) >= len(touched):
+                continue  # the scan of the value alone found it
+            if d.action == "mask":
+                found.extend(replace(d, start=a, end=b, matched_text=text[a:b]) for a, b in touched)
+            elif touched or d.guardrail_type == "content_filter":
+                # A lookahead can match without covering the value. A PII match
+                # elsewhere is the template's: the model just read it differently.
+                found.append(d)
+    return found
 
 
 def mask_text(
@@ -488,8 +564,8 @@ def scan_text(
         text: The text to scan (last user message)
         guardrail_rules: List of guardrail rule dicts from DB
         settings: Org guardrail settings dict
-        within: when given, only detections that touch one of these (start, end)
-            spans count. The rest of the text is context for the rules.
+        within: when given, the (start, end) spans of values filled into a trusted
+            text; only what the values cause counts (_detect_in_values).
 
     Returns:
         ScanResult with blocked status, detections, and optionally masked text
@@ -499,9 +575,10 @@ def scan_text(
     if _nothing_to_scan(text, guardrail_rules):
         return ScanResult()
 
-    all_detections = detect_text(text, guardrail_rules, settings)
-    if within is not None:
-        all_detections = [d for d in all_detections if _touches(d, within)]
+    if within is None:
+        all_detections = detect_text(text, guardrail_rules, settings)
+    else:
+        all_detections = _detect_in_values(text, within, guardrail_rules, settings)
 
     # Check for BLOCK detections
     block_detections = [d for d in all_detections if d.action == "block"]

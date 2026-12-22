@@ -30,6 +30,22 @@ router = APIRouter(tags=["Tenant Proxy"])
 ROLE_NAME_TO_ID = {"Admin": 1, "Reviewer": 2, "Editor": 3, "Auditor": 4}
 
 
+MAX_TOKENS_LIMIT = 128000  # as on /v1 (routers/proxy.py)
+
+
+def _max_tokens(body: dict) -> Optional[int]:
+    """The request's output limit. The budget check is priced from it, so
+    anything but a whole number in range is refused."""
+    value = body.get("max_tokens")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_TOKENS_LIMIT:
+        raise HTTPException(
+            status_code=400, detail=f"max_tokens must be a whole number from 1 to {MAX_TOKENS_LIMIT}",
+        )
+    return value
+
+
 @router.post("/chat")
 async def chat_completion(request: Request):
     """Proxy a chat completion for a JWT-authenticated user."""
@@ -43,6 +59,7 @@ async def chat_completion(request: Request):
 
     if not endpoint_slug or not messages:
         raise HTTPException(status_code=400, detail="endpoint_slug and messages are required")
+    max_tokens = _max_tokens(body)
 
     result = await tenant_chat_completion(
         organization_id=org_id,
@@ -50,7 +67,7 @@ async def chat_completion(request: Request):
         messages=messages,
         user_id=user_id,
         role_id=role_id,
-        max_tokens=body.get("max_tokens"),
+        max_tokens=max_tokens,
         temperature=body.get("temperature"),
         top_p=body.get("top_p"),
         metadata=body.get("metadata"),
@@ -72,6 +89,7 @@ async def chat_completion_stream(request: Request):
 
     if not endpoint_slug or not messages:
         raise HTTPException(status_code=400, detail="endpoint_slug and messages are required")
+    max_tokens = _max_tokens(body)
 
     await check_before_stream(org_id, endpoint_slug, messages, role_id)
     stream = tenant_stream_completion(
@@ -80,7 +98,7 @@ async def chat_completion_stream(request: Request):
         messages=messages,
         user_id=user_id,
         role_id=role_id,
-        max_tokens=body.get("max_tokens"),
+        max_tokens=max_tokens,
         temperature=body.get("temperature"),
         top_p=body.get("top_p"),
         metadata=body.get("metadata"),

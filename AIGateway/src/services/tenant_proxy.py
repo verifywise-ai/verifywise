@@ -30,7 +30,9 @@ from sqlalchemy import text
 
 from config import settings
 from database.db import get_db
-from services.cost_service import _safe_cost, calculate_stream_cost, estimate_endpoint_prompt_cost
+from services.cost_service import (
+    _safe_cost, calculate_stream_cost, estimate_endpoint_prompt_cost, whole_tokens,
+)
 from services.detached import finish_detached
 from services.llm_service import chat_completion, embedding, stream_chat_completion
 from services.proxy_service import (
@@ -164,9 +166,8 @@ async def _fill_template(
     """The template's messages with the variables filled in and scanned.
     Raises HTTPException(400) if a value is blocked.
 
-    A value is scanned where it stands: the words around it decide some
-    detections ("Phone: ..."), and a match can run across its edge. The
-    template's own text is the organization's and never blocks a call."""
+    A value is scanned on its own and where it stands. The template's own text
+    is the organization's: it never blocks a call and is never masked."""
     messages = [{**msg, "content": msg.get("content", "")} for msg in template]
     if not variables:
         return messages
@@ -285,7 +286,8 @@ async def build_final_messages(
 
     The request's metadata fills the template's {{variables}}. Those values
     are prompt text: they are scanned (_fill_template), and left out of the
-    stored metadata. When the template cannot be read, which values it uses is
+    stored metadata. When the endpoint has a prompt that gives no template (no
+    published version, or it cannot be read), which values were meant for it is
     unknown and none is stored."""
     metadata = metadata if isinstance(metadata, dict) else {}
     template = None
@@ -303,13 +305,13 @@ async def build_final_messages(
         except Exception as e:
             logger.error(f"Failed to resolve prompt template: {e}")
             template = None
-            metadata = {}
         if template:
             # Outside the try: a blocked value must refuse the call.
             filled = await _fill_template(organization_id, endpoint["id"], template, used)
             stored = {k: v for k, v in metadata.items() if k not in used}
             return [*filled, *scanned_messages], stored
         # No template to use: fall through to the system prompt
+        metadata = {}
 
     if endpoint.get("system_prompt"):
         return [{"role": "system", "content": endpoint["system_prompt"]}, *scanned_messages], metadata
@@ -485,7 +487,8 @@ async def tenant_chat_completion(
     estimated_cost = 0.0
     try:
         estimated_cost = estimate_endpoint_prompt_cost(
-            endpoint, final_messages, max_tokens=max_tokens or endpoint.get("max_tokens") or 4096,
+            endpoint, final_messages,
+            max_tokens=whole_tokens(max_tokens) or whole_tokens(endpoint.get("max_tokens")) or 4096,
         )
     except Exception:
         pass
@@ -618,7 +621,8 @@ async def tenant_stream_completion(
     estimated_cost = 0.0
     try:
         estimated_cost = estimate_endpoint_prompt_cost(
-            endpoint, final_messages, max_tokens=max_tokens or endpoint.get("max_tokens") or 4096,
+            endpoint, final_messages,
+            max_tokens=whole_tokens(max_tokens) or whole_tokens(endpoint.get("max_tokens")) or 4096,
         )
     except Exception:
         pass
