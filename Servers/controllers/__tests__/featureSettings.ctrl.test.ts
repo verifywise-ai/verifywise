@@ -8,8 +8,12 @@ jest.mock("../../utils/logger/logHelper", () => ({
 
 // Only the database is mocked: the controller runs with the real query helpers.
 const mockQuery = jest.fn<(...args: any[]) => Promise<any>>();
+const mockTransaction = { id: "own" };
 jest.mock("../../database/db", () => ({
-  sequelize: { query: (...args: any[]) => mockQuery(...args) },
+  sequelize: {
+    query: (...args: any[]) => mockQuery(...args),
+    transaction: (work: (t: unknown) => Promise<unknown>) => work(mockTransaction),
+  },
 }));
 
 import { getFeatureSettings, updateFeatureSettings } from "../featureSettings.ctrl";
@@ -52,8 +56,14 @@ describe("PATCH /feature-settings: skill_second_approver_required", () => {
 
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json.mock.calls[0][0].data).toEqual(row);
-    expect(mockQuery).toHaveBeenCalledTimes(1);
-    const [sql, options] = mockQuery.mock.calls[0];
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+    const [[lockSql, lock], [sql, options]] = mockQuery.mock.calls;
+    expect(lockSql).toContain("pg_advisory_xact_lock");
+    expect(lock).toEqual({
+      replacements: { organizationId: ORG_ID },
+      transaction: mockTransaction,
+    });
+    expect(options.transaction).toBe(mockTransaction);
     expect(sql).toContain("skill_second_approver_required = :skill_second_approver_required");
     expect(sql).toContain("WHERE organization_id = :organizationId");
     // The other switches are not in the request, so they are not written.
@@ -64,6 +74,17 @@ describe("PATCH /feature-settings: skill_second_approver_required", () => {
       skill_second_approver_required: value,
       updated_by: USER_ID,
     });
+  });
+
+  it("creates no row for a super admin without an organization", async () => {
+    mockQuery.mockResolvedValue([[]]);
+    const req = createReq({
+      role: "SuperAdmin",
+      organizationId: null,
+      body: { skill_second_approver_required: true },
+    });
+    await updateFeatureSettings(req, createRes());
+    expect(mockQuery.mock.calls.map(([sql]) => sql).join()).not.toContain("INSERT");
   });
 
   it.each(["yes", 1, null])("refuses %j with 400 and writes nothing", async (value) => {

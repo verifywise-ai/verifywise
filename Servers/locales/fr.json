@@ -1936,7 +1936,7 @@
   "A skill can list up to 100 tools": "Une compétence peut lister jusqu'à 100 outils",
   "Add a note that says what to change": "Ajoutez une note indiquant ce qu'il faut modifier",
   "Another approved or retired skill already uses this name": "Une autre compétence approuvée ou retirée utilise déjà ce nom",
-  "Another approved skill already uses this name. Send it back or rename it.": "Une autre compétence approuvée utilise déjà ce nom. Renvoyez-la ou renommez-la.",
+  "Another approved or retired skill already uses this name. Send it back or rename it.": "Une autre compétence approuvée ou retirée utilise déjà ce nom. Renvoyez-la ou renommez-la.",
   "Choose agents from the list": "Choisissez des agents dans la liste",
   "Choose an owner from the list": "Choisissez un propriétaire dans la liste",
   "Description must be 1,024 characters or fewer": "La description doit comporter 1 024 caractères ou moins",

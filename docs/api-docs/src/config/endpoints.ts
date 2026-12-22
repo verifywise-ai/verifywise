@@ -12731,7 +12731,7 @@ export const v1AgentSkillsEndpoints: Endpoint[] = [
     method: 'PATCH',
     path: '/v1/agent-skills/{id}/versions/{versionId}',
     summary: "Edit a draft",
-    description: "Changes the fields that are sent. revision is the one the caller read. tools holds up to 100 names of up to 255 characters; blank ones and repeats are dropped. source_url takes http and https only. For the skill's owner or creator with agentSkill.write, or agentDiscovery.admin.",
+    description: "Changes the fields that are sent. revision is the one the caller read. A save that changes nothing keeps the revision and the last editor. tools holds up to 100 names of up to 255 characters; blank ones and repeats are dropped. source_url takes http and https only. For the skill's owner or creator with agentSkill.write, or agentDiscovery.admin.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The skill id" },
@@ -12843,7 +12843,7 @@ export const v1AgentSkillsEndpoints: Endpoint[] = [
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Not allowed for the caller, or a second person has to approve" },
       { status: 404, description: "Skill or version not found, or not visible to the caller" },
-      { status: 409, description: "Not possible in the current state, or the version changed since the revision was read, or another approved skill uses the name" },
+      { status: 409, description: "Not possible in the current state, or the version changed since the revision was read, or another approved or retired skill uses the name" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "v1: Agent skills",

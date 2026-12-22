@@ -24,7 +24,9 @@ interface FeatureSettingsUpdates {
 }
 
 /**
- * Get feature settings for an organization (always returns a row — created by migration).
+ * Get feature settings for an organization. The row exists only once a setting
+ * has been saved (updateFeatureSettingsQuery); until then this answers the
+ * table's defaults.
  */
 export async function getFeatureSettingsQuery(
   organizationId: number,
@@ -35,7 +37,6 @@ export async function getFeatureSettingsQuery(
     { replacements: { organizationId }, ...(transaction ? { transaction } : {}) },
   );
 
-  // Return defaults if no row exists yet
   if ((rows as any[]).length === 0) {
     return {
       id: 1,
@@ -51,46 +52,55 @@ export async function getFeatureSettingsQuery(
 }
 
 /**
- * Update feature settings for an organization.
+ * Save feature settings for an organization and return the saved row. The first
+ * save creates the row, with the table's defaults for settings that were not
+ * sent. Runs in the caller's transaction, or in its own.
  */
 export async function updateFeatureSettingsQuery(
   organizationId: number,
   updates: FeatureSettingsUpdates,
   transaction?: Transaction,
 ): Promise<FeatureSettingsRow> {
-  const setClauses = ["updated_at = NOW()"];
-  const replacements: Record<string, any> = { organizationId };
-
-  if (updates.lifecycle_enabled !== undefined) {
-    setClauses.push("lifecycle_enabled = :lifecycle_enabled");
-    replacements.lifecycle_enabled = updates.lifecycle_enabled;
+  if (!transaction) {
+    return sequelize.transaction((own) => updateFeatureSettingsQuery(organizationId, updates, own));
   }
 
-  if (updates.audit_ledger_enabled !== undefined) {
-    setClauses.push("audit_ledger_enabled = :audit_ledger_enabled");
-    replacements.audit_ledger_enabled = updates.audit_ledger_enabled;
+  const values: Record<string, boolean | number> = {};
+  for (const column of [
+    "lifecycle_enabled",
+    "audit_ledger_enabled",
+    "skill_second_approver_required",
+    "updated_by",
+  ] as const) {
+    const value = updates[column];
+    if (value !== undefined) values[column] = value;
   }
+  const columns = Object.keys(values);
+  const options = { replacements: { organizationId, ...values }, transaction };
 
-  if (updates.skill_second_approver_required !== undefined) {
-    setClauses.push("skill_second_approver_required = :skill_second_approver_required");
-    replacements.skill_second_approver_required = updates.skill_second_approver_required;
-  }
-
-  if (updates.updated_by !== undefined) {
-    setClauses.push("updated_by = :updated_by");
-    replacements.updated_by = updates.updated_by;
-  }
-
-  const [result] = await sequelize.query(
-    `UPDATE feature_settings
-     SET ${setClauses.join(", ")}
-     WHERE organization_id = :organizationId
-     RETURNING *`,
-    {
-      replacements,
-      ...(transaction ? { transaction } : {}),
-    },
+  // The table has no unique key on organization_id: without the lock, two first
+  // saves at once would each find no row and create one.
+  await sequelize.query(
+    `SELECT pg_advisory_xact_lock(hashtext('feature_settings'), :organizationId)`,
+    { replacements: { organizationId }, transaction },
   );
 
-  return (result as any[])[0];
+  // Every row, should an organization have more than one, so that reads agree.
+  const [updated] = await sequelize.query(
+    `UPDATE feature_settings
+     SET ${[...columns.map((column) => `${column} = :${column}`), "updated_at = NOW()"].join(", ")}
+     WHERE organization_id = :organizationId
+     RETURNING *`,
+    options,
+  );
+  // A super admin without an organization has no settings to create.
+  if ((updated as any[]).length > 0 || !organizationId) return (updated as any[])[0];
+
+  const [created] = await sequelize.query(
+    `INSERT INTO feature_settings (${["organization_id", ...columns].join(", ")})
+     VALUES (${["organizationId", ...columns].map((name) => `:${name}`).join(", ")})
+     RETURNING *`,
+    options,
+  );
+  return (created as any[])[0];
 }

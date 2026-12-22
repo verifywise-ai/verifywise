@@ -33326,7 +33326,7 @@ paths:
   '/v1/agent-skills/{id}/versions/{versionId}':
     patch:
       summary: 'Edit a draft'
-      description: 'Changes the fields that are sent. revision is the one the caller read. tools holds up to 100 names of up to 255 characters; blank ones and repeats are dropped. source_url takes http and https only. For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
+      description: 'Changes the fields that are sent. revision is the one the caller read. A save that changes nothing keeps the revision and the last editor. tools holds up to 100 names of up to 255 characters; blank ones and repeats are dropped. source_url takes http and https only. For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
       parameters:
         -
           name: id
@@ -33571,7 +33571,7 @@ paths:
         '404':
           description: 'Skill or version not found, or not visible to the caller'
         '409':
-          description: 'Not possible in the current state, or the version changed since the revision was read, or another approved skill uses the name'
+          description: 'Not possible in the current state, or the version changed since the revision was read, or another approved or retired skill uses the name'
         '500':
           description: 'Internal server error'
       tags:

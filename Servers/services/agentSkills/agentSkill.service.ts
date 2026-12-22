@@ -10,6 +10,7 @@
  * acting on one skill run one after the other. Its history is written in the
  * same transaction. A hidden skill answers exactly like a missing one (404).
  */
+import { isDeepStrictEqual } from "node:util";
 import { Transaction } from "sequelize";
 import { GENERIC_FORMATTERS } from "../../config/changeHistory.config";
 import { sequelize } from "../../database/db";
@@ -146,7 +147,8 @@ const M = {
     "Your organization requires a second person to approve skills. You created, last edited or submitted this version.",
   changedSinceRead: "This version changed since you opened it. Reload it and try again.",
   nameTaken: "Another approved or retired skill already uses this name",
-  nameTakenOnApproval: "Another approved skill already uses this name. Send it back or rename it.",
+  nameTakenOnApproval:
+    "Another approved or retired skill already uses this name. Send it back or rename it.",
   ownerNotMember: "The owner must be a member of the organization",
   agentNotFound: "One or more agents were not found",
 } as const;
@@ -567,6 +569,9 @@ export const updateDraft = (
     const { version, target, transaction } = context;
     const { organizationId, userId } = viewer;
     const draft: SkillDraftFields = { ...version, ...changes };
+    // Saving the same draft again is no edit: the last editor stays who they were.
+    const fieldNames = Object.keys(changes) as (keyof typeof changes)[];
+    if (fieldNames.every((name) => isDeepStrictEqual(draft[name], version[name]))) return true;
     if (!(await updateDraftQuery(target, draft, userId, transaction))) return false;
 
     const fields = await trackEntityChanges(ENTITY, version, changes, {

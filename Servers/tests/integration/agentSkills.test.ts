@@ -13,6 +13,7 @@ import { sequelize } from "../../database/db";
 import { deleteUserAccountQuery, removeUserFromOrganizationQuery } from "../../utils/user.utils";
 import { deleteOrganization } from "../../services/superAdmin.service";
 import { countSkillsInReview } from "../../services/agentSkills/agentSkill.service";
+import { updateFeatureSettingsQuery } from "../../utils/featureSettings.utils";
 import { createTestApp, testRequest } from "./setup";
 import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
 
@@ -362,6 +363,7 @@ describe("agent skill tables", () => {
 });
 
 const BASE = "/api/v1/agent-skills";
+const SETTINGS = "/api/feature-settings";
 const NOT_FOUND = { message: "Not Found", data: "Skill not found" };
 const TEXT = {
   description: "Reads invoices.",
@@ -390,12 +392,9 @@ describe("agent skills API", () => {
 
   const uniqueName = (label = "Skill") => `${label} ${++counter}`;
 
-  async function agentFor(userId: number, role: string): Promise<Agent> {
+  async function agentFor(userId: number, role: string, organizationId = orgId): Promise<Agent> {
     return testRequest(
-      await createTestApp({
-        bypassAuth: true,
-        mockUser: { userId, organizationId: orgId, role },
-      }),
+      await createTestApp({ bypassAuth: true, mockUser: { userId, organizationId, role } }),
     );
   }
 
@@ -449,15 +448,13 @@ describe("agent skills API", () => {
 
   afterEach(() => setSecondApprover(false));
 
+  /** As an Admin does it, so a switch that does not save fails the tests. */
   async function setSecondApprover(required: boolean): Promise<void> {
-    await sequelize.query(`DELETE FROM feature_settings WHERE organization_id = :orgId`, {
-      replacements: { orgId },
-    });
-    await sequelize.query(
-      `INSERT INTO feature_settings (organization_id, skill_second_approver_required)
-       VALUES (:orgId, :required)`,
-      { replacements: { orgId, required } },
-    );
+    const res = await people.admin
+      .patch(SETTINGS)
+      .send({ skill_second_approver_required: required });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ skill_second_approver_required: required });
   }
 
   interface Version {
@@ -794,7 +791,15 @@ describe("agent skills API", () => {
       await expectRefused(
         other,
         404,
-        only(everyWrite("admin", mixed), "edit", "discard", "submit", "approve"),
+        only(
+          everyWrite("admin", mixed),
+          "edit",
+          "discard",
+          "submit",
+          "withdraw",
+          "approve",
+          "send back",
+        ),
       );
     });
   });
@@ -1096,6 +1101,157 @@ describe("agent skills API", () => {
     });
   });
 
+  describe("second approver after another round", () => {
+    beforeEach(() => setSecondApprover(true));
+
+    it.each<Step>(["withdraw", "send-back"])(
+      "goes by who submitted last after %s",
+      async (back) => {
+        const again = async (skill: Skill, submitter: Person) => {
+          const returned = ok(await step("otherAdmin", back, skill));
+          return ok(await step(submitter, "submit", returned));
+        };
+        const byAdmin = ok(await step("admin", "submit", await draft("owner")));
+        expect((await step("admin", "approve", byAdmin)).status).toBe(403);
+        // The Admin has no part in the new round, so they may approve it.
+        ok(await step("admin", "approve", await again(byAdmin, "owner")));
+
+        const nowByAdmin = await again(await inReview("owner"), "admin");
+        await expectRefused(nowByAdmin, 403, only(everyWrite("admin", nowByAdmin), "approve"));
+        // Returning a version is not working on it.
+        ok(await step("otherAdmin", "approve", nowByAdmin));
+      },
+    );
+
+    it("keeps the last editor when someone saves the draft without a change", async () => {
+      const created = await draft("owner");
+      const edited = ok(
+        await people.admin.patch(versionUrl(created)).send({ revision: 1, content: "By admin" }),
+      );
+      const { content, description, source_url, tools } = latest(edited);
+      const before = await stored(edited);
+      const saved = ok(
+        await people.owner
+          .patch(versionUrl(edited))
+          .send({ revision: 2, content, description, source_url, tools }),
+      );
+      expect(latest(saved)).toMatchObject({ revision: 2, updated_by: { id: ids.admin } });
+      expect(await stored(edited)).toEqual(before);
+      await expectRefused(edited, 409, [
+        ["stale", () => people.owner.patch(versionUrl(edited)).send({ revision: 1, content })],
+      ]);
+
+      const submitted = ok(await step("owner", "submit", saved));
+      expect((await step("admin", "approve", submitted)).status).toBe(403);
+      ok(await step("otherAdmin", "approve", submitted));
+    });
+  });
+
+  describe("saving the organization's settings", () => {
+    let settingsOrg: number;
+    let settingsAdmin: Agent;
+
+    beforeEach(async () => {
+      const name = uniqueName("Settings org");
+      settingsOrg = await createTestOrganization(name);
+      const email = `${name.replace(/ /g, "-")}-${Date.now()}@test.com`;
+      const userId = await createTestUser(settingsOrg, 1, email, "Password123!");
+      settingsAdmin = await agentFor(userId, "Admin", settingsOrg);
+    });
+
+    const rowsOf = (organizationId: number) =>
+      sequelize.query<Record<string, unknown>>(
+        `SELECT * FROM feature_settings WHERE organization_id = :organizationId ORDER BY id`,
+        { replacements: { organizationId }, type: QueryTypes.SELECT },
+      );
+    const save = (body: Record<string, boolean>) => settingsAdmin.patch(SETTINGS).send(body);
+    const readSettings = async () => (await settingsAdmin.get(SETTINGS)).body.data;
+
+    it("creates the row on the first save, with the defaults for the rest", async () => {
+      expect(await rowsOf(settingsOrg)).toEqual([]);
+      const res = await save({ skill_second_approver_required: true });
+      const expected = {
+        organization_id: settingsOrg,
+        skill_second_approver_required: true,
+        lifecycle_enabled: true,
+        audit_ledger_enabled: true,
+      };
+      expect([res.status, res.body.data]).toEqual([200, expect.objectContaining(expected)]);
+      expect(await readSettings()).toMatchObject(expected);
+    });
+
+    it("updates the same row on the second save and keeps the other switches", async () => {
+      await save({ skill_second_approver_required: true });
+      const [first] = await rowsOf(settingsOrg);
+      await save({ audit_ledger_enabled: false, lifecycle_enabled: false });
+      const rows = await rowsOf(settingsOrg);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        id: first.id,
+        skill_second_approver_required: true,
+        audit_ledger_enabled: false,
+        lifecycle_enabled: false,
+      });
+      expect(await readSettings()).toMatchObject({ audit_ledger_enabled: false });
+    });
+
+    it("leaves one row holding both changes after two parallel first saves", async () => {
+      const answers = await Promise.all([
+        save({ skill_second_approver_required: true }),
+        save({ lifecycle_enabled: false }),
+      ]);
+      expect(answers.map((res) => res.status)).toEqual([200, 200]);
+      const rows = await rowsOf(settingsOrg);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        skill_second_approver_required: true,
+        lifecycle_enabled: false,
+      });
+    });
+
+    it("updates every row of an organization that already has several", async () => {
+      await sequelize.query(
+        `INSERT INTO feature_settings (organization_id) VALUES (:settingsOrg), (:settingsOrg)`,
+        { replacements: { settingsOrg } },
+      );
+      await save({ skill_second_approver_required: true });
+      expect((await rowsOf(settingsOrg)).map((r) => r.skill_second_approver_required)).toEqual([
+        true,
+        true,
+      ]);
+    });
+
+    it("joins the caller's transaction", async () => {
+      const undone = new Error("undo");
+      const work = inTransaction(async (transaction) => {
+        await updateFeatureSettingsQuery(settingsOrg, { lifecycle_enabled: false }, transaction);
+        throw undone;
+      });
+      await expect(work).rejects.toBe(undone);
+      expect(await rowsOf(settingsOrg)).toEqual([]);
+    });
+
+    it("does not touch another organization's settings", async () => {
+      await setSecondApprover(false);
+      const before = await rowsOf(orgId);
+      expect(before).toHaveLength(1);
+      await save({ skill_second_approver_required: true });
+      await save({ skill_second_approver_required: true, lifecycle_enabled: false });
+      expect(await rowsOf(orgId)).toEqual(before);
+      expect(await rowsOf(otherOrgId)).toEqual([]);
+    });
+
+    it("then blocks an Admin from approving their own skill", async () => {
+      const created = await settingsAdmin.post(BASE).send({ name: "Own", ...TEXT });
+      const url = versionUrl(ok(created, 201));
+      ok(await settingsAdmin.post(`${url}/submit`).send({ revision: 1 }));
+      await save({ skill_second_approver_required: true });
+      expect((await settingsAdmin.post(`${url}/approve`).send({ revision: 2 })).status).toBe(403);
+      await save({ skill_second_approver_required: false });
+      ok(await settingsAdmin.post(`${url}/approve`).send({ revision: 2 }));
+    });
+  });
+
   describe("names", () => {
     it("lets hidden drafts share a name and refuses one an approved or retired skill uses", async () => {
       const name = uniqueName("fraud check");
@@ -1115,7 +1271,7 @@ describe("agent skills API", () => {
       await expectRefused(live, 409, [["rename an approved skill", () => rename(live)]]);
       await expectRefused(second, 409, only(everyWrite("admin", second), "approve"));
       expect((await step("admin", "approve", second)).body.data).toBe(
-        "Another approved skill already uses this name. Send it back or rename it.",
+        "Another approved or retired skill already uses this name. Send it back or rename it.",
       );
 
       ok(await people.admin.post(`${BASE}/${first.id}/retire`));
