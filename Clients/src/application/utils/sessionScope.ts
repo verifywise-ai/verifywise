@@ -1,5 +1,5 @@
+import type { SessionClaims } from "../redux/auth/authSlice";
 import { store } from "../redux/store";
-import { extractUserToken } from "../tools/extractToken";
 
 /**
  * The user and organization a session belongs to. Browser caches of server
@@ -17,17 +17,16 @@ const toId = (value: unknown): number | null => {
   return Number.isInteger(id) && id > 0 ? id : null;
 };
 
-/** The scope of `token`; null without a token, or one with no user or organization. */
-export const scopeOfToken = (token: string | null | undefined): SessionScope | null => {
-  const payload = token ? extractUserToken(token) : null;
-  const userId = toId(payload?.id);
-  const organizationId = toId(payload?.organizationId);
+/** The scope of `session`; null when signed out, or one with no user or organization. */
+export const scopeOfSession = (session: SessionClaims | null | undefined): SessionScope | null => {
+  const userId = toId(session?.id);
+  const organizationId = toId(session?.organizationId);
   return userId && organizationId ? { userId, organizationId } : null;
 };
 
-/** The current session's scope, from the auth token in the store; null when signed out. */
+/** The current session's scope, from the session claims in the store; null when signed out. */
 export const getSessionScope = (): SessionScope | null =>
-  scopeOfToken(store.getState().auth?.authToken);
+  scopeOfSession(store.getState().auth?.session);
 
 export const isSameScope = (a: SessionScope | null, b: SessionScope | null): boolean =>
   !!a && !!b && a.userId === b.userId && a.organizationId === b.organizationId;

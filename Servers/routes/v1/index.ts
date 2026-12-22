@@ -61,8 +61,14 @@ import mcpOAuthRoutes from "./mcpOAuth.route";
 import mcpCallsRoutes from "./mcp-calls.route";
 import frameworkEvidenceSuggestionsRoutes from "./frameworkEvidenceSuggestions.route";
 import copilotUsageRoutes from "./copilotUsage.route";
+import eventLogsRoutes from "./eventLogs.route";
+import notificationsRoutes from "./notifications.route";
+import authRoutes from "./auth.route";
 
 const router = express.Router();
+
+// Browser session identity and logout backed by the httpOnly access_token cookie.
+router.use("/auth", authRoutes);
 
 // Machine-ingestion surface: X-API-Key auth handled inside the controller,
 // not JWT. See controllers/shadowAiIngestion.ctrl.ts.
@@ -183,5 +189,9 @@ router.use("/mcp-calls", mcpCallsRoutes);
 // Copilot usage extension: the Microsoft 365 connection, teams, settings and
 // reviewers. Gated per org with requireExtensionEnabled inside the router.
 router.use("/copilot-usage", copilotUsageRoutes);
+// Paged reads of the event log and of the user's notifications; the legacy
+// /api/logger/events and /api/notifications lists keep their plain arrays.
+router.use("/event-logs", eventLogsRoutes);
+router.use("/notifications", notificationsRoutes);
 
 export default router;

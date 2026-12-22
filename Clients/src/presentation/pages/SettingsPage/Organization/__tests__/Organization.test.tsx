@@ -38,7 +38,7 @@ vi.mock("../../../../../application/repository/useCaseLifecycle.repository", () 
 let mockUserRoleName = "Admin";
 
 vi.mock("../../../../../application/hooks/useAuth", () => ({
-  useAuth: () => ({ userRoleName: mockUserRoleName, organizationId: 1 }),
+  useAuth: () => ({ userRoleName: mockUserRoleName, organizationId: 1, tenantId: "tenant-1" }),
 }));
 
 // --- Logo fetch mock ---
@@ -61,10 +61,6 @@ vi.mock("../../../../../application/tools/extractToken", () => ({
     expire: "",
     iat: "",
   })),
-}));
-
-vi.mock("../../../../../application/redux/auth/getAuthToken", () => ({
-  getAuthToken: vi.fn(() => "fake-jwt-token"),
 }));
 
 import Organization from "../index";

@@ -2,7 +2,7 @@ import { screen, fireEvent, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 import CustomException from "../../../../infrastructure/exceptions/customException";
 import { dynamicKeys } from "../../../../infrastructure/storage";
-import { fakeAuthToken } from "../../../../test/mocks/crossOrgGuard";
+import { fakeSession } from "../../../../test/mocks/crossOrgGuard";
 import { server } from "../../../../test/mocks/server";
 import { http, HttpResponse } from "msw";
 
@@ -227,7 +227,7 @@ describe("RiskAnalysisModal", () => {
           setAlert={vi.fn()}
           updateClassification={vi.fn()}
         />,
-        { preloadedAuth: { authToken: fakeAuthToken(1, userId) } },
+        { preloadedAuth: { session: fakeSession(1, userId) } },
       );
 
     it("restores a draft for the user who wrote it", async () => {

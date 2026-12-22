@@ -46,7 +46,8 @@ calls `POST /api/autoDrivers`. The same endpoint backs the CLI seeder
 | `BACKEND_URL` | Full URL to backend API | `http://localhost:3000` | Yes |
 | `FRONTEND_URL` | Full URL to frontend | `http://localhost:8080` | Yes |
 | `API_PUBLIC_URL` | Public address of the API, when it is not served under `FRONTEND_URL` (e.g. `https://api.example.com`). Used for the AI Detection GitHub webhook URL; when unset, that URL is built from the app's API address or `FRONTEND_URL` | — | No |
-| `HOST` | Bind address | `localhost` | No |
+| `HOST` | Hostname the app is served from, when it is not the one in `FRONTEND_URL`. Pages on either may call the API (CORS). Usually left unset | — | No |
+| `CORS_ALLOW_LOCALHOST` | `true` also accepts browser requests from pages on `localhost`, `127.0.0.1` and `::1` in production when the deployment has its own domain. Only for access through a local port forward; see the [security hardening guide](./SECURITY_HARDENING_GUIDE.md#cors-configuration) | off | No |
 
 ```bash
 BACKEND_PORT=3000

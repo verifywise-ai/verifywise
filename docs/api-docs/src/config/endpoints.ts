@@ -2031,6 +2031,13 @@ export const auditEndpoints: Endpoint[] = [
     summary: "Get Audit Ledger",
     description: "Requires role: Admin or SuperAdmin",
     requiresAuth: true,
+    parameters: [
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "Page size (default 50, max 200)" },
+      { name: 'offset', in: 'query', type: 'integer', required: false, description: "Number of rows to skip" },
+      { name: 'entity_type', in: 'query', type: 'string', required: false, description: "Filter by entity type" },
+      { name: 'entry_type', in: 'query', type: 'string', required: false, description: "Filter by ledger entry type" },
+      { name: 'user_name', in: 'query', type: 'string', required: false, description: "Filter entries by user first or last name across the whole ledger" },
+    ],
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
@@ -2062,6 +2069,7 @@ export const auditEndpoints: Endpoint[] = [
     parameters: [
       { name: 'entity_type', in: 'query', type: 'string', required: false, description: "Only entries for this entity type" },
       { name: 'entry_type', in: 'query', type: 'string', required: false, description: "Only entries of this kind" },
+      { name: 'user_name', in: 'query', type: 'string', required: false, description: "Only entries of users whose first or last name contains this text" },
     ],
     responses: [
       { status: 200, description: "CSV file attachment (audit-ledger-YYYY-MM-DD.csv)" },
@@ -8553,7 +8561,14 @@ export const notificationEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/notifications',
     summary: "Get Notifications",
+    description: "Legacy list: a plain array, newest first. Use GET /v1/notifications for pages with a total.",
     requiresAuth: true,
+    parameters: [
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "Number of notifications to return (default 50, max 1000)" },
+      { name: 'offset', in: 'query', type: 'integer', required: false, description: "Number of rows to skip" },
+      { name: 'is_read', in: 'query', type: 'boolean', required: false, description: "Filter by read state" },
+      { name: 'type', in: 'query', type: 'string', required: false, description: "Filter by notification type" },
+    ],
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
@@ -8626,6 +8641,24 @@ export const notificationEndpoints: Endpoint[] = [
       { status: 500, description: "Internal server error" },
     ],
     tag: "Notifications",
+  },
+  {
+    method: 'GET',
+    path: '/v1/notifications',
+    summary: "Get one page of notifications",
+    description: "One page of the signed-in user's notifications with the total, newest first.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "Page size (default 50, max 100)" },
+      { name: 'offset', in: 'query', type: 'integer', required: false, description: "Number of rows to skip" },
+      { name: 'is_read', in: 'query', type: 'boolean', required: false, description: "Filter by read state" },
+      { name: 'type', in: 'query', type: 'string', required: false, description: "Filter by notification type" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Notifications",
   },
 ];
 
@@ -11740,7 +11773,12 @@ export const systemEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/logger/events',
     summary: "Get Events",
+    description: "Legacy list: a plain array, newest first, of at most 1000 events per request. Use GET /v1/event-logs for pages with a total and sorting.",
     requiresAuth: true,
+    parameters: [
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "Number of events to return (default and max 1000)" },
+      { name: 'offset', in: 'query', type: 'integer', required: false, description: "Number of rows to skip" },
+    ],
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
@@ -11806,6 +11844,24 @@ export const systemEndpoints: Endpoint[] = [
       { status: 500, description: "Internal server error" },
     ],
     tag: "System",
+  },
+  {
+    method: 'GET',
+    path: '/v1/event-logs',
+    summary: "Get one page of event logs",
+    description: "One page of the organization's event logs with the total. The server sorts, so a sort covers every event; without one the newest come first.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "Page size (default 50, max 200)" },
+      { name: 'offset', in: 'query', type: 'integer', required: false, description: "Number of rows to skip" },
+      { name: 'sort_by', in: 'query', type: 'string', required: false, description: "Column to sort by; user sorts by the user's name" },
+      { name: 'sort_dir', in: 'query', type: 'string', required: false, description: "Sort direction" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: System",
   },
 ];
 
@@ -13418,6 +13474,21 @@ export const v1V1aiDetectionRepositoriesEndpoints: Endpoint[] = [
       { status: 500, description: "Internal server error" },
     ],
     tag: "v1: V1/Ai Detection Repositories",
+  },
+];
+
+// v1: V1/Auth endpoints
+export const v1V1authEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/auth/session',
+    summary: "Get Auth Session",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Auth",
   },
 ];
 
@@ -16015,6 +16086,7 @@ export const allEndpoints = {
   v1V1aiApps: v1V1aiAppsEndpoints,
   v1V1aiDetection: v1V1aiDetectionEndpoints,
   v1V1aiDetectionRepositories: v1V1aiDetectionRepositoriesEndpoints,
+  v1V1auth: v1V1authEndpoints,
   v1V1changeNotices: v1V1changeNoticesEndpoints,
   v1V1copilotUsage: v1V1copilotUsageEndpoints,
   v1V1dashboard: v1V1dashboardEndpoints,

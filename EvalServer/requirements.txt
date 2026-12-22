@@ -17,14 +17,14 @@ deepeval==4.3.7
 distro==1.9.0
 docstring_parser==0.18.0
 eval_type_backport==0.4.0
-fastapi==0.141.1
+fastapi==0.168.3
 filelock==4.3.0
 frozenlist==1.8.0
 fsspec==2026.6.0
 google-api-core==2.34.0
 google-api-python-client==2.186.0
 google-auth==2.63.5
-google-auth-httplib2==0.2.1
+google-auth-httplib2==0.4.4
 googleapis-common-protos==1.76.0
 greenlet==3.2.4
 grpcio==1.83.0
@@ -55,7 +55,7 @@ ollama==0.6.0
 openai>=2.7.1  # unpinned on purpose: DeepEval and the self-hosted/custom endpoint client use it
 packaging==25.0
 pandas==2.3.3
-passlib==1.7.4
+passlib==1.9.6
 portalocker==4.4.0
 posthog==7.89.0
 prompt-toolkit==3.0.53
@@ -79,7 +79,7 @@ questionary==2.1.1
 redis==8.2.0
 regex==2026.7.19
 reportlab==5.1.3
-requests==2.33.0
+requests==2.34.2
 rich==14.2.0
 rsa==4.9.1
 safetensors==0.8.0
@@ -100,7 +100,7 @@ transformers==5.10.1
 typer==0.27.2
 typing-inspection==0.4.4
 typing_extensions==4.16.0
-tzdata==2025.2
+tzdata==2026.6
 uritemplate==4.2.0
 urllib3==2.8.0
 uvicorn==0.53.0

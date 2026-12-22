@@ -12,7 +12,7 @@ vi.mock("../../../../../application/tools/extractToken", () => ({
 let mockUserRoleName = "Editor";
 let mockIsSuperAdmin = false;
 vi.mock("../../../../../application/hooks/useAuth", () => ({
-  useAuth: () => ({ userRoleName: mockUserRoleName, isSuperAdmin: mockIsSuperAdmin }),
+  useAuth: () => ({ userId: 1, userRoleName: mockUserRoleName, isSuperAdmin: mockIsSuperAdmin }),
 }));
 
 const mockLogout = vi.fn();

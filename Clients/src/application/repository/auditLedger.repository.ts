@@ -66,6 +66,7 @@ interface GetAuditLedgerParams {
   offset?: number;
   entity_type?: string;
   entry_type?: string;
+  user_name?: string;
 }
 
 export async function getAuditLedger(
@@ -76,6 +77,7 @@ export async function getAuditLedger(
   if (params.offset !== undefined) query.set("offset", String(params.offset));
   if (params.entity_type) query.set("entity_type", String(params.entity_type));
   if (params.entry_type) query.set("entry_type", String(params.entry_type));
+  if (params.user_name) query.set("user_name", params.user_name);
 
   const response = await CustomAxios.get(
     `/audit-ledger${query.toString() ? `?${query.toString()}` : ""}`,
@@ -89,12 +91,13 @@ export async function verifyAuditLedger(): Promise<VerifyResult> {
 }
 
 export async function exportAuditLedger(
-  params: Pick<GetAuditLedgerParams, "entity_type" | "entry_type"> = {},
+  params: Pick<GetAuditLedgerParams, "entity_type" | "entry_type" | "user_name"> = {},
   signal?: AbortSignal,
 ): Promise<{ blob: Blob; filename: string }> {
   const query = new URLSearchParams();
   if (params.entity_type) query.set("entity_type", params.entity_type);
   if (params.entry_type) query.set("entry_type", params.entry_type);
+  if (params.user_name) query.set("user_name", params.user_name);
   const response = await CustomAxios.get(
     `/audit-ledger/export${query.toString() ? `?${query.toString()}` : ""}`,
     { responseType: "blob", timeout: EXPORT_TIMEOUT_MS, signal },

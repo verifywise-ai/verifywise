@@ -167,7 +167,13 @@ describe("MicrosoftSignIn", () => {
       const { setIsSubmitting } = renderAndOpen();
       postMessageFrom(popup, {
         type: "MICROSOFT_AUTH_SUCCESS",
-        token: "test-token",
+        session: {
+          id: 1,
+          roleName: "Admin",
+          organizationId: 1,
+          tenantId: "t1",
+          isSuperAdmin: false,
+        },
         expirationDate: "2026-12-31",
       });
       expect(setIsSubmitting).toHaveBeenCalledWith(false);

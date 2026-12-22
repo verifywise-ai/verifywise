@@ -20,7 +20,7 @@ This document is a comprehensive catalog of the VerifyWise Node.js/Express/TypeS
 `createApp` builds the Express application and mounts all middleware and routes. Key responsibilities:
 
 - **Trust proxy** (`trust proxy: 1`) for reverse-proxy handling.
-- **CORS** with origin whitelist (`HOST`, `localhost`, `127.0.0.1`, `::1`) and credentials enabled.
+- **CORS** with origin whitelist (hostnames of `FRONTEND_URL` and `HOST`; loopback names outside production, on localhost installs, or with `CORS_ALLOW_LOCALHOST=true`) and credentials enabled.
 - **Helmet** security headers.
 - **Body parsing** via `express.json({ limit: "10mb" })`, with exceptions for bias/fairness, DeepEval non-experiment paths, and `/api/webhooks/*`.
 - **Cookie parser** + double-submit-cookie **CSRF protection** (`csrf.middleware`).

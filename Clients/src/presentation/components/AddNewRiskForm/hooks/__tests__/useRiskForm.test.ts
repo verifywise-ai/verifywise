@@ -101,7 +101,8 @@ function createTestStore() {
     preloadedState: {
       auth: {
         isLoading: false,
-        authToken: "",
+        session: null,
+        isSessionChecked: true,
         user: "",
         userExists: false,
         success: null,

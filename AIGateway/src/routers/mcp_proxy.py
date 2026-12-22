@@ -696,8 +696,14 @@ async def mcp_jsonrpc(request: Request):
         except AmbiguousToolName as e:
             # The agent's own name and the exposed names of the tools carrying
             # it that the key can reach: nothing outside its scope is shown.
+            # Build the reply from the safe attributes rather than str(e) so
+            # no exception string/stack trace reaches the client (CodeQL).
             await _audit_error(str(e))
-            return JSONResponse(content=_jsonrpc_error(msg_id, -32602, str(e)), status_code=200)
+            message = (
+                f"Tool name '{e.requested}' is on more than one server; "
+                f"call one of: {', '.join(e.names)}"
+            )
+            return JSONResponse(content=_jsonrpc_error(msg_id, -32602, message), status_code=200)
         except ValueError as e:
             await _audit_error(str(e))
             # Return a generic JSON-RPC error message to avoid leaking internal

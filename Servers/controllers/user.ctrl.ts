@@ -37,7 +37,8 @@ import {
 import { ForeignKeyConstraintError, Transaction } from "sequelize";
 import logger, { logStructured } from "../utils/logger/fileLogger";
 import { logEvent } from "../utils/logger/dbLogger";
-import { generateUserTokens } from "../utils/auth.utils";
+import { ACCESS_COOKIE_NAME, generateUserTokens } from "../utils/auth.utils";
+import { sessionCookieSecurity } from "../utils/sessionCookie.utils";
 import { CSRF_COOKIE_NAME } from "../middleware/csrf.middleware";
 import { isSSOFeatureEnabled } from "../utils/ssoConfig.utils";
 
@@ -2171,17 +2172,24 @@ async function logoutUser(req: Request, res: Response): Promise<any> {
   try {
     await revokePresentedRefreshToken(req.cookies.refresh_token);
 
+    const { secure, sameSite } = sessionCookieSecurity(res);
+    res.clearCookie(ACCESS_COOKIE_NAME, {
+      httpOnly: true,
+      path: "/",
+      secure,
+      sameSite,
+    });
     res.clearCookie("refresh_token", {
       httpOnly: true,
       path: "/api/users",
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      secure,
+      sameSite,
     });
     res.clearCookie(CSRF_COOKIE_NAME, {
       httpOnly: false,
-      path: "/api/users",
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      path: "/",
+      secure,
+      sameSite,
     });
 
     logStructured("successful", "logout completed", "logoutUser", "user.ctrl.ts");
@@ -2193,7 +2201,31 @@ async function logoutUser(req: Request, res: Response): Promise<any> {
   }
 }
 
+/**
+ * Returns the authenticated browser session's claims (from `GET /api/v1/auth/session`).
+ * The SPA calls this on load because the access token lives in an httpOnly
+ * cookie that JavaScript cannot read.
+ */
+async function getAuthSession(req: Request, res: Response): Promise<Response> {
+  const orgFlags =
+    req.userId && req.organizationId
+      ? await getOrganizationLoginFlags(req.userId, req.organizationId)
+      : null;
+  return res.status(200).json(
+    STATUS_CODE[200]({
+      id: req.userId,
+      roleName: req.role,
+      organizationId: req.organizationId ?? null,
+      tenantId: req.tenantHash ?? null,
+      isSuperAdmin: req.isSuperAdmin === true,
+      onboardingStatus: orgFlags?.onboardingStatus ?? "completed",
+      isOrgCreator: orgFlags?.isOrgCreator ?? false,
+    }),
+  );
+}
+
 export {
+  getAuthSession,
   getAllUsers,
   getUserByEmail,
   getUserById,
