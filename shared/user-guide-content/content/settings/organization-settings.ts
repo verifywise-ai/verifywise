@@ -442,6 +442,12 @@ export const organizationSettingsContent: ArticleContent = {
           title: 'Roles and permissions',
           description: 'Understand roles and permissions',
         },
+        {
+          collectionId: 'ai-governance',
+          articleId: 'agent-discovery',
+          title: 'AI agents',
+          description: 'Review the skills your agents use',
+        },
       ],
     },
   ],

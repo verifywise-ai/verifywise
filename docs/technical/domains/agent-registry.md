@@ -48,7 +48,7 @@ Limits, checked in `agentSkill.validation.ts` and again in the client form: name
 ### People who leave
 
 - Removing someone from the organization clears `owner_id` on the skills they own there (`clearOrganizationReferencesToUser` in `Servers/utils/user.utils.ts`). The skill then shows "No owner". This writes no history entry.
-- Deleting an account sets every user column to null, as for the other user columns in the database. On version rows this includes who submitted and who approved. The dates stay, and the page shows "Approved on" with the date and no name.
+- Deleting an account sets the user columns of these tables to null. On version rows this includes who submitted and who approved. The dates stay, and the page shows "Approved on" with the date and no name. History entries lose the link to the person who made the change, but names written in an entry (the submitter and approver of an approval, an old or new owner) are text and stay.
 
 ## Lifecycle
 
@@ -82,6 +82,8 @@ approved skill -> retire <-> restore
 While a skill is retired, only `restore` and `view_history` are possible. A step the state does not allow answers 409, one the person may not take answers 403.
 
 Creating a skill needs `agentSkill.write` or `agentDiscovery.admin`. The creator becomes the owner.
+
+On the skill page, **Edit**, **Restore** and the next step (**Submit for review**, **Review** or **New version**) are buttons. **Rename**, **Change owner**, **Withdraw from review**, **Discard draft** and **Retire skill** are under **More actions**. While the viewer can edit a draft, **Rename** is left out there, because the name is a field of the **Edit** form.
 
 - **Approve** sets the version to approved and moves `current_version_id` in one transaction. Until then the earlier approved version stays current.
 - **An approved version never changes.** The update statements name the status they expect (`draft` or `in_review`), so none of them matches an approved row. Only the foreign keys change one, when an account is deleted.
@@ -213,7 +215,7 @@ cd ../Clients
 npx vitest run src/presentation/pages/AgentDiscovery
 ```
 
-Run the integration tests a second time with `RLS_ENFORCEMENT_ENABLED=true DB_APP_USER=verifywise_app` to cover row level security.
+Run the integration tests a second time with `RLS_ENFORCEMENT_ENABLED=true` and `DB_APP_USER=verifywise_app` to cover row level security. `DB_APP_PASSWORD` must then be set too: the app connects as that role, with that password (`Servers/database/config/config.js`).
 
 ## Known limits
 

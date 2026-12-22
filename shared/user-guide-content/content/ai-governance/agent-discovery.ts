@@ -212,7 +212,7 @@ export const agentDiscoveryContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'To change a draft, click **Edit** on the skill page. A version in review cannot be edited: under **More actions**, choose **Withdraw from review** to make it a draft again. **Discard draft** deletes the draft, and also the skill if the draft is its only version.',
+      text: 'To change a draft, click **Edit** on the skill page. A version in review cannot be edited: under **More actions**, choose **Withdraw from review** to make it a draft again. **Discard draft**, also under **More actions**, deletes the draft, and the skill with it if the draft is its only version.',
     },
     {
       type: 'heading',
@@ -252,7 +252,7 @@ export const agentDiscoveryContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Two approved or retired skills cannot have the same name. After the first approval, only an Admin can rename a skill.',
+      text: 'Two approved or retired skills cannot have the same name. After the first approval, only an Admin can rename a skill. To rename it, change the **Name** field under **Edit** while you have a draft to edit, or choose **More actions** > **Rename**. An Admin can hand a skill to someone else with **More actions** > **Change owner**.',
     },
     {
       type: 'heading',
@@ -272,7 +272,7 @@ export const agentDiscoveryContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When a skill is no longer in use, an Admin can choose **More actions** > **Retire skill**. It leaves the default list and cannot be changed, and a version in review becomes a draft again. Versions and linked agents are kept. To find retired skills, filter the list by the status **Retired**. Click **Restore** on the skill page to bring one back. An approved skill can be retired but not deleted.',
+      text: 'When a skill is no longer in use, an Admin can choose **More actions** > **Retire skill**. Only a skill with an approved version can be retired. It leaves the default list and cannot be changed, and a version in review becomes a draft again. Versions and linked agents are kept. To find retired skills, filter the list by the status **Retired**. Click **Restore** on the skill page to bring one back. An approved skill can be retired but not deleted.',
     },
     {
       type: 'heading',
@@ -285,7 +285,7 @@ export const agentDiscoveryContent: ArticleContent = {
       items: [
         { text: 'Everyone in your organization sees approved and retired skills, their approved versions, and who approved each one and when.' },
         { text: 'Drafts, versions in review, review notes and the **History** section are visible to the skill\'s owner, the person who created it, Admins and Auditors. Others do not see that a draft exists.' },
-        { text: 'If a user account is deleted, the name of that person is removed from the versions they submitted or approved, and the dates stay.' },
+        { text: 'If a user account is deleted, the name of that person is removed from the versions they submitted or approved, and the dates stay. History entries that mention the person, such as an approval, keep the name as text.' },
         { text: 'When your organization sets a retention period for audit records, older history entries are deleted. The approved versions are kept.' },
       ],
     },
@@ -316,7 +316,7 @@ export const agentDiscoveryContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Custom roles can be given the **Agent skills** permissions, to add and edit skills or to view all drafts and history.',
+      text: 'Custom roles can be given the **Agent skills** permissions, to add and edit skills or to view all drafts and history. Approving, sending back, retiring, restoring and changing the owner need the **AI agent discovery** admin permission.',
     },
     {
       type: 'article-links',

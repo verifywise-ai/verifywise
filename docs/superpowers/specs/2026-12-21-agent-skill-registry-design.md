@@ -112,8 +112,8 @@ The version rows are not pruned: they keep who approved each version and when.
 does not always delete the account. `agent_skills.owner_id` and
 `agent_teams.owner_id` are added to `clearOrganizationReferencesToUser`
 (`Servers/utils/user.utils.ts`). A record without an owner shows "No owner".
-Deleting an account clears who submitted and who approved on the version rows,
-as in the other user columns of the database. The dates stay.
+Deleting an account clears who submitted and who approved on the version rows.
+The dates stay, and history entries keep the names written in them.
 
 ### 2. Skill lifecycle
 
