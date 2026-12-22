@@ -1304,7 +1304,7 @@ describe("agent skills API", () => {
         expect(seen.allowed).not.toContain("approve");
         await expectRefused(skill, 403, only(everyWrite(person, skill), "approve"));
         expect((await step(person, "approve", skill)).body.data).toBe(
-          "Your organization requires a second person to approve skills. You created, last edited, renamed or submitted this version.",
+          "Your organization requires a second person to approve skills. You created, last edited, last renamed or submitted this version.",
         );
       };
 

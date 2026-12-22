@@ -260,7 +260,7 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'In the **Features** section in Settings, turn on **Require a second person to approve skills** to stop people from approving their own work on agent skills. Whoever created, last edited, renamed or submitted a skill version then cannot approve it, but an Admin can still send it back. The setting is off by default and applies at once, also to versions already in review. Only Admins can open this section.',
+      text: 'In the **Features** section in Settings, turn on **Require a second person to approve skills** to stop people from approving their own work on agent skills. Whoever created, last edited, last renamed or submitted a skill version then cannot approve it, but an Admin can still send it back. The setting is off by default and applies at once, also to versions already in review. Only Admins can open this section.',
     },
     {
       type: 'paragraph',

@@ -149,7 +149,7 @@ const M = {
   versionNotFound: "Version not found",
   notAllowed: "You do not have permission to do this with the skill",
   secondPerson:
-    "Your organization requires a second person to approve skills. You created, last edited, renamed or submitted this version.",
+    "Your organization requires a second person to approve skills. You created, last edited, last renamed or submitted this version.",
   changedSinceRead: "This version changed since you opened it. Reload it and try again.",
   nameTaken: "Another approved or retired skill already uses this name",
   nameTakenOnApproval:

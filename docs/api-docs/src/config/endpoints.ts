@@ -12829,7 +12829,7 @@ export const v1AgentSkillsEndpoints: Endpoint[] = [
     method: 'POST',
     path: '/v1/agent-skills/{id}/versions/{versionId}/approve',
     summary: "Approve a version",
-    description: "Makes a version in review the current one. Needs agentDiscovery.admin. With the skill_second_approver_required setting on, whoever created, last edited, renamed or submitted the version gets 403.",
+    description: "Makes a version in review the current one. Needs agentDiscovery.admin. With the skill_second_approver_required setting on, whoever created, last edited, last renamed or submitted the version gets 403.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The skill id" },

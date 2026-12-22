@@ -42,7 +42,7 @@ const SkillApproverSetting: React.FC = () => {
         </Typography>
         <Typography sx={{ fontSize: 13, color: theme.palette.text.secondary }}>
           {t(
-            "Whoever created, last edited, renamed or submitted a skill version cannot approve it.",
+            "Whoever created, last edited, last renamed or submitted a skill version cannot approve it.",
           )}
         </Typography>
         {!isLoading && !settings && (

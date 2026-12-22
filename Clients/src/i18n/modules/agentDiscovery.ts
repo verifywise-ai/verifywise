@@ -202,8 +202,8 @@ export const de: Record<string, string> = {
   "Your organization requires a second person to approve skills.":
     "In Ihrer Organisation muss eine zweite Person Skills genehmigen.",
   // More skill refusals from the server
-  "Your organization requires a second person to approve skills. You created, last edited, renamed or submitted this version.":
-    "In Ihrer Organisation muss eine zweite Person Skills genehmigen. Sie haben diese Version erstellt, zuletzt bearbeitet, umbenannt oder eingereicht.",
+  "Your organization requires a second person to approve skills. You created, last edited, last renamed or submitted this version.":
+    "In Ihrer Organisation muss eine zweite Person Skills genehmigen. Sie haben diese Version erstellt, zuletzt bearbeitet, zuletzt umbenannt oder eingereicht.",
   "Another approved or retired skill already uses this name. Send it back or rename it.":
     "Ein anderer genehmigter oder stillgelegter Skill verwendet diesen Namen bereits. Geben Sie ihn zurück oder benennen Sie ihn um.",
   "The owner must be a member of the organization":
@@ -419,8 +419,8 @@ export const fr: Record<string, string> = {
   "Your organization requires a second person to approve skills.":
     "Votre organisation exige qu'une deuxième personne approuve les compétences.",
   // More skill refusals from the server
-  "Your organization requires a second person to approve skills. You created, last edited, renamed or submitted this version.":
-    "Votre organisation exige qu'une deuxième personne approuve les compétences. Vous avez créé, modifié en dernier, renommé ou soumis cette version.",
+  "Your organization requires a second person to approve skills. You created, last edited, last renamed or submitted this version.":
+    "Votre organisation exige qu'une deuxième personne approuve les compétences. Vous avez créé, modifié en dernier, renommé en dernier ou soumis cette version.",
   "Another approved or retired skill already uses this name. Send it back or rename it.":
     "Une autre compétence approuvée ou retirée utilise déjà ce nom. Renvoyez-la ou renommez-la.",
   "The owner must be a member of the organization":
@@ -635,8 +635,8 @@ export const es: Record<string, string> = {
   "Your organization requires a second person to approve skills.":
     "Su organización exige que una segunda persona apruebe las habilidades.",
   // More skill refusals from the server
-  "Your organization requires a second person to approve skills. You created, last edited, renamed or submitted this version.":
-    "Su organización exige que una segunda persona apruebe las habilidades. Usted creó, editó por última vez, renombró o envió esta versión.",
+  "Your organization requires a second person to approve skills. You created, last edited, last renamed or submitted this version.":
+    "Su organización exige que una segunda persona apruebe las habilidades. Usted creó, editó por última vez, renombró por última vez o envió esta versión.",
   "Another approved or retired skill already uses this name. Send it back or rename it.":
     "Otra habilidad aprobada o retirada ya usa este nombre. Devuélvala o cámbiele el nombre.",
   "The owner must be a member of the organization":

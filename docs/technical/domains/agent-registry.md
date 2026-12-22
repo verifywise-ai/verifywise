@@ -223,7 +223,7 @@ Run the integration tests a second time with `RLS_ENFORCEMENT_ENABLED=true` and 
 - Decision notices are in English only, and the request waits for the email to be handed over. The approval email shows "No comment.", because approving takes no note.
 - A submitter who is no longer the owner, is not the creator and cannot read all drafts gets a notice whose link answers 404 while the skill has no approved version.
 - Skill rows in the table open with the mouse only, as agent rows do.
-- With the switch on, an organization with one Admin cannot approve the skills that Admin created, last edited, renamed or submitted.
+- With the switch on, an organization with one Admin cannot approve the skills that Admin created, last edited, last renamed or submitted.
 
 ## Related documentation
 
