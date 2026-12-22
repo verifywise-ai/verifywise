@@ -1,9 +1,10 @@
 import crypto from "crypto";
 import { Response } from "express";
 import { Transaction } from "sequelize";
-import { generateToken, generateRefreshToken, ONE_HOUR_MS, THIRTY_DAYS_MS } from "./jwt.utils";
+import { generateToken, generateRefreshToken, THIRTY_DAYS_MS } from "./jwt.utils";
 import { storeRefreshToken } from "./refreshToken.utils";
 import { generateCsrfToken } from "../middleware/csrf.middleware";
+import { sessionCookieSecurity } from "./sessionCookie.utils";
 import { getTenantHash } from "../tools/getTenantHash";
 
 export const ACCESS_COOKIE_NAME = "access_token";
@@ -73,14 +74,20 @@ export async function generateUserTokens(
     transaction,
   });
 
-  // Set access token as a short-lived httpOnly cookie so browser JS never
-  // needs to store or attach it. Scoped to / so it reaches every /api route.
+  const { secure, sameSite } = sessionCookieSecurity(res);
+
+  // Set access token as an httpOnly cookie so browser JS never needs to store
+  // or attach it. Scoped to / so it reaches every /api route. The JWT inside
+  // still expires after an hour; the cookie outlives it on purpose, so an
+  // expired token reaches the auth middleware and gets the 406 that makes the
+  // client refresh. A cookie dropped at the same moment would be answered
+  // "Token not found" (400), which never refreshes.
   res.cookie(ACCESS_COOKIE_NAME, accessToken, {
     httpOnly: true,
     path: "/",
-    expires: new Date(Date.now() + ONE_HOUR_MS),
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    expires: refreshExpiresAt,
+    secure,
+    sameSite,
   });
 
   // Set refresh token as httpOnly cookie
@@ -88,8 +95,8 @@ export async function generateUserTokens(
     httpOnly: true,
     path: "/api/users",
     expires: refreshExpiresAt, // 30 days
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    secure,
+    sameSite,
   });
 
   // Double-submit-cookie CSRF token for cookie-authenticated flows.

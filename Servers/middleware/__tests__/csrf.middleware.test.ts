@@ -249,6 +249,32 @@ describe("csrf.middleware", () => {
       expect(res.status).not.toHaveBeenCalled();
     });
 
+    it("should pass a Bearer request that also carries the access_token cookie", () => {
+      const req = createReq({
+        method: "POST",
+        cookies: { access_token: "jwt" },
+        headers: { authorization: "Bearer api-token" },
+      });
+      const res = createRes();
+
+      csrfProtection(req, res, next);
+
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["an empty Bearer header", { access_token: "jwt" }, "Bearer "],
+      ["the refresh_token cookie", { refresh_token: "jwt" }, "Bearer anything"],
+    ])("should not let %s skip the check", (_name, cookies, authorization) => {
+      const req = createReq({ method: "POST", cookies, headers: { authorization } });
+      const res = createRes();
+
+      csrfProtection(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(403);
+    });
+
     it.each([
       "/api/users/login/mfa",
       "/api/users/login/mfa-setup/enroll",

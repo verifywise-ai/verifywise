@@ -152,7 +152,7 @@ describe("auth.utils", () => {
       expect(cookieOptions.expires.getTime()).toBeGreaterThanOrEqual(before + thirtyDaysMs - 1000);
     });
 
-    it("should set the access token as an httpOnly root-scoped cookie with a 1h expiry", async () => {
+    it("should set the access token as an httpOnly root-scoped cookie that outlives its 1h JWT", async () => {
       process.env.NODE_ENV = "development";
       const res = createMockRes();
       const before = Date.now();
@@ -164,8 +164,11 @@ describe("auth.utils", () => {
       expect(call![2]).toEqual(
         expect.objectContaining({ httpOnly: true, path: "/", sameSite: "lax", secure: false }),
       );
-      expect(call![2].expires.getTime()).toBeGreaterThanOrEqual(before + 3600 * 1000 - 1000);
-      expect(call![2].expires.getTime()).toBeLessThanOrEqual(Date.now() + 3600 * 1000 + 1000);
+      // Dropped with the JWT, the browser would send nothing and get a 400
+      // instead of the 406 that makes the client refresh.
+      const refresh = res.cookie.mock.calls.find((args: any[]) => args[0] === "refresh_token");
+      expect(call![2].expires).toEqual(refresh![2].expires);
+      expect(call![2].expires.getTime()).toBeGreaterThan(before + 3600 * 1000);
     });
 
     it("should mark the access_token cookie Secure and SameSite=None in production", async () => {

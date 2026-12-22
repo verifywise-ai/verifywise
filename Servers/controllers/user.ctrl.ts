@@ -38,6 +38,7 @@ import { ForeignKeyConstraintError, Transaction } from "sequelize";
 import logger, { logStructured } from "../utils/logger/fileLogger";
 import { logEvent } from "../utils/logger/dbLogger";
 import { ACCESS_COOKIE_NAME, generateUserTokens } from "../utils/auth.utils";
+import { sessionCookieSecurity } from "../utils/sessionCookie.utils";
 import { CSRF_COOKIE_NAME } from "../middleware/csrf.middleware";
 import { isSSOFeatureEnabled } from "../utils/ssoConfig.utils";
 
@@ -2171,23 +2172,24 @@ async function logoutUser(req: Request, res: Response): Promise<any> {
   try {
     await revokePresentedRefreshToken(req.cookies.refresh_token);
 
+    const { secure, sameSite } = sessionCookieSecurity(res);
     res.clearCookie(ACCESS_COOKIE_NAME, {
       httpOnly: true,
       path: "/",
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      secure,
+      sameSite,
     });
     res.clearCookie("refresh_token", {
       httpOnly: true,
       path: "/api/users",
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      secure,
+      sameSite,
     });
     res.clearCookie(CSRF_COOKIE_NAME, {
       httpOnly: false,
       path: "/",
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      secure,
+      sameSite,
     });
 
     logStructured("successful", "logout completed", "logoutUser", "user.ctrl.ts");
@@ -2218,6 +2220,9 @@ async function getAuthSession(req: Request, res: Response): Promise<Response> {
       isSuperAdmin: req.isSuperAdmin === true,
       onboardingStatus: orgFlags?.onboardingStatus ?? "completed",
       isOrgCreator: orgFlags?.isOrgCreator ?? false,
+      // The page cannot read the csrfToken cookie when the API is on another
+      // hostname. Other sites cannot read this response (CORS allowlist).
+      csrfToken: req.cookies?.csrfToken ?? null,
     }),
   );
 }

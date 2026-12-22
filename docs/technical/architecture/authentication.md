@@ -135,13 +135,16 @@ const REFRESH_TOKEN_SECRET = process.env.REFRESH_TOKEN_SECRET;
 ```typescript
 // File: Servers/utils/auth.utils.ts
 
-// Access token: 1 hour, scoped to / so every /api/* request carries it.
+const { secure, sameSite } = sessionCookieSecurity(res); // utils/sessionCookie.utils.ts
+
+// Access token, scoped to / so every /api/* request carries it. The JWT expires
+// after 1 hour; the cookie outlives it so the server can answer 406 (refresh).
 res.cookie("access_token", accessToken, {
   httpOnly: true,
   path: "/",
-  expires: new Date(Date.now() + ONE_HOUR_MS),
-  secure: process.env.NODE_ENV === "production",
-  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+  expires: refreshExpiresAt,
+  secure,
+  sameSite,
 });
 
 // Refresh token: 30 days, scoped to /api/users.
@@ -149,17 +152,25 @@ res.cookie("refresh_token", refreshToken, {
   httpOnly: true,
   path: "/api/users",
   expires: refreshExpiresAt,
-  secure: process.env.NODE_ENV === "production",
-  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+  secure,
+  sameSite,
 });
 ```
+
+In production the cookies are `Secure` with `SameSite=None`. When `FRONTEND_URL`
+starts with `http://` and the request did not arrive over HTTPS, they are
+`SameSite=Lax` without `Secure`, since browsers drop `Secure` cookies on plain
+HTTP and sign-in would fail.
 
 The SPA never stores the access JWT in Redux or `localStorage` (where any XSS
 payload could read it). On page load, `ProtectedRoute` calls
 `GET /api/v1/auth/session` to populate the in-memory session claims from the
 httpOnly cookie. State-changing requests carrying `access_token` or
 `refresh_token` cookies must echo the non-httpOnly `csrfToken` cookie in the
-`x-csrf-token` header (verified with `crypto.timingSafeEqual`). Multi-tab
+`x-csrf-token` header (verified with `crypto.timingSafeEqual`), unless they send
+a Bearer token and no `refresh_token` cookie. When the API is on another
+hostname the page cannot read that cookie, so it uses the `csrfToken` returned
+by `GET /api/v1/auth/session`. Multi-tab
 logout/login events are synchronized via a `BroadcastChannel` (with a
 non-sensitive `localStorage` event marker fallback).
 

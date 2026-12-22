@@ -13,6 +13,8 @@ export interface SessionClaims {
   isSuperAdmin: boolean;
   onboardingStatus?: string;
   isOrgCreator?: boolean;
+  /** For when the API is on another hostname and its cookie is unreadable here. */
+  csrfToken?: string | null;
 }
 
 const initialState = {

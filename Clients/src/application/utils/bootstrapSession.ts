@@ -1,6 +1,7 @@
 import type { Dispatch } from "@reduxjs/toolkit";
 import { getAuthSession } from "../repository/auth.repository";
-import { clearSession, startSession } from "./clearSession";
+import { setSession } from "../redux/auth/authSlice";
+import { clearSession } from "./clearSession";
 
 let inflightBootstrap: Promise<boolean> | null = null;
 
@@ -14,7 +15,9 @@ export const bootstrapSession = (dispatch: Dispatch): Promise<boolean> => {
   if (!inflightBootstrap) {
     inflightBootstrap = getAuthSession()
       .then((claims) => {
-        startSession(dispatch, claims, { notifyTabs: false });
+        // Not startSession: a reload continues the same session, so what it
+        // saved in localStorage (chosen Evals organization, Advisor key) stays.
+        dispatch(setSession(claims));
         return true;
       })
       .catch(() => {

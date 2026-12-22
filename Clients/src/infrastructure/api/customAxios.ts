@@ -180,9 +180,9 @@ const isAfterSessionCleared = (
   if (store.getState()?.auth?.session) return false;
   if (request?._sentWithSession) return true;
   if (request?.url?.includes("/v1/auth/session") && !request._skipSessionRefresh) {
-    return (
-      error.response?.status !== undefined && SESSION_ENDED_STATUSES.includes(error.response.status)
-    );
+    // Not 406: on a page load that is an expired access token, and the refresh
+    // cookie can still restore the session.
+    return error.response?.status === 400 || error.response?.status === 401;
   }
   return (
     error.response?.status === 400 &&
@@ -416,11 +416,12 @@ CustomAxios.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const response = await CustomAxios.post(
-          `/users/refresh-token`,
-          {},
-          { withCredentials: true },
-        );
+        const response = await CustomAxios.post(`/users/refresh-token`, {}, {
+          withCredentials: true,
+          // On a page load with no session yet, a failed refresh just leads
+          // to the login page.
+          suppressGlobalErrorToast: !store.getState()?.auth?.session,
+        } as RetriableRequestConfig);
 
         if (response.status === 200) {
           // Read the claims of the rotated cookie so we never store the raw JWT

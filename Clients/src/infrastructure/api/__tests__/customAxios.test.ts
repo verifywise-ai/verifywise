@@ -76,6 +76,19 @@ describe("customAxios", () => {
       document.cookie = "csrfToken=; Max-Age=0; path=/";
     });
 
+    it("falls back to the session's CSRF token when the cookie is on another hostname", async () => {
+      document.cookie = "csrfToken=; Max-Age=0; path=/";
+      mockStore.getState.mockReturnValue({
+        auth: { session: { ...sessionClaims, csrfToken: "from-session" } },
+      } as any);
+      const config = await (CustomAxios.interceptors.request as any).handlers[0].fulfilled({
+        method: "post",
+        headers: {} as any,
+        url: "/some-endpoint",
+      });
+      expect(config.headers["x-csrf-token"]).toBe("from-session");
+    });
+
     it("does not add Authorization header for reset-password endpoint", async () => {
       const config = await (CustomAxios.interceptors.request as any).handlers[0].fulfilled({
         headers: {} as any,
@@ -610,7 +623,11 @@ describe("customAxios", () => {
 
       await expect(rejected(error)).rejects.toBe(refreshError);
 
-      expect(postSpy).toHaveBeenCalledWith("/users/refresh-token", {}, { withCredentials: true });
+      expect(postSpy).toHaveBeenCalledWith(
+        "/users/refresh-token",
+        {},
+        { withCredentials: true, suppressGlobalErrorToast: false },
+      );
       // The "Session Expired" message stays on screen briefly first.
       expect(mockAssign).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1500);
@@ -894,6 +911,56 @@ describe("customAxios", () => {
         expect(callback).not.toHaveBeenCalled();
       },
     );
+
+    describe("on a page load, before the session is known", () => {
+      const claims = { ...sessionClaims, csrfToken: "csrf-1" };
+      const expiredSessionCheck = (adapter?: unknown) => ({
+        config: {
+          url: "/v1/auth/session",
+          headers: {},
+          suppressGlobalErrorToast: true,
+          adapter,
+        },
+        response: { status: 406, data: { message: "Not Acceptable" } },
+        message: "Not Acceptable",
+      });
+
+      it("refreshes an expired access token instead of signing the user out", async () => {
+        loggedOut();
+        const post = vi
+          .spyOn(CustomAxios, "post")
+          .mockResolvedValueOnce({ status: 200, data: { data: { token: "new" } } });
+        vi.spyOn(CustomAxios, "get").mockResolvedValueOnce({
+          status: 200,
+          data: { data: claims },
+        });
+        const retried = vi.fn(async (config: any) => ({
+          data: { data: claims },
+          status: 200,
+          statusText: "OK",
+          headers: {},
+          config,
+        }));
+
+        const response = await rejected(expiredSessionCheck(retried));
+
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(response.data.data).toEqual(claims);
+      });
+
+      it("shows no toast when the refresh fails too", async () => {
+        loggedOut();
+        const refreshError = { isAxiosError: true, response: { status: 401 }, message: "Invalid" };
+        const post = vi.spyOn(CustomAxios, "post").mockRejectedValueOnce(refreshError);
+        const callback = vi.fn();
+        setShowAlertCallback(callback);
+
+        await expect(rejected(expiredSessionCheck())).rejects.toBe(refreshError);
+
+        expect(post.mock.calls[0][2]).toMatchObject({ suppressGlobalErrorToast: true });
+        expect(callback).not.toHaveBeenCalled();
+      });
+    });
 
     it("still shows the 'Token not found' toast while signed in", async () => {
       const callback = vi.fn();
