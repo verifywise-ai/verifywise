@@ -160,6 +160,31 @@ const PRODUCTION = {
     maxRequests: 20,
     message: "Too many risk level requests. Please try again in a minute.",
   },
+  vendorPortalInvitation: {
+    windowMinutes: 15,
+    maxRequests: 60,
+    message: "Too many requests from this IP, please try again later",
+  },
+  vendorPortalCode: {
+    windowMinutes: 60,
+    maxRequests: 10,
+    message: "Too many code requests from this IP, please try again later",
+  },
+  vendorPortalVerify: {
+    windowMinutes: 15,
+    maxRequests: 20,
+    message: "Too many attempts from this IP, please try again later",
+  },
+  vendorPortalSave: {
+    windowMinutes: 1,
+    maxRequests: 60,
+    message: "Too many saves, please try again in a minute",
+  },
+  vendorPortalFiles: {
+    windowMinutes: 15,
+    maxRequests: 60,
+    message: "Too many file requests, please try again later",
+  },
 } as const;
 
 /** The relaxed ceilings, which apply ONLY under an explicit dev/test NODE_ENV. */
@@ -185,6 +210,14 @@ const RELAXED_MAX_REQUESTS: Record<string, number> = {
   intakeLiveChecksVisitor: 10, // deliberately not relaxed — every call can spend a customer's LLM key
   intakePrefillVisitor: 3, // deliberately not relaxed — every call can spend a customer's LLM key
   intakeTierSuggestionVisitor: 20, // deliberately not relaxed — the explanation can spend a customer's LLM key
+  // The vendor portal's per-IP and per-assessment limits are relaxed: the limits that guard a
+  // sign-in (5 wrong codes, 5 code emails an hour) are counted on the invitation itself, and the
+  // daily email cap on the organization, in every environment.
+  vendorPortalInvitation: 100000,
+  vendorPortalCode: 100000,
+  vendorPortalVerify: 100000,
+  vendorPortalSave: 100000,
+  vendorPortalFiles: 100000,
 };
 
 describe("production rate limit configuration", () => {
@@ -205,14 +238,16 @@ describe("production rate limit configuration", () => {
     expect(actual.message).toBe(expected.message);
   });
 
-  it("keys every limiter by IP except MRM ingestion, AI risk suggestions, intake AI and SSO domain verify", () => {
+  it("keys every limiter by IP except MRM ingestion, AI risk suggestions, intake AI, SSO domain verify and the vendor portal session", () => {
     // A custom keyGenerator is a security-relevant choice: it decides who shares a
     // budget. MRM ingestion keys by token on purpose (shared-NAT pipelines),
     // riskSuggestionsAi keys by user on purpose (each request spends the org's own
     // LLM budget), and the public intake AI limiters key by IP plus the resolved
     // form id (one form is reachable by two URLs), and ssoDomainVerify keys by
-    // organization (each call is a DNS lookup on the org's behalf). A keyGenerator appearing
-    // anywhere else is a change that needs review.
+    // organization (each call is a DNS lookup on the org's behalf). The vendor portal's save and
+    // file limiters run after the portal session is read and key by its assessment (contacts of
+    // one vendor often share an office address). A keyGenerator appearing anywhere else is a
+    // change that needs review.
     const withCustomKey = Object.keys(configs).filter((key) => configs[key].keyGenerator);
     expect(withCustomKey.sort()).toEqual([
       "intakeLiveChecksVisitor",
@@ -221,6 +256,8 @@ describe("production rate limit configuration", () => {
       "mrmIngestion",
       "riskSuggestionsAi",
       "ssoDomainVerify",
+      "vendorPortalFiles",
+      "vendorPortalSave",
     ]);
   });
 });
