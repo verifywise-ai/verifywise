@@ -19,11 +19,40 @@ const WHERE_IT_SHOWS_UP: Record<string, string> = {
   "risk-import": "AI risks → Add new risk → Import from Excel",
   "dataset-bulk-upload": "Datasets → Bulk upload",
   "framework-import": "Frameworks → Manage frameworks → Import framework from Excel",
+  "vendor-assessments": "Vendors → Assessments",
 };
 
 const TOGGLE_FAILED_FALLBACK = "Could not change this extension. Try again.";
 
+/**
+ * Why the server refused to enable an extension (409 `enable_blocked`), by what
+ * is missing. Vendor assessments needs the app address for its invitation links
+ * and email for its invitations and sign-in codes. Whole sentences, so each
+ * one translates as a whole.
+ */
+const ENABLE_BLOCKED_MESSAGE: Record<string, string> = {
+  "app_address":
+    "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set, so invitation links cannot be built. Ask the person who runs this deployment to set it.",
+  "email":
+    "Vendor assessments cannot be enabled yet. Email is not set up, so invitations and sign-in codes cannot be sent. Ask the person who runs this deployment to set it up.",
+  "app_address,email":
+    "Vendor assessments cannot be enabled yet. The app address (FRONTEND_URL) is not set and email is not set up, so invitations cannot be sent. Ask the person who runs this deployment to set both.",
+};
+
+export const enableBlockedMessage = (err: unknown): string | null => {
+  const failure = err as {
+    status?: number;
+    response?: { data?: { code?: unknown; missing?: unknown } };
+  } | null;
+  const data = failure?.response?.data;
+  if (failure?.status !== 409 || data?.code !== "enable_blocked") return null;
+  const missing = Array.isArray(data.missing) ? [...data.missing].sort().join(",") : "";
+  return ENABLE_BLOCKED_MESSAGE[missing] ?? null;
+};
+
 const errorMessageOf = (err: unknown): string => {
+  const blocked = enableBlockedMessage(err);
+  if (blocked) return blocked;
   const message = (err as { message?: unknown } | null)?.message;
   return typeof message === "string" && message.trim() ? message : TOGGLE_FAILED_FALLBACK;
 };

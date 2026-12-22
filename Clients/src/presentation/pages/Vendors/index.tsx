@@ -69,7 +69,11 @@ import { matchesHeatCell } from "./VendorRiskInsights/HeatMapSection";
 import HeatCellNotice from "./VendorRiskInsights/HeatCellNotice";
 import { usePendingFindingsCount } from "../../../application/hooks/useVendorResearch";
 import ListStateWrapper from "../../components/ListStateWrapper";
+import { useExtensions } from "../../../application/contexts/Extensions.context";
+import { VENDOR_ASSESSMENTS_EXTENSION_KEY } from "../../../domain/interfaces/i.vendorAssessment";
+import VendorAssessments from "./VendorAssessments";
 import {
+  TAB_ASSESSMENTS,
   TAB_FINDINGS,
   TAB_DESCRIPTIONS,
   TAB_HEADERS,
@@ -198,6 +202,9 @@ const Vendors = () => {
 
   const value = tabOfPath(location.pathname);
   const isRisksTab = value === TAB_RISKS;
+  // The Assessments tab exists only while the vendor assessments extension is on.
+  const { isEnabled: isExtensionEnabled, loaded: extensionsLoaded } = useExtensions();
+  const assessmentsOn = isExtensionEnabled(VENDOR_ASSESSMENTS_EXTENSION_KEY);
 
   const { data: exposure } = useVendorExposure(isRisksTab);
   const exposureById = useMemo(
@@ -635,6 +642,14 @@ const Vendors = () => {
 
   // A notification written before the findings had a tab of their own links to the Risks tab with
   // the vendor in the URL. It is taken to the findings, with the rest of the URL as it was.
+  // The Assessments route with the extension off shows the vendors list. Waits for the extensions
+  // to be read, since none is enabled before that.
+  useEffect(() => {
+    if (value === TAB_ASSESSMENTS && extensionsLoaded && !assessmentsOn) {
+      navigate(TAB_PATHS[TAB_VENDORS], { replace: true });
+    }
+  }, [value, extensionsLoaded, assessmentsOn, navigate]);
+
   useEffect(() => {
     if (isRisksTab && searchParams.has("findingsVendorId")) {
       navigate({ pathname: TAB_PATHS[TAB_FINDINGS], search: location.search }, { replace: true });
@@ -1083,7 +1098,9 @@ const Vendors = () => {
           ? "risk-management/vendor-management"
           : value === TAB_RISKS
             ? "risk-management/vendor-risk-list"
-            : undefined
+            : value === TAB_ASSESSMENTS
+              ? "risk-management/vendor-assessments"
+              : undefined
       }
       tipBoxEntity="vendors"
       summaryCards={
@@ -1200,8 +1217,18 @@ const Vendors = () => {
                 icon: "Activity",
                 tooltip: TAB_TEXT[TAB_INSIGHTS].tooltip,
               },
+              ...(assessmentsOn
+                ? [
+                    {
+                      label: TAB_TEXT[TAB_ASSESSMENTS].label,
+                      value: TAB_ASSESSMENTS,
+                      icon: "ClipboardList" as const,
+                      tooltip: TAB_TEXT[TAB_ASSESSMENTS].tooltip,
+                    },
+                  ]
+                : []),
             ]}
-            activeTab={value}
+            activeTab={value === TAB_ASSESSMENTS && !assessmentsOn ? false : value}
             onChange={handleChange}
             dataJoyrideId="vendor-list-tab"
             scrollable
@@ -1386,8 +1413,17 @@ const Vendors = () => {
             vendors={allVendors}
             onOpenRisk={(id) => handleEditRisk(id)}
             onNotify={handleResearchNotify}
+            questionnaires={assessmentsOn}
           />
         </TabPanel>
+        {assessmentsOn && (
+          <TabPanel value={TAB_ASSESSMENTS} sx={tabPanelStyle}>
+            <VendorAssessments
+              vendors={allVendors}
+              onNotify={(variant, body) => handleResearchNotify({ variant, body })}
+            />
+          </TabPanel>
+        )}
         <TabPanel value={TAB_INSIGHTS} sx={tabPanelStyle}>
           <VendorRiskInsights
             risks={activeVendorRisks}

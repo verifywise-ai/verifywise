@@ -50,6 +50,9 @@ import StandardModal from "../StandardModal";
 import CustomFieldsSection, { type CustomFieldsSectionHandle } from "../../CustomFieldsSection";
 import { useRequiredCustomFieldsGate } from "../../CustomFieldsSection/RequiredCustomFieldsGate";
 import TabBar from "../../TabBar";
+import VendorAssessmentsList from "../../../pages/Vendors/VendorAssessments/VendorAssessmentsList";
+import { useExtensions } from "../../../../application/contexts/Extensions.context";
+import { VENDOR_ASSESSMENTS_EXTENSION_KEY } from "../../../../domain/interfaces/i.vendorAssessment";
 import { EnhancedTooltip } from "../../EnhancedTooltip";
 import { useCanCheck } from "../../../../application/hooks/useCan";
 import { useCreateVendor, useUpdateVendor } from "../../../../application/hooks/useVendors";
@@ -250,6 +253,8 @@ const AddNewVendor: React.FC<AddNewVendorProps> = ({
   const [isScorecardExpanded, setIsScorecardExpanded] = useState(false);
   const [isIdentifiersExpanded, setIsIdentifiersExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState("details");
+  // The vendor's questionnaires, when the organization uses the vendor assessments extension.
+  const showAssessments = useExtensions().isEnabled(VENDOR_ASSESSMENTS_EXTENSION_KEY);
   const can = useCanCheck();
   const { users } = useUsers();
   const { data: allProjects, approvedProjects, refetch: refetchProjects } = useProjects();
@@ -1138,7 +1143,7 @@ const AddNewVendor: React.FC<AddNewVendorProps> = ({
             ? "Update vendor details including products/services provided, contact information, and review status."
             : "Use this form to register a new vendor. Include details about what they provide, who is responsible, and the outcome of your review. Provide enough details so your team can assess risks, responsibilities, and compliance requirements."
         }
-        onSubmit={activeTab === "activity" ? undefined : handleSave}
+        onSubmit={activeTab === "activity" || activeTab === "assessments" ? undefined : handleSave}
         submitButtonText="Save"
         isSubmitting={isSubmitting || isEditingDisabled || customFieldsGate.blocked}
         maxWidth="734px"
@@ -1151,6 +1156,15 @@ const AddNewVendor: React.FC<AddNewVendorProps> = ({
                   ? [
                       { label: "Vendor details", value: "details", icon: "Store" },
                       { label: "Custom fields", value: "custom-fields", icon: "Settings" },
+                      ...(showAssessments
+                        ? [
+                            {
+                              label: "Assessments",
+                              value: "assessments",
+                              icon: "ClipboardList" as const,
+                            },
+                          ]
+                        : []),
                       { label: "Activity", value: "activity", icon: "History" },
                     ]
                   : [
@@ -1173,6 +1187,9 @@ const AddNewVendor: React.FC<AddNewVendorProps> = ({
               onPendingChange={customFieldsGate.onPendingChange}
             />
           </Box>
+          {activeTab === "assessments" && showAssessments && existingVendor?.id && (
+            <VendorAssessmentsList vendorId={existingVendor.id} />
+          )}
           {activeTab === "activity" && existingVendor && (
             <HistorySidebar
               inline

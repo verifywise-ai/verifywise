@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { Box, ButtonBase, Stack, Typography } from "@mui/material";
 import { AlertTriangle, ChevronDown, ChevronRight } from "lucide-react";
 import Chip from "../../../components/Chip";
+import { Link } from "react-router";
 import { VWLink } from "../../../components/Link";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import palette, { background, border } from "../../../themes/palette";
@@ -20,8 +21,14 @@ import {
   categoryLabel,
   formatResearchDate,
 } from "../../../../application/utils/vendorResearchText";
+import {
+  isQuestionnaireFinding,
+  questionnaireSources,
+  researchSources,
+} from "../../../../domain/interfaces/i.vendorResearch";
 import type {
   FindingSource,
+  QuestionnaireFindingSource,
   StoredCredibilityBasis,
   VendorRiskFinding,
 } from "../../../../domain/interfaces/i.vendorResearch";
@@ -48,6 +55,13 @@ interface FindingRowProps {
    * uses it to move keyboard focus to a row when the one before it has been decided.
    */
   rowRef?: (element: HTMLLIElement | null) => void;
+  /**
+   * For a finding from a questionnaire: the wording of a question it cites. The assessment page
+   * has the questions; a list of every vendor does not, and names no question.
+   */
+  questionLabel?: (questionId: string) => string | undefined;
+  /** Whether a finding from a questionnaire links to its assessment. Not on the assessment itself. */
+  linkToAssessment?: boolean;
 }
 
 const captionSx = { ...textStyles.caption, color: "text.accent" };
@@ -102,6 +116,47 @@ function categoryOf(
   if (typeof seen !== "object" || seen === null) return undefined;
   const { url, category } = seen as { url?: unknown; category?: FindingSource["category"] };
   return url === source.url ? category : undefined;
+}
+
+/** An answer a finding from a questionnaire cites: the question, when known, and the quote. */
+function AnswerItem({
+  source,
+  label,
+}: {
+  source: QuestionnaireFindingSource;
+  label: string | undefined;
+}) {
+  return (
+    <Stack sx={{ gap: "4px" }}>
+      {label ? (
+        <Typography data-vw-no-translate="true" sx={{ ...textStyles.body, color: "text.primary" }}>
+          {label}
+        </Typography>
+      ) : (
+        <Typography sx={{ ...textStyles.body, color: "text.tertiary" }}>
+          An answer in the questionnaire
+        </Typography>
+      )}
+      {/* The vendor's own words: plain text, never markup. */}
+      {source.quote.trim() !== "" && (
+        <Box
+          component="blockquote"
+          data-vw-no-translate="true"
+          sx={{
+            ...textStyles.body,
+            m: 0,
+            pl: "12px",
+            borderLeft: "2px solid",
+            borderColor: "border.dark",
+            color: "text.secondary",
+            overflowWrap: "anywhere",
+          }}
+        >
+          {source.quote}
+        </Box>
+      )}
+    </Stack>
+  );
 }
 
 function SourceItem({
@@ -191,6 +246,8 @@ export default function FindingRow({
   onPreview,
   onDismiss,
   rowRef,
+  questionLabel,
+  linkToAssessment = false,
 }: FindingRowProps) {
   const { t, lang } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -207,6 +264,15 @@ export default function FindingRow({
   const credibility = credibilityLine(finding, t, lang, { full: open });
   const basis = credibility === null ? null : (finding.credibility_basis ?? null);
   const cautions = rowCautions(finding, t);
+  // A finding from a questionnaire has no credibility label: it says where it comes from. One
+  // with a rationale was written by the AI analysis; one without is the risk an answer option
+  // carries, as the questionnaire's author wrote it.
+  const fromQuestionnaire = isQuestionnaireFinding(finding);
+  const origin = !fromQuestionnaire
+    ? null
+    : rationale !== ""
+      ? t("Suggested by AI from the vendor's answers. Check the quoted answers before you add it.")
+      : t("The vendor picked an answer that carries this risk in the questionnaire.");
   const Chevron = open ? ChevronDown : ChevronRight;
 
   return (
@@ -318,6 +384,16 @@ export default function FindingRow({
               </Box>
             </Typography>
           )}
+          {origin !== null && (
+            <Typography sx={{ ...textStyles.bodySmall, color: "text.secondary" }}>
+              <Box component="span" sx={{ color: "text.accent", mr: "6px" }}>
+                {t("Source")}
+              </Box>
+              <Box component="span" sx={{ overflowWrap: "anywhere" }}>
+                {origin}
+              </Box>
+            </Typography>
+          )}
           {cautions.map((caution) => (
             <Stack
               key={caution}
@@ -380,8 +456,10 @@ export default function FindingRow({
             </Typography>
           </Box>
           <Stack sx={{ gap: "8px" }}>
-            <Typography sx={captionSx}>Sources</Typography>
-            {(finding.sources ?? []).map((source, index) => (
+            <Typography sx={captionSx}>
+              {fromQuestionnaire ? t("Answers it rests on") : t("Sources")}
+            </Typography>
+            {researchSources(finding).map((source, index) => (
               <SourceItem
                 key={index}
                 source={source}
@@ -390,6 +468,20 @@ export default function FindingRow({
                 lang={lang}
               />
             ))}
+            {questionnaireSources(finding).map((source, index) => (
+              <AnswerItem
+                key={`answer-${index}`}
+                source={source}
+                label={questionLabel?.(source.questionId)}
+              />
+            ))}
+            {fromQuestionnaire && linkToAssessment && finding.assessment_id != null && (
+              <Box>
+                <Link to={`/vendors/assessments/${finding.assessment_id}`} style={{ fontSize: 13 }}>
+                  {t("Open the assessment")}
+                </Link>
+              </Box>
+            )}
           </Stack>
         </Stack>
       )}

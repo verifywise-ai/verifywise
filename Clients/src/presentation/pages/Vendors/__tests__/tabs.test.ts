@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { translations } from "../../../../i18n/translations";
 import {
+  TAB_ASSESSMENTS,
   TAB_FINDINGS,
   TAB_HEADERS,
   TAB_INSIGHTS,
@@ -17,6 +18,7 @@ describe("tabOfPath", () => {
     ["/vendors/risks", TAB_RISKS],
     ["/vendors/research-findings", TAB_FINDINGS],
     ["/vendors/insights", TAB_INSIGHTS],
+    ["/vendors/assessments", TAB_ASSESSMENTS],
   ])("reads %s as tab %s", (path, tab) => {
     expect(tabOfPath(path)).toBe(tab);
   });

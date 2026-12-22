@@ -4,6 +4,7 @@ import {
   AcceptFindingBody,
   AcceptedVendorRisk,
   DismissReason,
+  FindingOrigin,
   FindingStatus,
   VendorResearchConfig,
   VendorResearchRun,
@@ -134,8 +135,13 @@ export async function removeVendorResearchSearchKey(): Promise<VendorResearchSea
 
 export async function listVendorRiskFindings(
   params: {
-    status?: FindingStatus;
+    /** `all` lists the findings whatever was decided. */
+    status?: FindingStatus | "all";
     vendorId?: number;
+    /** Only research findings, or only suggestions from questionnaires. */
+    source?: FindingOrigin;
+    /** Only the suggestions from this vendor assessment. */
+    assessmentId?: number;
     limit?: number;
     offset?: number;
   },
@@ -147,6 +153,8 @@ export async function listVendorRiskFindings(
   const query = new URLSearchParams();
   if (params.status !== undefined) query.set("status", params.status);
   if (params.vendorId !== undefined) query.set("vendorId", String(params.vendorId));
+  if (params.source !== undefined) query.set("source", params.source);
+  if (params.assessmentId !== undefined) query.set("assessmentId", String(params.assessmentId));
   if (params.limit !== undefined) query.set("limit", String(params.limit));
   if (params.offset !== undefined) query.set("offset", String(params.offset));
   const queryString = query.toString();

@@ -218,9 +218,9 @@ describe("the states of the section", () => {
     renderSection({ route: WITH_VENDOR_7 });
 
     expect(
-      await screen.findByRole("status", { name: "Loading research findings" }),
+      await screen.findByRole("status", { name: "Loading suggested risks" }),
     ).toBeInTheDocument();
-    expect(screen.queryByText("No pending research findings.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No pending suggested risks.")).not.toBeInTheDocument();
   });
 
   it("shows an inline error with a way to retry when the findings cannot be loaded", async () => {
@@ -228,12 +228,12 @@ describe("the states of the section", () => {
     renderSection({ route: WITH_VENDOR_7 });
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Could not load research findings.");
+    expect(alert).toHaveTextContent("Could not load the suggested risks.");
 
     await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
 
     expect(await screen.findByText(FIRST)).toBeInTheDocument();
-    expect(screen.queryByText("Could not load research findings.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Could not load the suggested risks.")).not.toBeInTheDocument();
   });
 
   it("shows the error instead of stale rows when refreshing the list fails", async () => {
@@ -246,7 +246,7 @@ describe("the states of the section", () => {
 
     await accept(FIRST);
 
-    expect(await screen.findByText("Could not load research findings.")).toBeInTheDocument();
+    expect(await screen.findByText("Could not load the suggested risks.")).toBeInTheDocument();
     expect(screen.queryByText(SECOND)).not.toBeInTheDocument();
   });
 
@@ -260,7 +260,7 @@ describe("the states of the section", () => {
     renderSection({ route: WITH_VENDOR_7 });
 
     expect(await screen.findByText("Vendor research is not set up.")).toBeInTheDocument();
-    expect(screen.queryByText("No pending research findings.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No pending suggested risks.")).not.toBeInTheDocument();
   });
 
   it("offers no vendor filter before research is set up and nothing is pending", async () => {
@@ -333,7 +333,7 @@ describe("the states of the section", () => {
     mocks.list.mockResolvedValue({ rows: [], total: 0 });
     renderSection({ route: WITH_VENDOR_7 });
 
-    expect(await screen.findByText("No pending research findings.")).toBeInTheDocument();
+    expect(await screen.findByText("No pending suggested risks.")).toBeInTheDocument();
     expect(screen.queryByText("Vendor research is not set up.")).not.toBeInTheDocument();
   });
 
@@ -347,7 +347,7 @@ describe("the states of the section", () => {
     });
     renderSection({ route: WITH_VENDOR_7 });
 
-    expect(await screen.findByText("No pending research findings.")).toBeInTheDocument();
+    expect(await screen.findByText("No pending suggested risks.")).toBeInTheDocument();
     expect(screen.queryByText("Vendor research is not set up.")).not.toBeInTheDocument();
     expect(screen.queryByText(/Add an LLM key/)).not.toBeInTheDocument();
   });
@@ -359,15 +359,15 @@ describe("the states of the section", () => {
     renderSection({ route: WITH_VENDOR_7 });
 
     expect(
-      await screen.findByRole("status", { name: "Loading research findings" }),
+      await screen.findByRole("status", { name: "Loading suggested risks" }),
     ).toBeInTheDocument();
-    expect(screen.queryByText("No pending research findings.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No pending suggested risks.")).not.toBeInTheDocument();
     expect(screen.queryByText("Vendor research is not set up.")).not.toBeInTheDocument();
 
     await act(async () => {
       config.resolve({ hasLlmKey: true, autoRunAllowed: true, autoRunEnabled: true });
     });
-    expect(await screen.findByText("No pending research findings.")).toBeInTheDocument();
+    expect(await screen.findByText("No pending suggested risks.")).toBeInTheDocument();
   });
 
   it("shows the rows even when the organization is not set up, and only disables Research again", async () => {
@@ -392,7 +392,7 @@ describe("the states of the section", () => {
 });
 
 describe("the section on its tab", () => {
-  // The section is the content of the Research findings tab: it is not a panel that folds, so
+  // The section is the content of the Suggested risks tab: it is not a panel that folds, so
   // nothing is behind a click and nothing of it can be closed.
   it("shows the findings, and how many are pending, without a click", async () => {
     renderSection();
@@ -401,7 +401,7 @@ describe("the section on its tab", () => {
     expect(screen.getByText(SECOND)).toBeInTheDocument();
     expect(screen.getByText("2 possible risks to review. 1 is high risk.")).toBeInTheDocument();
     // The title and the count are the tab's; the section has no header of its own to open.
-    expect(screen.queryByRole("button", { name: /^Research findings/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Suggested risks/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/^Pending: /)).not.toBeInTheDocument();
   });
 
@@ -409,7 +409,7 @@ describe("the section on its tab", () => {
     mocks.list.mockResolvedValue({ rows: [], total: 0 });
     renderSection();
 
-    expect(await screen.findByText("No pending research findings.")).toBeInTheDocument();
+    expect(await screen.findByText("No pending suggested risks.")).toBeInTheDocument();
     expect(screen.getByRole("combobox")).toBeInTheDocument();
     expect(screen.queryByText(/possible risks? to review/)).not.toBeInTheDocument();
   });
@@ -424,7 +424,7 @@ describe("the section on its tab", () => {
     await userEvent.click(screen.getByRole("combobox"));
     await userEvent.click(await screen.findByRole("option", { name: "Zeta Labs" }));
 
-    expect(await screen.findByText("No pending research findings.")).toBeInTheDocument();
+    expect(await screen.findByText("No pending suggested risks.")).toBeInTheDocument();
     // The vendor filter is still there to pick another vendor from.
     expect(screen.getByRole("combobox")).toBeInTheDocument();
   });
@@ -435,7 +435,7 @@ describe("the section on its tab", () => {
 
     const sentence = "AI-suggested from web sources. Verify before accepting.";
     expect(screen.getByText(sentence)).toBeInTheDocument();
-    expect(await screen.findByText("No pending research findings.")).toBeInTheDocument();
+    expect(await screen.findByText("No pending suggested risks.")).toBeInTheDocument();
     expect(screen.getByText(sentence)).toBeInTheDocument();
   });
 });
@@ -1573,7 +1573,7 @@ describe("a label the backfill wrote (M3)", () => {
     expect(follows(line, row.getByText("Why this risk level"))).toBe(true);
     // What the asterisk stands for is said once, above the list, and not in the row.
     const legend = screen.getByText(LEGEND);
-    expect(follows(legend, screen.getByRole("list", { name: "Pending research findings" }))).toBe(
+    expect(follows(legend, screen.getByRole("list", { name: "Pending suggested risks" }))).toBe(
       true,
     );
     expect(rowOf(FIRST)).not.toContainElement(legend);
@@ -1826,7 +1826,7 @@ describe("accepting a finding", () => {
     await accept(FIRST);
 
     expect(await screen.findByText("Risk added to the register.")).toBeInTheDocument();
-    expect(await screen.findByText("No pending research findings.")).toBeInTheDocument();
+    expect(await screen.findByText("No pending suggested risks.")).toBeInTheDocument();
   });
 
   it("points the notice at the newest accepted risk", async () => {
@@ -2305,7 +2305,7 @@ describe("keyboard and screen reader use of the rows", () => {
   const NEWCOMER = "The vendor does not publish a list of its sub-processors";
   const newcomer = () =>
     finding({ id: 3, category: "legal_regulatory", risk_description: NEWCOMER });
-  const emptyLine = () => screen.getByText("No pending research findings.");
+  const emptyLine = () => screen.getByText("No pending suggested risks.");
   const notSetUpLine = () => screen.getByText("Vendor research is not set up.");
 
   it("describes the Preview and Dismiss buttons of a row by the risk they decide on", async () => {
@@ -2382,7 +2382,7 @@ describe("keyboard and screen reader use of the rows", () => {
     await waitFor(() => expect(screen.queryByText(FIRST)).not.toBeInTheDocument());
     await waitFor(() => expect(document.activeElement).toBe(notSetUpLine()));
     expect(notSetUpLine()).toHaveAttribute("tabindex", "-1");
-    expect(screen.queryByText("No pending research findings.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No pending suggested risks.")).not.toBeInTheDocument();
   });
 
   // The list read again after the decision holds a finding that was not on screen before and none
@@ -2399,7 +2399,7 @@ describe("keyboard and screen reader use of the rows", () => {
 
     await waitFor(() => expect(screen.queryByText(FIRST)).not.toBeInTheDocument());
     expect(screen.getByText(NEWCOMER)).toBeInTheDocument();
-    expect(screen.queryByText("No pending research findings.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No pending suggested risks.")).not.toBeInTheDocument();
     await waitFor(() => expect(document.activeElement).toBe(topNote()));
     // Like the empty line, a place focus can be sent to and not a stop of the tab order, and not
     // the newcomer's button either: that row was not beside the decision.
@@ -2427,7 +2427,7 @@ describe("keyboard and screen reader use of the rows", () => {
   it("does not hide the focus ring of the two places the focus is sent to", async () => {
     mocks.list.mockResolvedValue({ rows: [], total: 0 });
     const { unmount } = renderSection();
-    await screen.findByText("No pending research findings.");
+    await screen.findByText("No pending suggested risks.");
     // jsdom reports `outline-style: none` for an element nothing styles (it has no user-agent
     // sheet), so the declared shorthand is what tells: "" when nobody wrote one, "none" when a
     // style rule did.
@@ -2967,7 +2967,7 @@ describe("a finding that is gone or was decided elsewhere", () => {
         await letTheListSettle();
 
         // The scene is as meant: the list was read again, and the refusal was announced.
-        const rows = screen.getByRole("list", { name: "Pending research findings", hidden: true });
+        const rows = screen.getByRole("list", { name: "Pending suggested risks", hidden: true });
         expect(within(rows).getByText(THIRD)).toBeInTheDocument();
         expect(within(rows).queryByText(FIRST)).not.toBeInTheDocument();
         expect(within(rows).queryByText(SECOND)).not.toBeInTheDocument();
@@ -3002,7 +3002,7 @@ describe("a finding that is gone or was decided elsewhere", () => {
 
       // The list says the second finding is gone, but the request about it has no answer yet:
       // the modal waits for that answer, which is the only one that can say what became of it.
-      expect(screen.getByText("No pending research findings.")).toBeInTheDocument();
+      expect(screen.getByText("No pending suggested risks.")).toBeInTheDocument();
       expect(screen.getByRole("dialog", { name: "Dismiss finding" })).toBeInTheDocument();
       expect(within(dialog).getByRole("button", { name: "Dismiss" })).toBeDisabled();
 
@@ -3103,7 +3103,7 @@ describe("a link that arrives while the section is on screen", () => {
   it("moves to the vendor the new URL names, from a list with nothing pending", async () => {
     mocks.list.mockResolvedValue({ rows: [], total: 0 });
     renderWithLink("/vendors/research-findings", "/vendors/research-findings?findingsVendorId=8");
-    expect(await screen.findByText("No pending research findings.")).toBeInTheDocument();
+    expect(await screen.findByText("No pending suggested risks.")).toBeInTheDocument();
     expect(screen.getByRole("combobox")).toHaveTextContent("All vendors");
 
     await follow();
@@ -3140,7 +3140,7 @@ describe("a link that arrives while the section is on screen", () => {
 });
 
 // A run started with "Research risks" on the vendors table cannot be followed there. The button
-// leaves the vendor for the Research findings tab, whose section starts on it the next time it is
+// leaves the vendor for the Suggested risks tab, whose section starts on it the next time it is
 // mounted.
 describe("a run started on the vendors table", () => {
   const advance = (ms: number) =>
@@ -3173,7 +3173,7 @@ describe("a run started on the vendors table", () => {
     renderSection({ queryClient: afterStartFor(7) });
     await advance(10);
     expect(screen.getByText("Researching…")).toBeInTheDocument();
-    expect(screen.getByText("No pending research findings.")).toBeInTheDocument();
+    expect(screen.getByText("No pending suggested risks.")).toBeInTheDocument();
 
     // The run finishes with a finding; the next read of the run sees it.
     mocks.latest.mockResolvedValue(run({ status: "completed", category_summary: FOUR_OUTCOMES }));
@@ -3184,7 +3184,7 @@ describe("a run started on the vendors table", () => {
     expect(screen.getByText("Last researched: 10 Oct 2026")).toBeInTheDocument();
     expect(screen.getByText(FIRST)).toBeInTheDocument();
     expect(screen.getByText("1 possible risk to review. It is high risk.")).toBeInTheDocument();
-    expect(screen.queryByText("No pending research findings.")).not.toBeInTheDocument();
+    expect(screen.queryByText("No pending suggested risks.")).not.toBeInTheDocument();
   });
 
   it("clears the hint once the section has read it", async () => {
@@ -4160,7 +4160,7 @@ describe("a run that is still active after the polling window", () => {
   it("reads the run again, and shows the findings of a run that finished in the meantime", async () => {
     mocks.list.mockResolvedValue({ rows: [], total: 0 });
     await renderUntilWindowEnds();
-    expect(screen.getByText("No pending research findings.")).toBeInTheDocument();
+    expect(screen.getByText("No pending suggested risks.")).toBeInTheDocument();
     // The run finished while nothing was reading it.
     mocks.latest.mockResolvedValue(run({ status: "completed", category_summary: FOUR_OUTCOMES }));
     mocks.list.mockResolvedValue({ rows: [finding()], total: 1 });
@@ -4329,7 +4329,7 @@ describe("Research again", () => {
     await waitFor(() =>
       expect(onNotify).toHaveBeenCalledWith({
         variant: "success",
-        body: "Research started for Acme Cloud. Findings appear on the Research findings tab.",
+        body: "Research started for Acme Cloud. Findings appear on the Suggested risks tab.",
       }),
     );
   });
@@ -4539,5 +4539,94 @@ describe("the research settings", () => {
     const [reopened] = await within(dialog).findAllByRole("combobox");
     expect(reopened).toHaveTextContent("Anthropic · claude-deep");
     expect(mocks.saveSettings).not.toHaveBeenCalled();
+  });
+});
+
+// With vendor assessments on, the tab also lists what questionnaires suggested.
+describe("suggestions from questionnaires", () => {
+  const fromQuestionnaire = () =>
+    finding({
+      id: 41,
+      source: "questionnaire",
+      run_id: null,
+      assessment_id: 21,
+      round: 1,
+      category: "questionnaire",
+      credibility: null,
+      rationale: null,
+      risk_description: "The vendor trains its models on customer data",
+      sources: [{ questionId: "q1", quote: "Yes" }],
+    } as Parameters<typeof finding>[0]);
+
+  const renderWithQuestionnaires = (questionnaires: boolean) =>
+    renderWithProviders(
+      <VendorResearchFindings
+        vendors={VENDORS}
+        onOpenRisk={vi.fn()}
+        onNotify={vi.fn()}
+        questionnaires={questionnaires}
+      />,
+      { route: "/vendors/research-findings" },
+    );
+
+  it("offers no source filter while the organization does not use vendor assessments", async () => {
+    renderWithQuestionnaires(false);
+    await screen.findByText("Customer data was exposed in a breach");
+    // Only the vendor.
+    expect(screen.getAllByRole("combobox")).toHaveLength(1);
+  });
+
+  it("narrows the list to one source", async () => {
+    renderWithQuestionnaires(true);
+    await screen.findByText("Customer data was exposed in a breach");
+    expect(mocks.list).toHaveBeenLastCalledWith({ status: "pending", limit: 200 });
+
+    mocks.list.mockResolvedValue({ rows: [fromQuestionnaire()], total: 1 });
+    await userEvent.click(screen.getAllByRole("combobox")[1]);
+    await userEvent.click(await screen.findByRole("option", { name: "Questionnaires" }));
+    await waitFor(() =>
+      expect(mocks.list).toHaveBeenLastCalledWith({
+        status: "pending",
+        source: "questionnaire",
+        limit: 200,
+      }),
+    );
+    expect(
+      await screen.findByText("The vendor trains its models on customer data"),
+    ).toBeInTheDocument();
+  });
+
+  it("links a suggestion from a questionnaire to its assessment, and says where it comes from", async () => {
+    mocks.list.mockResolvedValue({ rows: [fromQuestionnaire()], total: 1 });
+    renderWithQuestionnaires(true);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /The vendor trains its models on customer data/ }),
+    );
+    expect(await screen.findByRole("link", { name: "Open the assessment" })).toHaveAttribute(
+      "href",
+      "/vendors/assessments/21",
+    );
+    // The form it opens in says so too.
+    await userEvent.click(screen.getByRole("button", { name: "Preview suggested risk" }));
+    expect(
+      await screen.findByText(/Suggested from the vendor's questionnaire answers\./),
+    ).toBeInTheDocument();
+  });
+
+  it("does not call an empty list of questionnaire suggestions a research that is not set up", async () => {
+    mocks.config.mockResolvedValue({
+      hasLlmKey: false,
+      autoRunAllowed: true,
+      autoRunEnabled: true,
+    });
+    mocks.list.mockResolvedValue({ rows: [fromQuestionnaire()], total: 1 });
+    renderWithQuestionnaires(true);
+    await screen.findByText("The vendor trains its models on customer data");
+    mocks.list.mockResolvedValue({ rows: [], total: 0 });
+    await userEvent.click(screen.getAllByRole("combobox")[1]);
+    await userEvent.click(await screen.findByRole("option", { name: "Questionnaires" }));
+    expect(await screen.findByText("No pending suggested risks.")).toBeInTheDocument();
+    expect(screen.queryByText("Vendor research is not set up.")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("combobox")).toHaveLength(2);
   });
 });

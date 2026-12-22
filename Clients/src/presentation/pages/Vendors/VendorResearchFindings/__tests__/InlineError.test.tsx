@@ -8,11 +8,11 @@ describe("InlineError", () => {
   it("says what could not be loaded as an alert, and tries again on Retry", async () => {
     const onRetry = vi.fn();
     renderWithProviders(
-      <InlineError message="Could not load research findings." onRetry={onRetry} />,
+      <InlineError message="Could not load the suggested risks." onRetry={onRetry} />,
     );
 
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("Could not load research findings.");
+    expect(alert).toHaveTextContent("Could not load the suggested risks.");
     expect(onRetry).not.toHaveBeenCalled();
 
     await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));

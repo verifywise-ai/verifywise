@@ -33,6 +33,10 @@ import {
 import useTranslation from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
 
+// Extensions whose settings are choices, not a connection to another system:
+// there is nothing for "Test connection" to reach.
+const KEYS_WITHOUT_CONNECTION: ReadonlySet<string> = new Set(["vendor-assessments"]);
+
 // Enable and disable feedback is one full sentence per extension so it
 // translates as a whole. An extension missing from the map gets the same
 // sentence as a template with its name filled in.
@@ -418,7 +422,7 @@ export default function ExtensionSettingsPage() {
                 </CustomizableButton>
               )}
 
-              {configFields.length > 0 && (
+              {configFields.length > 0 && !KEYS_WITHOUT_CONNECTION.has(extension.key) && (
                 <CustomizableButton
                   variant="text"
                   color="primary"

@@ -40,6 +40,14 @@ import { runRevalidationSweepAllOrgs } from "./actions/mrmRevalidationSweep";
 import { runRetentionPruneAllOrgs } from "./actions/mrmRetentionPrune";
 import { runDataRetentionPruneAllOrgs } from "./actions/dataRetentionPrune";
 import { runMcpOAuthCleanup } from "./actions/mcpOAuthCleanup";
+import { runVendorAssessmentCleanup } from "./actions/vendorAssessmentCleanup";
+import { runVendorAssessmentRemindersAllOrgs } from "./actions/vendorAssessmentReminders";
+import { runVendorAssessmentRetentionAllOrgs } from "./actions/vendorAssessmentRetention";
+import { runAssessmentAnalysis } from "../vendorAssessments/analysis.service";
+import {
+  VENDOR_ASSESSMENT_ANALYSIS_JOB,
+  VendorAssessmentAnalysisJobData,
+} from "../vendorAssessments/analysisQueue";
 import { runCopilotUsageRetentionAllOrgs } from "./actions/copilotUsageRetention";
 import { runEvidenceFreshnessSweepAllOrgs } from "./actions/evidenceFreshnessSweep";
 import { runDeadlineEscalationSweepAllOrgs } from "./actions/deadlineEscalationSweep";
@@ -628,6 +636,12 @@ export const createAutomationWorker = () => {
           await runDataRetentionPruneAllOrgs();
         } else if (name === "mcp_oauth_cleanup") {
           await runMcpOAuthCleanup();
+        } else if (name === "vendor_assessment_cleanup") {
+          await runVendorAssessmentCleanup();
+        } else if (name === "vendor_assessment_reminders") {
+          await runVendorAssessmentRemindersAllOrgs();
+        } else if (name === "vendor_assessment_retention") {
+          await runVendorAssessmentRetentionAllOrgs();
         } else if (name === "copilot_usage_retention") {
           await runCopilotUsageRetentionAllOrgs();
         } else if (name === "evidence_freshness_sweep") {
@@ -675,6 +689,8 @@ export const createAutomationWorker = () => {
           await runFrameworkEvidenceSuggestions(job.data as FrameworkEvidenceJobData);
         } else if (name === "intake_assessment") {
           await runIntakeAssessment(job.data as IntakeAssessmentJobData);
+        } else if (name === VENDOR_ASSESSMENT_ANALYSIS_JOB) {
+          await runAssessmentAnalysis(job.data as VendorAssessmentAnalysisJobData);
         } else if (name === "intake_notify_cap") {
           const { organizationId, submissionId, lang, adminFallback } = job.data as {
             organizationId: number;

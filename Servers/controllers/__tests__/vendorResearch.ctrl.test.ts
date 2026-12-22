@@ -1143,6 +1143,39 @@ describe("listVendorRiskFindings", () => {
     });
   });
 
+  it("filters by source and by assessment, and lists every status for status=all", async () => {
+    mockListFindingsQuery.mockResolvedValue({ rows: [], total: 0 } as any);
+    const res = createMockRes();
+
+    await listVendorRiskFindings(
+      createMockReq({ query: { status: "all", source: "questionnaire", assessmentId: "21" } }),
+      res,
+    );
+
+    expect(mockListFindingsQuery).toHaveBeenCalledWith(ORG, {
+      status: undefined,
+      vendorId: undefined,
+      source: "questionnaire",
+      assessmentId: 21,
+      limit: 50,
+      offset: 0,
+    });
+    expect(mockListFindingsQuery.mock.calls[0][1].status).toBeUndefined();
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it.each([
+    ["a source that does not exist", { source: "rumour" }],
+    ["a source given twice", { source: ["research", "questionnaire"] }],
+    ["an assessment id that is not a number", { assessmentId: "abc" }],
+    ["an assessment id of zero", { assessmentId: "0" }],
+  ])("refuses %s", async (_name, query) => {
+    const res = createMockRes();
+    await listVendorRiskFindings(createMockReq({ query }), res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(mockListFindingsQuery).not.toHaveBeenCalled();
+  });
+
   describe("the line of a label that is the earlier confidence (M3, Part B1)", () => {
     // What the findings query gives a finding of a run before the credibility rule: its confidence
     // as the label, and this basis.

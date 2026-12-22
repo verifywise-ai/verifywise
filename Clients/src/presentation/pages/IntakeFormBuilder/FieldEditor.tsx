@@ -1,4 +1,12 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback, type FocusEvent } from "react";
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useCallback,
+  type FocusEvent,
+  type ReactNode,
+} from "react";
 import {
   Box,
   Typography,
@@ -21,6 +29,7 @@ import {
   EntityFieldMapping,
   RISK_DIMENSION_OPTIONS,
   customFieldProblemFor,
+  type BuilderMode,
 } from "./types";
 import { VisibilityEditor, visibilitySummary } from "./VisibilityEditor";
 import { IntakeEntityType } from "../../../domain/intake/enums";
@@ -236,7 +245,16 @@ interface FieldEditorProps {
   field: FormField;
   /** Every field in the form, used for the rules and formulas on this field. */
   allFields: FormField[];
-  entityType: IntakeEntityType;
+  /** Not read in vendor mode, which has no entity mappings. */
+  entityType?: IntakeEntityType;
+  /**
+   * "vendor" is the vendor questionnaire builder: the settings that only an intake form has
+   * (guidance text, length and value limits, entity mapping, show-if rules, risk scoring) are
+   * left out, and `extraSections` takes their place.
+   */
+  mode?: BuilderMode;
+  /** Shown after Validation in vendor mode: the settings only a vendor question has. */
+  extraSections?: ReactNode;
   usedEntityMappings?: string[];
   llmKeyId?: number | null;
   onChange: (field: FormField) => void;
@@ -252,7 +270,9 @@ interface FieldEditorProps {
 export function FieldEditor({
   field,
   allFields,
-  entityType,
+  entityType = IntakeEntityType.USE_CASE,
+  mode = "intake",
+  extraSections,
   usedEntityMappings = [],
   llmKeyId,
   onChange,
@@ -408,6 +428,7 @@ export function FieldEditor({
   const showMinMax = localField.type === "number";
   const showMinMaxLength = localField.type === "text" || localField.type === "textarea";
   const isCalculated = localField.type === "calculated";
+  const isVendor = mode === "vendor";
   const hasRules =
     Array.isArray(localField.visibility?.conditions) && localField.visibility.conditions.length > 0;
   // Rules and formulas may read any other field, except one that already
@@ -580,7 +601,7 @@ export function FieldEditor({
                 onChange={(e) => handleChange("helpText", e.target.value)}
                 rows={2}
               />
-              {!isCalculated && (
+              {!isCalculated && !isVendor && (
                 <Box>
                   <Box
                     sx={{
@@ -739,7 +760,7 @@ export function FieldEditor({
                     size="small"
                   />
 
-                  {showMinMaxLength && (
+                  {showMinMaxLength && !isVendor && (
                     <Box sx={{ display: "flex", gap: "8px", minWidth: 0 }}>
                       <Field
                         id="field-minlength"
@@ -766,7 +787,7 @@ export function FieldEditor({
                     </Box>
                   )}
 
-                  {showMinMax && (
+                  {showMinMax && !isVendor && (
                     <Box sx={{ display: "flex", gap: "8px", minWidth: 0 }}>
                       <Field
                         id="field-min"
@@ -795,76 +816,86 @@ export function FieldEditor({
                 </Box>
               </Box>
 
-              <Divider sx={{ borderColor: theme.palette.border.dark }} />
+              {isVendor && extraSections}
+
+              {!isVendor && <Divider sx={{ borderColor: theme.palette.border.dark }} />}
 
               {/* Entity field mapping */}
-              <Box>
-                <Typography
-                  sx={{
-                    fontWeight: 600,
-                    color: theme.palette.other.icon,
-                    fontSize: "10px",
-                    letterSpacing: "0.5px",
-                    textTransform: "uppercase",
-                    mb: "12px",
-                  }}
-                >
-                  Entity mapping
-                </Typography>
-                <Select
-                  id="entity-mapping"
-                  label="Map to entity field"
-                  value={localField.entityFieldMapping || ""}
-                  onChange={(e) => handleMappingChange(String(e.target.value))}
-                  items={mappingItems}
-                  dividerAfterIndex={
-                    customMappingItems.length > 0 ? standardMappingItems.length : undefined
-                  }
-                  dividerLabel="Custom fields"
-                  error={mappingProblem ? CUSTOM_FIELD_PROBLEM_TEXT[mappingProblem] : undefined}
-                />
-                {mappingItems.length <= 1 && (
+              {!isVendor && (
+                <Box>
                   <Typography
-                    sx={{ color: theme.palette.text.secondary, fontSize: "13px", mt: "4px" }}
+                    sx={{
+                      fontWeight: 600,
+                      color: theme.palette.other.icon,
+                      fontSize: "10px",
+                      letterSpacing: "0.5px",
+                      textTransform: "uppercase",
+                      mb: "12px",
+                    }}
                   >
-                    No compatible entity fields for this field type
+                    Entity mapping
                   </Typography>
-                )}
-              </Box>
+                  <Select
+                    id="entity-mapping"
+                    label="Map to entity field"
+                    value={localField.entityFieldMapping || ""}
+                    onChange={(e) => handleMappingChange(String(e.target.value))}
+                    items={mappingItems}
+                    dividerAfterIndex={
+                      customMappingItems.length > 0 ? standardMappingItems.length : undefined
+                    }
+                    dividerLabel="Custom fields"
+                    error={mappingProblem ? CUSTOM_FIELD_PROBLEM_TEXT[mappingProblem] : undefined}
+                  />
+                  {mappingItems.length <= 1 && (
+                    <Typography
+                      sx={{ color: theme.palette.text.secondary, fontSize: "13px", mt: "4px" }}
+                    >
+                      No compatible entity fields for this field type
+                    </Typography>
+                  )}
+                </Box>
+              )}
             </>
           )}
-          <Divider sx={{ borderColor: theme.palette.border.dark }} />
-          <EditorSection
-            title="Show this field only if…"
-            summary={visibilitySummary(localField.visibility)}
-          >
-            <VisibilityEditor
-              visibility={localField.visibility}
-              otherFields={otherFields}
-              onChange={(visibility) => handleChange("visibility", visibility)}
-              blockedReason={
-                localField.entityFieldMapping &&
-                (REQUIRED_ENTITY_FIELDS[entityType] ?? []).includes(localField.entityFieldMapping)
-                  ? "This field is always shown: it fills a required field of the new entity"
-                  : undefined
-              }
-            />
-          </EditorSection>
-          {RISK_TAGGABLE_TYPES.includes(localField.type) && (
-            <EditorSection title="Risk scoring">
-              <Select
-                id="field-risk-dimension"
-                label="Risk dimension"
-                value={localField.riskDimension ?? ""}
-                items={[{ _id: "", name: "None" }, ...RISK_DIMENSION_OPTIONS]}
-                onChange={(e) =>
-                  handleChange(
-                    "riskDimension",
-                    e.target.value === "" ? undefined : String(e.target.value),
-                  )
-                }
-              />
-            </EditorSection>
+          {!isVendor && (
+            <>
+              <Divider sx={{ borderColor: theme.palette.border.dark }} />
+              <EditorSection
+                title="Show this field only if…"
+                summary={visibilitySummary(localField.visibility)}
+              >
+                <VisibilityEditor
+                  visibility={localField.visibility}
+                  otherFields={otherFields}
+                  onChange={(visibility) => handleChange("visibility", visibility)}
+                  blockedReason={
+                    localField.entityFieldMapping &&
+                    (REQUIRED_ENTITY_FIELDS[entityType] ?? []).includes(
+                      localField.entityFieldMapping,
+                    )
+                      ? "This field is always shown: it fills a required field of the new entity"
+                      : undefined
+                  }
+                />
+              </EditorSection>
+              {RISK_TAGGABLE_TYPES.includes(localField.type) && (
+                <EditorSection title="Risk scoring">
+                  <Select
+                    id="field-risk-dimension"
+                    label="Risk dimension"
+                    value={localField.riskDimension ?? ""}
+                    items={[{ _id: "", name: "None" }, ...RISK_DIMENSION_OPTIONS]}
+                    onChange={(e) =>
+                      handleChange(
+                        "riskDimension",
+                        e.target.value === "" ? undefined : String(e.target.value),
+                      )
+                    }
+                  />
+                </EditorSection>
+              )}
+            </>
           )}
         </Box>
       </Box>

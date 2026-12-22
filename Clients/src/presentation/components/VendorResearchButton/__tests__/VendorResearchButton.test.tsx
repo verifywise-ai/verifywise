@@ -146,7 +146,7 @@ describe("when research is not set up", () => {
   });
 });
 
-// The Research findings tab takes a failed request as "set up" as well. A button that
+// The Suggested risks tab takes a failed request as "set up" as well. A button that
 // stayed disabled, with nothing to say why, until the page is opened again would be worse than a
 // start that the server can still refuse: it answers 409, and the message says "not set up".
 describe("when the settings cannot be loaded", () => {
@@ -228,7 +228,7 @@ describe("when the settings cannot be loaded", () => {
     expect(mocks.start).toHaveBeenCalledWith(7);
     expect(onNotify).toHaveBeenCalledWith({
       variant: "success",
-      body: "Research started for Acme Cloud. Findings appear on the Research findings tab.",
+      body: "Research started for Acme Cloud. Findings appear on the Suggested risks tab.",
     });
     await waitFor(() => expect(researchButton()).toBeEnabled());
   });
@@ -261,7 +261,7 @@ describe("starting the research", () => {
     expect(mocks.start).toHaveBeenCalledWith(7);
     expect(onNotify).toHaveBeenCalledWith({
       variant: "success",
-      body: "Research started for Acme Cloud. Findings appear on the Research findings tab.",
+      body: "Research started for Acme Cloud. Findings appear on the Suggested risks tab.",
     });
     await waitFor(() => expect(researchButton()).toBeEnabled());
   });
@@ -344,9 +344,9 @@ describe("starting the research", () => {
     expect(mocks.start).toHaveBeenCalledTimes(1);
   });
 
-  // The Research findings tab cannot see a run that was started here, so a started run is left
+  // The Suggested risks tab cannot see a run that was started here, so a started run is left
   // for it to follow. The hint is one entry of the query cache (VENDOR_RESEARCH_FOLLOW_KEY).
-  describe("leaving the run for the Research findings tab to follow", () => {
+  describe("leaving the run for the Suggested risks tab to follow", () => {
     const hint = (queryClient: { getQueryData: (key: readonly string[]) => unknown }) =>
       queryClient.getQueryData(VENDOR_RESEARCH_FOLLOW_KEY);
 

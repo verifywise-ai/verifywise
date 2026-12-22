@@ -19,6 +19,7 @@ import { isRefusal, modelWriteContext, refusalFrom, refusalMessageOf } from "./m
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { createDatasetEditToolFn, createModelEditToolFn } from "./modelEditTool";
 import { canUserAccessFile, readableByFilter } from "../../utils/fileUpload.utils";
+import { notVendorEvidence } from "../../utils/files/vendorEvidence";
 import {
   ForbiddenException,
   NotFoundException,
@@ -817,7 +818,8 @@ const checkedFileToDetach = async (params: Record<string, unknown>, organization
   const fileId = await checkedFileId(params, organizationId);
   const [uploaded] = await sequelize.query<{ id: number }>(
     `SELECT id FROM files
-      WHERE id = :file_id AND model_id = :model_id AND organization_id = :organization_id`,
+      WHERE id = :file_id AND model_id = :model_id AND organization_id = :organization_id
+        AND ${notVendorEvidence("")}`,
     {
       replacements: {
         file_id: fileId,
@@ -852,7 +854,10 @@ const agentAttachFileToModel = createModelEditToolFn({
 
     await sequelize.query(
       `INSERT INTO file_entity_links (organization_id, file_id, framework_type, entity_type, entity_id, project_id, link_type)
-       VALUES (:organization_id, :file_id, 'model_inventory', 'model_inventory', :model_id, :project_id, 'evidence')
+       SELECT f.organization_id, f.id, 'model_inventory', 'model_inventory', :model_id, :project_id, 'evidence'
+         FROM files f
+        WHERE f.id = :file_id AND f.organization_id = :organization_id
+          AND ${notVendorEvidence("f")}
        ON CONFLICT DO NOTHING`,
       {
         replacements: {
@@ -898,6 +903,7 @@ const agentDetachFileFromModel = createModelEditToolFn({
        ), direct AS (
          UPDATE files SET model_id = NULL
           WHERE model_id = :model_id AND id = :file_id AND organization_id = :organization_id
+            AND ${notVendorEvidence("")}
          RETURNING id
        )
        SELECT ((SELECT COUNT(*) FROM links) + (SELECT COUNT(*) FROM direct))::int AS removed`,

@@ -7,6 +7,7 @@ import {
   CategorySummaryEntry,
   DismissReason,
   EvidenceSource,
+  FindingOrigin,
   FindingStatus,
   IVendorResearchRun,
   IVendorRiskFinding,
@@ -43,7 +44,10 @@ const FINDING_COLUMN_NAMES: Array<keyof IVendorRiskFinding> = [
   "id",
   "organization_id",
   "vendor_id",
+  "source",
   "run_id",
+  "assessment_id",
+  "round",
   "category",
   "risk_description",
   "impact_description",
@@ -612,7 +616,16 @@ export const insertFindingsQuery = async (
  */
 export const listFindingsQuery = async (
   organizationId: number,
-  filter: { status?: FindingStatus; vendorId?: number; limit: number; offset: number },
+  filter: {
+    status?: FindingStatus;
+    vendorId?: number;
+    /** `research` or `questionnaire`; both when absent. */
+    source?: FindingOrigin;
+    /** Only the suggestions from this vendor assessment. */
+    assessmentId?: number;
+    limit: number;
+    offset: number;
+  },
 ): Promise<{ rows: Array<IVendorRiskFinding & { vendor_name: string }>; total: number }> => {
   const conditions = ["f.organization_id = :organizationId"];
   const replacements: Record<string, string | number> = {
@@ -627,6 +640,14 @@ export const listFindingsQuery = async (
   if (filter.vendorId !== undefined) {
     conditions.push("f.vendor_id = :vendorId");
     replacements.vendorId = filter.vendorId;
+  }
+  if (filter.source !== undefined) {
+    conditions.push("f.source = :source");
+    replacements.source = filter.source;
+  }
+  if (filter.assessmentId !== undefined) {
+    conditions.push("f.assessment_id = :assessmentId");
+    replacements.assessmentId = filter.assessmentId;
   }
   // The join is scoped to the organization too, so a finding stamped with the wrong
   // organization can never return another organization's vendor name.

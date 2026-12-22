@@ -28,6 +28,7 @@ import type { APIError } from "../tools/error";
 import type {
   AcceptFindingBody,
   DismissReason,
+  FindingOrigin,
   FindingStatus,
   VendorResearchConfig,
   VendorResearchRun,
@@ -44,7 +45,7 @@ export const VENDOR_RESEARCH_KEY = ["vendorResearch"] as const;
 const FINDINGS_KEY = [...VENDOR_RESEARCH_KEY, "findings"] as const;
 
 /**
- * Where a research run started on the vendors table leaves the vendor for the Research findings
+ * Where a research run started on the vendors table leaves the vendor for the Suggested risks
  * tab to follow. A top-level key of its own, not under VENDOR_RESEARCH_KEY: refreshing the research data
  * (a decision, a finished run) invalidates that prefix and must not touch the hint.
  */
@@ -125,8 +126,10 @@ export function useFollowedResearchVendorWhileOpen(onFollow: (vendorId: number) 
  * at 200), and from which row on.
  */
 interface FindingsFilter {
-  status?: FindingStatus;
+  status?: FindingStatus | "all";
   vendorId?: number;
+  source?: FindingOrigin;
+  assessmentId?: number;
   limit?: number;
   offset?: number;
 }
@@ -240,7 +243,7 @@ export function useRemoveVendorResearchSearchKey() {
 }
 
 /**
- * How many findings wait for a decision, over every vendor: the count beside the Research findings
+ * How many findings wait for a decision, over every vendor: the count beside the Suggested risks
  * tab. One row is asked for, since only the total is read. `undefined` until it is known and when
  * the first read failed: the tab then shows no count, and says what went wrong when it is opened.
  * A later read that fails leaves the count that was read before.
@@ -514,7 +517,7 @@ export function useLatestVendorResearch(
       const runId = activeRunId(current.state.data);
       return runId !== null && windowOf(vendorId, runId) !== endedWindow ? POLL_INTERVAL_MS : false;
     },
-    // The app reads next to nothing again on focus (the count beside the Research findings tab and
+    // The app reads next to nothing again on focus (the count beside the Suggested risks tab and
     // its list are the other exceptions, so that the two agree). A run that is still going is one:
     // its polling may have run out, or been paused in a hidden tab, and the tab coming back is the
     // moment to look. A finished run is final and is left alone.

@@ -16,7 +16,7 @@
     "pretest:unit": "npm run build:tokens",
     "test": "npm run test:unit",
     "test:watch": "jest --watch",
-    "test:integration": "node --max-old-space-size=8192 node_modules/jest/bin/jest.js --config jest.config.js --globalSetup=\"<rootDir>/tests/integration/globalSetup.js\" --testMatch=\"**/tests/integration/**/*.test.ts\" --runInBand",
+    "test:integration": "node --max-old-space-size=12288 node_modules/jest/bin/jest.js --config jest.config.js --globalSetup=\"<rootDir>/tests/integration/globalSetup.js\" --testMatch=\"**/tests/integration/**/*.test.ts\" --runInBand",
     "build:tokens": "tsc -p ../shared/design-tokens/tsconfig.json --outDir tools/design-tokens",
     "prebuild": "npm run build:tokens",
     "build": "tsc",

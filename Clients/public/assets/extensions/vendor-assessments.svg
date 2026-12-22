@@ -1,0 +1,27 @@
+<svg width="128" height="128" viewBox="0 0 128 128" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Background circle -->
+  <circle cx="64" cy="64" r="60" fill="#E6F4F0"/>
+
+  <!-- Questionnaire sheet -->
+  <rect x="34" y="22" width="56" height="76" rx="4" fill="#13715B"/>
+
+  <!-- Title line -->
+  <rect x="42" y="31" width="40" height="7" rx="2" fill="#FFFFFF"/>
+
+  <!-- Answered questions: tick box and answer line -->
+  <rect x="42" y="46" width="8" height="8" rx="2" fill="#FFFFFF"/>
+  <path d="M44 50L45.5 51.5L48.5 48.5" stroke="#13715B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="54" y="47" width="28" height="6" rx="1" fill="#FFFFFF" opacity="0.9"/>
+
+  <rect x="42" y="60" width="8" height="8" rx="2" fill="#FFFFFF"/>
+  <path d="M44 64L45.5 65.5L48.5 62.5" stroke="#13715B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="54" y="61" width="28" height="6" rx="1" fill="#FFFFFF" opacity="0.8"/>
+
+  <!-- Open question -->
+  <rect x="42" y="74" width="8" height="8" rx="2" fill="#FFFFFF" opacity="0.7"/>
+  <rect x="54" y="75" width="20" height="6" rx="1" fill="#FFFFFF" opacity="0.6"/>
+
+  <!-- Sent to the vendor -->
+  <circle cx="96" cy="96" r="16" fill="#4C7BF4"/>
+  <path d="M88 96L104 89L99 104L96 98L88 96Z" fill="#FFFFFF"/>
+</svg>

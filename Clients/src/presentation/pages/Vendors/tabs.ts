@@ -9,20 +9,23 @@ export const TAB_VENDORS = "1";
 export const TAB_RISKS = "2";
 export const TAB_FINDINGS = "3";
 export const TAB_INSIGHTS = "4";
+/** Shown only while the vendor assessments extension is on. */
+export const TAB_ASSESSMENTS = "5";
 
 export const TAB_PATHS: Record<string, string> = {
   [TAB_VENDORS]: "/vendors",
   [TAB_RISKS]: "/vendors/risks",
   [TAB_FINDINGS]: "/vendors/research-findings",
   [TAB_INSIGHTS]: "/vendors/insights",
+  [TAB_ASSESSMENTS]: "/vendors/assessments",
 };
 
 /** The tabs that are not the vendors list, which is where every other path ends up. */
-const OTHER_TABS = [TAB_RISKS, TAB_FINDINGS, TAB_INSIGHTS];
+const OTHER_TABS = [TAB_RISKS, TAB_FINDINGS, TAB_INSIGHTS, TAB_ASSESSMENTS];
 
 /**
  * A path as the router matches it: each segment decoded (`/vendors/research%2Dfindings` is the
- * Research findings route). A segment that is not valid encoding is left as it is.
+ * Suggested risks route). A segment that is not valid encoding is left as it is.
  */
 const decodePath = (pathname: string): string =>
   pathname
@@ -64,13 +67,18 @@ export const TAB_HEADERS: Record<string, { title: string; description: string }>
       "This table includes a list of risks related to a vendor. You can create and manage all vendor risks here.",
   },
   [TAB_FINDINGS]: {
-    title: "Research findings",
+    title: "Suggested risks",
     description:
-      "Risks that the research agent suggested for your vendors. Review each finding, then add it to the vendor risk register or dismiss it.",
+      "Risks suggested for your vendors, by the research agent and from questionnaire answers. They are suggestions to verify: review each one, then add it to the vendor risk register or dismiss it.",
   },
   [TAB_INSIGHTS]: {
     title: "Vendor risk insights",
     description: "Heat map, blast radius, duplicates and framework coverage of vendor risks.",
+  },
+  [TAB_ASSESSMENTS]: {
+    title: "Vendor assessments",
+    description:
+      "Questionnaires sent to contacts at your vendors. Each contact answers in the vendor portal and uploads evidence, without a VerifyWise account.",
   },
 };
 
@@ -90,11 +98,15 @@ export const TAB_TEXT: Record<string, { label: string; tooltip: string }> = {
     tooltip: "Security and compliance risks from vendor relationships",
   },
   [TAB_FINDINGS]: {
-    label: "Research findings",
-    tooltip: "Risks the research agent suggested, waiting for your decision",
+    label: "Suggested risks",
+    tooltip: "Risks suggested by research and questionnaires, waiting for your decision",
   },
   [TAB_INSIGHTS]: {
     label: "Insights",
     tooltip: "Heat map, blast radius, duplicates and framework coverage of vendor risks",
+  },
+  [TAB_ASSESSMENTS]: {
+    label: "Assessments",
+    tooltip: "Questionnaires sent to vendor contacts, and their answers",
   },
 };

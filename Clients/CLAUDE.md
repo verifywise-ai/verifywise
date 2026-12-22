@@ -1,6 +1,6 @@
 # Clients — Frontend Development Guide
 
-> **Last Updated:** 2026-11-26
+> **Last Updated:** 2026-12-18
 
 ---
 
@@ -35,6 +35,8 @@ infrastructure/   → API clients, external services
 | Redux store       | `src/application/redux/store.ts`        |
 
 **Extensions:** UI in `src/presentation/pages/Extensions/` (catalog, `Settings/`, one folder per extension key). Gate every entry point with `useExtensions().isEnabled("<key>")` (`src/application/contexts/Extensions.context.tsx`). Bundled frameworks (ids 5–28 and 30) render through `pages/Framework/Generic` + `components/Drawer/GenericFrameworkDrawer`. There is no per-framework UI. See `docs/technical/infrastructure/extensions.md` and `docs/technical/guides/adding-new-framework.md`.
+
+**Vendor portal:** `/vendor-portal` (`src/presentation/pages/VendorPortal/`) is a public page for vendor contacts, who have no account. It calls the API only through `src/infrastructure/api/vendorPortalClient.ts`, which never sends the staff session; do not import `customAxios`, a repository built on it or the Redux store into portal code (`vendorPortalClient.test.ts` checks the client). See `docs/technical/domains/vendor-assessments.md`.
 
 **Sidebar navigation:** the phase 1 (default) look has one sidebar, `src/presentation/components/UnifiedSidebar/`, driven by `navConfig.ts`. A new page needs an entry in `navConfig.ts` (group, item or sub-item, route, gate, count), or an entry in `KEPT_ELSEWHERE` with the reason it stays out; `navConfig.test.ts` enforces one or the other. While the classic look exists (until January 2027), also add the page to the classic module sidebar, since classic keeps the app switcher, per-module sidebars and the footer Management popup.
 

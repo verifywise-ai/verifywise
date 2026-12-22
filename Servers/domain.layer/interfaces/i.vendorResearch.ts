@@ -12,6 +12,18 @@ export const RESEARCH_CATEGORIES = [
 export type ResearchCategory = (typeof RESEARCH_CATEGORIES)[number];
 
 /**
+ * Where a finding comes from: a research run, or the answers of a vendor questionnaire (the vendor
+ * assessments extension; see services/vendorAssessments/suggestions.service.ts).
+ */
+export const FINDING_ORIGINS = ["research", "questionnaire"] as const;
+export type FindingOrigin = (typeof FINDING_ORIGINS)[number];
+
+/** The category of every finding from a questionnaire. No research run looks into it. */
+export const QUESTIONNAIRE_CATEGORY = "questionnaire";
+/** What a stored finding can have as its category. */
+export type FindingCategory = ResearchCategory | typeof QUESTIONNAIRE_CATEGORY;
+
+/**
  * The public databases whose records a research run reads as sources (see
  * services/vendorResearch/records).
  */
@@ -264,6 +276,21 @@ export interface EvidenceSource {
 }
 
 /**
+ * What a finding from a questionnaire cites: a question of the assessment and the part of its
+ * answer the finding rests on. `fileId` is reserved for evidence files and not written yet.
+ */
+export interface QuestionnaireFindingSource {
+  questionId: string;
+  quote: string;
+  fileId?: number;
+}
+
+/** True for the source of a research finding, which has an address. */
+export const isResearchSource = (
+  source: FindingSource | QuestionnaireFindingSource,
+): source is FindingSource => typeof (source as FindingSource).url === "string";
+
+/**
  * A source a finding cites; stored in the finding's `sources` column. A run also stores what the
  * credibility rule found the source to be; a finding from a run before the rule has none of those
  * fields.
@@ -514,8 +541,14 @@ export interface IVendorRiskFinding {
   id: number;
   organization_id: number;
   vendor_id: number;
-  run_id: number;
-  category: ResearchCategory;
+  /** `research`: the finding of a run. `questionnaire`: suggested from a vendor's answers. */
+  source: FindingOrigin;
+  /** The run of a research finding; null for one from a questionnaire. */
+  run_id: number | null;
+  /** The assessment and the round whose answers gave a questionnaire finding; else null. */
+  assessment_id: number | null;
+  round: number | null;
+  category: FindingCategory;
   risk_description: string;
   impact_description: string;
   action_plan: string;
@@ -552,8 +585,11 @@ export interface IVendorRiskFinding {
    * finding from before the column and for one whose model gave none.
    */
   rationale: string | null;
-  /** A finding cites at least one source. */
-  sources: FindingSource[];
+  /**
+   * A finding cites at least one source. A research finding cites pages and records
+   * (`FindingSource`); one from a questionnaire cites answers (`QuestionnaireFindingSource`).
+   */
+  sources: Array<FindingSource | QuestionnaireFindingSource>;
   /**
    * True when the sources of the finding are search results that nobody confirmed on a page: the
    * check after the analysis (see services/vendorResearch/verifySnippets.ts) found no page that
@@ -579,7 +615,6 @@ export interface IVendorRiskFinding {
  */
 export type NewFinding = Pick<
   IVendorRiskFinding,
-  | "category"
   | "risk_description"
   | "impact_description"
   | "action_plan"
@@ -587,9 +622,11 @@ export type NewFinding = Pick<
   | "risk_severity"
   | "risk_level"
   | "rationale"
-  | "sources"
-> &
-  Partial<Pick<IVendorRiskFinding, "snippet_only">> &
+> & {
+  /** A run produces findings of the research categories only, citing pages and records. */
+  category: ResearchCategory;
+  sources: FindingSource[];
+} & Partial<Pick<IVendorRiskFinding, "snippet_only">> &
   Partial<Pick<IVendorRiskFinding, "credibility">> & {
     /** A run writes the rule's own basis; only the backfill's script writes the others (M3). */
     credibility_basis?: CredibilityBasis | null;

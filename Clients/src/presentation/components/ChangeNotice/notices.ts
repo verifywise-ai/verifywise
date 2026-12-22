@@ -91,6 +91,28 @@ export const CHANGE_NOTICES: readonly ChangeNoticeEntry[] = [
     showMeTestId: "nav-item-frameworks",
     guidePath: "compliance/eu-ai-act",
   },
+  {
+    id: "vendor-assessments-2026-12",
+    routes: ["/vendors/assessments"],
+    variant: "standard",
+    title: "Vendors has an Assessments tab",
+    items: [
+      "Send a questionnaire to a contact at a vendor.",
+      "The contact answers in the vendor portal, without an account.",
+      "Read the answers and the uploaded files here once they are submitted.",
+    ],
+    showMeTestId: "nav-item-vendors",
+    guidePath: "risk-management/vendor-assessments",
+  },
+  {
+    id: "vendor-suggested-risks-2026-12",
+    routes: ["/vendors/research-findings"],
+    variant: "rename",
+    title: "Research findings is now Suggested risks",
+    body: "Same tab, new name. It also lists the risks suggested from vendor questionnaire answers, when your organization uses vendor assessments.",
+    rename: { from: "Research findings", to: "Suggested risks" },
+    showMeTestId: "nav-item-vendors",
+  },
 ];
 
 export const GLOBAL_NOTICE: ChangeNoticeEntry | null =

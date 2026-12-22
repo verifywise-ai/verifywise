@@ -64,6 +64,11 @@ export const EXTENSION_CATALOG_COPY: Record<string, ExtensionCatalogCopy> = {
     description:
       "Import your own framework (topics and subtopics) from an Excel file, then add it to use cases and assess it.",
   },
+  "vendor-assessments": {
+    displayName: "Vendor assessments",
+    description:
+      "Send a due diligence questionnaire to a vendor contact, who answers it and uploads evidence in a separate portal.",
+  },
   "copilot-usage": {
     displayName: "Copilot usage",
     description:

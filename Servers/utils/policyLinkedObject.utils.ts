@@ -61,9 +61,8 @@ export const linkObjectsToPolicyQuery = async (
     extra:
       table === "risks"
         ? riskVisibilitySql(table, viewer)
-        : "system" in viewer
-          ? undefined
-          : fileReaderIdsSql(viewer),
+        : // Vendor evidence is never linked, whoever asks.
+          fileReaderIdsSql("system" in viewer ? undefined : viewer),
   });
 
   const existingRows = (await sequelize.query(

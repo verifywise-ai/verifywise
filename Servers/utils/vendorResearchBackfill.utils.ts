@@ -52,6 +52,7 @@ export const findFindingsToBackfillQuery = async (
     `SELECT id, vendor_id, run_id, status, category, sources, snippet_only, confidence, created_at
      FROM vendor_risk_findings
      WHERE organization_id = :organizationId AND credibility IS NULL AND id > :afterId
+       AND source = 'research'
      ORDER BY id
      LIMIT :limit`,
     { replacements: { organizationId, afterId, limit }, type: QueryTypes.SELECT },

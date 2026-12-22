@@ -2,6 +2,17 @@
 // English is the key. Spread into ../translations.ts.
 
 export const de: Record<string, string> = {
+  "Research findings is now Suggested risks": "Recherchebefunde heißt jetzt Vorgeschlagene Risiken",
+  "Same tab, new name. It also lists the risks suggested from vendor questionnaire answers, when your organization uses vendor assessments.":
+    "Derselbe Tab, ein neuer Name. Er führt auch die Risiken auf, die aus den Fragebogenantworten von Anbietern vorgeschlagen werden, wenn Ihre Organisation Anbieterbewertungen nutzt.",
+  "Research findings": "Recherchebefunde",
+  "Vendors has an Assessments tab": "Anbieter hat jetzt den Tab Bewertungen",
+  "Send a questionnaire to a contact at a vendor.":
+    "Senden Sie einen Fragebogen an eine Kontaktperson bei einem Anbieter.",
+  "The contact answers in the vendor portal, without an account.":
+    "Die Kontaktperson antwortet im Anbieterportal, ohne Konto.",
+  "Read the answers and the uploaded files here once they are submitted.":
+    "Lesen Sie hier die Antworten und die hochgeladenen Dateien, sobald sie eingereicht sind.",
   // Card chrome
   "What's changed": "Was sich geändert hat",
   "Show me": "Zeig es mir",
@@ -66,6 +77,18 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
+  "Research findings is now Suggested risks":
+    "Résultats de recherche s'appelle désormais Risques suggérés",
+  "Same tab, new name. It also lists the risks suggested from vendor questionnaire answers, when your organization uses vendor assessments.":
+    "Même onglet, nouveau nom. Il liste aussi les risques suggérés à partir des réponses des fournisseurs aux questionnaires, lorsque votre organisation utilise les évaluations de fournisseurs.",
+  "Research findings": "Résultats de recherche",
+  "Vendors has an Assessments tab": "Fournisseurs a maintenant un onglet Évaluations",
+  "Send a questionnaire to a contact at a vendor.":
+    "Envoyez un questionnaire à un contact chez un fournisseur.",
+  "The contact answers in the vendor portal, without an account.":
+    "Le contact répond dans le portail fournisseur, sans compte.",
+  "Read the answers and the uploaded files here once they are submitted.":
+    "Lisez ici les réponses et les fichiers téléversés une fois qu'ils sont soumis.",
   // Card chrome
   "What's changed": "Ce qui a changé",
   "Show me": "Montrez-moi",
@@ -132,6 +155,18 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
+  "Research findings is now Suggested risks":
+    "Hallazgos de la investigación ahora se llama Riesgos sugeridos",
+  "Same tab, new name. It also lists the risks suggested from vendor questionnaire answers, when your organization uses vendor assessments.":
+    "La misma pestaña, con un nombre nuevo. También muestra los riesgos sugeridos a partir de las respuestas de los proveedores a los cuestionarios, cuando su organización usa las evaluaciones de proveedores.",
+  "Research findings": "Hallazgos de la investigación",
+  "Vendors has an Assessments tab": "Proveedores tiene ahora la pestaña Evaluaciones",
+  "Send a questionnaire to a contact at a vendor.":
+    "Envíe un cuestionario a un contacto de un proveedor.",
+  "The contact answers in the vendor portal, without an account.":
+    "El contacto responde en el portal de proveedores, sin cuenta.",
+  "Read the answers and the uploaded files here once they are submitted.":
+    "Lea aquí las respuestas y los archivos subidos una vez enviados.",
   // Card chrome
   "What's changed": "Qué ha cambiado",
   "Show me": "Muéstramelo",

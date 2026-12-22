@@ -10,6 +10,7 @@
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
 import { FileReader, readableByFilter } from "./fileUpload.utils";
+import { notVendorEvidence } from "./files/vendorEvidence";
 import {
   IVirtualFolder,
   IVirtualFolderInput,
@@ -517,6 +518,7 @@ export const assignFilesToFolderQuery = async (
        FROM files f
        JOIN virtual_folders vf ON vf.organization_id = f.organization_id AND vf.id = :folderId
       WHERE f.organization_id = :organizationId AND f.id IN (:fileIds)
+        AND ${notVendorEvidence("f")}
      ON CONFLICT (file_id, folder_id) DO NOTHING
      RETURNING id`,
     {
@@ -577,6 +579,7 @@ export const bulkUpdateFileFoldersQuery = async (
        SELECT f.organization_id, f.id, vf.id, :userId, NOW()
          FROM virtual_folders vf
          JOIN files f ON f.organization_id = vf.organization_id AND f.id = :fileId
+          AND ${notVendorEvidence("f")}
         WHERE vf.organization_id = :organizationId AND vf.id IN (:folderIds)`,
       { replacements: { organizationId, fileId, userId, folderIds }, transaction },
     );

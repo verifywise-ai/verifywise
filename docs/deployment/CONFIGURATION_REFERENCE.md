@@ -443,6 +443,16 @@ Create one app registration for the deployment, in your own Microsoft Entra tena
 
 Microsoft returns to the callback page with a one-time sign-in code and state in the query string. Any proxy in front of the app must not write the query of `/extensions/copilot-usage/callback` to its logs. The frontend container's `Clients/nginx.conf` already does this: the callback location has no access log, and the page's `Referrer-Policy` is `strict-origin` there so the address is not sent on as a referrer. A host proxy, the Ansible nginx template, the Kubernetes and Helm ingress and the sample configurations in the guides do not do this by themselves. Turn off access logging for that path, or strip the query from the logged address, and check that a load balancer or CDN does the same.
 
+### Vendor assessments
+
+The vendor assessments extension emails invitation links and sign-in codes to vendor contacts. It can be enabled only when `FRONTEND_URL` is set (links are built from it) and an email provider is configured.
+
+| Variable | Description | Required |
+|----------|-------------|----------|
+| `VENDOR_ASSESSMENT_DAILY_EMAIL_CAP` | The most invitation and code emails one organization sends in a day (UTC). Default 200 | No |
+
+Keep `/api/v1/vendor-portal/` out of the access log of any proxy in front of the app, as the bundled nginx configuration does.
+
 ### AI Gateway
 
 The backend and the EvalServer call the AI Gateway's internal API with a shared key. Set the same value on the backend, the AI Gateway and the EvalServer, including any separate worker process or container (it runs the daily retention job). Both sides trim surrounding whitespace, and a whitespace-only value counts as not set.
