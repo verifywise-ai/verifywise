@@ -6906,6 +6906,7 @@ components:
         - user
         - shadow_ai_tool
         - ai_gateway
+        - agent_skill
     NotificationJSON:
       type: object
       required:
@@ -8048,6 +8049,8 @@ tags:
   -
     name: Webhooks
   -
+    name: 'v1: Agent skills'
+  -
     name: 'v1: Change History'
   -
     name: 'v1: Extensions'
@@ -8056,6 +8059,8 @@ tags:
   -
     name: 'v1: Intake submissions'
   -
+    name: 'v1: Notifications'
+  -
     name: 'v1: Policies'
   -
     name: 'v1: Risk import'
@@ -8063,6 +8068,8 @@ tags:
     name: 'v1: Shadow AI'
   -
     name: 'v1: Super Admin'
+  -
+    name: 'v1: System'
   -
     name: 'v1: Use Case Settings'
   -
@@ -8075,6 +8082,8 @@ tags:
     name: 'v1: V1/Ai Detection'
   -
     name: 'v1: V1/Ai Detection Repositories'
+  -
+    name: 'v1: V1/Auth'
   -
     name: 'v1: V1/Change Notices'
   -
@@ -11738,7 +11747,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11772,7 +11781,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11806,7 +11815,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11849,7 +11858,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11924,7 +11933,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -13721,13 +13730,41 @@ paths:
       security:
         -
           bearerAuth: []
+      parameters:
+        -
+          in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 1000
+            minimum: 1
+            maximum: 1000
+          description: 'Number of events to return (default and max 1000)'
+        -
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: 'Number of rows to skip'
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: array, items: {type: object}}
         '401':
           description: Unauthorized
         '500':
           description: 'Internal server error'
+      description: 'Legacy list: a plain array, newest first, of at most 1000 events per request. Use GET /v1/event-logs for pages with a total and sorting.'
   /logger/logs:
     get:
       tags:
@@ -22630,13 +22667,55 @@ paths:
       security:
         -
           bearerAuth: []
+      parameters:
+        -
+          in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 1000
+          description: 'Number of notifications to return (default 50, max 1000)'
+        -
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: 'Number of rows to skip'
+        -
+          in: query
+          name: is_read
+          required: false
+          schema:
+            type: boolean
+          description: 'Filter by read state'
+        -
+          in: query
+          name: type
+          required: false
+          schema:
+            type: string
+          description: 'Filter by notification type'
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: array, items: {type: object}}
         '401':
           description: Unauthorized
         '500':
           description: 'Internal server error'
+      description: 'Legacy list: a plain array, newest first. Use GET /v1/notifications for pages with a total.'
   /notifications/summary:
     get:
       tags:
@@ -25684,6 +25763,51 @@ paths:
         -
           bearerAuth: []
       description: 'Requires role: Admin or SuperAdmin'
+      parameters:
+        -
+          in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 200
+          description: 'Page size (default 50, max 200)'
+        -
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: 'Number of rows to skip'
+        -
+          in: query
+          name: entity_type
+          required: false
+          schema:
+            type: string
+          description: 'Filter by entity type'
+        -
+          in: query
+          name: entry_type
+          required: false
+          schema:
+            type: string
+            enum:
+              - event_log
+              - change_history
+              - notification
+          description: 'Filter by ledger entry type'
+        -
+          in: query
+          name: user_name
+          required: false
+          schema:
+            type: string
+          description: 'Filter entries by user first or last name across the whole ledger'
       responses:
         '200':
           description: Success
@@ -25734,6 +25858,13 @@ paths:
               - event_log
               - change_history
           description: 'Only entries of this kind'
+        -
+          name: user_name
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 'Only entries of users whose first or last name contains this text'
       responses:
         '200':
           description: 'CSV file attachment (audit-ledger-YYYY-MM-DD.csv)'
@@ -33024,3 +33155,822 @@ paths:
       tags:
         - 'SSO Config'
       operationId: sendSSOOptions
+  /v1/agent-skills:
+    get:
+      summary: 'List agent skills'
+      description: 'The skills the caller may see, by name, each as { id, name, owner, status, description, current_version, open_version, agent_count, retired_at, updated_at }. status is approved, in_review, draft or retired. open_version is the skill''s draft or version in review, and null when there is none or the caller may not see it. Drafts are listed for their owner, their creator, agentDiscovery.admin and agentSkill.audit only. Retired skills are left out unless status is retired or agent is given.'
+      parameters:
+        -
+          name: search
+          in: query
+          required: false
+          description: 'Text in the name or description'
+          schema:
+            type: string
+        -
+          name: status
+          in: query
+          required: false
+          description: 'Only skills in this state'
+          schema:
+            type: string
+            enum:
+              - approved
+              - in_review
+              - draft
+              - retired
+        -
+          name: owner
+          in: query
+          required: false
+          description: 'User id of the owner'
+          schema:
+            type: integer
+        -
+          name: agent
+          in: query
+          required: false
+          description: 'Id of an agent that uses the skill'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid filter'
+        '401':
+          description: Unauthorized
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: listAgentSkills
+      security:
+        -
+          bearerAuth: []
+    post:
+      summary: 'Create an agent skill'
+      description: 'Creates a skill, owned by the caller, with version 1 as a draft. tools holds up to 100 names of up to 255 characters; blank ones and repeats are dropped. source_url takes http and https only. Needs agentSkill.write or agentDiscovery.admin. Returns the skill, as GET /v1/agent-skills/{id} does.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - description
+                - content
+              properties:
+                name:
+                  type: string
+                  maxLength: 255
+                description:
+                  type: string
+                  maxLength: 1024
+                content:
+                  type: string
+                  maxLength: 100000
+                source_url:
+                  type: string
+                  maxLength: 2000
+                  nullable: true
+                tools:
+                  type: array
+                  items: {type: string, maxLength: 255}
+                  maxItems: 100
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: 'A field error ({ message, errors: [{ field, message }] })'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '409':
+          description: 'An approved or retired skill already uses the name'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: createAgentSkill
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}':
+    get:
+      summary: 'Get an agent skill'
+      description: 'The skill as { id, name, owner, created_by, created_at, updated_at, current_version_id, retired_at, retired_by, versions, agents, allowed, approve_blocked_reason? }. People are { id, name } or null, agents are { id, display_name }. versions is newest first; each has id, version, status, description, content, source_url, tools, decided_by and decided_at. The skill''s owner, its creator, agentDiscovery.admin and agentSkill.audit also get the draft or version in review, and revision, decision_note, created_by, created_at, updated_by, updated_at, submitted_by and submitted_at on each version; everyone else gets the approved versions only. allowed lists what the caller may do now: edit, submit, withdraw, discard, approve, send_back, new_version, rename, change_owner, set_agents, retire, restore, view_history. approve_blocked_reason is second_person when only the second approver setting stops the caller. 404 is the same for a hidden skill and a missing one.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid skill or version ID'
+        '401':
+          description: Unauthorized
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: getAgentSkill
+      security:
+        -
+          bearerAuth: []
+    patch:
+      summary: 'Rename an agent skill or change its owner'
+      description: 'Send name, owner_id or both. The owner or creator may rename until the first approval; after that, and for the owner, agentDiscovery.admin is needed. The new owner must be a member of the organization. A rename raises the revision of a version in review.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 255
+                owner_id:
+                  type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'A field error, or the owner is not a member'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'The skill is retired, or an approved or retired skill already uses the name'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: updateAgentSkill
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/history':
+    get:
+      summary: 'Get the change history of an agent skill'
+      description: 'One page of changes, newest first, as { data, hasMore, total }. For the skill''s owner, its creator, agentDiscovery.admin and agentSkill.audit; everyone else gets 404.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+        -
+          name: limit
+          in: query
+          required: false
+          description: 'Entries per page, up to 500 (default 100)'
+          schema:
+            type: integer
+        -
+          name: offset
+          in: query
+          required: false
+          description: 'Entries to skip'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid skill or version ID'
+        '401':
+          description: Unauthorized
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: getAgentSkillHistory
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/agents':
+    put:
+      summary: 'Set the agents that use a skill'
+      description: 'Replaces the whole list. The skill needs an approved version and must not be retired. A record of what is in use: it changes nothing on the agents. For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - agent_ids
+              properties:
+                agent_ids:
+                  type: array
+                  items: {type: integer}
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'An id is not an agent of the organization'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'The skill is retired or has no approved version'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: setAgentSkillAgents
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/versions':
+    post:
+      summary: 'Start a new version'
+      description: 'Adds a draft copied from the approved version, which stays current until the draft is approved. For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: 'Invalid skill or version ID'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'The skill is retired or already has a version that is not approved'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: startAgentSkillVersion
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/versions/{versionId}':
+    patch:
+      summary: 'Edit a draft'
+      description: 'Changes the fields that are sent. revision is the one the caller read. A save that changes nothing keeps the revision and the last editor. tools holds up to 100 names of up to 255 characters; blank ones and repeats are dropped. source_url takes http and https only. For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+        -
+          name: versionId
+          in: path
+          required: true
+          description: 'The version id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - revision
+              properties:
+                revision:
+                  type: integer
+                description:
+                  type: string
+                  maxLength: 1024
+                content:
+                  type: string
+                  maxLength: 100000
+                source_url:
+                  type: string
+                  maxLength: 2000
+                  nullable: true
+                tools:
+                  type: array
+                  items: {type: string, maxLength: 255}
+                  maxItems: 100
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'A field error'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'Not possible in the current state, or the version changed since the revision was read'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: updateAgentSkillDraft
+      security:
+        -
+          bearerAuth: []
+    delete:
+      summary: 'Discard a draft'
+      description: 'Deletes the draft, and the skill with it when that was its only version. revision is the one the caller read. Returns { skill_deleted }. For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+        -
+          name: versionId
+          in: path
+          required: true
+          description: 'The version id'
+          schema:
+            type: integer
+        -
+          name: revision
+          in: query
+          required: true
+          description: 'The revision of the draft the caller read'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid skill or version ID, or a missing or invalid revision'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'Not a draft, the skill is retired, or the draft changed since the revision was read'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: discardAgentSkillDraft
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/versions/{versionId}/submit':
+    post:
+      summary: 'Submit a draft for review'
+      description: 'For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+        -
+          name: versionId
+          in: path
+          required: true
+          description: 'The version id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - revision
+              properties:
+                revision:
+                  type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'revision is missing'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'Not possible in the current state, or the version changed since the revision was read'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: submitAgentSkillVersion
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/versions/{versionId}/withdraw':
+    post:
+      summary: 'Withdraw a version from review'
+      description: 'The version becomes a draft again. For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+        -
+          name: versionId
+          in: path
+          required: true
+          description: 'The version id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - revision
+              properties:
+                revision:
+                  type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'revision is missing'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'Not possible in the current state, or the version changed since the revision was read'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: withdrawAgentSkillVersion
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/versions/{versionId}/approve':
+    post:
+      summary: 'Approve a version'
+      description: 'Makes a version in review the current one. Needs agentDiscovery.admin. With the skill_second_approver_required setting on, whoever created, last edited, last renamed or submitted the version gets 403.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+        -
+          name: versionId
+          in: path
+          required: true
+          description: 'The version id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - revision
+              properties:
+                revision:
+                  type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'revision is missing'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller, or a second person has to approve'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'Not possible in the current state, or the version changed since the revision was read, or another approved or retired skill uses the name'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: approveAgentSkillVersion
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/versions/{versionId}/send-back':
+    post:
+      summary: 'Send a version back'
+      description: 'Returns a version in review to its author as a draft, with a note. Needs agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+        -
+          name: versionId
+          in: path
+          required: true
+          description: 'The version id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - revision
+                - note
+              properties:
+                revision:
+                  type: integer
+                note:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'revision or note is missing'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'Not possible in the current state, or the version changed since the revision was read'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: sendBackAgentSkillVersion
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/retire':
+    post:
+      summary: 'Retire an agent skill'
+      description: 'Hides an approved skill from the default list and blocks every change until it is restored. Its versions and agents are kept, and a version in review becomes a draft. Needs agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid skill or version ID'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'The skill is retired or has no approved version'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: retireAgentSkill
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/restore':
+    post:
+      summary: 'Restore a retired agent skill'
+      description: 'Needs agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid skill or version ID'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'The skill is not retired'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: restoreAgentSkill
+      security:
+        -
+          bearerAuth: []
+  /v1/event-logs:
+    get:
+      summary: 'Get one page of event logs'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {events: {type: array, items: {type: object}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}, hasMore: {type: boolean}}}
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: System'
+      operationId: getEventsPage
+      security:
+        -
+          bearerAuth: []
+      description: 'One page of the organization''s event logs with the total. The server sorts, so a sort covers every event; without one the newest come first.'
+      parameters:
+        -
+          in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 200
+          description: 'Page size (default 50, max 200)'
+        -
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: 'Number of rows to skip'
+        -
+          in: query
+          name: sort_by
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+              - event_type
+              - description
+              - user
+              - timestamp
+            default: timestamp
+          description: 'Column to sort by; user sorts by the user''s name'
+        -
+          in: query
+          name: sort_dir
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+            default: desc
+          description: 'Sort direction'
+  /v1/notifications:
+    get:
+      summary: 'Get one page of notifications'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {notifications: {type: array, items: {type: object}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}, hasMore: {type: boolean}}}
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Notifications'
+      operationId: getNotificationsPage
+      security:
+        -
+          bearerAuth: []
+      description: 'One page of the signed-in user''s notifications with the total, newest first.'
+      parameters:
+        -
+          in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 100
+          description: 'Page size (default 50, max 100)'
+        -
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: 'Number of rows to skip'
+        -
+          in: query
+          name: is_read
+          required: false
+          schema:
+            type: boolean
+          description: 'Filter by read state'
+        -
+          in: query
+          name: type
+          required: false
+          schema:
+            type: string
+          description: 'Filter by notification type'
+  /v1/auth/session:
+    get:
+      summary: 'Get Auth Session'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Auth'
+      operationId: getAuthSession
+      security:
+        -
+          bearerAuth: []

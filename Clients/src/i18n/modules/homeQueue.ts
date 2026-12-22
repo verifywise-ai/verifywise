@@ -96,6 +96,7 @@ export const de: Record<string, string> = {
   // Counts strip
   "Intake waiting": "Wartende Intake-Anfragen",
   "Agents to review": "Zu prüfende Agenten",
+  "Skills waiting for review": "Skills, die auf Prüfung warten",
   "AI on the record": "Erfasste KI",
   "Risks needing attention": "Risiken mit Handlungsbedarf",
   "Vendor reviews due": "Fällige Anbieterprüfungen",
@@ -199,6 +200,7 @@ export const fr: Record<string, string> = {
   // Counts strip
   "Intake waiting": "Demandes en attente",
   "Agents to review": "Agents à examiner",
+  "Skills waiting for review": "Compétences en attente d'examen",
   "AI on the record": "IA répertoriées",
   "Risks needing attention": "Risques nécessitant une action",
   "Vendor reviews due": "Revues de fournisseurs à faire",
@@ -300,6 +302,7 @@ export const es: Record<string, string> = {
   // Counts strip
   "Intake waiting": "Solicitudes en espera",
   "Agents to review": "Agentes por revisar",
+  "Skills waiting for review": "Habilidades pendientes de revisión",
   "AI on the record": "IA registrada",
   "Risks needing attention": "Riesgos que requieren atención",
   "Vendor reviews due": "Revisiones de proveedores pendientes",

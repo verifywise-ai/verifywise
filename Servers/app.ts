@@ -31,14 +31,14 @@ import { sequelize } from "./database/db";
 import redisClient from "./database/redis";
 import { requestMetricsMiddleware } from "./middleware/requestMetrics.middleware";
 import { getGatewayUrl } from "./utils/aiGatewayConfig";
+import { allowedCorsHostnames, checkCorsOrigin } from "./utils/corsOrigin.utils";
 
 const swaggerDoc = YAML.load("./swagger.yaml");
 
-const DEFAULT_HOST = "localhost";
-
 export function createApp(preRoutesMiddleware?: RequestHandler[]): express.Application {
   const app = express();
-  const host = process.env.HOST || DEFAULT_HOST;
+  // Read once: which hostnames' pages may call the API with the session cookies.
+  const corsHostnames = allowedCorsHostnames(process.env);
 
   // Trust the first reverse proxy (nginx) so req.ip, req.secure and
   // X-Forwarded-Proto are honored for rate limiting and cookie logic.
@@ -47,24 +47,11 @@ export function createApp(preRoutesMiddleware?: RequestHandler[]): express.Appli
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin) {
-          return callback(null, true);
-        }
-
-        try {
-          const originUrl = new URL(origin);
-          const requestHost = originUrl.hostname;
-
-          const allowedHosts = [host, "localhost", "127.0.0.1", "::1"];
-
-          if (allowedHosts.includes(requestHost)) {
-            return callback(null, true);
-          }
-
-          return callback(new Error("Not allowed by CORS"));
-        } catch (error) {
-          return callback(new Error("Invalid origin"));
-        }
+        const verdict = checkCorsOrigin(origin, corsHostnames);
+        if (verdict === "allowed") return callback(null, true);
+        return callback(
+          new Error(verdict === "invalid" ? "Invalid origin" : "Not allowed by CORS"),
+        );
       },
       credentials: true,
       allowedHeaders: [

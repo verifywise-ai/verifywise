@@ -26,6 +26,7 @@ JOB_ROUTES = [
     ("get", "/internal/risk/detection-orgs", None),
     ("post", "/internal/mcp/audit/cleanup", None),
     ("post", "/internal/mcp/audit/cleanup-approvals", None),
+    ("post", "/internal/mcp/tool-check", None),
     ("post", "/internal/retention/purge", {"organization_id": 1}),
     ("post", "/internal/log-integrity/seal", None),
 ]

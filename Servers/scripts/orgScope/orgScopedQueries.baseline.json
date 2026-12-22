@@ -560,13 +560,6 @@
     "sample": "SELECT * FROM mrm_thresholds WHERE ${clauses.join(\" AND \")} ORDER BY created_at DESC, id DESC"
   },
   {
-    "file": "utils/notification.utils.ts",
-    "fingerprint": "d429e44f11eaac6b",
-    "count": 1,
-    "table": "notifications",
-    "sample": "SELECT * FROM notifications WHERE ${whereConditions.join(\" AND \")} ORDER BY created_at DESC LIMIT :limit OFFSET :offset"
-  },
-  {
     "file": "utils/readiness.utils.ts",
     "fingerprint": "2dae5dd39e884c0b",
     "count": 1,

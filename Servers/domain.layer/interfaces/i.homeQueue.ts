@@ -47,6 +47,7 @@ export interface HomeQueueSourceResult {
 export type HomeQueueCountId =
   | "intakeWaiting"
   | "agentsToReview"
+  | "skillsToReview"
   | "aiOnRecord"
   | "untreatedRisks"
   | "vendorReviewsDue"

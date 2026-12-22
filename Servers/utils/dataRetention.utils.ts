@@ -47,6 +47,7 @@ export const AUDIT_RECORD_TABLES: ReadonlyArray<{ table: string; timestampColumn
   { table: "training_change_history", timestampColumn: "changed_at" },
   { table: "model_risk_change_history", timestampColumn: "changed_at" },
   { table: "dataset_change_histories", timestampColumn: "changed_at" },
+  { table: "agent_skill_change_history", timestampColumn: "changed_at" },
   { table: "ai_gateway_endpoint_change_history", timestampColumn: "changed_at" },
   { table: "ai_gateway_guardrail_change_history", timestampColumn: "changed_at" },
   { table: "fria_change_history", timestampColumn: "changed_at" },

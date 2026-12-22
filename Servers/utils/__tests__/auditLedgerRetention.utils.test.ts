@@ -1,4 +1,4 @@
-import { describe, it, expect, jest, beforeEach } from "@jest/globals";
+import { describe, it, expect, jest, beforeEach, afterEach } from "@jest/globals";
 
 jest.mock("../../database/db", () => ({
   sequelize: { query: jest.fn(), transaction: jest.fn() },
@@ -98,6 +98,73 @@ describe("pruneAuditLedgerBatch", () => {
     const batchSql = sqls()[indexOfSql("entry_hash")];
     expect(batchSql).toContain("id < :bound");
     expect(batchSql).toContain("LIMIT :batchSize");
+  });
+
+  describe("with the locked log copy on", () => {
+    const prior = process.env.LOG_EXPORT_ENABLED;
+    beforeEach(() => {
+      process.env.LOG_EXPORT_ENABLED = "true";
+    });
+    afterEach(() => {
+      if (prior === undefined) delete process.env.LOG_EXPORT_ENABLED;
+      else process.env.LOG_EXPORT_ENABLED = prior;
+    });
+
+    it("prunes nothing when the copy has no progress row", async () => {
+      answer([
+        ["ai_gateway_log_exports", []],
+        ["AS bound", [{ bound: 31 }]],
+        ["entry_hash", [{ id: 7, entry_hash: ANCHOR, n: 7 }]],
+      ]);
+      expect(await pruneAuditLedgerBatch(3, CUTOFF, 7)).toBe(0);
+      expect(indexOfSql("INSERT INTO audit_ledger_retention_checkpoints")).toBe(-1);
+      expect(indexOfSql("DELETE FROM audit_ledger")).toBe(-1);
+    });
+
+    it("reads progress after the lock and caps the candidates at exported_through", async () => {
+      answer([
+        ["ai_gateway_log_exports", [{ exported_through: "5" }]],
+        ["AS bound", [{ bound: 31 }]],
+        ["entry_hash", [{ id: 5, entry_hash: ANCHOR, n: 5 }]],
+      ]);
+      expect(await pruneAuditLedgerBatch(3, CUTOFF, 7)).toBe(5);
+      const progress = indexOfSql("ai_gateway_log_exports");
+      expect(progress).toBeGreaterThan(indexOfSql("pg_advisory_xact_lock"));
+      const progressSql = sqls()[progress];
+      expect(progressSql).toContain("log_type = 'audit_ledger'");
+      expect((query.mock.calls[progress][1] as any).replacements).toEqual({ organizationId: 3 });
+      const batch = indexOfSql("entry_hash");
+      expect(sqls()[batch]).toContain("id <= :exportedThrough");
+      expect((query.mock.calls[batch][1] as any).replacements.exportedThrough).toBe(5);
+      expect(indexOfSql("DELETE FROM audit_ledger")).toBeGreaterThan(batch);
+    });
+
+    it("holds for any spelling the AI Gateway reads as on", async () => {
+      process.env.LOG_EXPORT_ENABLED = "1";
+      answer([
+        ["ai_gateway_log_exports", []],
+        ["AS bound", [{ bound: 31 }]],
+        ["entry_hash", [{ id: 7, entry_hash: ANCHOR, n: 7 }]],
+      ]);
+      expect(await pruneAuditLedgerBatch(3, CUTOFF, 7)).toBe(0);
+      expect(indexOfSql("DELETE FROM audit_ledger")).toBe(-1);
+    });
+  });
+
+  it("does not read the copy's progress or cap candidates when the copy is off", async () => {
+    const prior = process.env.LOG_EXPORT_ENABLED;
+    delete process.env.LOG_EXPORT_ENABLED;
+    try {
+      answer([
+        ["AS bound", [{ bound: 31 }]],
+        ["entry_hash", [{ id: 7, entry_hash: ANCHOR, n: 7 }]],
+      ]);
+      expect(await pruneAuditLedgerBatch(3, CUTOFF, 7)).toBe(7);
+      expect(indexOfSql("ai_gateway_log_exports")).toBe(-1);
+      expect(sqls()[indexOfSql("entry_hash")]).not.toContain("exportedThrough");
+    } finally {
+      if (prior !== undefined) process.env.LOG_EXPORT_ENABLED = prior;
+    }
   });
 
   it("keeps the newest row when every row is old (bound falls back to MAX(id))", async () => {

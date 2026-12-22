@@ -25,7 +25,7 @@ export const governingToolCallsContent: ArticleContent = {
       { text: 'Call GET /v1/mcp/approvals/{approval_id}/status with your agent key.' },
       { text: 'When the status is approved, run the tool.' },
       { text: 'When the status is denied, do not run it.' },
-      { text: 'When the status is expired, the window passed with no decision; treat it as a block.' },
+      { text: 'When the status is expired, the window passed with no decision, or the approval has ended; treat it as a block and make the call again if it is still needed.' },
     ]},
     { type: 'paragraph', text: 'On the MCP proxy path the same information comes back as a JSON-RPC error with code -32001, carrying the approval id, poll endpoint and expiry in error.data.' },
     { type: 'heading', id: 'monitor-only', level: 2, text: 'Monitor only mode' },

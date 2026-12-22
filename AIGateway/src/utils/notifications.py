@@ -62,6 +62,12 @@ async def _send_notification(payload: dict[str, Any]) -> Optional[bool]:
         return False
 
 
+def _send_in_background(payload: dict[str, Any]) -> None:
+    task = asyncio.create_task(_send_notification(payload))
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
 # Entity key -> (label shown to admins, frontend path, button label). The
 # backend's notifyConfigChange turns a path into a full link with FRONTEND_URL.
 _CONFIG_ENTITIES: dict[str, tuple[str, str, str]] = {
@@ -73,6 +79,7 @@ _CONFIG_ENTITIES: dict[str, tuple[str, str, str]] = {
     "guardrail_logs": ("Guardrail logs", "/ai-gateway/logs?tab=guardrails", "View logs"),
     "prompt": ("Prompt", "/ai-gateway/prompts", "View prompts"),
     "mcp_server": ("MCP server", "/ai-gateway/mcp/servers", "View MCP servers"),
+    "mcp_tool": ("MCP tool", "/ai-gateway/mcp/tools", "View MCP tools"),
     "mcp_agent_key": ("Agent key", "/ai-gateway/mcp/agent-keys", "View agent keys"),
     "mcp_guardrail": ("Agent Control guardrail", "/ai-gateway/mcp/guardrails", "View guardrails"),
     "mcp_approval": ("Approval request", "/ai-gateway/mcp/approvals", "View approvals"),
@@ -97,6 +104,7 @@ _EMAIL_EVENTS: frozenset[tuple[str, str]] = frozenset({
     ("mcp_server", "deleted"),
     ("mcp_server", "submitted"),
     ("mcp_server", "rejected"),
+    ("mcp_server", "tool_change_mode_changed"),
     ("guardrail", "deleted"),
     ("guardrail", "disabled"),
     ("mcp_guardrail", "deleted"),
@@ -142,14 +150,30 @@ async def notify_config_change(
 
     Returns without waiting: the backend emails every admin before it replies,
     so awaiting it would hold up the admin request that made the change."""
-    task = asyncio.create_task(_send_notification({
+    _send_in_background({
         "type": "config_change",
         "organization_id": organization_id,
         "changed_by_user_id": changed_by_user_id,
         "event": event,
-    }))
-    _background.add(task)
-    task.add_done_callback(_background.discard)
+    })
+
+
+async def notify_tool_definitions(
+    organization_id: int,
+    exclude_user_id: Optional[int],
+    payload: dict[str, Any],
+) -> None:
+    """Tell the organization's Admins, except ``exclude_user_id``, that an MCP
+    server offers new or changed tools. ``payload`` holds server_id, server_name,
+    tools (name, state, held) and more, the number of tools not listed.
+
+    Returns without waiting, for the reason given in notify_config_change."""
+    _send_in_background({
+        "type": "tool_definitions_changed",
+        "organization_id": organization_id,
+        "exclude_user_id": exclude_user_id,
+        **payload,
+    })
 
 
 async def notify_budget_warning(

@@ -15,8 +15,6 @@ import {
   uploadAITrustCentreLogo,
   deleteAITrustCentreLogo,
 } from "../../../../application/repository/aiTrustCentre.repository";
-import { extractUserToken } from "../../../../application/tools/extractToken";
-import { getAuthToken } from "../../../../application/redux/auth/getAuthToken";
 import { useAuth } from "../../../../application/hooks/useAuth";
 import { useLogoFetch } from "../../../../application/hooks/useLogoFetch";
 import { OrganizationModel } from "../../../../domain/models/Common/organization/organization.model";
@@ -37,7 +35,7 @@ interface AlertState {
 }
 
 const Organization = () => {
-  const { organizationId } = useAuth();
+  const { organizationId, tenantId } = useAuth();
   const can = useCanCheck();
   const { fetchLogoAsBlobUrl } = useLogoFetch();
   const isEditingDisabled = !can("organization.admin");
@@ -105,10 +103,6 @@ const Organization = () => {
         setLogoLoading(true);
         setLogoLoadError(false); // Reset error state
         try {
-          const authToken = getAuthToken();
-          const tokenData = extractUserToken(authToken);
-          const tenantId = tokenData?.tenantId;
-
           if (tenantId) {
             const logoBlobUrl = await fetchLogoAsBlobUrl(tenantId);
             if (logoBlobUrl) {
@@ -130,7 +124,7 @@ const Organization = () => {
       setHasChanges(false);
       setLogoLoadError(false);
     }
-  }, [organizationId, fetchLogoAsBlobUrl]);
+  }, [organizationId, tenantId, fetchLogoAsBlobUrl]);
 
   // Handle organization name changes
   const handleOrganizationNameChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
@@ -172,10 +166,6 @@ const Organization = () => {
         const response = await uploadAITrustCentreLogo(file);
 
         if (response?.data?.logo) {
-          const authToken = getAuthToken();
-          const tokenData = extractUserToken(authToken);
-          const tenantId = tokenData?.tenantId;
-
           if (tenantId) {
             // Clear any existing logo URL before setting new one
             if (logoUrl && logoUrl.startsWith("blob:")) {
@@ -217,7 +207,7 @@ const Organization = () => {
         }
       }
     },
-    [fetchLogoAsBlobUrl, showAlert, clearLogoPreview],
+    [tenantId, fetchLogoAsBlobUrl, showAlert, clearLogoPreview],
   );
 
   // Logo removal handlers

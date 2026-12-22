@@ -24,6 +24,7 @@ import { OrganizationModel } from "../domain.layer/models/organization/organizat
 import { sequelize } from "../database/db";
 import { QueryTypes, Transaction } from "sequelize";
 import { createHash } from "crypto";
+import { invalidateAuthContextAfterCommit } from "./authContext.utils";
 
 /**
  * Generates a tenant hash from organization ID.
@@ -212,6 +213,12 @@ export const deleteOrganizationByIdQuery = async (
   id: number,
   transaction: Transaction,
 ): Promise<boolean> => {
+  // The delete cascades to the memberships, so every member's cached auth
+  // context for this organization has to go with it.
+  const members = await sequelize.query<{ user_id: number }>(
+    `SELECT user_id FROM organization_members WHERE organization_id = :id`,
+    { replacements: { id }, type: QueryTypes.SELECT, transaction },
+  );
   const result = await sequelize.query(`DELETE FROM organizations WHERE id = :id RETURNING *`, {
     replacements: { id },
     mapToModel: true,
@@ -219,5 +226,9 @@ export const deleteOrganizationByIdQuery = async (
     type: QueryTypes.DELETE,
     transaction,
   });
+  await invalidateAuthContextAfterCommit(
+    transaction,
+    members.map((member) => member.user_id),
+  );
   return result.length > 0;
 };

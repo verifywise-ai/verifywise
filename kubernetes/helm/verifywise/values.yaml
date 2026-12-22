@@ -77,6 +77,17 @@ aiGateway:
   logSealAnchor:
     secretName: ""
     secretKey: LOG_SEAL_ANCHOR_DATABASE_URL
+  # Lets a Google Vertex AI provider key without a service account key use the
+  # gateway pod's own Google Cloud identity (VERTEX_SERVER_IDENTITY_ENABLED).
+  # When on, Admins (and custom roles with the LLM keys permission) of every
+  # organization on the deployment can call Vertex AI as the gateway: use it
+  # for single-organization deployments. Turning it off stops the keys that
+  # rely on it.
+  vertexServerIdentity: false
+  # Kubernetes service account of the gateway pod, needed for GKE Workload
+  # Identity. The chart does not create it: it must exist in the release's
+  # namespace. Empty: the namespace's default service account.
+  serviceAccountName: ""
   # Scales the ai-gateway Deployment on CPU. Needs metrics-server in the
   # cluster. When enabled, replicas.aiGateway is ignored.
   autoscaling:
@@ -106,6 +117,74 @@ shadowAiSyslog:
   allowIpOnly: false
 
 # ---------------------------------------------------------------------------
+# Locked copy of sealed AI Gateway logs and the audit ledger
+# ---------------------------------------------------------------------------
+# A nightly CronJob copies new sealed log files and the audit ledger to a
+# bucket you own that has a retention lock (GCS Bucket Lock or S3 Object Lock).
+# Objects are only ever added, never replaced. Credentials come only from the
+# pod's service account (GKE Workload Identity or EKS IRSA); there are no key
+# values in this chart. Grant it write access (and no delete) on the bucket.
+logExport:
+  enabled: false
+  # gs://bucket[/prefix] or s3://bucket[/prefix]. Required when enabled.
+  bucketUrl: ""
+  schedule: "30 2 * * *"
+  # Upper bound of seals copied per run; the rest follow on the next runs.
+  maxSealsPerRun: 20000
+  # Upper bound of audit ledger entries copied per run, across organizations.
+  maxLedgerEntriesPerRun: 200000
+  # Use an existing service account, or set createServiceAccount to have the
+  # chart create one (named verifywise-log-export unless serviceAccountName is set).
+  serviceAccountName: ""
+  createServiceAccount: false
+  # Workload Identity: iam.gke.io/gcp-service-account: <name>@<project>.iam.gserviceaccount.com
+  # IRSA: eks.amazonaws.com/role-arn: arn:aws:iam::<account>:role/<role>
+  serviceAccountAnnotations: {}
+  # Uploader images, chosen by the bucket scheme. The S3 upload needs an
+  # AWS CLI version that supports --if-none-match on put-object. The cloud-sdk
+  # image is amd64 only, so the job needs an amd64 node.
+  uploaderImage:
+    gcs: google/cloud-sdk:596.0.1-slim
+    s3: amazon/aws-cli:2.44.5
+  # Scratch space for the export, kept in the pod.
+  scratchSizeLimit: 20Gi
+  backoffLimit: 2
+  # A run that takes longer than this (seconds) is stopped and counts as
+  # failed in Kubernetes; the app records no failure for it and shows its
+  # 36-hour "no copy" warning instead. With one run at a time, a hung upload would otherwise block every
+  # later run. Default 6 hours.
+  activeDeadlineSeconds: 21600
+
+# ---------------------------------------------------------------------------
+# SIEM export (off by default)
+# ---------------------------------------------------------------------------
+# A worker job every minute sends the audit events of every organization on
+# this deployment to the SIEM of whoever runs it: JSON lines on the worker's
+# stdout and, optionally, OTLP logs to a collector. Use it for a deployment
+# that serves one customer: every organization's events go to the same place.
+# See "Send audit events to your SIEM" in docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md.
+siemExport:
+  enabled: false
+  # JSON lines on the worker's stdout.
+  stdout: true
+  # OTLP logs endpoint, for example http://otel-collector:4318. Empty: off.
+  otlpEndpoint: ""
+  # Headers for the OTLP endpoint, "name=value,name2=value2". Stored in the
+  # chart secret (SIEM_EXPORT_OTLP_HEADERS) and read by the worker from there.
+  otlpHeaders: ""
+  # Send prompts as stored (after the organization's guardrail masking).
+  includePrompts: false
+  # Wait this long before sending a row, so a late commit is not skipped. The
+  # AI Gateway gets it too: its status counts only rows older than this.
+  lagSeconds: 120
+  # Per organization and source, per run.
+  maxRowsPerSource: 2000
+  maxRowsPerRun: 20000
+  maxSecondsPerRun: 45
+  # Where the first run starts: newest (nothing before the switch) or beginning.
+  startFrom: newest
+
+# ---------------------------------------------------------------------------
 # Public frontend URL
 # ---------------------------------------------------------------------------
 # The URL the user's browser hits (used in invite emails, notifications).
@@ -114,6 +193,11 @@ shadowAiSyslog:
 #   • cloud HTTP:     http://<ingress-external-ip>
 #   • cloud HTTPS:    https://your-domain.com
 frontendUrl: http://localhost
+
+# When frontendUrl is a domain, the API refuses browser requests from pages on
+# localhost. Set this to true only if you open the app through a local port
+# forward (kubectl port-forward) while frontendUrl stays the domain.
+corsAllowLocalhost: false
 
 # Cluster DNS domain, used for the backend address the frontend's nginx
 # proxies /api and /v1 to. Change it only if your cluster is not cluster.local.

@@ -62,12 +62,24 @@ class TestSettingsValidation:
 
     @pytest.mark.parametrize(
         "value",
-        [True, "30", 1.5, 0, -1, MAX_RETENTION_DAYS + 1],
+        [True, "30", 1.5, -1, MAX_RETENTION_DAYS + 1],
     )
     def test_rejects_values_outside_the_range(self, value):
         with pytest.raises(HTTPException) as exc:
             guardrails_crud._validate_settings_input({"mcp_audit_retention_days": value})
         assert exc.value.status_code == 400
+
+    def test_retention_zero_accepted(self, monkeypatch):
+        # 0 keeps the organization's logs indefinitely, whatever the floor.
+        monkeypatch.setattr(settings, "mcp_audit_retention_min_days", 14)
+        guardrails_crud._validate_settings_input({"mcp_audit_retention_days": 0})
+
+    def test_retention_below_floor_still_rejected(self, monkeypatch):
+        monkeypatch.setattr(settings, "mcp_audit_retention_min_days", 14)
+        with pytest.raises(HTTPException) as exc:
+            guardrails_crud._validate_settings_input({"mcp_audit_retention_days": 13})
+        assert exc.value.status_code == 400
+        assert "0 to keep indefinitely" in exc.value.detail
 
     def test_rejects_a_value_below_the_floor(self, monkeypatch):
         monkeypatch.setattr(settings, "mcp_audit_retention_min_days", 14)
@@ -174,6 +186,19 @@ class TestPerOrgCleanup:
         monkeypatch.setattr(mcp_audit_crud, "get_db", get_db)
         await delete_expired_audit_logs(default_days=default_days, min_days=7)
         assert executed[0][1]["default_days"] == default_days
+
+    async def test_zero_org_excluded_from_cleanup_sql(self, monkeypatch):
+        # An organization's own 0 keeps its logs indefinitely: it is never
+        # listed for pruning, and never raised to the floor.
+        get_db, executed = self._orgs_db([])
+        monkeypatch.setattr(mcp_audit_crud, "get_db", get_db)
+        await delete_expired_audit_logs(default_days=30, min_days=7)
+        assert "s.mcp_audit_retention_days IS DISTINCT FROM 0" in executed[0][0]
+
+        get_db, executed = _fake_delete_db([0])
+        monkeypatch.setattr(batch_delete, "get_db", get_db)
+        await delete_expired_approval_requests(default_days=30, min_days=7)
+        assert "s.mcp_audit_retention_days IS DISTINCT FROM 0" in executed[0][0]
 
     async def test_approvals_keep_pending_requests(self, monkeypatch):
         get_db, executed = _fake_delete_db([0])

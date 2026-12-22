@@ -38,6 +38,7 @@ jest.mock("../../constants/emailTemplates", () => ({
     TASK_ASSIGNED: "task-assigned.mjml",
     SHADOW_AI_ALERT: "shadow-ai-alert.mjml",
     ASSIGNMENT_NOTIFICATION: "assignment-notification.mjml",
+    REVIEW_REJECTED: "review-rejected.mjml",
   },
 }));
 
@@ -47,6 +48,7 @@ import {
   notifyUserAssigned,
   type AssignmentEntityContext,
   notifyEuAiActOrganizationAdded,
+  notifyReviewRejected,
 } from "../inAppNotification.service";
 import redisClient from "../../database/redis";
 import { sequelize } from "../../database/db";
@@ -202,6 +204,31 @@ describe("inAppNotification.service", () => {
   });
 
   describe("buildEntityUrl mapping", () => {
+    it("links a decision about an agent skill to the skill page, in the app and in the email", async () => {
+      mockQuery.mockResolvedValue([{ name: "Ada", email: "ada@example.com" }] as never);
+      const skill = {
+        type: NotificationEntityType.AGENT_SKILL,
+        id: 12,
+        name: "Read invoices",
+        projectName: "",
+      };
+      await notifyReviewRejected(1, 42, skill, "Sam Lee", "Name the source.", "https://app.test");
+
+      expect(mockCreateNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "Sam Lee requested changes on your agent skill: Read invoices",
+          entity_type: "agent_skill",
+          entity_id: 12,
+          action_url: "/agent-discovery/skills/12",
+        }),
+        1,
+      );
+      expect(mockSendEmailWithTemplate.mock.calls[0][3]).toMatchObject({
+        review_comment: "Name the source.",
+        entity_url: "https://app.test/agent-discovery/skills/12",
+      });
+    });
+
     // We test buildEntityUrl indirectly through the notification action_url
     // or by verifying behavior through the module's exports
 

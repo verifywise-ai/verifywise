@@ -2,7 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 import type { CopilotUsageCoverage } from "../../../../application/repository/copilotUsage.repository";
 import {
-  ADMIN_TOKEN,
+  ADMIN_SESSION,
   coverage,
   fakeCopilotUsageApi,
   refusal,
@@ -31,7 +31,7 @@ afterEach(() => {
 
 const show = (answer: () => object) => {
   fakeCopilotUsageApi({ "GET /coverage": answer });
-  return renderWithProviders(<CopilotOverview />, { preloadedAuth: { authToken: ADMIN_TOKEN } });
+  return renderWithProviders(<CopilotOverview />, { preloadedAuth: { session: ADMIN_SESSION } });
 };
 const ready = async (changes: Partial<CopilotUsageCoverage> = {}) => {
   const view = show(() => coverage(changes));
@@ -226,7 +226,7 @@ describe("usage", () => {
         }),
     });
     renderWithProviders(<CopilotOverview canOpenPrompts />, {
-      preloadedAuth: { authToken: ADMIN_TOKEN },
+      preloadedAuth: { session: ADMIN_SESSION },
     });
     await screen.findByText("Prompts checked");
     expect(charts()).toEqual([
@@ -379,7 +379,7 @@ it.each([
 ])("points to the Prompts tab only where there is one (%s, %i)", async (tab, count, text) => {
   fakeCopilotUsageApi({ "GET /coverage": () => coverage({ open_findings: count }) });
   renderWithProviders(<CopilotOverview canOpenPrompts={tab} />, {
-    preloadedAuth: { authToken: ADMIN_TOKEN },
+    preloadedAuth: { session: ADMIN_SESSION },
   });
   expect(await screen.findByText(text)).toBeInTheDocument();
 });

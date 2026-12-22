@@ -144,7 +144,7 @@ async def test_stats_exclude_decision_rows(monkeypatch):
         assert stmts
         for _, sql, params in stmts:
             assert "result_status <> ALL" in sql, fn.__name__
-            assert tuple(params["decision_statuses"]) == audit.DECISION_STATUSES
+            assert tuple(params["non_call_statuses"]) == audit.NON_CALL_STATUSES
 
 
 async def test_oversized_arguments_are_capped(monkeypatch):

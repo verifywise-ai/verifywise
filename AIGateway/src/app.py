@@ -34,6 +34,7 @@ from routers.mcp_approvals import router as mcp_approvals_router
 from routers.mcp_audit import router as mcp_audit_router
 from routers.mcp_runs import router as mcp_runs_router
 from routers.mcp_guardrails import router as mcp_guardrails_router
+from routers.mcp_tool_check import router as mcp_tool_check_router
 from routers.mcp_tools import router as mcp_tools_router
 from routers.mcp_tool_roles import router as mcp_tool_roles_router
 from routers.mcp_proxy import router as mcp_proxy_router
@@ -186,6 +187,7 @@ include_internal_router(app, mcp_agent_keys_router, tags=["MCP CRUD"])
 include_internal_router(app, mcp_servers_router, tags=["MCP CRUD"])
 include_internal_router(app, mcp_approvals_router, tags=["MCP CRUD"])
 include_internal_router(app, mcp_audit_router, tags=["MCP CRUD"])
+include_internal_router(app, mcp_tool_check_router, tags=["MCP CRUD"])
 include_internal_router(app, mcp_runs_router, tags=["MCP CRUD"])
 include_internal_router(app, mcp_guardrails_router, tags=["MCP CRUD"])
 include_internal_router(app, mcp_tools_router, tags=["MCP CRUD"])

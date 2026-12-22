@@ -22,7 +22,7 @@ interface AuditLedgerEntry {
   description?: string | null;
 }
 
-interface AuditLedgerHashPayload {
+export interface AuditLedgerHashPayload {
   id: number;
   entry_type: string;
   user_id: number | null;
@@ -39,16 +39,47 @@ interface AuditLedgerHashPayload {
 }
 
 /**
- * Compute a deterministic SHA-256 hash for an audit ledger entry.
- * Keys are sorted alphabetically for canonical form.
+ * The canonical text an audit ledger entry's hash covers: the payload as JSON
+ * with its keys sorted alphabetically. The locked copy exports this text, so a
+ * reader can check entry_hash = sha256(text) without the database.
  */
-export function computeEntryHash(payload: AuditLedgerHashPayload): string {
+export function entryHashText(payload: AuditLedgerHashPayload): string {
   const sorted: Record<string, unknown> = {};
   const payloadRecord = payload as unknown as Record<string, unknown>;
   for (const key of Object.keys(payloadRecord).sort()) {
     sorted[key] = payloadRecord[key];
   }
-  return createHash("sha256").update(JSON.stringify(sorted)).digest("hex");
+  return JSON.stringify(sorted);
+}
+
+/** Compute a deterministic SHA-256 hash for an audit ledger entry. */
+export function computeEntryHash(payload: AuditLedgerHashPayload): string {
+  return createHash("sha256").update(entryHashText(payload)).digest("hex");
+}
+
+/**
+ * The hash payload of a stored audit_ledger row, built the way verification
+ * reads it: values as the driver returns them, occurred_at as an ISO string,
+ * prev_hash without CHAR(64) padding.
+ */
+export function ledgerRowHashPayload(row: Record<string, any>): AuditLedgerHashPayload {
+  const occurredAt =
+    row.occurred_at instanceof Date ? row.occurred_at.toISOString() : String(row.occurred_at);
+  return {
+    id: row.id,
+    entry_type: row.entry_type,
+    user_id: row.user_id,
+    occurred_at: occurredAt,
+    event_type: row.event_type,
+    entity_type: row.entity_type,
+    entity_id: row.entity_id,
+    action: row.action,
+    field_name: row.field_name,
+    old_value: row.old_value,
+    new_value: row.new_value,
+    description: row.description,
+    prev_hash: row.prev_hash?.trim() ?? "",
+  };
 }
 
 /**
@@ -332,23 +363,7 @@ async function walkChain(
       }
 
       // Recompute hash from row data — canonicalize occurred_at to ISO string
-      const occurredAt =
-        row.occurred_at instanceof Date ? row.occurred_at.toISOString() : String(row.occurred_at);
-      const expectedHash = computeEntryHash({
-        id: row.id,
-        entry_type: row.entry_type,
-        user_id: row.user_id,
-        occurred_at: occurredAt,
-        event_type: row.event_type,
-        entity_type: row.entity_type,
-        entity_id: row.entity_id,
-        action: row.action,
-        field_name: row.field_name,
-        old_value: row.old_value,
-        new_value: row.new_value,
-        description: row.description,
-        prev_hash: rowPrevHash,
-      });
+      const expectedHash = computeEntryHash(ledgerRowHashPayload(row));
 
       if (rowEntryHash !== expectedHash) {
         return {

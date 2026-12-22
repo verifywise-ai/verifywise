@@ -50,9 +50,10 @@ specs matched by no project silently never run (#4617 item 1). Verify with
   with an **organizational** project (`is_organizational: true` +
   `framework: [2]` for ISO 42001) when the `/framework` page is the target.
 - `helpers/auth.helper.ts` → `loginAs`, `dismissOnboardingModals`.
-- Browser-side API calls (same pattern as `critical-journey.spec.ts`):
-  read the JWT from `localStorage["persist:root"] → auth.authToken` and
-  `fetch("/api/…", { headers: { Authorization: \`Bearer ${token}\` } })`.
+- Cookie-authenticated API calls (same pattern as `critical-journey.spec.ts`):
+  use Playwright's `page.request` (which shares the browser context's httpOnly
+  cookies). For `POST`/`PUT`/`PATCH`/`DELETE`, read the `csrfToken` cookie from
+  `page.context().cookies()` and send it as the `x-csrf-token` header.
 - Server-side API seeding: `factories/api.factory.ts` →
   `createApiContext` / `orgs` / `users.seedAdmin` / `projects` /
   `projectRisks` / `vendors` / `tasks` / `riskLinks`.
@@ -82,8 +83,8 @@ on the server — there is no API-reachable "0 items" state.
    `… has no … accessibility violations` using `helpers/axe.ts`
    (`analyzeCriticalAndSeriousViolations` + `summarizeViolations`) — it is
    grep-inverted out of `features` and runs once under `a11y`.
-3. Seed data through `factories/api.factory.ts` or browser-side
-   `fetch` with the persisted token — never through the UI when an API
+3. Seed data through `factories/api.factory.ts` or `page.request` with the
+   session's `x-csrf-token` header — never through the UI when an API
    exists (speed + stability).
 4. Run `npx playwright test --list` and confirm the new file appears under
    exactly the intended project(s).

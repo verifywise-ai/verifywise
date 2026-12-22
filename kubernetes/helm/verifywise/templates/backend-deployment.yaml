@@ -48,6 +48,10 @@ spec:
         - name: FRONTEND_URL
           valueFrom:
             configMapKeyRef: { name: verifywise-config, key: FRONTEND_URL }
+        {{- if .Values.corsAllowLocalhost }}
+        - name: CORS_ALLOW_LOCALHOST
+          value: "true"
+        {{- end }}
 
         - name: DB_HOST
           valueFrom:
@@ -172,6 +176,16 @@ spec:
           valueFrom:
             secretKeyRef: { name: {{ include "verifywise.secretName" . }}, key: SLACK_BOT_TOKEN, optional: true }
 
+        {{- if (.Values.logExport | default dict).enabled }}
+        - name: LOG_EXPORT_ENABLED
+          value: "true"
+        - name: LOG_EXPORT_BUCKET_URL
+          value: {{ .Values.logExport.bucketUrl | quote }}
+        {{- end }}
+        {{- if (.Values.siemExport | default dict).enabled }}
+        - name: SIEM_EXPORT_ENABLED
+          value: "true"
+        {{- end }}
         - name: SUPERADMIN_EMAIL
           valueFrom:
             secretKeyRef: { name: {{ include "verifywise.secretName" . }}, key: SUPERADMIN_EMAIL }

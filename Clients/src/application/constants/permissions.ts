@@ -20,6 +20,8 @@ const AUDIT: readonly BuiltinRoleName[] = ["Admin", "Editor", "Auditor"];
 const CONTRIBUTOR: readonly BuiltinRoleName[] = ["Admin", "Editor", "Reviewer"];
 /** Admins plus Reviewers, who sign off without editing (incident approval). */
 const APPROVER: readonly BuiltinRoleName[] = ["Admin", "Reviewer"];
+/** Admins plus Auditors, who read what is hidden from other roles. */
+const AUDITOR: readonly BuiltinRoleName[] = ["Admin", "Auditor"];
 /** A pure super admin (no organization) holds these too. */
 const SUPER: readonly BuiltinRoleName[] = ["Admin", "SuperAdmin"];
 
@@ -59,6 +61,8 @@ export const BUILTIN_UI_PERMISSIONS = {
   "policyTemplate.edit": EDITOR,
   "intakeForm.edit": EDITOR,
   "agentDiscovery.admin": ADMIN,
+  "agentSkill.write": EDITOR,
+  "agentSkill.audit": AUDITOR,
   "aiTrustIndex.admin": ADMIN,
   "groups.manage": ADMIN,
   "roles.manage": ADMIN,

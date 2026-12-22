@@ -185,6 +185,16 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     baseRoute: "/api/v1/policies/:id/clauses",
   },
   {
+    name: "agent_skills",
+    tables: [
+      "agent_skills",
+      "agent_skill_versions",
+      "agent_skill_links",
+      "agent_skill_change_history",
+    ],
+    baseRoute: "/api/v1/agent-skills",
+  },
+  {
     name: "training_assignments",
     tables: ["training_assignments"],
     baseRoute: "/api/v1/training/assignments",
@@ -494,6 +504,17 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     tables: ["saudi_naii_domains", "saudi_naii_domains__risks"],
     baseRoute: "/api/frameworks",
     testFile: "saudi-naii.isolation.test.ts",
+  },
+  {
+    // Alberta Protection of Privacy Act (bundled framework 31, organization
+    // wide). Its requirement rows and their risk junction are served only
+    // through the generic /api/frameworks impl routes, keyed by the
+    // organization's own projects_frameworks link, so a hand-written file
+    // covers both tables.
+    name: "alberta_popa_requirements",
+    tables: ["alberta_popa_requirements", "alberta_popa_requirements__risks"],
+    baseRoute: "/api/frameworks",
+    testFile: "alberta-popa.isolation.test.ts",
   },
   {
     // Slack extension connections. Every connection belongs to an

@@ -4,10 +4,13 @@ Monitor-only enforcement mode for Agent Control agent keys.
 An agent key with enforcement_mode = 'monitor' is evaluated against the same
 policies as an enforce key (guardrails and approval rules on both paths; the
 key's tool lists on the MCP proxy, and on the native hook when the key has
-apply_tool_lists_to_hook on; on the MCP proxy also a tool's requires_approval flag) but
-never blocked or paused: the call goes through and the audit row records what would have
-happened. Rate limits and the circuit breaker stay enforced, since they protect
-the gateway and upstream servers rather than express policy.
+apply_tool_lists_to_hook on; on the MCP proxy also a tool's requires_approval
+flag and the review state of its definition) but never blocked or paused: the
+call goes through and the audit row records what would have happened. The one
+exception is a tool whose definition was never approved: there is nothing
+approved to run, so it is refused for every key. Rate limits and the circuit
+breaker stay enforced, since they protect the gateway and upstream servers
+rather than express policy.
 
 Each would-be decision is an "outcome". A call can produce several; the audit
 row's result_status is the most severe one and every outcome is added to the
@@ -34,6 +37,7 @@ SOURCE_TOOL_ACL = "tool_acl"
 SOURCE_TOOL_REQUIRES_APPROVAL = "tool_requires_approval"  # tool flagged requires_approval (MCP proxy)
 SOURCE_TOOL_ROLE = "tool_role"  # the key's tool roles do not grant the tool (MCP proxy)
 SOURCE_SCHEMA = "schema"  # the call's arguments do not match the tool's input schema (MCP proxy)
+SOURCE_TOOL_DEFINITION = "tool_definition"  # the tool's current definition is not approved (MCP proxy)
 
 # Most severe first.
 _SEVERITY = (WOULD_BLOCK, WOULD_NEED_APPROVAL)

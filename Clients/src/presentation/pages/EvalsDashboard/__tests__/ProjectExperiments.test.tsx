@@ -6,6 +6,7 @@ import { deepEvalMocks, installBrowserStubs, resetDeepEvalMocks } from "./deepEv
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useLocation } from "react-router";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
+import { fakeSession } from "../../../../test/mocks/crossOrgGuard";
 import ProjectExperiments from "../ProjectExperiments";
 
 // TableFilter shows filter chips in phase 1 and the rule-builder popover in the
@@ -94,10 +95,7 @@ vi.mock("../NewExperimentModal", () => ({
 // ── Helpers & fixtures ──────────────────────────────────────────────────────
 
 /** Build a base64 JWT whose payload carries the given role name. */
-function makeToken(roleName: string): string {
-  const payload = { id: "1", roleName, organizationId: "1", tenantId: "t1" };
-  return `header.${btoa(JSON.stringify(payload))}.sig`;
-}
+const makeSession = (roleName: string) => fakeSession(1, 1, roleName);
 
 const baseConfig = {
   model: { name: "claude-sonnet-4-20250514", accessMethod: "anthropic" },
@@ -133,7 +131,7 @@ function renderExperiments(
 ) {
   return renderWithProviders(
     <ProjectExperiments projectId="proj-1" orgId="org-1" useCase="chatbot" {...props} />,
-    { preloadedAuth: { authToken: makeToken(role) } },
+    { preloadedAuth: { session: makeSession(role) } },
   );
 }
 
@@ -349,7 +347,7 @@ describe("ProjectExperiments", () => {
           <LocationProbe />
           <ProjectExperiments projectId="proj-1" orgId="org-1" useCase="chatbot" />
         </>,
-        { preloadedAuth: { authToken: makeToken("Admin") } },
+        { preloadedAuth: { session: makeSession("Admin") } },
       );
 
       fireEvent.click(await screen.findByText("row-click-exp-1"));

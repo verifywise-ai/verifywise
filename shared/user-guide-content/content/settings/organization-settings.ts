@@ -254,6 +254,20 @@ export const organizationSettingsContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'skill-second-approver',
+      level: 2,
+      text: 'Second person for skill approval',
+    },
+    {
+      type: 'paragraph',
+      text: 'In the **Features** section in Settings, turn on **Require a second person to approve skills** to stop people from approving their own work on agent skills. Whoever created, last edited, last renamed or submitted a skill version then cannot approve it, but an Admin can still send it back. The setting is off by default and applies at once, also to versions already in review. Only Admins can open this section.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Have at least two Admins before you turn it on. A single Admin cannot approve the skill versions they worked on. The **AI agents** article describes how skills are reviewed.',
+    },
+    {
+      type: 'heading',
       id: 'search-api-key',
       level: 2,
       text: 'Search API key for vendor research',
@@ -321,7 +335,7 @@ export const organizationSettingsContent: ArticleContent = {
         { bold: 'Audit records', text: 'Includes the audit ledger, event log, change history, AI Advisor actions and file access logs. They are kept indefinitely until you pick a period of 1, 2, 3, 5, 7 or 10 years. A daily cleanup then removes older records.' },
         { bold: 'AI Gateway logs', text: 'Guardrail and spend logs have their own periods. Turn on Delete automatically to remove old logs every day. It is off by default, and VerifyWise asks you to confirm before turning it on or shortening a period while it is on.' },
         { bold: 'Evidence files', text: 'The default retention policy for new files is set here; each file can set its own. Evidence files are archived, not deleted, when their retention ends: they are marked as expired and stay available under Expired files in the file manager.' },
-        { bold: 'Agent Control logs', text: 'Tool-call logs and decided approvals use the deployment default period until you set your own. Turn off Use the deployment default and enter a whole number of days, from the deployment\'s minimum (7 by default) up to 3650. A daily cleanup removes older records, and VerifyWise asks you to confirm before shortening the period.' },
+        { bold: 'Agent Control logs', text: 'Tool-call logs and decided approvals use the deployment default period until you set your own. Turn off Use the deployment default and enter a whole number of days, from the deployment\'s minimum (7 by default) up to 3650, or 0 to keep them indefinitely. A daily cleanup removes older records. VerifyWise asks you to confirm before shortening the period, including a change from 0 to a number of days.' },
         { bold: 'Other records', text: 'Model risk metrics and Shadow AI data can be changed here too. Server logs are set by your deployment and shown read only.' },
       ],
     },
@@ -427,6 +441,12 @@ export const organizationSettingsContent: ArticleContent = {
           articleId: 'role-configuration',
           title: 'Roles and permissions',
           description: 'Understand roles and permissions',
+        },
+        {
+          collectionId: 'ai-governance',
+          articleId: 'agent-discovery',
+          title: 'AI agents',
+          description: 'Review the skills your agents use',
         },
       ],
     },

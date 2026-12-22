@@ -6,6 +6,10 @@ import sendTeamsMessage from "./actions/sendTeamsMessage";
 import { withoutTeamsSecrets } from "../../utils/automation/teamsActionParams.utils";
 import { resolveProjectOwnerName } from "../../utils/project.utils";
 import logger from "../../utils/logger/fileLogger";
+import { readSiemConfig } from "../siemExport/config";
+import { createOutputs, SiemOutput } from "../siemExport/outputs";
+import { runSiemExport } from "../siemExport/runSiemExport.service";
+import { getDeploymentName } from "../../observability/otel";
 import { getAllOrganizationsQuery } from "../../utils/organization.utils";
 import { inOrganizationScope } from "../../utils/rlsScope.utils";
 import { sequelize } from "../../database/db";
@@ -71,6 +75,8 @@ import {
 // AI Gateway budget/risk/cleanup jobs call the gateway's internal API. These
 // can run for a while, so they get a longer timeout than request-path calls.
 const AI_GATEWAY_JOB_TIMEOUT_MS = 120_000;
+// The gateway starts no new server after 4 minutes of an MCP tool check.
+const AI_GATEWAY_TOOL_CHECK_TIMEOUT_MS = 300_000;
 
 function callAIGatewayJob(method: string, path: string): Promise<any> {
   return aiGatewayRequest(method, path, { timeoutMs: AI_GATEWAY_JOB_TIMEOUT_MS });
@@ -545,6 +551,25 @@ export async function handleWeeklyDigestJob() {
   }
 }
 
+// Built once per process and reused: the OTLP output keeps an exporter open.
+let siemOutputs: SiemOutput[] | null = null;
+
+async function handleSiemExportJob(): Promise<void> {
+  try {
+    const config = readSiemConfig();
+    if (!config.enabled) return;
+    if (!siemOutputs) siemOutputs = createOutputs(config);
+    const result = await runSiemExport(config, siemOutputs, getDeploymentName());
+    // Runs every minute: log only a run that sent something or recorded an error.
+    const sent = Object.values(result.sent).reduce((sum, n) => sum + n, 0);
+    if (sent > 0 || result.errors > 0) {
+      logger.info(`SIEM export: sent ${JSON.stringify(result.sent)}, ${result.errors} errors`);
+    }
+  } catch (err) {
+    logger.error(`SIEM export failed: ${err instanceof Error ? err.message : "unexpected error"}`);
+  }
+}
+
 export const createAutomationWorker = () => {
   const automationWorker = new Worker(
     "automation-actions",
@@ -707,6 +732,25 @@ export const createAutomationWorker = () => {
           } catch (err) {
             logger.error(`AI Gateway log seal failed: ${err}`);
           }
+        } else if (name === "ai_gateway_mcp_tool_check") {
+          try {
+            const result = await aiGatewayRequest("POST", "/internal/mcp/tool-check", {
+              timeoutMs: AI_GATEWAY_TOOL_CHECK_TIMEOUT_MS,
+            });
+            if (
+              result?.status === "busy" ||
+              result?.checked ||
+              result?.failed ||
+              result?.skipped_example ||
+              result?.notices
+            ) {
+              logger.info(`AI Gateway MCP tool check: ${JSON.stringify(result)}`);
+            }
+          } catch (err) {
+            logger.error(`AI Gateway MCP tool check failed: ${err}`);
+          }
+        } else if (name === "siem_export") {
+          await handleSiemExportJob();
         } else if (name === "proactive_risk_anomaly_detection") {
           await handleRiskAnomalyJob();
         } else if (name === "proactive_compliance_score_check") {

@@ -45,6 +45,8 @@ import { exportAuditLedger } from "../../../../application/repository/auditLedge
 import { triggerBrowserDownload } from "../../../utils/browserDownload.utils";
 import { pageOfLabel } from "../../../components/Table/pageOfLabel";
 import { radiusPx, palette as vwPalette } from "../../../themes/palette";
+import LockedCopyWarning from "../../../components/LockedCopyWarning";
+import { lockedCopyWarning } from "../../../../application/utils/lockedCopyStatus";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const SelectorVertical = (props: any) => <ChevronsUpDown size={16} {...props} />;
@@ -127,6 +129,9 @@ export default function AuditLedger() {
   } = useAuditLedger();
 
   const { t } = useTranslation();
+  const lockedCopy = verifyResult?.copy;
+  const copyWarning =
+    lockedCopy?.enabled && !lockedCopy.statusUnavailable ? lockedCopyWarning([lockedCopy]) : null;
   const [isExporting, setIsExporting] = useState(false);
   // Cancels a running export when the page unmounts, so it neither keeps
   // streaming nor downloads a file after the user has left.
@@ -142,6 +147,7 @@ export default function AuditLedger() {
         {
           entity_type: filters.entity_type || undefined,
           entry_type: filters.entry_type || undefined,
+          user_name: filters.searchUser.trim() || undefined,
         },
         controller.signal,
       );
@@ -305,6 +311,31 @@ export default function AuditLedger() {
             </Stack>
           </Stack>
 
+          {/* Locked copy in the customer's bucket: shown after a verify, when switched on */}
+          {lockedCopy?.enabled &&
+            (copyWarning ? (
+              <LockedCopyWarning warning={copyWarning} />
+            ) : (
+              <Typography
+                sx={{ fontSize: 13, color: theme.palette.text.secondary }}
+                data-testid="ledger-locked-copy"
+              >
+                {lockedCopy.statusUnavailable
+                  ? t("Could not read the copy status.")
+                  : lockedCopy.copiedThroughTime
+                    ? fill(t("Copied to your locked bucket through {time}."), {
+                        time: formatDate(new Date(lockedCopy.copiedThroughTime), {
+                          includeTime: true,
+                        }),
+                      })
+                    : lockedCopy.copiedEntryPruned
+                      ? t(
+                          "Copied to your locked bucket. Retention has since removed the newest copied entry.",
+                        )
+                      : t("Nothing copied yet.")}
+              </Typography>
+            ))}
+
           {/* Filters row */}
           <Stack direction="row" justifyContent="space-between" alignItems="center">
             <Stack direction="row" alignItems="center" sx={{ gap: "8px" }}>
@@ -446,7 +477,9 @@ export default function AuditLedger() {
                     >
                       {filters.searchUser ? (
                         <>
-                          Showing {entries.length} matching of {total.toLocaleString()} entries
+                          Showing {Math.min(page * rowsPerPage + 1, total)}–
+                          {Math.min((page + 1) * rowsPerPage, total)} of {total.toLocaleString()}{" "}
+                          matching entries
                         </>
                       ) : (
                         <>

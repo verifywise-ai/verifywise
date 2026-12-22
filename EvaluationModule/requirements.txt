@@ -7,11 +7,11 @@ pydantic>=2.14.4
 pyyaml>=6.0.4
 
 # Machine learning and fairness
-scikit-learn>=1.9.1
+scikit-learn>=1.10.0
 fairlearn>=0.15.0
 
 # Deep learning and transformers
-torch>=2.15.0,<3.0.0
+torch>=2.16.0,<3.0.0
 transformers>=5.17.0
 sentence-transformers>=6.3.0
 # huggingface-hub 1.16.3+ (and the whole 2.x line, e.g. 2.4.0) requires click>=8.4.2,
@@ -20,7 +20,7 @@ sentence-transformers>=6.3.0
 # supports click>=8.4.2. Every huggingface-hub 2.x release requires click>=8.4.2,
 # which also blocks datasets 5.1+ and transformers 5.19+ (5.19 needs
 # huggingface-hub>=1.31.0, 5.26 and later need >=2.4.0), so
-# dependabot PRs #5712 and #5715 are held until deepeval ships a
+# dependabot PRs #5712, #5715, #5799, and #5800 are held until deepeval ships a
 # click>=8.4.2-compatible release.
 huggingface-hub>=1.16.1,<1.16.3
 
@@ -43,7 +43,7 @@ python-dotenv>=1.2.4
 # LLM clients: cloud models run through the AI Gateway (httpx); openai is for
 # self-hosted and custom OpenAI-compatible endpoints, ollama for local models
 httpx>=0.29.0
-openai>=3.66.0
+openai>=3.72.0
 ollama>=0.6.5
 
 # DeepEval for comprehensive LLM evaluation

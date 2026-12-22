@@ -7,6 +7,9 @@ import palette from "../../../themes/palette";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
 
+/** What the gateway does when a server changes an approved tool. */
+export type ToolChangeMode = "hold" | "alert";
+
 export interface ServerForm {
   name: string;
   slug: string;
@@ -28,6 +31,7 @@ export interface ServerForm {
   aws_access_key_id: string;
   aws_secret_access_key: string;
   description: string;
+  on_tool_change: ToolChangeMode;
 }
 
 export interface AuthEditingServer {

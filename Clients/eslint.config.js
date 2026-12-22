@@ -37,6 +37,44 @@ export default tseslint.config(
           caughtErrorsIgnorePattern: "^_",
         },
       ],
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "styled-components",
+              message:
+                "Use Emotion via @mui/material/styles (`styled`) or the MUI `sx` prop (verifywise#4647 item 4).",
+            },
+            {
+              name: "@mui/styled-engine-sc",
+              message: "VerifyWise uses MUI's default Emotion styling engine.",
+            },
+            {
+              name: "@mui/x-charts",
+              message:
+                "Use the shared Recharts wrappers in presentation/components/Charts (verifywise#4647 item 4).",
+            },
+            {
+              name: "react-plotly.js",
+              message:
+                "Use the shared Recharts wrappers in presentation/components/Charts (verifywise#4647 item 4).",
+            },
+            {
+              name: "plotly.js-basic-dist",
+              message:
+                "Use the shared Recharts wrappers in presentation/components/Charts (verifywise#4647 item 4).",
+            },
+          ],
+          patterns: [
+            {
+              group: ["@mui/x-charts/*", "@mui/styled-engine-sc/*"],
+              message:
+                "Use MUI Emotion styling and the shared Recharts chart wrappers (verifywise#4647 item 4).",
+            },
+          ],
+        },
+      ],
       "no-restricted-syntax": [
         "warn",
 
