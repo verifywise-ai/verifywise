@@ -16,13 +16,14 @@
 
 - Work only in `/Users/gorkemcetin/verifywise-gateway-common`, branch `refactor/gateway-common-code`, created from `origin/develop`. Never touch `/Users/gorkemcetin/verifywise`.
 - The spec and this plan are not committed on this branch. They go public with PR 2.
-- No behaviour change: no new setting, migration, route, permission or screen text. Never edit an existing test to make it pass.
+- No behaviour change: no new setting (except the chart value of Task 7, whose default is today's), migration, route, permission or screen text. Never edit an existing test to make it pass.
 - Commit format `type(scope): description` with a body. No "Co-Authored-By" line, no AI attribution, no customer, prospect or competitor names.
 - Encryption: AES-256-GCM, random 12-byte nonce, 16-byte tag. A key is exactly 32 bytes and is never padded or defaulted by the new functions. Stored values made with `ENCRYPTION_KEY` keep opening.
 - Keys, prompts and decrypted text never appear in logs, errors or test output.
 - New gateway tests go in `AIGateway/tests/unit/` (CI runs that folder; other files need an entry in `.github/workflows/aigateway-checks.yml`).
 - Mark async gateway tests the way `tests/unit/test_unit_mcp_argument_worker.py` does.
-- Gateway tests, from `AIGateway/`: `DB_USER=test DB_PASSWORD=test DB_HOST=localhost DB_PORT=5432 DB_NAME=verifywise_test AI_GATEWAY_INTERNAL_KEY=test-internal-key-not-real ENCRYPTION_KEY='default-key-change-this-in-production-32chars!!' OPENAI_API_KEY=sk-test /Users/gorkemcetin/verifywise/AIGateway/venv/bin/python -m pytest <files> -q`. Below this is written `PYTEST <files>`.
+- The shared virtual environment lacks `google-auth`; it is installed in the folder `$EXTRA` that the dispatch names. Never install into the shared environment.
+- Gateway tests, from `AIGateway/`: `PYTHONPATH=$EXTRA DB_USER=test DB_PASSWORD=test DB_HOST=localhost DB_PORT=5432 DB_NAME=verifywise_test AI_GATEWAY_INTERNAL_KEY=test-internal-key-not-real ENCRYPTION_KEY='default-key-change-this-in-production-32chars!!' OPENAI_API_KEY=sk-test /Users/gorkemcetin/verifywise/AIGateway/venv/bin/python -m pytest <files> -q`. Below this is written `PYTEST <files>`.
 - Servers tests, from `Servers/`: `TZ=UTC ./node_modules/.bin/jest --maxWorkers=2 --runTestsByPath <files>`. Never `npx jest <pattern>`, never the sequelize CLI.
 - Clients tests, from `Clients/`: `npx vitest run --maxWorkers=2 <files>`.
 - Never read `.env` files. Never `git stash`, `reset --hard`, `restore`, `clean` or `checkout --`.
@@ -81,6 +82,7 @@ class PoolResult:
 
 def serve(conn, handle: Callable[[Any], Any], prepare: Optional[Callable[[], None]] = None) -> None
     # A worker process's loop. prepare() runs before the worker reports ready.
+    # Every answer is sent as (ok, value), so no handler value can look like a failure.
 def start_worker(target: Callable, startup_seconds: float = 60.0) -> Worker      # blocking
 class WorkerPool:
     size: int; org_cap: int; org_shares: dict; idle: asyncio.Queue; workers: set
@@ -120,6 +122,18 @@ async def test_a_payload_that_cannot_be_sent_leaves_the_worker_usable(pool):
     assert (await pool.run(1, lambda: 0, 5.0)).outcome is Outcome.UNSENDABLE
     assert (await pool.run(1, "a", 5.0)).outcome is Outcome.DONE
 
+async def test_an_answer_that_cannot_be_sent_back_is_a_failure(pool):
+    # _handle returns a lambda for "unpicklable"
+    before = _pids(pool)
+    assert (await pool.run(1, "unpicklable", 5.0)).outcome is Outcome.FAILED
+    assert (await pool.run(1, "a", 5.0)).outcome is Outcome.DONE
+    assert _pids(pool) == before
+
+async def test_a_worker_that_dies_during_a_job_is_replaced(pool):
+    # _handle calls os._exit(1) for "die"
+    assert (await pool.run(1, "die", 5.0)).outcome is Outcome.DIED
+    assert (await pool.run(1, "a", 5.0)).outcome is Outcome.DONE
+
 async def test_prepare_runs_before_the_worker_is_ready():
     # serve(conn, _handle_prepared, prepare=_prepare): _prepare sets a module global
     # that _handle_prepared returns.
@@ -131,7 +145,7 @@ async def test_two_pools_do_not_share_workers_and_stop_separately()
 ```
 
 - [ ] **Step 2: Run them.** `PYTEST tests/unit/test_unit_worker_pool.py`. Expected: `ModuleNotFoundError: services.worker_pool`.
-- [ ] **Step 3: Move the code.** `_Worker`, `_start_worker`'s body, `_exchange`, `_OrgShare`, `_Pool` and the shutdown sequence move to `worker_pool.py` with their comments. `serve` catches an exception from `handle` and answers FAILED; it logs only the exception's type. `mcp_argument_worker` keeps its constants, `_cooldowns`, `_log_unavailable`, `_pool_size`, `_worker_main` (which calls `serve`), `_start_worker()`, `_pool` and both public functions, and maps outcomes:
+- [ ] **Step 3: Move the code.** `_Worker`, `_start_worker`'s body, `_exchange`, `_OrgShare`, `_Pool` and the shutdown sequence move to `worker_pool.py` with their comments. `serve` ignores SIGINT as `_worker_main` does today. It catches an exception from `handle`, and an answer that cannot be pickled, and answers FAILED; it logs only the exception's type. `mcp_argument_worker` keeps its constants, `_cooldowns`, `_log_unavailable`, `_pool_size`, `_worker_main` (which calls `serve`), `_start_worker()`, `_pool` and both public functions, and maps outcomes:
 
 | Outcome | Answer | Also |
 |---|---|---|
@@ -139,10 +153,13 @@ async def test_two_pools_do_not_share_workers_and_stop_separately()
 | `TIMED_OUT` | `TIMED_OUT` | `_start_cooldown(tool_id)` |
 | `DIED`, `CLOSED` | `TIMED_OUT` | no cool-down |
 | `UNAVAILABLE` | `UNAVAILABLE` | `_log_unavailable()` |
+| `FAILED` | `FAILED`, warning "argument check raised an error" | cannot happen while the check's own handler catches everything |
 | `UNSENDABLE_DEEP` | `TOO_DEEP` | |
 | `UNSENDABLE` | `FAILED`, warning "arguments or schema cannot be sent to the worker" | |
 
 `RecursionError` and other exceptions of the check are still turned into `TOO_DEEP` and `FAILED` inside its own handler.
+
+A send that never finishes, because the worker stopped reading, counts as `TIMED_OUT`, with a cool-down, as today. `IDLE_WAIT_SECONDS` still covers the wait for the organization's share and for a worker together.
 
 - [ ] **Step 4: Run both suites, the second unedited.** `PYTEST tests/unit/test_unit_worker_pool.py tests/unit/test_unit_mcp_argument_worker.py tests/unit/test_unit_mcp_argument_schema.py tests/test_mcp_tool_roles_proxy.py`. Expected: all pass. `git diff --stat -- AIGateway/tests` lists only the new file.
 - [ ] **Step 5: Commit.** `refactor(gateway): make the argument check worker pool reusable`
@@ -181,7 +198,7 @@ def test_changed_or_short_data_is_refused()   # flip the last byte: InvalidTag; 
 def test_values_stored_before_still_open():
     # A literal made with the current encrypt() and the CI ENCRYPTION_KEY, pasted here
     # before encryption.py is changed.
-    assert decrypt(STORED_BEFORE) == "sk-example-value"
+    assert decrypt(STORED_BEFORE) == "stored before"
 ```
 
 - [ ] **Step 2: Run them.** `PYTEST tests/unit/test_unit_aes_gcm.py`. Expected: import error.
@@ -338,7 +355,7 @@ export async function readWithLedgerRecord<T>(options: {
 
 - [ ] **Step 1: Save today's output.** `helm template verifywise kubernetes/helm/verifywise > "$SCRATCH/before.yaml"`, as `.github/workflows/iac-scan.yml` does. `$SCRATCH` is a temporary folder outside the repository.
 - [ ] **Step 2: Implement** with `toYaml .Values.aiGateway.resources | nindent 10`. The comment above `workers` says today that raising the limits needs a fork of the chart: it now names this value. Add a README row.
-- [ ] **Step 3: Check.** The same command again, compared after parsing both files (key order may differ): no difference. With `--set aiGateway.resources.limits.memory=3Gi` only that value differs, and requests keep their defaults. `helm lint kubernetes/helm/verifywise` passes.
+- [ ] **Step 3: Check.** The same command again, compared after parsing both files: the AI Gateway Deployment is equal, and every other document except the Secret, whose values are random on every render, is equal too. Ignore `checksum/` annotations made from that Secret. With `--set aiGateway.resources.limits.memory=3Gi` only that value differs, and requests keep their defaults. `helm lint kubernetes/helm/verifywise` passes.
 - [ ] **Step 4: Commit.** `feat(helm): set the AI Gateway pod's resources from values`
 
 ### Task 8: Measure the redaction process
@@ -349,16 +366,18 @@ export async function readWithLedgerRecord<T>(options: {
 
 **Interfaces:**
 - Consumes: `WorkerPool`, `start_worker`, `serve` (Task 1), `as_masking_rules` (Task 4), `mask_text`.
-- Produces: `python scripts/measure_redaction.py [--without-redaction]`, printing one JSON object: `memory_mb` (peak of the container's cgroup, and of each process), `redaction_seconds` (median and maximum per text size), `guardrail_scan_ms` (p50, p95) and `calls_per_second`.
+- Produces: `python scripts/measure_redaction.py [--without-redaction]`, printing one JSON object: `memory_mb` (`peak`: the highest `anon` value of the container's `/sys/fs/cgroup/memory.stat`, read every 0.2 seconds; and the resident size of each process), `redaction_seconds` (median and maximum per text size), `guardrail_scan_ms` (p50, p95) and `calls_per_second`.
 
 How it works:
+- `memory.peak` is not used: it counts cached files, which the kernel gives back before it stops a pod, so it would make a pod that fits look full.
+- Everything outside `if __name__ == "__main__":` and functions stays free of `app` imports. A spawned worker imports the script again and would otherwise carry a second gateway, which the real one does not.
 - The main process imports `app`, without starting the server, and loads its own PII engine, so its memory is that of a real gateway. It runs guardrail scans of 2,000-character messages through `scan_text_async`, 5 a second.
 - One pool worker whose `prepare` loads the PII engine runs `mask_text` with a `pii` rule for PERSON, EMAIL_ADDRESS, PHONE_NUMBER, CREDIT_CARD, IBAN_CODE, IP_ADDRESS and US_SSN, one text at a time, without a pause.
 - Texts of 2,000, 20,000 and 200,000 characters are generated from a fixed seed: English sentences with made-up names, addresses at example.com and test card numbers. No real data.
-- One run takes about 60 seconds.
+- Loading is not timed. After it, one run takes about 60 seconds and handles each text size at least 3 times; when that takes longer, the run goes on until it has.
 
 - [ ] **Step 1: Write the script and run it locally** for 10 seconds, to see that it prints every field.
-- [ ] **Step 2: Build the image** from `AIGateway/Dockerfile` and run it with the script mounted: 1 CPU / 1 GiB, 1 CPU / 2 GiB, 2 CPU / 2 GiB and 2 CPU / 3 GiB, each with and without redaction. One run at a time, since runs side by side would disturb each other. A run the kernel stops for memory (exit 137) is a result, not an error.
+- [ ] **Step 2: Build the image** from `AIGateway/Dockerfile` and run it with the script mounted: 1 CPU / 1 GiB, 1 CPU / 2 GiB, 2 CPU / 2 GiB and 2 CPU / 3 GiB, each with and without redaction, twice. The two runs of one setting should agree within 10% on the scan's p95; run a third and take the median when they do not. One run at a time, since runs side by side would disturb each other. A run the kernel stops for memory (exit 137) is a result, not an error.
 - [ ] **Step 3: Judge.** The limits are set before the numbers are known. All three must hold in one of the sizes above:
 
 | Question | Limit |
