@@ -1,19 +1,37 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 
-let mockLang: "en" | "tr" = "en";
-const dict: Record<string, string> = { Hello: "Merhaba" };
-
-vi.mock("../../../i18n/domTranslator", () => ({
-  getLanguage: () => mockLang,
-  translateKey: (key: string) => (mockLang === "en" ? key : dict[key] || key),
-}));
+import i18n, { ensureI18nNamespacesForPath, i18nReady } from "../../../i18n/i18next";
+import { setLanguage } from "../../../i18n/domTranslator";
+import { storageService } from "../../../infrastructure/storage";
+import deCommon from "../../../i18n/__tests__/deCommon";
 
 import { useTranslation } from "../useTranslation";
 
+// A real key from the German common bundle whose translation differs from
+// the English source.
+const [KNOWN_KEY, KNOWN_DE] = Object.entries(deCommon).find(([key, value]) => key !== value) ?? [
+  "",
+  "",
+];
+
+const setLanguageDe = async () => {
+  // Engine + shim state persists across tests in this file: once German is
+  // active, later switches would take the reload branch of setLanguage.
+  if (i18n.language === "de") return;
+  await act(async () => {
+    const loaded = new Promise<void>((resolve) =>
+      window.addEventListener("vw:languagechange", () => resolve(), { once: true }),
+    );
+    setLanguage("de");
+    await loaded;
+  });
+};
+
 describe("useTranslation", () => {
-  beforeEach(() => {
-    mockLang = "en";
+  beforeAll(async () => {
+    storageService.set("language", "en");
+    await i18nReady;
   });
 
   it("returns the key unchanged when the active language is English", () => {
@@ -23,54 +41,44 @@ describe("useTranslation", () => {
     expect(result.current.t("Hello")).toBe("Hello");
   });
 
-  it("translates a known key when a non-English language is active", () => {
-    mockLang = "tr";
+  it("updates the language when setLanguage switches it", async () => {
     const { result } = renderHook(() => useTranslation());
 
-    expect(result.current.t("Hello")).toBe("Merhaba");
+    expect(result.current.lang).toBe("en");
+    await setLanguageDe();
+
+    expect(result.current.lang).toBe("de");
+    expect(i18n.language).toBe("de");
   });
 
-  it("falls back to the key when no translation exists", () => {
-    mockLang = "tr";
+  it("translates a known key when a non-English language is active", async () => {
     const { result } = renderHook(() => useTranslation());
+    await setLanguageDe();
+
+    expect(result.current.lang).toBe("de");
+    expect(result.current.t(KNOWN_KEY)).toBe(KNOWN_DE);
+  });
+
+  it("falls back to the key when no translation exists", async () => {
+    const { result } = renderHook(() => useTranslation());
+    await setLanguageDe();
 
     expect(result.current.t("Untranslated Key")).toBe("Untranslated Key");
   });
 
-  it("updates the language when a vw:languagechange event is dispatched", () => {
+  it("t() results update when a route namespace finishes loading", async () => {
     const { result } = renderHook(() => useTranslation());
+    await setLanguageDe();
 
-    expect(result.current.lang).toBe("en");
+    // "Preview suggested risk" lives in the vendors namespace, which is
+    // not loaded yet: the key passes through untranslated…
+    expect(result.current.t("Preview suggested risk")).toBe("Preview suggested risk");
 
-    act(() => {
-      window.dispatchEvent(new CustomEvent("vw:languagechange", { detail: { lang: "tr" } }));
+    await act(async () => {
+      await ensureI18nNamespacesForPath("/vendors");
     });
 
-    expect(result.current.lang).toBe("tr");
-  });
-
-  it("re-binds t when the active language's dictionary finishes loading", () => {
-    // The translator sets the language first and loads its dictionary after,
-    // then announces the load with an event for the same language.
-    mockLang = "tr";
-    const { result } = renderHook(() => useTranslation());
-    const before = result.current.t;
-
-    act(() => {
-      window.dispatchEvent(new CustomEvent("vw:languagechange", { detail: { lang: "tr" } }));
-    });
-
-    expect(result.current.lang).toBe("tr");
-    expect(result.current.t).not.toBe(before);
-  });
-
-  it("ignores events without a lang in the detail payload", () => {
-    const { result } = renderHook(() => useTranslation());
-
-    act(() => {
-      window.dispatchEvent(new CustomEvent("vw:languagechange", { detail: {} }));
-    });
-
-    expect(result.current.lang).toBe("en");
+    // …and once the namespace arrives, the hook re-renders with it loaded.
+    expect(result.current.t("Preview suggested risk")).toBe("Vorschau des vorgeschlagenen Risikos");
   });
 });
