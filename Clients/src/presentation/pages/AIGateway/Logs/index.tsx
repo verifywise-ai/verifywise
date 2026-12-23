@@ -39,6 +39,7 @@ import { getPaginationRowCount, setPaginationRowCount } from "../../../../applic
 import palette from "../../../themes/palette";
 import { radiusPx } from "../../../themes/palette";
 import { sectionTitleSx, useCardSx, formatEntityType } from "../shared";
+import { StoredPrompt } from "../StoredPrompt";
 import CustomizableSkeleton from "../../../components/Skeletons";
 import {
   displayFormattedDate,
@@ -54,11 +55,6 @@ const numberFormatter = new Intl.NumberFormat("en-US");
 
 type StatusFilter = "all" | "success" | "error";
 type SourceFilter = "all" | "playground" | "virtual-key";
-
-interface RequestMessage {
-  role: string;
-  content: unknown;
-}
 
 interface GatewayLog {
   id: number;
@@ -89,15 +85,6 @@ type LogBody =
   | { status: "error" }
   | { status: "loaded"; request_messages: unknown; response_text: string | null };
 
-function isMessageArray(value: unknown): value is RequestMessage[] {
-  return (
-    Array.isArray(value) &&
-    value.length > 0 &&
-    typeof (value[0] as Record<string, unknown>).role === "string" &&
-    (value[0] as Record<string, unknown>).content !== undefined
-  );
-}
-
 function formatDateHeader(dateStr: string): string {
   const date = new Date(dateStr);
   const now = new Date();
@@ -113,48 +100,6 @@ function formatDateHeader(dateStr: string): string {
 
 function getDayKey(dateStr: string): string {
   return new Date(dateStr).toDateString();
-}
-
-function ConversationView({ messages }: { messages: RequestMessage[] }) {
-  const roleLabelColor: Record<string, string> = {
-    system: palette.text.disabled,
-    user: palette.brand.primary,
-    assistant: palette.text.secondary,
-  };
-
-  return (
-    <Stack gap="8px">
-      {messages.map((msg, i) => (
-        <Box key={`${msg.role}-${i}`}>
-          <Typography
-            component="span"
-            sx={{
-              fontSize: 11,
-              fontWeight: 600,
-              color: roleLabelColor[msg.role] ?? palette.text.secondary,
-              textTransform: "capitalize",
-              display: "block",
-              mb: "4px",
-            }}
-          >
-            {msg.role}
-          </Typography>
-          <Box
-            sx={{
-              fontFamily: "monospace",
-              fontSize: 11,
-              whiteSpace: "pre-wrap",
-              wordBreak: "break-word",
-              color: palette.text.primary,
-              lineHeight: 1.6,
-            }}
-          >
-            {typeof msg.content === "string" ? msg.content : JSON.stringify(msg.content, null, 2)}
-          </Box>
-        </Box>
-      ))}
-    </Stack>
-  );
 }
 
 const STATUS_OPTIONS = [
@@ -207,22 +152,7 @@ function LogBodySection({ body }: { body: LogBody | undefined }) {
           >
             Request
           </Typography>
-          {isMessageArray(body.request_messages) ? (
-            <ConversationView messages={body.request_messages} />
-          ) : (
-            <Box
-              sx={{
-                fontFamily: "monospace",
-                fontSize: 11,
-                whiteSpace: "pre-wrap",
-                wordBreak: "break-all",
-                maxHeight: 200,
-                overflow: "auto",
-              }}
-            >
-              {JSON.stringify(body.request_messages, null, 2)}
-            </Box>
-          )}
+          <StoredPrompt messages={body.request_messages} />
         </Box>
       )}
 
