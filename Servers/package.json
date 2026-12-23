@@ -92,7 +92,7 @@
     "@types/passport-jwt": "^4.0.2",
     "@types/uuid": "^10.0.0",
     "ai": "^7.0.188",
-    "axios": "^1.21.1",
+    "axios": "^1.23.0",
     "bcrypt": "^6.0.0",
     "bullmq": "^6.7.10",
     "cookie-parser": "^1.4.7",
