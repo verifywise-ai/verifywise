@@ -1,19 +1,29 @@
 #!/usr/bin/env python3
 """Measure what masking text in a separate process costs the gateway.
 
-Usage: python scripts/measure_redaction.py [--without-redaction] [--seconds 60]
+Usage: python scripts/measure_redaction.py [--without-redaction] [--long-scans] [--seconds 60]
 
-This process loads the gateway's app (no server is started) and its PII engine,
-and runs guardrail scans of 2,000-character messages at a fixed 5 a second. One
-worker process with a PII engine of its own masks texts of 2,000, 20,000 and
-200,000 characters in turn, without a pause. --without-redaction starts no
-worker, for comparison.
+This process loads what a gateway holds in memory: the app (no server is
+started), its PII engine, and the tokenizers LiteLLM loads on the first token
+count for a GPT and for a Claude model. It then runs guardrail scans of
+2,000-character messages at a fixed 5 a second. One worker process with a PII
+engine of its own masks texts of 2,000, 20,000 and 200,000 characters in turn,
+without a pause. --without-redaction starts no worker, for comparison.
+
+--long-scans also scans 200,000-character messages in this process, one at a time
+without a pause, since the gateway scans a message whatever its length. It is for
+memory only: scan times are null, and the masking times are not to be compared
+with those of other runs. The peak depends on which phases of a long scan and of a
+long masking meet, so judge the highest peak of several runs, not their median.
 
 One JSON object is printed on stdout; everything else goes to stderr.
 
 * memory_mb.peak: highest "anon" value of the container's memory.stat, read every
-  0.2 s from before the app loads until the end. Null outside a container.
-  memory.peak is not used: it counts cached files, which the kernel gives back.
+  0.2 s from before the app loads until the end. Null outside a container. This is
+  the figure to judge. It includes the small process that reads it, whose own part
+  is memory_mb.sampler_anon.
+  memory_mb.container_peak_with_cache: the kernel's memory.peak, as a cross-check. It
+  also counts kernel memory and cached files, which the kernel gives back.
   memory_mb.resident: each process at the end. It counts library files too, and
   files that processes share are counted in each. 1 MB is 1024 * 1024 bytes.
 * redaction_seconds: per text size, from handing the text to the idle worker to
@@ -21,16 +31,21 @@ One JSON object is printed on stdout; everything else goes to stderr.
 * guardrail_scan_ms: from the time a scan was due, so waiting behind other scans
   counts. calls_per_second: scans finished per second of the measured window;
   below 5 means that the gateway did not keep up.
+* long_scans_finished: null without --long-scans.
 * machine_check_ms: a fixed piece of work, timed before and after the loads. When
   it differs between runs, something else was using the machine, and their times
   cannot be compared.
 * failures: scans and maskings that failed or ran out of time. They are in no
   other figure, so a run with failures looks faster than it was. oom_kills above
-  0 means that the kernel stopped a process, maybe only the worker.
+  0 means that the kernel stopped a process, maybe only the worker. NO_WORKER means
+  that a stopped worker could not be replaced, and masking ended there.
+
+Exit code: 0; 3 when the JSON lists any failure; 1 without JSON when the engines
+did not load. A container that the kernel stopped as a whole exits with 137.
 
 Loading and the first 5 seconds of load are not timed. The window lasts --seconds,
-or longer until each text size was masked 3 times. Both loads then go on until
-every scan that was due in the window is done.
+or longer until each text size was masked 3 times (and 3 long scans are done). Both
+loads then go on until every scan that was due in the window is done.
 
 No database, Redis or network is used. All texts are made up, from a fixed seed.
 The app refuses to load without these settings; use dummy values:
@@ -62,7 +77,6 @@ import random
 import statistics
 import subprocess
 import sys
-import threading
 import time
 from collections import Counter
 from pathlib import Path
@@ -71,6 +85,10 @@ SEED = 20261223
 SCANS_PER_SECOND = 5
 SCAN_CHARACTERS = 2_000
 SCAN_TEXTS = 200
+LONG_SCAN_CHARACTERS = 200_000
+LONG_SCAN_TEXTS = 10
+LONG_SCANS = 3
+TOKENIZER_MODELS = ("gpt-4o", "claude-sonnet-4-5")  # each loads a tokenizer of its own
 REDACTION_CHARACTERS = (2_000, 20_000, 200_000)
 REDACTION_TEXTS = 10  # different texts per size, used in turn
 REDACTIONS_PER_SIZE = 3
@@ -230,59 +248,125 @@ def read_counter(name: str, key: str) -> int | None:
     return None
 
 
-class MemorySampler(threading.Thread):
+# Runs in a process of its own: a thread here would wait behind the scans, and
+# would miss up to a second at a time. Reads until its stdin closes.
+SAMPLER_CODE = """
+import select, sys, time
+path, pause = sys.argv[1], float(sys.argv[2])
+peak = samples = 0
+gap = 0.0
+last = time.monotonic()
+while True:
+    with open(path) as file:
+        for line in file:
+            if line.startswith("anon "):
+                peak = max(peak, int(line.split()[1]))
+                break
+    now = time.monotonic()
+    gap = max(gap, now - last)
+    last = now
+    samples += 1
+    if select.select([sys.stdin], [], [], pause)[0]:
+        break
+print(peak, samples, gap)
+"""
+
+
+class MemorySampler:
+    """Finds the container's highest anon memory. Does nothing outside a container."""
+
     def __init__(self):
-        super().__init__(daemon=True)
         self.peak: int | None = None
         self.samples = 0
-        self.longest_gap = 0.0
-        self._finished = threading.Event()
-
-    def run(self) -> None:
-        last = time.monotonic()
-        while True:
-            anon = read_counter("memory.stat", "anon")
-            if anon is None:
-                return
-            now = time.monotonic()
-            self.longest_gap = max(self.longest_gap, now - last)
-            last = now
-            self.peak = max(self.peak or 0, anon)
-            self.samples += 1
-            if self._finished.wait(MEMORY_SAMPLE_SECONDS):
-                return
+        self.longest_gap: float | None = None
+        self.own_anon_mb: float | None = None
+        self.process = None
+        path = CGROUP / "memory.stat"
+        if path.exists():
+            self.process = subprocess.Popen(
+                [sys.executable, "-I", "-S", "-c", SAMPLER_CODE, str(path), str(MEMORY_SAMPLE_SECONDS)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                text=True,
+            )
 
     def stop(self) -> None:
-        self._finished.set()
-        self.join()
+        if self.process is None:
+            return
+        self.own_anon_mb = process_mb(self.process.pid, "RssAnon")
+        answer, _ = self.process.communicate()
+        if self.process.returncode != 0:
+            print("The memory sampler was stopped: no peak", file=sys.stderr)
+            return
+        peak, samples, gap = answer.split()
+        self.peak, self.samples, self.longest_gap = int(peak), int(samples), float(gap)
 
 
-def resident_mb(pid: int | None) -> float | None:
-    if pid is None:
-        return None
+def container_peak_mb() -> float | None:
     try:
-        status = Path(f"/proc/{pid}/status")
-        if status.exists():
-            kilobytes = next(
-                line.split()[1] for line in status.read_text().splitlines() if line.startswith("VmRSS")
-            )
-        else:
-            kilobytes = subprocess.run(
-                ["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True, check=True
-            ).stdout
-        return round(int(kilobytes) / 1024, 1)
-    except (OSError, StopIteration, ValueError, subprocess.SubprocessError):
+        return round(int((CGROUP / "memory.peak").read_text()) / MB, 1)
+    except (OSError, ValueError):
         return None
 
 
-# --- The two loads -----------------------------------------------------------
+def process_mb(pid: int, field: str) -> float | None:
+    """A memory field of /proc/<pid>/status, None where there is none (macOS)."""
+    try:
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith(f"{field}:"):
+                return round(int(line.split()[1]) / 1024, 1)
+    except OSError:
+        pass
+    return None
+
+
+def resident_mb(pid: int) -> float | None:
+    if Path("/proc").exists():
+        return process_mb(pid, "VmRSS")
+    try:
+        output = subprocess.run(
+            ["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True, check=True
+        ).stdout
+        return round(int(output) / 1024, 1)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+# --- What a gateway loads on its first calls ---------------------------------
+
+
+async def load_tokenizers() -> None:
+    """Count tokens for a GPT and a Claude model, and make one LiteLLM call with a
+    canned answer. The tokenizer files come with LiteLLM; nothing is downloaded."""
+    import litellm
+
+    from services.cost_service import estimate_prompt_cost
+
+    messages = [{"role": "user", "content": "Can you write a short summary of the report?"}]
+    before = resident_mb(os.getpid())
+    for model in TOKENIZER_MODELS:
+        # 0 is how the gateway's function answers an error.
+        if estimate_prompt_cost(model, messages) <= 0:
+            sys.exit(f"No prompt cost for {model}: its tokenizer may not be loaded")
+    await litellm.acompletion(
+        model=TOKENIZER_MODELS[0], messages=messages, mock_response="Yes.", api_key="not-a-real-key"
+    )
+    after = resident_mb(os.getpid())
+    print(f"Tokenizers loaded: gateway process {before} MB before, {after} MB after", file=sys.stderr)
+
+
+# --- The loads -----------------------------------------------------------
 
 
 class Run:
     """One measurement. Times are time.monotonic() seconds."""
 
-    def __init__(self, seconds: float):
+    def __init__(self, seconds: float, with_redaction: bool, long_scans: bool):
         self.seconds = seconds
+        self.masking = with_redaction  # False again when its worker is lost for good
+        self.long_scans = long_scans
+        self.long_scan_attempts = 0
+        self.finished_long_scans = 0
         self.window_start = 0.0
         self.window_end = math.inf
         self.scans_done = False
@@ -292,7 +376,7 @@ class Run:
         self.redaction_attempts: Counter = Counter()  # characters -> finished, well or not
         self.failed_redactions: Counter = Counter()  # outcome -> count
 
-    async def _scan(self, text: str, due: float) -> None:
+    async def _scan(self, text: str) -> bool:
         from services.guardrail_service import scan_text_async
 
         try:
@@ -303,8 +387,23 @@ class Run:
             failed = True
         if failed:
             self.failed_scans += 1  # also in the warm-up: no failure goes unseen
-        else:
+        return not failed
+
+    async def _timed_scan(self, text: str, due: float) -> None:
+        if await self._scan(text):
             self.scans.append((due, time.monotonic()))
+
+    async def long_scan_load(self, texts: list[str]) -> None:
+        while time.monotonic() < self.window_end:
+            text = texts[self.long_scan_attempts % len(texts)]
+            started = time.monotonic()
+            finished = await self._scan(text)
+            self.long_scan_attempts += 1
+            self.finished_long_scans += finished
+            print(
+                f"Long scan: {'done' if finished else 'failed'}, {time.monotonic() - started:.2f} s",
+                file=sys.stderr,
+            )
 
     async def scan_load(self, texts: list[str], begin: float) -> None:
         """Start a scan at every due time, however many still wait, then finish them."""
@@ -315,7 +414,7 @@ class Run:
             await asyncio.sleep(max(0.0, due - time.monotonic()))
             if due >= self.window_end:
                 break
-            tasks.append(asyncio.create_task(self._scan(texts[number % len(texts)], due)))
+            tasks.append(asyncio.create_task(self._timed_scan(texts[number % len(texts)], due)))
             number += 1
         await asyncio.gather(*tasks)
         self.scans_done = True
@@ -338,12 +437,24 @@ class Run:
                 self.redaction_attempts[size] += 1
                 if problem is None:
                     self.redactions.append((size, seconds))
+            if problem in ("DIED", "TIMED_OUT") and not self.scans_done:
+                # Not timed: waits for the replacement, whose first text is slow.
+                problem, _ = await redact(pool, texts[REDACTION_CHARACTERS[0]][0], rules)
+                if problem is not None:
+                    print(f"The masking worker was not replaced: {problem}", file=sys.stderr)
+                    self.failed_redactions["NO_WORKER"] += 1
+                    self.masking = False
+                    return
 
-    async def window(self, with_redaction: bool) -> None:
+    def _enough(self) -> bool:
+        masked = not self.masking or all(
+            self.redaction_attempts[size] >= REDACTIONS_PER_SIZE for size in REDACTION_CHARACTERS
+        )
+        return masked and (not self.long_scans or self.long_scan_attempts >= LONG_SCANS)
+
+    async def window(self) -> None:
         await asyncio.sleep(self.window_start + self.seconds - time.monotonic())
-        while with_redaction and any(
-            self.redaction_attempts[size] < REDACTIONS_PER_SIZE for size in REDACTION_CHARACTERS
-        ):
+        while not self._enough():
             await asyncio.sleep(0.1)
         self.window_end = time.monotonic()
 
@@ -383,7 +494,9 @@ def rounded(value: float | None, digits: int) -> float | None:
     return None if value is None else round(value, digits)
 
 
-async def measure(with_redaction: bool, seconds: float, sampler: MemorySampler) -> dict:
+async def measure(
+    with_redaction: bool, long_scans: bool, seconds: float, sampler: MemorySampler
+) -> dict:
     from services import presidio_engine
     from services.guardrail_service import as_masking_rules, preload_pii_engine
     from services.worker_pool import WorkerPool, start_worker
@@ -393,6 +506,7 @@ async def measure(with_redaction: bool, seconds: float, sampler: MemorySampler) 
     texts = {
         size: [make_text(rng, size) for _ in range(REDACTION_TEXTS)] for size in REDACTION_CHARACTERS
     }
+    long_texts = [make_text(rng, LONG_SCAN_CHARACTERS) for _ in range(LONG_SCAN_TEXTS)]
     masking_rules = as_masking_rules([pii_rule("block")])
 
     # Both engines load at the same time, as when a gateway starts.
@@ -415,15 +529,18 @@ async def measure(with_redaction: bool, seconds: float, sampler: MemorySampler) 
             if problem is not None:
                 kills = read_counter("memory.events", "oom_kill")
                 sys.exit(f"The masking worker did not start: {problem}, oom_kills {kills}")
+        await load_tokenizers()
         print("Engines loaded, measuring", file=sys.stderr)
 
         check_before = machine_check_ms()
-        run = Run(seconds)
+        run = Run(seconds, with_redaction, long_scans)
         begin = time.monotonic()
         run.window_start = begin + WARM_UP_SECONDS
-        loads = [run.scan_load(scan_texts, begin), run.window(with_redaction)]
+        loads = [run.scan_load(scan_texts, begin), run.window()]
         if pool is not None:
             loads.append(run.redaction_load(pool, texts, masking_rules))
+        if long_scans:
+            loads.append(run.long_scan_load(long_texts))
         await asyncio.gather(*loads)
 
         workers = [w.process.pid for w in pool.workers] if pool is not None else []
@@ -435,6 +552,7 @@ async def measure(with_redaction: bool, seconds: float, sampler: MemorySampler) 
     finally:
         if pool is not None:
             await pool.shutdown()
+    container_peak = container_peak_mb()
     sampler.stop()
 
     latencies = [(finished - due) * 1000 for due, finished in run.scans if due >= run.window_start]
@@ -453,6 +571,7 @@ async def measure(with_redaction: bool, seconds: float, sampler: MemorySampler) 
     return {
         "options": {
             "without_redaction": not with_redaction,
+            "long_scans": long_scans,
             "seconds": seconds,
             "warm_up_seconds": WARM_UP_SECONDS,
             "scans_per_second": SCANS_PER_SECOND,
@@ -465,17 +584,22 @@ async def measure(with_redaction: bool, seconds: float, sampler: MemorySampler) 
         "memory_mb": {
             "peak": rounded(sampler.peak / MB if sampler.peak is not None else None, 1),
             "samples": sampler.samples,
-            "longest_gap_seconds": round(sampler.longest_gap, 2),
+            "longest_gap_seconds": rounded(sampler.longest_gap, 2),
+            "sampler_anon": sampler.own_anon_mb,
+            "container_peak_with_cache": container_peak,
             "resident": resident,
         },
         "redaction_seconds": redaction_seconds,
-        "guardrail_scan_ms": {
+        "guardrail_scan_ms": None
+        if long_scans
+        else {
             "p50": rounded(percentile(latencies, 0.50), 1),
             "p95": rounded(percentile(latencies, 0.95), 1),
             "maximum": rounded(max(latencies, default=None), 1),
             "samples": len(latencies),
         },
-        "calls_per_second": round(in_window / window_seconds, 2),
+        "calls_per_second": None if long_scans else round(in_window / window_seconds, 2),
+        "long_scans_finished": run.finished_long_scans if long_scans else None,
         "failures": {
             "guardrail_scans": run.failed_scans,
             "redactions": dict(run.failed_redactions),
@@ -494,6 +618,7 @@ def positive_seconds(value: str) -> float:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Measure what masking text in a separate process costs.")
     parser.add_argument("--without-redaction", action="store_true", help="start no masking worker")
+    parser.add_argument("--long-scans", action="store_true", help="also scan long messages, for memory only")
     parser.add_argument("--seconds", type=positive_seconds, default=60.0, help="measured time (default 60)")
     args = parser.parse_args()
 
@@ -512,15 +637,16 @@ def main() -> None:
     sys.path.insert(0, str(source if source.is_dir() else Path.cwd()))
 
     sampler = MemorySampler()
-    sampler.start()
 
     # Loads the app and the protocol classes as the server does, without serving.
     import uvicorn
 
     uvicorn.Config("app:app").load()
 
-    result = asyncio.run(measure(not args.without_redaction, args.seconds, sampler))
+    result = asyncio.run(measure(not args.without_redaction, args.long_scans, args.seconds, sampler))
     print(json.dumps(result, indent=2), file=result_out, flush=True)
+    if any(result["failures"].values()):
+        sys.exit(3)
 
 
 if __name__ == "__main__":
