@@ -245,6 +245,7 @@
     "svgo": {},
     "css-what": "^8.1.0",
     "domutils": "^4.1.0",
-    "koa": "^3.3.1"
+    "koa": "^3.3.1",
+    "postcss-selector-parser": "^7.1.8"
   }
 }
