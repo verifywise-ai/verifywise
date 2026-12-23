@@ -1,6 +1,6 @@
 # Restricted raw-prompt store
 
-Date: 2026-12-22. Status: draft for approval, checked against `develop` after #5827. Size: large, in two pull requests (see Order of work).
+Date: 2026-12-22. Status: approved 2026-12-23, checked against `develop` after #5827. Size: large, in two pull requests (see Order of work).
 
 ## Intent
 
@@ -168,7 +168,7 @@ Left apart on purpose:
 1. **Common code.** The table above and the chart values, with no change in behaviour: the existing tests for MCP argument checks, tool-result masking, encryption, seals and the Copilot preview pass unchanged. Measuring the redaction process belongs here.
 2. **The store.** Everything else. The switch ships together with redaction and reading, so originals are never kept in a version where nobody can open them.
 
-## Decisions to approve
+## Decisions (all approved 2026-12-23)
 
 1. Off by default, per organization, and not possible without its own key.
 2. No built-in role can read originals. An Admin can give a custom role the permission, but cannot hold it and stay Admin.
