@@ -13,10 +13,11 @@ from typing import Optional
 from sqlalchemy import text
 
 from config import settings
+from crud.log_types import LOG_TYPES
 from database.db import get_db
 
 # The gateway's own log types; "audit_ledger" belongs to the backend.
-GATEWAY_LOG_TYPES = ("spend", "guardrail", "agent_control")
+GATEWAY_LOG_TYPES = tuple(LOG_TYPES)
 
 
 def _iso(value) -> Optional[str]:

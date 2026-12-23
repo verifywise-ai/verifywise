@@ -7,39 +7,24 @@ a0022); this module drives them. See docs/technical/domains/data-retention.md,
 
 import logging
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import text
 
 from config import settings
-from crud import log_export, log_seal_anchor
+from crud import log_export, log_seal_anchor, log_types
 from crud.purge import PartialPurgeError
 from database.db import get_db
 
 logger = logging.getLogger(__name__)
 
-# Log types and how long a row has to settle before it is sealed. An Agent
-# Control row is still completed after it is written (its tool result comes
-# from the agent's PostToolUse hook, after an approval if one is needed, and
-# approvals expire after 15 minutes), so it waits a day.
-SETTLE = {
-    "spend": timedelta(hours=1),
-    "guardrail": timedelta(hours=1),
-    "agent_control": timedelta(hours=24),
-}
+SETTLE = {log_type: spec.settle for log_type, spec in log_types.LOG_TYPES.items()}
 LOG_TYPES = tuple(SETTLE)
 
-# Rows per seal, and seals per organization and log type in one run. A seal
-# holds the organization's log lock exclusively while it hashes its rows, so
-# writers of those logs wait for at most one seal. Spend rows can carry whole
-# prompts and responses (the /v1 path stores them untruncated), so their
-# seals are smallest.
-SEAL_MAX_ROWS = {
-    "spend": 1_000,
-    "guardrail": 5_000,
-    "agent_control": 2_000,
-}
+# Rows per seal (why they differ: crud/log_types.py), and seals per
+# organization and log type in one run.
+SEAL_MAX_ROWS = {log_type: spec.seal_max_rows for log_type, spec in log_types.LOG_TYPES.items()}
 SEAL_MAX_CALLS = 500
 
 # A purge seals at most this many batches itself (it runs inside a request the
