@@ -821,11 +821,6 @@ export default function LogsPage() {
               <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
                 Every guardrail detection across all endpoints, newest first. A request with several matches has one row for each.
               </Typography>
-              {!isAdmin && (
-                <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
-                  Only Admins can see the matched text.
-                </Typography>
-              )}
 
               {grLoading ? (
                 <CustomizableSkeleton variant="rectangular" width="100%" height={200} />
@@ -882,7 +877,7 @@ export default function LogsPage() {
                         {formatEntityType(log.entity_type)}
                       </Typography>
                       <Typography sx={{ flex: 1.2, fontSize: 11, fontFamily: "monospace", color: palette.text.tertiary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {log.matched_text || "—"}
+                        {log.matched_text || (isAdmin ? "—" : "Restricted")}
                       </Typography>
                       <Typography sx={{ flex: 0.8, fontSize: 12, color: palette.text.tertiary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {log.endpoint_name || "—"}

@@ -163,11 +163,11 @@ describe("AIGateway - Logs, guardrail tab", () => {
   it("shows an Admin the matched text", async () => {
     await openGuardrailTab(true);
     expect(screen.getByText("ada@example.com")).toBeInTheDocument();
-    expect(screen.queryByText("Only Admins can see the matched text.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Restricted")).not.toBeInTheDocument();
   });
 
-  it("tells other roles why the matched text is missing", async () => {
+  it("shows other roles that the matched text is restricted", async () => {
     await openGuardrailTab(false);
-    expect(screen.getByText("Only Admins can see the matched text.")).toBeInTheDocument();
+    expect(screen.getByText("Restricted")).toBeInTheDocument();
   });
 });
