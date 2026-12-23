@@ -551,6 +551,35 @@ def mask_text_with_spans(
     return apply_mask_with_spans(text, detect_text(text, guardrail_rules, settings, strict=True), settings)
 
 
+def as_masking_rules(rules: list[dict], type_key: str = "guardrail_type") -> list[dict]:
+    """The PII and content filter rules of rules, every one set to mask, for
+    masking stored text. type_key: the key that holds a rule's type. The given
+    rules are not changed: they may be cached."""
+    masking_rules = []
+    for r in rules:
+        rule_type = r.get(type_key)
+        if rule_type not in ("pii", "content_filter"):
+            continue
+        cfg = dict(r.get("config") or {})
+        # Stored text has nothing left to block. Force every configured entity
+        # to "mask" so block-action rules still sanitize at rest instead of
+        # short-circuiting scan_text into a blocked result (which would return
+        # masked_text=None and leak the unmasked blob).
+        entities = cfg.get("entities")
+        if isinstance(entities, dict):
+            cfg["entities"] = {k: "mask" for k in entities}
+        masking_rules.append({
+            "id": r["id"],
+            "guardrail_type": rule_type,
+            "name": r["name"],
+            "config": cfg,
+            "scope": "output",
+            "action": "mask",
+            "is_active": True,
+        })
+    return masking_rules
+
+
 def scan_text(
     text: str,
     guardrail_rules: list[dict],
