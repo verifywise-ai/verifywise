@@ -230,7 +230,7 @@ Clients/src/
 - **Routes**: HTTP endpoint definitions
 - **Controllers**: Request handling, validation
 - **Services**: Business logic
-- **Utils**: Database queries (repository pattern)
+- **Utils**: Database queries (data-access layer; the repository pattern is retired per [ADR 0002](../adr/0002-retire-repository-pattern.md))
 - **Models**: Sequelize ORM definitions
 
 ### 4. Event-Driven Jobs
