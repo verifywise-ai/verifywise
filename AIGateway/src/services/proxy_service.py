@@ -560,8 +560,9 @@ async def _log_guardrail_detection(
         logger.error(f"Failed to log guardrail detection: {e}")
 
 
-# "function" is the deprecated functions API's equivalent of a tool result.
-_SCANNED_ROLES = ("user", "tool", "function")
+# The one role that is not scanned: the model's own output. Every other role,
+# known or not, is text the caller wrote or a tool returned.
+_UNSCANNED_ROLE = "assistant"
 
 # A detection's rule action ("block" | "mask") as stored in action_taken, the
 # values the guardrail stats count. A blocked message is never masked, so every
@@ -580,12 +581,14 @@ async def run_guardrails(
     messages: list[dict],
     endpoint_id: int,
     config: Optional[tuple] = None,
+    within: Optional[list[list[tuple[int, int]]]] = None,
 ) -> list[dict]:
     """
-    Scan user messages and tool results through guardrails. Returns
+    Scan every message but the assistant's through guardrails. Returns
     possibly-masked messages. Raises HTTPException(400) if any message is blocked.
 
-    Tool results (role "tool", or "function" from the deprecated functions API)
+    System and developer messages are scanned because the caller writes them and
+    often fills them with customer data. Tool results (role "tool", or "function" from the deprecated functions API)
     are scanned because that is where an agent's tools bring customer data into
     the conversation. Content may be a string or a list of content parts; each
     text part is scanned. Assistant turns, including their tool_calls, are the
@@ -593,6 +596,9 @@ async def run_guardrails(
 
     `config` is an optional pre-fetched (rules, settings) tuple so the caller can
     avoid a redundant get_guardrail_config fetch.
+
+    `within`, one list of (start, end) spans per message (string content), marks
+    values filled into a trusted text: only what they cause counts.
     """
     rules, guardrail_settings = config if config is not None else await get_guardrail_config(organization_id)
     if not rules:
@@ -604,9 +610,9 @@ async def run_guardrails(
         for r in rules
     ]
 
-    async def scan(text: str) -> str:
+    async def scan(text: str, **options) -> str:
         """Scan one text; log detections, raise on block, return the text to send."""
-        result = await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=guardrail_settings)
+        result = await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=guardrail_settings, **options)
 
         for detection in (result.detections or []):
             await _log_guardrail_detection(
@@ -630,12 +636,12 @@ async def run_guardrails(
 
     updated = list(messages)
     for i, msg in enumerate(updated):
-        if msg.get("role") not in _SCANNED_ROLES:
+        if msg.get("role") == _UNSCANNED_ROLE:
             continue
         content = msg.get("content")
 
         if isinstance(content, str):
-            scanned = await scan(content)
+            scanned = await (scan(content) if within is None else scan(content, within=within[i]))
             if scanned != content:
                 updated[i] = {**msg, "content": scanned}
         elif isinstance(content, list):

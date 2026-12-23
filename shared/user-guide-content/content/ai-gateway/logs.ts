@@ -131,7 +131,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Custom tags the caller attached to the request (e.g., `{"department": "engineering"}`), stored as JSON. Search doesn\'t look inside metadata. Requests sent with a virtual key show the key\'s ID, the key\'s own tags, the request\'s `metadata` and the end user (`end_user`) the request named.',
+      text: 'Custom tags the caller attached to the request (e.g., `{"department": "engineering"}`), stored as JSON. Search doesn\'t look inside metadata. Requests sent with a virtual key show the key\'s ID, the key\'s own tags, the request\'s `metadata` and the end user (`end_user`) the request named. For requests made inside VerifyWise, such as in the Playground, only Admins see the metadata. Metadata values that fill a prompt template are not stored there.',
     },
     {
       type: 'paragraph',

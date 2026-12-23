@@ -15,7 +15,6 @@ from sqlalchemy import text
 from database.db import get_db
 from config import settings as app_settings
 from services.guardrail_service import (
-    REDOS_SCAN_CAP,
     Detection,
     GuardrailScanError,
     apply_mask_with_spans,
@@ -23,6 +22,7 @@ from services.guardrail_service import (
     ScanResult,
     detect_text,
     run_on_scan_thread,
+    scan_windows,
     scan_text_async,
 )
 from utils.mcp_tool_content import extract_scannable_content
@@ -50,16 +50,16 @@ INJECTION_PATTERNS = [
 def _check_prompt_injection(input_text: str, strict: bool = False) -> list[str]:
     """Check text for common prompt injection patterns. Returns list of matched pattern names.
 
-    strict: check the whole text (the caller bounds its length) instead of
-    the first REDOS_SCAN_CAP characters, and let a pattern error propagate."""
+    strict: check the text in one run (the caller bounds its length) instead of
+    in windows, and let a pattern error propagate."""
     if not input_text:
         return []
-    # Limit scan length to prevent ReDoS (shared cap, same as the other matchers).
-    scan_text_str = input_text if strict or len(input_text) <= REDOS_SCAN_CAP else input_text[:REDOS_SCAN_CAP]
+    # Windows limit what one regex run reads (ReDoS guard, shared with the other matchers).
+    windows = [(0, len(input_text))] if strict else list(scan_windows(input_text))
     matched: list[str] = []
     for name, pattern in INJECTION_PATTERNS:
         try:
-            if pattern.search(scan_text_str):
+            if any(pattern.search(input_text, start, end) for start, end in windows):
                 matched.append(name)
         except Exception:
             if strict:
@@ -119,7 +119,7 @@ async def scan_tool_input(
     # Check for prompt injection patterns
     injection_rule = _injection_rule(mcp_rules)
     if injection_rule:
-        matched_patterns = _check_prompt_injection(input_text)
+        matched_patterns = await run_on_scan_thread(_check_prompt_injection, input_text)
         if matched_patterns:
             injection_action = injection_rule.get("action", "block")
             from services.guardrail_service import Detection

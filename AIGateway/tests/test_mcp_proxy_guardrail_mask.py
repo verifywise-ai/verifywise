@@ -549,8 +549,7 @@ class TestProxyMask:
         assert proxy_fakes.forwarded[0]["arguments"]["body"] == "a" * 30000 + " <EMAIL_ADDRESS> " + "b" * 30000
 
     async def test_a_match_past_55k_characters_is_masked(self, proxy_fakes, rules):
-        # The input scan reads the first REDOS_SCAN_CAP characters, so it does
-        # not see the ticket; the mask rule still applies to the whole value.
+        # Past what one regex run of the input scan reads (REDOS_SCAN_CAP).
         rules.rules = [TICKET_MASK, PII_MASK]
         value = "a" * 55000 + f" {TICKET} {EMAIL} tail"
         body = _body(await proxy.mcp_jsonrpc(_call({"body": value})))

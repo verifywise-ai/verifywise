@@ -329,7 +329,7 @@ async def test_a_vertex_fallback_refuses_a_link_too(routes, network, monkeypatch
 
 async def test_a_link_in_a_stored_prompt_is_refused(routes, network, monkeypatch):
     template = [{"role": "user", "content": [{"type": "file", "file": {"file_id": LINK}}]}]
-    monkeypatch.setattr(tenant_proxy, "build_final_messages", AsyncMock(return_value=template))
+    monkeypatch.setattr(tenant_proxy, "build_final_messages", AsyncMock(return_value=(template, {})))
     status, _ = await routes.post("/internal/chat", {"endpoint_slug": "v", "messages": MESSAGES})
     assert status == 400
     _assert_nothing_left(network)
