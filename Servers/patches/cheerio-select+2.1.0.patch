@@ -1,94 +1,29 @@
 diff --git a/node_modules/cheerio-select/lib/esm/index.js b/node_modules/cheerio-select/lib/esm/index.js
-index ea6c7f0..1eae026 100644
+index ea6c7f0..6991071 100644
 --- a/node_modules/cheerio-select/lib/esm/index.js
 +++ b/node_modules/cheerio-select/lib/esm/index.js
-@@ -1,6 +1,8 @@
+@@ -1,6 +1,9 @@
  import { parse, SelectorType, isTraversal } from "css-what";
  import { _compileToken as compileToken, prepareContext, } from "css-select";
- import * as DomUtils from "domutils";
-+// domutils 4 no longer re-exports isTag
+-import * as DomUtils from "domutils";
++import * as DomUtils4 from "domutils";
 +import { isTag } from "domhandler";
++// domutils 4 no longer re-exports isTag, which is used here and as an adapter
++const DomUtils = { ...DomUtils4, isTag };
  import * as boolbase from "boolbase";
  import { getDocumentRoot, groupSelectors } from "./helpers.js";
  import { isFilter, getLimit, } from "./positionals.js";
-@@ -82,7 +84,7 @@ function filterParsed(selector, elements, options) {
-     for (let i = 0; i < filteredSelectors.length && (found === null || found === void 0 ? void 0 : found.size) !== elements.length; i++) {
-         const filteredSelector = filteredSelectors[i];
-         const missing = found
--            ? elements.filter((e) => DomUtils.isTag(e) && !found.has(e))
-+            ? elements.filter((e) => isTag(e) && !found.has(e))
-             : elements;
-         if (missing.length === 0)
-             break;
-@@ -170,9 +172,9 @@ function findFilterElements(root, selector, options, queryForSelector, totalLimi
-      * pseudo.
-      */
-     const elemsNoLimit = sub.length === 0 && !Array.isArray(root)
--        ? DomUtils.getChildren(root).filter(DomUtils.isTag)
-+        ? DomUtils.getChildren(root).filter(isTag)
-         : sub.length === 0
--            ? (Array.isArray(root) ? root : [root]).filter(DomUtils.isTag)
-+            ? (Array.isArray(root) ? root : [root]).filter(isTag)
-             : queryForSelector || sub.some(isTraversal)
-                 ? findElements(root, [sub], options, limit)
-                 : filterElements(root, [sub], options);
-@@ -229,10 +231,10 @@ function findElements(root, sel, options, limit) {
- }
- function find(root, query, limit = Infinity) {
-     const elems = prepareContext(root, DomUtils, query.shouldTestNextSiblings);
--    return DomUtils.find((node) => DomUtils.isTag(node) && query(node), elems, true, limit);
-+    return DomUtils.find((node) => isTag(node) && query(node), elems, true, limit);
- }
- function filterElements(elements, sel, options) {
--    const els = (Array.isArray(elements) ? elements : [elements]).filter(DomUtils.isTag);
-+    const els = (Array.isArray(elements) ? elements : [elements]).filter(isTag);
-     if (els.length === 0)
-         return els;
-     const query = compileToken(sel, options);
 diff --git a/node_modules/cheerio-select/lib/index.js b/node_modules/cheerio-select/lib/index.js
-index 9366d71..235b102 100644
+index 9366d71..28309dd 100644
 --- a/node_modules/cheerio-select/lib/index.js
 +++ b/node_modules/cheerio-select/lib/index.js
-@@ -47,6 +47,8 @@ exports.select = exports.filter = exports.some = exports.is = exports.aliases =
+@@ -46,7 +46,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
+ exports.select = exports.filter = exports.some = exports.is = exports.aliases = exports.pseudos = exports.filters = void 0;
  var css_what_1 = require("css-what");
  var css_select_1 = require("css-select");
- var DomUtils = __importStar(require("domutils"));
-+// domutils 4 no longer re-exports isTag
-+var domhandler_1 = require("domhandler");
+-var DomUtils = __importStar(require("domutils"));
++// domutils 4 no longer re-exports isTag, which is used here and as an adapter
++var DomUtils = Object.assign({}, __importStar(require("domutils")), { isTag: require("domhandler").isTag });
  var boolbase = __importStar(require("boolbase"));
  var helpers_js_1 = require("./helpers.js");
  var positionals_js_1 = require("./positionals.js");
-@@ -137,7 +139,7 @@ function filterParsed(selector, elements, options) {
-     for (var i = 0; i < filteredSelectors.length && (found === null || found === void 0 ? void 0 : found.size) !== elements.length; i++) {
-         var filteredSelector = filteredSelectors[i];
-         var missing = found
--            ? elements.filter(function (e) { return DomUtils.isTag(e) && !found.has(e); })
-+            ? elements.filter(function (e) { return domhandler_1.isTag(e) && !found.has(e); })
-             : elements;
-         if (missing.length === 0)
-             break;
-@@ -232,9 +234,9 @@ function findFilterElements(root, selector, options, queryForSelector, totalLimi
-      * pseudo.
-      */
-     var elemsNoLimit = sub.length === 0 && !Array.isArray(root)
--        ? DomUtils.getChildren(root).filter(DomUtils.isTag)
-+        ? DomUtils.getChildren(root).filter(domhandler_1.isTag)
-         : sub.length === 0
--            ? (Array.isArray(root) ? root : [root]).filter(DomUtils.isTag)
-+            ? (Array.isArray(root) ? root : [root]).filter(domhandler_1.isTag)
-             : queryForSelector || sub.some(css_what_1.isTraversal)
-                 ? findElements(root, [sub], options, limit)
-                 : filterElements(root, [sub], options);
-@@ -290,10 +292,10 @@ function findElements(root, sel, options, limit) {
- function find(root, query, limit) {
-     if (limit === void 0) { limit = Infinity; }
-     var elems = (0, css_select_1.prepareContext)(root, DomUtils, query.shouldTestNextSiblings);
--    return DomUtils.find(function (node) { return DomUtils.isTag(node) && query(node); }, elems, true, limit);
-+    return DomUtils.find(function (node) { return domhandler_1.isTag(node) && query(node); }, elems, true, limit);
- }
- function filterElements(elements, sel, options) {
--    var els = (Array.isArray(elements) ? elements : [elements]).filter(DomUtils.isTag);
-+    var els = (Array.isArray(elements) ? elements : [elements]).filter(domhandler_1.isTag);
-     if (els.length === 0)
-         return els;
-     var query = (0, css_select_1._compileToken)(sel, options);

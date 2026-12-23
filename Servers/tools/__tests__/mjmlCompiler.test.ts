@@ -72,10 +72,10 @@ describe("email templates", () => {
 
   it("inlines styles by selector", async () => {
     const html = await compileMjmlToHtml(
-      `<mjml><mj-head><mj-style inline="inline">.x a:first-child { color: red; }</mj-style></mj-head><mj-body><mj-section><mj-column><mj-text css-class="x"><a href="#">One</a><a href="#">Two</a></mj-text></mj-column></mj-section></mj-body></mjml>`,
+      `<mjml><mj-head><mj-style inline="inline">.x a:first-child { color: red; } .x a:first + a { color: blue; }</mj-style></mj-head><mj-body><mj-section><mj-column><mj-text css-class="x"><a href="#">One</a><a href="#">Two</a></mj-text></mj-column></mj-section></mj-body></mjml>`,
       {},
     );
     expect(html).toContain('<a href="#" style="color: red;">One</a>');
-    expect(html).toContain('<a href="#">Two</a>');
+    expect(html).toContain('<a href="#" style="color: blue;">Two</a>');
   });
 });

@@ -22,7 +22,7 @@
     "build": "tsc",
     "start": "npm run migrate-db && node dist/index.js",
     "postbuild": "node scripts/copyFiles.js",
-    "postinstall": "patch-package",
+    "postinstall": "patch-package --error-on-fail",
     "migrate-db": "npx sequelize db:migrate --debug",
     "worker": "node dist/jobs/worker.js",
     "watch": "npm run build:tokens && tsc-watch --noClear --onSuccess \"npm-run-all postbuild --parallel start worker\"",
