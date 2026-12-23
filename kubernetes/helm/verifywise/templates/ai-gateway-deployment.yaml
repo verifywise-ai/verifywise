@@ -133,12 +133,7 @@ spec:
             drop:
               - ALL
         resources:
-          requests:
-            memory: "512Mi"
-            cpu: "500m"
-          limits:
-            memory: "1Gi"
-            cpu: "1000m"
+          {{- toYaml .Values.aiGateway.resources | nindent 10 }}
 ---
 apiVersion: v1
 kind: Service
