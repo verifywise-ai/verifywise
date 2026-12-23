@@ -221,7 +221,7 @@
     "nanoid@3": "^3.3.17",
     "nanoid@5": "^5.1.16",
     "@hono/node-server": "^2.0.5",
-    "hono": "^4.12.34",
+    "hono": "^4.13.26",
     "brace-expansion@1": "1.1.21",
     "brace-expansion@2": "^2.1.4",
     "brace-expansion@3": "^3.0.6",
