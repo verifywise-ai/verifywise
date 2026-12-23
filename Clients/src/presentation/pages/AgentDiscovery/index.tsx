@@ -19,6 +19,7 @@ import { useColumnVisibility, ColumnConfig } from "../../../application/hooks/us
 import { ColumnSelector } from "../../components/Table/ColumnSelector";
 import { AgentPrimitiveRow } from "src/domain/interfaces/i.agentDiscovery";
 import AgentTable from "./AgentTable";
+import { AgentRegistryTabs } from "./AgentRegistryTabs";
 import { getReviewStatusDisplay, getSourceFilterOptions } from "./agentLabels";
 import { palette } from "../../themes/palette";
 
@@ -378,6 +379,8 @@ const AgentDiscovery: React.FC = () => {
         ) : undefined
       }
     >
+      <AgentRegistryTabs active="agents" />
+
       {/* Controls row - show while loading or when agents exist */}
       {(hasAgents || isLoading) && (
         <Stack spacing={2}>

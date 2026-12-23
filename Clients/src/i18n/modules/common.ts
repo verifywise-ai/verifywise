@@ -747,6 +747,10 @@ export const de: Record<string, string> = {
   "Create new LLM key": "Neuen LLM-Schlüssel erstellen",
   "Create treatment plans": "Behandlungspläne erstellen",
   "Delete account": "Konto löschen",
+  "Personal details": "Persönliche Daten",
+  "Change password": "Passwort ändern",
+  "Note that deleting your account will remove all data from our system. This is permanent and non-recoverable.":
+    "Beachten Sie, dass beim Löschen Ihres Kontos alle Daten aus unserem System entfernt werden. Dies ist dauerhaft und kann nicht rückgängig gemacht werden.",
   "Delete API key": "API-Schlüssel löschen",
   "Delete chat": "Chat löschen",
   "Delete demo data": "Demodaten löschen",
@@ -5596,6 +5600,10 @@ export const fr: Record<string, string> = {
   "Create new LLM key": "Créer une nouvelle clé LLM",
   "Create treatment plans": "Créer des plans de traitement",
   "Delete account": "Supprimer le compte",
+  "Personal details": "Informations personnelles",
+  "Change password": "Changer le mot de passe",
+  "Note that deleting your account will remove all data from our system. This is permanent and non-recoverable.":
+    "Notez que la suppression de votre compte efface toutes vos données de notre système. Cette action est définitive et irréversible.",
   "Delete API key": "Supprimer la clé API",
   "Delete chat": "Supprimer le chat",
   "Delete demo data": "Supprimer les données de démonstration",
@@ -10445,6 +10453,10 @@ export const es: Record<string, string> = {
   "Create new LLM key": "Crear nueva clave de LLM",
   "Create treatment plans": "Crear planes de tratamiento",
   "Delete account": "Eliminar cuenta",
+  "Personal details": "Datos personales",
+  "Change password": "Cambiar contraseña",
+  "Note that deleting your account will remove all data from our system. This is permanent and non-recoverable.":
+    "Tenga en cuenta que eliminar su cuenta borrará todos sus datos de nuestro sistema. Esto es permanente y no se puede recuperar.",
   "Delete API key": "Eliminar clave de API",
   "Delete chat": "Eliminar chat",
   "Delete demo data": "Eliminar datos de demostración",

@@ -6,7 +6,7 @@
 > provenance and the agent activity drawer (#4320, restored after the #4265 revert);
 > per-key monitor-only enforcement mode (migration `a0014`); per-key opt-in for tool lists on
 > native calls (migration `a0015`).
-> Last updated 2026-12-14 (MCP proxy server scope: `allowed_server_ids` enforced).
+> Last updated 2026-12-22 (MCP tool definition checks, gateway migration `a0027`).
 
 Agent Control gates a coding agent's tool calls through the AI Gateway's guardrails,
 human-approval and audit machinery. It covers two entry paths that share one governance
@@ -124,6 +124,13 @@ approved → run, denied → block, timeout → `VW_APPROVAL_FAIL_MODE` (default
   scoped by `native=True/False` so a native-hook approval can never authorize a proxy call of
   the same name+args. (Migration `a0006` made `tool_id` nullable.)
 - An already-approved re-call **skips** the rate limiter so an approval is never wasted.
+- A person's decision is logged. `decide_approval` (`crud/mcp_approvals.py`) writes one Agent Control
+  log row in the same transaction as the status change: `result_status` `approval_approved` or
+  `approval_denied`, `result_summary` `Approved by <full name>` / `Denied by <full name>` plus
+  `: <reason>` when one was given, and `metadata` `{approval_id, decided_by, decision_reason}`. The row is
+  sealed with the rest of the log (`ai_gateway_mcp_audit_logs`), so the decision cannot be edited
+  afterwards, unlike the approval request row. It has no run or tool-call id and is not a tool call:
+  `DECISION_STATUSES` (`crud/mcp_audit.py`) keeps it out of the stats and per-agent activity counts.
 
 ## Tool result capture & events timeline (PR #4103)
 
@@ -501,7 +508,7 @@ its subtitle) and per-tool chips for both counts.
 
 ## MCP server registration and discovery
 
-Servers are registered in the UI (Admin only) and stored in the gateway's MCP server table.
+Servers are registered in the UI (Admin only; Editors submit them for approval, see *Tool roles, tool names, argument checks and server approval*) and stored in the gateway's MCP server table.
 Registration is what feeds the proxy's tool catalog.
 
 - **Auth config** (`auth_config`, migration `a0013`): `{}` for none, `{"token_enc"}` for bearer,
@@ -530,17 +537,233 @@ Registration is what feeds the proxy's tool catalog.
   http or https only, no embedded username or password, and cloud metadata (169.254.169.254) and
   `0.0.0.0` are refused. Private network addresses are allowed (on-prem).
 - **Discovery** (`services/mcp_proxy_service.py`): `fetch_server_tools` (bounded, sends
-  `notifications/initialized`, follows `nextCursor` up to 20 pages), `store_discovered_tools`,
+  `notifications/initialized`, follows `nextCursor`, at most 20 pages), `store_discovered_tools`,
   `run_discovery`. It runs on create, on an edit that changes the URL, auth type or credentials,
-  and when a server is switched on, with a 10-second budget. The Discover tools button (Admin)
-  reruns it with a 25-second budget. The server is always saved even if discovery fails.
-- **Health** is the result of the last discovery. Failures are stored in `last_discovery_error`
-  and shown on hover over "Unhealthy". There are no periodic health checks yet and unhealthy
-  servers are not bypassed by the proxy.
-- **Tool lifecycle:** tools a server no longer offers are deactivated on the next discovery;
+  when a server is approved and when it is switched on, with a 10-second budget. The Discover
+  tools button (Admin) reruns it with a 25-second budget. The upstream session is closed (DELETE)
+  in the background afterwards. The regular check runs it every 10
+  minutes (see *Tool definition checks*). The server is always saved even if discovery fails.
+  Discovery never overwrites an approved description or input schema.
+- **Health** is the result of the last discovery, the regular check included. Failures are stored
+  in `last_discovery_error` and shown on hover over "Unhealthy". Unhealthy servers are not
+  bypassed by the proxy.
+- **Tool lifecycle:** tools a server no longer offers are deactivated on the next discovery, with
+  a `tool_removed` log row;
   risk level and approval settings are kept and apply again if the tool returns.
 - **Disabled servers:** proxy `tools/list` passes `active_servers_only=True`, so agents do not see
-  tools of disabled servers, and calls to them are rejected. The admin MCP tools page still lists them (they are active tools of an inactive server). Tools deactivated by discovery are neither listed nor counted in `tool_count`.
+  tools of disabled servers (or of servers that are not approved), and calls to them are rejected. The admin MCP tools page still lists them (they are active tools of an inactive server). Tools deactivated by discovery are neither listed nor counted in `tool_count`.
+
+## Tool definition checks
+
+Migration `a0027`, spec `docs/superpowers/specs/2026-12-22-mcp-tool-definition-checks-design.md`.
+User text: guide articles `ai-gateway/mcp-tools`, `mcp-servers` and `mcp-audit`. A tool an agent
+calls through the gateway has a definition an Admin accepted (or one accepted at the upgrade).
+The code is in `services/mcp_tool_definitions.py` (hash and state rules, no database),
+`services/mcp_tool_review.py` (what a discovery means), `crud/mcp_tool_definitions.py` and
+`services/mcp_tool_check.py` (regular check and notices).
+
+### What is compared
+
+Six fields: `name`, `title`, `description`, `inputSchema`, `outputSchema`, `annotations`. Icons,
+`_meta` and the order of tools are ignored. The hash is SHA-256 over JSON with sorted keys, no
+extra whitespace and non-ASCII characters as they are; a list of strings under a `required` key
+is sorted first, and a missing field equals a null one. It is computed from what the server sent.
+The stored copy replaces characters PostgreSQL cannot hold (NUL, lone surrogates) with U+FFFD and
+NaN or infinity with null. Changing the hash rules would mark every tool as changed.
+
+Each distinct definition a tool has offered is a row in `ai_gateway_mcp_tool_definitions` with
+the decision on it. The tool row points at the approved definition (`approved_definition_id`) and
+the offered one (`offered_definition_id`); `description` and `input_schema` on the tool stay the
+approved ones, and are empty for a tool never approved. Per tool the approved, the offered, every
+rejected definition and the 20 newest others are kept (`prune_definitions`).
+
+### States
+
+| `review_state` | Meaning | Server on `hold` | Server on `alert` |
+|---|---|---|---|
+| `approved` | The server offers the approved definition | Runs | Runs |
+| `changed` | It offers another definition nobody has decided on | Refused: "waiting for review" | Runs on the approved definition; refused like `hold` if a rejection came after the last approval |
+| `new` | No definition was ever approved | Refused: "waiting for review" | Refused: "waiting for review" |
+| `rejected` | It offers a definition an Admin rejected | Refused: "was rejected" | Refused: "was rejected" |
+
+`ai_gateway_mcp_servers.on_tool_change` is `hold` (default, existing servers too) or `alert`.
+A rejection belongs to the definition: if the server goes back to the approved one the tool runs
+again, and the refused one is `rejected` the next time it is offered. It also sets
+`hold_on_change`, which only the next approval clears, so after a rejection every change holds,
+also on an `alert` server. A tool the server stops offering is deactivated; when it returns its
+state follows from what it offers then. Risk level and approval flag are kept throughout.
+
+An `approved` tool whose approved definition has `from_upgrade` is returned with
+`accepted_at_upgrade` and shown as "Accepted at upgrade" (see below).
+
+### Baseline and upgrade
+
+The first discovery an Admin starts that finds at least one tool on a server without `baseline_at`
+approves the tools as found, in that Admin's name. One that finds none only sets
+`last_tool_check_at`. The regular check never sets a baseline and skips servers without one.
+
+`a0027` accepts the tools a server already has: each gets one approved definition with no hash
+and no `decided_by`, and servers with tools get `baseline_at`. The migration sets
+`ai_gateway_mcp_tool_definitions.from_upgrade` on these rows; only an Admin's approval of that
+definition clears it. A server with no tools gets no baseline and waits for an Admin's discovery. Only description and input schema were stored, so on
+the first discovery after the upgrade a tool whose description and input schema match (empty
+equals missing) has the hash and other fields filled in without a review or a log row. Otherwise
+it is `changed`. A downgrade deactivates tools that are held or blocked before it drops the
+columns.
+
+### Regular check
+
+The backend job `ai_gateway_mcp_tool_check` (`automationProducer.ts`, every 10 minutes) calls
+`POST /internal/mcp/tool-check` (`require_internal_job`) and waits up to 300 s. The gateway checks
+every server that is active, approved and has a baseline, in all organizations, longest untried
+first (`last_tool_check_attempt_at`), 5 at a time with 25 s each, and starts none after 220 s.
+Servers left over are first in the next run. One run at a time: a PostgreSQL session advisory lock
+on a dedicated connection, so a transaction-mode pooler between the gateway and PostgreSQL breaks
+it; a second run answers `busy`. Hosts `example.com`, `example.org`, `example.net`, their
+subdomains, `.example` and `.invalid` are skipped (`is_example_host`; the demo servers).
+
+Saving one server's tools, the wait for the lock included, may take 30 s in this check
+(`CHECK_STORE_SECONDS`); after that the transaction is rolled back and the server counts as failed.
+Recording the attempt before it may take 5 s (`CHECK_START_SECONDS`). Recording the outcome and the notice have 10 s more (`CHECK_RECORD_SECONDS`), so a run ends after
+290 s at most.
+
+A discovery an Admin starts has 28 s in all (`ADMIN_RUN_SECONDS`), as Express stops waiting after
+30 s: 25 s (Discover tools) or 10 s (create, edit, approve) to read the tools, and what is left, at
+least 3 s, to save them. After that nothing is stored and the error is "Saving the discovered tools
+took too long. Try again." Recording the outcome and the notice have 1 s more.
+
+Every discovery refuses a list above these limits (constants in `services/mcp_tool_definitions.py`):
+
+| Limit | Value |
+|---|---|
+| `MAX_TOOL_LIST_BYTES` | 5 MB for all `tools/list` replies of one discovery, JSON or event stream, both as received and unpacked |
+| `MAX_TOOLS_PER_SERVER` | 1000 tools |
+| `MAX_DEFINITION_BYTES` | 256 KB for the canonical form of one definition |
+| `MAX_TOOL_NAME_LENGTH` | 255 characters; a tool without a name is refused too |
+| `MAX_TOOL_PAGES` (`services/mcp_proxy_service.py`) | at most 20 pages |
+
+Discovery asks for uncompressed replies. gzip and deflate are still accepted and unpacked only up
+to the limit; any other compression is refused. Replies are read as UTF-8 whatever charset the
+server declares, and one that is not valid UTF-8 is refused.
+
+A reply without a tool list is a failed discovery, not an empty list. A valid empty list while the
+server has active tools fails the regular check ("The server listed no tools; run Discover tools to
+confirm"); in a discovery an Admin starts it is accepted and the tools are deactivated.
+
+A failed discovery stores nothing, leaves tool states alone and marks the server unhealthy.
+`last_tool_check_at` is the last success. The store step locks the server row and discards the result if URL, auth
+settings or approval changed since the fetch.
+
+### Calls and lists
+
+- `tools/list` leaves out every tool the key could not run because of its state.
+- `tools/call` checks the state after the access check and before rate limits, argument checks and
+  approval requests. An enforce key gets JSON-RPC `-32003` `Tool not available: its definition is
+  waiting for review` or `... was rejected`; the audit row is `blocked` with summary
+  `Tool definition: new|changed|rejected`. Arguments are checked against the approved schema.
+- **Name lookup.** A held or blocked tool that was approved before keeps its exposed name, so a
+  call by `<slug>-<tool>` is refused and never goes to another server's tool. For a bare name,
+  tools the key could run come first. A tool never approved owns no name.
+- **Monitor-only keys** see and call a held or blocked tool that has an approved definition, on
+  that definition; the row records `would_block` with source `tool_definition` where an enforce
+  key would have been refused. A tool never approved is refused for these keys too.
+- Approving a definition ends the pending and approved-but-unexpired approval requests for calls
+  to that tool (`end_open_requests`). If that happens while a call is being checked, no request is
+  stored for the call and it is refused like a call to a held tool (`DefinitionChanged`).
+  `GET /v1/mcp/approvals/{id}/status` then reports `expired`, as for every pending or approved
+  request after its `expires_at`.
+- The native hook (`POST /v1/mcp/hook`) does not check definitions.
+
+### Review API
+
+Under `/api/ai-gateway` through the proxy. Of the routes below, writes are Admin only, except
+`POST /mcp/servers/submissions`, which Editors may call too.
+
+| Route | Purpose |
+|---|---|
+| `GET /mcp/tools`, `GET /mcp/tools/server/{id}` | Add `review_state`, `available`, `needs_review`, `accepted_at_upgrade`, `offered_hash`; Admins also get `approved_definition` and `offered_definition` |
+| `POST /mcp/tools/{id}/approve-definition` | Body `offered_hash`, optional `risk_level`, `requires_approval` |
+| `POST /mcp/tools/{id}/reject-definition` | Body `offered_hash`; also stops a changed tool running on an `alert` server |
+| `POST /mcp/servers/{id}/approve-definitions` | Body `tools: [{tool_id, offered_hash}]`, all or nothing |
+| `POST /mcp/servers`, `PATCH /mcp/servers/{id}` | Accept `on_tool_change`; a submission (`POST /mcp/servers/submissions`) ignores it |
+| `GET /mcp/servers` | Each server has `on_tool_change`, `baseline_at`, `last_tool_check_at`, `tools_to_review` (new and changed, not rejected) |
+| `POST /mcp/servers/{id}/discover` | Returns `changes` (`added`, `removed`, `changed`, `unchanged`) and `review` |
+
+A decision answers 409, with `tools` naming them, when the offered definition is no longer the
+reviewed one, the server stopped offering the tool, or there is nothing to decide. Definition text
+comes from outside: the client renders it as plain text and shows hidden characters as codes.
+
+### Log rows
+
+Written to `ai_gateway_mcp_audit_logs` in the same transaction as the state, sealed like other
+rows, with no agent key and no arguments.
+
+| `result_status` | Written when |
+|---|---|
+| `tool_new` | A tool never approved is first seen, or offers another definition |
+| `tool_changed` | A tool offers a definition other than the approved one, a rejected one included |
+| `tool_restored` | The approved definition is offered again |
+| `tool_approved` | An Admin approved, or a baseline ("First approval by ...", one row per tool) |
+| `tool_rejected` | An Admin rejected |
+| `tool_removed` | The server stopped listing an active tool, which is deactivated. No notice is sent |
+
+A discovery writes at most one row per tool in 24 hours for each state the tool comes into and for
+its removal (`claim_log_row`; the times are in `ai_gateway_mcp_tools.logged_at`). The first time in
+a state is always logged. A server that changes a tool at every check therefore does not fill the
+log: state, offered definition and hold are still updated, only the row is left out. When the 24
+hours are over, the next check writes one row for the state the tool is in then, so the log does not
+end on an older state (`note_skipped_log_row`). A removal row that was left out is not made up for: a
+tool that is dropped, comes back and is dropped again within 24 hours has one removal row. An Admin's
+decision clears the times.
+
+What the summary carries (`log_entry` and `decision_log_entry` in `services/mcp_tool_review.py`;
+hashes are cut to 12 characters):
+
+| Status | Summary |
+|---|---|
+| `tool_changed` | `Definition changed: <tool>: <fields> (<approved> -> <offered>)`, then `held`, `running on the approved definition` or `rejected before`. The approved hash is `none` when there is no approved hash (a tool never approved, or accepted at the upgrade); `no visible difference` stands for fields when the stored copies are alike |
+| `tool_new` | `New tool offered: <tool> (<hash>)` |
+| `tool_approved`, baseline | `First approval by <name>: <tool> (<hash>)` |
+| `tool_approved`, decision | `Definition approved by <name>: <tool> (<hash>)` |
+| `tool_rejected` | `Definition rejected by <name>: <tool> (<hash>)` |
+| `tool_restored` | `Approved definition is back: <tool>`, no hash |
+| `tool_removed` | `Tool no longer offered by <server>: <tool>`, no hash |
+
+The CSV and JSON export leaves out `metadata`, which holds the full hashes (and, for checks, the
+changed field names). Neither holds definition text. These rows are not
+tool calls: `NON_CALL_STATUSES` (`crud/mcp_audit.py`) keeps them out of totals and activity
+counts. The SIEM export sends `tool_new`, `tool_changed`, `tool_rejected` and `tool_removed` as
+`WARNING`. The client shows hidden characters in these summaries as codes, as tool and server names
+are in them.
+
+### Notices
+
+After any discovery, the organization's Admins, except the one who started it, get one in-app
+notice and one email per server naming up to 10 new or changed tools and whether they are held
+(`announce` in `services/mcp_tool_check.py`; `tool_definitions_changed` on the backend). A
+definition is announced once, and again only after the tool has been approved since. After a
+notice, further ones about the server wait 24 hours, unless an Admin's decision leaves none of
+its active tools `new` or `changed`. A discovery an Admin starts does not start the quiet period:
+its notice leaves that Admin out and may reach nobody, so it must not silence the regular check.
+What waited is sent by a later discovery. Approvals and
+rejections are in-app config notices (one for Approve all); switching `on_tool_change` also
+emails.
+
+### Limits
+
+- A server that behaves differently behind an unchanged definition is not detected.
+- A change is seen at the next check (up to about 10 minutes; longer when the server cannot be
+  reached or a run has more servers than it can finish), not when it happens. Until then agents
+  still get the approved text, and calls go to the server as it is now.
+- Only tools called through the gateway are covered. MCP servers connected directly to a client,
+  and native tools reported by the hook, are not.
+- The review screen parses the values, so it cannot show a difference such as `1` and `1.0`; it
+  says so and opens the raw schema, but the raw view prints the parsed values too and looks the
+  same on both sides.
+- Hosts under the example domains are skipped by the regular check.
+- A server above the size limits in *Regular check* cannot be used until it lists less: its
+  discovery fails and its tools stay as they were.
+- `title`, `annotations` and `outputSchema` are compared and shown to Admins, not passed to agents.
 
 ## MCP proxy protocol (`POST /v1/mcp`, `routers/mcp_proxy.py`)
 
@@ -664,6 +887,99 @@ SDKs) depend on. Client setup for users is in the guide (`ai-gateway/mcp-agent-k
 - **Tool-reported failures:** a result with `isError: true` is audited as `error` with
   `is_error = true` (a monitor-only key keeps its would_* status and sets `is_error`). The
   upstream is healthy, so the breaker still records a success.
+
+## Tool roles, tool names, argument checks and server approval
+
+Added together (migration `a0023`, spec `docs/superpowers/specs/2026-12-16-mcp-tool-roles-design.md`).
+User text: guide article `ai-gateway/mcp-tool-roles`.
+
+- **Tool roles** (`crud/mcp_tool_roles.py`, `routers/mcp_tool_roles.py` at `/mcp/tool-roles`;
+  tables `ai_gateway_mcp_tool_roles` and `ai_gateway_mcp_agent_key_roles`, both with
+  `organization_id`). A role is `name` (unique per organization), `max_risk_level`
+  (`low|medium|high|critical`), `allowed_server_ids` (empty = every server) and `allowed_tools`
+  (empty = every tool on those servers). Roles are for agent keys, not people: a call carries
+  only the agent key, so there is no per-user check. Everyone signed in can read roles; create,
+  edit and delete are Admin only. Deleting a role removes it from its keys and answers with the
+  keys that lost it. Role events go through `notify_config_change`; a change to a key's roles is
+  named in the key's notification.
+- **One access check** (`services/mcp_tool_access.py`, `tool_access_denial`), used by both
+  `tools/list` and `tools/call`, so a listed tool is a callable tool. Order: the key's
+  `blocked_tools` (blocked always wins), its `allowed_tools`, its `allowed_server_ids` (source
+  `tool_acl`), then the roles (source `tool_role`). With no roles there is no ceiling. Any one
+  role grants: its servers include the tool's server, its tool entries match, and the tool's risk
+  level is at or below its `max_risk_level`. The key's lists can only narrow what roles grant.
+  A stored `risk_level` outside the four levels counts as `critical`; a role with an unknown
+  ceiling grants nothing. Above the ceiling is blocked, never sent for approval; a tool flagged
+  `requires_approval` goes to approval after the role grants it. The hook path
+  (`routers/mcp_hook.py`) is unchanged.
+- **Refusals.** An enforce key's refusal is JSON-RPC `-32003` `Tool not allowed: <reason>` (this
+  now covers the key's own lists too) and an audit row `blocked`. When the tool was resolved from
+  its bare name (the agent did not send the prefixed one), the message is `Tool not allowed:
+  <requested name>` with no reason, since the reason names the server's slug; the audit row keeps
+  the reason. A monitor key sees every tool,
+  the call goes through, and a `would_block` outcome is recorded with source `tool_role` or
+  `tool_acl`.
+- **Tool names** (`services/mcp_tool_names.py`, `resolve_tool` in `services/mcp_proxy_service.py`).
+  `tools/list` returns `<server slug>-<tool>` (separator `-`). A prefixed name over 64 characters
+  becomes `<first 55 characters>_<first 8 hex of sha256(full name)>`. `tools/call` resolves an
+  exposed name first (on a collision the longer slug wins, as in the list), then a bare name: it
+  is accepted when exactly one reachable server has the tool, refused with the prefixed names to
+  choose from when several do (`AmbiguousToolName`), and not found otherwise (the agent gets
+  `-32602` "Invalid params"; the audit row says `Tool not found: <name>`).
+  When only one server carries a bare name but the key cannot reach it, the call resolves and the
+  access check refuses with its reason; several unreachable carriers answer "not found", so
+  slugs are not disclosed. Audit rows, approvals, rate-limit keys, guardrail scans and the call
+  to the upstream use the bare name plus `server_id`. Key and role entries may be bare or
+  `<slug>-<tool>`, always the full name: the shortened form of a long name does not match in a
+  list. An entry ending in `*` also matches prefixed names, so `search-*` matches every tool on a
+  server whose slug is `search`; check lists after adding or renaming servers. Discovered tools
+  start at risk `low` (column default), so a role with no server list reaches a newly approved
+  server's low-risk tools. Client-side permission lists (Claude Code `mcp__verifywise__<tool>`) must use
+  the prefixed name.
+- **Argument checks** (`services/mcp_argument_schema.py`, `services/mcp_argument_worker.py`). Every
+  proxied `tools/call` is checked against the tool's stored `input_schema` after the access check
+  and before approval, guardrails and the upstream call, on the original (unmasked) arguments.
+  A failure is `-32602` `Invalid arguments: <path>: <what failed>`, audit status `blocked`; on
+  a monitor key a `would_block` outcome with source `schema`. The message is built from the schema
+  side only and never contains argument values; the stored summary (audit row and `would_block`
+  reason) is masked like an error text, since the path can carry property names the agent chose.
+  A missing or null `arguments` is checked and forwarded as `{}`. Checks run in worker processes
+  with a hard 2 s limit each. These refuse the call: arguments over 1 MiB, nesting deeper than 64 levels, a check
+  that times out (also a regex that exceeds its own budget), recursion too deep, and no free
+  worker within 10 s (logged as an error, at most once a minute). After a check for a tool times
+  out, that tool's calls are refused at once with "timed out" for 30 s (`COOLDOWN_SECONDS`)
+  without taking a worker. The pool is shared by every organization: one organization holds at
+  most pool size - 1 workers at a time (a per-organization semaphore; its waiting counts toward
+  the same 10 s), so other organizations still get one. With one worker no fairness is possible,
+  so run at least two. "Unavailable" is a gateway problem, not bad input: an enforce key gets
+  `-32603` "Argument check unavailable, try again later" and an audit row `error` with summary
+  `Schema: $: argument check unavailable` (monitor keys record `would_block` as for other schema
+  failures). Every other check failure, "timed out" included, stays `-32602`. A missing, empty or invalid
+  schema, a pattern that cannot be compiled and a reference that cannot be resolved offline are
+  not checked; a warning is logged once per tool. Remote `$ref`s are never fetched. The number of
+  worker processes per gateway process is `MCP_ARGUMENT_CHECK_WORKERS` (default 2; a value that is
+  not a whole number of at least 1 falls back to 2). Each worker uses about 25 MB of memory.
+- **Server approval** (`routers/mcp_servers.py`, `approval_status` `active|pending_review|rejected`,
+  plus `submitted_by`, `submitted_at`, `reviewed_by`, `reviewed_at`, `review_notes`). Existing
+  servers are `active`; an Admin's `POST /mcp/servers` is `active` at once. An Admin or Editor
+  submits with `POST /mcp/servers/submissions` (stored `pending_review`; not discovered, listed or
+  callable). Admins approve (`POST /{id}/approve`, then discovery runs as for a new server) or
+  reject (`POST /{id}/reject`, optional notes up to 1000 characters; rejecting an active server
+  takes its tools out of use at once). A rejected server can be approved again. The submitter
+  withdraws a submission while it is `pending_review` with `DELETE /mcp/servers/submissions/{id}`
+  (404 "Pending submission not found" otherwise); a rejected submission stays until an Admin
+  deletes it. A slug edit to a slug another server has answers 409 "Slug '<slug>' already exists". `GET /mcp/servers`
+  shows Admins every server and other roles approved servers plus their own submissions. Tool
+  queries for agents (`resolve_tool`, `get_all_tools`) filter on `approval_status = 'active'`
+  as well as `is_active`; discovery on an unapproved server answers 409.
+- **Slug edits** (`PATCH /mcp/servers/{id}`) are refused with 409 while a tool role's tool list or
+  an agent key's allowed or blocked list holds an entry written `<old slug>-<tool>`
+  (`prefixed_references`), since those entries would stop matching.
+- **Risk level** is now enforced through the role ceiling; Admins still edit it in the tool catalog.
+- **Rollback.** Downgrading `a0023` first sets `is_active = false` on every server whose
+  `approval_status` is not `active`, so no pending or rejected server opens to agents, then drops
+  the approval columns and the tool-role tables: keys keep only their own lists, with no role
+  ceiling.
 
 ## Not yet built (Phase 4+)
 

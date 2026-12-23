@@ -73,17 +73,23 @@ paths:
           schema:
             type: integer
             default: 50
-          description: Maximum number of notifications to return.
+            minimum: 1
+            maximum: 1000
+          description: Maximum number of notifications to return (default 50, max 1000).
         - name: offset
           in: query
           required: false
           schema:
             type: integer
             default: 0
+            minimum: 0
           description: Number of notifications to skip (for pagination).
       responses:
         "200":
-          description: List of notifications
+          description: >-
+            List of notifications, newest first. This legacy endpoint answers a
+            plain array; GET /api/v1/notifications takes the same parameters and
+            answers one page as { notifications, total, limit, offset, hasMore }.
           content:
             application/json:
               schema:
@@ -405,6 +411,7 @@ components:
         - user
         - shadow_ai_tool
         - ai_gateway
+        - agent_skill
 
     NotificationJSON:
       type: object

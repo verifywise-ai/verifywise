@@ -218,8 +218,8 @@ export const collections: Collection[] = [
       {
         id: 'agent-discovery',
         title: 'AI agents',
-        description: 'Discover and manage service accounts, technical users, and system identities across connected source systems.',
-        keywords: ['agent', 'ai agents', 'discovery', 'service account', 'identity', 'technical user', 'non-human', 'permissions', 'owners'],
+        description: 'Discover and manage service accounts, technical users, and system identities across connected source systems, and review the skills your agents use.',
+        keywords: ['agent', 'ai agents', 'discovery', 'service account', 'identity', 'technical user', 'non-human', 'permissions', 'owners', 'skill', 'skills', 'skill.md', 'approve', 'version'],
       },
       {
         id: 'project-overview',
@@ -676,7 +676,7 @@ export const collections: Collection[] = [
     title: 'AI Gateway',
     description: 'Route, monitor, and protect LLM requests through a unified gateway with cost tracking and guardrails.',
     icon: 'Router',
-    articleCount: 17,
+    articleCount: 20,
     articles: [
       {
         id: 'getting-started',
@@ -726,6 +726,18 @@ export const collections: Collection[] = [
         title: 'Logs',
         description: 'View, filter, and inspect every request that flows through the AI Gateway.',
         keywords: ['logs', 'request', 'response', 'audit', 'filter', 'search', 'status', 'error', 'auto-refresh', 'conversation'],
+      },
+      {
+        id: 'locked-log-copy',
+        title: 'Locked copy of your logs',
+        description: 'Copy sealed logs and the audit ledger every night to a locked bucket you own, read the status and verify the copy.',
+        keywords: ['worm', 'locked', 'bucket', 'object lock', 'bucket lock', 'retention', 'gcs', 's3', 'helm', 'log export', 'verify', 'seal', 'immutable'],
+      },
+      {
+        id: 'siem-export',
+        title: 'Send audit events to your SIEM',
+        description: 'Stream audit ledger, gateway and Agent Control events to your SIEM as JSON lines or OTLP, and read the export status.',
+        keywords: ['siem', 'splunk', 'datadog', 'chronicle', 'otlp', 'opentelemetry', 'audit', 'export', 'logs', 'cloud logging', 'pub/sub', 'helm', 'stream'],
       },
       // Prompts is hidden in the app behind the SHOW_AI_GATEWAY_PROMPTS flag
       // (Clients/src/application/config/featureFlags.ts). This shared package
@@ -783,6 +795,14 @@ export const collections: Collection[] = [
         navGroup: 'Agent Control',
         description: 'Create scoped API keys for AI agents with tool ACLs, rate limits, and expiration.',
         keywords: ['mcp', 'agent', 'key', 'api key', 'sk-mcp', 'acl', 'rate limit', 'revoke', 'allowed tools', 'blocked tools'],
+      },
+      {
+        id: 'mcp-tool-roles',
+        title: 'MCP tool roles',
+        navTitle: 'Tool roles',
+        navGroup: 'Agent Control',
+        description: 'Group tools into reusable roles with a risk ceiling and give them to agent keys.',
+        keywords: ['mcp', 'tool role', 'roles', 'risk ceiling', 'agent key', 'argument check', 'schema', 'tool name', 'prefix', 'slug'],
       },
       {
         id: 'mcp-audit',
@@ -971,7 +991,7 @@ export const collections: Collection[] = [
         id: 'organization-settings',
         title: 'Organization settings',
         description: 'Set your organization name and branding, and connect an MCP client.',
-        keywords: ['organization', 'settings', 'name', 'logo', 'branding', 'mcp', 'claude code', 'api token'],
+        keywords: ['organization', 'settings', 'name', 'logo', 'branding', 'mcp', 'claude code', 'api token', 'features', 'second person', 'skill approval'],
       },
       {
         id: 'user-management',

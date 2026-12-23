@@ -67,7 +67,11 @@ const initialValue = (row: RetentionRow): string => {
   const { period } = row;
   // Turning the default off must not silently pin the default's value.
   if (row.key === "agent_control_logs" && row.usesDeploymentDefault === true) return "";
-  if (period === null) return row.key === "audit_records" ? INDEFINITE : "";
+  if (period === null) {
+    if (row.key === "audit_records") return INDEFINITE;
+    // The organization's own 0: Agent Control logs kept indefinitely.
+    return row.key === "agent_control_logs" ? "0" : "";
+  }
   if (period.unit === "policy") return period.value ?? "";
   return String(period.value);
 };
@@ -245,16 +249,22 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
           return;
         }
         const minDays = row.minDays ?? MIN_GATEWAY_RETENTION_DAYS;
-        const days = useDefault ? null : validateNumber(minDays, MAX_GATEWAY_RETENTION_DAYS);
+        // 0 keeps the logs indefinitely; any other value must be within the range.
+        const keepsIndefinitely = !useDefault && value.trim() === "0";
+        const days = useDefault
+          ? null
+          : keepsIndefinitely
+            ? 0
+            : validateNumber(minDays, MAX_GATEWAY_RETENTION_DAYS);
         if (!useDefault && days === null) return;
         const defaultDays = row.deploymentDefaultDays ?? 0;
         /** Days kept, with "kept indefinitely" (0 or less) as the longest. */
         const kept = (d: number) => (d > 0 ? d : Infinity);
         const currentKept = row.period?.unit === "days" ? row.period.value : Infinity;
-        const nextKept = useDefault ? kept(defaultDays) : (days as number);
+        const nextKept = kept(useDefault ? defaultDays : (days as number));
         const unchanged =
           useDefault === (row.usesDeploymentDefault === true) &&
-          (useDefault || days === currentKept);
+          (useDefault || nextKept === currentKept);
         if (unchanged) {
           await finish();
           return;
@@ -439,10 +449,13 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
                   value={value}
                   onChange={(event) => setValue(event.target.value)}
                   error={error}
-                  helperText={fill(t("From {min} to {max} days."), {
-                    min: row.minDays ?? MIN_GATEWAY_RETENTION_DAYS,
-                    max: MAX_GATEWAY_RETENTION_DAYS,
-                  })}
+                  helperText={fill(
+                    t("Enter 0 to keep indefinitely. Minimum {min}, maximum {max}."),
+                    {
+                      min: row.minDays ?? MIN_GATEWAY_RETENTION_DAYS,
+                      max: MAX_GATEWAY_RETENTION_DAYS,
+                    },
+                  )}
                 />
               )}
             </>

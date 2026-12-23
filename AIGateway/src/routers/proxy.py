@@ -13,7 +13,6 @@ These endpoints handle the full request lifecycle:
     6. Log spend + reconcile budget
 """
 
-import asyncio
 import json
 import logging
 import re
@@ -39,6 +38,7 @@ from services.proxy_service import (
     run_guardrails,
     get_guardrail_config,
 )
+from services.detached import finish_detached as _finish_detached, wait_for_stream_accounting  # noqa: F401 (app.py)
 from services import budget_alerts, lookup_cache, spend_limits, spend_writer
 from services.cache_service import generate_cache_key, check_cache, store_in_cache, is_cache_globally_enabled
 from services.cost_service import (
@@ -46,6 +46,7 @@ from services.cost_service import (
     tool_definitions, whole_tokens,
 )
 from services.llm_service import chat_completion, embedding, is_provider_timeout, stream_chat_completion
+from utils.vertex import VertexRequestError, check_embedding_input, check_messages
 
 logger = logging.getLogger("uvicorn")
 
@@ -400,6 +401,9 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
     try:
         # Guardrails (reuse the config fetched above)
         scanned_messages = await run_guardrails(org_id, body.messages, endpoint["id"], config=_gr_config)
+        # The system prompt added below is text
+        if endpoint.get("vertex"):
+            check_messages(scanned_messages)
 
         # --- Cache check (exact match, after guardrails for security) ---
         use_cache = (
@@ -502,6 +506,7 @@ async def _handle_completion(
             messages=messages,
             api_key=endpoint["decrypted_key"],
             api_base=endpoint.get("api_base"),
+            vertex=endpoint.get("vertex"),
             **kwargs,
         )
         answered = True
@@ -551,6 +556,11 @@ async def _handle_completion(
 
         return JSONResponse(content=result, headers={"x-vw-cache": "MISS" if _prompt_hash else "DISABLED"})
 
+    except VertexRequestError:
+        # Refused before it was sent, as when the fallback is on Vertex AI
+        await _release_call(org_id, estimated_cost)
+        raise
+
     except Exception as e:
         latency_ms = int((time.time() - start_time) * 1000)
         timed_out = is_provider_timeout(e)
@@ -594,38 +604,6 @@ async def _handle_completion(
                 agent_run_id=agent_run_id, stored_request=stored_request,
             )
         raise
-
-
-# Stream accounting still running after its response task ended. The set keeps
-# each task referenced until it is done.
-_stream_accounting: set[asyncio.Task] = set()
-
-
-async def _finish_detached(work) -> None:
-    """Run a stream's accounting to the end even if the response task is
-    cancelled, as it is when the client disconnects: the cancellation reaches
-    every await in the generator's cleanup, so the writes run in a task of
-    their own."""
-    task = asyncio.ensure_future(work)
-    _stream_accounting.add(task)
-    task.add_done_callback(_stream_accounting.discard)
-    await asyncio.shield(task)
-
-
-async def wait_for_stream_accounting(timeout: Optional[float] = None) -> bool:
-    """Wait for stream accounting that outlived its response (shutdown, tests).
-
-    Returns False if some is still running after `timeout` seconds. The tasks
-    are left running, never cancelled: a half-written settlement is worse
-    than a late one.
-    """
-    deadline = None if timeout is None else time.monotonic() + timeout
-    while _stream_accounting:
-        remaining = None if deadline is None else deadline - time.monotonic()
-        if remaining is not None and remaining <= 0:
-            return False
-        await asyncio.wait(list(_stream_accounting), timeout=remaining)
-    return True
 
 
 def _streamed_text(content: list[str], tool_calls: dict[int, dict]) -> str:
@@ -736,6 +714,7 @@ async def _handle_stream(
                 messages=messages,
                 api_key=endpoint["decrypted_key"],
                 api_base=endpoint.get("api_base"),
+                vertex=endpoint.get("vertex"),
                 **kwargs,
             ):
                 yield chunk_str
@@ -945,6 +924,9 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
         )
         scanned_texts.append(scanned[0].get("content", text_item))
 
+    if endpoint.get("vertex"):
+        check_embedding_input(endpoint["model"], scanned_texts)
+
     # Cost estimation + spend limits + budget
     embedded = [{"role": "user", "content": " ".join(scanned_texts)}]
     estimated_cost = estimate_endpoint_prompt_cost(endpoint, messages=embedded)
@@ -962,6 +944,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
             input_text=scanned_texts if isinstance(body.input, list) else scanned_texts[0],
             api_key=endpoint["decrypted_key"],
             api_base=endpoint.get("api_base"),
+            vertex=endpoint.get("vertex"),
         )
         answered = True
 

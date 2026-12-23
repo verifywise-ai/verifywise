@@ -31,6 +31,7 @@ from services.spend_quota import (
 from utils.encryption import decrypt as decrypt_api_key  # noqa: F401 — re-export
 from utils.redis import get_redis as _get_redis
 from utils.rate_limit import check_rate_limit
+from utils.vertex import VERTEX_PROVIDER, VertexConfigError, service_account_email
 
 logger = logging.getLogger("uvicorn")
 
@@ -148,6 +149,55 @@ def decrypt_endpoint_key(encrypted_key: Optional[str]) -> str:
     return decrypt_api_key(encrypted_key) if encrypted_key else ""
 
 
+def _vertex_credentials(encrypted_key: Optional[str]) -> Optional[str]:
+    """The service account key of a Vertex key row; None means the gateway's
+    own Google Cloud identity.
+
+    Only a NULL column means that. An empty or unreadable value is an error,
+    so a damaged key never falls back to the gateway's identity.
+    """
+    if encrypted_key is None:
+        if not settings.vertex_server_identity_enabled:
+            raise VertexConfigError(
+                "This deployment does not allow the gateway's own Google Cloud identity."
+            )
+        return None
+    try:
+        stored = decrypt_api_key(encrypted_key)
+        service_account_email(stored)
+        return stored
+    except Exception:
+        raise VertexConfigError("The stored service account key cannot be read.") from None
+
+
+def provider_access(row) -> dict:
+    """The credentials part of a resolved endpoint, from its provider key row:
+    `decrypted_key`, and `vertex`, which is None for every other provider.
+
+    Raises VertexConfigError (a ValueError) for a Vertex key that cannot be used.
+    """
+    if row.get("key_provider") != VERTEX_PROVIDER:
+        return {"decrypted_key": decrypt_endpoint_key(row["encrypted_key"]), "vertex": None}
+    return {
+        "decrypted_key": "",
+        "vertex": {
+            "project": row["vertex_project"],
+            "location": row["vertex_location"],
+            "credentials": _vertex_credentials(row["encrypted_key"]),
+        },
+    }
+
+
+def fallback_endpoint(row) -> Optional[dict]:
+    """A fallback endpoint with its credentials, or None to skip it: a Vertex
+    key that cannot be used counts like an inactive one."""
+    try:
+        return {**dict(row), **provider_access(row)}
+    except VertexConfigError as error:
+        logger.warning("Fallback endpoint %s skipped: %s", row["slug"], error)
+        return None
+
+
 async def _load_endpoint(organization_id: int, endpoint_slug: str) -> dict:
     """Read an active endpoint and its provider key row. Raises ValueError if
     it does not exist or is not active."""
@@ -159,7 +209,8 @@ async def _load_endpoint(organization_id: int, endpoint_slug: str) -> dict:
                        e.rate_limit_rpm, e.prompt_id, e.prompt_label,
                        e.fallback_endpoint_id, e.is_active,
                        e.cache_enabled, e.cache_ttl_seconds,
-                       k.encrypted_key, k.api_base, k.is_active AS key_is_active
+                       k.encrypted_key, k.api_base, k.is_active AS key_is_active,
+                       k.provider AS key_provider, k.vertex_project, k.vertex_location
                 FROM ai_gateway_endpoints e
                 JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id AND e.slug = :slug
@@ -192,7 +243,7 @@ async def resolve_endpoint_for_key(
     )
     if allowed_endpoint_ids and row["id"] not in allowed_endpoint_ids:
         raise ValueError(f"Virtual key does not have access to endpoint: {endpoint_slug}")
-    return {**row, "decrypted_key": decrypt_endpoint_key(row["encrypted_key"])}
+    return {**row, **provider_access(row)}
 
 
 async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Optional[dict]:
@@ -203,7 +254,8 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
                 SELECT e.id, e.slug, e.display_name, e.provider, e.model,
                        e.is_active, e.fallback_endpoint_id,
                        e.cache_enabled, e.cache_ttl_seconds,
-                       k.encrypted_key, k.api_base, k.is_active AS key_is_active
+                       k.encrypted_key, k.api_base, k.is_active AS key_is_active,
+                       k.provider AS key_provider, k.vertex_project, k.vertex_location
                 FROM ai_gateway_endpoints e
                 JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id AND e.id = :id
@@ -213,7 +265,7 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
         row = result.mappings().fetchone()
         if not row or not row["is_active"] or not row["key_is_active"]:
             return None
-        return {**dict(row), "decrypted_key": decrypt_endpoint_key(row["encrypted_key"])}
+        return fallback_endpoint(row)
 
 
 # ─── Budget Enforcement ──────────────────────────────────────────────────────
@@ -508,8 +560,9 @@ async def _log_guardrail_detection(
         logger.error(f"Failed to log guardrail detection: {e}")
 
 
-# "function" is the deprecated functions API's equivalent of a tool result.
-_SCANNED_ROLES = ("user", "tool", "function")
+# The one role that is not scanned: the model's own output. Every other role,
+# known or not, is text the caller wrote or a tool returned.
+_UNSCANNED_ROLE = "assistant"
 
 # A detection's rule action ("block" | "mask") as stored in action_taken, the
 # values the guardrail stats count. A blocked message is never masked, so every
@@ -528,12 +581,14 @@ async def run_guardrails(
     messages: list[dict],
     endpoint_id: int,
     config: Optional[tuple] = None,
+    within: Optional[list[list[tuple[int, int]]]] = None,
 ) -> list[dict]:
     """
-    Scan user messages and tool results through guardrails. Returns
+    Scan every message but the assistant's through guardrails. Returns
     possibly-masked messages. Raises HTTPException(400) if any message is blocked.
 
-    Tool results (role "tool", or "function" from the deprecated functions API)
+    System and developer messages are scanned because the caller writes them and
+    often fills them with customer data. Tool results (role "tool", or "function" from the deprecated functions API)
     are scanned because that is where an agent's tools bring customer data into
     the conversation. Content may be a string or a list of content parts; each
     text part is scanned. Assistant turns, including their tool_calls, are the
@@ -541,6 +596,9 @@ async def run_guardrails(
 
     `config` is an optional pre-fetched (rules, settings) tuple so the caller can
     avoid a redundant get_guardrail_config fetch.
+
+    `within`, one list of (start, end) spans per message (string content), marks
+    values filled into a trusted text: only what they cause counts.
     """
     rules, guardrail_settings = config if config is not None else await get_guardrail_config(organization_id)
     if not rules:
@@ -552,9 +610,9 @@ async def run_guardrails(
         for r in rules
     ]
 
-    async def scan(text: str) -> str:
+    async def scan(text: str, **options) -> str:
         """Scan one text; log detections, raise on block, return the text to send."""
-        result = await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=guardrail_settings)
+        result = await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=guardrail_settings, **options)
 
         for detection in (result.detections or []):
             await _log_guardrail_detection(
@@ -578,12 +636,12 @@ async def run_guardrails(
 
     updated = list(messages)
     for i, msg in enumerate(updated):
-        if msg.get("role") not in _SCANNED_ROLES:
+        if msg.get("role") == _UNSCANNED_ROLE:
             continue
         content = msg.get("content")
 
         if isinstance(content, str):
-            scanned = await scan(content)
+            scanned = await (scan(content) if within is None else scan(content, within=within[i]))
             if scanned != content:
                 updated[i] = {**msg, "content": scanned}
         elif isinstance(content, list):

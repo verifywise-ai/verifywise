@@ -32,6 +32,8 @@ export interface SyncRun {
   control: RunControl;
   graph: GraphClient;
   tenantId: string;
+  /** The organization's hash key (hashKeyFor), read once for the run. */
+  hashKey: string;
   model: unknown;
   generate?: GenerateObjectImpl;
   purposes: PurposeToRecognize[];
@@ -118,12 +120,12 @@ type WaitingPrompt = CopilotPrompt & { send: boolean };
  * it was handled, but its hash may be gone by now.
  */
 async function sortPrompts(
-  { ctx, tenantId }: SyncRun,
+  { ctx, tenantId, hashKey }: SyncRun,
   person: PersonToRead,
   prompts: CopilotPrompt[],
   now: Date,
 ): Promise<{ handled: CopilotPrompt[]; waiting: WaitingPrompt[] }> {
-  const hashOf = ({ id }: CopilotPrompt) => interactionHash(tenantId, person.userId, id);
+  const hashOf = ({ id }: CopilotPrompt) => interactionHash(hashKey, tenantId, person.userId, id);
   const known = await readHandled(ctx.orgId, prompts.map(hashOf));
   const handled: CopilotPrompt[] = [];
   const waiting: WaitingPrompt[] = [];
@@ -155,7 +157,7 @@ function isDeadlock(error: unknown): boolean {
  * that was the victim of a deadlock left nothing behind, so it is tried once more.
  */
 export async function saveFinished(run: SyncRun, step: FinishedStep): Promise<boolean> {
-  const save = () => saveStep(run.ctx, { tenantId: run.tenantId, ...step });
+  const save = () => saveStep(run.ctx, { tenantId: run.tenantId, hashKey: run.hashKey, ...step });
   const { saved, counts } = await save().catch((error) => {
     if (isDeadlock(error)) return save();
     throw error;

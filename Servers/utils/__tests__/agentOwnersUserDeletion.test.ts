@@ -151,7 +151,9 @@ describe("user removal keeps agent primary owners consistent", () => {
     expect(inserts).toHaveLength(1);
     expect(indexOfCall(/ROLLBACK TO SAVEPOINT/)).toBeGreaterThan(-1);
     expect(indexOfCall(/DELETE FROM organization_members/)).toBeGreaterThan(-1);
-    expect(tx2.afterCommit).not.toHaveBeenCalled();
+    // The rolled-back savepoint registers no afterCommit hook of its own; the
+    // only commit hook is the auth-context cache eviction for the deleted membership.
+    expect(tx2.afterCommit).toHaveBeenCalledTimes(1);
   });
 
   it("deleteUserAccountQuery clears every organization's references before deleting the user", async () => {

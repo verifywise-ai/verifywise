@@ -262,15 +262,17 @@ services:
 
 ### CORS configuration
 
-CORS is configured to allow requests from:
-- The configured `HOST` value
-- `localhost`
-- `127.0.0.1`
-- `::1` (IPv6 localhost)
+The browser session is an httpOnly cookie, so a page on an allowed origin can read the signed-in user's data through the API. The API accepts cross-origin requests from pages on these hostnames, on any port:
+
+- The hostname of `FRONTEND_URL`
+- The configured `HOST` value (a bind address such as `0.0.0.0` is ignored)
+- `localhost`, `127.0.0.1` and `::1` outside production. In production they are accepted only when `FRONTEND_URL` is itself on one of them (an install served from localhost), or when `FRONTEND_URL` is unset and `HOST` is unset or a loopback name
+
+On a production deployment whose `FRONTEND_URL` is a domain, pages served from a visitor's own machine are refused, whatever `HOST` is. If you reach such a deployment through a local port forward (for example `kubectl port-forward` or an SSH tunnel to `localhost`), set `CORS_ALLOW_LOCALHOST=true` (Helm: `corsAllowLocalhost: true`). Leave it unset otherwise.
 
 Requests without an origin (mobile apps, curl, server-to-server) are allowed.
 
-For production with a custom domain, ensure your reverse proxy (nginx) handles CORS headers appropriately, or configure the `HOST` environment variable to match your domain.
+For production with a custom domain, set `FRONTEND_URL` to the address users open; `HOST` may stay unset.
 
 ### Outbound requests from extensions
 

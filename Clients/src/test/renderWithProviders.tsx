@@ -14,7 +14,7 @@ import { MemoryRouter, parsePath } from "react-router";
 import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { light } from "../presentation/themes";
-import authReducer from "../application/redux/auth/authSlice";
+import authReducer, { type SessionClaims } from "../application/redux/auth/authSlice";
 import uiSlice from "../application/redux/ui/uiSlice";
 import fileReducer from "../application/redux/file/fileSlice";
 import { ExtensionsProvider } from "../application/contexts/Extensions.context";
@@ -23,7 +23,9 @@ import { ExtensionsProvider } from "../application/contexts/Extensions.context";
 
 interface PreloadedAuthState {
   isLoading?: boolean;
-  authToken?: string;
+  session?: SessionClaims | null;
+  isSessionChecked?: boolean;
+  isSuperAdmin?: boolean;
   user?: string;
   userExists?: boolean;
   success?: boolean | null;
@@ -50,7 +52,9 @@ interface ExtendedRenderOptions extends Omit<RenderOptions, "queries"> {
 
 const defaultAuth: PreloadedAuthState = {
   isLoading: false,
-  authToken: "",
+  session: null,
+  isSessionChecked: true,
+  isSuperAdmin: false,
   user: "",
   userExists: false,
   success: null,

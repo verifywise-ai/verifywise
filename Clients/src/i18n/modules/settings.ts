@@ -91,6 +91,7 @@ export const de: Record<string, string> = {
   "Hash": "Hash",
   "Immutable records": "Unveränderliche Datensätze",
   "New password": "Neues Passwort",
+  "Notification": "Benachrichtigung",
   "Search user...": "Benutzer suchen...",
   "User preferences set successfully.": "Benutzereinstellungen erfolgreich festgelegt.",
   "User preferences updated successfully.": "Benutzereinstellungen erfolgreich aktualisiert.",
@@ -108,6 +109,11 @@ export const de: Record<string, string> = {
   "Every create, update, and delete action across your workspace is recorded here with a timestamp, user, and entity reference.":
     "Jede Erstell-, Aktualisierungs- und Löschaktion in Ihrem Arbeitsbereich wird hier mit Zeitstempel, Benutzer und Entitätsreferenz aufgezeichnet.",
   "Organization Logo": "Organisationslogo",
+  "Organization details": "Organisationsdetails",
+  "Your organization's name and logo.": "Name und Logo Ihrer Organisation.",
+  "Display": "Anzeige",
+  "Applied to every new file upload that does not set its own retention or expiry. Uploaders can override this per file from the File Manager metadata editor at any time.":
+    "Gilt für jeden neuen Datei-Upload, der keine eigene Aufbewahrung oder kein eigenes Ablaufdatum festlegt. Hochladende können dies jederzeit pro Datei im Metadaten-Editor des File Managers überschreiben.",
   "Selected Logo Preview": "Vorschau des ausgewählten Logos",
   "e.g. My Organization": "z. B. Meine Organisation",
   "e.g. Production API Key": "z. B. Produktions-API-Schlüssel",
@@ -546,6 +552,8 @@ export const de: Record<string, string> = {
   "From {min} to {max} days.": "Von {min} bis {max} Tagen.",
   "Leave empty or enter 0 to keep indefinitely. Maximum {max}.":
     "Leer lassen oder 0 eingeben, um unbegrenzt aufzubewahren. Maximum {max}.",
+  "Enter 0 to keep indefinitely. Minimum {min}, maximum {max}.":
+    "0 eingeben, um unbegrenzt aufzubewahren. Minimum {min}, Maximum {max}.",
   "Retention settings could not be loaded.":
     "Die Aufbewahrungseinstellungen konnten nicht geladen werden.",
   "Extension": "Erweiterung",
@@ -1050,6 +1058,30 @@ export const de: Record<string, string> = {
     "Die Verbindung konnte nicht geprüft werden. Versuchen Sie es erneut.",
   "Could not disconnect Microsoft 365. Try again.":
     "Microsoft 365 konnte nicht getrennt werden. Versuchen Sie es erneut.",
+  "Microsoft app registration": "Microsoft-App-Registrierung",
+  "This deployment has no Microsoft app of its own. Register an app in Microsoft Entra for your organization and add it here.":
+    "Diese Bereitstellung hat keine eigene Microsoft-App. Registrieren Sie in Microsoft Entra eine App für Ihre Organisation und fügen Sie sie hier hinzu.",
+  "Application (client) ID": "Anwendungs-ID (Client)",
+  "Certificate (PEM)": "Zertifikat (PEM)",
+  "Private key (PEM)": "Privater Schlüssel (PEM)",
+  "Redirect URI to add to the app:": "Umleitungs-URI, die der App hinzugefügt werden muss:",
+  "Certificate thumbprint": "Zertifikat-Fingerabdruck",
+  "Certificate expires": "Zertifikat läuft ab",
+  "Save app registration": "App-Registrierung speichern",
+  "Remove app registration": "App-Registrierung entfernen",
+  "Remove the app registration? Copilot usage can't connect until you add one again.":
+    "App-Registrierung entfernen? Die Copilot-Nutzung kann sich erst wieder verbinden, wenn Sie eine neue hinzufügen.",
+  "While Microsoft 365 is connected you can replace the certificate and key. Disconnect first to change the client ID or remove the app registration.":
+    "Solange Microsoft 365 verbunden ist, können Sie das Zertifikat und den Schlüssel ersetzen. Trennen Sie die Verbindung zuerst, um die Client-ID zu ändern oder die App-Registrierung zu entfernen.",
+  "Disconnect Microsoft 365 before you change the app registration.":
+    "Trennen Sie Microsoft 365, bevor Sie die App-Registrierung ändern.",
+  "Add an app registration first": "Fügen Sie zuerst eine App-Registrierung hinzu",
+  "Could not save the app registration. Try again.":
+    "Die App-Registrierung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
+  "Could not remove the app registration. Try again.":
+    "Die App-Registrierung konnte nicht entfernt werden. Versuchen Sie es erneut.",
+  "Copy is not available here. Select the address and copy it yourself.":
+    "Kopieren ist hier nicht verfügbar. Markieren Sie die Adresse und kopieren Sie sie selbst.",
   "Tenant ID": "Mandanten-ID",
   "Connected by": "Verbunden von",
   "Connected on": "Verbunden am",
@@ -1236,6 +1268,67 @@ export const de: Record<string, string> = {
   "Delete records": "Datensätze löschen",
   "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. For people already being checked, prompts from before their first check still are, if the settings include them. For people added later, nothing from before you turn it on again is checked. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
     "Die Prüfung der Prompts stoppt, und die Copilot-Seite und die Einstellungen werden ausgeblendet. Noch nicht geprüfte Prompts und solche, die in dieser Zeit gesendet werden, werden nie geprüft, auch nicht nach dem erneuten Einschalten. Bei Personen, die bereits geprüft werden, werden Prompts aus der Zeit vor ihrer ersten Prüfung dann noch geprüft, falls die Einstellungen sie einschließen. Bei später hinzugefügten Personen wird nichts aus der Zeit vor dem erneuten Einschalten geprüft. Die Microsoft-365-Verbindung, Teams, Einstellungen, sensiblen Nutzungen und Feststellungen bleiben erhalten.",
+  "Domain": "Domain",
+  "Add domain": "Domain hinzufügen",
+  "Email domains": "E-Mail-Domains",
+  "People who type an email on these domains are sent to your single sign-on. Verify each domain with a DNS record.":
+    "Personen, die eine E-Mail-Adresse mit diesen Domains eingeben, werden zu Ihrem Single Sign-on weitergeleitet. Bestätigen Sie jede Domain mit einem DNS-Eintrag.",
+  "No domains yet. Add the domain your people sign in with.":
+    "Noch keine Domains. Fügen Sie die Domain hinzu, mit der sich Ihre Leute anmelden.",
+  "Verified": "Bestätigt",
+  "Verify": "Bestätigen",
+  "Verify {domain}": "{domain} bestätigen",
+  "Remove {domain}": "{domain} entfernen",
+  "Add this TXT record at your DNS provider, then select Verify.":
+    "Fügen Sie diesen TXT-Eintrag bei Ihrem DNS-Anbieter hinzu und wählen Sie dann Bestätigen.",
+  "Copy record name for {domain}": "Eintragsnamen für {domain} kopieren",
+  "Copy record value for {domain}": "Eintragswert für {domain} kopieren",
+  "Last checked {time}:": "Zuletzt geprüft {time}:",
+  "record not found.": "Eintrag nicht gefunden.",
+  "DNS lookup failed. Try again in a few minutes.":
+    "DNS-Abfrage fehlgeschlagen. Versuchen Sie es in einigen Minuten erneut.",
+  "another organization has verified this domain.":
+    "eine andere Organisation hat diese Domain bestätigt.",
+  "Add and verify your email domain. The organization list on the login page is going away.":
+    "Fügen Sie Ihre E-Mail-Domain hinzu und bestätigen Sie sie. Die Organisationsliste auf der Anmeldeseite entfällt bald.",
+  "Another organization has verified {domain}. Single sign-on by that domain goes to that organization.":
+    "Eine andere Organisation hat {domain} bestätigt. Single Sign-on über diese Domain führt zu dieser Organisation.",
+  "Remove domain": "Domain entfernen",
+  "Remove {domain} from this organization?": "{domain} aus dieser Organisation entfernen?",
+  "People on this domain will no longer find single sign-on from their email. They can still sign in with a password.":
+    "Personen mit dieser Domain finden Single Sign-on nicht mehr über ihre E-Mail-Adresse. Sie können sich weiterhin mit einem Passwort anmelden.",
+  "The DNS record you added, if any, is no longer needed.":
+    "Der von Ihnen hinzugefügte DNS-Eintrag wird nicht mehr benötigt.",
+  "Enter a valid domain, like example.com": "Geben Sie eine gültige Domain ein, z. B. example.com",
+  "Free email domains can't be used for single sign-on":
+    "Kostenlose E-Mail-Domains können nicht für Single Sign-on verwendet werden",
+  "You can add up to 20 domains": "Sie können bis zu 20 Domains hinzufügen",
+  "This domain is already added": "Diese Domain wurde bereits hinzugefügt",
+  "Domain not found": "Domain nicht gefunden",
+  "Could not add the domain": "Die Domain konnte nicht hinzugefügt werden",
+  "Could not check the domain": "Die Domain konnte nicht geprüft werden",
+  "Could not remove the domain": "Die Domain konnte nicht entfernt werden",
+  "Too many checks. Try again in a few minutes.":
+    "Zu viele Prüfungen. Versuchen Sie es in einigen Minuten erneut.",
+  "Could not load the email domains. Reload the page to try again.":
+    "Die E-Mail-Domains konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
+  "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
+    "Keine Kopie in den letzten 36 Stunden. Die Datenbankbereinigung wartet, bis die Kopie aufgeholt hat.",
+  "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
+    "Die letzte Kopie ist fehlgeschlagen: {error}. Die Datenbankbereinigung wartet, bis die Kopie aufgeholt hat.",
+  "Copied to your locked bucket through {time}.": "In Ihren gesperrten Bucket kopiert bis {time}.",
+  "Removed AI Gateway logs and audit records stay in your locked bucket. Cleanup waits for the copy.":
+    "Entfernte AI-Gateway-Logs und Audit-Datensätze bleiben in Ihrem gesperrten Bucket. Die Bereinigung wartet auf die Kopie.",
+  "Learn more": "Mehr erfahren",
+  "Nothing copied yet.": "Noch nichts kopiert.",
+  "Copied to your locked bucket. Retention has since removed the newest copied entry.":
+    "In Ihren gesperrten Bucket kopiert. Die Aufbewahrung hat den neuesten kopierten Eintrag inzwischen entfernt.",
+  "Could not read the copy status.": "Der Status der Kopie konnte nicht gelesen werden.",
+  "Require a second person to approve skills":
+    "Zweite Person für die Genehmigung von Skills verlangen",
+  "Whoever created, last edited, last renamed or submitted a skill version cannot approve it.":
+    "Wer eine Skill-Version erstellt, zuletzt bearbeitet, zuletzt umbenannt oder eingereicht hat, kann sie nicht genehmigen.",
+  "Could not load this setting.": "Diese Einstellung konnte nicht geladen werden.",
 };
 
 export const fr: Record<string, string> = {
@@ -1327,6 +1420,7 @@ export const fr: Record<string, string> = {
   "Hash": "Hachage",
   "Immutable records": "Enregistrements immuables",
   "New password": "Nouveau mot de passe",
+  "Notification": "Notification",
   "Search user...": "Rechercher un utilisateur...",
   "User preferences set successfully.": "Préférences utilisateur définies avec succès.",
   "User preferences updated successfully.": "Préférences utilisateur mises à jour avec succès.",
@@ -1344,6 +1438,11 @@ export const fr: Record<string, string> = {
   "Every create, update, and delete action across your workspace is recorded here with a timestamp, user, and entity reference.":
     "Chaque action de création, mise à jour et suppression dans votre espace de travail est enregistrée ici avec un horodatage, un utilisateur et une référence d'entité.",
   "Organization Logo": "Logo de l'organisation",
+  "Organization details": "Détails de l'organisation",
+  "Your organization's name and logo.": "Le nom et le logo de votre organisation.",
+  "Display": "Affichage",
+  "Applied to every new file upload that does not set its own retention or expiry. Uploaders can override this per file from the File Manager metadata editor at any time.":
+    "S'applique à chaque nouveau fichier téléversé qui ne définit pas sa propre conservation ou expiration. Les personnes qui téléversent peuvent le modifier pour chaque fichier, à tout moment, dans l'éditeur de métadonnées du File Manager.",
   "Selected Logo Preview": "Aperçu du logo sélectionné",
   "e.g. My Organization": "ex. Mon organisation",
   "e.g. Production API Key": "ex. Clé API de production",
@@ -1782,6 +1881,8 @@ export const fr: Record<string, string> = {
   "From {min} to {max} days.": "De {min} à {max} jours.",
   "Leave empty or enter 0 to keep indefinitely. Maximum {max}.":
     "Laissez vide ou saisissez 0 pour conserver indéfiniment. Maximum {max}.",
+  "Enter 0 to keep indefinitely. Minimum {min}, maximum {max}.":
+    "Saisissez 0 pour conserver indéfiniment. Minimum {min}, maximum {max}.",
   "Retention settings could not be loaded.":
     "Les paramètres de conservation n'ont pas pu être chargés.",
   "Extension": "Extension",
@@ -2282,6 +2383,30 @@ export const fr: Record<string, string> = {
   "Could not check the connection. Try again.": "Impossible de vérifier la connexion. Réessayez.",
   "Could not disconnect Microsoft 365. Try again.":
     "Impossible de déconnecter Microsoft 365. Réessayez.",
+  "Microsoft app registration": "Enregistrement d'application Microsoft",
+  "This deployment has no Microsoft app of its own. Register an app in Microsoft Entra for your organization and add it here.":
+    "Ce déploiement n'a pas d'application Microsoft propre. Enregistrez une application dans Microsoft Entra pour votre organisation et ajoutez-la ici.",
+  "Application (client) ID": "ID de l'application (client)",
+  "Certificate (PEM)": "Certificat (PEM)",
+  "Private key (PEM)": "Clé privée (PEM)",
+  "Redirect URI to add to the app:": "URI de redirection à ajouter à l'application :",
+  "Certificate thumbprint": "Empreinte du certificat",
+  "Certificate expires": "Le certificat expire le",
+  "Save app registration": "Enregistrer l'enregistrement d'application",
+  "Remove app registration": "Retirer l'enregistrement d'application",
+  "Remove the app registration? Copilot usage can't connect until you add one again.":
+    "Retirer l'enregistrement d'application ? L'utilisation de Copilot ne pourra pas se connecter tant que vous n'en aurez pas ajouté un nouveau.",
+  "While Microsoft 365 is connected you can replace the certificate and key. Disconnect first to change the client ID or remove the app registration.":
+    "Tant que Microsoft 365 est connecté, vous pouvez remplacer le certificat et la clé. Déconnectez-le d'abord pour modifier l'ID client ou supprimer l'enregistrement d'application.",
+  "Disconnect Microsoft 365 before you change the app registration.":
+    "Déconnectez Microsoft 365 avant de modifier l'enregistrement d'application.",
+  "Add an app registration first": "Ajoutez d'abord un enregistrement d'application",
+  "Could not save the app registration. Try again.":
+    "Impossible d'enregistrer l'enregistrement d'application. Réessayez.",
+  "Could not remove the app registration. Try again.":
+    "Impossible de retirer l'enregistrement d'application. Réessayez.",
+  "Copy is not available here. Select the address and copy it yourself.":
+    "La copie n'est pas disponible ici. Sélectionnez l'adresse et copiez-la vous-même.",
   "Tenant ID": "ID du locataire",
   "Connected by": "Connecté par",
   "Connected on": "Connecté le",
@@ -2462,6 +2587,67 @@ export const fr: Record<string, string> = {
   "Delete records": "Supprimer les enregistrements",
   "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. For people already being checked, prompts from before their first check still are, if the settings include them. For people added later, nothing from before you turn it on again is checked. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
     "La vérification des prompts s'arrête, et la page et les paramètres de Copilot sont masqués. Les prompts pas encore vérifiés et ceux envoyés pendant la désactivation ne sont jamais vérifiés, même après une réactivation. Pour les personnes déjà vérifiées, les prompts antérieurs à leur première vérification le sont encore, si les paramètres les incluent. Pour les personnes ajoutées plus tard, rien d'antérieur à la réactivation n'est vérifié. La connexion Microsoft 365, les équipes, les paramètres, les usages sensibles et les constats sont conservés.",
+  "Domain": "Domaine",
+  "Add domain": "Ajouter le domaine",
+  "Email domains": "Domaines e-mail",
+  "People who type an email on these domains are sent to your single sign-on. Verify each domain with a DNS record.":
+    "Les personnes qui saisissent une adresse e-mail de ces domaines sont dirigées vers votre authentification unique. Vérifiez chaque domaine avec un enregistrement DNS.",
+  "No domains yet. Add the domain your people sign in with.":
+    "Aucun domaine pour l'instant. Ajoutez le domaine avec lequel vos collaborateurs se connectent.",
+  "Verified": "Vérifié",
+  "Verify": "Vérifier",
+  "Verify {domain}": "Vérifier {domain}",
+  "Remove {domain}": "Retirer {domain}",
+  "Add this TXT record at your DNS provider, then select Verify.":
+    "Ajoutez cet enregistrement TXT chez votre fournisseur DNS, puis sélectionnez Vérifier.",
+  "Copy record name for {domain}": "Copier le nom de l'enregistrement pour {domain}",
+  "Copy record value for {domain}": "Copier la valeur de l'enregistrement pour {domain}",
+  "Last checked {time}:": "Dernière vérification {time} :",
+  "record not found.": "enregistrement introuvable.",
+  "DNS lookup failed. Try again in a few minutes.":
+    "La recherche DNS a échoué. Réessayez dans quelques minutes.",
+  "another organization has verified this domain.": "une autre organisation a vérifié ce domaine.",
+  "Add and verify your email domain. The organization list on the login page is going away.":
+    "Ajoutez et vérifiez votre domaine e-mail. La liste des organisations sur la page de connexion va disparaître.",
+  "Another organization has verified {domain}. Single sign-on by that domain goes to that organization.":
+    "Une autre organisation a vérifié {domain}. L'authentification unique par ce domaine mène à cette organisation.",
+  "Remove domain": "Retirer le domaine",
+  "Remove {domain} from this organization?": "Retirer {domain} de cette organisation ?",
+  "People on this domain will no longer find single sign-on from their email. They can still sign in with a password.":
+    "Les personnes de ce domaine ne trouveront plus l'authentification unique à partir de leur e-mail. Elles peuvent toujours se connecter avec un mot de passe.",
+  "The DNS record you added, if any, is no longer needed.":
+    "L'enregistrement DNS que vous avez ajouté, le cas échéant, n'est plus nécessaire.",
+  "Enter a valid domain, like example.com": "Saisissez un domaine valide, comme example.com",
+  "Free email domains can't be used for single sign-on":
+    "Les domaines de messagerie gratuits ne peuvent pas être utilisés pour l'authentification unique",
+  "You can add up to 20 domains": "Vous pouvez ajouter jusqu'à 20 domaines",
+  "This domain is already added": "Ce domaine est déjà ajouté",
+  "Domain not found": "Domaine introuvable",
+  "Could not add the domain": "Impossible d'ajouter le domaine",
+  "Could not check the domain": "Impossible de vérifier le domaine",
+  "Could not remove the domain": "Impossible de retirer le domaine",
+  "Too many checks. Try again in a few minutes.":
+    "Trop de vérifications. Réessayez dans quelques minutes.",
+  "Could not load the email domains. Reload the page to try again.":
+    "Impossible de charger les domaines e-mail. Rechargez la page pour réessayer.",
+  "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
+    "Aucune copie au cours des 36 dernières heures. Le nettoyage de la base de données attend que la copie ait rattrapé son retard.",
+  "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
+    "La dernière copie a échoué : {error}. Le nettoyage de la base de données attend que la copie ait rattrapé son retard.",
+  "Copied to your locked bucket through {time}.":
+    "Copié dans votre bucket verrouillé jusqu'au {time}.",
+  "Removed AI Gateway logs and audit records stay in your locked bucket. Cleanup waits for the copy.":
+    "Les journaux AI Gateway et les enregistrements d'audit supprimés restent dans votre bucket verrouillé. Le nettoyage attend la copie.",
+  "Learn more": "En savoir plus",
+  "Nothing copied yet.": "Rien n'a encore été copié.",
+  "Copied to your locked bucket. Retention has since removed the newest copied entry.":
+    "Copié dans votre bucket verrouillé. La conservation a depuis supprimé l'entrée copiée la plus récente.",
+  "Could not read the copy status.": "Impossible de lire l'état de la copie.",
+  "Require a second person to approve skills":
+    "Exiger une deuxième personne pour approuver les compétences",
+  "Whoever created, last edited, last renamed or submitted a skill version cannot approve it.":
+    "La personne qui a créé, modifié en dernier, renommé en dernier ou soumis une version de compétence ne peut pas l'approuver.",
+  "Could not load this setting.": "Impossible de charger ce paramètre.",
 };
 
 export const es: Record<string, string> = {
@@ -2553,6 +2739,7 @@ export const es: Record<string, string> = {
   "Hash": "Hash",
   "Immutable records": "Registros inmutables",
   "New password": "Nueva contraseña",
+  "Notification": "Notificación",
   "Search user...": "Buscar usuario...",
   "User preferences set successfully.": "Preferencias de usuario establecidas correctamente.",
   "User preferences updated successfully.": "Preferencias de usuario actualizadas correctamente.",
@@ -2570,6 +2757,11 @@ export const es: Record<string, string> = {
   "Every create, update, and delete action across your workspace is recorded here with a timestamp, user, and entity reference.":
     "Cada acción de creación, actualización y eliminación en su espacio de trabajo se registra aquí con una marca de tiempo, el usuario y una referencia a la entidad.",
   "Organization Logo": "Logotipo de la organización",
+  "Organization details": "Detalles de la organización",
+  "Your organization's name and logo.": "El nombre y el logotipo de su organización.",
+  "Display": "Visualización",
+  "Applied to every new file upload that does not set its own retention or expiry. Uploaders can override this per file from the File Manager metadata editor at any time.":
+    "Se aplica a cada archivo nuevo que no defina su propia retención o caducidad. Quien sube el archivo puede cambiarlo en cualquier momento desde el editor de metadatos del File Manager.",
   "Selected Logo Preview": "Vista previa del logotipo seleccionado",
   "e.g. My Organization": "p. ej. Mi organización",
   "e.g. Production API Key": "p. ej. API key de producción",
@@ -3006,6 +3198,8 @@ export const es: Record<string, string> = {
   "From {min} to {max} days.": "De {min} a {max} días.",
   "Leave empty or enter 0 to keep indefinitely. Maximum {max}.":
     "Déjalo vacío o escribe 0 para conservar indefinidamente. Máximo {max}.",
+  "Enter 0 to keep indefinitely. Minimum {min}, maximum {max}.":
+    "Escribe 0 para conservar indefinidamente. Mínimo {min}, máximo {max}.",
   "Retention settings could not be loaded.": "No se pudo cargar la configuración de retención.",
   "Extension": "Extensión",
   "Configure and enable this extension.": "Configure y active esta extensión.",
@@ -3504,6 +3698,30 @@ export const es: Record<string, string> = {
     "No se pudo comprobar la conexión. Inténtalo de nuevo.",
   "Could not disconnect Microsoft 365. Try again.":
     "No se pudo desconectar Microsoft 365. Inténtalo de nuevo.",
+  "Microsoft app registration": "Registro de aplicación de Microsoft",
+  "This deployment has no Microsoft app of its own. Register an app in Microsoft Entra for your organization and add it here.":
+    "Esta implementación no tiene una aplicación de Microsoft propia. Registra una aplicación en Microsoft Entra para tu organización y añádela aquí.",
+  "Application (client) ID": "ID de aplicación (cliente)",
+  "Certificate (PEM)": "Certificado (PEM)",
+  "Private key (PEM)": "Clave privada (PEM)",
+  "Redirect URI to add to the app:": "URI de redirección que se debe añadir a la aplicación:",
+  "Certificate thumbprint": "Huella del certificado",
+  "Certificate expires": "El certificado caduca",
+  "Save app registration": "Guardar registro de aplicación",
+  "Remove app registration": "Quitar registro de aplicación",
+  "Remove the app registration? Copilot usage can't connect until you add one again.":
+    "¿Quitar el registro de aplicación? El uso de Copilot no podrá conectarse hasta que añadas uno de nuevo.",
+  "While Microsoft 365 is connected you can replace the certificate and key. Disconnect first to change the client ID or remove the app registration.":
+    "Mientras Microsoft 365 está conectado puedes reemplazar el certificado y la clave. Desconéctalo primero para cambiar el ID de cliente o quitar el registro de aplicación.",
+  "Disconnect Microsoft 365 before you change the app registration.":
+    "Desconecta Microsoft 365 antes de cambiar el registro de aplicación.",
+  "Add an app registration first": "Añade primero un registro de aplicación",
+  "Could not save the app registration. Try again.":
+    "No se pudo guardar el registro de aplicación. Inténtalo de nuevo.",
+  "Could not remove the app registration. Try again.":
+    "No se pudo quitar el registro de aplicación. Inténtalo de nuevo.",
+  "Copy is not available here. Select the address and copy it yourself.":
+    "Copiar no está disponible aquí. Selecciona la dirección y cópiala tú mismo.",
   "Tenant ID": "ID del inquilino",
   "Connected by": "Conectado por",
   "Connected on": "Conectado el",
@@ -3683,4 +3901,64 @@ export const es: Record<string, string> = {
   "Delete records": "Eliminar registros",
   "Prompt checks stop, and the Copilot usage page and settings are hidden. Prompts not checked yet, and those sent while it is off, are never checked, even after you turn it on again. For people already being checked, prompts from before their first check still are, if the settings include them. For people added later, nothing from before you turn it on again is checked. The Microsoft 365 connection, teams, settings, sensitive uses and findings are kept.":
     "La comprobación de los prompts se detiene, y la página y la configuración de Copilot se ocultan. Los prompts aún sin comprobar y los enviados mientras está desactivada nunca se comprueban, ni siquiera al volver a activarla. Para las personas que ya se comprueban, los prompts anteriores a su primera comprobación se siguen comprobando, si la configuración los incluye. Para las personas añadidas más tarde, no se comprueba nada anterior a la reactivación. La conexión de Microsoft 365, los equipos, la configuración, los usos sensibles y los hallazgos se conservan.",
+  "Domain": "Dominio",
+  "Add domain": "Añadir dominio",
+  "Email domains": "Dominios de correo",
+  "People who type an email on these domains are sent to your single sign-on. Verify each domain with a DNS record.":
+    "Las personas que escriben un correo de estos dominios son dirigidas a su inicio de sesión único. Verifique cada dominio con un registro DNS.",
+  "No domains yet. Add the domain your people sign in with.":
+    "Aún no hay dominios. Añada el dominio con el que inician sesión sus usuarios.",
+  "Verified": "Verificado",
+  "Verify": "Verificar",
+  "Verify {domain}": "Verificar {domain}",
+  "Remove {domain}": "Quitar {domain}",
+  "Add this TXT record at your DNS provider, then select Verify.":
+    "Añada este registro TXT en su proveedor de DNS y luego seleccione Verificar.",
+  "Copy record name for {domain}": "Copiar el nombre del registro de {domain}",
+  "Copy record value for {domain}": "Copiar el valor del registro de {domain}",
+  "Last checked {time}:": "Última comprobación {time}:",
+  "record not found.": "registro no encontrado.",
+  "DNS lookup failed. Try again in a few minutes.":
+    "La consulta DNS falló. Inténtelo de nuevo en unos minutos.",
+  "another organization has verified this domain.": "otra organización ha verificado este dominio.",
+  "Add and verify your email domain. The organization list on the login page is going away.":
+    "Añada y verifique su dominio de correo. La lista de organizaciones de la página de inicio de sesión va a desaparecer.",
+  "Another organization has verified {domain}. Single sign-on by that domain goes to that organization.":
+    "Otra organización ha verificado {domain}. El inicio de sesión único por ese dominio lleva a esa organización.",
+  "Remove domain": "Quitar dominio",
+  "Remove {domain} from this organization?": "¿Quitar {domain} de esta organización?",
+  "People on this domain will no longer find single sign-on from their email. They can still sign in with a password.":
+    "Las personas de este dominio ya no encontrarán el inicio de sesión único desde su correo. Aún pueden iniciar sesión con una contraseña.",
+  "The DNS record you added, if any, is no longer needed.":
+    "El registro DNS que añadió, si lo hay, ya no es necesario.",
+  "Enter a valid domain, like example.com": "Introduzca un dominio válido, como example.com",
+  "Free email domains can't be used for single sign-on":
+    "Los dominios de correo electrónico gratuitos no se pueden usar para el inicio de sesión único",
+  "You can add up to 20 domains": "Puede añadir hasta 20 dominios",
+  "This domain is already added": "Este dominio ya está añadido",
+  "Domain not found": "Dominio no encontrado",
+  "Could not add the domain": "No se pudo añadir el dominio",
+  "Could not check the domain": "No se pudo comprobar el dominio",
+  "Could not remove the domain": "No se pudo quitar el dominio",
+  "Too many checks. Try again in a few minutes.":
+    "Demasiadas comprobaciones. Inténtelo de nuevo en unos minutos.",
+  "Could not load the email domains. Reload the page to try again.":
+    "No se pudieron cargar los dominios de correo. Recargue la página para volver a intentarlo.",
+  "No copy in the last 36 hours. Database cleanup waits until the copy catches up.":
+    "Ninguna copia en las últimas 36 horas. La limpieza de la base de datos espera hasta que la copia se ponga al día.",
+  "The last copy failed: {error}. Database cleanup waits until the copy catches up.":
+    "La última copia falló: {error}. La limpieza de la base de datos espera hasta que la copia se ponga al día.",
+  "Copied to your locked bucket through {time}.": "Copiado en su bucket bloqueado hasta {time}.",
+  "Removed AI Gateway logs and audit records stay in your locked bucket. Cleanup waits for the copy.":
+    "Los registros de AI Gateway y los registros de auditoría eliminados permanecen en su bucket bloqueado. La limpieza espera a la copia.",
+  "Learn more": "Más información",
+  "Nothing copied yet.": "Aún no se ha copiado nada.",
+  "Copied to your locked bucket. Retention has since removed the newest copied entry.":
+    "Copiado a su bucket bloqueado. La retención ha eliminado desde entonces la entrada copiada más reciente.",
+  "Could not read the copy status.": "No se pudo leer el estado de la copia.",
+  "Require a second person to approve skills":
+    "Exigir una segunda persona para aprobar habilidades",
+  "Whoever created, last edited, last renamed or submitted a skill version cannot approve it.":
+    "Quien creó, editó por última vez, renombró por última vez o envió una versión de una habilidad no puede aprobarla.",
+  "Could not load this setting.": "No se pudo cargar esta configuración.",
 };

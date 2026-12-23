@@ -235,6 +235,30 @@ describe("TodayTab", () => {
     expect(screen.queryByText("Intake waiting")).not.toBeInTheDocument();
   });
 
+  it("shows the skills waiting for review next to the agents, linked to the filtered list", () => {
+    hook.useHomeQueue.mockReturnValue(
+      queryState({
+        data: { ...RESPONSE, counts: { ...RESPONSE.counts, skillsToReview: 6 } },
+        isSuccess: true,
+      }),
+    );
+    renderWithProviders(<TodayTab />);
+
+    const skills = screen.getByTestId("home-count-skillsToReview");
+    expect(within(skills).getByText("Skills waiting for review")).toBeInTheDocument();
+    expect(within(skills).getByText("6")).toBeInTheDocument();
+    expect(within(skills).getByRole("link")).toHaveAttribute(
+      "href",
+      "/agent-discovery/skills?status=in_review",
+    );
+    expect(screen.getByTestId("home-count-agentsToReview").nextElementSibling).toBe(skills);
+  });
+
+  it("leaves the skills count out for a user who may not see it", () => {
+    renderWithProviders(<TodayTab />);
+    expect(screen.queryByTestId("home-count-skillsToReview")).not.toBeInTheDocument();
+  });
+
   it("shows the empty state with a link to Get started for a brand-new user", () => {
     hook.useHomeQueue.mockReturnValue(
       queryState({

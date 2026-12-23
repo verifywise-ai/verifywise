@@ -97,6 +97,8 @@ import { guardrailsContent as aiGatewayGuardrailsContent } from './ai-gateway/gu
 import { aiGatewaySettingsContent } from './ai-gateway/settings';
 import { virtualKeysContent as aiGatewayVirtualKeysContent } from './ai-gateway/virtual-keys';
 import { logsContent as aiGatewayLogsContent } from './ai-gateway/logs';
+import { lockedLogCopyContent as aiGatewayLockedLogCopyContent } from './ai-gateway/locked-log-copy';
+import { siemExportContent as aiGatewaySiemExportContent } from './ai-gateway/siem-export';
 // Prompts is hidden behind SHOW_AI_GATEWAY_PROMPTS in the app; its content is
 // unregistered here while the feature is hidden (see userGuideConfig.ts).
 // import { promptsContent as aiGatewayPromptsContent } from './ai-gateway/prompts';
@@ -105,6 +107,7 @@ import { mcpOverviewContent } from './ai-gateway/mcp-overview';
 import { mcpServersContent } from './ai-gateway/mcp-servers';
 import { mcpToolsContent } from './ai-gateway/mcp-tools';
 import { mcpAgentKeysContent } from './ai-gateway/mcp-agent-keys';
+import { mcpToolRolesContent } from './ai-gateway/mcp-tool-roles';
 import { mcpAuditContent } from './ai-gateway/mcp-audit';
 import { mcpRunsContent } from './ai-gateway/mcp-runs';
 import { mcpApprovalsContent } from './ai-gateway/mcp-approvals';
@@ -242,6 +245,8 @@ export const articleContentMap: Record<string, ArticleContent> = {
   'ai-gateway/settings': aiGatewaySettingsContent,
   'ai-gateway/virtual-keys': aiGatewayVirtualKeysContent,
   'ai-gateway/logs': aiGatewayLogsContent,
+  'ai-gateway/locked-log-copy': aiGatewayLockedLogCopyContent,
+  'ai-gateway/siem-export': aiGatewaySiemExportContent,
   // Prompts feature hidden from the UI.
   // 'ai-gateway/prompts': aiGatewayPromptsContent,
   'ai-gateway/models': aiGatewayModelsContent,
@@ -250,6 +255,7 @@ export const articleContentMap: Record<string, ArticleContent> = {
   'ai-gateway/mcp-servers': mcpServersContent,
   'ai-gateway/mcp-tools': mcpToolsContent,
   'ai-gateway/mcp-agent-keys': mcpAgentKeysContent,
+  'ai-gateway/mcp-tool-roles': mcpToolRolesContent,
   'ai-gateway/mcp-audit': mcpAuditContent,
   'ai-gateway/mcp-runs': mcpRunsContent,
   'ai-gateway/mcp-approvals': mcpApprovalsContent,

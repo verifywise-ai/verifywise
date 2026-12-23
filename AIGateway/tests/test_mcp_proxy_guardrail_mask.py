@@ -398,7 +398,10 @@ class TestInputScan:
 
 # ─── MCP proxy tools/call ────────────────────────────────────────────────────
 
-TOOL = {"id": 3, "server_id": 7, "url": "https://mcp.example/mcp", "auth_type": "none", "auth_config": {}}
+TOOL = {
+    "id": 3, "server_id": 7, "server_slug": "srv", "url": "https://mcp.example/mcp",
+    "auth_type": "none", "auth_config": {}, "review_state": "approved",
+}
 
 
 def _key(mode="enforce", **over):
@@ -448,7 +451,11 @@ def proxy_fakes(monkeypatch, rules):
     breaker.record_failure = AsyncMock()
 
     monkeypatch.setattr(proxy, "extract_agent_key", extract)
-    monkeypatch.setattr(proxy, "resolve_tool", AsyncMock(side_effect=lambda org_id, name: state.tool))
+    # The tool the call names (a bare name, unique to server 7).
+    monkeypatch.setattr(
+        proxy, "resolve_tool",
+        AsyncMock(side_effect=lambda org_id, name, **_kw: {**state.tool, "tool_name": name}),
+    )
     monkeypatch.setattr(proxy, "enforce_mcp_rate_limits", AsyncMock())
     monkeypatch.setattr(proxy, "log_tool_call", log)
     monkeypatch.setattr(proxy, "update_tool_call_summary", fill_summary)
@@ -542,8 +549,7 @@ class TestProxyMask:
         assert proxy_fakes.forwarded[0]["arguments"]["body"] == "a" * 30000 + " <EMAIL_ADDRESS> " + "b" * 30000
 
     async def test_a_match_past_55k_characters_is_masked(self, proxy_fakes, rules):
-        # The input scan reads the first REDOS_SCAN_CAP characters, so it does
-        # not see the ticket; the mask rule still applies to the whole value.
+        # Past what one regex run of the input scan reads (REDOS_SCAN_CAP).
         rules.rules = [TICKET_MASK, PII_MASK]
         value = "a" * 55000 + f" {TICKET} {EMAIL} tail"
         body = _body(await proxy.mcp_jsonrpc(_call({"body": value})))

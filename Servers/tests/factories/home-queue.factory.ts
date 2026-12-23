@@ -262,3 +262,19 @@ export async function seedAgent(
     ),
   );
 }
+
+export async function seedSkillInReview(orgId: number, name: string): Promise<number> {
+  const skillId = firstId(
+    await sequelize.query(
+      `INSERT INTO agent_skills (organization_id, name) VALUES (:orgId, :name) RETURNING id`,
+      { replacements: { orgId, name } },
+    ),
+  );
+  await sequelize.query(
+    `INSERT INTO agent_skill_versions
+       (organization_id, skill_id, version, status, description, content)
+     VALUES (:orgId, :skillId, 1, 'in_review', 'Reads invoices.', '# Invoices')`,
+    { replacements: { orgId, skillId } },
+  );
+  return skillId;
+}

@@ -33,10 +33,53 @@ export const aiGatewaySettingsContent: ArticleContent = {
       items: [
         { text: 'Click "Add key"' },
         { text: 'Enter a name (e.g., "Production OpenAI key")' },
-        { text: 'Select the provider from the dropdown: OpenAI, Anthropic, Google Gemini, Mistral, xAI, OpenRouter, Together AI, Cohere or Custom (OpenAI-compatible). Providers that need cloud credentials, such as Azure OpenAI, AWS Bedrock and Google Vertex AI, are not supported yet.' },
-        { text: 'Paste your API key. For the custom provider, enter the base URL as well and, if your server checks one, the key' },
+        { text: 'Select the provider from the dropdown: OpenAI, Anthropic, Google Gemini, Mistral, xAI, OpenRouter, Together AI, Cohere, Google Vertex AI or Custom (OpenAI-compatible). Azure OpenAI and AWS Bedrock are not supported yet.' },
+        { text: 'Paste your API key. Google Vertex AI and the custom provider have fields of their own, described below' },
         { text: 'Click "Add key"' },
       ],
+    },
+    {
+      type: 'heading',
+      id: 'vertex-provider-key',
+      level: 3,
+      text: 'Google Vertex AI keys',
+    },
+    {
+      type: 'paragraph',
+      text: 'Use this provider to call Gemini, Claude and Google text embedding models through your own Google Cloud project. First, in Google Cloud:',
+    },
+    {
+      type: 'ordered-list',
+      items: [
+        { text: 'Enable the Vertex AI API (`aiplatform.googleapis.com`) in the project.' },
+        { text: 'Create a service account and give it the Vertex AI User role (`roles/aiplatform.user`) on the project. Newer Google Cloud pages call this role Agent Platform User.' },
+        { text: 'To use Claude, open the model in Model Garden and enable it for the project.' },
+        { text: 'Create a JSON key for the service account and download it.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'Then click "Add key", choose Google Vertex AI and fill in these fields:',
+    },
+    {
+      type: 'table',
+      columns: [
+        { key: 'field', label: 'Field', width: '30%' },
+        { key: 'description', label: 'What to enter', width: '70%' },
+      ],
+      rows: [
+        { field: 'Project ID', description: 'The Google Cloud project that is called and billed. If it is empty when you paste the key, it is filled in from the key.' },
+        { field: 'Region', description: 'A region such as us-central1, or global, us or eu. Requests go only to this location. Not every model is offered in every region, so check Google\'s list of model locations first.' },
+        { field: 'Service account key (JSON)', description: 'The whole content of the JSON key file.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'When you save, the gateway asks Google to accept the key. A key Google refuses is not saved. If Google cannot be reached, the key is saved and a notice says it was not checked. Access to the project and its models is checked on the first request, so test the endpoint in the Playground. The key list shows the project, the region and the service account\'s email. It has no edit form: to use another project or region, add a new key.',
+    },
+    {
+      type: 'paragraph',
+      text: 'If your deployment allows it, Admins, and custom roles with the LLM keys permission, can leave the service account key empty. The gateway then uses its own Google Cloud identity, and the key list shows "Gateway identity". This is off by default. Whoever runs your deployment turns it on.',
     },
     {
       type: 'heading',
@@ -56,7 +99,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'Key security',
-      text: 'API keys are never displayed in full after creation. The key list shows a masked version (the first four and last four characters).',
+      text: 'API keys are never displayed in full after creation. The key list shows a masked version (the first four and last four characters). For Google Vertex AI it shows the service account\'s email instead, never the private key.',
     },
     {
       type: 'heading',
@@ -207,6 +250,10 @@ export const aiGatewaySettingsContent: ArticleContent = {
       text: 'Verification detects logs changed or deleted through VerifyWise or by mistake. Seals are stored in the same database as the logs, so someone with full access to that database could rewrite both together. To catch that too, your administrator can set LOG_SEAL_ANCHOR_DATABASE_URL: every seal is then copied to a second database the gateway can only add to, and verification compares each seal with its copy. A seal is copied within 10 minutes of being made. The card says whether the copy is on.',
     },
     {
+      type: 'paragraph',
+      text: 'Your deployment can also copy the sealed logs every night to a locked bucket your organization owns, where they cannot be changed or deleted until the bucket\'s retention period ends. The "Locked copy in your bucket" section of the card shows how far the copy reaches. See [[Locked copy of your logs]](ai-gateway/locked-log-copy).',
+    },
+    {
       type: 'article-links',
       title: 'Related articles',
       items: [
@@ -233,6 +280,12 @@ export const aiGatewaySettingsContent: ArticleContent = {
           articleId: 'logs',
           title: 'Logs',
           description: 'Request and response body logging is controlled by settings on this page.',
+        },
+        {
+          collectionId: 'ai-gateway',
+          articleId: 'locked-log-copy',
+          title: 'Locked copy of your logs',
+          description: 'Set up and check the nightly copy of sealed logs to a locked bucket.',
         },
       ],
     },

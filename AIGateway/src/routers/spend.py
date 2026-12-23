@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 
 from crud import spend as spend_crud
 from database.db import get_db
-from utils.auth import get_org_id, require_admin
+from utils.auth import get_org_id, get_role, require_admin
 
 router = APIRouter(prefix="/spend", tags=["spend"])
 
@@ -165,7 +165,8 @@ async def spend_by_tag(
 ):
     """
     Return cost/requests/tokens grouped by the value of a specific metadata
-    tag key.  The tag key must match ^[a-zA-Z0-9_-]{1,64}$.
+    tag key.  The tag key must match ^[a-zA-Z0-9_-]{1,64}$. In-app calls count
+    for Admins only, who alone see their metadata (GET /spend/logs).
     """
     _validate_tag_key(tag)
 
@@ -174,7 +175,8 @@ async def spend_by_tag(
 
     async with get_db() as db:
         rows = await spend_crud.get_spend_by_tag(
-            db, org_id, tag, start_date, end_date
+            db, org_id, tag, start_date, end_date,
+            include_in_app=get_role(request) == "Admin",
         )
 
     return {
@@ -262,6 +264,12 @@ async def spend_logs(
             db, org_id, limit=limit, offset=offset, filters=filters
         )
 
+    # In-app calls used to store the values that filled a prompt template
+    # here, and those rows are sealed. They are prompt text: Admins only.
+    if get_role(request) != "Admin":
+        result = {**result, "rows": [
+            row if row.get("virtual_key_id") else {**row, "metadata": None} for row in result["rows"]
+        ]}
     return result
 
 

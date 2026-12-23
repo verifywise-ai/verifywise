@@ -413,6 +413,10 @@ Note: Migrations run automatically on service startup via the `start` script. Ma
 docker compose exec backend npx sequelize db:migrate:undo
 ```
 
+### Connection poolers and the AI Gateway
+
+The AI Gateway checks MCP tool definitions every 10 minutes and holds a Postgres session advisory lock on a dedicated connection, so that only one gateway process runs the check at a time. A pooler in transaction mode (for example PgBouncer) between the gateway and Postgres breaks that lock. Connect the gateway to the database directly, or use session pooling.
+
 ### Database backup
 
 ```bash
@@ -434,6 +438,350 @@ crontab -e
 # Add daily backup at 2 AM
 0 2 * * * cd /path/to/verifywise && docker compose exec -T postgresdb pg_dump -U postgres verifywise | gzip > /backups/verifywise-$(date +\%Y\%m\%d).sql.gz
 ```
+
+---
+
+## Locked copy of logs
+
+VerifyWise can copy its sealed AI Gateway logs and the audit ledger to a bucket you own once a night. If the bucket has a retention lock, the copies cannot be changed or deleted by anyone, including whoever runs VerifyWise, until the retention period ends. The copy only adds objects. It never replaces or deletes one, and an object that is already in the bucket is left as it is, after its size is checked against the exported file.
+
+Each run has three steps: export the new files from the database, upload them, and record the result. Progress only moves forward after the upload has been checked, so a failed night is retried in full the next night. The error shows in the app.
+
+### Prepare the bucket
+
+1. Create a bucket and turn on its retention lock: Bucket Lock with a retention policy on GCS, or Object Lock on S3 (create the bucket with Object Lock and set a default retention in **Compliance** mode; Governance mode can be bypassed by users who hold the bypass permission, so it does not give the same guarantee). Pick a retention period that fits your records policy; it cannot be shortened after you lock it.
+2. Give the identity that runs the job permission to create objects and read their metadata, and nothing else. On GCS that is `storage.objects.create` and `storage.objects.get` (and `storage.objects.list` for the exists check). On S3 it is `s3:PutObject` and `s3:GetObject`.
+
+### Kubernetes (Helm)
+
+With GKE Workload Identity, bind a Google service account to a Kubernetes service account, then enable the job:
+
+```bash
+helm upgrade --install verifywise ./kubernetes/helm/verifywise \
+  --set logExport.enabled=true \
+  --set logExport.bucketUrl=gs://my-company-verifywise-logs/prod \
+  --set logExport.createServiceAccount=true \
+  --set 'logExport.serviceAccountAnnotations.iam\.gke\.io/gcp-service-account=log-copy@my-project.iam.gserviceaccount.com'
+```
+
+For S3 on EKS use `s3://bucket/prefix` and the `eks.amazonaws.com/role-arn` annotation. Or point `logExport.serviceAccountName` at a service account you already manage.
+
+The chart adds a CronJob named `log-export` (schedule `30 2 * * *` by default, one run at a time) and sets `LOG_EXPORT_ENABLED` and `LOG_EXPORT_BUCKET_URL` on the backend, worker and AI Gateway. Run the AI Gateway migrations (a0024 or later) before you turn the switch on; otherwise the audit ledger cleanup fails, safely, and deletes nothing. No bucket credential is stored in values or Secrets. Check a run with `kubectl get jobs` and `kubectl logs job/<name> -c record`.
+
+### Docker Compose
+
+Compose has no scheduler, so run the copy from the host, for example from its cron. Set `LOG_EXPORT_ENABLED=true` and `LOG_EXPORT_BUCKET_URL` in your env file first. Then save the script for your provider (for example as `/usr/local/bin/verifywise-locked-copy`), set the three values at its top, and run it once a night. Do not split it into separate steps: the copy is recorded only after every file is in the bucket and checked, and that record is what lets cleanup delete rows.
+
+Each script does what the Helm job's upload step does (`kubernetes/helm/verifywise/templates/log-export-cronjob.yaml`, `upload.sh`): it empties the scratch folder and exports, uploads every data file without replacing an object, checks the size of every object against the local file (also objects an earlier run already put there), makes sure every file named in `manifest.json` was uploaded, uploads the manifest last, and only then records the copy. On any failure it records the step that failed (`export`, `upload`, `verify_upload` or `record`), so it shows in the app, and exits with a non-zero code. Progress does not move, and the next run tries again.
+
+GCS (uses the host's `gcloud` login):
+
+```sh
+#!/bin/sh
+set -eu
+
+COMPOSE_DIR=/opt/verifywise                  # folder with your docker-compose.yml
+EXPORT_DIR=/var/lib/verifywise-export        # scratch folder, emptied every run
+BUCKET_URL=gs://my-company-verifywise-logs/prod
+
+LIST="$(mktemp)"
+trap 'rm -f "$LIST" "$LIST".*' EXIT
+
+vw() {
+  (cd "$COMPOSE_DIR" && docker compose run --rm -T -v "$EXPORT_DIR:/export" backend "$@")
+}
+
+# Records the failed step so it shows in the app, then stops. Progress does not move.
+fail() {
+  echo "locked copy stopped at step: $1" >&2
+  vw node dist/scripts/recordLogExport.js --failed "$1" || true
+  exit 1
+}
+
+# Never replaces an object. An object that is already there (from an earlier
+# run that failed later) is kept, and its size must still match the local file.
+export CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED=False
+base="${BUCKET_URL%/}"
+put() {
+  url="$base/$1"
+  if ! gcloud storage ls "$url" > /dev/null 2>&1; then
+    gcloud storage cp --no-clobber "$EXPORT_DIR/$1" "$url" > /dev/null || fail upload
+  fi
+  want="$(wc -c < "$EXPORT_DIR/$1" | tr -d ' ')"
+  got="$(gcloud storage objects describe "$url" --format='value(size)')" || fail verify_upload
+  [ "$got" = "$want" ] || fail verify_upload
+}
+
+# 1. Empty the scratch folder, then export into it.
+mkdir -p "$EXPORT_DIR" || fail export
+find "$EXPORT_DIR" -mindepth 1 -delete || fail export
+vw node dist/scripts/exportSealedLogs.js --out /export || fail export
+
+cd "$EXPORT_DIR"
+set -- runs/*/manifest.json
+[ "$#" -eq 1 ] && [ -f "$1" ] || fail export
+MANIFEST="$1"
+find . -type f | sed 's|^\./||' | grep -v '/manifest\.json$' | sort > "$LIST.data" || fail upload
+
+# 2. Upload and size-check every data file.
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  put "$f"
+done < "$LIST.data"
+
+# Every file the manifest names must have been uploaded and checked above.
+grep -o '"path": *"[^"]*"' "$MANIFEST" | sed 's/^"path": *"//; s/"$//' > "$LIST.paths"
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  grep -qxF -- "$path" "$LIST.data" || fail verify_upload
+done < "$LIST.paths"
+
+# The manifest goes last: a manifest in the bucket means the run's files are there.
+put "$MANIFEST"
+
+# 3. Record the copy. Only now can cleanup delete the copied rows.
+vw node dist/scripts/recordLogExport.js --manifest "/export/$MANIFEST" || fail record
+```
+
+S3 (uses the host's AWS credentials):
+
+```sh
+#!/bin/sh
+set -eu
+
+COMPOSE_DIR=/opt/verifywise                  # folder with your docker-compose.yml
+EXPORT_DIR=/var/lib/verifywise-export        # scratch folder, emptied every run
+BUCKET_URL=s3://my-company-verifywise-logs/prod
+
+LIST="$(mktemp)"
+trap 'rm -f "$LIST" "$LIST".*' EXIT
+
+vw() {
+  (cd "$COMPOSE_DIR" && docker compose run --rm -T -v "$EXPORT_DIR:/export" backend "$@")
+}
+
+# Records the failed step so it shows in the app, then stops. Progress does not move.
+fail() {
+  echo "locked copy stopped at step: $1" >&2
+  vw node dist/scripts/recordLogExport.js --failed "$1" || true
+  exit 1
+}
+
+# Never replaces an object: --if-none-match '*' refuses to write over one, and
+# a 412 (PreconditionFailed) means it is already there from an earlier run. Its
+# size must still match the local file.
+rest="${BUCKET_URL#s3://}"
+rest="${rest%/}"
+bucket="${rest%%/*}"
+prefix=""
+case "$rest" in
+  */*) prefix="${rest#*/}/" ;;
+esac
+put() {
+  objkey="$prefix$1"
+  if ! out="$(aws s3api put-object --bucket "$bucket" --key "$objkey" \
+      --body "$EXPORT_DIR/$1" --if-none-match '*' 2>&1)"; then
+    case "$out" in
+      *PreconditionFailed*|*"(412)"*) ;;
+      *) fail upload ;;
+    esac
+  fi
+  want="$(wc -c < "$EXPORT_DIR/$1" | tr -d ' ')"
+  got="$(aws s3api head-object --bucket "$bucket" --key "$objkey" \
+      --query ContentLength --output text)" || fail verify_upload
+  [ "$got" = "$want" ] || fail verify_upload
+}
+
+# 1. Empty the scratch folder, then export into it.
+mkdir -p "$EXPORT_DIR" || fail export
+find "$EXPORT_DIR" -mindepth 1 -delete || fail export
+vw node dist/scripts/exportSealedLogs.js --out /export || fail export
+
+cd "$EXPORT_DIR"
+set -- runs/*/manifest.json
+[ "$#" -eq 1 ] && [ -f "$1" ] || fail export
+MANIFEST="$1"
+find . -type f | sed 's|^\./||' | grep -v '/manifest\.json$' | sort > "$LIST.data" || fail upload
+
+# 2. Upload and size-check every data file.
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  put "$f"
+done < "$LIST.data"
+
+# Every file the manifest names must have been uploaded and checked above.
+grep -o '"path": *"[^"]*"' "$MANIFEST" | sed 's/^"path": *"//; s/"$//' > "$LIST.paths"
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  grep -qxF -- "$path" "$LIST.data" || fail verify_upload
+done < "$LIST.paths"
+
+# The manifest goes last: a manifest in the bucket means the run's files are there.
+put "$MANIFEST"
+
+# 3. Record the copy. Only now can cleanup delete the copied rows.
+vw node dist/scripts/recordLogExport.js --manifest "/export/$MANIFEST" || fail record
+```
+
+### When a copy stops on a size mismatch
+
+The job compares the size of every object in the bucket with the exported file, including objects that an earlier run already put there. If they differ, the run records `verify_upload`, nothing is marked as copied, and the rows stay in the database. This also happens if a seal file legitimately changed between a failed run and its retry (a row was removed with a removal record): the object in the bucket is then the old version, and the copy stops until an operator steps in. Rows are kept, not lost.
+
+Inspect the object in the bucket. Only if it is a stale partial copy, and the bucket's lock allows it, deal with it in your cloud account. VerifyWise cannot change the bucket.
+
+---
+
+## Send audit events to your SIEM
+
+VerifyWise can send its audit events to your security information and event management system (SIEM): the audit ledger, AI Gateway model calls and guardrail decisions, and Agent Control tool calls and approval decisions. A worker job runs every minute and writes one JSON line per event to the worker's stdout. It can also send the same events as OTLP logs to a collector you run. Events reach the SIEM about two minutes after they are written (`lagSeconds`). A row also waits until every transaction that writes to the database and started before it has finished (on the whole database server, not only VerifyWise), so a long-running write transaction delays the export until it ends.
+
+Delivery is at least once. If an output fails, the batch is sent again on the next run, so a SIEM that needs exact counts should deduplicate on `event_type`, `source_table` and `source_id` (`agent_action` and `agent_action_final` share a row). The export holds nothing back from database cleanup: if it is down for longer than the retention period, the SIEM misses those rows. If the [locked copy of logs](#locked-copy-of-logs) is set up, it still has them.
+
+**Use this only on a deployment that serves one customer.** The export is a deployment switch, not an organization setting. Every organization's events go to the same SIEM, so on a shared deployment one customer's events would reach another party.
+
+Prompts are not sent unless you set `includePrompts`. When you do, they are sent as stored, so they are redacted only as far as the organization's guardrail masking rules go.
+
+### Kubernetes (Helm)
+
+```bash
+helm upgrade --install verifywise ./kubernetes/helm/verifywise \
+  --set siemExport.enabled=true
+```
+
+That writes JSON lines to the worker's stdout, which GKE Cloud Logging, the Datadog agent, Fluent Bit or an OTel Collector DaemonSet already collect.
+
+A line can be up to 256,000 bytes, and events with prompts (`includePrompts`) or large Agent Control arguments often pass 16 KB. The container runtime splits stdout lines longer than 16 KB into partial records (containerd's `max_container_log_line_size`, Docker's json-file driver). Check that your log collector joins partial records back into one line, for example Fluent Bit's `cri` or `docker` multiline parser or the OTel Collector's `container` parser. Otherwise the SIEM gets fragments that are not valid JSON. OTLP output has no such limit, so use it for large events.
+
+To send OTLP as well:
+
+```bash
+helm upgrade --install verifywise ./kubernetes/helm/verifywise \
+  --set siemExport.enabled=true \
+  --set siemExport.otlpEndpoint=http://otel-collector:4318 \
+  --set siemExport.otlpHeaders='Authorization=Bearer <token>'
+```
+
+To send several headers (`name=value,name2=value2`), escape each comma for `--set` (`\,`) or put the value in a values file. If you manage the secret yourself (`secrets.create: false`), add `SIEM_EXPORT_OTLP_HEADERS` to it by hand: the worker's reference is optional, so a missing key fails silently and the headers are not sent.
+
+The values are:
+
+| Value | Default | Meaning |
+|-------|---------|---------|
+| `siemExport.enabled` | `false` | Turn the export on |
+| `siemExport.stdout` | `true` | JSON lines on the worker's stdout |
+| `siemExport.otlpEndpoint` | empty | OTLP logs endpoint; empty means no OTLP output |
+| `siemExport.otlpHeaders` | empty | OTLP headers, `name=value,name2=value2`; kept in the chart secret, not in the Deployment |
+| `siemExport.includePrompts` | `false` | Send prompts as stored |
+| `siemExport.lagSeconds` | `120` | Wait before sending a row |
+| `siemExport.maxRowsPerSource` | `2000` | Per organization and source, per run |
+| `siemExport.maxRowsPerRun` | `20000` | Across everything, per run |
+| `siemExport.maxSecondsPerRun` | `45` | Stop a run after this long |
+| `siemExport.startFrom` | `newest` | `newest` or `beginning` for the first run |
+
+The chart sets all ten `SIEM_EXPORT_*` variables on the worker, `SIEM_EXPORT_ENABLED` on the backend (it schedules the job), and the enabled, stdout, OTLP and prompts switches and `lagSeconds` on the AI Gateway (its status counts an event as waiting only once it is older than the lag).
+
+The backend gets only `SIEM_EXPORT_ENABLED`, so it schedules the job even when another value is wrong (for example an OTLP endpoint that is not a URL). Only the worker checks the full settings: it logs `SIEM export failed: <reason>` every minute and sends nothing. If the log integrity card shows events waiting and nothing sent, check the worker log first.
+
+### Docker Compose
+
+Uncomment the `SIEM_EXPORT_*` lines on the `worker`, `backend` and `ai_gateway` services in `docker-compose.yml`, and set `SIEM_EXPORT_OTLP_HEADERS` in your env file if the endpoint needs headers. The variables are listed in the [configuration reference](CONFIGURATION_REFERENCE.md#siem-export).
+
+### Cloud Logging sink
+
+On GKE, container stdout is already in Cloud Logging. Route the audit events to Pub/Sub with a sink, then read from the topic with your SIEM (Splunk, Chronicle or another):
+
+```bash
+gcloud logging sinks create verifywise-audit \
+  pubsub.googleapis.com/projects/my-project/topics/verifywise-audit \
+  --log-filter='jsonPayload.vw_event="audit"'
+```
+
+Grant the sink's writer identity the Pub/Sub Publisher role on the topic.
+
+### OTel Collector example
+
+For OTLP output, run a collector that accepts OTLP and forwards to your SIEM. This one sends to Splunk HEC:
+
+```yaml
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+exporters:
+  splunk_hec:
+    token: "<hec-token>"
+    endpoint: "https://splunk.example.com:8088/services/collector"
+service:
+  pipelines:
+    logs:
+      receivers: [otlp]
+      exporters: [splunk_hec]
+```
+
+For Datadog, replace the exporter with `datadog` and its `api` key.
+
+### Database timeout
+
+Each run holds a Postgres advisory lock inside one transaction for up to `maxSecondsPerRun` (45 seconds by default), so only one worker replica exports at a time. If your database sets `idle_in_transaction_session_timeout` below that, raise it or lower `maxSecondsPerRun`.
+
+The lock only works on a direct connection. If a pooler in transaction mode (for example PgBouncer) sits between the worker and Postgres, it can hand the lock to another connection and break it. Point the worker at the database directly, or use session pooling.
+
+---
+
+## Google Vertex AI without a stored key
+
+The AI Gateway can call Google Vertex AI with a service account key that a user pastes in **AI Gateway > Settings**. That needs no deployment setting. If the gateway runs on Google Cloud, it can use its own identity instead, so no key is created or stored. This is off by default.
+
+**Use this only on a deployment with one organization.** With the switch on, Admins (and custom roles with the LLM keys permission) of every organization on the deployment can call Vertex AI as the gateway, in any project its identity has access to.
+
+### GKE (Helm)
+
+These steps use Workload Identity Federation for GKE. The examples assume the project `my-project`, the namespace `verifywise` and the name `vw-ai-gateway` for both service accounts.
+
+1. Check that Workload Identity Federation for GKE is on. Autopilot clusters always have it. On a Standard cluster, turn it on for the cluster (`--workload-pool=my-project.svc.id.goog`) and for every node pool the gateway can run on (`--workload-metadata=GKE_METADATA`).
+2. Enable the APIs (Vertex AI, and IAM Service Account Credentials for the linked service account), then create a Google service account with the Vertex AI User role (`roles/aiplatform.user`, called Agent Platform User in newer Google Cloud pages):
+
+   ```bash
+   gcloud services enable aiplatform.googleapis.com iamcredentials.googleapis.com --project my-project
+   gcloud iam service-accounts create vw-ai-gateway --project my-project
+   gcloud projects add-iam-policy-binding my-project \
+     --member "serviceAccount:vw-ai-gateway@my-project.iam.gserviceaccount.com" \
+     --role roles/aiplatform.user
+   ```
+
+3. Create the Kubernetes service account and link the two. The binding and the annotation are both required:
+
+   ```bash
+   kubectl create serviceaccount vw-ai-gateway --namespace verifywise
+   gcloud iam service-accounts add-iam-policy-binding \
+     vw-ai-gateway@my-project.iam.gserviceaccount.com --project my-project \
+     --role roles/iam.workloadIdentityUser \
+     --member "serviceAccount:my-project.svc.id.goog[verifywise/vw-ai-gateway]"
+   kubectl annotate serviceaccount vw-ai-gateway --namespace verifywise \
+     iam.gke.io/gcp-service-account=vw-ai-gateway@my-project.iam.gserviceaccount.com
+   ```
+
+4. Add both values to your values file and upgrade the release. The chart does not create the service account:
+
+   ```yaml
+   aiGateway:
+     vertexServerIdentity: true
+     serviceAccountName: vw-ai-gateway
+   ```
+
+5. To use Claude, enable the model for the project in Model Garden.
+6. In VerifyWise, an Admin (or a custom role with the LLM keys permission) adds a Google Vertex AI key with a project ID and a region, and leaves **Service account key (JSON)** empty. The key list shows "Gateway identity".
+
+If saving the key fails with "The gateway has no Google Cloud identity.", check steps 1, 3 and 4. If it fails with "Google refused the gateway's own Google Cloud identity.", check steps 2 and 3.
+
+A key that saves does not prove that the pod uses `vw-ai-gateway`: on a Standard cluster without the GKE metadata server, the node's own service account may answer instead. Access to the project and its models is checked only on the first request. If that request fails, check steps 1 to 3 as well.
+
+### Docker Compose
+
+On a Compute Engine VM, attach a service account that has the Vertex AI User role to the VM, with the `cloud-platform` access scope. Set `VERTEX_SERVER_IDENTITY_ENABLED=true` in your env file and recreate the `ai_gateway` container. Then follow steps 5 and 6 above.
+
+To stop using the gateway's identity, turn the switch off. Keys without a service account key stop working, and the others are not affected.
 
 ---
 

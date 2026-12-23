@@ -113,6 +113,7 @@ export enum NotificationEntityType {
   AI_ACTION = "ai_action",
   EVIDENCE = "evidence",
   AI_DETECTION_SCAN = "ai_detection_scan",
+  AGENT_SKILL = "agent_skill",
 }
 
 /**

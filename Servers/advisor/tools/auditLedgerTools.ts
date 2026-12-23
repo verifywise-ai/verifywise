@@ -4,7 +4,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "fetch_event_logs",
       description:
-        "Retrieve event logs from the tamper-evident audit ledger. Supports filtering by entity type, entity ID, user, and action. Returns chronologically ordered audit entries with hash-chain integrity.",
+        "Retrieve event logs from the tamper-evident audit ledger. Supports filtering by entity type, entity ID, user, and action. Returns chronologically ordered audit entries with hash-chain integrity. Notification entries (messages sent) are left out.",
       parameters: {
         type: "object",
         properties: {

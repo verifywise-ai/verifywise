@@ -15,6 +15,7 @@ import {
   notifyGuardrailSpike,
   notifyVirtualKeyBudgetExhausted,
   notifyApprovalPending,
+  notifyToolDefinitionsChanged,
 } from "../services/aiGateway/aiGatewayNotifications";
 import { getMonitoringConfig } from "../utils/monitoringConfig.utils";
 import { getGatewayInternalKey } from "../utils/aiGatewayConfig";
@@ -75,6 +76,15 @@ router.post("/ai-gateway/notify", async (req: Request, res: Response) => {
 
       case "approval_pending":
         await notifyApprovalPending(organization_id, req.body.approval);
+        break;
+
+      case "tool_definitions_changed":
+        await notifyToolDefinitionsChanged(organization_id, req.body.exclude_user_id, {
+          server_id: req.body.server_id,
+          server_name: req.body.server_name,
+          tools: req.body.tools,
+          more: req.body.more,
+        });
         break;
 
       case "virtual_key_budget_exhausted":

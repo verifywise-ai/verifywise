@@ -3,7 +3,7 @@ import { mockProjects, createMockProject } from "./data/projects";
 import { mockRisks, createMockRisk } from "./data/risks";
 import { mockVendors, createMockVendor } from "./data/vendors";
 import { mockAssessments, createMockAssessment } from "./data/assessments";
-import { mockLoginResponse } from "./data/auth";
+import { mockLoginResponse, mockSessionClaims } from "./data/auth";
 import { mockTasks, createMockTask } from "./data/tasks";
 import { mockUsers, createMockUser } from "./data/users";
 import { mockFiles, mockFilePagination } from "./data/files";
@@ -48,7 +48,7 @@ import {
 } from "./data/aiDetection";
 import { mockFrameworks } from "./data/frameworks";
 import { mockInvitations } from "./data/invitations";
-import { mockSsoConfig, mockSsoStatus, mockSsoOrgs, mockUserPreferences } from "./data/settings";
+import { mockSsoConfig, mockSsoStatus, mockUserPreferences } from "./data/settings";
 
 /**
  * By-id lookup that also sees the other organization's record, the way a
@@ -99,8 +99,10 @@ export const handlers = [
     const body = (await request.json()) as Record<string, unknown>;
     return HttpResponse.json({ data: createMockUser(body as any) }, { status: 201 });
   }),
+  http.get("/api/v1/auth/session", () => HttpResponse.json({ data: mockSessionClaims })),
+  http.post("/api/users/logout", () => HttpResponse.json({ data: { message: "Logged out" } })),
   http.post("/api/users/refresh-token", () =>
-    HttpResponse.json({ data: { token: "refreshed-mock-jwt-token" } }),
+    HttpResponse.json({ data: { token: "refreshed-mock-jwt-token", organizationId: 1 } }),
   ),
   http.get("/api/users/check/exists", ({ request }) => {
     const url = new URL(request.url);
@@ -1052,7 +1054,12 @@ export const handlers = [
   // relative to the axios baseURL. Both spellings are registered so the
   // handlers match however the URL resolves.
   http.get("/api/ssoConfig/check-status", () => HttpResponse.json({ data: mockSsoStatus })),
-  http.get("/api/ssoConfig/orgs", () => HttpResponse.json({ data: mockSsoOrgs })),
+  // Login page: lookup by email, no organization offered from a list.
+  http.get("/api/ssoConfig/login-mode", () =>
+    HttpResponse.json({ data: { mode: "discover", legacyOrganizations: [] } }),
+  ),
+  http.post("/api/ssoConfig/discover", () => HttpResponse.json({ data: { found: false } })),
+  http.post("/api/ssoConfig/send-options", () => HttpResponse.json({ data: {} })),
   // The backend registers /ssoConfig/enable and /ssoConfig/disable as literal
   // routes, so mirror them rather than using a ":action" catch-all that would
   // also answer paths the API does not serve.

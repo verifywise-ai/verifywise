@@ -3,11 +3,10 @@ Hook-only matcher for require_approval guardrail rules.
 
 Imported ONLY by mcp_hook.py — never by the shared scan_text / scan_tool_input.
 Matches the serialized command string against active require_approval rules
-(regex or keyword). The pattern compilation (with cache) and the ReDoS length
-guard are SHARED with the content-filter scanner
-(guardrail_service._get_compiled_pattern / _run_regex_safe / REDOS_SCAN_CAP) so
-the two matchers can never diverge on what a pattern means or how far into a
-command they scan.
+(regex or keyword). The pattern compilation (with cache) and the windowed scan
+are SHARED with the content-filter scanner
+(guardrail_service._get_compiled_pattern / _run_regex_safe) so the two matchers
+can never diverge on what a pattern means or how they read a long command.
 """
 
 import json
@@ -18,9 +17,10 @@ from sqlalchemy import text
 
 from database.db import get_db
 from services.guardrail_service import (
+    ScanTimeout,
     _get_compiled_pattern,
     _run_regex_safe,
-    REDOS_SCAN_CAP,
+    run_on_scan_thread,
 )
 from utils.mcp_tool_content import extract_scannable_content
 
@@ -44,20 +44,14 @@ def _matches(config: dict, text_in: str) -> bool:
     pattern_str = config.get("pattern", "")
     if not pattern_str:
         return False
-    # A command longer than the ReDoS cap is scanned only up to the cap, exactly
-    # like the content filter. Log it so a require_approval bypass via length
-    # padding is observable rather than silent.
-    if len(text_in) > REDOS_SCAN_CAP:
-        logger.warning(
-            "require_approval scan truncated to %d chars (command is %d) — "
-            "a matching token past the cap will not be detected",
-            REDOS_SCAN_CAP,
-            len(text_in),
-        )
     compiled = _get_compiled_pattern(pattern_str, filter_type)
     if compiled is None:  # invalid pattern — already logged by the shared helper
         return False
-    return bool(_run_regex_safe(compiled, text_in))
+    try:
+        return bool(_run_regex_safe(compiled, text_in))
+    except ScanTimeout:
+        logger.warning("require_approval rule ran out of time on %d characters: asking for approval", len(text_in))
+        return True
 
 
 async def check_require_approval(
@@ -101,7 +95,7 @@ async def check_require_approval(
         )
         rules = [dict(r) for r in result.mappings().fetchall()]
 
-    for rule in rules:
-        if _matches(rule.get("config") or {}, input_text):
-            return rule
-    return None
+    def first_match() -> Optional[dict]:
+        return next((rule for rule in rules if _matches(rule.get("config") or {}, input_text)), None)
+
+    return await run_on_scan_thread(first_match) if rules else None

@@ -28,10 +28,10 @@ VerifyWise implements a JWT-based authentication system with refresh token rotat
 │     └── Refresh token (30 days, REFRESH_TOKEN_SECRET)                       │
 │         │                                                                   │
 │         ▼                                                                   │
-│  5. Set refresh token in HTTP-only cookie                                   │
+│  5. Set access_token and refresh_token in HTTP-only cookies (+ csrfToken)    │
 │         │                                                                   │
 │         ▼                                                                   │
-│  6. Return access token + user metadata                                     │
+│  6. Return user metadata (SPA reads claims via GET /api/v1/auth/session)    │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 
@@ -39,7 +39,8 @@ VerifyWise implements a JWT-based authentication system with refresh token rotat
 │                         AUTHENTICATED REQUEST FLOW                           │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
-│  1. Client includes: Authorization: Bearer <access_token>                   │
+│  1. Browser sends httpOnly access_token cookie + x-csrf-token header         │
+│     (API/MCP clients may still send Authorization: Bearer <token>)           │
 │         │                                                                   │
 │         ▼                                                                   │
 │  2. authMiddleware validates:                                               │
@@ -78,10 +79,10 @@ VerifyWise implements a JWT-based authentication system with refresh token rotat
 │     └── Check expiration                                                    │
 │         │                                                                   │
 │         ▼                                                                   │
-│  4. Generate new access token with same payload                             │
+│  4. Rotate both cookies with a new access + refresh token                   │
 │         │                                                                   │
 │         ▼                                                                   │
-│  5. Return new access token                                                 │
+│  5. Client reloads claims from GET /api/v1/auth/session and retries         │
 │                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -132,16 +133,46 @@ const REFRESH_TOKEN_SECRET = process.env.REFRESH_TOKEN_SECRET;
 ### Cookie Configuration
 
 ```typescript
-// File: Servers/utils/jwt.utils.ts
+// File: Servers/utils/auth.utils.ts
 
-res.cookie("refreshToken", refreshToken, {
-  httpOnly: true,                    // Not accessible via JavaScript
-  secure: process.env.NODE_ENV === "production",  // HTTPS only in prod
-  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-  path: "/api/users",                // Only sent to user routes
-  maxAge: REFRESH_TOKEN_EXPIRY,      // 30 days
+const { secure, sameSite } = sessionCookieSecurity(res); // utils/sessionCookie.utils.ts
+
+// Access token, scoped to / so every /api/* request carries it. The JWT expires
+// after 1 hour; the cookie outlives it so the server can answer 406 (refresh).
+res.cookie("access_token", accessToken, {
+  httpOnly: true,
+  path: "/",
+  expires: refreshExpiresAt,
+  secure,
+  sameSite,
+});
+
+// Refresh token: 30 days, scoped to /api/users.
+res.cookie("refresh_token", refreshToken, {
+  httpOnly: true,
+  path: "/api/users",
+  expires: refreshExpiresAt,
+  secure,
+  sameSite,
 });
 ```
+
+In production the cookies are `Secure` with `SameSite=None`. When `FRONTEND_URL`
+starts with `http://` and the request did not arrive over HTTPS, they are
+`SameSite=Lax` without `Secure`, since browsers drop `Secure` cookies on plain
+HTTP and sign-in would fail.
+
+The SPA never stores the access JWT in Redux or `localStorage` (where any XSS
+payload could read it). On page load, `ProtectedRoute` calls
+`GET /api/v1/auth/session` to populate the in-memory session claims from the
+httpOnly cookie. State-changing requests carrying `access_token` or
+`refresh_token` cookies must echo the non-httpOnly `csrfToken` cookie in the
+`x-csrf-token` header (verified with `crypto.timingSafeEqual`), unless they send
+a Bearer token and no `refresh_token` cookie. The page reads that cookie with
+`document.cookie`, so the app and the API must be reached on the same hostname
+(any port); an API on a different hostname is not supported. Multi-tab
+logout/login events are synchronized via a `BroadcastChannel` (with a
+non-sensitive `localStorage` event marker fallback).
 
 ## Token Generation
 
@@ -225,15 +256,21 @@ export const authenticateJWT = async (
     // 5. Load the user as a member of the token's organization (role_id is
     //    their role there). Not a member → 403; no account → 401. A token
     //    without an organization must belong to a super_admins row.
-    const user = await getUserByIdQuery(decoded.id, null, decoded.organizationId);
+    //    One joined query (users, organization_members, super_admins),
+    //    cached in Redis for 30 s: see "Auth context cache" below.
+    const user = await getCachedAuthContext(decoded.id, decoded.organizationId ?? null);
     if (!user) {
+      return res.status(401).json({ message: "Invalid token" });
+    }
+    if (decoded.organizationId && user.role_id === null) {
       return res.status(403).json({
         message: "User does not belong to this organization"
       });
     }
 
-    // 6. Verify role consistency with the membership
-    if ((await getRoleNameById(user.role_id!)) !== decoded.roleName) {
+    // 6. Verify role consistency with the membership. The role name is read
+    //    from the role map, not from the cached row.
+    if (user.role_name !== decoded.roleName) {
       return res.status(403).json({
         message: "Role has changed, please re-authenticate"
       });
@@ -250,6 +287,31 @@ export const authenticateJWT = async (
   }
 };
 ```
+
+### Auth context cache
+
+`getCachedAuthContext` (`Servers/utils/authContext.utils.ts`) answers step 5
+from Redis when it can. A cached entry never outlives a change of access:
+
+- Each user has a version counter in Redis (`auth:ctx:version:<userId>`). An
+  entry (`auth:ctx:<userId>:<organizationId|global>`, 30 s) counts only while it
+  carries the current version, so one `INCR` drops every entry of that user, in
+  every organization and on every backend replica.
+- An entry written by a request that read the database before the change
+  carries the old version and is ignored.
+- The membership, user-deletion and super-admin query helpers bump the version
+  after their transaction commits (`invalidateAuthContextAfterCommit`). A new
+  write path that changes `organization_members`, `super_admins` or deletes a
+  user must do the same.
+- Only the user id, the role id and the super-admin flag are cached. The role
+  name comes from the role map (`utils/roleMap.ts`), so renaming a role takes
+  effect when the role map is cleared, as before.
+- There is no in-process copy, and Redis is optional: when it is down or does
+  not answer within 150 ms, the database is asked, and lookups skip Redis for
+  the next 5 seconds.
+- An invalidation that cannot reach Redis is retried every second until it
+  lands (or until every older entry has expired). Meanwhile the replica that
+  made the change reads that user from the database.
 
 ## Role-Based Access Control (RBAC)
 
@@ -564,7 +626,13 @@ Discovery results are cached in memory per issuer for one hour.
 | Method and path | Auth | Purpose |
 |-----------------|------|---------|
 | `GET /api/ssoConfig/feature` | none | `{ enabled }`, whether `SSO_ENABLED` is on |
-| `GET /api/ssoConfig/orgs` | none | Organizations with `providers: { AzureAD, OIDC }` flags for the login picker; with `?provider=` the older single-provider shape |
+| `GET /api/ssoConfig/login-mode` | none | `{ mode: "single", organizationId, providers }` when the deployment has exactly one organization, else `{ mode: "discover", legacyOrganizations }` |
+| `POST /api/ssoConfig/discover` | none, `ssoDiscoveryLimiter` | Body `{ email }`. `{ found: true, organizationId, providers }` or `{ found: false }` |
+| `POST /api/ssoConfig/send-options` | none, `ssoSendOptionsLimiter` | Body `{ email }`. Always answers 200 with `{}` |
+| `GET /api/ssoConfig/domains` | `ssoConfig.admin` | The organization's claimed domains with status and the TXT record |
+| `POST /api/ssoConfig/domains` | `ssoConfig.admin` | Claim a domain (201; 400 invalid, free email domain or 20-domain limit; 409 already added) |
+| `POST /api/ssoConfig/domains/:id/verify` | `ssoConfig.admin`, `ssoDomainVerifyLimiter` | Check the TXT record and verify, or move, the domain |
+| `DELETE /api/ssoConfig/domains/:id` | `ssoConfig.admin` | Remove a claim (204) |
 | `GET /api/ssoConfig/check-status?provider=OIDC&organizationId=` | none | `authorizationEndpoint` (from discovery), `clientId`, `scopes`, `displayName`; never the secret |
 | `GET /api/ssoConfig?provider=` | `ssoConfig.admin` | Stored configuration, secret masked |
 | `PUT /api/ssoConfig?provider=` | `ssoConfig.admin` | Save (OIDC: validate + discovery) |
@@ -703,6 +771,106 @@ check from depending on that library default.
 The server requires `codeVerifier` and `nonce`, so a tab still running a
 frontend from before this check (the old bundle) cannot finish a Microsoft
 sign-in against an updated backend: reloading the page fixes it.
+
+## SSO organization discovery
+
+The login page finds an organization's single sign-on from the email domain,
+instead of listing every organization. Code: `services/ssoLoginOptions.service.ts`
+(lookup, login mode, options email), `services/ssoDomainVerification.service.ts`
+(verification and transfer), `utils/ssoDomain.utils.ts` (domain rules and
+queries), `controllers/ssoDomain.ctrl.ts` (Admin endpoints). Client:
+`Login/SsoLoginSection.tsx` and `SettingsPage/EntraIdConfig/SsoDomainsSection.tsx`.
+
+### Login flow
+
+1. `GET /login-mode`. With one organization in the deployment the response is
+   `single` and the page shows that organization's buttons without an email
+   step. Otherwise it is `discover`, and `legacyOrganizations` lists the
+   organizations that have SSO enabled but no verified domain (see
+   Transition below).
+2. A `?sso_org=<id>` link (invitation emails and the sign-in options email), or
+   the organization id the browser stored in `localStorage` (`vw_sso_last_org`)
+   after an earlier SSO sign-in, shows that organization's buttons directly
+   (checked with `check-status`). **Use a different email** clears both.
+3. Otherwise the person types an email and selects **Continue with SSO**; the
+   page calls `POST /discover`. The domain of the email is looked up among
+   verified `sso_domains`; the organization's enabled providers are returned. A
+   miss reads the same whatever the cause (unknown domain, SSO off, no working
+   provider): `{ found: false }`.
+4. On a miss the page shows a fixed notice and calls `POST /send-options`. That
+   endpoint always answers 200. It emails a sign-in link per SSO-enabled
+   organization the address is a member of or has a pending, unexpired
+   invitation to, at most one email per address per 10 minutes (Redis key
+   `sso-options:<sha256>`). Nothing in a response tells the caller whether an
+   email was sent.
+
+`sendInviteEmail` adds a **Sign in with single sign-on** button
+(`/login?sso_org=<id>`) when the inviting organization has an enabled SSO
+configuration.
+
+### Domain claims
+
+`sso_domains` holds one row per organization and domain: `domain` (lowercase,
+punycode), `verification_token`, `verified_at`, `last_check_at`,
+`last_check_error` (`not_found`, `dns_error` or `taken`). A partial unique index
+allows one verified row per domain; unverified claims can coexist across
+organizations. An organization can claim at most 20 domains
+(`MAX_DOMAINS_PER_ORGANIZATION`). Names that are not valid hostnames, IP
+addresses and the free-mail list in `FREE_EMAIL_DOMAINS` (for example gmail.com,
+outlook.com) are refused.
+
+DNS challenge:
+
+| Part | Value |
+|------|-------|
+| Record type | `TXT` |
+| Name | `_verifywise-challenge.<domain>` |
+| Value | `verifywise-domain-verification=<verification_token>` |
+
+The token is 32 random bytes, base64url. Multi-chunk TXT strings are joined
+before comparing. The lookup uses a 5 second timeout and one try.
+
+### Verification and transfer
+
+`verifySsoDomain` first checks the caller's own record: absent records the
+check as `not_found`, a DNS error as `dns_error`. When the record is present it
+takes a row lock on every claim for that domain
+(`SELECT ... FOR UPDATE`) and looks for another organization's verified row:
+
+- No holder: the domain becomes verified.
+- Holder whose record is still present: the check fails with `taken`; the holder keeps the domain.
+- Holder whose record is definitely gone (`ENOTFOUND` or `ENODATA`): the holder's row goes back to pending, the domain is verified for the caller, and every Admin of the holder organization gets the `sso-domain-moved` email.
+- Holder lookup fails for any other DNS reason: the check fails with `dns_error`. The domain never moves on an unknown answer.
+
+The DNS lookups run outside the transaction, so no lock is held during them.
+`POST /domains/:id/verify` is limited per organization (10 per minute) because
+each call does DNS lookups.
+
+### Limits
+
+| Endpoint | Limiter | Limit | Key |
+|----------|---------|-------|-----|
+| `POST /discover` | `ssoDiscoveryLimiter` | 10 per minute | IP |
+| `POST /send-options` | `ssoSendOptionsLimiter` | 5 per minute | IP |
+| `POST /domains/:id/verify` | `ssoDomainVerifyLimiter` | 10 per minute | organization |
+
+### Why `sso_domains` has no RLS policy
+
+The public discovery lookup runs before anyone is signed in and has to read
+across organizations by domain, and the verification conflict check has to see
+every organization's claim on a domain. Both need the same cross-organization
+read that `sso_configurations` already has, so the table carries no row-level
+security policy. Each such query is commented `org-scope:` and the Admin
+endpoints filter by the caller's `organization_id` in every query.
+
+### Transition
+
+Organizations with SSO enabled and no verified domain still appear in
+`legacyOrganizations`, shown on the login page under **Choose your
+organization from a list**. The code comment on
+`organizationsWithoutVerifiedDomainQuery` says this list is kept until v2.9.0;
+the Settings warning says only that the list is going away. Removing it is a
+follow-up change.
 
 ## Invitations to an existing account
 
@@ -1023,29 +1191,30 @@ export const authRepository = {
 ```typescript
 // File: Clients/src/infrastructure/api/customAxios.ts
 
-// Request interceptor - add auth token
+const api = axios.create({
+  baseURL: `${ENV_VARs.URL}/api`,
+  withCredentials: true, // send the httpOnly access_token cookie
+});
+
+// Request interceptor - echo the CSRF cookie (no Bearer header for sessions)
 api.interceptors.request.use((config) => {
-  const token = store.getState().auth.authToken;
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
+  const csrfToken = getCookieValue("csrfToken");
+  if (csrfToken) config.headers["x-csrf-token"] = csrfToken;
   return config;
 });
 
-// Response interceptor - handle token refresh
+// Response interceptor - handle cookie refresh on 406
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    if (error.response?.status === 406) {  // Token expired
+    if (error.response?.status === 406 && !error.config._retry) {  // Token expired
       try {
-        const newToken = await authRepository.refreshToken();
-        store.dispatch(setAuthToken(newToken));
-
-        // Retry original request
-        error.config.headers.Authorization = `Bearer ${newToken}`;
+        await api.post("/users/refresh-token", {});
+        const { data } = await api.get("/v1/auth/session");
+        store.dispatch(setSession(data.data));
         return api.request(error.config);
       } catch (refreshError) {
-        store.dispatch(clearAuthState());
+        clearSession(store.dispatch);
         window.location.href = "/login";
       }
     }

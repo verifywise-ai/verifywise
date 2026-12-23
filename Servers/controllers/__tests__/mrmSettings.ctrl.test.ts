@@ -46,16 +46,24 @@ jest.mock("../../utils/mrmAlerts.utils", () => ({
   replaceAlertRecipientsQuery: jest.fn<any>(),
 }));
 
-import { updateMrmSettingsHandler } from "../mrmSettings.ctrl";
-import { lockMrmOrgSettings, upsertMrmOrgSettings } from "../../utils/mrmSettings.utils";
+import { getMrmSettingsHandler, updateMrmSettingsHandler } from "../mrmSettings.ctrl";
+import {
+  getMrmOrgSettings,
+  lockMrmOrgSettings,
+  upsertMrmOrgSettings,
+} from "../../utils/mrmSettings.utils";
 import { sequelize } from "../../database/db";
 import { appendToAuditLedger } from "../../utils/auditLedger.utils";
 import { logFailure } from "../../utils/logger/logHelper";
+import { getAlertExtraRecipientsQuery, getOrgMemberIdsQuery } from "../../utils/mrmAlerts.utils";
 
 const upsert = upsertMrmOrgSettings as jest.MockedFunction<any>;
 const getSettings = lockMrmOrgSettings as jest.MockedFunction<any>;
+const readSettings = getMrmOrgSettings as jest.MockedFunction<any>;
 const append = appendToAuditLedger as jest.MockedFunction<any>;
 const failureLog = logFailure as jest.MockedFunction<any>;
+const alertRecipients = getAlertExtraRecipientsQuery as jest.MockedFunction<any>;
+const orgMembers = getOrgMemberIdsQuery as jest.MockedFunction<any>;
 
 function createReq(role: string, body: Record<string, any>): any {
   return { userId: 1, organizationId: 1, role, body, t: (k: string) => k };
@@ -222,5 +230,127 @@ describe("updateMrmSettingsHandler retention audit trail", () => {
     expect(failureLog).toHaveBeenCalledWith(
       expect.objectContaining({ eventType: "Update", organizationId: 1 }),
     );
+  });
+});
+
+describe("getMrmSettingsHandler", () => {
+  const settings = { organization_id: 1, retention_months: 24 };
+
+  beforeEach(() => {
+    readSettings.mockClear();
+    alertRecipients.mockClear();
+  });
+
+  it("returns 200 merging settings and alert recipients for organizationId 1", async () => {
+    readSettings.mockResolvedValueOnce(settings);
+    alertRecipients.mockResolvedValueOnce([2, 3]);
+    const res = createRes();
+
+    await getMrmSettingsHandler(createReq("Admin", {}), res);
+
+    expect(readSettings).toHaveBeenCalledWith(1);
+    expect(alertRecipients).toHaveBeenCalledWith(1);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({
+      message: "OK",
+      data: { ...settings, alert_recipients: [2, 3] },
+    });
+  });
+
+  it("returns 500 when the settings query throws", async () => {
+    readSettings.mockRejectedValueOnce(new Error("db down"));
+    const res = createRes();
+
+    await getMrmSettingsHandler(createReq("Admin", {}), res);
+
+    expect(alertRecipients).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json.mock.calls[0][0].error).toBe("err");
+  });
+
+  it("returns 500 when the recipients query throws", async () => {
+    readSettings.mockResolvedValueOnce(settings);
+    alertRecipients.mockRejectedValueOnce(new Error("db down"));
+    const res = createRes();
+
+    await getMrmSettingsHandler(createReq("Admin", {}), res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json.mock.calls[0][0].error).toBe("err");
+  });
+});
+
+describe("updateMrmSettingsHandler validation", () => {
+  beforeEach(() => {
+    (sequelize.transaction as jest.MockedFunction<any>).mockClear();
+    upsert.mockReset();
+    upsert.mockResolvedValue({ organization_id: 1, retention_months: 24 });
+    orgMembers.mockClear();
+  });
+
+  async function expectBadRequest(body: Record<string, any>, message: string) {
+    const res = createRes();
+    await updateMrmSettingsHandler(createReq("Admin", body), res);
+    expect(sequelize.transaction).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json.mock.calls[0][0].data).toBe(message);
+  }
+
+  it("returns 400 when the body has no recognized key", async () => {
+    await expectBadRequest({ theme: "dark" }, "No settings provided");
+  });
+
+  it("returns 400 when retention is below 13", async () => {
+    await expectBadRequest(
+      { retention_months: 12 },
+      "Retention must be an integer of at least 13 months",
+    );
+  });
+
+  it("returns 400 when email alerts are not boolean", async () => {
+    await expectBadRequest({ alert_email_enabled: "yes" }, "Email alerts must be true or false");
+  });
+
+  it("returns 400 when auto-open finding is not boolean", async () => {
+    await expectBadRequest(
+      { breach_auto_open_finding: 1 },
+      "Auto-open finding must be true or false",
+    );
+  });
+
+  it("returns 400 when alert recipients are not a list of user ids", async () => {
+    await expectBadRequest(
+      { alert_recipients: [2.5] },
+      "Alert recipients must be a list of user ids",
+    );
+    expect(orgMembers).not.toHaveBeenCalled();
+  });
+
+  it("returns 400 when alert recipients are not members of the organization", async () => {
+    orgMembers.mockResolvedValueOnce([2]);
+    const res = createRes();
+
+    await updateMrmSettingsHandler(createReq("Admin", { alert_recipients: [2, 3] }), res);
+
+    expect(orgMembers).toHaveBeenCalledWith(1, [2, 3]);
+    expect(sequelize.transaction).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json.mock.calls[0][0].data).toBe(
+      "Alert recipients must be users in your organization",
+    );
+  });
+
+  it("returns 500 and rolls the transaction back when the write throws", async () => {
+    const tx = { commit: jest.fn<any>(), rollback: jest.fn<any>() };
+    (sequelize.transaction as jest.MockedFunction<any>).mockResolvedValueOnce(tx);
+    upsert.mockRejectedValueOnce(new Error("write failed"));
+    const res = createRes();
+
+    await updateMrmSettingsHandler(createReq("Admin", { alert_email_enabled: true }), res);
+
+    expect(tx.rollback).toHaveBeenCalled();
+    expect(tx.commit).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json.mock.calls[0][0].error).toBe("err");
   });
 });

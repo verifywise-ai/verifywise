@@ -483,6 +483,24 @@ describe("describeRetentionChanges", () => {
     ]);
   });
 
+  it("describes an organization's own 0 as kept indefinitely", () => {
+    expect(
+      describeRetentionChanges(
+        { mcp_audit_retention_days: 30 },
+        { mcp_audit_retention_days: 0 },
+        { mcp_audit_retention_days: 0 },
+        30,
+      ),
+    ).toEqual(["Agent Control log retention from 30 days to kept indefinitely"]);
+    expect(
+      describeRetentionChanges(
+        { mcp_audit_retention_days: 0 },
+        { mcp_audit_retention_days: 60 },
+        { mcp_audit_retention_days: 60 },
+      ),
+    ).toEqual(["Agent Control log retention from kept indefinitely to 60 days"]);
+  });
+
   it("skips an unchanged Agent Control default", () => {
     expect(
       describeRetentionChanges(

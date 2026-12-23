@@ -86,6 +86,10 @@ const DatasetEditorPage = lazyRoute(
   () => import("../../presentation/pages/EvalsDashboard/DatasetEditorPage"),
 );
 const AgentDiscovery = lazyRoute(() => import("../../presentation/pages/AgentDiscovery"));
+const AgentSkills = lazyRoute(() => import("../../presentation/pages/AgentDiscovery/Skills"));
+const AgentSkillDetail = lazyRoute(
+  () => import("../../presentation/pages/AgentDiscovery/Skills/SkillDetail"),
+);
 const AgentDetail = lazyRoute(() => import("../../presentation/pages/AgentDiscovery/AgentDetail"));
 const ModelInventory = lazyRoute(() => import("../../presentation/pages/ModelInventory"));
 const AIApps = lazyRoute(() => import("../../presentation/pages/AIApps"));
@@ -162,6 +166,7 @@ const AIGatewayPromptEditorPage = lazyRoute(
   () => import("../../presentation/pages/AIGateway/Prompts/PromptEditor"),
 );
 const MCPAgentKeysPage = lazyRoute(() => import("../../presentation/pages/AIGateway/MCPAgentKeys"));
+const MCPToolRolesPage = lazyRoute(() => import("../../presentation/pages/AIGateway/MCPToolRoles"));
 const MCPServersPage = lazyRoute(() => import("../../presentation/pages/AIGateway/MCPServers"));
 const MCPToolCatalogPage = lazyRoute(
   () => import("../../presentation/pages/AIGateway/MCPToolCatalog"),
@@ -832,6 +837,22 @@ export const createRoutes = (
       }
     />
     <Route
+      path="/agent-discovery/skills"
+      element={
+        <Suspense fallback={<LazyFallback />}>
+          <AgentSkills />
+        </Suspense>
+      }
+    />
+    <Route
+      path="/agent-discovery/skills/:id"
+      element={
+        <Suspense fallback={<LazyFallback />}>
+          <AgentSkillDetail />
+        </Suspense>
+      }
+    />
+    <Route
       path="/agent-discovery/:id"
       element={
         <Suspense fallback={<LazyFallback />}>
@@ -1121,6 +1142,14 @@ export const createRoutes = (
       element={
         <Suspense fallback={<LazyFallback />}>
           <MCPAgentKeysPage />
+        </Suspense>
+      }
+    />
+    <Route
+      path="/ai-gateway/mcp/tool-roles"
+      element={
+        <Suspense fallback={<LazyFallback />}>
+          <MCPToolRolesPage />
         </Suspense>
       }
     />

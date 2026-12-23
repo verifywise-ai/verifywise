@@ -6,6 +6,7 @@ import os
 import sys
 from contextlib import asynccontextmanager
 
+import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
@@ -90,3 +91,36 @@ def test_only_admins_can_read_the_bodies(monkeypatch):
 
         assert r.status_code == 403, role
         assert client.seen == [], role
+
+
+@pytest.mark.parametrize("role, shown", [("Admin", {"name": "Ada"}), ("Editor", None), ("Auditor", None)])
+def test_only_admins_see_the_metadata_of_in_app_calls(monkeypatch, role, shown):
+    """Calls recorded before template variables were left out still hold them."""
+    client = _client(monkeypatch, {}, role=role)
+
+    async def fake_list(db, org_id, **_kwargs):
+        return {"rows": [
+            {"id": 1, "virtual_key_id": None, "metadata": {"name": "Ada"}},
+            {"id": 2, "virtual_key_id": 3, "metadata": {"team": "sales"}},
+        ], "total": 2}
+
+    monkeypatch.setattr(spend_router.spend_crud, "get_spend_logs_detail", fake_list)
+
+    rows = client.get("/spend/logs").json()["rows"]
+
+    assert [row["metadata"] for row in rows] == [shown, {"team": "sales"}]
+
+
+@pytest.mark.parametrize("role, in_app", [("Admin", True), ("Editor", False)])
+def test_spend_by_tag_counts_in_app_calls_for_admins_only(monkeypatch, role, in_app):
+    client = _client(monkeypatch, {}, role=role)
+    seen = {}
+
+    async def fake_by_tag(db, org_id, tag, start, end, *, include_in_app):
+        seen.update(org_id=org_id, include_in_app=include_in_app)
+        return []
+
+    monkeypatch.setattr(spend_router.spend_crud, "get_spend_by_tag", fake_by_tag)
+
+    assert client.get("/spend/by-tag?tag=name").status_code == 200
+    assert seen == {"org_id": ORG_ID, "include_in_app": in_app}

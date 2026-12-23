@@ -10,7 +10,7 @@ export const guardrailsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Guardrails scan every AI request before it reaches the LLM provider. They catch personal data (PII detection) and prohibited content (content filter). Rules apply globally to all endpoints. Scanning runs within your gateway infrastructure (the AI Gateway FastAPI service) using a local Presidio install; the gateway code makes no external API calls to scan request content. Guardrails check what users send and what an agent\'s tools return (tool results); the model\'s responses are not scanned.',
+      text: 'Guardrails scan every AI request before it reaches the LLM provider. They catch personal data (PII detection) and prohibited content (content filter). Rules apply globally to all endpoints. Scanning runs within your gateway infrastructure (the AI Gateway FastAPI service) using a local Presidio install; the gateway code makes no external API calls to scan request content. Guardrails check the messages an app sends: user, system and developer messages, and what an agent\'s tools return (tool results). Long messages are checked to the end. If the content filters need more than 5 seconds for one long message, the request is blocked. A message over 1,000,000 characters is too long for PII detection and is handled by the "PII scan on error" setting, which blocks it by default. In the Playground they also check the metadata values that fill a prompt template. The model\'s responses are not scanned, and neither are earlier assistant messages an app sends back as history.',
     },
     {
       type: 'heading',
@@ -183,7 +183,7 @@ export const guardrailsContent: ArticleContent = {
       items: [
         { bold: 'EU AI Act Art. 9', text: 'Guardrails are risk mitigation measures that identify and control risks per request.' },
         { bold: 'EU AI Act Art. 10', text: 'PII scanning blocks personal data before it reaches the model (data minimization).' },
-        { bold: 'EU AI Act Art. 12', text: 'Every detection is logged with timestamp, entity type, action and matched text.' },
+        { bold: 'EU AI Act Art. 12', text: 'Every detection is logged with timestamp, entity type, action and matched text. Only Admins see the matched text on the Logs page.' },
         { bold: 'ISO 42001 A.2', text: 'Guardrail rules are AI policies that are enforced, not just documented.' },
       ],
     },

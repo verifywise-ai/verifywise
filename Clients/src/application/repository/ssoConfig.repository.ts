@@ -68,21 +68,85 @@ export async function CheckSsoStatus(
   return (response.data as any)?.data ?? response.data;
 }
 
-export async function GetSsoOrgs(
-  provider: string = "AzureAD",
-): Promise<Array<{ id: number; name: string; ssoEnabled: boolean }>> {
-  const response = await apiServices.get(`ssoConfig/orgs?provider=${provider}`);
-  return (response.data as any)?.data ?? response.data;
+/** The sign-in methods an organization has enabled, as the login page receives them. */
+export interface SsoProviders {
+  AzureAD?: { tenantId: string; clientId: string };
+  OIDC?: { authorizationEndpoint: string; clientId: string; scopes: string; displayName: string };
 }
 
-export interface SsoOrgProviders {
+export type SsoLoginMode =
+  | { mode: "single"; organizationId: number; providers: SsoProviders }
+  | { mode: "discover"; legacyOrganizations: { id: number; name: string }[] };
+
+export type SsoDiscoveryResult =
+  { found: true; organizationId: number; providers: SsoProviders } | { found: false };
+
+/** The payload of a { message, data } envelope, or the body itself. */
+const unwrap = <T>(body: unknown): T => (body as { data?: T })?.data ?? (body as T);
+
+// The login page treats a failure of these calls as "no single sign-on" and
+// shows nothing, so the global error toast is suppressed.
+
+/** How the login page offers single sign-on: one organization, or lookup by email. */
+export async function GetSsoLoginMode(): Promise<SsoLoginMode> {
+  const response = await apiServices.get("ssoConfig/login-mode", {
+    suppressGlobalErrorToast: true,
+  });
+  return unwrap(response.data);
+}
+
+/** The organization whose verified domain matches the email, with its sign-in methods. */
+export async function DiscoverSso(email: string): Promise<SsoDiscoveryResult> {
+  const response = await apiServices.post(
+    "ssoConfig/discover",
+    { email },
+    { suppressGlobalErrorToast: true },
+  );
+  return unwrap(response.data);
+}
+
+/** Asks the server to email the address its sign-in options. Always answers 200. */
+export async function SendSsoOptions(email: string): Promise<void> {
+  await apiServices.post("ssoConfig/send-options", { email }, { suppressGlobalErrorToast: true });
+}
+
+export type SsoDomainCheckError = "not_found" | "dns_error" | "taken";
+
+/** An email domain of the organization, as the Admin settings list it. */
+export interface SsoDomain {
   id: number;
-  name: string;
-  providers: { AzureAD: boolean; OIDC: boolean };
+  domain: string;
+  verified: boolean;
+  verifiedAt: string | null;
+  lastCheckAt: string | null;
+  lastCheckError: SsoDomainCheckError | null;
+  /** The DNS TXT record to add; sent only while the domain is pending. */
+  recordName?: string;
+  recordValue?: string;
 }
 
-/** Every organization with the sign-in methods it has enabled (login page). */
-export async function GetSsoOrgProviders(): Promise<SsoOrgProviders[]> {
-  const response = await apiServices.get("ssoConfig/orgs");
-  return (response.data as any)?.data ?? response.data;
+// The Email domains section shows these errors next to the control that
+// caused them, so the global error toast is suppressed.
+const SSO_DOMAIN_OPTIONS = { suppressGlobalErrorToast: true };
+
+export async function GetSsoDomains(): Promise<SsoDomain[]> {
+  const response = await apiServices.get("ssoConfig/domains", SSO_DOMAIN_OPTIONS);
+  return unwrap(response.data);
+}
+
+export async function AddSsoDomain(domain: string): Promise<SsoDomain> {
+  const response = await apiServices.post("ssoConfig/domains", { domain }, SSO_DOMAIN_OPTIONS);
+  return unwrap(response.data);
+}
+
+/** Checks the DNS record now. The row comes back with the outcome in `result`. */
+export async function VerifySsoDomain(
+  id: number,
+): Promise<SsoDomain & { result: "verified" | SsoDomainCheckError }> {
+  const response = await apiServices.post(`ssoConfig/domains/${id}/verify`, {}, SSO_DOMAIN_OPTIONS);
+  return unwrap(response.data);
+}
+
+export async function RemoveSsoDomain(id: number): Promise<void> {
+  await apiServices.delete(`ssoConfig/domains/${id}`, SSO_DOMAIN_OPTIONS);
 }

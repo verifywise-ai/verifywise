@@ -9,6 +9,7 @@ import itertools
 import json
 import logging
 import re
+import zlib
 from datetime import datetime, timezone
 from typing import Awaitable, Callable, Optional
 from urllib.parse import parse_qsl, quote, quote_plus, unquote, urlsplit
@@ -18,8 +19,22 @@ from fastapi import Request, HTTPException
 from sqlalchemy import text
 
 import crud.mcp_servers as mcp_servers_crud
+import crud.mcp_tool_definitions as tool_definitions
+import services.mcp_tool_review as tool_review
 from database.db import get_db
 from services.mcp_token_service import TokenError, auth_headers_for, invalidate, record_upstream_rejection
+from services.mcp_tool_definitions import (
+    APPROVED,
+    MAX_TOOL_LIST_BYTES,
+    MAX_TOOLS_PER_SERVER,
+    ToolListError,
+    block_reason,
+    definition_refusal,
+    matches_legacy,
+    owns_name,
+    review_state,
+)
+from services.mcp_tool_names import exposed_name, name_map
 from utils.mcp_credentials import TOKEN_AUTH_TYPES
 from utils.rate_limit import check_rate_limit
 from utils.safe_outbound_url import UnsafeOutboundUrlError, assert_safe_outbound_url
@@ -49,8 +64,14 @@ async def authenticate_agent_key(bearer_token: str) -> dict:
                 SELECT id, organization_id, name, allowed_tools, blocked_tools,
                        allowed_server_ids,
                        rate_limit_rpm, is_active, revoked_at, expires_at,
-                       enforcement_mode, apply_tool_lists_to_hook
-                FROM ai_gateway_mcp_agent_keys
+                       enforcement_mode, apply_tool_lists_to_hook,
+                       ARRAY(
+                           SELECT akr.role_id FROM ai_gateway_mcp_agent_key_roles akr
+                           WHERE akr.agent_key_id = ak.id
+                             AND akr.organization_id = ak.organization_id
+                           ORDER BY akr.role_id
+                       ) AS role_ids
+                FROM ai_gateway_mcp_agent_keys ak
                 WHERE key_hash = :key_hash
             """),
             {"key_hash": key_hash},
@@ -100,30 +121,9 @@ def tool_acl_violation(agent_key: dict, tool_name: str) -> Optional[str]:
     return None
 
 
-def enforce_tool_acls(agent_key: dict, tool_name: str) -> None:
-    """
-    Check allowed_tools/blocked_tools on the agent key.
-    Raises ValueError if the tool is not permitted.
-    """
-    violation = tool_acl_violation(agent_key, tool_name)
-    if violation:
-        raise ValueError(violation)
-
-
 def allowed_servers(agent_key: dict) -> list[int]:
     """The MCP servers an agent key may reach; empty means every server."""
     return list(agent_key.get("allowed_server_ids") or [])
-
-
-def server_scope_violation(agent_key: dict, tool: dict) -> Optional[str]:
-    """
-    Check the key's allowed_server_ids against the server hosting a resolved tool.
-    Returns why the server is not permitted, or None when it is.
-    """
-    scope = allowed_servers(agent_key)
-    if scope and tool.get("server_id") not in scope:
-        return f"Agent key does not allow the server hosting tool: {tool.get('tool_name')}"
-    return None
 
 
 # ─── Rate Limiting ──────────────────────────────────────────────────────────
@@ -148,42 +148,105 @@ async def enforce_mcp_rate_limits(
 
 # ─── Tool Resolution ───────────────────────────────────────────────────────
 
+# A shortened exposed name: the first 55 characters of "<slug>-<tool>", "_",
+# then 8 hex characters of its sha256 (services.mcp_tool_names.exposed_name).
+_SHORT_NAME = re.compile(r".{55}_[0-9a-f]{8}", re.DOTALL)
+_SHORT_PREFIX = 55
+
+
+class AmbiguousToolName(ValueError):
+    """A bare tool name the calling key can reach on more than one server."""
+
+    def __init__(self, requested: str, names: list[str]):
+        self.requested = requested
+        self.names = names
+        super().__init__(
+            f"Tool name '{requested}' is on more than one server; call one of: {', '.join(names)}"
+        )
+
+
 async def resolve_tool(
-    org_id: int, tool_name: str, *, prefer_server_ids: Optional[list[int]] = None
+    org_id: int, requested: str, *, reachable: Callable[[dict], bool], monitor: bool = False
 ) -> dict:
     """
-    Look up which server hosts a tool.
-    Raises ValueError if not found or server inactive.
+    Find the tool an agent asked for, by its exposed name (<slug>-<tool>, or
+    the shortened form of a long one) or by its bare tool name.
 
-    When several servers host the name, an active server wins, then one in
-    prefer_server_ids (the calling key's allowed servers), then the lowest id.
-    The caller still checks the chosen server against the key's scope.
+    Only active tools on active, approved servers are found. An exposed name
+    wins (on a collision, the longer slug, as in tools/list). Otherwise the
+    bare name: among the servers carrying it, those the key can reach. When
+    it can reach none, a single carrier is still returned (the caller refuses
+    with the reason); several are "not found", so no out-of-scope name leaks.
+
+    Tools whose definition is not approved (definition_refusal, which depends
+    on whether the key is monitor-only) are returned for the caller to refuse
+    and log. An exposed name stays with the tool that owned it: held or not, it
+    is returned and the call never moves to another tool. A tool that was never
+    approved owns no name and yields. For a bare name, a held or blocked tool
+    answers only when no tool the key could run does, so it never makes the
+    name ambiguous.
+    Raises ValueError when nothing matches, AmbiguousToolName when several
+    reachable tools do.
     """
+    short = requested[:_SHORT_PREFIX] if _SHORT_NAME.fullmatch(requested) else None
     async with get_db() as db:
         result = await db.execute(
             text("""
                 SELECT t.id, t.tool_name, t.description, t.input_schema, t.risk_level,
-                       t.requires_approval, t.server_id,
-                       s.url, s.auth_type, s.auth_config, s.is_active AS server_active,
-                       s.health_status, s.last_discovery_error
+                       t.requires_approval, t.server_id, s.slug AS server_slug,
+                       s.url, s.auth_type, s.auth_config,
+                       s.health_status, s.last_discovery_error,
+                       t.review_state, t.hold_on_change, t.approved_definition_id,
+                       t.offered_definition_id, s.on_tool_change
                 FROM ai_gateway_mcp_tools t
                 JOIN ai_gateway_mcp_servers s ON t.server_id = s.id
                 WHERE t.organization_id = :org_id
-                  AND t.tool_name = :tool_name
+                  AND s.organization_id = :org_id
                   AND t.is_active = true
-                ORDER BY s.is_active DESC,
-                         (s.id = ANY(CAST(:prefer_server_ids AS integer[]))) DESC,
-                         s.id ASC
-                LIMIT 1
+                  AND s.is_active = true
+                  AND s.approval_status = 'active'
+                  AND (
+                      t.tool_name = :name
+                      OR s.slug || '-' || t.tool_name = :name
+                      OR (CAST(:short AS text) IS NOT NULL
+                          AND LEFT(s.slug || '-' || t.tool_name, 55) = :short)
+                  )
+                ORDER BY s.id, t.id
             """),
-            {"org_id": org_id, "tool_name": tool_name, "prefer_server_ids": list(prefer_server_ids or [])},
+            {"org_id": org_id, "name": requested, "short": short},
         )
-        row = result.mappings().fetchone()
-        if not row:
-            raise ValueError(f"Tool not found: {tool_name}")
-        if not row["server_active"]:
-            raise ValueError(f"Server hosting tool '{tool_name}' is inactive")
-        return dict(row)
+        rows = [dict(r) for r in result.mappings().all()]
+
+    match = name_map([r for r in rows if owns_name(r)]).get(requested)
+    if match is not None:
+        return match
+    bare = [r for r in rows if r["tool_name"] == requested]
+    usable_bare = [r for r in bare if definition_refusal(r, monitor) is None]
+    candidates = [r for r in usable_bare if reachable(r)]
+    if len(candidates) == 1:
+        return candidates[0]
+    if candidates:
+        raise AmbiguousToolName(
+            requested, sorted(exposed_name(r["server_slug"], r["tool_name"]) for r in candidates)
+        )
+
+    # Nothing the key could run. A held or blocked tool is returned so the
+    # definition check refuses it with its reason; with several, the first.
+    match = name_map(rows).get(requested)
+    if match is not None:
+        return match
+    blocked_bare = [r for r in bare if definition_refusal(r, monitor) is not None]
+    for r in blocked_bare:
+        if reachable(r):
+            return r
+    carriers = usable_bare or blocked_bare
+    if len(carriers) == 1:
+        # One server carries it but the key cannot reach it: resolved, so
+        # the access check refuses with its reason.
+        return carriers[0]
+    # Nothing, or several servers the key cannot reach: their names
+    # (and so their slugs) are not disclosed.
+    raise ValueError(f"Tool not found: {requested}")
 
 
 # ─── SSE Response Parser ──────────────────────────────────────────────────
@@ -354,16 +417,19 @@ def _parse_sse_response(text_body: str, request_id=None) -> dict:
     raise UpstreamResponseError(f"No JSON-RPC response in SSE body: {text_body[:200]}")
 
 
-def _parse_response(resp: httpx.Response, request_id=None) -> dict:
-    """Parse an MCP response — handles both JSON and SSE content types."""
+def _parse_response(resp: httpx.Response, request_id=None, text: Optional[str] = None) -> dict:
+    """Parse an MCP response — handles both JSON and SSE content types.
+    ``text`` is the body if the caller has decoded it; otherwise the charset the
+    server declares is used."""
     content_type = resp.headers.get("content-type", "")
     if "text/event-stream" in content_type:
-        return _parse_sse_response(resp.text, request_id)
+        return _parse_sse_response(resp.text if text is None else text, request_id)
     try:
-        data = resp.json()
+        data = resp.json() if text is None else json.loads(text)
     except ValueError:
+        shown = (resp.text if text is None else text)[:200]
         raise UpstreamResponseError(
-            f"Upstream sent a non-JSON response ({content_type or 'no content type'}): {resp.text[:200]}"
+            f"Upstream sent a non-JSON response ({content_type or 'no content type'}): {shown}"
         ) from None
     if not isinstance(data, dict):
         raise UpstreamResponseError("Upstream sent a JSON response that is not a JSON-RPC object")
@@ -376,6 +442,20 @@ ON_SAVE_DISCOVERY_SECONDS = 10
 # Kept under the Express proxy timeout (30 s) so this error, not a generic
 # gateway timeout, is what the user sees.
 MANUAL_DISCOVERY_SECONDS = 25
+# The regular check holds a lock for its whole run, so saving one server's tools
+# may not take longer than this there. What follows (the outcome and the notice)
+# is limited as well: it needs the server row, which is what the saving may have
+# been waiting for.
+CHECK_STORE_SECONDS = 30
+CHECK_RECORD_SECONDS = 10
+# An Admin waits for the reply, and Express gives up after 30 s
+# (GATEWAY_TIMEOUT_MS). Reading and saving the tools share the first limit; saving
+# always gets the second, and what follows the third.
+ADMIN_RUN_SECONDS = 28
+ADMIN_STORE_MIN_SECONDS = 3
+ADMIN_FINISH_SECONDS = 1
+# Ending the upstream session after a discovery.
+SESSION_CLOSE_SECONDS = 5
 # How long a forwarded tools/call may take upstream.
 TOOL_CALL_TIMEOUT_SECONDS = 60
 # JSON-RPC ids for forwarded tool calls, unique within this process.
@@ -393,14 +473,116 @@ class McpRpcError(Exception):
         self.message = message
 
 
-def _rpc_result(resp: httpx.Response) -> dict:
+class _ReplyTooLarge(Exception):
+    """The reply is longer than what is left of the limit."""
+
+
+def _content_encodings(resp: httpx.Response) -> list[str]:
+    names = resp.headers.get("content-encoding", "").lower().split(",")
+    return [name.strip() for name in names if name.strip() not in ("", "identity")]
+
+
+class _Unpacker:
+    """Unpacks a gzip or deflate body. It never produces more than it is asked
+    for: a few kilobytes can hold many megabytes, too much to unpack and then
+    measure."""
+
+    def __init__(self, encodings: list[str]):
+        self._gzip = encodings in (["gzip"], ["x-gzip"])
+        self.supported = self._gzip or encodings == ["deflate"]
+        self._stream = zlib.decompressobj(zlib.MAX_WBITS | 16 if self._gzip else zlib.MAX_WBITS)
+        self._started = False
+
+    def unpack(self, data: bytes, max_bytes: int) -> bytes:
+        """At most ``max_bytes`` (above 0) of what ``data`` holds."""
+        if self._stream.eof:
+            return b""  # zlib would keep what follows, and copy it at every call
+        started, self._started = self._started, True
+        try:
+            return self._stream.decompress(data, max_bytes)
+        except zlib.error:
+            if started or self._gzip:
+                raise UpstreamResponseError("The reply could not be unpacked") from None
+        # Some servers send deflate without the zlib header.
+        self._stream = zlib.decompressobj(-zlib.MAX_WBITS)
+        try:
+            return self._stream.decompress(data, max_bytes)
+        except zlib.error:
+            raise UpstreamResponseError("The reply could not be unpacked") from None
+
+
+async def _read_packed(resp: httpx.Response, encodings: list[str], max_bytes: int) -> bytes:
+    """The unpacked body of a compressed reply. The limit holds for the bytes
+    received and for the bytes unpacked."""
+    unpacker = _Unpacker(encodings)
+    if not unpacker.supported and resp.is_error:
+        return b""  # the status says what is wrong
+    body = bytearray()
+    received = 0
+    async for chunk in resp.aiter_raw():
+        if chunk and not unpacker.supported:
+            raise ToolListError("The server's reply uses a compression the gateway does not accept")
+        received += len(chunk)
+        if received > max_bytes:
+            raise _ReplyTooLarge()
+        # One byte more than is left tells "too large" from "just fits".
+        body += unpacker.unpack(chunk, max_bytes - len(body) + 1)
+        if len(body) > max_bytes:
+            raise _ReplyTooLarge()
+    return bytes(body)
+
+
+async def _post_limited(
+    client: httpx.AsyncClient, url: str, payload: dict, headers: dict, max_bytes: int
+) -> tuple[httpx.Response, int]:
+    """POST and read at most ``max_bytes`` of the reply, JSON or event stream.
+    Returns the complete response and its size; raises _ReplyTooLarge as soon as
+    more arrives. A compressed reply is unpacked here, not by httpx, which would
+    unpack a whole chunk before its size can be checked."""
+    async with client.stream("POST", url, json=payload, headers=headers) as resp:
+        encodings = _content_encodings(resp)
+        if encodings:
+            body = await _read_packed(resp, encodings, max_bytes)
+        else:
+            body = bytearray()
+            async for chunk in resp.aiter_bytes():
+                if len(body) + len(chunk) > max_bytes:
+                    raise _ReplyTooLarge()
+                body += chunk
+        # The body is unpacked, so the headers about its packed form are wrong now.
+        reply_headers = resp.headers.copy()
+        for name in ("content-encoding", "content-length", "transfer-encoding"):
+            reply_headers.pop(name, None)
+        read = httpx.Response(
+            resp.status_code, headers=reply_headers, content=bytes(body), request=resp.request
+        )
+        return read, len(body)
+
+
+def _rpc_result(resp: httpx.Response):
+    """The result member of a JSON-RPC reply, as the server sent it. The body is
+    read as UTF-8 whatever charset the server declares: some of Python's codecs
+    take very long on a long text."""
     resp.raise_for_status()
-    data = _parse_response(resp)
+    try:
+        text = resp.content.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ToolListError("The server's reply is not valid UTF-8") from None
+    data = _parse_response(resp, text=text)
     if "error" in data:
         error = data["error"]
         message = error.get("message") if isinstance(error, dict) else str(error)
         raise McpRpcError(str(message or "Unknown error"))
-    return data.get("result") or {}
+    return data.get("result")
+
+
+def _tool_page(resp: httpx.Response) -> tuple[list, Optional[str]]:
+    """The tools and the next cursor of a tools/list reply. A reply without a
+    list is refused: read as empty, it would switch off every tool."""
+    result = _rpc_result(resp)
+    if not isinstance(result, dict) or not isinstance(result.get("tools"), list):
+        raise ToolListError("The server's reply has no tool list")
+    return result["tools"], result.get("nextCursor")
 
 
 async def _with_token_retry(auth_type: str, auth_config: dict, attempt):
@@ -435,198 +617,305 @@ async def fetch_server_tools(
     auth_config: dict,
     transport: Optional[httpx.AsyncBaseTransport] = None,
 ) -> list[dict]:
-    """Network phase of discovery: initialize, initialized, every tools/list page."""
+    """Network phase of discovery: initialize, initialized, every tools/list page.
+
+    Raises ToolListError when the replies hold more than MAX_TOOL_LIST_BYTES or
+    MAX_TOOLS_PER_SERVER, more than MAX_TOOL_PAGES pages, or no list of tools."""
+
+    async def _handshake_post(client: httpx.AsyncClient, url: str, payload: dict, headers: dict):
+        try:
+            return (await _post_limited(client, url, payload, headers, MAX_TOOL_LIST_BYTES))[0]
+        except _ReplyTooLarge:
+            raise UpstreamResponseError("The reply to the handshake is too large") from None
+
     async def _attempt() -> list[dict]:
         url = assert_safe_outbound_url(server_url)
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
+            "Accept-Encoding": "identity",
             **(await auth_headers_for(auth_type, auth_config)),
         }
         tools: list[dict] = []
-        async with httpx.AsyncClient(timeout=MANUAL_DISCOVERY_SECONDS, transport=transport) as client:
-            init_resp = await client.post(
-                url,
-                json={
-                    "jsonrpc": "2.0",
-                    "id": 1,
-                    "method": "initialize",
-                    "params": {
-                        "protocolVersion": _PROTOCOL_VERSION,
-                        "capabilities": {},
-                        "clientInfo": {"name": "VerifyWise MCP Gateway", "version": "1.0.0"},
+        try:
+            async with httpx.AsyncClient(timeout=MANUAL_DISCOVERY_SECONDS, transport=transport) as client:
+                init_resp = await _handshake_post(
+                    client,
+                    url,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "initialize",
+                        "params": {
+                            "protocolVersion": _PROTOCOL_VERSION,
+                            "capabilities": {},
+                            "clientInfo": {"name": "VerifyWise MCP Gateway", "version": "1.0.0"},
+                        },
                     },
-                },
-                headers=headers,
-            )
-            _rpc_result(init_resp)
-            session_id = init_resp.headers.get("mcp-session-id")
-            if session_id:
-                headers["Mcp-Session-Id"] = session_id
-
-            await client.post(
-                url,
-                json={"jsonrpc": "2.0", "method": "notifications/initialized"},
-                headers=headers,
-            )
-
-            cursor: Optional[str] = None
-            for page in range(MAX_TOOL_PAGES):
-                params = {"cursor": cursor} if cursor else {}
-                result = _rpc_result(
-                    await client.post(
-                        url,
-                        json={"jsonrpc": "2.0", "id": 2 + page, "method": "tools/list", "params": params},
-                        headers=headers,
-                    )
+                    headers,
                 )
-                tools.extend(result.get("tools") or [])
-                cursor = result.get("nextCursor")
-                if not cursor:
-                    break
+                _rpc_result(init_resp)
+                session_id = init_resp.headers.get("mcp-session-id")
+                if session_id:
+                    headers["Mcp-Session-Id"] = session_id
+
+                await _handshake_post(
+                    client, url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, headers
+                )
+
+                cursor: Optional[str] = None
+                bytes_left = MAX_TOOL_LIST_BYTES
+                for page in range(MAX_TOOL_PAGES):
+                    params = {"cursor": cursor} if cursor else {}
+                    try:
+                        resp, size = await _post_limited(
+                            client,
+                            url,
+                            {"jsonrpc": "2.0", "id": 2 + page, "method": "tools/list", "params": params},
+                            headers,
+                            bytes_left,
+                        )
+                    except _ReplyTooLarge:
+                        raise ToolListError(
+                            f"The server's tool list is larger than {MAX_TOOL_LIST_BYTES // 1024**2} MB"
+                        ) from None
+                    bytes_left -= size
+                    # In a thread: parsing megabytes would hold up every other call.
+                    page_tools, cursor = await asyncio.to_thread(_tool_page, resp)
+                    tools.extend(page_tools)
+                    if len(tools) > MAX_TOOLS_PER_SERVER:
+                        raise ToolListError(f"The server lists more than {MAX_TOOLS_PER_SERVER} tools")
+                    if not cursor:
+                        break
+                else:
+                    # Storing a part would switch off the tools on the other pages.
+                    raise ToolListError(f"The server's tool list has more than {MAX_TOOL_PAGES} pages")
+        finally:
+            if "Mcp-Session-Id" in headers:
+                _close_session_later(url, headers, transport)
         return tools
 
     return await _with_token_retry(auth_type, auth_config, _attempt)
 
 
-def _schema(value) -> dict:
-    """A stored or advertised input schema as a dict (jsonb may come back as text)."""
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except ValueError:
-            return {}
-    return value or {}
+class StaleDiscovery(Exception):
+    """The server's address, credentials or approval changed, or the server was
+    deleted, after its tools were fetched."""
 
 
-def diff_discovered_tools(existing: list[dict], tools: list[dict]) -> dict:
-    """Count what a discovery run changes against the server's stored tools.
-
-    A previously deactivated tool that comes back counts as added. Removed means
-    an active tool the server no longer offers.
-    """
-    active = {row["tool_name"]: row for row in existing if row.get("is_active")}
-    advertised = {tool.get("name", ""): tool for tool in tools}
-
-    changes = {"added": 0, "removed": 0, "changed": 0, "unchanged": 0}
-    for name, tool in advertised.items():
-        row = active.get(name)
-        if row is None:
-            changes["added"] += 1
-        elif (row.get("description") or "") != (tool.get("description") or "") or _schema(
-            row.get("input_schema")
-        ) != _schema(tool.get("inputSchema")):
-            changes["changed"] += 1
-        else:
-            changes["unchanged"] += 1
-    changes["removed"] = sum(1 for name in active if name not in advertised)
-    return changes
+STALE_DISCOVERY_ERROR = "The server changed while its tools were being read. Run discovery again"
 
 
 async def store_discovered_tools(
-    org_id: int, server_id: int, tools: list[dict]
-) -> tuple[list[dict], dict]:
-    """Database phase of discovery: upsert advertised tools, deactivate the rest.
+    org_id: int,
+    server_id: int,
+    tools: list[dict],
+    *,
+    actor_user_id: Optional[int],
+    fetched_for: dict,
+) -> tuple[list[dict], dict, dict]:
+    """Database phase of discovery: compare what the server offers with the
+    approved definitions, set each tool's review state and log what changed, in
+    one transaction. An approved description or schema is never overwritten.
 
-    Returns the stored tools, one per name, and the counts from
-    diff_discovered_tools.
+    The first discovery an Admin (``actor_user_id``) starts approves the tools as
+    found. Without that baseline and without an Admin nothing is written, and an
+    empty list is no baseline: the tools that come later would all be new.
+
+    ``fetched_for`` holds the url, auth_type, auth_config and approval_status the
+    tools were fetched with; raises StaleDiscovery when the server has others now.
+    Raises ToolListError when a tool cannot be stored, or when the regular check
+    (no actor) finds an empty list while tools are in use; nothing is written then.
+
+    Returns the offered tools, one per name, the counts of
+    ``mcp_tool_review.count_changes`` and the ``mcp_tool_review.new_review`` dict.
     """
-    # A server that lists a name twice gets one row; the last entry wins, as the
-    # upserts below would do anyway.
-    advertised = {tool.get("name", ""): tool for tool in tools}
-    discovered_tools = []
+    # In a thread: hashing megabytes would hold up every other call.
+    offered = await asyncio.to_thread(tool_review.offered_by_name, tools)
 
     async with get_db() as db:
-        # Lock the server row so two discoveries of one server run one after the
-        # other; otherwise both diff against the same old rows and report the
-        # same changes. NO KEY UPDATE, not UPDATE: inserts into tables with a
-        # foreign key to this row (audit logs) take KEY SHARE and must not wait.
-        await db.execute(
-            text("""
-                SELECT id FROM ai_gateway_mcp_servers
-                WHERE organization_id = :org_id AND id = :server_id
-                FOR NO KEY UPDATE
-            """),
-            {"org_id": org_id, "server_id": server_id},
-        )
-        existing = await db.execute(
-            text("""
-                SELECT tool_name, description, input_schema, is_active
-                FROM ai_gateway_mcp_tools
-                WHERE organization_id = :org_id AND server_id = :server_id
-            """),
-            {"org_id": org_id, "server_id": server_id},
-        )
-        changes = diff_discovered_tools([dict(r) for r in existing.mappings().all()], tools)
+        server = await tool_definitions.lock_server(db, org_id, server_id)
+        if server is None or not tool_review.same_connection(server, fetched_for):
+            raise StaleDiscovery()
 
-        for tool_name, tool in advertised.items():
-            description = tool.get("description", "")
-            input_schema = tool.get("inputSchema", {})
+        baseline = server["baseline_at"] is None and bool(offered)
+        review = tool_review.new_review(baseline and actor_user_id is not None)
+        if server["baseline_at"] is None and actor_user_id is None:
+            return [], tool_review.count_changes(set(), {}), review
 
-            await db.execute(
-                text("""
-                    INSERT INTO ai_gateway_mcp_tools
-                        (organization_id, server_id, tool_name, description,
-                         input_schema, is_active)
-                    VALUES
-                        (:org_id, :server_id, :tool_name, :description,
-                         CAST(:input_schema AS jsonb), true)
-                    ON CONFLICT (organization_id, server_id, tool_name)
-                    DO UPDATE SET
-                        description = EXCLUDED.description,
-                        input_schema = EXCLUDED.input_schema,
-                        is_active = true,
-                        updated_at = NOW()
-                """),
-                {
-                    "org_id": org_id,
-                    "server_id": server_id,
-                    "tool_name": tool_name,
-                    "description": description,
-                    "input_schema": json.dumps(input_schema),
-                },
-            )
-            discovered_tools.append({
-                "tool_name": tool_name,
-                "description": description,
-                "input_schema": input_schema,
-            })
+        existing = {
+            row["tool_name"]: row
+            for row in await tool_definitions.get_server_tools(db, org_id, server_id)
+        }
+        if not offered and actor_user_id is None and any(row["is_active"] for row in existing.values()):
+            # More likely a fault of the server than the end of all its tools.
+            raise ToolListError("The server listed no tools; run Discover tools to confirm")
+        known = {
+            (row["tool_id"], row["definition_hash"]): row
+            for row in await tool_definitions.get_server_definitions(db, org_id, server_id)
+        }
+        actor_name = await tool_definitions.get_display_name(db, actor_user_id) if baseline else ""
 
-        if advertised:
-            await db.execute(
-                text("""
-                    UPDATE ai_gateway_mcp_tools
-                    SET is_active = false, updated_at = NOW()
-                    WHERE organization_id = :org_id
-                      AND server_id = :server_id
-                      AND is_active = true
-                      AND tool_name != ALL(:tool_names)
-                """),
-                {
-                    "org_id": org_id,
-                    "server_id": server_id,
-                    "tool_names": list(advertised),
-                },
-            )
-        else:
-            await db.execute(
-                text("""
-                    UPDATE ai_gateway_mcp_tools
-                    SET is_active = false, updated_at = NOW()
-                    WHERE organization_id = :org_id
-                      AND server_id = :server_id
-                      AND is_active = true
-                """),
-                {"org_id": org_id, "server_id": server_id},
-            )
+        stored = []
+        for name, offer in offered.items():
+            row = existing.get(name)
+            tool_id = row["id"] if row else await tool_definitions.insert_tool(db, org_id, server_id, name)
+            if baseline:
+                state, held = APPROVED, False
+                await _approve_first(
+                    db, org_id, server_id, tool_id, name, offer, known, actor_user_id, actor_name
+                )
+            else:
+                state, held = await _compare_tool(
+                    db, org_id, server, tool_id, name, row, offer, known, review
+                )
+            stored.append({"tool_id": tool_id, "tool_name": name, "state": state, "held": held})
 
+        removed = await tool_definitions.deactivate_missing_tools(db, org_id, server_id, list(offered))
+        for tool in removed:
+            if await tool_definitions.claim_log_row(db, org_id, tool["id"], "removed"):
+                entry = tool_review.removal_log_entry(tool, server["name"])
+                await tool_definitions.insert_tool_log(db, org_id, server_id, entry)
+        await tool_definitions.prune_definitions(db, org_id, server_id)
+        await tool_definitions.mark_tools_checked(db, org_id, server_id, set_baseline=baseline)
         await db.commit()
 
-    logger.info(
-        "Discovered %d tools from server %s for org %s",
-        len(discovered_tools), server_id, org_id,
+    changes = tool_review.count_changes(
+        {name for name, row in existing.items() if row["is_active"]},
+        {tool["tool_name"]: tool["state"] for tool in stored},
     )
-    return discovered_tools, changes
+    logger.info("Discovered %d tools from server %s for org %s", len(stored), server_id, org_id)
+    return stored, changes, review
+
+
+async def _approve_first(
+    db,
+    org_id: int,
+    server_id: int,
+    tool_id: int,
+    name: str,
+    offer: tool_review.Offered,
+    known: dict,
+    actor_user_id: int,
+    actor_name: str,
+) -> None:
+    """Baseline: approve a tool as the server offers it, in the Admin's name."""
+    definition = known.get((tool_id, offer.hash)) or await tool_definitions.add_definition(
+        db, org_id, tool_id, offer.hash, offer.definition
+    )
+    description, input_schema = tool_review.tool_columns(offer.definition)
+    await tool_definitions.approve_definition(
+        db, org_id, tool_id, definition["id"], actor_user_id, description, input_schema
+    )
+    entry = tool_review.log_entry(
+        tool_review.TOOL_APPROVED,
+        tool_id=tool_id,
+        tool_name=name,
+        state=APPROVED,
+        approved_hash=offer.hash,
+        offered_hash=offer.hash,
+        fields=[],
+        actor_name=actor_name,
+    )
+    await tool_definitions.insert_tool_log(db, org_id, server_id, entry)
+
+
+async def _compare_tool(
+    db,
+    org_id: int,
+    server: dict,
+    tool_id: int,
+    name: str,
+    row: Optional[dict],
+    offer: tool_review.Offered,
+    known: dict,
+    review: dict,
+) -> tuple[str, bool]:
+    """Compare one offered tool with its approved definition. ``row`` is None for
+    a tool that was just added. Returns its state and whether it is held."""
+    if row is not None and tool_review.is_unrecorded(row):
+        adopted_id = await tool_definitions.adopt_stored_definition(db, org_id, tool_id)
+        row = {**row, "approved_definition_id": adopted_id, "offered_definition_id": adopted_id}
+
+    before = row or {}
+    approved_id = before.get("approved_definition_id")
+    approved_hash = before.get("approved_hash")
+    definition = known.get((tool_id, offer.hash))
+
+    # Accepted at the upgrade or adopted above: only the description and input
+    # schema are known.
+    legacy = approved_id is not None and approved_hash is None
+    if legacy and definition is None:
+        approved = await tool_definitions.get_definition(db, org_id, approved_id)
+        if matches_legacy(approved, await tool_definitions.as_stored(db, offer.definition)):
+            await tool_definitions.complete_upgraded_definition(
+                db, org_id, approved_id, offer.hash, offer.definition
+            )
+            legacy, approved_hash = False, offer.hash
+            definition = {"id": approved_id, "decision": "approved", "announced_at": None}
+
+    if definition is None:
+        definition = await tool_definitions.add_definition(
+            db, org_id, tool_id, offer.hash, offer.definition
+        )
+
+    # An empty hash equals none: a legacy tool that differs is changed, not new.
+    state = review_state("" if legacy else approved_hash, offer.hash, definition["decision"])
+    reason = block_reason(state, before.get("hold_on_change", False), server["on_tool_change"])
+    status = tool_review.transition(
+        before.get("review_state"), before.get("offered_hash"), state, offer.hash
+    )
+
+    if (
+        row is None
+        or not row["is_active"]
+        or row["review_state"] != state
+        or row["offered_definition_id"] != definition["id"]
+    ):
+        await tool_definitions.set_offered(db, org_id, tool_id, definition["id"], state)
+
+    # Only the row may be left out; everything else has happened above. A row left
+    # out is made up for once the 24 hours are over, also when nothing changed since.
+    log_status = status
+    if status is None and before.get("log_row_skipped"):
+        log_status = tool_review.transition(None, None, state, offer.hash)
+    claimed = log_status is not None and await tool_definitions.claim_log_row(
+        db, org_id, tool_id, state
+    )
+    if status is not None and not claimed:
+        await tool_definitions.note_skipped_log_row(db, org_id, tool_id)
+    if claimed:
+        fields: list[str] = []
+        if state != APPROVED:
+            approved = (
+                await tool_definitions.get_definition(db, org_id, approved_id) if approved_id else None
+            )
+            fields = tool_review.visible_changes(
+                approved,
+                await tool_definitions.get_definition(db, org_id, definition["id"]),
+                legacy=legacy,
+            )
+        entry = tool_review.log_entry(
+            log_status,
+            tool_id=tool_id,
+            tool_name=name,
+            state=state,
+            approved_hash=approved_hash,
+            offered_hash=offer.hash,
+            fields=fields,
+            held=reason is not None,
+        )
+        await tool_definitions.insert_tool_log(db, org_id, server["id"], entry)
+
+    tool_review.add_to_review(
+        review,
+        tool_name=name,
+        state=state,
+        status=status,
+        held=reason is not None,
+        announce=definition["decision"] is None and definition["announced_at"] is None,
+    )
+    return state, reason is not None
 
 
 def describe_discovery_error(exc: BaseException, budget_seconds) -> str:
@@ -644,7 +933,7 @@ def describe_discovery_error(exc: BaseException, budget_seconds) -> str:
         message = "Could not connect to the server address"
     elif isinstance(exc, McpRpcError):
         message = f"The server returned an error: {exc.message[:200]}"
-    elif isinstance(exc, TokenError):
+    elif isinstance(exc, (TokenError, ToolListError)):
         message = str(exc)
     elif isinstance(exc, UnsafeOutboundUrlError):
         message = f"The server address is not allowed: {exc}"
@@ -655,31 +944,69 @@ def describe_discovery_error(exc: BaseException, budget_seconds) -> str:
     return message[:MAX_DISCOVERY_ERROR_CHARS]
 
 
+def _store_ends(started: float, now: float, is_check: bool) -> float:
+    """When saving the tools has to be done, for a run that began at ``started``."""
+    if is_check:
+        return now + CHECK_STORE_SECONDS
+    return max(started + ADMIN_RUN_SECONDS, now + ADMIN_STORE_MIN_SECONDS)
+
+
 async def run_discovery(
     org_id: int,
     server: dict,
     budget_seconds,
     transport: Optional[httpx.AsyncBaseTransport] = None,
+    *,
+    actor_user_id: Optional[int] = None,
 ) -> dict:
     """Discover a server's tools within a budget and record the outcome.
+    ``actor_user_id`` is the Admin who started it, None for the regular check.
 
-    Only the network phase is bounded, so a timeout never leaves a half-written
-    tool list. Never raises: failures come back as status "failed".
+    The budget covers the network phase. The database phase, which waits for the
+    lock of the server row, has a limit too (``_store_ends``). It is one
+    transaction, so a timeout never leaves a half-written tool list. Never
+    raises: failures come back as status "failed".
+
+    Admins, except the one who started it, are told about new and changed
+    definitions; ``notice_sent`` says whether that happened.
     """
-    server_id = server.get("id")
+    # Imported here: the regular check imports this module.
+    from services.mcp_tool_check import announce
 
-    async def record_failure(error: str) -> None:
+    server_id = server.get("id")
+    fetched_for = {
+        "url": server.get("url"),
+        "auth_type": server.get("auth_type") or "none",
+        "auth_config": server.get("auth_config") or {},
+        "approval_status": server.get("approval_status"),
+    }
+
+    def failed(error: str) -> dict:
+        return {"status": "failed", "tools_discovered": 0, "changes": None, "review": None, "error": error}
+
+    is_check = actor_user_id is None
+    clock = asyncio.get_running_loop().time
+    started = clock()
+
+    def finish_ends() -> float:
+        """When the statements after the main work have to be done."""
+        if is_check:
+            return clock() + CHECK_RECORD_SECONDS
+        return max(started + ADMIN_RUN_SECONDS, clock()) + ADMIN_FINISH_SECONDS
+
+    async def record(error: Optional[str], ends: float) -> None:
         try:
-            await mcp_servers_crud.record_discovery_result(org_id, server_id, error)
+            async with asyncio.timeout_at(ends):
+                await mcp_servers_crud.record_discovery_result(org_id, server_id, error)
         except Exception:  # noqa: BLE001 — must not replace the returned result
-            logger.exception("Could not record MCP discovery failure for server %s", server_id)
+            logger.exception("Could not record the MCP discovery result of server %s", server_id)
 
     try:
         tools = await asyncio.wait_for(
             fetch_server_tools(
-                server["url"],
-                server.get("auth_type") or "none",
-                server.get("auth_config") or {},
+                fetched_for["url"],
+                fetched_for["auth_type"],
+                fetched_for["auth_config"],
                 transport=transport,
             ),
             timeout=budget_seconds,
@@ -687,18 +1014,52 @@ async def run_discovery(
     except Exception as exc:  # noqa: BLE001 — every failure becomes a stored message
         error = describe_discovery_error(exc, budget_seconds)
         logger.warning("MCP discovery failed for server %s: %s", server_id, error)
-        await record_failure(error)
-        return {"status": "failed", "tools_discovered": 0, "changes": None, "error": error}
+        await record(error, finish_ends())
+        return failed(error)
 
+    store_limit = asyncio.timeout_at(_store_ends(started, clock(), is_check))
     try:
-        stored, changes = await store_discovered_tools(org_id, server["id"], tools)
-        await mcp_servers_crud.record_discovery_result(org_id, server["id"], None)
-    except Exception:  # noqa: BLE001 — database or malformed-tool failure
+        async with store_limit:
+            stored, changes, review = await store_discovered_tools(
+                org_id, server["id"], tools, actor_user_id=actor_user_id, fetched_for=fetched_for
+            )
+    except StaleDiscovery:
+        # The health on the row belongs to the new settings, so it is left alone.
+        logger.info("MCP discovery of server %s was discarded: the server changed", server_id)
+        return failed(STALE_DISCOVERY_ERROR)
+    except ToolListError as exc:
+        error = describe_discovery_error(exc, budget_seconds)
+        logger.warning("MCP discovery failed for server %s: %s", server_id, error)
+        await record(error, finish_ends())
+        return failed(error)
+    except Exception:  # noqa: BLE001 — database or malformed-tool failure, or the time was up
         logger.exception("MCP discovery could not save tools for server %s", server_id)
-        error = "Could not save the discovered tools"
-        await record_failure(error)
-        return {"status": "failed", "tools_discovered": 0, "changes": None, "error": error}
-    return {"status": "success", "tools_discovered": len(stored), "changes": changes, "error": None}
+        if not store_limit.expired():
+            error = "Could not save the discovered tools"
+        elif is_check:
+            error = f"Saving the discovered tools took longer than {CHECK_STORE_SECONDS} seconds"
+        else:
+            error = "Saving the discovered tools took too long. Try again."
+        await record(error, finish_ends())
+        return failed(error)
+
+    # The tools are saved, so nothing after this makes the discovery fail.
+    ends = finish_ends()
+    await record(None, ends)
+    notice_sent = False
+    try:
+        async with asyncio.timeout_at(ends):
+            notice_sent = await announce(org_id, server, review, exclude_user_id=actor_user_id)
+    except Exception:  # noqa: BLE001 — the tools are stored; a later discovery tries again
+        logger.exception("Could not announce changed tools of MCP server %s", server_id)
+    return {
+        "status": "success",
+        "tools_discovered": len(stored),
+        "changes": changes,
+        "review": review,
+        "notice_sent": notice_sent,
+        "error": None,
+    }
 
 
 # ─── Tool Call Forwarding ──────────────────────────────────────────────────
@@ -818,8 +1179,34 @@ async def forward_tool_call(
 
 async def _close_session(client: httpx.AsyncClient, url: str, headers: dict) -> None:
     """End a backend session nobody will reuse (best effort; a server may
-    answer 405 if it does not support explicit termination)."""
+    answer 405 if it does not support explicit termination). The limit is for
+    the whole request: httpx only limits each read, so a server that keeps
+    sending could hold the connection open for ever."""
     try:
-        await client.delete(url, headers=headers)
-    except httpx.HTTPError as exc:
+        async with asyncio.timeout(SESSION_CLOSE_SECONDS):
+            async with client.stream("DELETE", url, headers=headers):
+                pass  # the reply is not read
+    except (httpx.HTTPError, TimeoutError) as exc:
         logger.debug("MCP session close failed: %r", exc)
+
+
+# Sessions being closed after a discovery; the event loop keeps no reference.
+_closing_sessions: set[asyncio.Task] = set()
+
+
+def _close_session_later(
+    url: str, headers: dict, transport: Optional[httpx.AsyncBaseTransport]
+) -> None:
+    """End a discovery's session in the background, so that a server that is slow
+    to answer neither uses up the discovery's time nor makes it fail."""
+
+    async def close() -> None:
+        try:
+            async with httpx.AsyncClient(timeout=SESSION_CLOSE_SECONDS, transport=transport) as client:
+                await _close_session(client, url, headers)
+        except Exception as exc:  # noqa: BLE001 — best effort
+            logger.debug("MCP session close failed: %s", type(exc).__name__)
+
+    task = asyncio.create_task(close())
+    _closing_sessions.add(task)
+    task.add_done_callback(_closing_sessions.discard)

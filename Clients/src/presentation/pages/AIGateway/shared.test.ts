@@ -6,6 +6,7 @@ import { light } from "../../themes";
 import {
   formatEntityType,
   formatMcpStatus,
+  isToolDefinitionStatus,
   describeMcpDecision,
   formatMcpEventType,
   MCP_STATUS_COLORS,
@@ -15,6 +16,7 @@ import {
   useGatewayModels,
   slugify,
   endpointModelValue,
+  gatewayProviderId,
   extractVars,
   extractPromptRefs,
   resolveMessageVariables,
@@ -30,12 +32,6 @@ vi.mock("../../../infrastructure/api/networkServices", () => ({
   apiServices: {
     get: (...args: any[]) => mockGet(...args),
   },
-}));
-
-const mockGetAuthToken = vi.fn(() => "test-token");
-
-vi.mock("../../../application/redux/auth/getAuthToken", () => ({
-  getAuthToken: () => mockGetAuthToken(),
 }));
 
 describe("AIGateway shared utilities", () => {
@@ -271,6 +267,95 @@ describe("AIGateway shared utilities", () => {
       expect(result.current.getModelsForProvider("bedrock")).toEqual([]);
     });
 
+    it("merges the Vertex AI catalog groups into one provider the gateway accepts", async () => {
+      // LiteLLM spreads Vertex models over several providers and lists some
+      // without the "vertex_ai/" prefix, a few both ways. The gateway accepts
+      // only Gemini, Claude and Google text embeddings, prefix included.
+      mockGet.mockResolvedValue({
+        data: {
+          data: {
+            providers: [
+              "openai",
+              "vertex_ai",
+              "vertex_ai-anthropic_models",
+              "vertex_ai-embedding-models",
+              "vertex_ai-language-models",
+              "vertex_ai-llama_models",
+              "vertex_ai-text-models",
+            ],
+            models: {
+              "openai": [
+                { id: "gpt-4o", mode: "chat" },
+                { id: "text-embedding-3-small", mode: "embedding" },
+              ],
+              "vertex_ai": [
+                { id: "vertex_ai/gemini-3.5-flash", mode: "chat" },
+                { id: "vertex_ai/gemini-2.5-flash-tts", mode: "audio_speech" },
+                { id: "vertex_ai/xai/grok-4.3", mode: "chat" },
+              ],
+              "vertex_ai-anthropic_models": [
+                { id: "vertex_ai/claude-haiku-4-5@20251001", mode: "chat" },
+              ],
+              "vertex_ai-embedding-models": [
+                { id: "text-embedding-005", mode: "embedding" },
+                { id: "text-multilingual-embedding-002", mode: "embedding" },
+                { id: "multimodalembedding@001", mode: "embedding" },
+              ],
+              "vertex_ai-language-models": [
+                { id: "gemini-3.5-flash", mode: "chat" },
+                { id: "gemini-2.5-pro", mode: "chat" },
+                { id: "gemini-2.5-flash-image", mode: "image_generation" },
+                { id: "medlm-large", mode: "chat" },
+              ],
+              "vertex_ai-llama_models": [
+                { id: "vertex_ai/meta/llama-3.3-70b-instruct-maas", mode: "chat" },
+              ],
+              "vertex_ai-text-models": [{ id: "text-unicorn", mode: "completion" }],
+            },
+          },
+        },
+      });
+
+      const { result } = renderHook(() => useGatewayModels());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+
+      expect(result.current.providerItems).toEqual([
+        { _id: "openai", name: "openai" },
+        { _id: "vertex_ai", name: "Google Vertex AI" },
+        { _id: "custom_openai", name: "Custom (OpenAI-compatible)" },
+      ]);
+      expect(result.current.getModelsForProvider("vertex_ai")).toEqual([
+        { _id: "vertex_ai/claude-haiku-4-5@20251001", name: "claude-haiku-4-5@20251001" },
+        { _id: "vertex_ai/gemini-2.5-pro", name: "gemini-2.5-pro" },
+        { _id: "vertex_ai/gemini-3.5-flash", name: "gemini-3.5-flash" },
+        { _id: "vertex_ai/text-embedding-005", name: "text-embedding-005" },
+        {
+          _id: "vertex_ai/text-multilingual-embedding-002",
+          name: "text-multilingual-embedding-002",
+        },
+      ]);
+      // Embedding models stay out of the other providers
+      expect(result.current.getModelsForProvider("openai")).toEqual([
+        { _id: "openai/gpt-4o", name: "gpt-4o" },
+      ]);
+    });
+
+    it("leaves Vertex AI out when the catalog has no model it can serve", async () => {
+      mockGet.mockResolvedValue({
+        data: {
+          data: {
+            providers: ["vertex_ai-llama_models"],
+            models: {
+              "vertex_ai-llama_models": [{ id: "vertex_ai/meta/llama-3.3-70b", mode: "chat" }],
+            },
+          },
+        },
+      });
+      const { result } = renderHook(() => useGatewayModels());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      expect(result.current.providers).toEqual(["custom_openai"]);
+    });
+
     it("offers the custom provider with no catalog models", async () => {
       // The LiteLLM catalog never lists custom_openai; a custom server's
       // models are typed by the user, so the provider has an empty list.
@@ -358,6 +443,21 @@ describe("AIGateway shared utilities", () => {
       await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.providers).toEqual(["custom_openai"]);
       expect(result.current.error).toBeNull();
+    });
+  });
+
+  describe("gatewayProviderId", () => {
+    it.each([
+      "vertex_ai",
+      "vertex_ai-language-models",
+      "vertex_ai-anthropic_models",
+      "vertex_ai-embedding-models",
+    ])("maps the catalog group %s to the Vertex AI provider", (group) => {
+      expect(gatewayProviderId(group)).toBe("vertex_ai");
+    });
+
+    it.each(["openai", "gemini", "vertex_ai_beta", ""])("keeps %j as it is", (provider) => {
+      expect(gatewayProviderId(provider)).toBe(provider);
     });
   });
 
@@ -557,7 +657,7 @@ describe("AIGateway shared utilities", () => {
         "/api/ai-gateway/prompts/test",
         expect.objectContaining({
           method: "POST",
-          headers: expect.objectContaining({ Authorization: "Bearer test-token" }),
+          credentials: "include",
         }),
       );
     });
@@ -662,6 +762,36 @@ describe("AIGateway shared utilities", () => {
       expect(formatMcpStatus("blocked")).toBe("blocked");
     });
 
+    it("labels the approval decision statuses", () => {
+      expect(formatMcpStatus("approval_approved")).toBe("Approved by reviewer");
+      expect(formatMcpStatus("approval_denied")).toBe("Denied by reviewer");
+    });
+
+    it("labels the tool definition statuses", () => {
+      expect(formatMcpStatus("tool_new")).toBe("New tool");
+      expect(formatMcpStatus("tool_changed")).toBe("Tool changed");
+      expect(formatMcpStatus("tool_restored")).toBe("Tool restored");
+      expect(formatMcpStatus("tool_approved")).toBe("Tool approved");
+      expect(formatMcpStatus("tool_rejected")).toBe("Tool rejected");
+      expect(formatMcpStatus("tool_removed")).toBe("Tool removed");
+    });
+
+    it("tells tool definition rows from tool calls and approval decisions", () => {
+      for (const status of [
+        "tool_new",
+        "tool_changed",
+        "tool_restored",
+        "tool_approved",
+        "tool_rejected",
+        "tool_removed",
+      ]) {
+        expect(isToolDefinitionStatus(status)).toBe(true);
+      }
+      for (const status of ["success", "blocked", "approval_approved", "would_block"]) {
+        expect(isToolDefinitionStatus(status)).toBe(false);
+      }
+    });
+
     it("labels the monitor only statuses and event types", () => {
       expect(formatMcpEventType("would_block")).toBe("Would block");
       expect(formatMcpEventType("would_need_approval")).toBe("Would need approval");
@@ -672,6 +802,16 @@ describe("AIGateway shared utilities", () => {
   });
 
   describe("MCP_STATUS_COLORS", () => {
+    it("colours the tool definition statuses by what they ask for", () => {
+      const colors = MCP_STATUS_COLORS;
+      expect(colors.tool_new).toEqual(colors.pending);
+      expect(colors.tool_changed).toEqual(colors.pending);
+      expect(colors.tool_removed).toEqual(colors.pending);
+      expect(colors.tool_rejected).toEqual(colors.denied);
+      expect(colors.tool_approved).toEqual(colors.success);
+      expect(colors.tool_restored).toEqual(colors.success);
+    });
+
     it("gives the monitor only statuses their own colours, distinct from blocked and denied", () => {
       const { would_block, would_need_approval, blocked, denied, approval_required } =
         MCP_STATUS_COLORS;
@@ -694,6 +834,23 @@ describe("AIGateway shared utilities", () => {
       expect(describeMcpDecision("would_need_approval", "Approve rm")?.template).toBe(
         "Would have needed approval: {rule}",
       );
+    });
+
+    it("names the tool roles and the schema as the source of a would-block", () => {
+      expect(describeMcpDecision("would_block", null, "tool_role")?.template).toBe(
+        "Would have been blocked by this key's tool roles",
+      );
+      expect(describeMcpDecision("would_block", null, "schema")?.template).toBe(
+        "Would have been blocked: arguments did not match the tool's schema",
+      );
+    });
+
+    it("names an unapproved tool definition as the source of a would-block", () => {
+      expect(describeMcpDecision("would_block", null, "tool_definition")).toEqual({
+        heading: "Monitor only",
+        template: "Would have been blocked: tool definition not approved",
+        values: {},
+      });
     });
 
     it("names the tool list only when the outcome came from a tool list check", () => {

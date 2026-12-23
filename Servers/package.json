@@ -22,7 +22,7 @@
     "build": "tsc",
     "start": "npm run migrate-db && node dist/index.js",
     "postbuild": "node scripts/copyFiles.js",
-    "postinstall": "patch-package",
+    "postinstall": "patch-package --error-on-fail",
     "migrate-db": "npx sequelize db:migrate --debug",
     "worker": "node dist/jobs/worker.js",
     "watch": "npm run build:tokens && tsc-watch --noClear --onSuccess \"npm-run-all postbuild --parallel start worker\"",
@@ -208,6 +208,7 @@
   },
   "overrides": {
     "html-minifier": "npm:html-minifier-terser@^7.2.0",
+    "parse5": "^8.1.1",
     "protobufjs": ">=8.2.0",
     "uuid": "^11.1.1",
     "@opentelemetry/core": "^3.1.0",
@@ -235,10 +236,14 @@
     "glob@10": "^14.0.6",
     "glob@11": "^14.0.6",
     "glob@13": "^14.0.6",
-    "glob@14": "^14.0.6",
+    "glob@14": "^14.0.8",
     "superagent": "10.3.0",
     "minimatch": "^11.0.7",
     "unzipper": "^0.12.4",
-    "ws": "^8.23.0"
+    "ws": "^8.23.0",
+    "archiver": "^7.0.1",
+    "svgo": {},
+    "css-what": "^8.1.0",
+    "domutils": "^4.1.0"
   }
 }

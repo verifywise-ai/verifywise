@@ -120,6 +120,21 @@ const PRODUCTION = {
     message:
       "Too many Slack workspace creation requests from this IP, please try again after an hour",
   },
+  ssoDomainVerify: {
+    windowMinutes: 1,
+    maxRequests: 10,
+    message: "Too many domain verification requests, please try again in a minute",
+  },
+  ssoDiscovery: {
+    windowMinutes: 1,
+    maxRequests: 10,
+    message: "Too many sign-in lookups from this IP, please try again in a minute",
+  },
+  ssoSendOptions: {
+    windowMinutes: 1,
+    maxRequests: 5,
+    message: "Too many sign-in option requests from this IP, please try again in a minute",
+  },
   healthCheck: {
     windowMinutes: 1,
     maxRequests: 1000,
@@ -161,6 +176,9 @@ const RELAXED_MAX_REQUESTS: Record<string, number> = {
   inviteEmail: 5, // deliberately not relaxed
   invitationResend: 5, // deliberately not relaxed
   slackWorkspaceCreate: 10, // deliberately not relaxed
+  ssoDomainVerify: 10, // deliberately not relaxed — every call is a DNS lookup
+  ssoDiscovery: 10, // deliberately not relaxed
+  ssoSendOptions: 5, // deliberately not relaxed — a call can send an email
   riskSuggestionsAi: 10, // deliberately not relaxed — every call is a paid LLM request
   healthCheck: 100000,
   virtualKeyProxy: 100000,
@@ -187,12 +205,13 @@ describe("production rate limit configuration", () => {
     expect(actual.message).toBe(expected.message);
   });
 
-  it("keys every limiter by IP except MRM ingestion, AI risk suggestions and intake AI", () => {
+  it("keys every limiter by IP except MRM ingestion, AI risk suggestions, intake AI and SSO domain verify", () => {
     // A custom keyGenerator is a security-relevant choice: it decides who shares a
     // budget. MRM ingestion keys by token on purpose (shared-NAT pipelines),
     // riskSuggestionsAi keys by user on purpose (each request spends the org's own
     // LLM budget), and the public intake AI limiters key by IP plus the resolved
-    // form id (one form is reachable by two URLs). A keyGenerator appearing
+    // form id (one form is reachable by two URLs), and ssoDomainVerify keys by
+    // organization (each call is a DNS lookup on the org's behalf). A keyGenerator appearing
     // anywhere else is a change that needs review.
     const withCustomKey = Object.keys(configs).filter((key) => configs[key].keyGenerator);
     expect(withCustomKey.sort()).toEqual([
@@ -201,6 +220,7 @@ describe("production rate limit configuration", () => {
       "intakeTierSuggestionVisitor",
       "mrmIngestion",
       "riskSuggestionsAi",
+      "ssoDomainVerify",
     ]);
   });
 });
@@ -224,6 +244,9 @@ describe("dev/test relaxation surface", () => {
       "inviteEmail",
       "invitationResend",
       "slackWorkspaceCreate",
+      "ssoDomainVerify",
+      "ssoDiscovery",
+      "ssoSendOptions",
       "intakeLiveChecksVisitor",
       "intakePrefillVisitor",
       "intakeTierSuggestionVisitor",

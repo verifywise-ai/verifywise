@@ -15,12 +15,42 @@ import { sequelize } from "../../database/db";
 import { QueryTypes } from "sequelize";
 import logger from "../../utils/logger/fileLogger";
 import { frontendBaseUrl } from "../../utils/frontendUrl.utils";
+import { escapeHtml } from "../../utils/sanitization.utils";
 
 /** Agent Control agent key enforcement modes, as shown to people. */
 const ENFORCEMENT_MODE_LABELS: Record<string, string> = {
   enforce: "enforce",
   monitor: "monitor only",
 };
+
+/** What an MCP server does with a changed tool (on_tool_change), as shown to people. */
+const TOOL_CHANGE_MODE_LABELS: Record<string, string> = {
+  hold: "hold until approved",
+  alert: "alert and keep the approved version",
+};
+
+/** Titles and email subjects of actions whose name is not readable as it is. */
+const ACTION_TEXTS: Record<string, string> = {
+  enforcement_mode_changed: "mode changed",
+  tool_change_mode_changed: "tool change setting changed",
+  definition_approved: "definition approved",
+  definition_rejected: "definition rejected",
+  definitions_approved: "definitions approved",
+};
+
+const MAX_LISTED_TOOLS = 10;
+const MAX_OUTSIDE_NAME_LENGTH = 200;
+
+/**
+ * A name that comes from an MCP server, on one line and shortened: line breaks
+ * and invisible characters could otherwise fake further lines of the notice.
+ */
+function outsideName(name: unknown): string {
+  const line = String(name ?? "")
+    .replace(/[\p{C}\s]+/gu, " ")
+    .trim();
+  return Array.from(line).slice(0, MAX_OUTSIDE_NAME_LENGTH).join("");
+}
 
 /**
  * Get all admin users for an organization (ID + name).
@@ -250,6 +280,70 @@ export async function notifyApprovalPending(
 }
 
 /**
+ * Notify: An MCP server offers new or changed tools (in-app and email).
+ *
+ * excludeUserId is the Admin who started the discovery and sees the result on
+ * the page; null for the regular check.
+ */
+export async function notifyToolDefinitionsChanged(
+  organizationId: number,
+  excludeUserId: number | null,
+  change: {
+    server_id: number;
+    server_name: string;
+    tools: Array<{ name: string; state: string; held: boolean }>;
+    more: number; // tools beyond those listed
+  },
+): Promise<void> {
+  const admins = await getOrgAdmins(organizationId);
+  const serverName = outsideName(change.server_name);
+
+  const lines = change.tools.slice(0, MAX_LISTED_TOOLS).map((tool) => {
+    let status = "changed, still running on the approved version";
+    if (tool.state === "new") status = "new, waiting for approval";
+    else if (tool.held) status = "changed, held until approved";
+    return `${outsideName(tool.name)}: ${status}`;
+  });
+  const more = (Number(change.more) || 0) + change.tools.length - lines.length;
+  if (more > 0) lines.push(`and ${more} more`);
+
+  const actionUrl = `${frontendBaseUrl()}/ai-gateway/mcp/tools?server=${Number(change.server_id)}&review=1`;
+
+  await Promise.allSettled(
+    admins
+      .filter((admin) => admin.id !== excludeUserId)
+      .map((admin) =>
+        sendInAppNotification(
+          organizationId,
+          {
+            user_id: admin.id,
+            type: NotificationType.AI_GATEWAY_CONFIG_CHANGE,
+            title: `Tools changed on ${serverName}`,
+            message: lines.join("; "), // the notification bell shows one line
+            entity_type: NotificationEntityType.AI_GATEWAY,
+            action_url: actionUrl,
+          },
+          true,
+          {
+            template: EMAIL_TEMPLATES.AI_GATEWAY_TOOLS_CHANGED,
+            subject: `AI Gateway: tools changed on ${serverName}`,
+            variables: {
+              recipient_name: admin.name,
+              server_name: serverName,
+              // Inserted as HTML because of the line breaks, so escaped here.
+              tool_lines_html: lines.map((line) => escapeHtml(line)).join("<br/>"),
+              action_url: actionUrl,
+              action_label: "Review tools",
+            },
+          },
+        ).catch((err) =>
+          logger.error(`Failed to send changed-tools notice to admin ${admin.id}:`, err),
+        ),
+      ),
+  );
+}
+
+/**
  * Notify: Configuration change (endpoint, API key, guardrail rule)
  *
  * Generic notification for any config change event.
@@ -267,8 +361,9 @@ export async function notifyConfigChange(
     detail?: string; // e.g., "Provider: openai"
     actionUrl?: string; // link to the relevant page; a path ("/ai-gateway/...") is prefixed with the frontend address
     actionLabel?: string; // button text e.g., "View endpoints"
-    oldMode?: string; // enforcement_mode_changed only: "enforce" | "monitor"
-    newMode?: string; // enforcement_mode_changed only: "enforce" | "monitor"
+    // enforcement_mode_changed: "enforce" | "monitor"; tool_change_mode_changed: "hold" | "alert"
+    oldMode?: string;
+    newMode?: string;
     email?: boolean; // true = also email admins; absent or false = in-app only
   },
 ): Promise<void> {
@@ -309,6 +404,9 @@ export async function notifyConfigChange(
   const action = event?.action || "modified";
   const entityLower = entityType.toLowerCase();
   const target = entityName ? `the ${entityLower} "${entityName}"` : `the ${entityLower}`;
+  const namedEntity = entityName ? `${entityType} "${entityName}"` : entityType;
+  const toolChangeMode = (mode?: string) =>
+    TOOL_CHANGE_MODE_LABELS[mode ?? ""] ?? "another setting";
 
   const descriptions: Record<string, string> = {
     created: entityName
@@ -322,16 +420,26 @@ export async function notifyConfigChange(
     revoked: `${changedByName} revoked ${target}.`,
     approved: `${changedByName} approved ${target}.`,
     denied: `${changedByName} denied ${target}.`,
+    submitted: `${changedByName} submitted ${target} for review.`,
+    rejected: `${changedByName} rejected ${target}.`,
+    withdrawn: `${changedByName} withdrew ${target}.`,
     published: `${changedByName} published a new version of ${target}.`,
     purged: `${changedByName} purged old ${entityLower}.`,
-    enforcement_mode_changed: `${entityName ? `${entityType} "${entityName}"` : entityType} switched to ${
+    enforcement_mode_changed: `${namedEntity} switched to ${
       ENFORCEMENT_MODE_LABELS[event?.newMode ?? ""] ?? "a different mode"
     } by ${changedByName}.`,
+    definition_approved: `${changedByName} approved the definition of ${namedEntity}.`,
+    definition_rejected: `${changedByName} rejected the definition of ${namedEntity}.`,
+    // detail holds the count: "3 tool definitions"
+    definitions_approved: `${changedByName} approved ${event?.detail || "tool definitions"} on ${namedEntity}.`,
+    tool_change_mode_changed: `${changedByName} changed what happens when a tool changes on ${namedEntity}: ${toolChangeMode(
+      event?.oldMode,
+    )} -> ${toolChangeMode(event?.newMode)}.`,
   };
 
   const changeDescription = descriptions[action] || `${changedByName} changed ${target}.`;
   // Wording for the title and email subject ("Agent key mode changed").
-  const actionText = action === "enforcement_mode_changed" ? "mode changed" : action;
+  const actionText = ACTION_TEXTS[action] ?? action;
   const rawUrl = event?.actionUrl || "/ai-gateway";
   const actionUrl = rawUrl.startsWith("/") ? `${frontendBaseUrl()}${rawUrl}` : rawUrl;
   const actionLabel = event?.actionLabel || "Open AI Gateway";

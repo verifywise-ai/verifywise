@@ -10,6 +10,7 @@ import os
 import socket
 import sys
 import time as _time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -36,11 +37,35 @@ TOOL = {
     "id": 3,
     "tool_name": "search",
     "server_id": 9,
+    "server_slug": "example",
     "url": SERVER_URL,
     "auth_type": "none",
     "auth_config": {},
     "requires_approval": False,
+    "review_state": "approved",
 }
+
+
+@pytest.mark.asyncio
+class TestApprovalStatus:
+    @pytest.mark.parametrize("status, seconds, reported", [
+        ("pending", 60, "pending"), ("pending", -60, "expired"),
+        # Ended by a definition approval, or its time is over: ask again.
+        ("approved", -60, "expired"),
+        # Nothing marks an approval as used; it counts until it expires.
+        ("approved", 60, "approved"),
+        ("denied", 60, "denied"), ("denied", -60, "denied"),
+    ])
+    async def test_reported_status(self, monkeypatch, status, seconds, reported):
+        expires_at = datetime.now(timezone.utc) + timedelta(seconds=seconds)
+        row = {"id": 4, "status": status, "expires_at": expires_at, "decided_at": None, "decision_reason": "ok"}
+        monkeypatch.setattr(proxy, "extract_agent_key", AsyncMock(return_value=AGENT_KEY))
+        monkeypatch.setattr(proxy, "get_approval_status", AsyncMock(return_value=row))
+        out = await proxy.mcp_approval_status(_request({}), 4)
+        assert out == {
+            "approval_id": 4, "status": reported, "decided_at": None, "decision_reason": "ok",
+            "expires_at": expires_at.isoformat(),
+        }
 
 
 def _request(body, headers=None):
@@ -666,7 +691,7 @@ class TestSecondReviewRouter:
 
         tools = json.loads((await proxy.mcp_jsonrpc(_request(_rpc("tools/list", {})))).body)["result"]["tools"]
 
-        assert tools == [{"name": "search", "description": "", "inputSchema": {"type": "object"}}]
+        assert tools == [{"name": "example-search", "description": "", "inputSchema": {"type": "object"}}]
 
     async def test_odd_content_items_do_not_break_a_call_that_ran(self, handler_fakes):
         async def ok(**kwargs):

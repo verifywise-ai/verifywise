@@ -169,6 +169,17 @@ Sent by `services/aiDetection/scanNotifications.ts` when a scan ends. Entity typ
 
 A scan is announced once: the notifier claims it by setting `ai_detection_scans.notified_at` in one conditional UPDATE before sending anything. Scans marked failed as stale after a crash or restart are announced too. The platform has no per-user email opt-out, so these emails go to every recipient listed.
 
+### Agent skill notifications
+
+Sent by `notifySubmitter` in `services/agentSkills/agentSkill.service.ts` after the decision on a skill version is committed. Entity type `agent_skill`; the link opens `/agent-discovery/skills/:id`. Rules in [Agent registry](./agent-registry.md#home-count-and-decision-notice).
+
+| Type | Trigger | Delivery | Recipients |
+|------|---------|----------|------------|
+| `review_approved` | Skill version approved | In-app + Email | The person who submitted the version |
+| `review_rejected` | Skill version sent back; the email carries the note | In-app + Email | The person who submitted the version |
+
+Nothing is sent when that person made the decision or is no longer a member of the organization. A failure to send is logged and leaves the decision in place. Migration `20261221213751-agent-skill-notification-entity-type.js` adds the entity type to the Postgres enum.
+
 ### Copilot usage notifications
 
 | Type | Trigger | Delivery | Recipients |
@@ -427,6 +438,7 @@ const key = `${tenantId}:${userId}`;
 | `services/slack/slackNotificationService.ts` | Slack integration |
 | `services/postMarketMonitoring/pmmScheduler.ts` | PMM notifications |
 | `services/aiDetection/scanNotifications.ts` | AI Detection scan notifications |
+| `services/agentSkills/agentSkill.service.ts` | Agent skill decision notices |
 
 ### Frontend
 
@@ -492,6 +504,7 @@ enum NotificationEntityType {
   MODEL = "model",
   INCIDENT = "incident",
   AI_DETECTION_SCAN = "ai_detection_scan",
+  AGENT_SKILL = "agent_skill",
   // ... more types
 }
 ```
@@ -557,6 +570,37 @@ await notifyTaskAssigned(
   "https://app.verifywise.ai"
 );
 ```
+
+## Agent Control: MCP tool changes
+
+When an MCP server offers new or changed tools, the organization's Admins (except the one who ran
+the discovery) get an in-app notification and an email, template `ai-gateway-tools-changed.mjml`,
+type `ai_gateway_config_change`. The gateway sends `tool_definitions_changed` to
+`/api/internal/ai-gateway/notify`; `notifyToolDefinitionsChanged`
+(`services/aiGateway/aiGatewayNotifications.ts`) lists up to 10 tools. Tool and server names come
+from the MCP server or the form, so they are cut to one line and escaped in the email. How often a
+notice is sent: `agent-control.md`, "Tool definition checks".
+
+## Audit ledger entries
+
+Notifications sent for an organization through the in-app, email, Slack and Teams senders are recorded in its audit ledger as an entry of type `notification` (`recordNotificationSent` in `Servers/utils/notificationAudit.utils.ts`). Entries are metadata only.
+
+| Field | Value |
+|-------|-------|
+| `event_type` | the channel: `in_app`, `email`, `slack` or `teams` |
+| `action` | `sent` or `failed` |
+| `entity_type` / `entity_id` | the related item, when the caller knows it |
+| `description` | `<Channel> to <recipient>: <subject>`; failures append `(failed: <error>)` |
+
+- Subject and error are cut to 200 characters. Errors come from `notificationErrorText`, which keeps the message only and replaces any URL with `[url]`.
+- Recipients: in-app `user <id>`; email the address; Slack `#<channel>`; Teams `Teams workflow (https://<host>/…)`. The webhook path, query, tokens and message bodies are never stored.
+- In-app entries written inside a transaction are recorded only after it commits: the caller's transaction, or with none passed the request's RLS transaction (RLS enforcement on). With no transaction they are recorded at once.
+- `recordNotificationSent` queues appends per organization and runs them in call order, so a bulk send or a burst from any channel holds at most one pooled connection per organization for the ledger. Organizations do not wait on each other.
+- Each append runs in an RLS scope bound to the notification's organization (`inOrganizationQueryScope`), not whatever request or queue context the send started in.
+- A ledger write never blocks or fails a send: `recordNotificationSent` catches and logs its own errors.
+- Not recorded: password reset emails, organizations whose audit ledger is off, and Slack connections with no organization (legacy rows, which never deliver).
+- The Audit ledger page has a Notification filter and chip, and `GET /api/audit-ledger` and its export accept `entry_type=notification`.
+- The advisor's `fetch_event_logs` tool leaves notification entries out; `get_audit_trail_for_entity` keeps them.
 
 ## Related Documentation
 

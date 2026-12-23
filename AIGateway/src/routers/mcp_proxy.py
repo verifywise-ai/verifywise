@@ -8,8 +8,9 @@ AI agents connect here to discover and call MCP tools:
 The gateway routes tool calls to the correct backend MCP server,
 enforcing ACLs, rate limits, guardrails, and approval requirements.
 A monitor-only agent key (enforcement_mode = 'monitor') has ACLs, approval
-requirements and guardrails evaluated and recorded but not enforced; rate limits
-and the circuit breaker still apply.
+requirements, tool definition reviews and guardrails evaluated and recorded but
+not enforced; rate limits and the circuit breaker still apply, and a tool whose
+definition was never approved is refused for every key.
 """
 
 import asyncio
@@ -24,13 +25,21 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
 from config import settings
-from crud.mcp_approvals import create_approval_request, get_approval_status, get_approved_request, get_pending_request
+from crud.mcp_approvals import (
+    DefinitionChanged,
+    create_approval_request,
+    get_approval_status,
+    get_approved_request,
+    get_pending_request,
+)
 from crud.mcp_audit import CIRCUIT_BREAKER_SUMMARY
+from crud.mcp_tool_roles import get_roles_by_ids
 from crud.mcp_tools import get_all_tools
 from services.mcp_audit_service import log_tool_call, update_tool_call_summary
 from services.mcp_monitor import (
     SOURCE_GUARDRAIL,
-    SOURCE_TOOL_ACL,
+    SOURCE_SCHEMA,
+    SOURCE_TOOL_DEFINITION,
     SOURCE_TOOL_REQUIRES_APPROVAL,
     WOULD_BLOCK,
     WOULD_NEED_APPROVAL,
@@ -51,23 +60,23 @@ from services.mcp_guardrail_service import (
     check_anomaly,
     CircuitBreaker,
 )
+from services.mcp_argument_worker import UNAVAILABLE as ARGUMENT_CHECK_UNAVAILABLE, check_arguments
 from services.mcp_proxy_service import (
     TOOL_CALL_TIMEOUT_SECONDS,
+    AmbiguousToolName,
     UpstreamResponseError,
     UpstreamToolError,
-    allowed_servers,
     describe_discovery_error,
     extract_agent_key,
     resolve_tool,
-    enforce_tool_acls,
     enforce_mcp_rate_limits,
     forward_tool_call,
-    server_scope_violation,
-    tool_acl_violation,
 )
+from services.mcp_tool_access import reachable, tool_access_denial
+from services.mcp_tool_definitions import CHANGED, REJECTED, definition_block, definition_refusal, owns_name
+from services.mcp_tool_names import name_map
 from services.mcp_token_service import TokenError, is_token_error_message, note_token_outcome
 from services.mcp_session import create_session, get_backend_session, set_backend_session
-from utils.acl import matches_acl
 from utils.mcp_credentials import TOKEN_AUTH_TYPES
 from utils.safe_outbound_url import UnsafeOutboundUrlError
 from utils.mcp_arguments import hash_arguments
@@ -87,7 +96,7 @@ RESULT_SUMMARY_CHARS = 500
 MONITORED_META_KEY = "verifywise.ai/monitored"
 
 # JSON-RPC error codes the gateway uses for its own decisions: approval
-# required, blocked by a guardrail, circuit breaker open.
+# required, blocked (tool access, tool definition, guardrail), circuit breaker open.
 GATEWAY_ERROR_CODES = frozenset({-32001, -32003, -32004})
 
 # GET /v1/mcp keep-alive interval, and how many beats between agent key checks.
@@ -140,6 +149,39 @@ async def _masked_summary(org_id: int, text_in: str | None, agent_key_id: int) -
 
 def _jsonrpc_result(id, result: dict) -> dict:
     return {"jsonrpc": "2.0", "id": id, "result": result}
+
+
+async def _key_roles(agent_key: dict) -> list[dict]:
+    """The key's tool roles, loaded once per request (none: no lookup)."""
+    role_ids = agent_key.get("role_ids")
+    if not role_ids:
+        return []
+    return await get_roles_by_ids(agent_key["organization_id"], role_ids)
+
+
+def _listed_tools(all_tools: list[dict], visible) -> list[tuple[str, dict]]:
+    """(agent-facing name, tool) for every tool the key may call, in order.
+
+    Names come from name_map over every tool given, so a collision is settled the
+    same way resolve_tool settles it whatever the key can reach. A tool that
+    lost a collision is listed under its bare name only when it is the one
+    visible tool with that bare name and no exposed name equals it, because
+    that is exactly when resolve_tool sends the bare name to it."""
+    names = name_map(all_tools)
+    winners = {id(t): name for name, t in names.items()}
+    bare_counts: dict[str, int] = {}
+    for t in all_tools:
+        if visible(t):
+            bare_counts[t["tool_name"]] = bare_counts.get(t["tool_name"], 0) + 1
+    listed = []
+    for t in all_tools:
+        if not visible(t):
+            continue
+        if id(t) in winners:
+            listed.append((winners[id(t)], t))
+        elif bare_counts[t["tool_name"]] == 1 and t["tool_name"] not in names:
+            listed.append((t["tool_name"], t))
+    return listed
 
 
 @router.post("/v1/mcp")
@@ -196,46 +238,53 @@ async def mcp_jsonrpc(request: Request):
 
     # ── tools/list ──────────────────────────────────────────────────────
     if method == "tools/list":
-        all_tools = await get_all_tools(org_id, active_servers_only=True)
-        allowed = agent_key.get("allowed_tools") or []
-        blocked = agent_key.get("blocked_tools") or []
+        monitor = is_monitor(agent_key)
+        # As in resolve_tool: a held tool that was approved before keeps its
+        # name reserved (not listed, not given to another tool), one that was
+        # never approved takes no name.
+        all_tools = [
+            t for t in await get_all_tools(org_id, active_servers_only=True) if owns_name(t)
+        ]
+        roles = await _key_roles(agent_key)
 
-        servers = allowed_servers(agent_key)
-
-        if is_monitor(agent_key):
-            # A monitor-only key sees every tool: its tool and server lists are
-            # evaluated and recorded per call (tools/call), not enforced.
-            filtered = all_tools
-        else:
-            filtered = [
-                t for t in all_tools
-                if (not allowed or matches_acl(t["tool_name"], allowed))
-                and (not blocked or not matches_acl(t["tool_name"], blocked))
-                and (not servers or t.get("server_id") in servers)
-            ]
+        def visible(t: dict) -> bool:
+            if definition_refusal(t, monitor):
+                return False
+            # A monitor-only key sees every other tool: its tool lists, server scope
+            # and roles are evaluated and recorded per call (tools/call), not
+            # enforced. An enforce key sees what tools/call lets it call.
+            return monitor or reachable(agent_key, roles, t)
 
         tools_list = [
             # Never null: strict clients (the TypeScript SDK, Claude
             # connectors) reject the whole list over one null field.
             {
-                "name": t["tool_name"],
+                "name": name,
                 "description": t.get("description") or "",
                 "inputSchema": _input_schema(t.get("input_schema")),
             }
-            for t in filtered
+            for name, t in _listed_tools(all_tools, visible)
         ]
         return JSONResponse(content=_jsonrpc_result(msg_id, {"tools": tools_list}))
 
     # ── tools/call ──────────────────────────────────────────────────────
     if method == "tools/call":
-        tool_name = params.get("name")
-        arguments = params.get("arguments", {})
+        requested = params.get("name")
+        # Some clients send null (or nothing) for a tool without arguments:
+        # both are checked and forwarded as {}.
+        arguments = params.get("arguments")
+        if arguments is None:
+            arguments = {}
 
-        if not tool_name:
+        if not requested:
             return JSONResponse(content=_jsonrpc_error(msg_id, -32602, "Missing tool name in params"), status_code=200)
 
         start_time = time.time()
         tool = None
+        # The name the agent sent (prefixed or bare) until the tool resolves,
+        # then the bare tool name: audit rows, approvals, rate limits,
+        # guardrail scans and the upstream call use it with the server id.
+        tool_name = requested
 
         # Stable per-session id from the MCP client (set at initialize, carried on
         # every call). Passed to log_tool_call so proxy tool calls correlate into
@@ -294,6 +343,14 @@ async def mcp_jsonrpc(request: Request):
             )
             return JSONResponse(content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {reason}"), status_code=200)
 
+        async def _refuse_definition(block: str) -> JSONResponse:
+            await _audit("blocked", f"Tool definition: {block}", False)
+            why = "was rejected" if block == REJECTED else "is waiting for review"
+            return JSONResponse(
+                content=_jsonrpc_error(msg_id, -32003, f"Tool not available: its definition {why}"),
+                status_code=200,
+            )
+
         async def _store_summary(audit_id: int | None, content_text: str | None):
             # Runs after the reply. Shielded so a cancelled response task does
             # not cut the update short; failures are logged, the row stays.
@@ -313,25 +370,70 @@ async def mcp_jsonrpc(request: Request):
                 logger.error("MCP audit summary update failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
 
         try:
-            # A key limited to some servers resolves a shared tool name to one
-            # of its own servers; an unscoped key keeps the plain lookup.
-            servers = allowed_servers(agent_key)
-            scope = {"prefer_server_ids": servers} if servers else {}
-            tool = await resolve_tool(org_id, tool_name, **scope)
-            if monitor:
-                for violation in (
-                    tool_acl_violation(agent_key, tool_name),
-                    server_scope_violation(agent_key, tool),
-                ):
-                    if violation:
-                        outcomes.append(outcome(WOULD_BLOCK, violation, SOURCE_TOOL_ACL))
-            else:
-                enforce_tool_acls(agent_key, tool_name)
-                server_violation = server_scope_violation(agent_key, tool)
-                if server_violation:
-                    raise ValueError(server_violation)
+            roles = await _key_roles(agent_key)
+            tool = await resolve_tool(
+                org_id,
+                requested,
+                reachable=lambda t: monitor or reachable(agent_key, roles, t),
+                monitor=monitor,
+            )
+            tool_name = tool["tool_name"]
+            masking = CallMasking(org_id, tool_name, arguments, agent_key["id"], load_input_rules)
+
+            # The same check as tools/list, so what is listed is what may be called.
+            denial = tool_access_denial(agent_key, roles, tool)
+            if denial and monitor:
+                outcomes.append(outcome(WOULD_BLOCK, denial.reason, denial.source))
+            elif denial:
+                await _audit("blocked", denial.reason, False)
+                # Resolved from a bare name (the agent did not send the
+                # prefixed one): the reason would name the server, so the
+                # agent only gets its own name back. The audit row keeps it.
+                shown = requested if tool["tool_name"] == requested else denial.reason
+                return JSONResponse(
+                    content=_jsonrpc_error(msg_id, -32003, f"Tool not allowed: {shown}"),
+                    status_code=200,
+                )
+
+            # The tool's definition must be approved. Before the rate limit and
+            # the approval, so a refused call uses up neither. The message names
+            # no server: the agent may have sent a bare name.
+            block = definition_block(tool)
+            if definition_refusal(tool, monitor):
+                return await _refuse_definition(block)
+            if block:
+                # Monitor key: runs on the approved definition, recorded.
+                outcomes.append(outcome(WOULD_BLOCK, f"Tool definition: {block}", SOURCE_TOOL_DEFINITION))
+
             # Rate limit and circuit breaker stay enforced for a monitor key.
             await enforce_mcp_rate_limits(agent_key, tool_name)
+
+            # Arguments against the tool's input schema, before approval so no
+            # request is raised for a call the upstream could not take. The
+            # problem names the path and the failed keyword, never a value.
+            problem = await check_arguments(org_id, tool["id"], tool.get("input_schema"), arguments)
+            if problem:
+                # The path can carry property names the agent chose, so the
+                # stored copy is masked like an error text. The reply is the
+                # agent's own data and stays as it is.
+                stored = f"Schema: {problem}"
+                if problem != ARGUMENT_CHECK_UNAVAILABLE:
+                    stored = await _masked_summary(org_id, stored, agent_key["id"])
+            if problem and monitor:
+                outcomes.append(outcome(WOULD_BLOCK, stored or "Schema: not stored", SOURCE_SCHEMA))
+            elif problem == ARGUMENT_CHECK_UNAVAILABLE:
+                # No worker was free: a gateway problem, not bad arguments.
+                await _audit("error", stored, True)
+                return JSONResponse(
+                    content=_jsonrpc_error(msg_id, -32603, "Argument check unavailable, try again later"),
+                    status_code=200,
+                )
+            elif problem:
+                await _audit("blocked", stored, False)
+                return JSONResponse(
+                    content=_jsonrpc_error(msg_id, -32602, f"Invalid arguments: {problem}"),
+                    status_code=200,
+                )
 
             if tool.get("requires_approval") and monitor:
                 # No approval request is looked up, created or notified.
@@ -345,10 +447,14 @@ async def mcp_jsonrpc(request: Request):
                 # approval for one set of arguments cannot be reused for another.
                 args_hash = hash_arguments(arguments)
                 # Check if an approved request already exists for this agent+tool+arguments
-                approved = await get_approved_request(org_id, agent_key["id"], tool_name, args_hash)
+                approved = await get_approved_request(
+                    org_id, agent_key["id"], tool_name, args_hash, tool_id=tool["id"]
+                )
                 if not approved:
                     # Reuse an existing pending request for the same call, otherwise create a new one
-                    pending = await get_pending_request(org_id, agent_key["id"], tool_name, args_hash)
+                    pending = await get_pending_request(
+                        org_id, agent_key["id"], tool_name, args_hash, tool_id=tool["id"]
+                    )
                     if pending:
                         approval = pending
                     else:
@@ -363,14 +469,19 @@ async def mcp_jsonrpc(request: Request):
                         if mask_outcome.status != "ok":
                             return await _refuse_unmasked(mask_outcome, for_review=True)
                         expires_at = datetime.now(timezone.utc) + timedelta(seconds=settings.mcp_approval_expiry_seconds)
-                        approval = await create_approval_request(org_id, {
-                            "agent_key_id": agent_key["id"],
-                            "tool_id": tool.get("id"),
-                            "tool_name": tool_name,
-                            "arguments": mask_outcome.arguments,
-                            "arguments_hash": args_hash,
-                            "expires_at": expires_at,
-                        })
+                        try:
+                            approval = await create_approval_request(org_id, {
+                                "agent_key_id": agent_key["id"],
+                                "tool_id": tool.get("id"),
+                                "tool_name": tool_name,
+                                "arguments": mask_outcome.arguments,
+                                "arguments_hash": args_hash,
+                                "expires_at": expires_at,
+                                "approved_definition_id": tool.get("approved_definition_id"),
+                            })
+                        except DefinitionChanged:
+                            # The arguments were checked against the schema before.
+                            return await _refuse_definition(CHANGED)
                         await _audit("approval_required", f"Approval request {approval.get('id')} created", False)
                         # Notify org admins that a tool call is waiting for approval.
                         await notify_approval_pending(org_id, {
@@ -415,8 +526,8 @@ async def mcp_jsonrpc(request: Request):
                 ))
 
             # Whenever a rule that can mask applies (not only when the input
-            # scan, which reads the first REDOS_SCAN_CAP characters, saw a
-            # match), an enforce key's call is forwarded with the matches
+            # scan, which ignores a rule it could not check, saw a match), an
+            # enforce key's call is forwarded with the matches
             # replaced, never with the original values. Arguments that cannot
             # be fully masked (a match left, an argument name that matches, too
             # large to check, or a mask rule that could not be checked) refuse
@@ -582,6 +693,17 @@ async def mcp_jsonrpc(request: Request):
                 content=_jsonrpc_error(msg_id, -32603, f"Upstream MCP server error: {reason}"),
                 status_code=200,
             )
+        except AmbiguousToolName as e:
+            # The agent's own name and the exposed names of the tools carrying
+            # it that the key can reach: nothing outside its scope is shown.
+            # Build the reply from the safe attributes rather than str(e) so
+            # no exception string/stack trace reaches the client (CodeQL).
+            await _audit_error(str(e))
+            message = (
+                f"Tool name '{e.requested}' is on more than one server; "
+                f"call one of: {', '.join(e.names)}"
+            )
+            return JSONResponse(content=_jsonrpc_error(msg_id, -32602, message), status_code=200)
         except ValueError as e:
             await _audit_error(str(e))
             # Return a generic JSON-RPC error message to avoid leaking internal
@@ -607,12 +729,13 @@ async def mcp_approval_status(request: Request, request_id: int):
     if not approval:
         raise HTTPException(status_code=404, detail="Approval request not found")
 
-    # A still-pending request whose expiry has passed is dead — it can no longer
-    # be decided (decide_approval requires expires_at > NOW()). Report it as
-    # "expired" so a poller stops waiting instead of seeing "pending" forever.
+    # After its expiry a pending request can no longer be decided, and an approved
+    # one no longer lets the call through (both need expires_at > NOW()); approving
+    # a changed tool definition ends approvals early that way. Report "expired" so
+    # that the agent stops waiting, or asks again.
     status_value = approval["status"]
     expires_at = approval.get("expires_at")
-    if status_value == "pending" and expires_at is not None and expires_at <= datetime.now(timezone.utc):
+    if status_value in ("pending", "approved") and expires_at is not None and expires_at <= datetime.now(timezone.utc):
         status_value = "expired"
 
     return {

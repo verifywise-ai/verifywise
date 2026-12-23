@@ -70,6 +70,23 @@ describe("SsoSignIn", () => {
     expect(props.onError).toHaveBeenCalledWith("Sign-in was cancelled.");
   });
 
+  it("remembers the organization after a successful sign-in only", async () => {
+    const popup = { closed: false, location: { href: "" }, close: vi.fn() };
+    vi.spyOn(window, "open").mockImplementation(() => popup as unknown as Window);
+    renderWithProviders(<SsoSignIn {...props} />);
+    screen.getByRole("button").click();
+    postMessageFrom(popup, { type: "OIDC_AUTH_ERROR", error: "Sign-in was cancelled." });
+    expect(localStorage.getItem("vw_sso_last_org")).toBeNull();
+
+    screen.getByRole("button").click();
+    postMessageFrom(popup, {
+      type: "OIDC_AUTH_SUCCESS",
+      session: { id: 1, roleName: "Admin", organizationId: 3, tenantId: "t3", isSuperAdmin: false },
+      expirationDate: "2026-12-31",
+    });
+    await waitFor(() => expect(localStorage.getItem("vw_sso_last_org")).toBe("3"));
+  });
+
   it("is disabled without an organization", () => {
     renderWithProviders(<SsoSignIn {...props} organizationId={undefined} />);
     expect(screen.getByRole("button")).toBeDisabled();

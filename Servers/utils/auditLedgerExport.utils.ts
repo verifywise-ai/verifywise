@@ -22,7 +22,7 @@ export const AUDIT_LEDGER_EXPORT_COLUMNS = [
 ] as const;
 
 /** The ledger's entry types; any other entry_type filter is a 400. */
-export const LEDGER_ENTRY_TYPES = ["event_log", "change_history"] as const;
+export const LEDGER_ENTRY_TYPES = ["event_log", "change_history", "notification"] as const;
 
 export const isLedgerEntryType = (value: string): boolean =>
   (LEDGER_ENTRY_TYPES as readonly string[]).includes(value);
@@ -30,6 +30,8 @@ export const isLedgerEntryType = (value: string): boolean =>
 export interface AuditLedgerExportFilters {
   entityType?: string;
   entryType?: string;
+  /** Optional user name search applied across the whole ledger. */
+  userName?: string;
 }
 
 /**
@@ -40,7 +42,14 @@ export interface AuditLedgerExportFilters {
  */
 export const LEDGER_FILTER_SQL = `al.organization_id = :organizationId
   AND (:entityType = '' OR al.entity_type = :entityType)
-  AND (:entryType = '' OR al.entry_type = :entryType)`;
+  AND (:entryType = '' OR al.entry_type = :entryType)
+  AND (:userName = '' OR EXISTS (
+    SELECT 1 FROM users u
+    WHERE u.id = al.user_id
+      AND (u.name ILIKE :userNamePattern
+        OR u.surname ILIKE :userNamePattern
+        OR (u.name || ' ' || u.surname) ILIKE :userNamePattern)
+  ))`;
 
 /** Replacements for LEDGER_FILTER_SQL; a missing filter is an empty string. */
 export const ledgerFilterReplacements = (
@@ -50,6 +59,8 @@ export const ledgerFilterReplacements = (
   organizationId,
   entityType: filters.entityType ?? "",
   entryType: filters.entryType ?? "",
+  userName: filters.userName ?? "",
+  userNamePattern: `%${(filters.userName ?? "").replace(/[\\%_]/g, "\\$&")}%`,
 });
 
 /** One batch of the org's ledger after `afterId`, oldest first. */
