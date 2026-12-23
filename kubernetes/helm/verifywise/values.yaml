@@ -50,7 +50,7 @@ aiGateway:
   dbPoolSize: 5
   dbMaxOverflow: 10
   # CPU and memory of each gateway pod. The autoscaler below measures CPU
-  # against requests.cpu.
+  # against requests.cpu. A number left out keeps the default shown here.
   resources:
     requests:
       memory: 512Mi
