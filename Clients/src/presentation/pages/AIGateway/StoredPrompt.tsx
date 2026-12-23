@@ -10,8 +10,11 @@ function isMessageArray(value: unknown): value is RequestMessage[] {
   return (
     Array.isArray(value) &&
     value.length > 0 &&
-    typeof (value[0] as Record<string, unknown>).role === "string" &&
-    (value[0] as Record<string, unknown>).content !== undefined
+    // Every item needs a role; content may be missing later on, as in a message that only calls tools.
+    value.every(
+      (item) => typeof item === "object" && item !== null && typeof item.role === "string",
+    ) &&
+    value[0].content !== undefined
   );
 }
 
