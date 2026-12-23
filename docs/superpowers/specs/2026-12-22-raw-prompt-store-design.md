@@ -1,6 +1,6 @@
 # Restricted raw-prompt store
 
-Date: 2026-12-22. Status: draft for approval, checked against the code. Size: large, in two pull requests (see Order of work).
+Date: 2026-12-22. Status: draft for approval, checked against `develop` after #5827. Size: large, in two pull requests (see Order of work).
 
 ## Intent
 
@@ -17,7 +17,7 @@ Regulated customers need two versions of a prompt. The everyday AI Gateway logs,
 ## Non-goals
 
 - Model responses. The store does not keep them, and the normal log keeps showing them as it does today when response logging is on. A response can repeat parts of a prompt, so the settings page says so.
-- Embedding inputs. They are not logged today.
+- Embedding inputs, and test runs in the prompt editor. They are not logged today, so there is no redacted version that would need an original.
 - Tool-call arguments in the Agent Control log. They are masked only when the organization has a masking rule for MCP tools, and the agent run view shows them next to the prompts. This stays as it is.
 - Tags and the end-user value a caller attaches to a `/v1` call. They are labels for spend reports, not part of the prompt, and stay readable.
 - A reason or a second person's approval for a read.
@@ -28,13 +28,14 @@ What would make this a failure: a log that is called redacted and shows the orig
 
 ## How it works today
 
-- `log_request_body` (off by default) stores the prompt in `ai_gateway_spend_logs.request_messages`, after guardrails. Without masking rules that is the original text. System and assistant messages are never scanned, so they are always stored as sent.
-- `ai_gateway_guardrail_logs.matched_text` holds the exact text a rule matched, unmasked.
+- `log_request_body` (off by default) stores the prompt in `ai_gateway_spend_logs.request_messages`, after guardrails. Without masking rules that is the original text. Guardrails scan every message except the assistant's, so assistant messages, with their tool-call arguments, are always stored as sent.
+- `ai_gateway_guardrail_logs.matched_text` holds the exact text a rule matched, unmasked. Only Admins see it.
 - The response cache keeps the first 200 characters of the prompt in `prompt_preview`. Nothing in the app shows it.
 - A prompt that a guardrail blocks is stored nowhere. Only the matched text is.
 - Two paths write spend rows: `/v1` (`routers/proxy.py`) with the whole prompt, and in-app chat (`services/tenant_proxy.py`) with the last 3 messages cut to 2,048 characters. The settings page claims the cut for both.
-- In-app chat uses the request's `metadata` to fill the variables of a prompt template, and also stores it unredacted in the spend row's `metadata`.
-- `/v1` writes the provider's error text to the application log. Such a text can quote the prompt.
+- In-app chat uses the request's `metadata` to fill the variables of a prompt template. The values used are scanned like a message and are not stored. The rest of the `metadata` is stored unredacted in the spend row, where only Admins see it. When an endpoint has a prompt but no template could be loaded, none of it is stored.
+- `/v1` chat and embeddings, and test runs in the prompt editor, write the provider's error text to the application log. Such a text can quote the prompt.
+- Test runs in the prompt editor go straight to the provider and write no log row.
 - Admins read stored prompts on the Logs page and in the agent run view. Neither read is recorded.
 - All encryption uses `ENCRYPTION_KEY`, which the backend, the worker, EvalServer and the gateway share.
 
@@ -59,8 +60,8 @@ What would make this a failure: a log that is called redacted and shows the orig
 
 One row per request, for both `/v1` chat and in-app chat, streamed or not:
 
-- The messages (not tool definitions or model settings) exactly as the caller sent them, before guardrails and before the endpoint's system prompt or template is added. For in-app chat also the template variables.
-- Organization, time, endpoint, model, virtual key or user, agent run id, guardrail outcome (`allowed` or `blocked`), and the reference the spend rows carry in `metadata.raw_prompt_ref`. The reference is one of the gateway's reserved fields, so a caller, a key's tags or in-app `metadata` cannot set it. Failed attempts, fallbacks and cache hits of one request share one row. `allowed` means the guardrails let it through, not that a model answered: a later budget refusal or a provider error does not change it.
+- The messages (not tool definitions or model settings) exactly as the caller sent them, before guardrails and before the endpoint's system prompt or template is added. For in-app chat also the `metadata` values that fill the template, because the normal log leaves them out. When no template could be loaded, nobody can tell which values were meant for it, so the row keeps all of them.
+- Organization, time, endpoint, model, virtual key or user, agent run id, guardrail outcome (`allowed` or `blocked`), and the reference the spend rows carry in `metadata.raw_prompt_ref`. The reference is one of the gateway's reserved fields, so a caller, a key's tags or in-app `metadata` cannot set it. Failed attempts, fallbacks, cache hits and a call the client cancelled share the one row of their request. `allowed` means the guardrails let it through, not that a model answered: a later budget refusal or a provider error does not change it.
 - **Blocked prompts are stored.** They are what an investigation looks for first, and nothing else keeps them.
 - Requests refused before the guardrails (bad key, rate limit, and on `/v1` the budget) are not stored.
 - Text is never cut. If the whole request is over 10 MB, embedded images, audio and files are replaced by their type, size and SHA-256, and the row is marked incomplete.
@@ -82,13 +83,13 @@ Applies while the store is on. It changes only what is logged, never what the mo
 
 - Every message is covered: system, user, assistant and tool, plain text, text parts and tool-call arguments. Images, audio and files are replaced by their type and size.
 - What is replaced: every match of the organization's active guardrail rules, for block rules too, and always a standard list of personal data (names, email addresses, phone numbers, card and bank numbers, IP addresses, national ids), and passwords, tokens and API keys. Placeholders use the organization's existing formats.
-- Text that could not be checked is not logged. If detection is unavailable, a rule fails, or a request is over 200,000 characters (newest messages are checked first), the text in question is replaced by "[Not logged: could not be redacted]".
+- Text that could not be checked is not logged. If detection is unavailable, a rule fails or runs into its 5 second limit, or a request is over 200,000 characters (newest messages are checked first), the text in question is replaced by "[Not logged: could not be redacted]".
 - Redaction runs in its own process with its own copy of the detection model. Guardrail scans share one thread today, and a second scan of whole conversations there would slow down every other call. The process starts once an organization uses the store, one per gateway process.
 - The chart fixes the gateway pod at 1 GiB of memory and 1 CPU. A second model may not fit, and a pod that runs out of memory takes every call with it. So the pod's limits become chart values, memory and speed are measured before anything else is built, and the deployment guide gives the values to set before the key is added. If the numbers are bad, this part of the design comes back for a decision.
 - An agent sends its whole conversation again on every turn. A message already redacted with the same rules is not scanned again: the result is kept in memory for a short time, under a keyed hash of the message.
 - Redaction starts when the guardrails pass and runs next to the model call. If it is not finished when the call is recorded, it gets 5 more seconds and then the text above is stored. The call is handed to the spend writer only after that, so one slow prompt does not hold up the others; until then the budget counts the call's estimate. Usually nobody waits for this. The calls that record before they answer can: in-app chat, `/v1` calls under a hard budget or spend limit, and all calls when `SPEND_LOG_ASYNC` is off or its queue is full.
-- In-app chat redacts before it cuts to 3 messages and 2,048 characters. Its `error_message` and the values in its `metadata` are redacted too.
-- Provider errors go to the application log without their text: only the error type and status.
+- In-app chat redacts before it cuts to 3 messages and 2,048 characters. Its `error_message` and the `metadata` values it still stores are redacted too.
+- Provider errors go to the application log without their text, on every path that logs them today: only the error type and status.
 - `matched_text` stores the placeholder instead of the match, for embeddings too. The cache preview stays empty.
 - SIEM export and the locked copy read these same rows, so they get the redacted text without a change of their own.
 
