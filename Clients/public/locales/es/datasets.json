@@ -1,0 +1,11 @@
+{
+  "Add new dataset": "Añadir nuevo conjunto de datos",
+  "Manage training and evaluation datasets used by your models. Track data lineage, classification, and compliance metadata.": "Gestione los conjuntos de datos de entrenamiento y evaluación que utilizan sus modelos. Haga seguimiento del linaje de datos, la clasificación y los metadatos de cumplimiento.",
+  "Click the card again or click Total to see all datasets.": "Vuelva a hacer clic en la tarjeta o haga clic en Total para ver todos los conjuntos de datos.",
+  "Dataset deleted successfully!": "¡Conjunto de datos eliminado correctamente!",
+  "Dataset updated successfully!": "¡Conjunto de datos actualizado correctamente!",
+  "Failed to delete dataset. Please try again.": "No se pudo eliminar el conjunto de datos. Inténtelo de nuevo.",
+  "Failed to load dataset details. Please try again.": "No se pudieron cargar los detalles del conjunto de datos. Inténtelo de nuevo.",
+  "Failed to load datasets. Please try again later.": "No se pudieron cargar los conjuntos de datos. Inténtelo de nuevo más tarde.",
+  "New dataset added successfully!": "¡Nuevo conjunto de datos añadido correctamente!"
+}

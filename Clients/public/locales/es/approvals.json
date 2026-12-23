@@ -1,0 +1,21 @@
+{
+  "Add new workflow": "Añadir nuevo flujo de trabajo",
+  "Create approval workflows": "Crear flujos de aprobación",
+  "Track feedback and comments": "Seguir comentarios y observaciones",
+  "Assign reviewers": "Asignar revisores",
+  "Date updated": "Fecha de actualización",
+  "DATE UPDATED": "FECHA DE ACTUALIZACIÓN",
+  "TITLE": "TÍTULO",
+  "Approval Status": "Estado de aprobación",
+  "Steps count": "Número de pasos",
+  "STEPS COUNT": "NÚMERO DE PASOS",
+  "Search workflows...": "Buscar flujos de trabajo...",
+  "No approval workflows yet. Define review and sign-off chains for your governance process.": "Aún no hay flujos de trabajo de aprobación. Defina las cadenas de revisión y validación para su proceso de gobernanza.",
+  "No workflow data found for this ID.": "No se encontraron datos de flujo de trabajo para este ID.",
+  "Workflow archived successfully!": "¡Flujo de trabajo archivado correctamente!",
+  "Workflow created successfully!": "¡Flujo de trabajo creado correctamente!",
+  "Workflow updated successfully!": "¡Flujo de trabajo actualizado correctamente!",
+  "A structured overview of all approval processes, including steps, conditions, and current status.": "Una visión estructurada de todos los procesos de aprobación, incluidos los pasos, las condiciones y el estado actual.",
+  "Define multi-step review chains that run automatically when controls, evidence, or policies need sign-off.": "Defina cadenas de revisión de varios pasos que se ejecutan automáticamente cuando los controles, la evidencia o las políticas necesitan validación.",
+  "Reviewers can approve, reject, or request changes with detailed comments. The full audit trail is preserved.": "Los revisores pueden aprobar, rechazar o solicitar cambios con comentarios detallados. Se conserva el registro de auditoría completo."
+}

@@ -1,0 +1,11 @@
+{
+  "Could not load metrics.": "Impossible de charger les métriques.",
+  "AI observability": "Observabilité IA",
+  "Latency over time": "Latence au fil du temps",
+  "No spans found for this trace": "Aucun span trouvé pour cette trace",
+  "No traces found": "Aucune trace trouvée",
+  "Total traces": "Total des traces",
+  "Trace waterfall": "Cascade de la trace",
+  "Traces": "Traces",
+  "Traces, cost tracking, and latency & error metrics for every AI request.": "Traces, suivi des coûts et métriques de latence et d'erreurs pour chaque requête IA."
+}
