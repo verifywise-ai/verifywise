@@ -54,42 +54,6 @@
       "package": "picomatch",
       "title": "picomatch vulnerable to ReDoS through single-branch repeated extglobs",
       "justification": "No upstream fix: the advisory covers every published version (<=4.0.7, the latest) and lists no patched release. In Clients, picomatch is reached only through build tooling (vite, tinyglobby/fdir, and @svgr/rollup via @rollup/pluginutils), which matches glob patterns written in the repository at build time and is not part of the browser bundle. In Servers, it is reached only through @daytonaio/sdk -> tinyglobby, used by the SDK's Image builder for local Docker build context; advisor/sandbox/daytonaSandbox.ts creates sandboxes from a language preset and never builds an Image, so no user input reaches a glob pattern. The exception will be removed once a patched picomatch is published."
-    },
-    {
-      "id": "ghsa-42h4-gpjh-8xhf",
-      "package": "domutils",
-      "title": "domutils: Many nodes from deeply nested or wide documents cause excessive CPU use in removeSubsets()",
-      "justification": "No API-compatible fix is currently reachable through the dependency chain used by Servers. The affected domutils 3.x line is pinned transitively by cheerio/htmlparser2 in the mjml/juice stack; patched domutils releases are in 4.x and require major-version upgrades across that chain. The vulnerable code path only processes server-generated MJML/email markup and not raw untrusted public input. This exception will be removed once upstream dependencies provide a compatible path to patched domutils."
-    },
-    {
-      "id": "ghsa-qx47-vpjg-465w",
-      "package": "domutils",
-      "title": "domutils: Deeply nested documents make find() and findAll() take quadratic time",
-      "justification": "No API-compatible fix is currently reachable through the dependency chain used by Servers. The affected domutils 3.x line is pinned transitively by cheerio/htmlparser2 in the mjml/juice stack; patched domutils releases are in 4.x and require major-version upgrades across that chain. The vulnerable code path only processes server-generated MJML/email markup and not raw untrusted public input. This exception will be removed once upstream dependencies provide a compatible path to patched domutils."
-    },
-    {
-      "id": "ghsa-f3vc-4w2g-4762",
-      "package": "domutils",
-      "title": "domutils: Deeply nested documents overflow the call stack during text extraction",
-      "justification": "No API-compatible fix is currently reachable through the dependency chain used by Servers. The affected domutils 3.x line is pinned transitively by cheerio/htmlparser2 in the mjml/juice stack; patched domutils releases are in 4.x and require major-version upgrades across that chain. The vulnerable code path only processes server-generated MJML/email markup and not raw untrusted public input. This exception will be removed once upstream dependencies provide a compatible path to patched domutils."
-    },
-    {
-      "id": "ghsa-5pwf-qwq7-cwxj",
-      "package": "domutils",
-      "title": "domutils: Deeply nested documents overflow the call stack in findOne(), existsOne() and getElementById()",
-      "justification": "No API-compatible fix is currently reachable through the dependency chain used by Servers. The affected domutils 3.x line is pinned transitively by cheerio/htmlparser2 in the mjml/juice stack; patched domutils releases are in 4.x and require major-version upgrades across that chain. The vulnerable code path only processes server-generated MJML/email markup and not raw untrusted public input. This exception will be removed once upstream dependencies provide a compatible path to patched domutils."
-    },
-    {
-      "id": "ghsa-pvqx-4ghw-x6gp",
-      "package": "domutils",
-      "title": "domutils: Comparing the positions of deeply nested nodes takes quadratic time",
-      "justification": "No API-compatible fix is currently reachable through the dependency chain used by Servers. The affected domutils 3.x line is pinned transitively by cheerio/htmlparser2 in the mjml/juice stack; patched domutils releases are in 4.x and require major-version upgrades across that chain. The vulnerable code path only processes server-generated MJML/email markup and not raw untrusted public input. This exception will be removed once upstream dependencies provide a compatible path to patched domutils."
-    },
-    {
-      "id": "ghsa-67qx-9g9r-35qr",
-      "package": "domutils",
-      "title": "domutils: Nested feed items multiply media objects in getFeed()",
-      "justification": "No API-compatible fix is currently reachable through the dependency chain used by Servers. The affected domutils 3.x line is pinned transitively by cheerio/htmlparser2 in the mjml/juice stack; patched domutils releases are in 4.x and require major-version upgrades across that chain. The vulnerable code path only processes server-generated MJML/email markup and not raw untrusted public input. This exception will be removed once upstream dependencies provide a compatible path to patched domutils."
     }
   ]
 }
