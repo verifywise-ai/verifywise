@@ -1,4 +1,4 @@
-import { appendToAuditLedger, isAuditLedgerEnabled } from "../../utils/auditLedger.utils";
+import { readWithLedgerRecord } from "../../services/sensitiveRead.service";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { loadConnection, microsoftFailure } from "./connection.service";
 import { isPromptPreviewEnabled } from "./copilotUsage.availability";
@@ -190,8 +190,7 @@ async function readPreview(
 
 /**
  * Reads the preview and records in the audit ledger that this Admin saw it. Without that
- * record there is no answer: an organization can turn its ledger off, which is refused before
- * Microsoft is asked, and once more when the entry turns out not to have been written.
+ * record there is no answer (`readWithLedgerRecord`).
  * `withResults` adds what the checks made of each prompt, for a viewer who may open the results.
  */
 export async function previewPrompts(
@@ -208,51 +207,55 @@ export async function previewPrompts(
       throw new CopilotUsageError("not_connected");
     }
     const { id: connectionId, tenant_id: tenantId } = connection;
-    if (!(await isAuditLedgerEnabled(orgId))) throw new CopilotUsageError("audit_ledger_off");
-    const teams = await listTeams(orgId);
-    if (teams.length === 0) throw new CopilotUsageError("no_teams");
-    const { show_employee_names: showNames } = await readSettings(orgId);
-
-    let reading: Reading;
-    try {
-      reading = await withinMicrosoftLimit((signal) =>
-        readPreview(createGraphClient(orgId, tenantId), teams, period, showNames, signal),
-      );
-    } catch (error) {
-      if (error instanceof GraphError && error.code === "not_found") {
-        throw new CopilotUsageError("group_not_found");
-      }
-      if (error instanceof GraphError && error.code === "forbidden") {
-        throw new CopilotUsageError("permission_missing");
-      }
-      const failure = microsoftFailure(error, "previewPrompts");
-      if (!(error instanceof MicrosoftLimitError)) throw failure;
-      // Slow, hanging or throttled: we cannot tell, and no period is shorter than 24 hours.
-      throw new CopilotUsageError(period === "24h" ? "read_too_slow" : "period_too_long");
-    }
-    const { preview, typedBy } = reading;
-    if (withResults) {
-      const results = await readPromptResults(
-        orgId,
-        tenantId,
-        preview.prompts.map(({ id, created_at }, i) => ({
-          userId: typedBy[i],
-          id,
-          createdAt: created_at,
-        })),
-      );
-      preview.prompts.forEach((prompt, i) => (prompt.result = results[i]));
-    }
-    const recorded = await appendToAuditLedger({
+    const { preview } = await readWithLedgerRecord({
       organizationId: orgId,
-      entryType: "event_log",
-      userId,
-      eventType: "Read",
-      entityType: "copilot_usage",
-      entityId: connectionId,
-      description: `Viewed ${preview.prompts.length} Copilot prompts${withResults ? " and their results" : ""} in the preview (period: ${PROMPT_PREVIEW_PERIODS[period].name}, teams: ${teams.map((team) => team.group_id).join(", ")})`,
+      ledgerOff: () => new CopilotUsageError("audit_ledger_off"),
+      read: async () => {
+        const teams = await listTeams(orgId);
+        if (teams.length === 0) throw new CopilotUsageError("no_teams");
+        const { show_employee_names: showNames } = await readSettings(orgId);
+
+        let reading: Reading;
+        try {
+          reading = await withinMicrosoftLimit((signal) =>
+            readPreview(createGraphClient(orgId, tenantId), teams, period, showNames, signal),
+          );
+        } catch (error) {
+          if (error instanceof GraphError && error.code === "not_found") {
+            throw new CopilotUsageError("group_not_found");
+          }
+          if (error instanceof GraphError && error.code === "forbidden") {
+            throw new CopilotUsageError("permission_missing");
+          }
+          const failure = microsoftFailure(error, "previewPrompts");
+          if (!(error instanceof MicrosoftLimitError)) throw failure;
+          // Slow, hanging or throttled: we cannot tell, and no period is shorter than 24 hours.
+          throw new CopilotUsageError(period === "24h" ? "read_too_slow" : "period_too_long");
+        }
+        const { preview, typedBy } = reading;
+        if (withResults) {
+          const results = await readPromptResults(
+            orgId,
+            tenantId,
+            preview.prompts.map(({ id, created_at }, i) => ({
+              userId: typedBy[i],
+              id,
+              createdAt: created_at,
+            })),
+          );
+          preview.prompts.forEach((prompt, i) => (prompt.result = results[i]));
+        }
+        return { preview, teams };
+      },
+      entry: ({ preview, teams }) => ({
+        entryType: "event_log",
+        userId,
+        eventType: "Read",
+        entityType: "copilot_usage",
+        entityId: connectionId,
+        description: `Viewed ${preview.prompts.length} Copilot prompts${withResults ? " and their results" : ""} in the preview (period: ${PROMPT_PREVIEW_PERIODS[period].name}, teams: ${teams.map((team) => team.group_id).join(", ")})`,
+      }),
     });
-    if (!recorded) throw new CopilotUsageError("audit_ledger_off");
     return preview;
   });
 }
