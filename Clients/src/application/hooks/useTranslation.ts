@@ -1,44 +1,28 @@
-import { useCallback, useEffect, useState } from "react";
-import type { Lang } from "../../i18n/translations";
+import { useCallback } from "react";
+import { useTranslation as useReactI18nextTranslation } from "react-i18next";
 import { getLanguage, translateKey } from "../../i18n/domTranslator";
 
 /**
- * Lightweight reactive translation hook.
+ * Translation hook over the i18next engine (src/i18n/i18next.ts).
  *
- * Reads the active language from the DOM translator and re-renders when
- * `setLanguage()` dispatches the `vw:languagechange` event.
+ * API unchanged from the Stage-1 hook: `t(key)` returns the translation or
+ * the English key itself, `lang` is the active language. react-i18next's
+ * subscription re-renders consumers when the language changes and when the
+ * route's namespaces arrive; the lookup reads the shared i18next store via
+ * the DOM translator's translateKey, so a key from any loaded namespace
+ * resolves without naming the namespace.
  */
 export const useTranslation = () => {
-  const [lang, setLang] = useState<Lang>(getLanguage());
-  // The translator sets the language before its dictionary has loaded, then
-  // announces the load with an event for that same language. A component
-  // mounted in between already has that lang, so setLang alone would not
-  // re-render it and anything built from t() would stay in English.
-  const [dictionaryVersion, setDictionaryVersion] = useState(0);
-
-  useEffect(() => {
-    const handleChange = (e: Event) => {
-      const next = (e as CustomEvent<{ lang: Lang }>).detail?.lang;
-      if (next) {
-        setLang(next);
-        setDictionaryVersion((version) => version + 1);
-      }
-    };
-
-    if (typeof window !== "undefined") {
-      window.addEventListener("vw:languagechange", handleChange);
-      return () => window.removeEventListener("vw:languagechange", handleChange);
-    }
-    return undefined;
-  }, []);
+  useReactI18nextTranslation();
+  const lang = getLanguage();
 
   const t = useCallback(
     (key: string): string => translateKey(key),
-    // lang and dictionaryVersion re-bind the callback so consumers re-render
-    // on a language change and when its dictionary arrives; the lookup itself
-    // reads the DOM translator's loaded dictionary.
+    // lang re-binds the callback so consumers re-render on a language change;
+    // react-i18next re-renders when new namespaces arrive, and translateKey
+    // always reads the live i18next store.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lang, dictionaryVersion],
+    [lang],
   );
 
   return { t, lang };
