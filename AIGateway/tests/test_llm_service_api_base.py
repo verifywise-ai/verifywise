@@ -378,6 +378,9 @@ def failing_tenant(monkeypatch):
     async def noop(*a, **kw):
         return None
 
+    async def build(_org, _endpoint, msgs, _metadata):
+        return msgs, {}
+
     async def ok(*a, **kw):
         return True
 
@@ -390,7 +393,7 @@ def failing_tenant(monkeypatch):
 
     monkeypatch.setattr(tenant_proxy, "resolve_endpoint", resolve)
     monkeypatch.setattr(tenant_proxy, "run_guardrails", passthrough)
-    monkeypatch.setattr(tenant_proxy, "build_final_messages", lambda org, ep, msgs, md: passthrough(org, msgs))
+    monkeypatch.setattr(tenant_proxy, "build_final_messages", build)
     monkeypatch.setattr(tenant_proxy, "estimate_endpoint_prompt_cost", lambda *a, **kw: 0.0)
     monkeypatch.setattr(tenant_proxy, "check_org_budget", ok)
     monkeypatch.setattr(tenant_proxy, "_finalize_spend", noop)

@@ -877,7 +877,7 @@ export default function LogsPage() {
                         {formatEntityType(log.entity_type)}
                       </Typography>
                       <Typography sx={{ flex: 1.2, fontSize: 11, fontFamily: "monospace", color: palette.text.tertiary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {log.matched_text || "—"}
+                        {log.matched_text || (isAdmin ? "—" : "Restricted")}
                       </Typography>
                       <Typography sx={{ flex: 0.8, fontSize: 12, color: palette.text.tertiary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {log.endpoint_name || "—"}
