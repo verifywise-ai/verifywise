@@ -1,6 +1,6 @@
 # AIGateway — LLM Gateway Service
 
-> **Last Updated:** 2026-12-22
+> **Last Updated:** 2026-12-23
 
 ---
 
@@ -41,7 +41,7 @@ Express Backend (proxy)  →  FastAPI (AIGateway)
 | MCP tool check | `src/services/mcp_tool_check.py` + `src/routers/mcp_tool_check.py` (`POST /internal/mcp/tool-check`, backend job every 10 minutes, one run at a time under a session advisory lock) and the Admin notices |
 | MCP tool names | `src/services/mcp_tool_names.py`: `<server slug>-<tool>` exposed names (over 64 characters: first 55 + `_` + 8 hex of sha256), allow/block entry matching |
 | MCP tool access | `src/services/mcp_tool_access.py`: the one access check for `tools/list` and `tools/call` (key lists, then roles with a risk ceiling; unknown risk counts as critical) |
-| MCP argument checks | `src/services/mcp_argument_schema.py` (JSON Schema check of `tools/call` arguments, no remote `$ref`) and `src/services/mcp_argument_worker.py` (worker processes, 2 s limit; `MCP_ARGUMENT_CHECK_WORKERS`) |
+| MCP argument checks | `src/services/mcp_argument_schema.py` (JSON Schema check of `tools/call` arguments, no remote `$ref`) and `src/services/mcp_argument_worker.py` (2 s limit, per-tool cool-down; `MCP_ARGUMENT_CHECK_WORKERS`), on the reusable worker processes of `src/services/worker_pool.py` |
 | DB config | `src/database/config.py` |
 | Alembic migrations | `src/database/migrations/` |
 
