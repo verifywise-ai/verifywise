@@ -16,6 +16,10 @@ import { PersistGate } from "redux-persist/integration/react";
 import { BrowserRouter as Router } from "react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./application/config/queryClient";
+// i18n boot order: the i18next engine initializes first (its init runs at
+// module evaluation), then the DOM translator boots over it, then React
+// renders. Do not move the engine import below the domTranslator import.
+import "./i18n/i18next";
 import { initDomTranslator } from "./i18n/domTranslator";
 import { initBrowserTelemetry } from "./infrastructure/observability/browserTelemetry";
 import { applyTokenCssVars } from "./presentation/themes/cssVars";
