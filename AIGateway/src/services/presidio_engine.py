@@ -160,7 +160,7 @@ def _get_custom_recognizers():
 
 def _check_deadline(deadline: float) -> None:
     if time.monotonic() > deadline:
-        raise PiiTextTooLong(f"PII scan took longer than {PII_SCAN_SECONDS:.0f} seconds")
+        raise PiiTextTooLong("PII scan ran out of time")
 
 
 def _stop_at_deadline(recognizer) -> None:

@@ -224,7 +224,8 @@ def _mask(payload: tuple[str, list[dict]]) -> str:
     from services.guardrail_service import mask_text
 
     text, rules = payload
-    return mask_text(text, rules, SETTINGS)
+    # The pool stops a job at its limit; the PII scan needs none of its own.
+    return mask_text(text, rules, SETTINGS, pii_seconds=REDACTION_LIMIT_SECONDS)
 
 
 def _worker_main(conn) -> None:

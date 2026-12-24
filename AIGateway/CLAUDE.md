@@ -122,7 +122,8 @@ Presidio's patterns still run on the whole text, so no pattern match is cut. Alw
 through `analyze_text`, never the analyzer itself. A text over `PII_MAX_CHARS`
 (1,000,000), one whose PII scans take over `PII_SCAN_SECONDS`
 (30, for all rules and all template values together; a single text of one piece
-is not cut short), or one a single pattern
+is not cut short; masking in a process of its own passes its own limit,
+`mask_text(pii_seconds=...)`), or one a single pattern
 needs over `PII_PATTERN_SECONDS` (10) for raises `PiiTextTooLong` and is blocked
 whatever `pii_on_error` says (`Detection.too_long`). `presidio_fast_paths.py`
 replaces two of Presidio's steps that slowed down sharply with the number of
