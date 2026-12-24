@@ -11,7 +11,7 @@ from crud.log_seals import prune_sealed_logs
 from crud.purge import MAX_RETENTION_DAYS, retention_cutoff
 from config import settings
 from database.db import get_db
-from services import lookup_cache
+from services import lookup_cache, raw_prompt_crypto
 from fastapi import HTTPException
 from sqlalchemy import text
 
@@ -217,7 +217,7 @@ async def get_guardrail_settings(org_id: int) -> Optional[dict]:
 
 # Settings columns a caller may write, with the value an organization has
 # before it saves its own. These equal the table's column defaults (migrations
-# a0001, a0011 and a0012), which a new row takes. Keys outside this table are ignored.
+# a0001, a0011, a0012 and a0030), which a new row takes. Keys outside this table are ignored.
 _SETTINGS_DEFAULTS: dict[str, Any] = {
     "pii_on_error": "block",
     "content_filter_on_error": "allow",
@@ -229,8 +229,10 @@ _SETTINGS_DEFAULTS: dict[str, Any] = {
     "log_response_body": False,
     "auto_purge_enabled": False,
     "mcp_audit_retention_days": None,
+    "store_raw_prompts": False,
+    "raw_prompt_retention_days": None,
 }
-_RETENTION_DAY_KEYS = ("log_retention_days", "spend_log_retention_days")
+_RETENTION_DAY_KEYS = ("log_retention_days", "spend_log_retention_days", "raw_prompt_retention_days")
 
 
 # What to do when a guardrail check errors. The guardrail service only acts on
@@ -240,11 +242,17 @@ _ON_ERROR_VALUES = ("block", "allow")
 # Replacement text columns are VARCHAR(50).
 _REPLACEMENT_KEYS = ("pii_replacement_format", "content_filter_replacement")
 _REPLACEMENT_MAX_LENGTH = 50
-_BOOLEAN_SETTING_KEYS = ("log_request_body", "log_response_body", "auto_purge_enabled")
-# The two body-logging columns and the Agent Control period are nullable; every
-# other setting is NOT NULL. A null Agent Control period means the deployment
-# default (MCP_AUDIT_RETENTION_DAYS).
-_NULLABLE_SETTING_KEYS = ("log_request_body", "log_response_body", "mcp_audit_retention_days")
+_BOOLEAN_SETTING_KEYS = ("log_request_body", "log_response_body", "auto_purge_enabled", "store_raw_prompts")
+# The two body-logging columns, the Agent Control period and the original
+# prompts' period are nullable; every other setting is NOT NULL. A null Agent
+# Control period means the deployment default (MCP_AUDIT_RETENTION_DAYS), a null
+# period for original prompts keeps them indefinitely.
+_NULLABLE_SETTING_KEYS = (
+    "log_request_body",
+    "log_response_body",
+    "mcp_audit_retention_days",
+    "raw_prompt_retention_days",
+)
 
 
 def _validate_settings_input(data: dict) -> None:
@@ -252,8 +260,9 @@ def _validate_settings_input(data: dict) -> None:
 
     Saves are partial: a key that is left out keeps its stored value. An
     explicit null is stored only for the nullable columns: log_request_body,
-    log_response_body, and mcp_audit_retention_days (where null means the
-    deployment default). For every other setting the column is NOT NULL, so
+    log_response_body, mcp_audit_retention_days (where null means the
+    deployment default) and raw_prompt_retention_days (where null keeps the
+    prompts indefinitely). For every other setting the column is NOT NULL, so
     null is rejected here rather than failing in the database as a 500."""
     for key in _SETTINGS_DEFAULTS:
         if key in data and data[key] is None and key not in _NULLABLE_SETTING_KEYS:
@@ -275,6 +284,8 @@ def _validate_settings_input(data: dict) -> None:
     for key in _RETENTION_DAY_KEYS:
         if key in data:
             value = data[key]
+            if value is None:  # a null that is not allowed was refused above
+                continue
             if (
                 isinstance(value, bool)
                 or not isinstance(value, int)
@@ -327,12 +338,38 @@ def _validate_changed_text_settings(data: dict, current: dict) -> None:
             )
 
 
+async def _check_store_can_be_switched_on(db: Any, org_id: int) -> None:
+    """409 unless the raw prompt key can be used and the organization's audit
+    ledger is on. The caller holds the ledger settings lock, so the ledger
+    cannot be turned off between this read and the save."""
+    problem = raw_prompt_crypto.key_problem()
+    if problem:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": raw_prompt_crypto.KEY_PROBLEM_MESSAGES[problem],
+                "code": "raw_prompt_key_missing",
+            },
+        )
+    ledger_on = (await db.execute(_LEDGER_ENABLED_SQL, {"org_id": org_id})).scalar_one()
+    if not ledger_on:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "The organization's audit ledger is off. Every read of an original "
+                "prompt is recorded in it, so turn it on first",
+                "code": "audit_ledger_off",
+            },
+        )
+
+
 # Retention values returned alongside a save as they were just before it.
 _PREVIOUS_RETENTION_KEYS = (
     "log_retention_days",
     "spend_log_retention_days",
     "auto_purge_enabled",
     "mcp_audit_retention_days",
+    "raw_prompt_retention_days",
 )
 
 
@@ -358,7 +395,12 @@ async def upsert_guardrail_settings_with_previous(
     3. A plain UPDATE ... RETURNING applies the save. It is the one place the
        settings columns are listed; each column's ``set_<column>`` flag decides
        whether it takes the new value or keeps the stored one. The statement
-       text is static."""
+       text is static.
+
+    A save that sends store_raw_prompts as true first takes the lock the backend
+    holds while it changes the audit ledger switch, before any row lock. If the
+    store was off, the key and the ledger are then checked (409). A store that is
+    already on is not checked again, or a lost key would block every save."""
     _validate_settings_input(data)
     params: dict[str, Any] = {"org_id": org_id}
     for column in _SETTINGS_DEFAULTS:
@@ -366,6 +408,8 @@ async def upsert_guardrail_settings_with_previous(
         params[f"set_{column}"] = column in data
 
     async with get_db() as db:
+        if data.get("store_raw_prompts"):
+            await db.execute(_LOCK_LEDGER_SETTINGS_SQL, {"org_id": org_id})
         await db.execute(_CREATE_SETTINGS_ROW_SQL, {"org_id": org_id})
         # A separate statement, not part of the save: FOR UPDATE skips a row
         # the same command has already updated.
@@ -373,6 +417,8 @@ async def upsert_guardrail_settings_with_previous(
         previous_row = previous_result.mappings().first()
         try:
             _validate_changed_text_settings(data, dict(previous_row) if previous_row else {})
+            if data.get("store_raw_prompts") and not (previous_row and previous_row["store_raw_prompts"]):
+                await _check_store_can_be_switched_on(db, org_id)
         except HTTPException:
             await db.rollback()
             raise
@@ -388,6 +434,23 @@ async def upsert_guardrail_settings_with_previous(
     return {}, None
 
 
+# The lock updateFeatureSettingsQuery takes (Servers/utils/featureSettings.utils.ts):
+# the same two-integer form with the same values, or the two would not exclude
+# each other.
+_LOCK_LEDGER_SETTINGS_SQL = text(
+    "SELECT pg_advisory_xact_lock(hashtext('feature_settings'), :org_id)"
+)
+
+# No row means the ledger is on. The table has no unique key on the
+# organization: should there be more rows, every one has to say on.
+_LEDGER_ENABLED_SQL = text(
+    """
+    SELECT COALESCE(bool_and(audit_ledger_enabled), true)
+    FROM feature_settings
+    WHERE organization_id = :org_id
+    """
+)
+
 _CREATE_SETTINGS_ROW_SQL = text(
     """
     INSERT INTO ai_gateway_guardrail_settings (organization_id)
@@ -399,6 +462,7 @@ _CREATE_SETTINGS_ROW_SQL = text(
 _LOCK_PREVIOUS_RETENTION_SQL = text(
     """
     SELECT log_retention_days, spend_log_retention_days, auto_purge_enabled, mcp_audit_retention_days,
+           raw_prompt_retention_days, store_raw_prompts,
            pii_on_error, content_filter_on_error,
            pii_replacement_format, content_filter_replacement
     FROM ai_gateway_guardrail_settings
@@ -422,6 +486,8 @@ _UPDATE_SETTINGS_SQL = text(
                     log_response_body = CASE WHEN :set_log_response_body THEN :log_response_body ELSE log_response_body END,
                     auto_purge_enabled = CASE WHEN :set_auto_purge_enabled THEN :auto_purge_enabled ELSE auto_purge_enabled END,
                     mcp_audit_retention_days = CASE WHEN :set_mcp_audit_retention_days THEN :mcp_audit_retention_days ELSE mcp_audit_retention_days END,
+                    store_raw_prompts = CASE WHEN :set_store_raw_prompts THEN :store_raw_prompts ELSE store_raw_prompts END,
+                    raw_prompt_retention_days = CASE WHEN :set_raw_prompt_retention_days THEN :raw_prompt_retention_days ELSE raw_prompt_retention_days END,
                     updated_at = NOW()
                 WHERE organization_id = :org_id
                 RETURNING *

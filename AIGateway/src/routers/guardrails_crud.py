@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from utils.auth import get_org_id, get_role, get_user_id, require_admin
+from utils.auth import PROXY_HEADER, get_org_id, get_role, get_user_id, require_admin
 from utils.change_history import record_guardrail_change
 from utils.notifications import config_event, notify_config_change
 
@@ -209,6 +209,18 @@ async def delete_guardrail_rule(rule_id: int, request: Request):
     return {"deleted": True, "rule_id": rule_id}
 
 
+# Columns of the settings row that are no settings: how many original prompts
+# could not be stored, and when. Left out of the answers below, because reading
+# the settings needs no role.
+_NOT_SETTINGS = ("raw_prompts_not_stored", "raw_prompts_not_stored_at")
+
+
+def _settings_answer(row: Optional[dict]) -> Optional[dict]:
+    if row is None:
+        return None
+    return {key: value for key, value in row.items() if key not in _NOT_SETTINGS}
+
+
 # ---------------------------------------------------------------------------
 # GET /guardrails/settings  — get settings
 # ---------------------------------------------------------------------------
@@ -219,12 +231,17 @@ async def read_guardrail_settings(request: Request):
     org_id = get_org_id(request)
 
     settings = await get_guardrail_settings(org_id)
-    return {"settings": settings}
+    return {"settings": _settings_answer(settings)}
 
 
 # ---------------------------------------------------------------------------
 # PUT /guardrails/settings  — upsert settings (admin)
 # ---------------------------------------------------------------------------
+
+
+# Changing these has to leave an entry in the audit ledger, which the backend's
+# own settings route writes. What came through the general proxy has none.
+_LEDGER_RECORDED_SETTINGS = ("store_raw_prompts", "raw_prompt_retention_days")
 
 
 @router.put("/settings")
@@ -234,6 +251,12 @@ async def write_guardrail_settings(request: Request):
     require_admin(request)
 
     body = await request.json()
+
+    if request.headers.get(PROXY_HEADER) and any(key in body for key in _LEDGER_RECORDED_SETTINGS):
+        raise HTTPException(
+            status_code=403,
+            detail="The original prompt settings cannot be changed through the general proxy",
+        )
 
     settings, previous = await upsert_guardrail_settings_with_previous(org_id, body)
 
@@ -247,7 +270,7 @@ async def write_guardrail_settings(request: Request):
     # a row lock in the save's transaction, so the caller can log the change
     # without a separate, racy read. Never null: a missing row is created with
     # the defaults first, so an organization with nothing saved reports them.
-    return {"settings": settings, "previous_retention": previous}
+    return {"settings": _settings_answer(settings), "previous_retention": previous}
 
 
 # ---------------------------------------------------------------------------

@@ -540,7 +540,8 @@ async def _load_guardrail_config(organization_id: int) -> tuple[list, dict]:
             text("""
                 SELECT pii_on_error, content_filter_on_error,
                        pii_replacement_format, content_filter_replacement,
-                       log_retention_days, log_request_body, log_response_body
+                       log_retention_days, log_request_body, log_response_body,
+                       store_raw_prompts
                 FROM ai_gateway_guardrail_settings
                 WHERE organization_id = :org_id
             """),

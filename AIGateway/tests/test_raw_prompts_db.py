@@ -7,6 +7,7 @@ database, which it drops at the end, so the database itself is left as it was.
 That needs a role that may create databases and nobody else connected to it.
 """
 
+import asyncio
 import importlib.util
 import os
 import subprocess
@@ -83,13 +84,11 @@ async def conn(copy):
         await c.close()
 
 
-@pytest.fixture
-async def verify(copy, monkeypatch):
-    """crud.log_seals.verify on the copy."""
+@asynccontextmanager
+async def _get_db_on(database):
+    """A replacement for database.db.get_db that connects to the given database."""
     from sqlalchemy.engine import URL
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
-    import crud.log_seals as log_seals
 
     engine = create_async_engine(
         URL.create(
@@ -98,7 +97,7 @@ async def verify(copy, monkeypatch):
             password=os.getenv("DB_PASSWORD"),
             host=os.getenv("DB_HOST", "localhost"),
             port=int(os.getenv("DB_PORT", "5432")),
-            database=copy,
+            database=database,
         ),
         connect_args={"server_settings": {"search_path": "verifywise"}},
     )
@@ -109,11 +108,20 @@ async def verify(copy, monkeypatch):
         async with session() as db:
             yield db
 
-    monkeypatch.setattr(log_seals, "get_db", get_db)
     try:
-        yield log_seals.verify
+        yield get_db
     finally:
         await engine.dispose()
+
+
+@pytest.fixture
+async def verify(copy, monkeypatch):
+    """crud.log_seals.verify on the copy."""
+    import crud.log_seals as log_seals
+
+    async with _get_db_on(copy) as get_db:
+        monkeypatch.setattr(log_seals, "get_db", get_db)
+        yield log_seals.verify
 
 
 def _alembic(database, *args):
@@ -406,3 +414,116 @@ async def test_downgrade_when_empty_and_upgrade_again(copy, conn, verify):
     await _raw_prompt(conn, org)
     assert await _seal(conn, org) == 1
     assert (await verify(org, "raw_prompt"))["status"] == "intact"
+
+
+# ─── the switch (crud/guardrails.py) ─────────────────────────────────────────
+
+LEDGER_LOCK = "SELECT pg_advisory_xact_lock(hashtext('feature_settings'), {})"
+
+
+@pytest.fixture
+async def save(copy, monkeypatch):
+    """crud.guardrails' settings save on the copy, with a usable key."""
+    import base64
+
+    import crud.guardrails as guardrails
+    from config import settings
+    from services import lookup_cache
+
+    async def no_cache():
+        return None
+
+    monkeypatch.setattr(lookup_cache, "invalidate", no_cache)
+    monkeypatch.setattr(settings, "raw_prompt_encryption_key", base64.b64encode(bytes(range(32))).decode())
+    async with _get_db_on(copy) as get_db:
+        monkeypatch.setattr(guardrails, "get_db", get_db)
+        yield guardrails.upsert_guardrail_settings_with_previous
+
+
+async def _stored(conn, org):
+    row = await conn.fetchrow(
+        "SELECT store_raw_prompts, raw_prompt_retention_days FROM ai_gateway_guardrail_settings "
+        "WHERE organization_id = $1",
+        org,
+    )
+    return tuple(row) if row else None
+
+
+async def _ledger(conn, org, on):
+    await conn.execute("DELETE FROM feature_settings WHERE organization_id = $1", org)
+    await conn.execute(
+        "INSERT INTO feature_settings (organization_id, audit_ledger_enabled) VALUES ($1, $2)", org, on
+    )
+
+
+async def test_the_first_save_of_an_organization_can_switch_the_store_on(conn, save):
+    # No settings row, and no feature_settings row: the ledger is on by default.
+    org = await _org(conn)
+
+    row, previous = await save(org, {"store_raw_prompts": True, "raw_prompt_retention_days": 30})
+
+    assert (row["store_raw_prompts"], row["raw_prompt_retention_days"]) == (True, 30)
+    assert previous["raw_prompt_retention_days"] is None
+    assert await _stored(conn, org) == (True, 30)
+
+    # A save without the fields keeps them; null goes back to indefinitely.
+    await save(org, {"log_retention_days": 14})
+    assert await _stored(conn, org) == (True, 30)
+    _, previous = await save(org, {"store_raw_prompts": False, "raw_prompt_retention_days": None})
+    assert previous["raw_prompt_retention_days"] == 30
+    assert await _stored(conn, org) == (False, None)
+
+
+async def test_the_store_needs_this_organizations_ledger(conn, save):
+    from fastapi import HTTPException
+
+    org, other = await _org(conn), await _org(conn)
+    await _ledger(conn, org, False)
+
+    with pytest.raises(HTTPException) as exc:
+        await save(org, {"store_raw_prompts": True})
+    assert (exc.value.status_code, exc.value.detail["code"]) == (409, "audit_ledger_off")
+    assert await _stored(conn, org) is None  # nothing is left behind, not even the row
+
+    await save(other, {"store_raw_prompts": True})
+    await _ledger(conn, org, True)
+    await save(org, {"store_raw_prompts": True})
+    assert await _stored(conn, org) == (True, None)
+
+
+async def test_the_switch_waits_for_a_change_of_the_ledger_and_sees_it(copy, conn, save):
+    """The lock is the one updateFeatureSettingsQuery (Servers) takes: while it
+    is held the switch waits, and then reads what that change saved."""
+    from fastapi import HTTPException
+
+    org, other = await _org(conn), await _org(conn)
+    ledger_change = await _connect(copy)
+    try:
+        transaction = ledger_change.transaction()
+        await transaction.start()
+        # As Sequelize sends it, with the id written into the statement.
+        await ledger_change.execute(LEDGER_LOCK.format(org))
+
+        switch = asyncio.create_task(save(org, {"store_raw_prompts": True}))
+        async with asyncio.timeout(10):
+            while not await conn.fetchval(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted "
+                "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+            ):
+                assert not switch.done()
+                await asyncio.sleep(0.02)
+            # Neither another organization nor a save that leaves the switch out waits.
+            await save(other, {"store_raw_prompts": True})
+            await save(org, {"log_retention_days": 14})
+        assert not switch.done()
+
+        await _ledger(ledger_change, org, False)
+        await transaction.commit()
+
+        with pytest.raises(HTTPException) as exc:
+            async with asyncio.timeout(10):
+                await switch
+        assert exc.value.detail["code"] == "audit_ledger_off"
+        assert await _stored(conn, org) == (False, None)
+    finally:
+        await ledger_change.close()

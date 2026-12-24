@@ -1,0 +1,143 @@
+"""
+Keys, sealing and opening for the restricted store of original prompts.
+
+One prompt is JSON, compressed, then AES-256-GCM with RAW_PROMPT_ENCRYPTION_KEY.
+The organization and the row's reference are authenticated with it, so content
+moved to another row or organization does not open. Every row holds a fingerprint
+of its key; RAW_PROMPT_PREVIOUS_KEYS are used for reading only.
+
+Nothing here puts a key, a prompt or the encrypted text into a log or an error.
+"""
+
+import base64
+import json
+import logging
+import zlib
+from functools import lru_cache
+from hashlib import sha256
+from typing import Optional
+from uuid import UUID
+
+from cryptography.exceptions import InvalidTag
+
+from config import settings
+from utils.aes_gcm import KEY_SIZE, decrypt_bytes, encrypt_bytes
+from utils.encryption import _get_key
+
+logger = logging.getLogger(__name__)
+
+KEY_PROBLEM_MESSAGES = {
+    "missing": "RAW_PROMPT_ENCRYPTION_KEY is not set on the AI Gateway",
+    "invalid": "RAW_PROMPT_ENCRYPTION_KEY on the AI Gateway is not 32 bytes in base64",
+    "same_as_encryption_key": "RAW_PROMPT_ENCRYPTION_KEY on the AI Gateway must not be the same as ENCRYPTION_KEY",
+}
+
+
+class RawPromptKeyMissing(Exception):
+    """RAW_PROMPT_ENCRYPTION_KEY cannot be used; `problem` is key_problem()'s answer."""
+
+    def __init__(self, problem: str):
+        super().__init__(KEY_PROBLEM_MESSAGES[problem])
+        self.problem = problem
+
+
+class RawPromptUnreadable(Exception):
+    """No key with this fingerprint, or the content does not open with it."""
+
+
+def _decode_key(raw: str) -> Optional[bytes]:
+    """The key in base64 text, or None when it is not exactly 32 bytes."""
+    try:
+        key = base64.b64decode(raw, validate=True)
+    except ValueError:
+        return None
+    return key if len(key) == KEY_SIZE else None
+
+
+def _is_encryption_key(raw: str, key: Optional[bytes]) -> bool:
+    """Whether the text, or the key in it, is what ENCRYPTION_KEY holds. That
+    one is padded text (utils/encryption.py), so its bytes are compared as well."""
+    if raw == settings.encryption_key.strip():
+        return True
+    try:
+        return key == _get_key()
+    except ValueError:  # not set, or not ASCII: the gateway has no such key
+        return False
+
+
+def _current_key() -> tuple[Optional[bytes], Optional[str]]:
+    """(key, None), or (None, problem)."""
+    raw = settings.raw_prompt_encryption_key
+    if not raw:
+        return None, "missing"
+    key = _decode_key(raw)
+    if _is_encryption_key(raw, key):
+        return None, "same_as_encryption_key"
+    if key is None:
+        return None, "invalid"
+    return key, None
+
+
+def key_problem() -> Optional[str]:
+    """None when the key can be used, else "missing", "invalid" or
+    "same_as_encryption_key"."""
+    return _current_key()[1]
+
+
+@lru_cache(maxsize=1)
+def _previous_keys(raw: str) -> tuple[bytes, ...]:
+    """The keys in RAW_PROMPT_PREVIOUS_KEYS. Cached, so that a bad entry is
+    logged once and not for every prompt opened."""
+    keys = []
+    for position, entry in enumerate(raw.split(","), start=1):
+        if not entry.strip():
+            continue
+        key = _decode_key(entry.strip())
+        if key is None:
+            logger.error(
+                "Skipping entry %d of RAW_PROMPT_PREVIOUS_KEYS: it is not 32 bytes in base64. "
+                "Prompts written with it cannot be opened.",
+                position,
+            )
+        else:
+            keys.append(key)
+    return tuple(keys)
+
+
+def fingerprint(key: bytes) -> str:
+    """Tells which key a prompt was written with, without giving it away."""
+    return sha256(b"raw-prompt-key" + key).hexdigest()[:16]
+
+
+def _context(organization_id: int, ref: UUID) -> bytes:
+    # Fixed widths, so no two pairs give the same context.
+    return b"raw_prompt\x00" + organization_id.to_bytes(8, "big") + ref.bytes
+
+
+def seal(organization_id: int, ref: UUID, payload: dict) -> tuple[str, str]:
+    """Encrypt one prompt. Returns (content in base64, fingerprint of the key).
+
+    Raises RawPromptKeyMissing while key_problem() names a problem."""
+    key, problem = _current_key()
+    if key is None:
+        raise RawPromptKeyMissing(problem)
+    # surrogatepass: half an emoji in a prompt must not lose the whole prompt.
+    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "surrogatepass")
+    data = encrypt_bytes(key, zlib.compress(text), _context(organization_id, ref))
+    return base64.b64encode(data).decode("ascii"), fingerprint(key)
+
+
+def open_sealed(organization_id: int, ref: UUID, content: str, key_fingerprint: str) -> dict:
+    """The payload seal() was given, or RawPromptUnreadable. Previous keys open
+    their prompts even while the current key has a problem."""
+    current, _ = _current_key()
+    keys = (*((current,) if current else ()), *_previous_keys(settings.raw_prompt_previous_keys))
+    key = next((k for k in keys if fingerprint(k) == key_fingerprint), None)
+    if key is None:
+        raise RawPromptUnreadable("No configured key has the fingerprint of this prompt's key")
+    try:
+        data = decrypt_bytes(key, base64.b64decode(content, validate=True), _context(organization_id, ref))
+        return json.loads(zlib.decompress(data).decode("utf-8", "surrogatepass"))
+    except (InvalidTag, ValueError, zlib.error):
+        # from None: the cause's text could quote the content.
+        raise RawPromptUnreadable("This prompt does not open with its key") from None
