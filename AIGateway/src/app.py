@@ -41,7 +41,7 @@ from routers.mcp_proxy import router as mcp_proxy_router
 from routers.mcp_hook import router as mcp_hook_router
 from routers.tenant_chat import router as tenant_chat_router
 from middlewares.auth import include_internal_router
-from services import budget_alerts, raw_prompt_crypto, spend_writer
+from services import budget_alerts, log_redaction, raw_prompt_crypto, spend_writer
 from services.guardrail_service import preload_pii_engine, shutdown_scan_executor
 from services.mcp_argument_worker import shutdown_argument_workers
 from database.db import get_db
@@ -91,25 +91,35 @@ async def _warn_if_pii_rules_without_engine() -> None:
         logger.debug(f"PII engine startup check skipped: {e}")
 
 
+async def _original_prompts_kept() -> bool:
+    """Whether any organization keeps original prompts. False when the database
+    cannot say: nothing at startup depends on it."""
+    try:
+        async with get_db() as db:
+            return (await db.execute(text(
+                "SELECT 1 FROM ai_gateway_guardrail_settings WHERE store_raw_prompts LIMIT 1"
+            ))).first() is not None
+    except Exception as e:
+        logger.debug(f"Startup check for original prompts skipped: {e}")
+        return False
+
+
 async def _report_raw_prompt_key() -> None:
     """Log one error at startup when RAW_PROMPT_ENCRYPTION_KEY cannot be used.
     Most deployments have no key and do not need one, so a missing key is an
     error only when an organization keeps original prompts."""
     problem = raw_prompt_crypto.key_problem()
-    if problem is None:
+    if problem is None or (problem == "missing" and not await _original_prompts_kept()):
         return
-    if problem == "missing":
-        try:
-            async with get_db() as db:
-                in_use = (await db.execute(text(
-                    "SELECT 1 FROM ai_gateway_guardrail_settings WHERE store_raw_prompts LIMIT 1"
-                ))).first()
-        except Exception as e:
-            logger.debug(f"Raw prompt key startup check skipped: {e}")
-            return
-        if not in_use:
-            return
     logger.error("Original prompts cannot be stored: %s", raw_prompt_crypto.KEY_PROBLEM_MESSAGES[problem])
+
+
+async def _start_log_redaction() -> None:
+    """Load the redaction worker's model before the first prompt needs it. When
+    this is skipped, that prompt starts the worker (log_redaction.start). A key
+    that is gone changes nothing here: the logs stay redacted."""
+    if await _original_prompts_kept():
+        await log_redaction.ensure_started()
 
 
 @asynccontextmanager
@@ -124,10 +134,12 @@ async def lifespan(_app: FastAPI):
     # One warning when PII rules exist but the scanner is not installed.
     pii_check = asyncio.create_task(_warn_if_pii_rules_without_engine())
     key_check = asyncio.create_task(_report_raw_prompt_key())
+    redaction_start = asyncio.create_task(_start_log_redaction())
     spend_writer.start()
     yield
     pii_check.cancel()
     key_check.cancel()
+    redaction_start.cancel()
     # Spend rows and budget releases of streams whose client disconnected run
     # in tasks of their own; give them a moment before the loop closes.
     if not await wait_for_stream_accounting(timeout=5):
@@ -147,6 +159,8 @@ async def lifespan(_app: FastAPI):
     shutdown_scan_executor()
     # MCP argument check worker processes: terminate and join them.
     await shutdown_argument_workers()
+    # After the streams and the writer: what they still log is redacted first.
+    await log_redaction.shutdown()
 
 
 app = FastAPI(

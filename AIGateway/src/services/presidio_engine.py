@@ -389,6 +389,12 @@ def analyze_text(
     return detections
 
 
+def supported_entities(language: str = "en") -> list[str]:
+    """Entity types the engine has a recognizer for. Loads the engine."""
+    _ensure_initialized()
+    return _analyzer.get_supported_entities(language)
+
+
 def is_available() -> bool:
     """Check if Presidio can be loaded (without actually loading it)."""
     try:

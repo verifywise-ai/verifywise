@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from services import log_redaction
 from utils.auth import PROXY_HEADER, get_org_id, get_role, get_user_id, require_admin
 from utils.change_history import record_guardrail_change
 from utils.notifications import config_event, notify_config_change
@@ -259,6 +260,9 @@ async def write_guardrail_settings(request: Request):
         )
 
     settings, previous = await upsert_guardrail_settings_with_previous(org_id, body)
+    if body.get("store_raw_prompts") and settings.get("store_raw_prompts"):
+        # From the next prompt on the logs are redacted: load the model now.
+        await log_redaction.ensure_started()
 
     await notify_config_change(
         org_id,

@@ -386,6 +386,13 @@ def _scan_content_filter(
     return detections
 
 
+def replacement_for(guardrail_type: str, entity_type: str, settings: dict) -> str:
+    """What a match is replaced with, in the organization's format."""
+    if guardrail_type == "pii":
+        return settings.get("pii_replacement_format", "<ENTITY_TYPE>").replace("ENTITY_TYPE", entity_type)
+    return settings.get("content_filter_replacement", "[REDACTED]")
+
+
 def apply_mask_with_spans(
     text: str,
     detections: list[Detection],
@@ -411,11 +418,7 @@ def apply_mask_with_spans(
     pos = 0  # in text
     out_len = 0  # in the masked text
     for start, end, detection in merged:
-        if detection.guardrail_type == "pii":
-            fmt = settings.get("pii_replacement_format", "<ENTITY_TYPE>")
-            replacement = fmt.replace("ENTITY_TYPE", detection.entity_type)
-        else:
-            replacement = settings.get("content_filter_replacement", "[REDACTED]")
+        replacement = replacement_for(detection.guardrail_type, detection.entity_type, settings)
         parts.append(text[pos:start])
         out_len += start - pos
         parts.append(replacement)

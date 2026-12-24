@@ -1,0 +1,638 @@
+"""log_redaction: what the normal logs may store of a prompt."""
+
+import asyncio
+import copy
+import json
+import multiprocessing
+import os
+import re
+import threading
+import time
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from services import log_redaction as lr
+from services.log_redaction import NOT_REDACTED
+from services.log_redaction import ensure_started as real_ensure_started
+from services.worker_pool import serve, start_worker
+
+ORG = 7
+SETTINGS = {"pii_replacement_format": "<ENTITY_TYPE>", "content_filter_replacement": "[REDACTED]"}
+RULE = {
+    "id": 1, "name": "words", "guardrail_type": "content_filter", "action": "block",
+    "scope": "input", "is_active": True, "config": {"type": "keyword", "pattern": "Falcon"},
+}
+
+
+# --- A worker without a model: marks the text, and misbehaves on request ------
+
+def _fake_handle(payload):
+    kind, text, rules, _settings = payload
+    if "raise" in text:
+        raise ValueError(text)
+    if "die" in text:
+        os._exit(1)
+    if "slow" in text:
+        time.sleep(1.0)
+    if "hang" in text:
+        time.sleep(60)
+    if text.isdigit():
+        return "<CARD>" if len(text) == 16 else text
+    return f"{kind[0]}{len(rules)}({text})"
+
+
+def _fake_main(conn):
+    serve(conn, _fake_handle)
+
+
+@pytest.fixture
+async def worker(monkeypatch):
+    """The fake worker, up and running. .seen holds every text sent to it."""
+    seen = []
+    monkeypatch.setattr(lr, "_start_worker", lambda: start_worker(_fake_main))
+    monkeypatch.setattr(lr, "_last_problem_log", None)
+    pool = lr._running_pool()
+    assert (await pool.run(ORG, ("text", "ready", [], {}), 20)).value == "t0(ready)"
+    run = pool.run
+
+    async def recording_run(org_id, payload, limit):
+        seen.append(payload[1])
+        return await run(org_id, payload, limit)
+
+    monkeypatch.setattr(pool, "run", recording_run)
+    yield SimpleNamespace(pool=pool, seen=seen, pids=lambda: {w.process.pid for w in pool.workers})
+    await lr.shutdown()
+    assert multiprocessing.active_children() == []
+
+
+async def _messages(messages, rules=(), settings=SETTINGS):
+    return await lr.start(ORG, messages, list(rules), settings).messages()
+
+
+async def _content(content):
+    (message,) = await _messages([{"role": "user", "content": content}])
+    return message["content"]
+
+
+# --- What is covered ----------------------------------------------------------
+
+@pytest.mark.parametrize("role", ["system", "developer", "user", "assistant", "tool"])
+async def test_every_role_is_redacted(worker, role):
+    assert await _messages([{"role": role, "content": "hi"}]) == [{"role": role, "content": "t0(hi)"}]
+
+
+async def test_an_unknown_role_is_checked_like_text(worker):
+    assert await _messages([{"role": "Jane", "content": None}]) == [{"role": "t0(Jane)", "content": None}]
+
+
+async def test_null_empty_and_missing_content_stay(worker):
+    messages = [{"role": "assistant", "content": None}, {"role": "user", "content": ""}, {"role": "user"}]
+    assert await _messages(messages) == messages
+    assert worker.seen == []
+
+
+async def test_text_parts_are_redacted_and_media_is_replaced_by_type_and_size(worker):
+    assert await _content([
+        {"type": "text", "text": "a", "cache_control": {"type": "b"}},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}},
+        {"type": "input_audio", "input_audio": {"data": "é", "format": "wav"}},
+        {"type": "file", "file": {"file_data": "12345"}},
+    ]) == [
+        {"type": "text", "text": "t0(a)", "cache_control": {"type": "t0(b)"}},
+        {"type": "image_url", "omitted": "image_url, 26 bytes"},
+        {"type": "input_audio", "omitted": "input_audio, 5 bytes"},
+        {"type": "file", "omitted": "file, 5 bytes"},
+    ]
+
+
+async def test_what_is_not_known_becomes_the_marker(worker):
+    unknown = [{"type": "hologram", "text": "a"}, {"text": "a"}, {"type": ["text"], "text": "a"}, "a", 5, None]
+    assert await _content(unknown) == [NOT_REDACTED] * len(unknown)
+    assert await _content([{"type": "text", "text": {"a": 1}}]) == [{"type": "text", "text": NOT_REDACTED}]
+    assert await _content({"text": "a"}) == NOT_REDACTED
+    assert await _content(42) == NOT_REDACTED
+    assert await _messages(["a", 5, None, ["b"]]) == [NOT_REDACTED] * 4
+    assert await _messages("not a list") == NOT_REDACTED
+    assert worker.seen == []
+
+
+async def test_tool_calls_keep_ids_and_names_and_their_arguments_stay_a_string(worker):
+    message = {
+        "role": "assistant", "content": None,
+        "tool_calls": [
+            {"id": "call_1", "type": "function", "index": 0, "function": {"name": "send_mail", "arguments": '{"to": "x"}'}},
+            {"id": "jane@example.com", "type": "function", "function": {"name": "Jane Miller", "arguments": "{not json"}},
+            {"id": "c", "type": "function", "function": {"name": "f", "arguments": {"to": "x"}}},
+            {"id": "c", "type": "function", "function": "x"},
+            "x",
+        ],
+        "function_call": {"name": "send_mail", "arguments": "{}"},
+    }
+    (out,) = await _messages([message])
+    assert out == {
+        "role": "assistant", "content": None,
+        "tool_calls": [
+            {"id": "call_1", "type": "function", "index": 0, "function": {"name": "send_mail", "arguments": 'a0({"to": "x"})'}},
+            {"id": "t0(jane@example.com)", "type": "function", "function": {"name": "t0(Jane Miller)", "arguments": "a0({not json)"}},
+            {"id": "c", "type": "function", "function": {"name": "f", "arguments": NOT_REDACTED}},
+            {"id": "c", "type": "function", "function": NOT_REDACTED},
+            NOT_REDACTED,
+        ],
+        "function_call": {"name": "send_mail", "arguments": "a0({})"},
+    }
+
+
+async def test_a_persons_name_field_is_checked_and_a_tools_is_kept(worker):
+    out = await _messages([
+        {"role": "user", "name": "Miller", "content": None},
+        {"role": "tool", "name": "get_weather", "tool_call_id": "call_9", "content": None},
+        {"role": "tool", "tool_call_id": "sk-abcdefghijkl1", "content": None},
+    ])
+    assert out[0]["name"] == "t0(Miller)"
+    assert (out[1]["name"], out[1]["tool_call_id"]) == ("get_weather", "call_9")
+    assert out[2]["tool_call_id"] == "t0(sk-abcdefghijkl1)"
+
+
+async def test_other_fields_of_a_message_are_checked_too(worker):
+    (out,) = await _messages([{"role": "assistant", "content": None, "reasoning_content": "r", "x": [{"y": "z"}]}])
+    assert out == {"role": "assistant", "content": None, "reasoning_content": "t0(r)", "x": [{"y": "t0(z)"}]}
+
+
+async def test_metadata_keeps_its_keys_and_every_value_is_checked(worker):
+    values = {
+        "Jane": "a", "deep": {"list": ["b", {"c": None}], "on": True}, "n": 12, "f": 0.5,
+        "card": 4111111111111111, "time": 1766500000, "odd": {1, 2},
+    }
+    assert await lr.redact_values(ORG, values, [], SETTINGS) == {
+        "Jane": "t0(a)", "deep": {"list": ["t0(b)", {"c": None}], "on": True}, "n": 12, "f": 0.5,
+        "card": "<CARD>", "time": 1766500000, "odd": NOT_REDACTED,
+    }
+
+
+async def test_metadata_nested_very_deep_becomes_the_marker_there(worker):
+    values = inner = {}
+    for _ in range(5000):
+        inner["k"] = {}
+        inner = inner["k"]
+    out = await lr.redact_values(ORG, {"deep": values, "a": "b"}, [], SETTINGS)
+    assert out["a"] == "t0(b)"
+    for _ in range(lr.MAX_DEPTH - 1):
+        out = out.get("deep") or out["k"]
+    assert out["k"] == NOT_REDACTED
+
+
+async def test_one_text(worker):
+    assert await lr.redact_text(ORG, "error", [], SETTINGS) == "t0(error)"
+    assert await lr.redact_text(ORG, "", [], SETTINGS) == ""
+    assert await lr.redact_text(ORG, "x" * (lr.MAX_REQUEST_CHARS + 1), [], SETTINGS) == NOT_REDACTED
+
+
+async def test_what_was_passed_in_never_changes(worker):
+    messages = [
+        {"role": "user", "content": [{"type": "text", "text": "a"}, {"type": "image_url", "image_url": {"url": "u"}}]},
+        {"role": "assistant", "content": None, "tool_calls": [{"id": "1", "function": {"name": "f", "arguments": "{}"}}]},
+        "odd",
+    ]
+    rules = [{**RULE, "config": {**RULE["config"]}}]
+    before = copy.deepcopy((messages, rules))
+    out = await _messages(messages, rules)
+    assert out != messages
+    assert (messages, rules) == before
+
+
+async def test_rules_that_cannot_be_read_leave_everything_out(worker):
+    assert await _messages([{"role": "user", "content": "a"}], [{"guardrail_type": "pii"}]) == NOT_REDACTED
+    assert await lr.redact_values(ORG, {"k": "a"}, [None], SETTINGS) == {"k": NOT_REDACTED}
+
+
+# --- Limits -------------------------------------------------------------------
+
+async def test_the_newest_messages_are_checked_first_and_the_rest_gets_the_marker(worker):
+    third = lr.MAX_REQUEST_CHARS // 2
+    out = await _messages([{"role": "user", "content": c * third} for c in "abc"])
+    assert [m["content"][:4] for m in out] == [NOT_REDACTED[:4], "t0(b", "t0(c"]
+    assert [t[0] for t in worker.seen] == ["c", "b"]
+
+
+async def test_a_text_that_fails_does_not_affect_the_others(worker, caplog, capfd):
+    out = await _messages([{"role": "user", "content": c} for c in ("one", "raise SECRETWORD", "die SECRETWORD", "two")])
+    assert [m["content"] for m in out] == ["t0(one)", NOT_REDACTED, NOT_REDACTED, "t0(two)"]
+    assert "could not be redacted: " in caplog.text
+    printed = capfd.readouterr()
+    assert "SECRETWORD" not in caplog.text + printed.out + printed.err
+
+
+async def test_a_text_over_its_time_is_stopped_and_not_tried_again(worker, monkeypatch):
+    monkeypatch.setattr(lr, "TEXT_SECONDS", 0.3)
+    messages = [{"role": "user", "content": "hang"}, {"role": "user", "content": "fine"}]
+    assert [m["content"] for m in await _messages(messages)] == [NOT_REDACTED, "t0(fine)"]
+    pids = worker.pids()
+    assert [m["content"] for m in await _messages(messages)] == [NOT_REDACTED, "t0(fine)"]
+    assert worker.seen == ["fine", "hang"]
+    assert worker.pids() == pids
+
+
+async def test_a_worker_that_does_not_start_gives_the_marker(monkeypatch):
+    def fail():
+        raise RuntimeError("no memory")
+
+    monkeypatch.setattr(lr, "_start_worker", fail)
+    monkeypatch.setattr(lr, "QUEUE_SECONDS", 0.1)
+    try:
+        assert await _content("a") == NOT_REDACTED
+    finally:
+        await lr.shutdown()
+
+
+async def test_after_the_grace_period_the_scan_goes_on_and_its_result_is_kept(worker, monkeypatch):
+    monkeypatch.setattr(lr, "GRACE_SECONDS", 0.3)
+    pids = worker.pids()
+    messages = [{"role": "user", "content": "slow"}, {"role": "user", "content": "fine"}]
+    pending = lr.start(ORG, messages, [], SETTINGS)
+    began = time.monotonic()
+    first = await pending.messages()
+    assert time.monotonic() - began < 0.9
+    assert [m["content"] for m in first] == [NOT_REDACTED, "t0(fine)"]
+
+    await asyncio.gather(*lr._scans.values())
+    await asyncio.sleep(0)
+    # The answer that was given stays the same.
+    assert [m["content"] for m in await pending.messages()] == [NOT_REDACTED, "t0(fine)"]
+    assert worker.pids() == pids
+    assert [m["content"] for m in await _messages(messages)] == ["t0(slow)", "t0(fine)"]
+    assert worker.seen == ["fine", "slow"]
+
+
+async def test_several_callers_get_the_same_answer_and_a_cancelled_one_takes_it_from_nobody(worker):
+    pending = lr.start(ORG, [{"role": "user", "content": "slow"}], [], SETTINGS)
+    waiting = [asyncio.create_task(pending.messages()) for _ in range(3)]
+    await asyncio.sleep(0.05)
+    waiting[0].cancel()
+    answers = await asyncio.gather(*waiting, return_exceptions=True)
+    assert isinstance(answers[0], asyncio.CancelledError)
+    assert answers[1] == answers[2] == await pending.messages() == [{"role": "user", "content": "t0(slow)"}]
+
+
+async def test_a_text_that_finds_the_line_full_gets_the_marker_at_once(worker, monkeypatch):
+    monkeypatch.setattr(lr, "GRACE_SECONDS", 0.2)
+    first = lr.start(ORG, [{"role": "user", "content": "slow"}], [], SETTINGS)
+    await first.messages()
+    line = lr.start(ORG, [{"role": "user", "content": f"t{i}"} for i in range(lr.MAX_WAITING - 1)], [], SETTINGS)
+    await line.messages()
+    assert len(lr._scans) == lr.MAX_WAITING
+    monkeypatch.setattr(lr, "GRACE_SECONDS", 10.0)
+    assert await lr.redact_text(ORG + 1, "one more", [], SETTINGS) == NOT_REDACTED
+    assert "one more" not in worker.seen
+    assert len(lr._scans) > lr.MAX_WAITING // 2  # it did not wait for the line to empty
+    # A text already in line is waited for, not refused.
+    assert await lr.redact_text(ORG, "t3", [], SETTINGS) == "t0(t3)"
+
+
+async def test_a_full_line_is_not_given_up_early():
+    # 200,000 characters take 3.4 s in the measurements of the design.
+    assert lr.QUEUE_SECONDS >= (lr.MAX_WAITING - 1) * 3
+
+
+# --- Results kept -------------------------------------------------------------
+
+async def test_a_text_is_scanned_once_until_the_rules_or_formats_change(worker):
+    messages = [{"role": "user", "content": "a"}, {"role": "user", "content": "a"}]
+    for _ in range(2):
+        assert [m["content"] for m in await _messages(messages)] == ["t0(a)", "t0(a)"]
+    assert worker.seen == ["a"]
+    assert await lr.redact_text(ORG, "a", [RULE], SETTINGS) == "t1(a)"
+    await lr.redact_text(ORG, "a", [RULE], {**SETTINGS, "content_filter_replacement": "[X]"})
+    await lr.redact_text(ORG + 1, "a", [], SETTINGS)
+    assert worker.seen == ["a"] * 4
+
+
+async def test_inactive_rules_and_other_types_are_not_sent(worker):
+    rules = [{**RULE, "is_active": False}, {**RULE, "guardrail_type": "other"}]
+    assert await lr.redact_text(ORG, "a", rules, SETTINGS) == "t0(a)"
+
+
+async def test_text_and_arguments_do_not_share_a_result(worker):
+    (out,) = await _messages([{"role": "assistant", "content": "{}", "function_call": {"name": "f", "arguments": "{}"}}])
+    assert (out["content"], out["function_call"]["arguments"]) == ("t0({})", "a0({})")
+
+
+async def test_the_key_of_a_kept_result_depends_on_a_secret_of_the_process(monkeypatch):
+    def key():
+        return lr._plan(ORG, "some text", lr._Copy.text, [], SETTINGS)[1][0].key
+
+    first = key()
+    assert first == key() and len(first) == 32
+    monkeypatch.setattr(lr, "_CACHE_KEY", b"x" * 32)
+    assert key() != first
+
+
+def test_kept_results_are_bounded_in_size_and_time(monkeypatch):
+    assert (lr.CACHE_BYTES, lr.CACHE_SECONDS) == (16 * 1024 * 1024, 600)
+    now = [1000.0]
+    monkeypatch.setattr(lr.time, "monotonic", lambda: now[0])
+    cache = lr._Cache()
+    for i in range(20):
+        cache.put(bytes([i]), "x" * 1024 * 1024)
+    assert cache.bytes <= lr.CACHE_BYTES
+    assert cache.get(bytes([0])) is None and cache.get(bytes([19])) is not None
+    now[0] += 599
+    assert cache.get(bytes([19])) is not None
+    now[0] += 1
+    assert cache.get(bytes([19])) is None
+    assert cache.bytes == 0
+
+
+# --- Start and stop -----------------------------------------------------------
+
+async def test_start_and_ensure_started_make_one_worker_between_them(monkeypatch):
+    started = []
+
+    def start():
+        started.append(1)
+        return start_worker(_fake_main)
+
+    monkeypatch.setattr(lr, "_start_worker", start)
+    pending = lr.start(ORG, [{"role": "user", "content": "a"}], [], SETTINGS)
+    await asyncio.gather(real_ensure_started(), real_ensure_started())
+    monkeypatch.setattr(lr, "GRACE_SECONDS", 20.0)
+    assert await pending.messages() == [{"role": "user", "content": "t0(a)"}]
+    assert started == [1]
+    await lr.shutdown()
+
+
+async def test_shutdown_answers_what_waits_and_starts_nothing_new(worker):
+    pending = lr.start(ORG, [{"role": "user", "content": c} for c in ("a slow", "b slow", "c slow")], [], SETTINGS)
+    answer = asyncio.create_task(pending.messages())
+    await asyncio.sleep(0.1)
+    late = lr.start(ORG, [{"role": "user", "content": "late"}], [], SETTINGS)
+    await lr.shutdown()
+    assert [m["content"] for m in await answer] == [NOT_REDACTED] * 3
+    assert await late.messages() == NOT_REDACTED
+    assert lr._pool is None and not lr._scans
+
+
+async def test_the_request_is_read_and_hashed_off_the_event_loop(worker, monkeypatch):
+    threads, plan = [], lr._plan
+
+    def recording_plan(*args):
+        threads.append(threading.get_ident())
+        return plan(*args)
+
+    monkeypatch.setattr(lr, "_plan", recording_plan)
+    pending = lr.start(ORG, [{"role": "user", "content": "a"}], [], SETTINGS)
+    assert threads == []  # start() itself only hands the work over
+    assert await pending.messages() == [{"role": "user", "content": "t0(a)"}]
+    assert threads and threading.get_ident() not in threads
+
+
+@pytest.mark.parametrize("row, starts", [((1,), 1), (None, 0)])
+async def test_startup_starts_the_worker_when_an_organization_keeps_originals(monkeypatch, row, starts):
+    import app
+    from conftest import FakeSession, make_get_db
+
+    session = FakeSession([SimpleNamespace(first=lambda: row)])
+    monkeypatch.setattr(app, "get_db", make_get_db(session))
+    await app._start_log_redaction()
+    assert lr.ensure_started.await_count == starts
+    assert "store_raw_prompts" in session.queries[0][0]
+
+
+async def test_a_database_that_is_not_ready_does_not_stop_the_start(monkeypatch):
+    import app
+    from conftest import FakeSession, make_get_db
+
+    session = FakeSession()
+    session.execute = AsyncMock(side_effect=OSError("refused"))
+    monkeypatch.setattr(app, "get_db", make_get_db(session))
+    await app._start_log_redaction()
+    assert lr.ensure_started.await_count == 0
+
+
+@pytest.mark.parametrize("body, stored, starts", [
+    ({"store_raw_prompts": True}, True, 1),
+    ({"store_raw_prompts": False}, False, 0),
+    ({"log_retention_days": 5}, True, 0),
+])
+async def test_switching_the_store_on_starts_the_worker(monkeypatch, body, stored, starts):
+    from routers import guardrails_crud as router
+
+    monkeypatch.setattr(router, "upsert_guardrail_settings_with_previous", AsyncMock(return_value=({"store_raw_prompts": stored}, {})))
+    monkeypatch.setattr(router, "notify_config_change", AsyncMock())
+    await router.write_guardrail_settings(SimpleNamespace(
+        state=SimpleNamespace(organization_id=ORG, user_id=3, role="Admin"), headers={}, json=AsyncMock(return_value=body),
+    ))
+    assert lr.ensure_started.await_count == starts
+
+
+# --- The worker's own work, without a model -----------------------------------
+
+ENGINE = frozenset({*lr.STANDARD_LIMITS, "LOCATION", "URL", "UK_NINO"})
+
+
+def _pii(entities, scores=None, **more):
+    return {"id": 2, "name": "p", "guardrail_type": "pii", "config": {"entities": entities, "score_thresholds": scores or {}, **more}}
+
+
+def _joined(*rules):
+    config = lr._with_standard_list(list(rules), ENGINE)[0]["config"]
+    return config["entities"], config["score_thresholds"]
+
+
+def test_the_standard_list_is_always_there_with_national_ids_the_engine_adds():
+    entities, scores = _joined()
+    assert set(entities) == {*lr.STANDARD_LIMITS, "UK_NINO"}
+    assert (scores["PERSON"], scores["EMAIL_ADDRESS"], scores["CREDIT_CARD"], scores["UK_NINO"]) == (0.6, 0.7, 0.8, 0.8)
+
+
+def test_an_own_rule_never_makes_the_standard_weaker():
+    entities, scores = _joined(
+        _pii({"PERSON": "mask"}, {"ALL": 0.99}), _pii({"US_SSN": "mask"}, {"US_SSN": 0.3}), _pii({"LOCATION": "mask"}, {"ALL": 0.5}),
+    )
+    assert (scores["PERSON"], scores["US_SSN"], scores["LOCATION"]) == (0.6, 0.3, 0.5)
+    assert set(entities) == {*lr.STANDARD_LIMITS, "UK_NINO", "LOCATION"}
+
+
+def test_an_own_rule_without_entities_looks_for_every_entity():
+    entities, scores = _joined(_pii({}, {"ALL": 0.65, "URL": 0.9}), _pii({"LOCATION": "mask"}, {"ALL": 0.95}))
+    assert entities == {}  # every entity
+    assert (scores["ALL"], scores["URL"], scores["LOCATION"]) == (0.65, 0.9, 0.65)
+    assert (scores["PERSON"], scores["CREDIT_CARD"]) == (0.6, 0.65)
+
+
+def test_an_own_rule_the_engine_cannot_check_is_a_failure():
+    with pytest.raises(lr.GuardrailScanError):
+        _joined(_pii({"NO_SUCH_ENTITY": "mask"}))
+
+
+@pytest.fixture
+def without_model(monkeypatch):
+    """_redact with a PII scan that finds what the test names."""
+    from services import presidio_engine
+
+    found = {}
+
+    def analyze(text, **_):
+        return [
+            {"entity_type": e, "start": m.start(), "end": m.end(), "score": 1.0, "text": m[0]}
+            for pattern, e in found.items() for m in re.finditer(pattern, text)
+        ]
+
+    monkeypatch.setattr(presidio_engine, "is_available", lambda: True)
+    monkeypatch.setattr(presidio_engine, "analyze_text", analyze)
+    monkeypatch.setattr(lr, "_engine_entities", ENGINE)
+    return found
+
+
+def _redact(text, rules=(), settings=SETTINGS, kind="text"):
+    return lr._redact((kind, text, lr.guardrail_service.as_masking_rules(list(rules)), settings))
+
+
+def test_block_rules_mask(without_model):
+    assert _redact("Project Falcon starts", [RULE]) == "Project [REDACTED] starts"
+
+
+def test_without_the_engine_nothing_is_returned(monkeypatch):
+    monkeypatch.setattr(lr, "_engine_entities", None)
+    with pytest.raises(lr.GuardrailScanError):
+        _redact("a")
+
+
+def test_a_rule_that_cannot_be_checked_is_a_failure(without_model):
+    with pytest.raises(lr.GuardrailScanError):
+        _redact("a", [{**RULE, "config": {"type": "regex", "pattern": "("}}])
+
+
+def test_secrets_are_removed_before_and_after_masking(without_model):
+    # Before: the match would leave the end of the password behind.
+    without_model["Miller"] = "PERSON"
+    assert _redact("password=Miller99x") == "password=[redacted]"
+    # After: the key can be seen only once the text glued to it is masked.
+    without_model["Zed_"] = "PERSON"
+    assert _redact("Zed_sk-abcdefghijk1") == "<PERSON>[redacted]"
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("password=<PERSON>", None),
+    ("password: [REDACTED], next", None),
+    ("api_key=[redacted].", None),
+    ("postgres://admin:[REDACTED]@db/x", None),
+    ('{"password": "<PERSON>"}', None),
+    ("password=<PERSON><EMAIL_ADDRESS> ok", None),
+    ("password=<PERSON>tail9 ok", "password=[redacted] ok"),
+    ("password=head<PERSON> ok", "password=[redacted] ok"),
+    ("https://x.example/<PERSON>/y", None),
+])
+def test_a_placeholder_that_is_a_whole_value_stays(without_model, text, expected):
+    assert _redact(text) == (expected or text)
+
+
+FORMATS = ["<ENTITY_TYPE>", "[REDACTED]", "[ENTITY_TYPE removed]", "***", "ENTITY_TYPE", "{{ENTITY_TYPE}}", "secret=ENTITY_TYPE", "(PII) ENTITY_TYPE #1", ""]
+
+
+@pytest.mark.parametrize("pii_format", FORMATS)
+@pytest.mark.parametrize("filter_format", ["[REDACTED]", "Falcon", "# hidden by Jane #", ""])
+def test_a_second_pass_changes_nothing_in_any_format(without_model, pii_format, filter_format):
+    # Everything that is a word counts as a match, so only placeholders survive.
+    without_model[r"Jane|Miller|j@x\.example"] = "PERSON"
+    settings = {"pii_replacement_format": pii_format, "content_filter_replacement": filter_format}
+    once = _redact("Jane met Falcon and Miller, j@x.example. password=Jane", [RULE], settings)
+    without_model[r"[^\n]+"] = "PERSON"  # now the model calls the whole line a name
+    placeholders = [p for p in (pii_format.replace("ENTITY_TYPE", "PERSON"), filter_format) if p]
+    twice = _redact("\n".join([once, *placeholders]), [RULE], settings)
+    assert twice.split("\n")[1:] == placeholders
+    without_model.pop(r"[^\n]+")
+    assert _redact(once, [RULE], settings) == once
+
+
+def test_a_match_that_covers_a_placeholder_is_masked_around_it(without_model):
+    without_model["PERSON> and Jane"] = "PERSON"
+    assert _redact("<PERSON> and Jane") == "<PERSON> <PERSON>"
+
+
+def test_escaped_arguments_are_checked_as_they_read(without_model):
+    without_model[r"\bJane\b|j@x\.example"] = "PERSON"
+    out = _redact(json.dumps({"to": "j@x.example", "body": "Hi\nJane"}).replace("@", "\\u0040"), kind="arguments")
+    assert json.loads(out) == {"to": "<PERSON>", "body": "Hi\n<PERSON>"}
+    assert _redact('{"to": "Jane\\', kind="arguments") == '{"to": "<PERSON>\\'
+    assert _redact('{"n":  1}', kind="arguments") == '{"n":  1}'
+
+
+def test_placeholder_for():
+    assert lr.placeholder_for("pii", "PERSON", {}) == "<PERSON>"
+    assert lr.placeholder_for("pii", "PERSON", {"pii_replacement_format": "[ENTITY_TYPE]"}) == "[PERSON]"
+    assert lr.placeholder_for("content_filter", "rule", {}) == "[REDACTED]"
+    assert lr.placeholder_for("content_filter", "rule", {"content_filter_replacement": "x"}) == "x"
+
+
+# --- The real engine ----------------------------------------------------------
+
+def _model_missing() -> bool:
+    from services import presidio_engine
+
+    return not presidio_engine.is_available() or bool(presidio_engine._missing_spacy_models())
+
+
+needs_model = pytest.mark.skipif(_model_missing(), reason="Presidio or its language model is not installed")
+
+
+@pytest.fixture(scope="module")
+def engine():
+    lr._prepare()
+    yield lr._engine_entities
+    lr._engine_entities = None
+
+
+@needs_model
+def test_the_engine_still_finds_every_entity_of_the_standard_list(engine):
+    from services import presidio_engine
+
+    assert set(lr.STANDARD_LIMITS) <= set(presidio_engine.supported_entities("en"))
+    assert set(lr.standard_limits(engine)) == {
+        "PERSON", "EMAIL_ADDRESS", "PHONE_NUMBER", "EU_PHONE", "CREDIT_CARD", "IBAN_CODE", "US_BANK_NUMBER",
+        "IP_ADDRESS", "US_SSN", "US_PASSPORT", "US_DRIVER_LICENSE", "US_ITIN", "UK_NHS", "TR_TCKN",
+    }
+
+
+@needs_model
+@pytest.mark.parametrize("settings", [
+    SETTINGS,
+    {"pii_replacement_format": "[REDACTED]", "content_filter_replacement": "[REDACTED]"},
+    {"pii_replacement_format": "ENTITY_TYPE", "content_filter_replacement": "***"},
+    {"pii_replacement_format": "[Mr. ENTITY_TYPE Smith]", "content_filter_replacement": "John Smith"},
+])
+def test_real_data_goes_and_placeholders_stay(engine, settings):
+    person, email = (lr.placeholder_for("pii", e, settings) for e in ("PERSON", "EMAIL_ADDRESS"))
+    out = _redact("Contact Jane Miller at jane@example.com", settings=settings)
+    assert out == f"Contact {person} at {email}"
+
+    hidden = lr.placeholder_for("content_filter", "", settings)
+    text = f"{person} wrote to {email} about {hidden}"
+    assert _redact(text, settings=settings) == text
+    mixed = _redact(f"{text}. {person} Jane Miller, {email} jane@example.com", settings=settings)
+    assert mixed.startswith(text)
+    assert "Jane" not in mixed and "Miller" not in mixed and "example.com" not in mixed
+    assert mixed.count(person) >= 3 and mixed.count(email) >= 3
+    assert _redact(mixed, settings=settings) == mixed
+
+
+@needs_model
+def test_an_own_rule_with_a_high_limit_leaves_the_standard_in_force(engine):
+    rule = {**RULE, "guardrail_type": "pii", "config": {"entities": {"PERSON": "block"}, "score_thresholds": {"ALL": 1.0}}}
+    assert _redact("I met Jane Miller", [rule]) == "I met <PERSON>"
+
+
+@needs_model
+async def test_the_real_worker_redacts_a_conversation(monkeypatch):
+    monkeypatch.setattr(lr, "GRACE_SECONDS", 90.0)
+    try:
+        assert await _messages([
+            {"role": "user", "content": "Contact Jane Miller at jane@example.com"},
+            {"role": "user", "content": "<PERSON> wrote to <EMAIL_ADDRESS>"},
+        ]) == [
+            {"role": "user", "content": "Contact <PERSON> at <EMAIL_ADDRESS>"},
+            {"role": "user", "content": "<PERSON> wrote to <EMAIL_ADDRESS>"},
+        ]
+    finally:
+        await lr.shutdown()
