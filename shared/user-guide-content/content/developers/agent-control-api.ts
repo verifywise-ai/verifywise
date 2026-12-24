@@ -61,7 +61,7 @@ export const agentControlApiContent: ArticleContent = {
     { type: 'paragraph', text: 'Check whether a pending approval has been decided. Returns a status of pending, approved, denied or expired, or a 404 when the approval request is not found. An approval that has run out, or that ended because an Admin approved a new version of the tool, is also reported as expired.' },
     { type: 'code', language: 'bash', code: 'curl "$VW_GATEWAY_URL/v1/mcp/approvals/42/status" \\\n  -H "Authorization: Bearer $VW_AGENT_KEY"' },
     { type: 'heading', id: 'http-status', level: 2, text: 'HTTP status codes' },
-    { type: 'paragraph', text: 'The hook endpoints answer 200 for every decision, including deny and rate_limited. These HTTP errors come before a decision:' },
+    { type: 'paragraph', text: 'The hook endpoints answer 200 for every decision, including deny and rate_limited. For POST /v1/mcp/hook, run the tool only on a 200 that allows it, and treat any status that is not in this table as a deny. These HTTP errors come before a decision:' },
     { type: 'table', columns: [
       { key: 'status', label: 'Status', width: '20%' },
       { key: 'meaning', label: 'Meaning', width: '80%' },

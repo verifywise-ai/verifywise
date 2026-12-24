@@ -1,4 +1,5 @@
-"""A check that began but did not finish is refused; no connection is an outage."""
+"""A call runs only on a clear answer that allows it. An outage follows the fail mode,
+and everything else is refused."""
 
 import asyncio
 import socket
@@ -86,6 +87,77 @@ async def test_a_timeout_answer_is_refused(gateway, check, status):
     assert (await check(fail_mode="open")).status == "check_unfinished"
 
 
+ALLOWS = {"decision": "allow"}
+
+
+@pytest.mark.parametrize("mode, allowed", [("open", True), ("closed", False)])
+@pytest.mark.parametrize(
+    "status, answer",
+    [
+        (429, ALLOWS),
+        (500, ALLOWS),
+        (502, ALLOWS),
+        (503, ALLOWS),
+        (520, ALLOWS),
+        (200, {"decision": "rate_limited"}),
+    ],
+    ids=str,
+)
+async def test_an_outage_of_the_gateway_follows_the_fail_mode(gateway, check, status, answer, mode, allowed):
+    gateway.post(HOOK).respond(status, json=answer)
+
+    decision = await check(fail_mode=mode)
+
+    assert (decision.allowed, decision.fail_mode_applied) == (allowed, True)
+
+
+@pytest.mark.parametrize("mode", ["open", "closed"])
+@pytest.mark.parametrize(
+    "status", [201, 202, 203, 206, 300, 301, 302, 303, 307, 308, 402, 404, 405, 409, 410, 418, 451]
+)
+async def test_only_a_200_can_allow_a_call(gateway, check, status, mode, caplog):
+    gateway.post(HOOK).respond(status, json={**ALLOWS, "reason": MARK}, headers={"location": "/elsewhere"})
+    elsewhere = gateway.route(url=f"{GATEWAY}/elsewhere").respond(200, json=ALLOWS)
+
+    decision = await check(fail_mode=mode)
+
+    assert (decision.allowed, decision.status, decision.fail_mode_applied) == (False, "unclear_answer", False)
+    assert decision.reason == f"the gateway answered HTTP {status}, which is no decision"
+    assert not elsewhere.called
+    assert [r.levelname for r in caplog.records] == ["ERROR"] and MARK not in caplog.text
+
+
+UNCLEAR = {
+    "empty": b"",
+    "HTML": f"<html>{MARK}</html>".encode(),
+    "cut off": b'{"decision": "allow"',
+    "list": b'[{"decision": "allow"}]',
+    "text": b'"allow"',
+    "null": b"null",
+    "two answers": b'{"decision": "allow"} {"decision": "allow"}',
+    "no decision": b"{}",
+    "unknown": f'{{"decision": "{MARK}"}}'.encode(),
+    "other case": b'{"decision": "Allow"}',
+    "line break": b'{"decision": "allow\\n"}',
+    "list of one": b'{"decision": ["allow"]}',
+    "no approval id": b'{"decision": "approval_required", "poll_endpoint": "/v1/mcp/approvals/7/status"}',
+    "no endpoint": b'{"decision": "approval_required", "approval_id": 7}',
+}
+UNREADABLE = "unreadable answer from the gateway"
+
+
+@pytest.mark.parametrize("mode", ["open", "closed"])
+@pytest.mark.parametrize("answer", UNCLEAR.values(), ids=UNCLEAR)
+async def test_an_unclear_answer_is_refused(gateway, check, answer, mode, caplog):
+    gateway.post(HOOK).respond(200, content=answer)
+
+    decision = await check(fail_mode=mode, approval_fail_mode=mode)
+
+    assert (decision.allowed, decision.status, decision.reason) == (False, "unclear_answer", UNREADABLE)
+    assert not decision.fail_mode_applied
+    assert [r.levelname for r in caplog.records] == ["ERROR"] and MARK not in caplog.text
+
+
 @pytest.mark.parametrize("status", [401, 403])
 async def test_a_key_rejected_while_waiting_is_refused(gateway, check, status):
     gateway.post(HOOK).respond(200, json=APPROVAL)
@@ -97,18 +169,63 @@ async def test_a_key_rejected_while_waiting_is_refused(gateway, check, status):
 
 
 @pytest.mark.parametrize("mode, allowed", [("open", True), ("closed", False)])
-@pytest.mark.parametrize(
-    "answer", [httpx.ConnectError("x"), httpx.Response(429), httpx.Response(503)], ids=str
-)
+@pytest.mark.parametrize("said, status", [("pending", "approval_timeout"), ("expired", "approval_expired")])
 async def test_an_approval_without_a_decision_follows_the_approval_fail_mode(
-    gateway, check, answer, mode, allowed
+    gateway, check, said, status, mode, allowed
 ):
     gateway.post(HOOK).respond(200, json=APPROVAL)
-    gateway.get(POLL).mock(side_effect=lambda request: _give(answer))
+    # Only the last answer counts.
+    said = httpx.Response(200, json={"status": said})
+    gateway.get(POLL).mock(side_effect=[httpx.Response(503), said, said, said])
 
     decision = await check(fail_mode="open", approval_fail_mode=mode, approval_wait=3)
 
-    assert (decision.allowed, decision.status) == (allowed, "approval_timeout")
+    assert (decision.allowed, decision.status, decision.fail_mode_applied) == (allowed, status, True)
+
+
+@pytest.mark.parametrize("mode", ["open", "closed"])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.ConnectError("x"),
+        httpx.Response(429),
+        httpx.Response(500),
+        httpx.Response(503),
+        httpx.Response(404),
+        httpx.Response(302, headers={"location": "/elsewhere"}),
+        httpx.Response(201, json={"status": "approved"}),
+        httpx.Response(200),
+        httpx.Response(200, text=f"<html>{MARK}"),
+        httpx.Response(200, json=["approved"]),
+        httpx.Response(200, json={}),
+        httpx.Response(200, json={"status": MARK}),
+        httpx.Response(200, json={"status": "approved\n"}),
+    ],
+    ids=lambda value: value if isinstance(value, str) else f"{_name(value)} {getattr(value, 'text', '')}",
+)
+async def test_a_wait_that_ends_without_a_clear_answer_is_refused(gateway, check, answer, mode, caplog):
+    gateway.post(HOOK).respond(200, json=APPROVAL)
+    answers = iter([httpx.Response(200, json={"status": "pending"})])
+    gateway.get(POLL).mock(side_effect=lambda request: _give(next(answers, answer)))
+
+    decision = await check(fail_mode="open", approval_fail_mode=mode, approval_wait=5)
+
+    assert (decision.allowed, decision.status, decision.fail_mode_applied) == (
+        False,
+        "approval_timeout",
+        False,
+    )
+    assert decision.approval_id == "7" and decision.reason == "the approval got no clear answer within 5s"
+    assert MARK not in caplog.text
+
+
+@pytest.mark.parametrize("mode", ["open", "closed"])
+async def test_without_time_to_ask_there_is_no_approval(gateway, check, mode):
+    gateway.post(HOOK).respond(200, json=APPROVAL)
+
+    decision = await check(approval_fail_mode=mode, approval_wait=0)
+
+    assert (decision.allowed, decision.status) == (False, "approval_timeout")
 
 
 @pytest.mark.parametrize("mode", ["open", "closed"])
@@ -227,6 +344,24 @@ async def test_a_real_connection_that_goes_nowhere_is_refused(closes):
             assert client.check("x", {"content": "a"}).status == "check_unfinished"
         async with AsyncAgentControlClient(**settings) as client:
             assert (await client.check("x", {"content": "a"})).status == "check_unfinished"
+
+
+@pytest.mark.parametrize("key", ["sk-mcp-a\nx: y", "sk-mcp-a\r\nx: y", "sk-mcp-\u00e9"], ids=ascii)
+async def test_a_key_that_cannot_be_a_header_is_refused(key):
+    with _server() as (url, _):
+        settings = {"gateway_url": url, "agent_key": key, "fail_mode": "open"}
+        with AgentControlClient(**settings) as client:
+            assert not client.check("x", {}).allowed
+        async with AsyncAgentControlClient(**settings) as client:
+            assert not (await client.check("x", {})).allowed
+
+
+async def test_an_unknown_approval_fail_mode_counts_as_closed(gateway, check, caplog):
+    gateway.post(HOOK).respond(200, json=APPROVAL)
+    gateway.get(POLL).respond(200, json={"status": "expired"})
+
+    assert not (await check(approval_fail_mode="opened")).allowed
+    assert "approval_fail_mode" in caplog.records[0].getMessage()
 
 
 async def test_an_idle_connection_is_not_used_again():

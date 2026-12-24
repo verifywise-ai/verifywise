@@ -69,6 +69,14 @@ def _number(value: Any, default: float, name: str, *, allow_zero: bool) -> float
     return number
 
 
+def _approval_fail_mode(value: Any) -> str:
+    mode = (_text(value) or "closed").lower()
+    if mode not in ("open", "closed"):
+        logger.warning("approval_fail_mode is neither open nor closed; using closed")
+        return "closed"
+    return mode
+
+
 def _poll_interval(value: Any) -> float:
     try:
         number = float(value)
@@ -135,12 +143,8 @@ class Settings:
         fix = {
             "gateway_url": url.rstrip("/") if url else None,
             "agent_key": _text(self.agent_key),
-            # Same semantics as the shell hook: only "closed" closes the general
-            # fail mode and only "open" opens the approval fail mode.
             "fail_mode": "closed" if (_text(self.fail_mode) or "").lower() == "closed" else "open",
-            "approval_fail_mode": "open"
-            if (_text(self.approval_fail_mode) or "").lower() == "open"
-            else "closed",
+            "approval_fail_mode": _approval_fail_mode(self.approval_fail_mode),
             "timeout": _number(self.timeout, DEFAULT_TIMEOUT, "timeout", allow_zero=False),
             "approval_wait": _number(
                 self.approval_wait, DEFAULT_APPROVAL_WAIT, "approval_wait", allow_zero=True

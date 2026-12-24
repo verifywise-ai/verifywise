@@ -227,12 +227,20 @@ Two Claude Code hooks point at the same script:
   matchers in the Claude Code docs; test before adding them.)
 
 Env: `VW_GATEWAY_URL`, `VW_AGENT_KEY` (sk-mcp-*), `VW_FAIL_MODE` (open|closed, default open —
-for gateway-unreachable and rate_limited), `VW_TIMEOUT` (default 3 s, at most 60),
-`VW_APPROVAL_WAIT` (default 120 s), `VW_APPROVAL_FAIL_MODE` (default closed).
+for outages and missing setup), `VW_TIMEOUT` (default 3 s, at most 60), `VW_APPROVAL_WAIT`
+(whole seconds, default and maximum 120), `VW_APPROVAL_FAIL_MODE` (default closed). A fail mode that is
+neither word counts as closed, an unusable number gives the default, and both leave a note on stderr.
 
-**The fail mode is for outages, not for calls.** It applies when no connection to the gateway could
-be made, or when it answers 429, a 5xx other than 504, or anything else that is no decision. What
-the call itself can cause is always a deny (exit 2), since the agent chooses its arguments: input
+**A call runs only on a clear allow**: a 200 whose body is one JSON object with a known decision that
+allows it. The fail mode covers outages and nothing else: no connection to the gateway, 429 or
+`rate_limited`, a 5xx other than 504, and missing setup (URL, key, `jq` or `curl`), which no call can
+cause. Every other answer is a deny (exit 2) in both fail modes: an empty body, HTML, an unknown
+decision, `approval_required` without its id and poll path, any other 2xx, a 3xx (never followed) and
+any other 4xx. The message names the status or says "unreadable answer", never the body. The script
+exits 2 as well when it ends without a choice of its own, or on a TERM, INT or HUP during a check
+(bash acts on one when the running request has ended).
+
+What the call itself can cause is a deny too, since the agent chooses its arguments: input
 that `jq` cannot read (half a surrogate pair, more levels than this version of `jq` takes, about
 256) or that is not one JSON object, and an answer of 400, 413 (over 10 MB through VerifyWise) or
 422. The script cannot know the mode of its key, so this holds for a monitor-only key too, and the
@@ -246,14 +254,15 @@ gateway has no row of a call that was never sent. PostToolUse still never blocks
   send or to check, so this is no outage. curl's `time_pretransfer` tells the cases apart: it is 0
   until the connection stands, TLS included. Connecting may take 3 s (`VW_TIMEOUT` when that is shorter).
 - A check may take `VW_TIMEOUT` plus 1 s per 10 KB of the body, up to 60 s in all.
-- While waiting for an approval, a poll without an answer is repeated until `VW_APPROVAL_WAIT` is
-  over. When the last poll was an unfinished one, the call is denied, since somebody may have decided.
-  Otherwise `VW_APPROVAL_FAIL_MODE` applies.
+- While waiting for an approval, a poll without a clear answer is repeated until `VW_APPROVAL_WAIT` is
+  over. `VW_APPROVAL_FAIL_MODE` applies only when the last poll clearly said "pending" or "expired". After
+  any other last poll, no connection, 429 and 5xx included, the call is denied, since somebody may have
+  decided. A wait of 0 asks nobody, so it is a deny.
 
 **The hook entry needs a `timeout` longer than the script can take.** Claude Code (600 s by default)
 and Cursor stop a hook that takes longer, and both then let the tool run. The longest run is 60 s
-for the check, `VW_APPROVAL_WAIT`, and one last poll of at most 60 s. The documented entries set 300;
-with a longer `VW_APPROVAL_WAIT`, use at least that plus 180.
+for the check, `VW_APPROVAL_WAIT`, and one last poll of at most 60 s. The documented entries set 300,
+which is enough for the longest wait the script takes (120 s).
 
 **What proxies answer.** `routes/virtualKeyProxy.route.ts` answers 503 when it could not connect to the
 gateway, and 504 when the connection was lost or timed out after that, on all of `/v1`. The nginx
@@ -263,7 +272,9 @@ of a request, nginx takes that for a 502 and answers 503, which follows the fail
 
 The body goes to `jq` and `curl` through standard input. It is never an argument (Linux allows
 128 KB for one, so larger writes used to go unchecked in open mode) and never a file. The script's
-messages quote neither the call nor the gateway's answer, except the reason of a deny. A
+messages quote neither the call nor the gateway's answer, except the reason of a deny. The agent key
+is no argument either, since every local user can list those: `curl` reads it as a config on standard
+input. A key with anything but letters, digits, `-` and `_` is denied, so it cannot add curl options. A
 `tool_input` that is no object is sent as `{"input": ...}`, as the Python SDK does.
 
 **Installed copies do not update themselves.** Whoever copied the script into a repository or a
@@ -299,9 +310,10 @@ Guide: `shared/user-guide-content/content/developers/connect-google-adk.ts`.
 Fail behaviour and integrity rules (`client.py`, `_core.py`):
 
 - `VW_FAIL_MODE` covers only gateway outages: no connection (`NO_CONNECTION` in `client.py`),
-  5xx / other non-200, unreadable reply, `rate_limited`, missing config. Always refused
-  regardless: any other httpx error and HTTP 408 or 504 (`check_unfinished`, "the check did not
-  finish in time or lost its connection"; the time limits are those of the script, and a call
+  429, 5xx other than 504, `rate_limited`, missing config. Always refused regardless: every other
+  answer that is no clear decision (`unclear_answer`, "unreadable answer from the gateway" or "the
+  gateway answered HTTP ..., which is no decision"), any other httpx error and HTTP 408 or 504
+  (`check_unfinished`, "the check did not finish in time or lost its connection"; the time limits are those of the script, and a call
   waits up to 60 s for one of the 100 connections of the pool), HTTP 401/403
   (`auth_rejected`, "VerifyWise rejected the agent key (revoked, expired or invalid)"), HTTP
   400/413/422 (`call_rejected`, "the gateway could not read the tool call (HTTP ...)"), an
@@ -310,6 +322,8 @@ Fail behaviour and integrity rules (`client.py`, `_core.py`):
   is ever converted, so the guardrails scan exactly what runs) and arguments that changed
   between the check and the run (`arguments_changed`; CrewAI can only record it, the tool has
   run). All logged at ERROR.
+- `VW_APPROVAL_FAIL_MODE` applies only when the last poll clearly said "pending" or "expired", as in the
+  script. `VW_APPROVAL_WAIT` has no upper bound here, since no hook timeout stops the SDK.
 - Only `/v1/mcp/approvals/<same id>/status` is polled; requests never follow redirects.
 - The result envelope (`{"output"|"error": ...}` + `"truncated": true`) is cut to 9216 bytes as
   the gateway measures it (`len(json.dumps(tool_response))`), under `MCP_RESULT_CAP_BYTES`, so

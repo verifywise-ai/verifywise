@@ -23,7 +23,7 @@ events timeline, viewable in the Activity drawer.
    # optional:
    export VW_FAIL_MODE=open   # open (default) | closed
    export VW_TIMEOUT=3        # seconds for a check, at most 60; large calls get more
-   export VW_APPROVAL_WAIT=120         # max seconds to block on human approval
+   export VW_APPROVAL_WAIT=120         # max seconds to block on human approval, at most 120
    export VW_APPROVAL_FAIL_MODE=closed # closed (default) | open, on approval timeout
    ```
 
@@ -45,8 +45,8 @@ events timeline, viewable in the Activity drawer.
    ```
 
    Keep the `timeout` (in seconds). Claude Code and Cursor stop a hook that takes longer, and
-   then **run the tool unchecked**. 300 is enough for the defaults. If you raise
-   `VW_APPROVAL_WAIT`, set it to at least `VW_APPROVAL_WAIT` + 180.
+   then **run the tool unchecked**. 300 is enough for the longest wait the script accepts
+   (`VW_APPROVAL_WAIT` + 180).
 
    The PostToolUse matcher uses `Bash|Edit|Write` because `MultiEdit` and
    `NotebookEdit` are not confirmed as PostToolUse-matchable tools in the Claude
@@ -63,13 +63,16 @@ events timeline, viewable in the Activity drawer.
 | File-write content passes guardrails | runs (exit 0) |
 | Guardrail blocks (or a mask rule matches) | blocked (exit 2), reason shown to the agent |
 | Call matches a require-approval rule | hook blocks up to `VW_APPROVAL_WAIT`; approved runs, denied blocks |
-| Approval not decided in time | `VW_APPROVAL_FAIL_MODE=closed` (default) blocks; `open` runs |
+| Approval not decided in time, or expired | `VW_APPROVAL_FAIL_MODE=closed` (default) blocks; `open` runs |
 | Gateway rate-limits the call | `VW_FAIL_MODE=open` (default) runs; `closed` blocks |
 | No connection to the gateway | `VW_FAIL_MODE=open` runs; `closed` blocks |
 | Gateway answers 429 or a 5xx other than 504 | `VW_FAIL_MODE=open` runs; `closed` blocks |
+| `VW_GATEWAY_URL` or `VW_AGENT_KEY` not set, `jq` or `curl` not found | `VW_FAIL_MODE=open` runs; `closed` blocks |
+| Any other answer that is no clear decision (empty, HTML, an unknown decision, another 2xx, a 3xx or 4xx), whatever the fail mode | blocked (exit 2); redirects are never followed |
 | Agent key revoked, expired or invalid (HTTP 401 or 403), whatever the fail mode | blocked (exit 2), also while waiting for an approval |
 | Check timed out (also HTTP 408 or 504) or lost its connection after connecting, whatever the fail mode | blocked (exit 2) |
-| Wait for an approval ends while the gateway does not finish its answers, whatever the fail mode | blocked (exit 2) |
+| Wait for an approval ends without a clear answer to the last request (no connection, 429, 5xx or anything unreadable), whatever the fail mode | blocked (exit 2) |
+| Script is stopped by a signal or ends with an error during a check, whatever the fail mode | blocked (exit 2) |
 | Call that `jq` or the gateway cannot read (HTTP 400, 413 or 422), whatever the fail mode | blocked (exit 2) |
 | PostToolUse result capture | best-effort; tool already ran, result POSTed to the gateway, never blocks |
 
@@ -78,6 +81,11 @@ A guardrail or approval rule that matches that content blocks or pauses the writ
 deleting content (an `old_string`) and the file path are not scanned.
 
 Requires `curl` and `jq` on PATH.
+
+A fail mode that is neither `open` nor `closed` counts as `closed`. `VW_TIMEOUT` and
+`VW_APPROVAL_WAIT` give their default when they are not usable numbers. The script says so on stderr.
+
+`VW_AGENT_KEY` may hold letters, digits, `-` and `_`. A key with anything else blocks every call.
 
 A call that cannot be read is no outage, so `VW_FAIL_MODE=open` does not let it run. Examples are
 input that is not valid JSON, arguments nested about 256 levels deep or more, and calls over 10 MB.
@@ -97,7 +105,8 @@ gives up earlier it should answer 504, which blocks the call. A 502 or 503 follo
 A copy of this script does not update itself. If you copied it into another repository or your
 home directory, replace that copy with the current one: older versions let calls they could not
 read or send run when `VW_FAIL_MODE=open`, including file writes over 128 KB on Linux. They also
-let calls run after a timeout or with a revoked key. Add the `timeout` to your hook entry as well.
+let calls run after a timeout, with a revoked key or on an answer that was no decision, and showed
+the agent key in the process list. Add the `timeout` to your hook entry as well.
 
 ## Correlating tool calls and model calls into one run
 
