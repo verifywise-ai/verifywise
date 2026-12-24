@@ -83,9 +83,9 @@ Applies while the store is on. It changes only what is logged, never what the mo
 
 - Every message is covered: system, user, assistant and tool, plain text, text parts and tool-call arguments. Images, audio and files are replaced by their type and size.
 - What is replaced: every match of the organization's active guardrail rules, for block rules too, and always a standard list of personal data (names, email addresses, phone numbers, card and bank numbers, IP addresses, national ids), and passwords, tokens and API keys. Placeholders use the organization's existing formats.
-- Text that could not be checked is not logged. If detection is unavailable, a rule fails or runs into its 5 second limit, or a request is over 200,000 characters (newest messages are checked first), the text in question is replaced by "[Not logged: could not be redacted]".
+- Text that could not be checked is not logged. If detection is unavailable, a rule fails or runs into its time limit, or a request is over 200,000 characters (newest messages are checked first), the text in question is replaced by "[Not logged: could not be redacted]".
 - Redaction runs in its own process with its own copy of the detection model. Guardrail scans share one thread today, and a second scan of whole conversations there would slow down every other call. The process starts once an organization uses the store, one per gateway process.
-- The chart fixes the gateway pod at 1 GiB of memory and 1 CPU. A second model may not fit, and a pod that runs out of memory takes every call with it. So the pod's limits become chart values, memory and speed are measured before anything else is built, and the deployment guide gives the values to set before the key is added. If the numbers are bad, this part of the design comes back for a decision.
+- The chart fixes the gateway pod at 1 GiB of memory and 1 CPU. A second model may not fit, and a pod that runs out of memory takes every call with it. So the pod's limits are chart values, and the deployment guide gives the values to set before the key is added: 2 CPUs and 2 GiB (see Measurements).
 - An agent sends its whole conversation again on every turn. A message already redacted with the same rules is not scanned again: the result is kept in memory for a short time, under a keyed hash of the message.
 - Redaction starts when the guardrails pass and runs next to the model call. If it is not finished when the call is recorded, it gets 5 more seconds and then the text above is stored. The call is handed to the spend writer only after that, so one slow prompt does not hold up the others; until then the budget counts the call's estimate. Usually nobody waits for this. The calls that record before they answer can: in-app chat, `/v1` calls under a hard budget or spend limit, and all calls when `SPEND_LOG_ASYNC` is off or its queue is full.
 - In-app chat redacts before it cuts to 3 messages and 2,048 characters. Its `error_message` and the `metadata` values it still stores are redacted too.
@@ -162,6 +162,24 @@ Left apart on purpose:
 - The shipped Helm chart and Compose files never give the key to the backend, the worker, the frontend or EvalServer.
 - The integration tests cover: no permission, Admin, another organization, ledger off, refusal to turn the ledger off, ledger write failing, the general proxy, and a wrong or missing key.
 - One test sends a prompt with personal data, once with a provider error, and searches every normal log table, the cache preview, the application log and the SIEM output for it. Agent Control rows and response text are left out, as in the non-goals.
+
+## Measurements (2026-12-23 and 24)
+
+**Result: a gateway pod needs 2 CPUs and 2 GiB of memory before the store is switched on.** 1 CPU is too slow and 1 GiB runs out of memory. Decision 9 stands.
+
+Measured with `AIGateway/scripts/measure_redaction.py` on the merged common code, in a container with fixed limits on a laptop. The limits were set before the numbers. Timing runs started only after a quiet minute; the table shows the median of three.
+
+| Check | Limit | 1 CPU, 2 GiB | 2 CPUs, 2 GiB |
+|---|---|---|---|
+| Peak memory, plus 50 MB | 1,638 MB (80%) | about 1,320 MB | about 1,320 MB |
+| Slowest masking of 20,000 characters, all runs | 5 s | 0.8 s | 1.4 s |
+| p95 of a live guardrail scan, without masking | | 55.9 ms | 60.3 ms |
+| p95 of a live guardrail scan, with masking | 20% slower | 85.2 ms (52% slower, fails) | 44.4 ms (no measurable slowdown) |
+
+- Single p95 values. 1 CPU without: 67.3, 49.4, 55.9; with: 262.7, 85.2, 83.3. 2 CPUs without: 56.3, 60.3, 63.1; with: 93.0, 44.4, 43.8. The 93.0 was taken at the highest load of the 2 CPU runs. The lower value with masking is noise, not a gain.
+- Memory comes from the runs with 200,000-character live scans beside the masking (1,234 to 1,270 MB). Without masking the same runs peak at about 840 MB.
+- A 200,000-character prompt takes 3.4 s to mask at 2 CPUs (median; 6.3 s at most). A prompt queued behind one waits that long too, so it can miss the 5 extra seconds and be logged as "[Not logged: could not be redacted]".
+- On a badly overloaded machine a 1 CPU pod once reached the 30 second scan limit on a 200,000-character text. Masking sets its own limit.
 
 ## Order of work
 
