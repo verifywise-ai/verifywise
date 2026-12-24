@@ -705,6 +705,19 @@ export async function updateTask(req: Request, res: Response): Promise<any> {
       return res.status(400).json(STATUS_CODE[400](translateError(req, error)));
     }
 
+    if (error instanceof ForbiddenException) {
+      await logFailure({
+        eventType: "Update",
+        description: `Permission denied: ${error.message}`,
+        functionName: "updateTask",
+        fileName: "task.ctrl.ts",
+        error: error as Error,
+        userId: req.userId!,
+        organizationId: req.organizationId!,
+      });
+      return res.status(403).json(STATUS_CODE[403](translateError(req, error)));
+    }
+
     if (error instanceof BusinessLogicException) {
       await logFailure({
         eventType: "Update",

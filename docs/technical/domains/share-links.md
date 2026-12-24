@@ -199,6 +199,10 @@ creator who lost access can still turn their link off. DELETE: the creator,
 or `organization.admin` for any link in the organization. The client disables
 Share view without `model.edit`.
 
+The list (`GET /api/shares/:resourceType/:resourceId`) returns every link of the
+resource with its `created_by`, but `share_token` and `shareable_url` only to
+the link's creator or `organization.admin`: the token is the access.
+
 ## Resource ID Semantics
 
 | resource_id | Behavior |

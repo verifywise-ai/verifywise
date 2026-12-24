@@ -1476,11 +1476,12 @@ async function executeIncrementalScan(
   const changedPathsSet = new Set(changedFiles.map((f) => f.path));
 
   // Update changed_files_count in DB
-  await updateScanProgressQuery(
+  const scanning = await updateScanProgressQuery(
     scanId,
     { status: "scanning" } as IUpdateScanProgressInput,
     ctx.organizationId,
   );
+  if (!scanning) throw new BusinessLogicException("Scan was cancelled");
   await sequelize.query(
     `UPDATE ai_detection_scans SET changed_files_count = :count WHERE id = :scanId AND organization_id = :orgId`,
     { replacements: { count: changedFiles.length, scanId, orgId: ctx.organizationId } },
@@ -1661,7 +1662,7 @@ async function executeIncrementalScan(
       ? completedAt.getTime() - progressState.startedAt.getTime()
       : undefined;
 
-    await updateScanProgressQuery(
+    const completed = await updateScanProgressQuery(
       scanId,
       {
         status: "completed",
@@ -1674,6 +1675,8 @@ async function executeIncrementalScan(
       ctx.organizationId,
       transaction,
     );
+    // Thrown inside the transaction, so the findings of a cancelled scan are rolled back.
+    if (!completed) throw new BusinessLogicException("Scan was cancelled");
 
     await transaction.commit();
     committed = true;
@@ -1726,11 +1729,12 @@ async function executeScan(
     progressState.status = "cloning";
     progressState.progress = 5;
     progressState.startedAt = startedAt;
-    await updateScanProgressQuery(
+    const cloning = await updateScanProgressQuery(
       scanId,
       { status: "cloning", started_at: startedAt },
       ctx.organizationId,
     );
+    if (!cloning) throw new BusinessLogicException("Scan was cancelled");
 
     // Fetch GitHub token for private repository support
     const githubToken = await getDecryptedGitHubToken(ctx.organizationId);
@@ -1785,6 +1789,7 @@ async function executeScan(
           { replacements: { count: changedFiles.length, scanId, orgId: ctx.organizationId } },
         );
       } catch (diffError) {
+        if (diffError instanceof BusinessLogicException) throw diffError;
         // git diff failed — fall back to full scan
         logger.warn(
           `Incremental scan git diff failed for ${owner}/${repo}, falling back to full scan:`,
@@ -1806,11 +1811,12 @@ async function executeScan(
     progressState.totalFiles = filesToScan.length;
     progressState.status = "scanning";
 
-    await updateScanProgressQuery(
+    const scanning = await updateScanProgressQuery(
       scanId,
       { status: "scanning", total_files: filesToScan.length },
       ctx.organizationId,
     );
+    if (!scanning) throw new BusinessLogicException("Scan was cancelled");
 
     // Collect findings (aggregated by pattern and finding type)
     // For model_ref findings, we also aggregate by extracted model name
@@ -1889,12 +1895,16 @@ async function executeScan(
       }
 
       // Update progress in database periodically (every 50 files - can be more frequent since local reads are fast)
-      if (i % 50 === 0) {
-        await updateScanProgressQuery(
+      if (i % 50 === 0 || i === filesToScan.length - 1) {
+        const row = await updateScanProgressQuery(
           scanId,
           { files_scanned: i + 1, findings_count: findingsMap.size },
           ctx.organizationId,
         );
+        // Another process can only cancel (or delete) the row: stop before the paid checks below.
+        if (!row || row.status === "cancelled") {
+          throw new BusinessLogicException("Scan was cancelled");
+        }
       }
     }
 
@@ -2168,7 +2178,7 @@ async function executeScan(
       const durationMs = progressState.startedAt
         ? completedAt.getTime() - progressState.startedAt.getTime()
         : undefined;
-      await updateScanProgressQuery(
+      const completed = await updateScanProgressQuery(
         scanId,
         {
           status: "completed",
@@ -2181,6 +2191,7 @@ async function executeScan(
         ctx.organizationId,
         transaction,
       );
+      if (!completed) throw new BusinessLogicException("Scan was cancelled");
 
       await transaction.commit();
       committed = true;
@@ -2230,7 +2241,7 @@ async function executeScan(
     const errorDurationMs = progressState.startedAt
       ? errorCompletedAt.getTime() - progressState.startedAt.getTime()
       : undefined;
-    await updateScanProgressQuery(
+    const written = await updateScanProgressQuery(
       scanId,
       {
         status,
@@ -2240,13 +2251,17 @@ async function executeScan(
       },
       ctx.organizationId,
     );
+    // A refused write means the row is already final: follow the row, not this run.
+    const finalStatus = written
+      ? status
+      : ((await getScanByIdQuery(scanId, ctx.organizationId))?.status ?? "cancelled");
 
-    progressState.status = status;
+    progressState.status = finalStatus;
     progressState.progress = 100;
     progressState.errorMessage = errorMessage;
 
     // Update linked repository's last_scan fields on failure too
-    updateLinkedRepositoryLastScan(scanId, status, ctx.organizationId).catch((err) => {
+    updateLinkedRepositoryLastScan(scanId, finalStatus, ctx.organizationId).catch((err) => {
       logger.error(`Failed to update repository last scan for scan ${scanId}:`, err);
     });
     void notifyAiDetectionScanFailed(scanId, ctx.organizationId);
@@ -2574,11 +2589,14 @@ export async function cancelScan(
   const cancelDurationMs = progressState?.startedAt
     ? cancelledAt.getTime() - progressState.startedAt.getTime()
     : undefined;
-  await updateScanProgressQuery(
+  const cancelled = await updateScanProgressQuery(
     scanId,
     { status: "cancelled", completed_at: cancelledAt, duration_ms: cancelDurationMs },
     ctx.organizationId,
   );
+  if (!cancelled) {
+    throw new BusinessLogicException("This scan has already finished and cannot be cancelled");
+  }
 
   return {
     id: scanId,

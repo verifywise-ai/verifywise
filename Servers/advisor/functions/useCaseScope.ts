@@ -18,7 +18,7 @@ import type { FileReader } from "../../utils/fileUpload.utils";
 import type { UseCaseOfChild } from "../../middleware/projectAccess.middleware";
 import {
   useCaseOfEuAnswer,
-  useCaseOfEuControl,
+  useCaseOfEuSubcontrol,
   useCaseOfIso27001AnnexControl,
   useCaseOfIso27001Subclause,
   useCaseOfIso42001AnnexCategory,
@@ -104,7 +104,7 @@ const configId: ChildParam = { param: "config_id", resolve: useCaseOfPmmConfig }
  * route (a monitoring cycle's stakeholder may open and answer it).
  */
 const CHILD_PARAMS: Record<string, ChildParam[]> = {
-  agent_save_eu_ai_act_control: [{ param: "control_id", resolve: useCaseOfEuControl }],
+  agent_save_eu_ai_act_control: [{ param: "subcontrol_id", resolve: useCaseOfEuSubcontrol }],
   agent_save_eu_ai_act_assessment_answer: [{ param: "question_id", resolve: useCaseOfEuAnswer }],
   agent_save_iso42001_clauses: [{ param: "clause_id", resolve: useCaseOfIso42001Subclause }],
   agent_save_iso42001_annexes: [{ param: "annex_id", resolve: useCaseOfIso42001AnnexCategory }],

@@ -151,9 +151,10 @@ export const updateAutomation = async (req: Request, res: Response) => {
     return res.status(400).json(STATUS_CODE[400]({ message: req.t!("Invalid automation ID") }));
   }
 
-  let params: Record<string, unknown>;
+  // A partial update (the on/off switch) sends no params: keep the saved ones.
+  let params: Record<string, unknown> | undefined;
   try {
-    params = parseAutomationParams(req.body.params);
+    if (req.body.params != null) params = parseAutomationParams(req.body.params);
   } catch {
     return res.status(400).json(paramsValidationError(req.t!("params must be valid JSON")));
   }

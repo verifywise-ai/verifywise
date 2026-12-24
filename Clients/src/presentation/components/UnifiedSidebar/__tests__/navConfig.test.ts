@@ -273,6 +273,9 @@ describe("NAV_GROUPS: item map", () => {
       permission: "approvalWorkflow.admin",
     });
     expect(findItem("intake").gate).toEqual({ permission: "intakeForm.edit" });
+    expect(findSub("ai-detection", "user-activity").gate).toEqual({
+      permission: "organization.admin",
+    });
     expect(findSub("ai-trust-index", "ati-settings").gate).toEqual({
       permission: "aiTrustIndex.admin",
     });

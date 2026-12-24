@@ -1,6 +1,7 @@
 import express from "express";
 const router = express.Router();
 import authenticateJWT from "../middleware/auth.middleware";
+import authorize from "../middleware/accessControl.middleware";
 import {
   createApiKey,
   listApiKeys,
@@ -57,9 +58,11 @@ router.get("/insights/users-by-department", authenticateJWT, getUsersByDepartmen
 router.get("/insights/trend", authenticateJWT, getTrend);
 
 // ─── User Activity ──────────────────────────────────────────────────────
-router.get("/users", authenticateJWT, getUsers);
-router.get("/users/:email/activity", authenticateJWT, getUserDetail);
-router.get("/departments", authenticateJWT, getDepartmentActivity);
+// Per-person usage: for whoever manages the organization, as Copilot usage results are.
+const viewUsers = authorize("organization.admin");
+router.get("/users", authenticateJWT, viewUsers, getUsers);
+router.get("/users/:email/activity", authenticateJWT, viewUsers, getUserDetail);
+router.get("/departments", authenticateJWT, viewUsers, getDepartmentActivity);
 
 // ─── Tools ──────────────────────────────────────────────────────────────
 router.get("/tools", authenticateJWT, getTools);

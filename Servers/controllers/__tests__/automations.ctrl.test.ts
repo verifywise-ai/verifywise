@@ -72,6 +72,7 @@ import {
   getAutomationStats,
   updateAutomation,
 } from "../automations.ctrl";
+import { validateUpdateAutomation } from "../../middleware/validators/automations.validator";
 import { AutomationActionParamsException } from "../../utils/automation/teamsActionParams.utils";
 
 const mockCreateAutomationQuery = createAutomationQuery as jest.MockedFunction<
@@ -550,6 +551,26 @@ describe("automations.ctrl", () => {
 
       expect(mockTransaction.rollback).toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(500);
+    });
+
+    // The list's on/off switch sends only is_active: the saved params must stay.
+    it.each([
+      ["keeps the saved params when the body has none", { is_active: false }, undefined],
+      ["keeps the saved params when they are null", { is_active: true, params: null }, undefined],
+      ["saves the params the body sends", { params: '{"daysBefore":7}' }, { daysBefore: 7 }],
+    ])("%s, through the route validator", async (_label, body, expected) => {
+      const req = createReq({ params: { id: "3" }, body });
+      const res = createRes();
+      (sequelize.transaction as any).mockResolvedValue({ commit: jest.fn(), rollback: jest.fn() });
+      mockUpdateAutomationByIdQuery.mockResolvedValue({ id: 3 } as any);
+      for (const middleware of validateUpdateAutomation) {
+        await (middleware as any)(req, res, jest.fn());
+      }
+
+      await updateAutomation(req as Request, res as Response);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(mockUpdateAutomationByIdQuery.mock.calls[0][1].params).toEqual(expected);
     });
   });
 

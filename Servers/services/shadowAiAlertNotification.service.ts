@@ -149,7 +149,8 @@ async function sendRuleAlert(
 }
 
 /**
- * Build human-readable description for the alert.
+ * Build human-readable description for the alert. It never names the person:
+ * a recipient may not be allowed to see who uses which tool.
  */
 function buildAlertDescription(rule: IShadowAiRule, context: AlertContext): string {
   switch (rule.trigger_type) {
@@ -158,13 +159,13 @@ function buildAlertDescription(rule: IShadowAiRule, context: AlertContext): stri
     case "usage_threshold_exceeded":
       return `AI tool "${context.toolName || "Unknown"}" has exceeded the usage threshold (${context.eventCount || 0} events, threshold: ${context.threshold || "N/A"}).`;
     case "sensitive_department":
-      return `AI tool usage detected in sensitive department "${context.department || "Unknown"}" by ${context.userEmail || "unknown user"}.`;
+      return `AI tool usage detected in sensitive department "${context.department || "Unknown"}".`;
     case "blocked_attempt":
-      return `An attempt to access blocked AI tool "${context.toolName || "Unknown"}" was detected from ${context.userEmail || "unknown user"}.`;
+      return `An attempt to access blocked AI tool "${context.toolName || "Unknown"}" was detected.`;
     case "risk_score_exceeded":
       return `AI tool "${context.toolName || "Unknown"}" has a risk score of ${context.riskScore || 0}, exceeding the threshold.`;
     case "new_user_detected":
-      return `New user "${context.userEmail || "Unknown"}" detected using AI tools in ${context.department || "your organization"}.`;
+      return `A new user was detected using AI tools in ${context.department || "your organization"}.`;
     default:
       return `Rule "${rule.name}" was triggered.`;
   }
@@ -176,7 +177,7 @@ export interface BatchContext {
   newToolIds: Set<number>;
   newToolNames: Map<number, string>;
   toolEventCounts: Map<number, number>;
-  toolDepartments: Map<number, Set<string>>;
+  userDepartments: Map<string, string>;
   toolEmails: Map<number, Set<string>>;
   blockedAttempts: { toolId: number; toolName: string; userEmail: string }[];
   allDepartments: Set<string>;
@@ -379,19 +380,11 @@ export async function evaluateRulesForBatch(
           if (!existingEmails.has(email)) {
             const cooldownKey = `${rule.id}:email:${email}`;
             if (recentKeys.has(cooldownKey)) continue;
-            // Find the department for this specific user from batch context
-            let userDept: string | undefined;
-            for (const [, depts] of batch.toolDepartments) {
-              if (depts.size > 0) {
-                userDept = [...depts][0];
-                break;
-              }
-            }
             triggered.push({
               rule,
               context: {
                 userEmail: email,
-                department: userDept,
+                department: batch.userDepartments.get(email),
               },
             });
           }

@@ -30,6 +30,7 @@ import { VWLink } from "../../components/Link/VWLink";
 import { PageHeaderExtended } from "../../components/Layout/PageHeaderExtended";
 import ShadowAIOnboarding from "../../components/Modals/ShadowAIOnboarding";
 import { useNavigate } from "react-router";
+import { useCan } from "../../../application/hooks/useCan";
 import { PERIOD_OPTIONS } from "./constants";
 import { palette, radiusPx } from "../../themes/palette";
 import { seriesColor } from "../../themes/chartTheme";
@@ -38,6 +39,7 @@ const DEPT_COLORS = [...palette.chart];
 
 export default function InsightsPage() {
   const navigate = useNavigate();
+  const canViewUsers = useCan("organization.admin");
   const [showOnboarding, setShowOnboarding] = useState(true);
   const [period, setPeriod] = useState("30d");
   const [loading, setLoading] = useState(true);
@@ -118,7 +120,7 @@ export default function InsightsPage() {
           title="AI users"
           value={loading ? "..." : String(summary?.total_ai_users ?? 0)}
           Icon={Users}
-          onClick={() => navigate("/shadow-ai/user-activity")}
+          onClick={canViewUsers ? () => navigate("/shadow-ai/user-activity") : undefined}
         />
         <StatCard
           title="Highest risk tool"
@@ -130,7 +132,9 @@ export default function InsightsPage() {
           title="Most active department"
           value={loading ? "..." : (summary?.most_active_department ?? "—")}
           Icon={Building2}
-          onClick={() => navigate("/shadow-ai/user-activity/departments")}
+          onClick={
+            canViewUsers ? () => navigate("/shadow-ai/user-activity/departments") : undefined
+          }
         />
       </Box>
 

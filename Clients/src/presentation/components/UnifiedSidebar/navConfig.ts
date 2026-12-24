@@ -109,6 +109,7 @@ export const NAV_GROUPS: NavGroup[] = [
             path: "/shadow-ai/user-activity/users",
             section: "Shadow AI",
             matchPrefixes: ["/shadow-ai/user-activity"],
+            gate: { permission: "organization.admin" },
           },
           {
             id: "ai-tools",

@@ -43,11 +43,25 @@ class UpsertRiskSettingBody(BaseModel):
 
 
 class AcceptSuggestionBody(BaseModel):
-    pass  # no body required beyond path param
+    """The accept form's fields; each one left out comes from the suggestion."""
+
+    risk_name: Optional[str] = None
+    risk_description: Optional[str] = None
+    severity: Optional[str] = None
+    mitigation_plan: Optional[str] = None
 
 
 class DismissSuggestionBody(BaseModel):
-    dismiss_reason: str
+    dismiss_reason: Optional[str] = None
+
+
+# Suggestion severity -> (risks.severity, risks.current_risk_level)
+RISK_ENUMS_BY_SEVERITY = {
+    "critical": ("Catastrophic", "Very high risk"),
+    "high": ("Major", "High risk"),
+    "medium": ("Moderate", "Medium risk"),
+    "low": ("Minor", "Low risk"),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -134,15 +148,25 @@ async def get_suggestions_route(
 
 
 @router.post("/suggestions/{suggestion_id}/accept")
-async def accept_suggestion_route(suggestion_id: int, request: Request):
+async def accept_suggestion_route(
+    suggestion_id: int,
+    request: Request,
+    body: Optional[AcceptSuggestionBody] = None,
+):
     """
     Accept a risk suggestion.
 
     Creates a row in the ``risks`` table and then marks the suggestion as
-    accepted, linking it to the newly created risk.
+    accepted, linking it to the newly created risk (admin only).
     """
+    require_admin(request)
     org_id = get_org_id(request)
     user_id = get_user_id(request)
+    body = body or AcceptSuggestionBody()
+    if body.severity is not None and body.severity not in RISK_ENUMS_BY_SEVERITY:
+        raise HTTPException(status_code=400, detail="Unknown severity")
+    if body.risk_name and len(body.risk_name) > 255:
+        raise HTTPException(status_code=400, detail="risk_name is longer than 255 characters")
 
     # Fetch the suggestion first so we can populate the risks row
     suggestions = await get_suggestions(org_id)
@@ -156,19 +180,17 @@ async def accept_suggestion_route(suggestion_id: int, request: Request):
             detail="Suggestion not found or is not in pending state",
         )
 
-    # Map AI Gateway severity to risk level vocabulary
-    severity_to_level = {
-        "critical": "Very High",
-        "high": "High",
-        "medium": "Medium",
-        "low": "Low",
-    }
-    current_risk_level = severity_to_level.get(
-        (suggestion.get("severity") or "medium").lower(), "Medium"
+    # A saved severity override can be any text, so fall back to medium.
+    severity, current_risk_level = RISK_ENUMS_BY_SEVERITY.get(
+        body.severity or suggestion["severity"], RISK_ENUMS_BY_SEVERITY["medium"]
     )
 
     # Use a single db session for the INSERT + UPDATE
     async with get_db() as db:
+        # risks has row level security.
+        await db.execute(
+            text("SELECT set_config('app.current_org', :org, true)"), {"org": str(org_id)}
+        )
         # 1. Insert into risks table
         risk_result = await db.execute(
             text(
@@ -186,7 +208,7 @@ async def accept_suggestion_route(suggestion_id: int, request: Request):
                     :risk_name,
                     :risk_description,
                     :severity,
-                    :risk_category,
+                    '{Operational risk}',
                     :mitigation_plan,
                     'Not Started',
                     :current_risk_level,
@@ -196,11 +218,14 @@ async def accept_suggestion_route(suggestion_id: int, request: Request):
                 """
             ),
             {
-                "risk_name": suggestion["title"],
-                "risk_description": suggestion["description"],
-                "severity": suggestion.get("severity", "medium"),
-                "risk_category": "{AI Governance}",  # pg array literal
-                "mitigation_plan": suggestion.get("suggested_mitigation") or "",
+                "risk_name": (body.risk_name or "").strip() or suggestion["title"],
+                "risk_description": suggestion["description"]
+                if body.risk_description is None
+                else body.risk_description,
+                "severity": severity,
+                "mitigation_plan": (suggestion.get("suggested_mitigation") or "")
+                if body.mitigation_plan is None
+                else body.mitigation_plan,
                 "current_risk_level": current_risk_level,
                 "organization_id": org_id,
             },
@@ -218,7 +243,7 @@ async def accept_suggestion_route(suggestion_id: int, request: Request):
                     reviewed_at      = NOW(),
                     accepted_risk_id = :accepted_risk_id
                 WHERE id = :id
-                  AND org_id = :org_id
+                  AND organization_id = :org_id
                   AND status = 'pending'
                 RETURNING *
                 """
@@ -230,14 +255,14 @@ async def accept_suggestion_route(suggestion_id: int, request: Request):
                 "org_id": org_id,
             },
         )
-        await db.commit()
-
         updated = update_result.mappings().first()
         if not updated:
+            # Leaving without a commit drops the risk inserted above.
             raise HTTPException(
                 status_code=409,
                 detail="Suggestion was already reviewed by another user",
             )
+        await db.commit()
 
         return {
             "suggestion": dict(updated),
@@ -253,19 +278,17 @@ async def dismiss_suggestion_route(
     body: DismissSuggestionBody,
     request: Request,
 ):
-    """Dismiss a risk suggestion with a required reason."""
+    """Dismiss a risk suggestion, with an optional reason (admin only)."""
+    require_admin(request)
     org_id = get_org_id(request)
     user_id = get_user_id(request)
-
-    if not body.dismiss_reason or not body.dismiss_reason.strip():
-        raise HTTPException(status_code=400, detail="dismiss_reason is required")
 
     updated = await update_suggestion_status(
         org_id=org_id,
         suggestion_id=suggestion_id,
         status="dismissed",
         reviewed_by=user_id,
-        dismiss_reason=body.dismiss_reason.strip(),
+        dismiss_reason=(body.dismiss_reason or "").strip() or None,
     )
     if not updated:
         raise HTTPException(

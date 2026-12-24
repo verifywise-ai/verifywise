@@ -6,19 +6,29 @@ import {
   countSubControlsEUByProjectId,
   countAnswersEUByProjectId,
   updateControlEUByIdQuery,
+  updateSubcontrolEUByIdQuery,
   updateQuestionEUByIdQuery,
+  deriveControlStatus,
+  getSiblingSubcontrolsEUQuery,
 } from "../../utils/eu.utils";
+import { updateProjectUpdatedByIdQuery } from "../../utils/project.utils";
+import { sanitizeUserHtml } from "../../utils/sanitization.utils";
+import { hasPendingApprovalQuery } from "../../utils/approvalRequest.utils";
+import { useCaseOfEuSubcontrol } from "../../utils/useCaseOfChild.utils";
+import { userHasPermission } from "../../utils/userPermission.utils";
+import { actingRequesterId } from "./actingRequester";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { sequelize } from "../../database/db";
+import type { Request } from "express";
 import logger from "../../utils/logger/fileLogger";
 
-// --- Helper: resolve project_id to projects_frameworks.id for EU AI Act (framework_id=1) ---
+// --- Helper: resolve project_id to projects_frameworks.id for EU AI Act (1) or EU AI Act (organization) (29) ---
 const getProjectFrameworkId = async (
   projectId: number,
   organizationId: number,
 ): Promise<number> => {
   const result = (await sequelize.query(
-    `SELECT id FROM projects_frameworks WHERE organization_id = :organizationId AND project_id = :project_id AND framework_id = 1`,
+    `SELECT id FROM projects_frameworks WHERE organization_id = :organizationId AND project_id = :project_id AND framework_id IN (1, 29)`,
     { replacements: { organizationId, project_id: projectId } },
   )) as [{ id: number }[], number];
   if (!result[0] || result[0].length === 0) {
@@ -147,25 +157,72 @@ const getEuAiActComplianceProgress = async (
 
 // --- Write Tools ---
 
+/** The refusals of PATCH /eu-ai-act/saveControls, for the requester. */
+const euControlRefusal = async (
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<string | null> => {
+  if (!(await userHasPermission(organizationId, actingRequesterId(params), "framework.edit"))) {
+    return "Your role does not allow changing framework controls";
+  }
+  const projectId = await useCaseOfEuSubcontrol(
+    Number(params.subcontrol_id) || 0,
+    organizationId,
+    {} as Request,
+  );
+  return projectId && (await hasPendingApprovalQuery(projectId, "use_case", organizationId))
+    ? "This use case has a pending approval request. Controls cannot be modified until the approval process is complete."
+    : null;
+};
+
 const agentSaveEuAiActControl = createWriteToolFn({
   toolName: "agent_save_eu_ai_act_control",
   warningLevel: "warning",
   descriptionFn: (params) =>
-    `Update EU AI Act control #${params.control_id} in project #${params.project_id} — status: ${params.status}`,
+    `Update EU AI Act subcontrol #${params.subcontrol_id} in project #${params.project_id} — status: ${params.status}`,
+  precheckFn: euControlRefusal,
+  // The writes of saveControls: status and text live on the subcontrol, the control's follows.
   executeFn: async (params, organizationId) => {
+    const refusal = await euControlRefusal(params, organizationId);
+    if (refusal) return { success: false, message: refusal };
+
+    const subcontrolId = Number(params.subcontrol_id) || 0;
+    const changedBy = actingRequesterId(params) ?? null;
     const transaction = await sequelize.transaction();
     try {
-      const controlId = params.control_id as number;
-      const updateData: any = {};
-      if (params.status !== undefined) updateData.status = params.status;
-      if (params.notes !== undefined) updateData.implementation_details = params.notes;
+      const siblings = () =>
+        getSiblingSubcontrolsEUQuery(subcontrolId, organizationId, transaction);
+      const [subcontrol] = await siblings();
+      if (!subcontrol) throw new Error(`Subcontrol #${subcontrolId} not found`);
+      const controlId = subcontrol.control_id;
 
-      await updateControlEUByIdQuery(controlId, updateData, organizationId, transaction);
+      await updateSubcontrolEUByIdQuery(
+        subcontrolId,
+        {
+          status: params.status as "Waiting" | "In progress" | "Done" | undefined,
+          implementation_details:
+            typeof params.notes === "string" ? sanitizeUserHtml(params.notes) : undefined,
+        },
+        [],
+        [],
+        [],
+        organizationId,
+        transaction,
+        changedBy,
+      );
+      await updateControlEUByIdQuery(
+        controlId,
+        { status: deriveControlStatus((await siblings()).map((s) => s.status)) },
+        organizationId,
+        transaction,
+        changedBy,
+      );
+      await updateProjectUpdatedByIdQuery(controlId, "controls", organizationId, transaction);
       await transaction.commit();
       return {
-        id: controlId,
+        id: subcontrolId,
         updated: true,
-        message: "EU AI Act control updated successfully",
+        message: "EU AI Act subcontrol updated successfully",
       };
     } catch (error) {
       await transaction.rollback();

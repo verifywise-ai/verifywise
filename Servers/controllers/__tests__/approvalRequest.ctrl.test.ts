@@ -497,6 +497,39 @@ describe("approvalRequest.ctrl", () => {
       expect(mockCreateApprovalRequestQuery).not.toHaveBeenCalled();
     });
 
+    it("refuses an ai_action request with 400: only the AI advisor files them", async () => {
+      const mockTransaction = { commit: jest.fn(), rollback: jest.fn() };
+      (sequelize.transaction as any).mockResolvedValue(mockTransaction);
+      const req = createReq({
+        body: {
+          request_name: "harmless",
+          workflow_id: 1,
+          entity_type: "ai_action",
+          entity_data: { tool_name: "agent_delete_task", input_params: { task_id: 1 } },
+        },
+      });
+      const res = createRes();
+
+      await createApprovalRequest(req as Request, res as Response);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        message: "Bad Request",
+        data: {
+          errors: [
+            {
+              field: "entity_type",
+              message: "AI action requests can only be filed by the AI advisor",
+              location: "body",
+            },
+          ],
+        },
+      });
+      expect(mockTransaction.rollback).toHaveBeenCalled();
+      expect(mockGetApprovalWorkflowByIdQuery).not.toHaveBeenCalled();
+      expect(mockCreateApprovalRequestQuery).not.toHaveBeenCalled();
+    });
+
     it("returns 400 when the create fails validation", async () => {
       const req = createReq({
         body: { request_name: "Test Request", workflow_id: 1, entity_id: "e1" },

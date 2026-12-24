@@ -28,6 +28,7 @@ import Toggle from "../../../components/Inputs/Toggle";
 import TabBar from "../../../components/TabBar";
 import { PageHeaderExtended } from "../../../components/Layout/PageHeaderExtended";
 import { apiServices } from "../../../../infrastructure/api/networkServices";
+import { useAuth } from "../../../../application/hooks/useAuth";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
 import palette from "../../../themes/palette";
@@ -245,6 +246,8 @@ export default function AIGatewaySettingsPage() {
   const cardSx = useCardSx();
   const { tab: urlTab } = useParams<{ tab: string }>();
   const navigate = useNavigate();
+  // The gateway checks the role itself for these actions, not a permission.
+  const canManageRisks = useAuth().userRoleName === "Admin";
   const VALID_TABS = TABS.map((t) => t.value);
   const activeTab = urlTab && VALID_TABS.includes(urlTab) ? urlTab : "api-keys";
   const [apiKeys, setApiKeys] = useState<any[]>([]);
@@ -376,8 +379,8 @@ export default function AIGatewaySettingsPage() {
     setRiskError(null);
     try {
       const [settingsRes, suggestionsRes] = await Promise.all([
-        apiServices.get<Record<string, any>>("/ai-gateway/risk-settings").catch(() => null),
-        apiServices.get<Record<string, any>>("/ai-gateway/risk-suggestions").catch(() => null),
+        apiServices.get<Record<string, any>>("/ai-gateway/risk/settings").catch(() => null),
+        apiServices.get<Record<string, any>>("/ai-gateway/risk/suggestions").catch(() => null),
       ]);
       if (settingsRes?.data) {
         setRiskSettings(settingsRes.data?.settings || settingsRes.data);
@@ -589,7 +592,7 @@ export default function AIGatewaySettingsPage() {
     try {
       await Promise.all(
         riskSettings.map((s) =>
-          apiServices.put(`/ai-gateway/risk-settings/${s.condition_id}`, {
+          apiServices.put(`/ai-gateway/risk/settings/${s.condition_id}`, {
             is_enabled: s.is_enabled,
             threshold: s.threshold,
             severity_override: s.severity_override,
@@ -608,9 +611,7 @@ export default function AIGatewaySettingsPage() {
     setDetecting(true);
     setDetectResult("");
     try {
-      const res = await apiServices.post<Record<string, any>>(
-        "/ai-gateway/risk-suggestions/detect",
-      );
+      const res = await apiServices.post<Record<string, any>>("/ai-gateway/risk/detect");
       const count = res?.data?.new_suggestions_count ?? res?.data?.data?.new_suggestions ?? 0;
       setDetectResult(
         count > 0
@@ -642,7 +643,7 @@ export default function AIGatewaySettingsPage() {
     if (!acceptTarget) return;
     setAcceptSubmitting(true);
     try {
-      await apiServices.post(`/ai-gateway/risk-suggestions/${acceptTarget.id}/accept`, {
+      await apiServices.post(`/ai-gateway/risk/suggestions/${acceptTarget.id}/accept`, {
         risk_name: acceptForm.risk_name,
         risk_description: acceptForm.risk_description,
         severity: acceptForm.severity,
@@ -669,7 +670,7 @@ export default function AIGatewaySettingsPage() {
     if (!dismissTarget) return;
     setDismissSubmitting(true);
     try {
-      await apiServices.post(`/ai-gateway/risk-suggestions/${dismissTarget.id}/dismiss`, {
+      await apiServices.post(`/ai-gateway/risk/suggestions/${dismissTarget.id}/dismiss`, {
         dismiss_reason: dismissReason,
       });
       setDismissModalOpen(false);
@@ -1273,12 +1274,12 @@ export default function AIGatewaySettingsPage() {
                           variant="outlined"
                           icon={<Play size={14} strokeWidth={1.5} />}
                           onClick={handleRunDetection}
-                          isDisabled={detecting}
+                          isDisabled={detecting || !canManageRisks}
                         />
                         <CustomizableButton
                           text={riskSettingsSaving ? "Saving..." : "Save settings"}
                           onClick={handleSaveRiskSettings}
-                          isDisabled={riskSettingsSaving || !riskSettingsDirty}
+                          isDisabled={riskSettingsSaving || !riskSettingsDirty || !canManageRisks}
                         />
                       </Stack>
                     </Stack>
@@ -1406,7 +1407,7 @@ export default function AIGatewaySettingsPage() {
                                   .slice(0, 4)
                                   .map(
                                     ([k, v]) =>
-                                      `${k.replace(/_/g, " ")}: ${Array.isArray(v) ? v.join(", ") : v}`,
+                                      `${k.replace(/_/g, " ")}: ${Array.isArray(v) ? v.map((x) => x?.name ?? x?.provider ?? x).join(", ") : v}`,
                                   )
                                   .join(" \u00b7 ")}
                               </Typography>
@@ -1418,11 +1419,13 @@ export default function AIGatewaySettingsPage() {
                                 variant="outlined"
                                 icon={<X size={14} strokeWidth={1.5} />}
                                 onClick={() => openDismissModal(s)}
+                                isDisabled={!canManageRisks}
                               />
                               <CustomizableButton
                                 text="Accept as risk"
                                 icon={<Check size={14} strokeWidth={1.5} />}
                                 onClick={() => openAcceptModal(s)}
+                                isDisabled={!canManageRisks}
                               />
                             </Stack>
                           </Stack>

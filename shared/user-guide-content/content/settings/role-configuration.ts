@@ -246,7 +246,7 @@ export const roleConfigurationContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Permissions are grouped by area, such as Use cases, Risks or Groups. Each row shows the permission and a short description of what it covers. A new role starts with every permission set to Deny.',
+      text: 'Permissions are grouped by area, such as Use cases, Risks or Groups. Each row shows the permission and a short description of what it covers. A new role starts with every permission set to Deny. If you are not an Admin, you can only allow permissions that your own role has. Permissions that are already allowed on the role can stay allowed.',
     },
     {
       type: 'ordered-list',

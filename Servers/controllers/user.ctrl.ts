@@ -944,7 +944,7 @@ async function confirmMfaSetup(req: Request, res: Response): Promise<Response> {
   const { mfaSetupToken, code } = req.body ?? {};
   try {
     const result = await confirmForcedMfaSetup(mfaSetupToken, code);
-    if (result.status === "invalid_token") {
+    if (result.status === "invalid_token" || result.status === "already_enabled") {
       return res.status(401).json(STATUS_CODE[401](req.t!("Invalid token")));
     }
     if (result.status === "token_expired") {

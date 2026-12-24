@@ -5,7 +5,7 @@
  */
 
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Navigate, useLocation, useNavigate } from "react-router";
 import {
   Stack,
   Typography,
@@ -21,6 +21,7 @@ import {
   TableFooter,
   Box,
   useTheme,
+  CircularProgress,
 } from "@mui/material";
 import TabContext from "@mui/lab/TabContext";
 import { ArrowLeft, Mail, Building2, Users, Activity, TrendingUp } from "lucide-react";
@@ -53,6 +54,8 @@ import {
 } from "./constants";
 import { palette, radiusPx } from "../../themes/palette";
 import useFormattedDate from "../../../application/hooks/useFormattedDate";
+import { useCan, usePermissionsSettled } from "../../../application/hooks/useCan";
+import { useTranslation } from "../../../application/hooks/useTranslation";
 import { pageOfLabel } from "../../components/Table/pageOfLabel";
 
 interface UserDetailData {
@@ -81,7 +84,23 @@ const BASE_TABS = [
 
 const DEPT_PER_PAGE = 10;
 
+/** Per-person usage: only for whoever manages the organization, as the server enforces. */
 export default function UserActivityPage() {
+  const { t } = useTranslation();
+  const settled = usePermissionsSettled();
+  const canView = useCan("organization.admin");
+  if (!settled) {
+    return (
+      <Box sx={{ display: "flex", justifyContent: "center", p: "16px" }}>
+        <CircularProgress size={24} aria-label={t("Loading")} />
+      </Box>
+    );
+  }
+  if (!canView) return <Navigate to="/shadow-ai/insights" replace />;
+  return <UserActivity />;
+}
+
+function UserActivity() {
   const formatDate = useFormattedDate();
   const location = useLocation();
   const navigate = useNavigate();

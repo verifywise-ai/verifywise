@@ -406,16 +406,23 @@ async def assign_label(
     label_name: str,
     version_id: int,
     assigned_by: Optional[int] = None,
-) -> dict:
+) -> Optional[dict]:
+    """None, and nothing written, unless the version is this prompt's and the
+    prompt is this organization's."""
     async with get_db() as db:
+        # The casts: a bare parameter in a SELECT list is typed as text.
         result = await db.execute(
             text("""
                 INSERT INTO ai_gateway_prompt_labels
                     (organization_id, prompt_id, label_name, version_id, assigned_by, assigned_at)
-                VALUES
-                    (:org_id, :prompt_id, :label_name, :version_id, :assigned_by, NOW())
+                SELECT p.organization_id, v.prompt_id, CAST(:label_name AS varchar), v.id,
+                       CAST(:assigned_by AS integer), NOW()
+                FROM ai_gateway_prompt_versions v
+                JOIN ai_gateway_prompts p ON p.id = v.prompt_id
+                WHERE v.id = :version_id AND v.prompt_id = :prompt_id AND p.organization_id = :org_id
                 ON CONFLICT (prompt_id, label_name)
                 DO UPDATE SET
+                    organization_id = EXCLUDED.organization_id,
                     version_id  = EXCLUDED.version_id,
                     assigned_by = EXCLUDED.assigned_by,
                     assigned_at = NOW()
@@ -431,7 +438,7 @@ async def assign_label(
         )
         await db.commit()
         row = result.mappings().fetchone()
-        return dict(row) if row else {}
+        return dict(row) if row else None
 
 
 async def remove_label(org_id: int, prompt_id: int, label_name: str) -> bool:

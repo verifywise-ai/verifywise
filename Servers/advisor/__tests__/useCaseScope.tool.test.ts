@@ -14,7 +14,7 @@ jest.mock("../../utils/userPermission.utils", () => ({
   getUserRoleInOrganization: jest.fn(),
 }));
 jest.mock("../../utils/useCaseOfChild.utils", () => ({
-  useCaseOfEuControl: jest.fn(),
+  useCaseOfEuSubcontrol: jest.fn(),
   useCaseOfEuAnswer: jest.fn(),
   useCaseOfIso42001Subclause: jest.fn(),
   useCaseOfIso42001AnnexCategory: jest.fn(),
@@ -39,7 +39,7 @@ type AsyncMock = jest.Mock<(...args: any[]) => Promise<any>>;
 const writeAccess = projectUtils.getProjectAccessQuery as unknown as AsyncMock;
 const readAccess = projectUtils.getProjectReadAccessQuery as unknown as AsyncMock;
 const roleOf = userPermission.getUserRoleInOrganization as unknown as AsyncMock;
-const euControl = child.useCaseOfEuControl as unknown as AsyncMock;
+const euSubcontrol = child.useCaseOfEuSubcontrol as unknown as AsyncMock;
 const cycle = pmm.useCaseOfPmmCycle as unknown as AsyncMock;
 const stakeholder = pmm.isStakeholderOfPmmCycle as unknown as AsyncMock;
 
@@ -91,27 +91,27 @@ describe("useCaseRefusalForTool", () => {
   });
 
   it("checks the use case of a child row the tool names", async () => {
-    euControl.mockResolvedValue(30);
+    euSubcontrol.mockResolvedValue(30);
     writeAccess.mockResolvedValue("denied");
 
     const refusal = await useCaseRefusalForTool(
       "agent_save_eu_ai_act_control",
-      { control_id: 5, _userId: 9 },
+      { subcontrol_id: 5, _userId: 9 },
       ORG,
       true,
     );
 
-    expect(euControl).toHaveBeenCalledWith(5, ORG, expect.anything());
+    expect(euSubcontrol).toHaveBeenCalledWith(5, ORG, expect.anything());
     expect(writeAccess).toHaveBeenCalledWith(30, VIEWER, ORG);
     expect(refusal).toBe("You do not have access to use case 30");
   });
 
   it("refuses a child row of another use case than the one named", async () => {
-    euControl.mockResolvedValue(30);
+    euSubcontrol.mockResolvedValue(30);
 
     const refusal = await useCaseRefusalForTool(
       "agent_save_eu_ai_act_control",
-      { project_id: 12, control_id: 5, _userId: 9 },
+      { project_id: 12, subcontrol_id: 5, _userId: 9 },
       ORG,
       true,
     );
@@ -120,16 +120,16 @@ describe("useCaseRefusalForTool", () => {
   });
 
   it("answers not found for a child row outside the organization", async () => {
-    euControl.mockResolvedValue(null);
+    euSubcontrol.mockResolvedValue(null);
 
     expect(
       await useCaseRefusalForTool(
         "agent_save_eu_ai_act_control",
-        { control_id: 5, _userId: 9 },
+        { subcontrol_id: 5, _userId: 9 },
         ORG,
         true,
       ),
-    ).toBe("control_id 5 not found");
+    ).toBe("subcontrol_id 5 not found");
   });
 
   it("lets a cycle's stakeholder submit without use case access", async () => {
@@ -165,7 +165,7 @@ describe("useCaseRefusalForTool", () => {
 
   it("ignores ids a tool does not map, and tools that name no use case", async () => {
     expect(
-      await useCaseRefusalForTool("get_x", { control_id: 5, limit: 3 }, ORG, false),
+      await useCaseRefusalForTool("get_x", { subcontrol_id: 5, limit: 3 }, ORG, false),
     ).toBeNull();
     expect(readAccess).not.toHaveBeenCalled();
   });

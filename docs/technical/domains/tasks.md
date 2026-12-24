@@ -294,6 +294,8 @@ WHERE organization_id = :orgId
 
 ## Soft Delete Pattern
 
+Setting `status: "Deleted"` through `PUT /tasks/:id` follows the delete rule (creator or Admin, else 403).
+
 Tasks use soft delete for audit trail preservation:
 
 ```typescript

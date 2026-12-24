@@ -189,7 +189,7 @@ export async function ingestShadowAiEvents(
     // Track data for rule evaluation
     const newToolIds = new Set<number>();
     const newToolNames = new Map<number, string>();
-    const toolDepartments = new Map<number, Set<string>>();
+    const userDepartments = new Map<string, string>();
     const toolEmails = new Map<number, Set<string>>();
     const blockedAttempts: { toolId: number; toolName: string; userEmail: string }[] = [];
     const allDepartments = new Set<string>();
@@ -277,10 +277,9 @@ export async function ingestShadowAiEvents(
         }
         toolUserSets.get(toolId)!.add(normalized.user_email);
 
-        // Track departments and emails per tool for rule evaluation
+        // Track each user's department and the emails per tool for rule evaluation
         if (normalized.department) {
-          if (!toolDepartments.has(toolId)) toolDepartments.set(toolId, new Set());
-          toolDepartments.get(toolId)!.add(normalized.department);
+          userDepartments.set(normalized.user_email, normalized.department);
         }
         if (!toolEmails.has(toolId)) toolEmails.set(toolId, new Set());
         toolEmails.get(toolId)!.add(normalized.user_email);
@@ -334,7 +333,7 @@ export async function ingestShadowAiEvents(
         newToolIds,
         newToolNames,
         toolEventCounts,
-        toolDepartments,
+        userDepartments,
         toolEmails,
         blockedAttempts,
         allDepartments,

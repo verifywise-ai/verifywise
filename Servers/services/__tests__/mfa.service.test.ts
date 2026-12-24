@@ -19,6 +19,7 @@ jest.mock("../../utils/jwt.utils", () => ({
 }));
 
 import {
+  confirmForcedMfaSetup,
   confirmTotpEnrollment,
   evaluateLoginMfa,
   startForcedMfaSetup,
@@ -44,7 +45,7 @@ describe("mfa.service", () => {
 
   it("stages an encrypted pending secret on enrollment and activates only after a valid code", async () => {
     (setPendingTotpSecret as jest.Mock).mockResolvedValue(undefined as never);
-    const enrollment = await startTotpEnrollment(7, "admin@example.com");
+    const enrollment = (await startTotpEnrollment(7, "admin@example.com"))!;
     const stored = (setPendingTotpSecret as jest.Mock).mock.calls[0][1] as string;
     expect(stored).not.toContain(enrollment.secret);
     expect(decrypt(stored)).toBe(enrollment.secret);
@@ -53,7 +54,7 @@ describe("mfa.service", () => {
       totp_enabled: false,
       totp_pending_secret_encrypted: stored,
     } as never);
-    (activateTotp as jest.Mock).mockResolvedValue(undefined as never);
+    (activateTotp as jest.Mock).mockResolvedValue(true as never);
 
     const code = "000000"; // invalid code
     expect(await confirmTotpEnrollment(7, code)).toEqual({ status: "invalid_code" });
@@ -170,5 +171,50 @@ describe("mfa.service", () => {
       { adminEnforcementEnabled: true, gracePeriodMs: 1000 },
     );
     expect(decision).toEqual({ action: "setup_required" });
+  });
+
+  describe("an account that already has MFA", () => {
+    // RFC 6238 Appendix B test vector, not a credential.
+    const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"; // nosemgrep: generic.secrets.security.detected-generic-secret.detected-generic-secret
+    const enabled = {
+      totp_enabled: true,
+      totp_secret_encrypted: encrypt(secret),
+      totp_pending_secret_encrypted: encrypt(secret),
+    };
+    const validCode = async () => (await import("otplib")).authenticator.generate(secret);
+
+    it("does not stage a new secret", async () => {
+      (getUserMfaRecord as jest.Mock).mockResolvedValue(enabled as never);
+
+      expect(await startTotpEnrollment(7, "a@b.com")).toBeNull();
+      expect(setPendingTotpSecret).not.toHaveBeenCalled();
+    });
+
+    it("does not activate a pending secret, from a session or from a setup token", async () => {
+      (getUserMfaRecord as jest.Mock).mockResolvedValue(enabled as never);
+      (getTokenPayload as jest.Mock).mockReturnValue({
+        id: 7,
+        type: "mfa_setup",
+        expire: Date.now() + 60_000,
+      });
+      (getUserByIdQuery as jest.Mock).mockResolvedValue({ id: 7, email: "a@b.com" } as never);
+      const code = await validCode();
+
+      expect(await confirmTotpEnrollment(7, code)).toEqual({ status: "already_enabled" });
+      expect(await confirmForcedMfaSetup("t", code)).toEqual({ status: "already_enabled" });
+      expect(activateTotp).not.toHaveBeenCalled();
+    });
+
+    it("reports it when MFA became active while confirming", async () => {
+      (getUserMfaRecord as jest.Mock).mockResolvedValue({
+        ...enabled,
+        totp_enabled: false,
+      } as never);
+      (activateTotp as jest.Mock).mockResolvedValue(false as never);
+
+      expect(await confirmTotpEnrollment(7, await validCode())).toEqual({
+        status: "already_enabled",
+      });
+    });
   });
 });

@@ -18,6 +18,8 @@ interface ShadowAISidebarProps {
   toolsCount?: number;
   alertsCount?: number;
   recentTools?: RecentTool[];
+  /** The user may see per-person usage. */
+  showUsers?: boolean;
   /** The Copilot usage extension is on and the user may open its page. */
   showCopilot?: boolean;
   onToolClick?: (toolId: number) => void;
@@ -29,6 +31,7 @@ export default function ShadowAISidebar({
   toolsCount = 0,
   alertsCount = 0,
   recentTools = [],
+  showUsers = false,
   showCopilot = false,
   onToolClick,
 }: ShadowAISidebarProps) {
@@ -39,12 +42,16 @@ export default function ShadowAISidebar({
       value: "insights",
       icon: <BarChart3 size={16} strokeWidth={1.5} />,
     },
-    {
-      id: "users",
-      label: "User activity",
-      value: "users",
-      icon: <Users size={16} strokeWidth={1.5} />,
-    },
+    ...(showUsers
+      ? [
+          {
+            id: "users",
+            label: "User activity",
+            value: "users",
+            icon: <Users size={16} strokeWidth={1.5} />,
+          },
+        ]
+      : []),
     {
       id: "tools",
       label: "AI tools",

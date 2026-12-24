@@ -121,6 +121,23 @@ export async function createApprovalRequest(req: Request, res: Response): Promis
       return res.status(401).json(STATUS_CODE[401](req.t!("Unauthorized")));
     }
 
+    // Only the advisor files AI actions, server-side: an approved one runs the
+    // tool its entity_data names.
+    if (entity_type === EntityType.AI_ACTION) {
+      await transaction.rollback();
+      return res.status(400).json(
+        STATUS_CODE[400]({
+          errors: [
+            {
+              field: "entity_type",
+              message: req.t!("AI action requests can only be filed by the AI advisor"),
+              location: "body",
+            },
+          ],
+        }),
+      );
+    }
+
     // Policy requests come only from submit for approval, which checks the
     // policy's status, the usable workflow and that nothing is pending. A
     // request made here could approve a policy on any workflow.

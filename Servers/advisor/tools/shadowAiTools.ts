@@ -1,3 +1,5 @@
+import { SHADOW_AI_TRIGGER_TYPES } from "../../domain.layer/interfaces/i.shadowAi";
+
 export const toolsDefinition: any[] = [
   {
     type: "function",
@@ -209,7 +211,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "agent_create_shadow_ai_alert_rule",
       description:
-        "Create a new alert rule for Shadow AI monitoring. Rules trigger notifications when specified conditions are met (e.g., new tool detected, high-risk usage). Requires user confirmation before executing.",
+        "Create a new alert rule for Shadow AI monitoring. When the rule fires, the person who asked for it is notified in the app and by email. Requires user confirmation before executing.",
       parameters: {
         type: "object",
         properties: {
@@ -219,17 +221,18 @@ export const toolsDefinition: any[] = [
           },
           condition: {
             type: "string",
-            description:
-              "The trigger type/condition for the rule (e.g., 'new_tool_detected', 'high_risk_usage', 'usage_threshold').",
+            enum: [...SHADOW_AI_TRIGGER_TYPES],
+            description: "What the rule watches for.",
           },
           threshold: {
             type: "number",
-            description: "Optional numeric threshold for the condition.",
+            description:
+              "usage_threshold_exceeded: total events of a tool (default 100). risk_score_exceeded: minimum risk score, 1 to 100 (default 70). Ignored by the other conditions.",
           },
-          notification_channels: {
+          departments: {
             type: "array",
             items: { type: "string" },
-            description: "Optional list of notification channels (e.g., 'email', 'in_app').",
+            description: "Department names to watch. Required for sensitive_department.",
           },
         },
         required: ["name", "condition"],

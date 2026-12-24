@@ -15,6 +15,11 @@ export const userActivityContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
+      text: 'Only an Admin, or a custom role with permission to manage the organization, can open this page. The same applies to the Top users list on a tool and to user email addresses in the alert history. Other users do not see the menu entry.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
       text: 'Only traffic that matched an AI tool when it was ingested counts here. A user appears only if some of their traffic matched an AI tool. A prompt is a POST request to an AI tool.',
     },
     {

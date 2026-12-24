@@ -160,8 +160,8 @@ const RolesTab: React.FC = () => {
           allowed: matrix[entry.key] ?? false,
         })),
       });
-    } catch {
-      setSaveError("Could not save the permissions. Please try again.");
+    } catch (error) {
+      setSaveError(roleErrorMessage(error, "Could not save the permissions. Please try again."));
     }
   };
 

@@ -40,6 +40,7 @@ import {
   updateRuleQuery,
   deleteRuleQuery,
   getAlertHistoryQuery,
+  withoutAlertUsers,
 } from "../utils/shadowAiRules.utils";
 import {
   getSyslogConfigsQuery,
@@ -73,6 +74,7 @@ import {
   startLifecycleForModel,
 } from "../extensions/model-lifecycle/modelLifecycle.service";
 import { isRuleActionList } from "../utils/shadowAiRuleActions.utils";
+import { requestHasPermission } from "../utils/rolePermissions.utils";
 const FILE_NAME = "shadowAi.ctrl.ts";
 
 // ─── Helpers ────────────────────────────────────────────────────────────
@@ -517,9 +519,10 @@ export async function getToolById(req: Request, res: Response) {
       return res.status(404).json(STATUS_CODE[404](req.t!("Tool not found")));
     }
 
+    const mayViewUsers = await requestHasPermission(req, "organization.admin");
     const [departments, topUsers] = await Promise.all([
       getToolDepartmentsQuery(organizationId, toolId),
-      getToolTopUsersQuery(organizationId, toolId),
+      mayViewUsers ? getToolTopUsersQuery(organizationId, toolId) : [],
     ]);
 
     await logSuccess({
@@ -1048,6 +1051,9 @@ export async function getAlertHistory(req: Request, res: Response) {
       limit: parsePageLimit(req.query.limit as string, 20),
       ruleId: req.query.ruleId ? parseInt(req.query.ruleId as string, 10) : undefined,
     });
+    if (!(await requestHasPermission(req, "organization.admin"))) {
+      data.alerts = withoutAlertUsers(data.alerts);
+    }
     await logSuccess({
       eventType: "Read",
       description: "alert history fetched",

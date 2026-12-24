@@ -2392,3 +2392,16 @@ export const subcontrolsBelongToControlQuery = async (
   );
   return rows[0]?.n === ids.length;
 };
+
+/** Every subcontrol of the control that holds this one; none when there is no such subcontrol. */
+export const getSiblingSubcontrolsEUQuery = async (
+  subcontrolId: number,
+  organizationId: number,
+  transaction: Transaction,
+) =>
+  sequelize.query<{ control_id: number; status: ComplianceStatus | null }>(
+    `SELECT s.control_id, s.status FROM subcontrols_eu s
+      JOIN subcontrols_eu own ON own.control_id = s.control_id AND own.organization_id = s.organization_id
+      WHERE own.organization_id = :organizationId AND own.id = :subcontrolId`,
+    { replacements: { organizationId, subcontrolId }, type: QueryTypes.SELECT, transaction },
+  );

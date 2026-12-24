@@ -7,9 +7,11 @@ import {
   getGovernanceSummaryQuery,
   getAIDetectionStatsQuery,
   createScanQuery,
-  updateScanProgressQuery,
 } from "../../utils/aiDetection.utils";
-import { updateFindingGovernanceStatus } from "../../services/aiDetection.service";
+import { cancelScan, updateFindingGovernanceStatus } from "../../services/aiDetection.service";
+import { getUserRoleInOrganization } from "../../utils/userPermission.utils";
+import { roleInfoHasPermission } from "../../utils/rolePermissions.utils";
+import { actingRequesterId } from "./actingRequester";
 import { getRepositoryByIdQuery } from "../../utils/aiDetectionRepository.utils";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { sequelize } from "../../database/db";
@@ -267,7 +269,7 @@ const agentStartAiDetectionScan = createWriteToolFn({
           repository_owner: repo.repository_owner,
           repository_name: repo.repository_name,
           status: "pending",
-          triggered_by: (params._userId as number) || 0,
+          triggered_by: actingRequesterId(params) ?? 0,
           repository_id: repositoryId,
           triggered_by_type: "manual",
           scan_mode: scanType as "full" | "incremental",
@@ -296,33 +298,21 @@ const agentCancelAiDetectionScan = createWriteToolFn({
   toolName: "agent_cancel_ai_detection_scan",
   warningLevel: "warning",
   descriptionFn: (params) => `Cancel AI Detection scan #${params.scan_id}`,
+  // As POST /ai-detection/scans/:scanId/cancel, for the requester: aiDetection.edit, own scan or Admin.
   executeFn: async (params, organizationId) => {
-    const scanId = params.scan_id as number;
-
-    // Verify the scan exists and is cancellable
-    const scan = await getScanByIdQuery(scanId, organizationId);
-    if (!scan) {
-      throw new Error(`Scan with ID ${scanId} not found`);
+    const userId = actingRequesterId(params);
+    const role = await getUserRoleInOrganization(organizationId, userId);
+    if (
+      !userId ||
+      !role ||
+      !(await roleInfoHasPermission(organizationId, role, "aiDetection.edit"))
+    ) {
+      return {
+        success: false,
+        message: "Scan not cancelled: your role does not allow managing AI detection scans.",
+      };
     }
-
-    const cancellableStatuses = ["pending", "cloning", "scanning"];
-    if (!cancellableStatuses.includes(scan.status)) {
-      throw new Error(
-        `Scan #${scanId} cannot be cancelled — current status is "${scan.status}". Only pending, cloning, or scanning scans can be cancelled.`,
-      );
-    }
-
-    await updateScanProgressQuery(
-      scanId,
-      { status: "cancelled" as any, completed_at: new Date() },
-      organizationId,
-    );
-
-    return {
-      id: scanId,
-      status: "cancelled",
-      message: "Scan cancelled successfully",
-    };
+    return cancelScan(params.scan_id as number, { userId, role: role.name, organizationId });
   },
 });
 

@@ -1,6 +1,6 @@
 # EvalServer — Python LLM Evaluation Service
 
-> **Last Updated:** 2026-12-12
+> **Last Updated:** 2026-12-24
 
 ---
 
@@ -9,6 +9,8 @@
 Uses `search_path` for queries (unqualified `llm_evals_*` table names). Alembic runs with `search_path` set to `verifywise` (`src/database/migrations/env.py`), so an unqualified `organizations(id)` / `users(id)` in DDL resolves to `verifywise.*`. Migration `e20260319200000` re-pointed the original `public.*` FKs to `verifywise.*`; new tables follow that (e.g. `llm_evals_reports`, `llm_evals_org_settings`).
 
 **Per-organization settings:** `llm_evals_org_settings` (one row per org). `arena_enabled` NULL means never set; the effective value is then "org has Arena comparisons", and the first read that finds it on saves `true`. Every `/deepeval/arena/*` route returns 403 while it is off (`controllers/org_settings.py`). `PUT /deepeval/settings/arena` needs `x-can-manage-org-settings: true`, which only the Node proxy sets, from the caller's `organization.admin` permission.
+
+**Dataset paths:** a dataset path that comes from a client is opened only through `resolve_dataset_path(path, organization_id)` (`src/utils/dataset_paths.py`): built-in datasets and the caller's own uploads (`data/uploads/{organization_id}/...`, or the organization's old tenant hash folder). Anything else raises `ValueError`.
 
 ---
 

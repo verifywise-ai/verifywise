@@ -194,8 +194,11 @@ def builtin_agent_config() -> Dict[str, Any]:
 
 
 @pytest.fixture
-def custom_path_config(tmp_path: Path) -> Dict[str, Any]:
-    """Custom dataset on disk via dataset.path (absolute, single-turn)."""
+def custom_path_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Dict[str, Any]:
+    """Custom dataset on disk via dataset.path (single-turn)."""
+    from utils import dataset_paths
+
+    monkeypatch.setattr(dataset_paths, "_safe_evalmodule_data_root", lambda: tmp_path)
     file_path = tmp_path / "custom_dataset.json"
     payload = [
         {"id": "c1", "prompt": "P1", "expected_output": "E1"},
@@ -204,8 +207,71 @@ def custom_path_config(tmp_path: Path) -> Dict[str, Any]:
     ]
     file_path.write_text(json.dumps(payload), encoding="utf-8")
     cfg = _base_config()
-    cfg["dataset"] = {"path": str(file_path)}
+    cfg["dataset"] = {"path": file_path.name}
     return cfg
+
+
+# --------------------------------------------------------------------------- #
+# Dataset path access: the same cases for every place that opens a dataset     #
+# --------------------------------------------------------------------------- #
+
+# Formatted with dataset_roots' values. Organization 1 is the caller.
+ALLOWED_DATASET_PATHS = [
+    ("data/uploads/1/own.json", "own"),
+    ("data/uploads/{hash1}/old.json", "old"),
+    ("chatbot/builtin.json", "builtin"),
+    ("data/datasets/chatbot/builtin.json", "builtin"),
+]
+REFUSED_DATASET_PATHS = [
+    "data/uploads/2/theirs.json",
+    "data/uploads/{hash2}/theirs.json",
+    "{uploads}/2/theirs.json",
+    "{uploads}/1/own.json",
+    "{root}/outside.json",
+    "../outside.json",
+    "data/uploads/1/../2/theirs.json",
+    "data/uploads/./2/theirs.json",
+    "data/uploads/1",
+]
+
+
+@pytest.fixture(params=["local", "docker"])
+def dataset_roots(request, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Dict[str, str]:
+    """
+    A throwaway datasets folder and uploads folder, laid out as in development or
+    as in the Docker image. Returns the values the path lists are formatted with.
+    """
+    from controllers import deepeval_arena
+    from scripts.migrate_to_shared_schema import get_tenant_hash
+    from utils import dataset_paths
+
+    if request.param == "local":
+        data = tmp_path / "EvaluationModule" / "data"
+        datasets, uploads = data / "datasets", data / "uploads"
+    else:
+        datasets, uploads = tmp_path / "app" / "datasets", tmp_path / "app" / "data" / "uploads"
+
+    values = {
+        "root": str(tmp_path),
+        "uploads": str(uploads),
+        "hash1": get_tenant_hash(1),
+        "hash2": get_tenant_hash(2),
+    }
+    files = {
+        datasets / "chatbot" / "builtin.json": "builtin",
+        uploads / "1" / "own.json": "own",
+        uploads / values["hash1"] / "old.json": "old",
+        uploads / "2" / "theirs.json": "theirs",
+        uploads / values["hash2"] / "theirs.json": "theirs",
+        tmp_path / "outside.json": "outside",
+    }
+    for file_path, prompt in files.items():
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.write_text(json.dumps([{"prompt": prompt}]), encoding="utf-8")
+
+    monkeypatch.setattr(dataset_paths, "_safe_evalmodule_data_root", lambda: datasets)
+    monkeypatch.setattr(dataset_paths, "_get_uploads_root", lambda: uploads)
+    return values
 
 
 @pytest.fixture

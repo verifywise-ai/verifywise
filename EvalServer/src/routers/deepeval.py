@@ -132,12 +132,12 @@ async def list_datasets():
     return await list_deepeval_datasets_controller()
 
 @router.get("/datasets/read")
-async def read_dataset(path: str):
+async def read_dataset(path: str, request: Request):
     """
     Read and return the JSON content of a dataset file by relative path.
     Example: /deepeval/datasets/read?path=chatbot/chatbot_basic.json
     """
-    return await read_deepeval_dataset_controller(path)
+    return await read_deepeval_dataset_controller(path, _get_organization_id(request))
 
 @router.get("/datasets/uploads")
 async def list_uploaded_datasets(request: Request):

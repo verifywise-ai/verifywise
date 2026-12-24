@@ -36,6 +36,9 @@ export async function enrollMfaHandler(req: Request, res: Response): Promise<Res
       return res.status(404).json(STATUS_CODE[404](req.t!("User not found")));
     }
     const result = await startTotpEnrollment(user.id!, user.email);
+    if (!result) {
+      return res.status(400).json(STATUS_CODE[400](req.t!("MFA is already enabled")));
+    }
     return res.status(200).json(STATUS_CODE[200](result));
   } catch (error) {
     logger.error("❌ Error in enrollMfaHandler:", error);
@@ -46,6 +49,9 @@ export async function enrollMfaHandler(req: Request, res: Response): Promise<Res
 export async function confirmMfaEnrollmentHandler(req: Request, res: Response): Promise<Response> {
   try {
     const result = await confirmTotpEnrollment(req.userId!, req.body?.code);
+    if (result.status === "already_enabled") {
+      return res.status(400).json(STATUS_CODE[400](req.t!("MFA is already enabled")));
+    }
     if (result.status === "not_pending") {
       return res
         .status(400)

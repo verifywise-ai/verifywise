@@ -2,6 +2,7 @@ import { useLocation, useNavigate } from "react-router";
 import { AppModule } from "../../../application/redux/ui/uiSlice";
 import { useAuth } from "../../../application/hooks/useAuth";
 import { useCopilotAccess } from "../../../application/hooks/useCopilotAccess";
+import { useCan } from "../../../application/hooks/useCan";
 import { isGlobalPath } from "../../../application/utils/appModule";
 import { useEvalsSidebarContextSafe } from "../../../application/contexts/EvalsSidebar.context";
 import { useAIDetectionSidebarContextSafe } from "../../../application/contexts/AIDetectionSidebar.context";
@@ -57,6 +58,7 @@ export function ContextSidebar({
   const navigate = useNavigate();
   const { isSuperAdmin } = useAuth();
   const { canOpen: canOpenCopilot } = useCopilotAccess();
+  const canViewShadowAiUsers = useCan("organization.admin");
 
   // On Settings and Event tracker the module's sidebar stays, but none of its
   // pages is open: nothing is selected, and its items leave the global page.
@@ -196,6 +198,7 @@ export function ContextSidebar({
           toolsCount={shadowAiSidebarContext?.toolsCount ?? 0}
           alertsCount={shadowAiSidebarContext?.alertsCount ?? 0}
           recentTools={shadowAiSidebarContext?.recentTools ?? []}
+          showUsers={canViewShadowAiUsers}
           showCopilot={canOpenCopilot}
           onToolClick={(toolId) => navigate(`/shadow-ai/tools/${toolId}`)}
         />

@@ -377,7 +377,7 @@ async def _drain_response(response):
 
 
 async def test_all_seven_callers_pass_vertex(pipeline, monkeypatch):
-    request = SimpleNamespace(headers={}, state=SimpleNamespace(organization_id=1))
+    request = SimpleNamespace(headers={}, state=SimpleNamespace(organization_id=1, user_id=1, role="Admin"))
     await proxy_router._handle_completion(1, dict(VK), dict(ENDPOINT), MESSAGES, {}, 0, 0)
     await _drain_response(await proxy_router._handle_stream(1, dict(VK), dict(ENDPOINT), MESSAGES, {}, 0, 0))
     await proxy_router.proxy_embeddings(request, proxy_router.ProxyEmbeddingRequest(model="v", input="a"))

@@ -276,23 +276,27 @@ export const getShareLinksForResource = async (req: Request, res: Response) => {
     );
     logger.debug(`✅ Fetched ${shareLinks.length} share links`);
 
+    const isOrgAdmin = await requestHasPermission(req, "organization.admin");
     const baseUrl = frontendBaseUrl();
     const response = shareLinks.map((link) => {
       const shareable_url = `${baseUrl}/shared/${link.resource_type}s/${link.share_token}`;
       const is_valid =
         link.is_enabled && (!link.expires_at || new Date() <= new Date(link.expires_at));
 
+      // The token is the access: only whoever may manage the link gets it.
+      const mayManage = isOrgAdmin || link.created_by === req.userId;
+
       return {
         id: link.id,
-        share_token: link.share_token,
+        ...(mayManage && { share_token: link.share_token, shareable_url }),
         resource_type: link.resource_type,
         resource_id: link.resource_id,
+        created_by: link.created_by,
         settings: link.settings,
         is_enabled: link.is_enabled,
         expires_at: link.expires_at,
         created_at: link.created_at,
         updated_at: link.updated_at,
-        shareable_url,
         warnings: shareLinkWarningMessages(req, link),
         is_valid,
       };

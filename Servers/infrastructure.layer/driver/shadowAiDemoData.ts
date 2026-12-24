@@ -401,6 +401,117 @@ function buildEmployeePool(): Employee[] {
 }
 
 // ---------------------------------------------------------------------------
+// Rules and alert history (shared by insert and delete)
+// ---------------------------------------------------------------------------
+
+const DEMO_RULES = [
+  {
+    name: "New AI tool alert",
+    description: "Fires when a previously unseen AI tool is detected in network traffic.",
+    trigger_type: "new_tool_detected",
+    trigger_config: {},
+    actions: [{ type: "send_alert" }],
+  },
+  {
+    name: "High risk tool alert",
+    description: "Fires when a detected tool has a risk score above the configured threshold.",
+    trigger_type: "risk_score_exceeded",
+    trigger_config: { risk_score_min: 70 },
+    actions: [{ type: "send_alert" }],
+  },
+  {
+    name: "Sensitive department usage",
+    description: "Fires when employees in sensitive departments use shadow AI tools.",
+    trigger_type: "sensitive_department",
+    trigger_config: { departments: ["Finance", "Legal", "HR"] },
+    actions: [{ type: "send_alert" }],
+  },
+];
+
+const DEMO_ALERTS = [
+  {
+    trigger_type: "new_tool_detected",
+    rule_name: "New AI tool alert",
+    trigger_data: {
+      tool_name: "Cursor",
+      vendor: "Anysphere",
+      first_user: "liam.thompson@acmecorp.com",
+    },
+    days_ago: 22,
+  },
+  {
+    trigger_type: "new_tool_detected",
+    rule_name: "New AI tool alert",
+    trigger_data: {
+      tool_name: "Bolt.new",
+      vendor: "StackBlitz",
+      first_user: "leo.stewart@acmecorp.com",
+    },
+    days_ago: 14,
+  },
+  {
+    trigger_type: "new_tool_detected",
+    rule_name: "New AI tool alert",
+    trigger_data: {
+      tool_name: "Perplexity",
+      vendor: "Perplexity AI",
+      first_user: "henry.wright@acmecorp.com",
+    },
+    days_ago: 9,
+  },
+  {
+    trigger_type: "risk_score_exceeded",
+    rule_name: "High risk tool alert",
+    trigger_data: {
+      tool_name: "DALL-E",
+      risk_score: 85,
+      threshold: 70,
+    },
+    days_ago: 18,
+  },
+  {
+    trigger_type: "risk_score_exceeded",
+    rule_name: "High risk tool alert",
+    trigger_data: {
+      tool_name: "Midjourney",
+      risk_score: 72,
+      threshold: 70,
+    },
+    days_ago: 11,
+  },
+  {
+    trigger_type: "sensitive_department",
+    rule_name: "Sensitive department usage",
+    trigger_data: {
+      user_email: "nathan.green@acmecorp.com",
+      department: "Finance",
+      tool_name: "ChatGPT",
+    },
+    days_ago: 20,
+  },
+  {
+    trigger_type: "sensitive_department",
+    rule_name: "Sensitive department usage",
+    trigger_data: {
+      user_email: "caleb.baker@acmecorp.com",
+      department: "Legal",
+      tool_name: "Claude AI",
+    },
+    days_ago: 7,
+  },
+  {
+    trigger_type: "sensitive_department",
+    rule_name: "Sensitive department usage",
+    trigger_data: {
+      user_email: "aaron.nelson@acmecorp.com",
+      department: "HR",
+      tool_name: "Gemini",
+    },
+    days_ago: 3,
+  },
+];
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
@@ -473,9 +584,11 @@ export async function insertShadowAiDemoData(
     return;
   }
 
-  // Idempotent: skip if tools already seeded for this organization
+  // Idempotent: skip if the organization has tools with traffic, seeded or real. A demo
+  // tool that outlived a delete (it has an owner or a link) has none and is seeded again.
   const existing = await sequelize.query<{ count: string }>(
-    `SELECT COUNT(*)::text AS count FROM shadow_ai_tools WHERE organization_id = :organizationId`,
+    `SELECT COUNT(*)::text AS count FROM shadow_ai_tools
+     WHERE organization_id = :organizationId AND total_events > 0`,
     { type: QueryTypes.SELECT, transaction, replacements: { organizationId } },
   );
   if (parseInt(existing[0].count) > 0) {
@@ -502,6 +615,10 @@ export async function insertShadowAiDemoData(
         (:organizationId, :name, :vendor, :domains, :status, :risk_score, :first_detected_at, :last_seen_at,
          :total_users, :total_events, :trains_on_data, :soc2_certified, :gdpr_compliant,
          :data_residency, :sso_support, :encryption_at_rest, NOW(), NOW())
+       ON CONFLICT (organization_id, name) DO UPDATE
+       SET total_users = EXCLUDED.total_users, total_events = EXCLUDED.total_events,
+           data_residency = EXCLUDED.data_residency, sso_support = EXCLUDED.sso_support,
+           encryption_at_rest = EXCLUDED.encryption_at_rest, created_at = EXCLUDED.created_at
        RETURNING id`,
       {
         type: QueryTypes.SELECT,
@@ -731,7 +848,8 @@ export async function insertShadowAiDemoData(
     await sequelize.query(
       `INSERT INTO shadow_ai_monthly_rollups
         (organization_id, rollup_month, tool_id, department, unique_users, total_events, post_events, blocked_events, created_at)
-       VALUES (:organizationId, :rollup_month, :tool_id, :department, :unique_users, :total_events, :post_events, :blocked_events, NOW())`,
+       VALUES (:organizationId, :rollup_month, :tool_id, :department, :unique_users, :total_events, :post_events, :blocked_events, NOW())
+       ON CONFLICT DO NOTHING`,
       {
         replacements: {
           organizationId,
@@ -752,36 +870,15 @@ export async function insertShadowAiDemoData(
 
   const ruleIdMap = new Map<string, number>();
 
-  const rules = [
-    {
-      name: "New AI tool alert",
-      description: "Fires when a previously unseen AI tool is detected in network traffic.",
-      trigger_type: "new_tool_detected",
-      trigger_config: {},
-      actions: [{ type: "send_alert" }],
-    },
-    {
-      name: "High risk tool alert",
-      description: "Fires when a detected tool has a risk score above the configured threshold.",
-      trigger_type: "risk_score_exceeded",
-      trigger_config: { risk_score_min: 70 },
-      actions: [{ type: "send_alert" }],
-    },
-    {
-      name: "Sensitive department usage",
-      description: "Fires when employees in sensitive departments use shadow AI tools.",
-      trigger_type: "sensitive_department",
-      trigger_config: { departments: ["Finance", "Legal", "HR"] },
-      actions: [{ type: "send_alert" }],
-    },
-  ];
-
-  for (const rule of rules) {
+  for (const rule of DEMO_RULES) {
+    // A demo rule in use outlives a delete, so it can already be here
     const [inserted] = await sequelize.query<{ id: number }>(
       `INSERT INTO shadow_ai_rules
         (organization_id, name, description, is_active, trigger_type, trigger_config, actions, created_by, created_at, updated_at)
-       VALUES
-        (:organizationId, :name, :description, false, :trigger_type, :trigger_config, :actions, :created_by, NOW(), NOW())
+       SELECT
+        :organizationId, :name, :description, false, :trigger_type, :trigger_config, :actions, :created_by, NOW(), NOW()
+       WHERE NOT EXISTS (SELECT 1 FROM shadow_ai_rules
+                         WHERE organization_id = :organizationId AND name = :name)
        RETURNING id`,
       {
         type: QueryTypes.SELECT,
@@ -798,95 +895,12 @@ export async function insertShadowAiDemoData(
       },
     );
 
-    ruleIdMap.set(rule.trigger_type, inserted.id);
+    if (inserted) ruleIdMap.set(rule.trigger_type, inserted.id);
   }
 
   // ---- 6. Insert alert history ----
 
-  const alerts = [
-    {
-      trigger_type: "new_tool_detected",
-      rule_name: "New AI tool alert",
-      trigger_data: {
-        tool_name: "Cursor",
-        vendor: "Anysphere",
-        first_user: "liam.thompson@acmecorp.com",
-      },
-      days_ago: 22,
-    },
-    {
-      trigger_type: "new_tool_detected",
-      rule_name: "New AI tool alert",
-      trigger_data: {
-        tool_name: "Bolt.new",
-        vendor: "StackBlitz",
-        first_user: "leo.stewart@acmecorp.com",
-      },
-      days_ago: 14,
-    },
-    {
-      trigger_type: "new_tool_detected",
-      rule_name: "New AI tool alert",
-      trigger_data: {
-        tool_name: "Perplexity",
-        vendor: "Perplexity AI",
-        first_user: "henry.wright@acmecorp.com",
-      },
-      days_ago: 9,
-    },
-    {
-      trigger_type: "risk_score_exceeded",
-      rule_name: "High risk tool alert",
-      trigger_data: {
-        tool_name: "DALL-E",
-        risk_score: 85,
-        threshold: 70,
-      },
-      days_ago: 18,
-    },
-    {
-      trigger_type: "risk_score_exceeded",
-      rule_name: "High risk tool alert",
-      trigger_data: {
-        tool_name: "Midjourney",
-        risk_score: 72,
-        threshold: 70,
-      },
-      days_ago: 11,
-    },
-    {
-      trigger_type: "sensitive_department",
-      rule_name: "Sensitive department usage",
-      trigger_data: {
-        user_email: "nathan.green@acmecorp.com",
-        department: "Finance",
-        tool_name: "ChatGPT",
-      },
-      days_ago: 20,
-    },
-    {
-      trigger_type: "sensitive_department",
-      rule_name: "Sensitive department usage",
-      trigger_data: {
-        user_email: "caleb.baker@acmecorp.com",
-        department: "Legal",
-        tool_name: "Claude AI",
-      },
-      days_ago: 7,
-    },
-    {
-      trigger_type: "sensitive_department",
-      rule_name: "Sensitive department usage",
-      trigger_data: {
-        user_email: "aaron.nelson@acmecorp.com",
-        department: "HR",
-        tool_name: "Gemini",
-      },
-      days_ago: 3,
-    },
-  ];
-
-  for (const alert of alerts) {
+  for (const alert of DEMO_ALERTS) {
     const ruleId = ruleIdMap.get(alert.trigger_type);
     const firedAt = new Date(now.getTime() - alert.days_ago * 24 * 60 * 60 * 1000);
 
@@ -912,7 +926,9 @@ export async function insertShadowAiDemoData(
 }
 
 // ---------------------------------------------------------------------------
-// DELETE — wipe every shadow AI table so no artifacts remain
+// DELETE: only what the seeder wrote, matched by the seeder's own constants.
+// What the organization created or received for real stays. API keys, syslog
+// sources, rule recipients and settings are never seeded, so never deleted.
 // ---------------------------------------------------------------------------
 
 export async function deleteShadowAiDemoData(
@@ -924,32 +940,83 @@ export async function deleteShadowAiDemoData(
     return;
   }
 
-  // Delete in FK-safe order (children before parents).
-  // We delete only rows for this organization.
-  const tables = [
-    "shadow_ai_alert_history",
-    "shadow_ai_rule_notifications",
-    "shadow_ai_rules",
-    "shadow_ai_monthly_rollups",
-    "shadow_ai_daily_rollups",
-    "shadow_ai_events",
-    "shadow_ai_tools",
-    // Also clean config tables to leave zero artifacts
-    "shadow_ai_api_keys",
-    "shadow_ai_syslog_config",
-    // shadow_ai_settings is NOT deleted: the seeder never writes it, and the
-    // row holds the organization's own saved settings (retention periods,
-    // rate limit), created on its first save.
-  ];
+  const emails = buildEmployeePool().map((e) => e.email);
+  const run = (sql: string, more: Record<string, unknown> = {}) =>
+    sequelize.query(sql, { replacements: { organizationId, emails, ...more }, transaction });
 
-  for (const table of tables) {
-    try {
-      await sequelize.query(`DELETE FROM ${table} WHERE organization_id = :organizationId`, {
-        replacements: { organizationId },
-        transaction,
-      });
-    } catch {
-      // Table may not exist — safe to skip
-    }
+  // The whole payload must match: real alerts carry other keys
+  await run(
+    `DELETE FROM shadow_ai_alert_history
+     WHERE organization_id = :organizationId AND trigger_data IN (:payloads)`,
+    { payloads: DEMO_ALERTS.map((a) => JSON.stringify(a.trigger_data)) },
+  );
+
+  // A rule switched on, given recipients or with real alerts is in use
+  for (const rule of DEMO_RULES) {
+    await run(
+      `DELETE FROM shadow_ai_rules r
+       WHERE r.organization_id = :organizationId AND r.name = :name
+         AND r.description = :description AND r.trigger_type = :trigger_type
+         AND r.trigger_config = :trigger_config AND r.is_active = false
+         AND NOT EXISTS (SELECT 1 FROM shadow_ai_rule_notifications n
+                         WHERE n.organization_id = :organizationId AND n.rule_id = r.id)
+         AND NOT EXISTS (SELECT 1 FROM shadow_ai_alert_history h
+                         WHERE h.organization_id = :organizationId AND h.rule_id = r.id)`,
+      { ...rule, trigger_config: JSON.stringify(rule.trigger_config) },
+    );
+  }
+
+  // Before the tools: seeded monthly rows share their tool's created_at. Ones the monthly
+  // job rebuilt since do not, and stay on a tool that stays; nothing reads that table.
+  await run(
+    `DELETE FROM shadow_ai_monthly_rollups m USING shadow_ai_tools t
+     WHERE m.organization_id = :organizationId AND t.organization_id = :organizationId
+       AND t.id = m.tool_id AND t.name IN (:names) AND t.sso_support IS NOT NULL
+       AND m.created_at = t.created_at`,
+    { names: TOOLS.map((t) => t.name) },
+  );
+  await run(
+    `DELETE FROM shadow_ai_daily_rollups
+     WHERE organization_id = :organizationId AND user_email IN (:emails)`,
+  );
+  await run(
+    `DELETE FROM shadow_ai_events
+     WHERE organization_id = :organizationId AND user_email IN (:emails)`,
+  );
+
+  // Ingestion reuses a seeded tool by name, so the name alone proves nothing.
+  // Only the seeder sets sso_support, and only real traffic raises total_events.
+  for (const tool of TOOLS) {
+    const seeded = { name: tool.name, events: tool.total_events };
+    await run(
+      `DELETE FROM shadow_ai_tools t
+       WHERE t.organization_id = :organizationId AND t.name = :name
+         AND t.sso_support IS NOT NULL AND t.total_events <= :events
+         AND t.governance_owner_id IS NULL AND t.model_inventory_id IS NULL
+         AND t.risk_entry_id IS NULL
+         AND NOT EXISTS (SELECT 1 FROM shadow_ai_events e
+                         WHERE e.organization_id = :organizationId AND e.detected_tool_id = t.id)
+         AND NOT EXISTS (SELECT 1 FROM shadow_ai_daily_rollups d
+                         WHERE d.organization_id = :organizationId AND d.tool_id = t.id)
+         AND NOT EXISTS (SELECT 1 FROM ai_apps a
+                         WHERE a.organization_id = :organizationId AND a.shadow_ai_tool_id = t.id
+                           AND a.is_demo IS NOT TRUE)`,
+      seeded,
+    );
+    // A tool that stays is real now: take off it what only the seeder writes
+    await run(
+      `UPDATE shadow_ai_tools t
+       SET total_events = GREATEST(t.total_events - :events, 0),
+           total_users = (SELECT COUNT(*) FROM (
+               SELECT e.user_email FROM shadow_ai_events e
+               WHERE e.organization_id = :organizationId AND e.detected_tool_id = t.id
+               UNION
+               SELECT d.user_email FROM shadow_ai_daily_rollups d
+               WHERE d.organization_id = :organizationId AND d.tool_id = t.id) people),
+           sso_support = NULL, encryption_at_rest = NULL, data_residency = NULL,
+           updated_at = NOW()
+       WHERE t.organization_id = :organizationId AND t.name = :name AND t.sso_support IS NOT NULL`,
+      seeded,
+    );
   }
 }

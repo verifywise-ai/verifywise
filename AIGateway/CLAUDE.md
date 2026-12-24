@@ -1,6 +1,6 @@
 # AIGateway — LLM Gateway Service
 
-> **Last Updated:** 2026-12-23
+> **Last Updated:** 2026-12-24
 
 ---
 
@@ -181,6 +181,20 @@ Call parameters: `llm_service` accepts only the names in `MODEL_PARAMS` as model
 A streamed `/v1/chat/completions` call writes its spend row and settles the budget reservation in the generator's cleanup. When the client disconnects, the server cancels the response task and with it every await in that cleanup, so the two writes run in a task of their own (`finish_detached` in `services/detached.py`, shared with the in-app routes; `wait_for_stream_accounting` drains them at shutdown and in tests). A cut-off stream never receives the provider's usage chunk: its row carries `metadata.client_aborted: true`, tokens and cost estimated from the prompt plus the text streamed so far (`calculate_stream_cost`; the prompt is charged even when nothing was streamed yet; cost 0 on a custom server), and status 200, so a user pressing stop does not count as an error. Any new accounting for a stream must go through `finish_detached`, never a bare `await` in the `finally`. A client that leaves before the body generator first runs (Starlette cancels it, or the first send fails) never reaches that `finally`: `_AccountedStream` settles such a stream after the response; the generator is what calls the provider, so nothing was sent and the whole estimate is released (cost 0). A non-streamed chat or embedding call cancelled while it waits for the provider was sent, and the provider usually finishes it, so `_settle_cancelled` keeps its whole estimate like a timeout (`client_aborted` + `cost_estimated`, `keep_estimate` on the spend limits): settling at the prompt alone would let a client that always disconnects run up output the caps never see. Either way no budget or spend limit keeps a reservation nobody settles.
 
 Endpoint models are stored as `<provider>/<model>` with the prefix once. LiteLLM lists many models with the prefix already, so the endpoint form and `utils/endpoint_model.normalize_endpoint_model` (applied on create and update) never add it twice.
+
+---
+
+## Prompts
+
+`POST /internal/prompts/test` (the prompt editor's test chat, compare and test datasets) goes through `tenant_stream_completion` with `use_endpoint_prompt=False`: role access, the rate limit, guardrails, budget, spend log and fallback apply as in the Playground, but the endpoint's own prompt template and system prompt are not added. A refusal arrives as an SSE `error` event.
+
+A prompt label is written only when the version belongs to the prompt and the prompt to the organization (`crud.prompts.assign_label`, one statement); otherwise the route answers 404. `tests/test_prompt_ownership_db.py` runs only with `PROMPTS_TEST_DB_NAME`.
+
+---
+
+## Risk suggestions
+
+`services/risk_conditions.py` and `routers/risk.py` (`/internal/risk`). Eight conditions read the spend, guardrail, budget, key and endpoint tables of one organization; `POST /risk/detect` (the daily backend job, or an Admin) stores one pending suggestion per detected condition, with the saved threshold and severity override applied. A condition that fails is logged and reported as `Evaluation failed`; the others still run. Accept and dismiss are Admin only; accept writes `risks`, so it sets `app.current_org` for the row-level security on that table. `tests/test_risk_conditions_db.py` runs only with `RISK_TEST_DB_NAME`.
 
 ---
 

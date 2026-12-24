@@ -91,13 +91,16 @@ export interface IShadowAiModelPattern {
 
 // ─── Rules ───────────────────────────────────────────────────────────
 
-export type ShadowAiTriggerType =
-  | "new_tool_detected"
-  | "usage_threshold_exceeded"
-  | "sensitive_department"
-  | "blocked_attempt"
-  | "risk_score_exceeded"
-  | "new_user_detected";
+export const SHADOW_AI_TRIGGER_TYPES = [
+  "new_tool_detected",
+  "usage_threshold_exceeded",
+  "sensitive_department",
+  "blocked_attempt",
+  "risk_score_exceeded",
+  "new_user_detected",
+] as const;
+
+export type ShadowAiTriggerType = (typeof SHADOW_AI_TRIGGER_TYPES)[number];
 
 export type ShadowAiActionType =
   "send_alert" | "create_task" | "start_governance_review" | "create_risk_entry";
