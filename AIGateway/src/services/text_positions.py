@@ -398,6 +398,10 @@ class Masked:
         """Where the plain keys are in the current reading."""
         return [self.reading.find(b.start, b.end) for b in self._json.boxes if b.plain_key] if self._json else []
 
+    def strings(self) -> list[tuple[int, int]]:
+        """Where the strings of JSON are in the current reading, in order."""
+        return [self.reading.find(b.start, b.end) for b in self._json.boxes if b.quoted] if self._json else []
+
     def replace(self, spans: list[tuple[int, int, str]], plain_keys: bool = False) -> None:
         """Replace parts of the current reading; in order, not overlapping.
         plain_keys: also what lies on a plain key of JSON."""

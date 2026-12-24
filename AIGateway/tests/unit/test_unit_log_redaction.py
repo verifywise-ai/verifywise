@@ -1241,12 +1241,58 @@ def test_what_every_name_and_form_does_to_a_value(without_model, name, separator
 
 
 @pytest.mark.parametrize("text", [
+    "passkey: password=[a, K]", "deploykey: password=[ K ]", "passkey: password=Bearer K", "webhookkey: token={ K }", "webhook_key: token={ K }",
+    "password: token=[ 1, K ]", "password: token = [ 1, K ]", "password: token = K", "--password token=[a, K]", "password=[a]token=[b, K]", "password=[]key={ K }",
+    "password=authorization:a b K", "password=key='a K'", 'password=note="a K"', "password=note=[a, K]", "password: note: K", "password=a:token=b:pwd=[ K ]",
+    "password=Bearer token=Bearer K", "password=Bearer [ K ]", 'pwd: Bearer "a K"', "passkey: password=Bearer { K }", "api_key=token 'a K'", "password=Bearer [redacted]K", "password=Bearer <PERSON>K", "Authorization: a password=[\n K ]",
+])
+def test_a_secret_goes_up_to_the_end_of_a_label_in_it(without_model, text):
+    for value in (K, "swordfish"):
+        out = _redact(f"x {text}; ok".replace("K", value))
+        assert value not in out and "[redacted]" in out
+        assert _redact(out) == out
+
+
+BEARER, DIGEST_K = 'Bearer "K"', 'Digest username="u", realm="a r", response="K"'
+
+
+@pytest.mark.parametrize("value", [
+    BEARER, DIGEST_K, 'Bearer "a K"', 'Custom a;"b" K', 'Custom "a "b" K', 'Custom " K"', "Custom 'a\" K' b", 'Custom a="", b="K"', 'Custom a=",K"',
+])
+@pytest.mark.parametrize("line", [
+    'echo "sending Authorization: {}', 'echo "sending Authorization: {} to host"', "don 't send Authorization: {}", '"Authorization: {}"', "rock 'n roll Authorization: {}",
+    'a "b" c "d Authorization: {} e"', 'say "Authorization: {}', 'Authorization: "{}"', '{{"Authorization": "{}", "b', "Authorization: {}", 'x="a"Authorization: {}',
+])
+def test_no_quote_in_an_authorization_ends_it(without_model, line, value):
+    for text in (line.format(value), line.format(value).replace('"', "\0").replace("'", '"').replace("\0", "'")):
+        assert _redact(f"{text}\nnext").endswith("\nnext")
+        for form in (lambda t: t, lambda t: json.dumps({"in": t, "b": 1}), lambda t: json.dumps({"in": json.dumps({"in": t})}), lambda t: json.dumps({"in": t})[:-2]):
+            out = _redact(form(f"{text}\nnext".replace("K", "swordfish")))
+            assert "swordfish" not in out and "[redacted]" in out
+            assert "swordfish" not in _redact(out)
+
+
+def test_the_borders_of_a_json_string_end_an_authorization(without_model):
+    for before in ("", "sent ", "it's ", 'a "b '):
+        text = json.dumps({"a": "x", "in": f"{before}Authorization: {DIGEST_K}", "b": "c", "d": ["e"]})
+        assert _redact(text) == json.dumps({"a": "x", "in": f"{before}Authorization: [redacted]", "b": "c", "d": ["e"]})
+
+
+def test_an_authorization_in_quotes_still_ends_there(without_model):
+    for value in ("Bearer blue", "Basic Ymx1ZQ==", "Basic Ymx1ZTI=", "Digest a='b', c='d'"):
+        for text in (f'curl -H "Authorization: {value}" https://x.example', f'{{"Authorization": "{value}", "b": "ok', f'f(authorization="{value}", n="1")'):
+            assert _redact(text) == text.replace(value, "[redacted]")
+
+
+@pytest.mark.parametrize("text", [
     "-----BEGIN ", "-----BEGIN PRIVATE KEY-----", "-----BEGIN A PRIVATE ", "-----BEGIN PRIVATE KEY----- -----END ", "password=[]a[ ", "password={a}} ", "password={a}b ",
     "password=['a ", "Authorization: a' ", 'Authorization: a=" ', "''authorization:x\n", '"authorization:x" ', 'authorization:a="""\n', "password=b'' ", "password=((( ", "token: a ", "key: a$1 ",
     "key:", "key:a=", "token==", "key: [", "key: [a ", "token: {a: ", "max_token: [1 ", "key: ['a ", "key: []", "key: {\\\"", "[\\", "sort_key: \"\\", "Authorization: ' ", "x' Authorization: <PERSON> ",
     "'a \"b ' authorization:\n", "\"authorization:\" ", "key: 2026-12-24T10:00:00Z", "key:2026-12-24T10:00:00Z.", "key: a/b1.", "webhookkey", "monkey_", "max_token: 1.", "token: pwd ",
+    "password=token=", "password=token=[", "password=a:[b]", "password=[a]b=", "password: a: ", "password=Bearer token=Bearer ", "password=Bearer [", "password=Bearer \"", "password=a='", "password=a=\"b ", "authorization:\"a ",
+    "authorization:a \"b ", "\"a authorization:b=\"", "'a \"b ", "authorization:\\\"", "password=authorization:", "authorization:password=[", "authorization:[a]password=[b] ", '"authorization:x" ', "a \"",
 ])
-@pytest.mark.parametrize("before", ["", "\U0001f600", "key: ["])
+@pytest.mark.parametrize("before", ["", "\U0001f600", "key: [", "\U0001f600 'a \"b passkey: authorization:"])
 def test_text_made_to_be_slow_is_not(without_model, text, before):
     placeholders = lr._placeholders(frozenset({"PERSON"}), ("<ENTITY_TYPE>", "[redacted]"))
     began = time.process_time()
