@@ -235,6 +235,7 @@ async def test_startup_does_not_wait_for_the_check(monkeypatch):
 
     monkeypatch.setattr(app, "_report_raw_prompt_key", never_answers)
     monkeypatch.setattr(app, "_warn_if_pii_rules_without_engine", AsyncMock())
+    monkeypatch.setattr(app, "_hold_library_logs", AsyncMock())
     monkeypatch.setattr(settings, "guardrails_preload_pii", False)
     monkeypatch.setattr(app, "shutdown_scan_executor", lambda: None)
     monkeypatch.setattr(app, "shutdown_argument_workers", AsyncMock())

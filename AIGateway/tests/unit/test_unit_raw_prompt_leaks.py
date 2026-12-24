@@ -546,7 +546,7 @@ async def test_a_provider_error_of_an_in_app_stream(in_app, kept):
     status, printed = await _served(tenant_chat.router, "/chat/stream", IN_APP_BODY, IN_APP)
     assert status == 200
     assert "in tenant_stream_completion" in printed  # where it was raised
-    assert not kept or "HTTPException 502 from RuntimeError" in printed
+    assert not kept or "HTTPException 502 from RuntimeError (organization_id=1)" in printed
     assert (NAME in printed) is not kept
 
 
@@ -565,6 +565,7 @@ async def test_an_in_app_error_that_came_from_a_provider_error(in_app, path, kep
     assert status == (500 if path == "/chat" else 200)
     assert "ValueError" in printed
     assert "in tenant_" in printed  # where it was raised
+    assert ("(organization_id=1)" in printed) is kept
     assert (NAME in printed) is not kept
 
 

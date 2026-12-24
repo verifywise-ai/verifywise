@@ -721,8 +721,8 @@ async def test_shutdown_leaves_more_time_than_a_redaction_may_take(monkeypatch):
         return True
 
     monkeypatch.setattr(app.settings, "guardrails_preload_pii", False)
-    for step in ("_warn_if_pii_rules_without_engine", "_report_raw_prompt_key", "_start_log_redaction",
-                 "shutdown_argument_workers"):
+    for step in ("_warn_if_pii_rules_without_engine", "_report_raw_prompt_key", "_hold_library_logs",
+                 "_start_log_redaction", "shutdown_argument_workers"):
         monkeypatch.setattr(app, step, nothing)
     monkeypatch.setattr(app, "shutdown_scan_executor", lambda: None)
     monkeypatch.setattr(app.log_redaction, "shutdown", nothing)

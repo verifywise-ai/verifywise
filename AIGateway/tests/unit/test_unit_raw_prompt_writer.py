@@ -745,6 +745,7 @@ def app_steps(monkeypatch):
     monkeypatch.setattr(app.settings, "guardrails_preload_pii", False)
     monkeypatch.setattr(app, "_warn_if_pii_rules_without_engine", record("pii"))
     monkeypatch.setattr(app, "_report_raw_prompt_key", record("key"))
+    monkeypatch.setattr(app, "_hold_library_logs", record("library logs"))
     monkeypatch.setattr(app, "_start_log_redaction", record("redaction"))
     monkeypatch.setattr(app, "wait_for_stream_accounting", record("streams"))
     monkeypatch.setattr(app, "shutdown_scan_executor", lambda: None)

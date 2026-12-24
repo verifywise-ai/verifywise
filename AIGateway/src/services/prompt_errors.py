@@ -8,7 +8,6 @@ answer that is cut off.
 """
 
 from contextlib import aclosing
-from contextvars import ContextVar
 from typing import AsyncIterator, Optional
 
 from fastapi.routing import APIRoute
@@ -16,11 +15,6 @@ from starlette.exceptions import HTTPException
 
 from services.proxy_service import prompt_text_hidden
 from utils.error_text import ErrorWithoutText
-
-
-# The organization of the virtual key of this /v1 request. In-app requests have
-# theirs in request.state.
-key_organization: ContextVar[Optional[int]] = ContextVar("key_organization", default=None)
 
 
 class PromptRoute(APIRoute):
@@ -37,10 +31,10 @@ class PromptRoute(APIRoute):
             except HTTPException:
                 raise
             except Exception as e:
-                organization_id = getattr(request.state, "organization_id", None) or key_organization.get()
+                organization_id = getattr(request.state, "organization_id", None)
                 if organization_id is None or not await prompt_text_hidden(organization_id):
                     raise
-                failed = ErrorWithoutText(e)
+                failed = ErrorWithoutText(e, organization_id=organization_id)
             # Outside the except block, or the error would be its context: "from
             # None" only hides it, and Starlette's middleware raises it again.
             raise failed
@@ -60,5 +54,5 @@ async def without_error_text(organization_id: Optional[int], stream: AsyncIterat
         except Exception as e:
             if organization_id is not None and not await prompt_text_hidden(organization_id):
                 raise
-            failed = ErrorWithoutText(e)
+            failed = ErrorWithoutText(e, organization_id=organization_id)
         raise failed

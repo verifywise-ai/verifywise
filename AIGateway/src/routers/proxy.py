@@ -50,7 +50,7 @@ from services.cost_service import (
 )
 from services.llm_service import chat_completion, embedding, is_provider_timeout, stream_chat_completion
 from services.log_redaction import PendingRedaction
-from services.prompt_errors import PromptRoute, key_organization
+from services.prompt_errors import PromptRoute
 from services.prompt_log import NOTHING_LOGGED, PromptLog
 from utils.agent_run_id import extract_run_id
 from utils.error_text import error_for_log
@@ -381,7 +381,7 @@ async def _extract_virtual_key(request: Request) -> dict:
         vk = await authenticate_virtual_key(token)
     except ValueError as e:
         raise HTTPException(status_code=401, detail=str(e))
-    key_organization.set(vk["organization_id"])
+    request.state.organization_id = vk["organization_id"]  # as TenantMiddleware does for in-app calls
     return vk
 
 

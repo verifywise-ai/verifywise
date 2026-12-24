@@ -52,7 +52,7 @@ from services.proxy_service import (
 )
 from services import budget_alerts, log_redaction, prompt_log, raw_prompt_writer
 from services.raw_prompt_writer import RawPrompt
-from utils.error_text import error_for_log
+from utils.error_text import error_for_log, prompts_kept
 from utils.pg_text import error_name, storable_json, storable_text
 from utils.vertex import VertexConfigError, VertexRequestError, check_embedding_input, check_messages
 
@@ -322,7 +322,7 @@ async def build_final_messages(
                 template = await _resolve_prompt_references(organization_id, template)
             used = _used_variables(template or [], metadata)
         except Exception as e:
-            kept = bool(config and config[1].get("store_raw_prompts"))
+            kept = prompts_kept(config[1] if config else None)
             about = error_for_log(e, kept, organization_id=organization_id, endpoint_id=endpoint["id"])
             logger.error(f"Failed to resolve prompt template: {about}")
             template = None

@@ -4,6 +4,7 @@ import os
 import sys
 from contextlib import asynccontextmanager
 from importlib.metadata import version
+from typing import Optional
 
 import litellm
 from fastapi import FastAPI
@@ -41,7 +42,7 @@ from routers.mcp_proxy import router as mcp_proxy_router
 from routers.mcp_hook import router as mcp_hook_router
 from routers.tenant_chat import router as tenant_chat_router
 from middlewares.auth import include_internal_router
-from services import budget_alerts, log_redaction, raw_prompt_crypto, raw_prompt_writer, spend_writer
+from services import budget_alerts, library_logs, log_redaction, raw_prompt_crypto, raw_prompt_writer, spend_writer
 from services.guardrail_service import preload_pii_engine, shutdown_scan_executor
 from services.mcp_argument_worker import shutdown_argument_workers
 from database.db import get_db
@@ -91,9 +92,9 @@ async def _warn_if_pii_rules_without_engine() -> None:
         logger.debug(f"PII engine startup check skipped: {e}")
 
 
-async def _original_prompts_kept() -> bool:
-    """Whether any organization keeps original prompts. False when the database
-    cannot say: nothing at startup depends on it."""
+async def _original_prompts_kept() -> Optional[bool]:
+    """Whether any organization keeps original prompts. None when the database
+    cannot say."""
     try:
         async with get_db() as db:
             return (await db.execute(text(
@@ -101,7 +102,7 @@ async def _original_prompts_kept() -> bool:
             ))).first() is not None
     except Exception as e:
         logger.debug(f"Startup check for original prompts skipped: {e}")
-        return False
+        return None
 
 
 async def _report_raw_prompt_key() -> None:
@@ -112,6 +113,14 @@ async def _report_raw_prompt_key() -> None:
     if problem is None or (problem == "missing" and not await _original_prompts_kept()):
         return
     logger.error("Original prompts cannot be stored: %s", raw_prompt_crypto.KEY_PROBLEM_MESSAGES[problem])
+
+
+async def _hold_library_logs() -> None:
+    """Keep requests out of what LiteLLM and openai log where original prompts
+    are or can be kept, and when that is not known."""
+    if raw_prompt_crypto.key_problem() == "missing" and await _original_prompts_kept() is False:
+        return
+    library_logs.hold()
 
 
 async def _start_log_redaction() -> None:
@@ -134,12 +143,14 @@ async def lifespan(_app: FastAPI):
     # One warning when PII rules exist but the scanner is not installed.
     pii_check = asyncio.create_task(_warn_if_pii_rules_without_engine())
     key_check = asyncio.create_task(_report_raw_prompt_key())
+    library_hold = asyncio.create_task(_hold_library_logs())
     redaction_start = asyncio.create_task(_start_log_redaction())
     spend_writer.start()
     raw_prompt_writer.start()
     yield
     pii_check.cancel()
     key_check.cancel()
+    library_hold.cancel()
     redaction_start.cancel()
     # Spend rows and budget releases of streams whose client disconnected run
     # in tasks of their own; give them a moment before the loop closes.

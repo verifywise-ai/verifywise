@@ -16,7 +16,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Iterator
 
-from utils.error_text import error_for_log
+from utils.error_text import error_for_log, prompts_kept
 
 logger = logging.getLogger(__name__)
 
@@ -150,7 +150,7 @@ def _run_regex_safe(
     (REGEX_SCAN_SECONDS from now when not given). strict: the text is scanned in one
     run (the caller bounds its length, see
     mcp_guardrail_service.mask_tool_arguments) and a regex error propagates.
-    hide_text: see _hides_text."""
+    hide_text: see prompts_kept."""
     if deadline is None:
         deadline = time.monotonic() + REGEX_SCAN_SECONDS
     try:
@@ -163,12 +163,6 @@ def _run_regex_safe(
             raise
         logger.warning(f"Regex execution failed: {error_for_log(e, hide_text)}")
         return []
-
-
-def _hides_text(settings: dict) -> bool:
-    """Whether a log line may not say what an error says, as it can quote the
-    text: the organization keeps its original prompts in the restricted store."""
-    return bool(settings.get("store_raw_prompts"))
 
 
 def _merge_spans(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -251,7 +245,7 @@ def _scan_pii(
         except PiiTextTooLong as e:
             # Refused whatever pii_on_error says: that setting is for a scanner
             # that fails, and here the caller chose the text.
-            logger.warning(f"PII scan refused: {error_for_log(e, _hides_text(settings))}")
+            logger.warning(f"PII scan refused: {error_for_log(e, prompts_kept(settings))}")
             detections.append(
                 Detection(
                     guardrail_id=rule.get("id"),
@@ -267,7 +261,7 @@ def _scan_pii(
             )
             break
         except Exception as e:
-            logger.error(f"Presidio analysis failed: {error_for_log(e, _hides_text(settings))}")
+            logger.error(f"Presidio analysis failed: {error_for_log(e, prompts_kept(settings))}")
             if settings.get("pii_on_error", "block") == "block":
                 detections.append(
                     Detection(
@@ -349,7 +343,7 @@ def _scan_content_filter(
                 continue
 
             matches = _run_regex_safe(
-                compiled, text, strict=strict, deadline=deadline, hide_text=_hides_text(settings),
+                compiled, text, strict=strict, deadline=deadline, hide_text=prompts_kept(settings),
             )
             for m in matches:
                 detections.append(
@@ -384,7 +378,7 @@ def _scan_content_filter(
             break
 
         except Exception as e:
-            logger.warning(f"Content filter rule '{rule_name}' failed: {error_for_log(e, _hides_text(settings))}")
+            logger.warning(f"Content filter rule '{rule_name}' failed: {error_for_log(e, prompts_kept(settings))}")
             if settings.get("content_filter_on_error", "allow") == "block":
                 detections.append(
                     Detection(

@@ -169,9 +169,9 @@ class FakeRedis:
 
 @pytest.fixture
 def fake_request():
-    """Minimal stand-in for fastapi.Request (headers only)."""
+    """Minimal stand-in for fastapi.Request (headers and state)."""
 
     def _make(headers=None):
-        return SimpleNamespace(headers=headers or {})
+        return SimpleNamespace(headers=headers or {}, state=SimpleNamespace())
 
     return _make

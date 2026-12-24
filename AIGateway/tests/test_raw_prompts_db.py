@@ -729,13 +729,8 @@ handler.setFormatter(Line())
 logging.basicConfig(level=logging.DEBUG, handlers=[handler])
 logging.getLogger("sqlalchemy").setLevel(logging.DEBUG)  # it sets itself to WARNING
 from app import app
-for name in ("LiteLLM", "LiteLLM Proxy", "LiteLLM Router"):
-    logging.getLogger(name).handlers.clear()  # prints each line a second time, without its logger
 uvicorn.run(app, host="127.0.0.1", port=int(sys.argv[1]), log_config=None, log_level="debug")
 """
-# Libraries that print the requests they send at DEBUG, by themselves. Nothing
-# in the gateway turns that on (see LIBRARY_LOGGERS in the test).
-LIBRARY_LOGGERS = ("openai", "LiteLLM")
 
 
 def _prompt(values, start="Write to"):
@@ -849,6 +844,8 @@ async def _gateway(database, output):
     env = {
         **os.environ, "DB_NAME": database, "PYTHONPATH": os.pathsep.join([str(SRC), os.getenv("PYTHONPATH", "")]),
         "AI_GATEWAY_INTERNAL_KEY": INTERNAL_KEY, "RAW_PROMPT_ENCRYPTION_KEY": PROMPT_KEY,
+        # The libraries that print whole requests are told to.
+        "LITELLM_LOG": "DEBUG", "OPENAI_LOG": "debug", "LITELLM_PRINT_STANDARD_LOGGING_PAYLOAD": "true",
         # Nothing else may be reached: no Redis, no backend, no exporter.
         "REDIS_URL": "redis://127.0.0.1:1/0", "EXPRESS_BACKEND_URL": "http://127.0.0.1:1",
         "BACKEND_URL": "http://127.0.0.1:1", "OTEL_ENABLED": "false", "LOG_SEAL_ANCHOR_DATABASE_URL": "",
@@ -1059,14 +1056,13 @@ async def test_no_prompt_text_is_found_anywhere_else(conn, copy, provider, tmp_p
     # The application log, with what uvicorn and the worker processes print.
     lines = output.read_text(errors="replace").splitlines()
     records = [json.loads(line[4:]) if line.startswith("LOG ") else ["", "", line] for line in lines]
-    ours = [r for r in records if not r[0].startswith(LIBRARY_LOGGERS)]
-    leaks = {(name, level) for name, level, said in ours if _found(said, KEPT)}
+    leaks = {(name, level) for name, level, said in records if _found(said, KEPT)}
     assert leaks == set()
-    assert {value for r in ours for value in _found(r[2], OPEN)} == set(OPEN)
+    assert {value for r in records for value in _found(r[2], OPEN)} == set(OPEN)
     # An error still says what failed, and where.
     endpoints = {r["slug"]: r["id"] for r in await conn.fetch(
         "SELECT slug, id FROM ai_gateway_endpoints WHERE organization_id = $1", org)}
-    said_errors = {said.strip().splitlines()[-1] for _name, level, said in ours if level == "ERROR"}
+    said_errors = {said.strip().splitlines()[-1] for _name, level, said in records if level == "ERROR"}
     assert {
         f"{what} (organization_id={org}, endpoint_id={endpoints[slug]})" for what, slug in (
             ("LLM provider error: BadRequestError 400", REFUSED),
@@ -1077,11 +1073,11 @@ async def test_no_prompt_text_is_found_anywhere_else(conn, copy, provider, tmp_p
     } <= said_errors
     # The in-app streams, cut off after the answer had begun: from the server.
     assert {
-        f"utils.error_text.ErrorWithoutText: HTTPException 502 from {what}"
+        f"utils.error_text.ErrorWithoutText: HTTPException 502 from {what} (organization_id={org})"
         for what in ("BadRequestError 400", "MidStreamFallbackError 500")
     } <= said_errors
-    # What the libraries print is at DEBUG only: no deployment logs that.
-    assert {level for name, level, said in records if name.startswith(LIBRARY_LOGGERS) and _found(said, KEPT)} <= {"DEBUG"}
+    # Everything else is at DEBUG; the libraries that print whole requests are held.
+    assert any("Original prompts can be kept here" in said for _name, _level, said in records)
     assert {"sqlalchemy.engine.Engine", "httpcore.http11", "presidio-analyzer"} <= {r[0] for r in records}
 
     # The SIEM events.

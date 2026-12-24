@@ -30,7 +30,7 @@ from services.spend_quota import (
 from utils.agent_run_id import storable_run_id
 from utils.encryption import decrypt as decrypt_api_key  # noqa: F401 — re-export
 from utils.redis import get_redis as _get_redis
-from utils.error_text import error_for_log
+from utils.error_text import error_for_log, prompts_kept
 from utils.pg_text import error_name, refused_for_its_data, storable_json, storable_text
 from utils.rate_limit import check_rate_limit
 from utils.vertex import VERTEX_PROVIDER, VertexConfigError, service_account_email
@@ -557,7 +557,7 @@ async def prompt_text_hidden(organization_id: int) -> bool:
     keeps its original prompts in the restricted store, or that is not known."""
     try:
         _rules, guardrail_settings = await get_guardrail_config(organization_id)
-        return bool(guardrail_settings.get("store_raw_prompts"))
+        return prompts_kept(guardrail_settings)
     except Exception:
         return True
 
@@ -655,7 +655,7 @@ async def run_guardrails(
         for r in rules
     ]
 
-    prompt_kept = bool(guardrail_settings.get("store_raw_prompts"))
+    prompt_kept = prompts_kept(guardrail_settings)
 
     def logged_match(detection) -> str:
         """The match, or what the redacted log shows in its place. An error's text

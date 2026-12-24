@@ -6,9 +6,15 @@ and a traceback prints both, with those of every error it came from. Where that
 must not reach the log, it says what kind of error it was.
 """
 
-from typing import Any
+from typing import Any, Optional
 
 from utils.pg_text import error_name
+
+
+def prompts_kept(guardrail_settings: Optional[dict]) -> bool:
+    """Whether an organization keeps its original prompts in the restricted
+    store, so that no log may quote what it sent."""
+    return bool((guardrail_settings or {}).get("store_raw_prompts"))
 
 
 def error_type(error: BaseException) -> str:
@@ -26,15 +32,21 @@ def error_for_log(error: BaseException, hidden: bool, **about: Any) -> str:
     what `about` says of the call (ids only), as the text no longer tells."""
     if not hidden:
         return str(error)
+    return error_type(error) + _ids(about)
+
+
+def _ids(about: dict) -> str:
     ids = ", ".join(f"{name}={value}" for name, value in about.items() if value is not None)
-    return f"{error_type(error)} ({ids})" if ids else error_type(error)
+    return f" ({ids})" if ids else ""
 
 
 class ErrorWithoutText(Exception):
     """Raised in place of an error whose text, or that of an error it came from,
-    can quote a prompt. Its message and its traceback hold neither."""
+    can quote a prompt. Its message and its traceback hold neither. about: as in
+    error_for_log."""
 
-    def __init__(self, error: BaseException):
+    def __init__(self, error: BaseException, **about: Any):
         came_from = error.__cause__ or error.__context__
-        super().__init__(error_type(error) + (f" from {error_type(came_from)}" if came_from else ""))
+        from_what = f" from {error_type(came_from)}" if came_from else ""
+        super().__init__(error_type(error) + from_what + _ids(about))
         self.__traceback__ = error.__traceback__  # where it was raised
