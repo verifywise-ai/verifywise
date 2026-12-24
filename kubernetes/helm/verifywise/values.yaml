@@ -1,7 +1,8 @@
 # VerifyWise Helm chart values.
 #
 # Anything not exposed here is intentionally locked down. Fork if you need to
-# change probes, resources, or security contexts.
+# change probes, security contexts, or the resources of any pod other than the
+# AI Gateway (aiGateway.resources).
 
 # ---------------------------------------------------------------------------
 # Container images
@@ -38,7 +39,7 @@ replicas:
 # ---------------------------------------------------------------------------
 # One gateway process uses one CPU core. Scale with replicas (above, or the
 # autoscaler below); `workers` adds processes inside each pod and only helps
-# if you also fork the chart to raise the pod's CPU and memory limits, since
+# if you also raise the pod's CPU and memory (aiGateway.resources), since
 # every worker loads its own PII engine.
 # Each process keeps up to `dbPoolSize` database connections open and opens up
 # to `dbMaxOverflow` more under load, so the gateway can hold
@@ -48,6 +49,16 @@ aiGateway:
   workers: 1
   dbPoolSize: 5
   dbMaxOverflow: 10
+  # CPU and memory of each gateway pod. The autoscaler below measures CPU
+  # against requests.cpu. A number left out keeps the default shown
+  # here, so raise a request and its limit together.
+  resources:
+    requests:
+      memory: 512Mi
+      cpu: 500m
+    limits:
+      memory: 1Gi
+      cpu: 1000m
   # Seconds a gateway process may reuse a virtual key, endpoint or guardrail
   # configuration it has read. A change made in VerifyWise takes effect on
   # the next request whatever this is; the period bounds a change made

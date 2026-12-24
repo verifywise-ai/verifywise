@@ -8,7 +8,7 @@ import { redactSensitiveInfo } from "./logger/redact";
 
 export { AUDIT_LEDGER_LOCK_NS, GENESIS_HASH };
 
-interface AuditLedgerEntry {
+export interface AuditLedgerEntry {
   organizationId: number;
   entryType: "event_log" | "change_history" | "notification";
   userId: number | null;

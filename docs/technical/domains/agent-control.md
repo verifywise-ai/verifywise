@@ -936,7 +936,8 @@ User text: guide article `ai-gateway/mcp-tool-roles`.
   start at risk `low` (column default), so a role with no server list reaches a newly approved
   server's low-risk tools. Client-side permission lists (Claude Code `mcp__verifywise__<tool>`) must use
   the prefixed name.
-- **Argument checks** (`services/mcp_argument_schema.py`, `services/mcp_argument_worker.py`). Every
+- **Argument checks** (`services/mcp_argument_schema.py`, `services/mcp_argument_worker.py` on the shared
+  `services/worker_pool.py`). Every
   proxied `tools/call` is checked against the tool's stored `input_schema` after the access check
   and before approval, guardrails and the upstream call, on the original (unmasked) arguments.
   A failure is `-32602` `Invalid arguments: <path>: <what failed>`, audit status `blocked`; on

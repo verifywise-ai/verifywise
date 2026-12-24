@@ -171,6 +171,7 @@ Highlights:
 | `ingress.host` | Domain (leave empty for catch-all) | `""` |
 | `ingress.tls.enabled` | Terminate TLS via cert-manager | `false` |
 | `aiGateway.autoscaling.enabled` | Scale the AI Gateway on CPU (needs metrics-server; `replicas.aiGateway` is then ignored). `minReplicas`, `maxReplicas` and `targetCPUUtilizationPercentage` sit beside it | `false` |
+| `aiGateway.resources` | CPU and memory requests and limits of each AI Gateway pod | requests `500m` / `512Mi`, limits `1000m` / `1Gi` |
 | `aiGateway.dbPoolSize` / `aiGateway.dbMaxOverflow` | Database connections per gateway process | `5` / `10` |
 | `aiGateway.lookupCacheTtlSeconds` | Seconds a gateway process may reuse a key, endpoint or guardrail configuration it has read; `0` turns the cache off | `30` |
 | `aiGateway.spendLogAsync` | Write spend rows after the response, in batches | `true` |
@@ -182,7 +183,8 @@ Highlights:
 | `secrets.existingSecret` | Reference a pre-existing Secret instead | `""` |
 
 Things NOT exposed (fork if you need to change): probes, resource
-requests/limits, security contexts, service types, replica strategy.
+requests/limits (except `aiGateway.resources`), security contexts, service
+types, replica strategy.
 
 ---
 

@@ -292,6 +292,15 @@ def test_a_template_too_long_to_check_in_context_blocks(monkeypatch, failing_cal
     assert gs.scan_text("mail bob now", [PII_RULE], {"pii_on_error": "allow"}, within=[(5, 8)]).blocked
 
 
+def test_masking_can_be_given_more_time_than_a_request(monkeypatch):
+    monkeypatch.setattr(pe, "PII_SCAN_SECONDS", -1.0)
+    rule = {**PII_RULE, "config": {"entities": {"EMAIL_ADDRESS": "mask"}}, "action": "mask"}
+    text = _place("jane@example.com", SIZE)
+    with pytest.raises(gs.GuardrailScanError):
+        gs.mask_text(text, [rule], {})
+    assert "jane@example.com" not in gs.mask_text(text, [rule], {}, pii_seconds=300)
+
+
 def test_a_strict_scan_out_of_time_raises(monkeypatch):
     monkeypatch.setattr(pe, "PII_SCAN_SECONDS", -1.0)
     with pytest.raises(gs.GuardrailScanError):
