@@ -72,7 +72,6 @@ CACHE_ENTRY_BYTES = 300  # about what an entry takes besides its text
 
 LOG_EVERY_SECONDS = 60.0
 MAX_DEPTH = 50
-KEYS_SECONDS = 1.0  # for the organization's own rules on the keys of one request
 BUILD_INLINE = 2000  # fields of objects with checked keys, put together on the event loop
 YIELD_EVERY = 500  # texts handled before the event loop gets a turn
 
@@ -330,6 +329,7 @@ _OUT_OF_TIME = None  # the worker's answer for a text it gave up on by itself
 
 def _redact(payload: tuple) -> Optional[str]:
     """In the worker: one text, fully checked, _OUT_OF_TIME, or an exception.
+    A tuple in place of the text holds names, see _redact_names.
 
     A text with escapes is checked as it was sent and as it reads: in
     "Jane\\nMiller" or "jane\\u0040example.com" they hide the match."""
@@ -343,6 +343,36 @@ def _redact(payload: tuple) -> Optional[str]:
         "<ENTITY_TYPE>", "[REDACTED]", "[redacted]", NOT_REDACTED,
     )
     placeholders = _placeholders(frozenset({*_engine_entities, *STANDARD_LIMITS, *named}), formats)
+    deadline = time.monotonic() + TEXT_SECONDS - STOP_EARLY_SECONDS
+    try:
+        if isinstance(text, tuple):
+            return _redact_names(text, rules, settings, placeholders, deadline)
+        return _redact_text(text, context, rules, settings, placeholders, deadline)
+    except GuardrailScanError as e:
+        if e.too_long:
+            return _OUT_OF_TIME
+        raise
+
+
+def _redact_names(
+    names: tuple[str, ...], rules: list[dict], settings: dict, placeholders: re.Pattern, deadline: float
+) -> Optional[str]:
+    """Plain keys, ids and tool names after the organization's own rules, as a
+    JSON list. They are no personal data, so there is no other scan."""
+    own_rules = [r for r in rules if r["guardrail_type"] != "pii"]
+    redacted = []
+    for name in names:
+        if time.monotonic() >= deadline:
+            return _OUT_OF_TIME
+        masked = Masked(name, placeholders)
+        _mask(masked, (), own_rules, settings, placeholders, deadline)
+        redacted.append(masked.result())
+    return json.dumps(redacted)
+
+
+def _redact_text(
+    text: str, context: tuple[str, ...], rules: list[dict], settings: dict, placeholders: re.Pattern, deadline: float
+) -> str:
     if any(names_a_secret(name) for name in context):
         return text if is_only_placeholders(text, placeholders) else "[redacted]"
     check = partial(
@@ -351,14 +381,9 @@ def _redact(payload: tuple) -> Optional[str]:
         rules=_with_standard_list(rules, _engine_entities),
         settings=settings,
         placeholders=placeholders,
-        deadline=time.monotonic() + TEXT_SECONDS - STOP_EARLY_SECONDS,
+        deadline=deadline,
     )
-    try:
-        return _check_all_readings(Masked(text, placeholders), check)
-    except GuardrailScanError as e:
-        if e.too_long:
-            return _OUT_OF_TIME
-        raise
+    return _check_all_readings(Masked(text, placeholders), check)
 
 
 def _check_all_readings(masked: Masked, check: Callable[[Masked], None]) -> str:
@@ -533,11 +558,46 @@ class _Slot:
         self.into[self.at] = self.number if unchanged_number else redacted
 
 
+class _Names:
+    """The plain keys, ids and tool names of a request, checked in one job
+    against the organization's own rules. Until that is done, and when it fails,
+    NOT_REDACTED stands in their places."""
+
+    context = ()
+
+    def __init__(self) -> None:
+        self.text: tuple[str, ...] = ()  # what the worker gets
+        self.key = b""
+        self._places: dict[str, list[tuple[Any, Any, Any]]] = {}
+
+    def add(self, into: Any, at: Any, name: Any) -> None:
+        into[at] = NOT_REDACTED
+        self._places.setdefault(str(name), []).append((into, at, name))
+
+    def close(self) -> None:
+        """Settle what is sent: the newest names, in an order that stays the same."""
+        chars, names = 0, []
+        for name in reversed(self._places):
+            chars += len(name)
+            if chars > MAX_REQUEST_CHARS:
+                break
+            names.append(name)
+        self.text = tuple(sorted(names))
+
+    def fill(self, redacted: str) -> None:
+        if redacted == NOT_REDACTED:
+            return
+        for name, new in zip(self.text, json.loads(redacted)):
+            for into, at, sent in self._places[name]:
+                into[at] = sent if new == name else new
+
+
 _ROLES = frozenset({"system", "developer", "user", "assistant", "tool", "function"})
 _MESSAGE_KEYS = frozenset({"role", "content", "name", "tool_calls", "tool_call_id", "function_call"})
 _PART_KEYS = frozenset({"type", "text"})
 _CALL_KEYS = frozenset({"id", "type", "function"})
 _FUNCTION_KEYS = frozenset({"name", "arguments"})
+_CALL_TYPES = frozenset({"function", "custom"})
 _TEXT_PARTS = frozenset({"text", "input_text", "output_text"})
 _MEDIA_PARTS = frozenset({
     "image_url", "input_image", "image", "input_audio", "audio", "audio_url",
@@ -592,12 +652,10 @@ class _Copy:
     Containers are read through list(), so that a change the provider call makes
     to the same objects meanwhile cannot break the walk."""
 
-    def __init__(self, rules: list[dict], settings: dict) -> None:
-        """rules and settings as the worker gets them."""
-        self._own_rules = [r for r in rules if r["guardrail_type"] != "pii"]
-        self._settings = settings
-        self._keys_until: Optional[float] = None
-        self._stays: dict[Any, bool] = {}
+    def __init__(self, own_rules: bool) -> None:
+        """own_rules: the organization has content rules, which count for keys,
+        ids and tool names too."""
+        self.names = _Names() if own_rules else None
         self.fields = 0  # of the objects below
         self.slots: list[_Slot] = []  # in the order of the request
         # Objects with a key that has to be checked: (into, at, fields). Built by
@@ -608,27 +666,6 @@ class _Copy:
         for into, at, fields in reversed(self.objects):  # the inner ones first
             into[at] = _with_unique_keys(fields)
 
-    def _key_stays(self, key: Any) -> bool:
-        """A plain key that none of the organization's own rules matches. One that
-        could not be checked here goes to the worker like any other text."""
-        if not is_plain_key(key):
-            return False
-        if not self._own_rules:
-            return True
-        stays = self._stays.get(key)
-        if stays is None:
-            if self._keys_until is None:
-                self._keys_until = time.monotonic() + KEYS_SECONDS
-            try:
-                stays = time.monotonic() < self._keys_until and not guardrail_service.detect_text(
-                    str(key), self._own_rules, self._settings, strict=True
-                )
-            except GuardrailScanError:
-                stays = False
-                self._keys_until = 0.0  # a rule that fails does so for every key
-            self._stays[key] = stays
-        return stays
-
     def _object(
         self, into: Any, at: Any, value: dict, walk: Callable[[Any, Any, Any, Any], None],
         context: tuple[str, ...] = (), known: frozenset = frozenset(),
@@ -636,8 +673,7 @@ class _Copy:
         """An object whose fields walk(into, at, key, item) handles. known: the
         keys the API defines."""
         items = list(value.items())
-        checked = [key not in known and not self._key_stays(key) for key, _ in items]
-        if not any(checked):
+        if all(key in known or self.names is None and is_plain_key(key) for key, _ in items):
             into[at] = copy = {}
             for key, item in items:
                 copy[key] = NOT_REDACTED
@@ -646,10 +682,14 @@ class _Copy:
         fields: list[list] = []
         self.objects.append((into, at, fields))
         self.fields += len(items)
-        for (key, item), check in zip(items, checked):
+        for key, item in items:
             field = [key, NOT_REDACTED, key]
             fields.append(field)
-            if check:
+            if key in known:
+                pass
+            elif is_plain_key(key):
+                self._name(field, 0, key)
+            else:
                 field[0] = NOT_REDACTED
                 if key == "":
                     field[0] = key
@@ -658,6 +698,13 @@ class _Copy:
                 elif isinstance(key, (int, float)):
                     self.slots.append(_Slot(field, 0, str(key), context, number=key))
             walk(field, 1, key, item)
+
+    def _name(self, into: Any, at: Any, name: Any) -> None:
+        """A name that is no personal data."""
+        if self.names is None:
+            into[at] = name
+        else:
+            self.names.add(into, at, name)
 
     def text(self, into: Any, at: Any, value: Any, context: tuple[str, ...] = ()) -> None:
         if value is None or value == "":
@@ -669,7 +716,7 @@ class _Copy:
 
     def identifier(self, into: Any, at: Any, value: Any) -> None:
         if isinstance(value, str) and _is_id(value):
-            into[at] = value
+            self._name(into, at, value)
         else:
             self.text(into, at, value)
 
@@ -763,7 +810,9 @@ class _Copy:
             return
 
         def field(into: Any, at: Any, key: Any, item: Any) -> None:
-            if key in ("id", "type"):
+            if key == "type" and isinstance(item, str) and item in _CALL_TYPES:
+                into[at] = item
+            elif key in ("id", "type"):
                 self.identifier(into, at, item)
             elif key == "function":
                 self._function(into, at, item)
@@ -790,9 +839,9 @@ class _Copy:
 
 def _plan(
     organization_id: int, value: Any, walk: Callable, rules: list[dict], settings: dict
-) -> tuple[list, list[_Slot], list[dict], dict, "_Copy"]:
-    """([redacted copy], texts to check with the newest first, rules and settings
-    for the worker, the copy to finish once the texts are filled in). Reads the whole
+) -> tuple[list, list["_Slot | _Names"], list[dict], dict, "_Copy"]:
+    """([redacted copy], what to check with the newest text first, rules and settings
+    for the worker, the copy to finish once that is filled in). Reads the whole
     request, so it runs in a thread."""
     masking = guardrail_service.as_masking_rules([r for r in rules if r.get("is_active", True)])
     formats = {
@@ -800,7 +849,7 @@ def _plan(
         "content_filter_replacement": placeholder_for("content_filter", "", settings),
     }
     result = [NOT_REDACTED]
-    copy = _Copy(masking, formats)
+    copy = _Copy(own_rules=any(r["guardrail_type"] != "pii" for r in masking))
     walk(copy, result, 0, value)
 
     # Everything before the text has a fixed length, so no two texts share a key.
@@ -812,10 +861,17 @@ def _plan(
         chars += len(slot.text)
         if chars > MAX_REQUEST_CHARS:
             break
-        names = hmac.digest(_CACHE_KEY, json.dumps(slot.context).encode(), "sha256")
-        slot.key = hmac.digest(_CACHE_KEY, before + names + slot.text.encode("utf-8", "surrogatepass"), "sha256")
+        fields = hmac.digest(_CACHE_KEY, json.dumps(slot.context).encode(), "sha256")
+        slot.key = hmac.digest(_CACHE_KEY, before + fields + slot.text.encode("utf-8", "surrogatepass"), "sha256")
         slots.append(slot)
-    copy.slots = []  # they hold the texts of the request
+    names, copy.names, copy.slots = copy.names, None, []  # they hold what is in the request
+    if names is not None:
+        names.close()
+        if names.text:
+            # First: without the keys and names, nobody can read the rest.
+            what = hmac.digest(_CACHE_KEY, b"names", "sha256")
+            names.key = hmac.digest(_CACHE_KEY, before + what + json.dumps(names.text).encode(), "sha256")
+            slots.insert(0, names)
     return result, slots, masking, formats, copy
 
 
@@ -828,7 +884,7 @@ class PendingRedaction:
     def __init__(self, organization_id: int, value: Any, walk: Callable, rules: list[dict], settings: dict):
         self._result: list = [NOT_REDACTED]  # in a list: a single text is a slot too
         self._copy: Optional[_Copy] = None  # has checked keys to put in place
-        self._open: dict[asyncio.Task, list[_Slot]] = {}  # what each scan fills
+        self._open: dict[asyncio.Task, list[_Slot | _Names]] = {}  # what each scan fills
         self._answered = False  # the answer was given: it no longer changes
         self._answer: Optional[asyncio.Task] = None
         self._work = asyncio.get_running_loop().create_task(
@@ -853,7 +909,7 @@ class PendingRedaction:
         except Exception as e:
             _log_problem(type(e).__name__)
 
-    def _check(self, organization_id: int, slot: _Slot, rules: list[dict], settings: dict) -> None:
+    def _check(self, organization_id: int, slot: "_Slot | _Names", rules: list[dict], settings: dict) -> None:
         """Fill the slot from the cache, or when its scan is done."""
         known = _cache.get(slot.key)
         if known is not None:

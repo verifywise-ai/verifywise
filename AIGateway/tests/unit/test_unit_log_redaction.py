@@ -31,6 +31,7 @@ RULE = {
 
 def _fake_handle(payload):
     text, _context, rules, _settings = payload
+    names, text = isinstance(text, tuple), " ".join(text) if isinstance(text, tuple) else text
     if "raise" in text:
         raise ValueError(text)
     if "die" in text:
@@ -43,6 +44,9 @@ def _fake_handle(payload):
         time.sleep(0.05)
     if "hang" in text:
         time.sleep(60)
+    if names:  # the real check: it needs the organization's rules and no model
+        lr._engine_entities = frozenset()
+        return lr._redact(payload)
     if text.isdigit():
         return "<CARD>" if len(text) == 16 else text
     return f"t{len(rules)}({text})"
@@ -183,20 +187,110 @@ async def test_keys_that_can_be_data_are_checked(worker):
     assert await lr.redact_values(ORG, {"k": 1, "a b": 2, "c d": 3}, [None], SETTINGS) == {NOT_REDACTED: NOT_REDACTED}
 
 
-async def test_a_plain_key_that_an_own_rule_matches_is_checked(worker):
-    values = {"Falcon": 1, "x": [{"falcon": {"y": 2}}], "Falcons": 3}
-    assert await lr.redact_values(ORG, values, [RULE], SETTINGS) == {"t1(Falcon)": 1, "x": [{"t1(falcon)": {"y": 2}}], "Falcons": 3}
-    assert await lr.redact_values(ORG, values, [{**RULE, "is_active": False}], SETTINGS) == values
-    # The names the API gives its own fields stay: without them nobody can read the message.
-    rule = {**RULE, "config": {"type": "regex", "pattern": "content|text|name|arguments|function|id"}}
-    (out,) = await _messages([{"role": "assistant", "content": [{"type": "text", "text": "a"}], "idea": 1, "function_call": {"name": "f", "arguments": "b"}}], [rule])
-    assert out == {
-        "role": "assistant", "content": [{"type": "text", "text": "t1(a)"}], "t1(idea)": 1,
-        "function_call": {"name": "f", "arguments": "t1(b)"},
+async def test_a_plain_key_that_an_own_rule_matches_is_replaced(worker):
+    values = {"Falcon": 1, "x": [{"falcon": {"y": 2}, "falcon_id": 5}], "Falcons": 3}
+    assert await lr.redact_values(ORG, values, [RULE], SETTINGS) == {
+        "[REDACTED]": 1, "x": [{"[REDACTED]": {"y": 2}, "falcon_id": 5}], "Falcons": 3,
     }
-    # A rule that cannot be run says nothing about a key.
-    broken = {**RULE, "config": {"type": "regex", "pattern": "("}}
-    assert await lr.redact_values(ORG, {"a": 1}, [broken], SETTINGS) == {"t1(a)": 1}
+    # One job for all names, and none the second time.
+    assert worker.seen == [("Falcon", "Falcons", "falcon", "falcon_id", "x", "y")]
+    await lr.redact_values(ORG, {"y": 1, **values}, [RULE], SETTINGS)
+    assert len(worker.seen) == 1
+    assert await lr.redact_values(ORG, values, [{**RULE, "is_active": False}], SETTINGS) == values
+    assert await lr.redact_values(ORG, {"Falcon": 1, "FALCON": 2, 7: 3}, [RULE], SETTINGS) == {
+        "[REDACTED]": 1, "[REDACTED] 2": 2, 7: 3,
+    }
+
+
+def _own(pattern):
+    return {**RULE, "config": {"type": "regex", "pattern": pattern}}
+
+
+def _with_ids():
+    return [
+        {"role": "assistant", "content": [{"type": "text", "text": "a"}], "idea": 1, "function_call": {"name": "f", "arguments": "b"}},
+        {"role": "assistant", "tool_calls": [{"id": "call_9", "type": "function", "function": {"name": "find_falcon", "arguments": "c"}}]},
+        {"role": "tool", "tool_call_id": "call_9", "name": "find_falcon", "content": "d"},
+    ]
+
+
+async def test_the_names_the_api_gives_its_own_fields_stay(worker):
+    out = await _messages(_with_ids(), [_own("content|text|name|arguments|function|id|type|role|tool")])
+    assert out == [
+        {"role": "assistant", "content": [{"type": "text", "text": "t1(a)"}], "[REDACTED]ea": 1, "function_call": {"name": "f", "arguments": "t1(b)"}},
+        {"role": "assistant", "tool_calls": [{"id": "call_9", "type": "function", "function": {"name": "find_falcon", "arguments": "t1(c)"}}]},
+        {"role": "tool", "tool_call_id": "call_9", "name": "find_falcon", "content": "t1(d)"},
+    ]
+
+
+async def test_ids_and_tool_names_are_checked_against_the_own_rules(worker):
+    _, call, answer = await _messages(_with_ids(), [_own("falcon")])
+    assert call["tool_calls"][0]["function"]["name"] == answer["name"] == "find_[REDACTED]"
+    assert call["tool_calls"][0]["id"] == answer["tool_call_id"] == "call_9"
+    _, call, answer = await _messages(_with_ids(), [_own(r"call_\d")])
+    assert call["tool_calls"][0]["id"] == answer["tool_call_id"] == "[REDACTED]"
+    assert call["tool_calls"][0]["function"]["name"] == answer["name"] == "find_falcon"
+    assert len([names for names in worker.seen if isinstance(names, tuple)]) == 2
+
+
+async def test_no_own_pattern_is_evaluated_in_the_gateway_process(worker, monkeypatch):
+    for name in ("detect_text", "_scan_content_filter"):
+        monkeypatch.setattr(lr.guardrail_service, name, lambda *a, **k: pytest.fail("evaluated in the gateway process"))
+    values = {"Falcon": 1, "a b": {"falcon": "x"}}
+    assert await lr.redact_values(ORG, values, [RULE], SETTINGS) == {"[REDACTED]": 1, "t1(a b)": {"[REDACTED]": "t1(x)"}}
+    _, _, answer = await _messages(_with_ids(), [_own("falcon")])
+    assert answer["name"] == "find_[REDACTED]"
+    assert await lr.redact_text(ORG, "Falcon", [RULE], SETTINGS) == "t1(Falcon)"
+
+
+async def test_an_own_pattern_that_never_ends_holds_up_nothing_but_the_worker(worker, monkeypatch):
+    monkeypatch.setattr(lr, "TEXT_SECONDS", 1.0)
+    longest, last = 0.0, time.monotonic()
+    pending = lr.start(ORG, [{"role": "user", "content": None, "a" * 40 + "b": 1}], [_own("(a+)+$")], SETTINGS)
+    answer = asyncio.ensure_future(pending.messages())
+    while not answer.done():
+        await asyncio.sleep(0.01)
+        longest, last = max(longest, time.monotonic() - last), time.monotonic()
+    assert answer.result() == [{"role": "user", "content": None, NOT_REDACTED: 1}]
+    assert longest < 0.8  # the worker needed all of its second
+
+
+async def test_without_own_rules_no_names_are_sent(worker):
+    pii = {**RULE, "guardrail_type": "pii", "config": {"entities": {"PERSON": "block"}}}
+    for rules in ([], [pii]):
+        await _messages(_with_ids(), rules)
+    assert worker.seen and not any(isinstance(names, tuple) for names in worker.seen)
+
+
+@pytest.mark.parametrize("name, rule, again", [
+    ("raise", RULE, True), ("late", RULE, False), ("ok", {**RULE, "config": {"type": "regex", "pattern": "("}}, True),
+])
+async def test_names_that_could_not_be_checked_are_left_out(worker, name, rule, again):
+    message = {"role": "tool", "tool_call_id": "call_9", "name": "f", "content": None, name: 1, "b": {"c": 2}}
+    for _ in range(2):
+        assert await _messages([message], [rule]) == [{
+            "role": "tool", "tool_call_id": NOT_REDACTED, "name": NOT_REDACTED, "content": None,
+            NOT_REDACTED: 1, f"{NOT_REDACTED} 2": {NOT_REDACTED: 2},
+        }]
+    assert len(worker.seen) == (2 if again else 1)
+
+
+async def test_names_that_take_too_long_do_not_hold_up_the_answer(worker, monkeypatch):
+    monkeypatch.setattr(lr, "GRACE_SECONDS", 0.2)
+    pending = lr.start(ORG, [{"role": "user", "content": None, "slow": {"b": 1}}], [RULE], SETTINGS)
+    assert await pending.messages() == [{"role": "user", "content": None, NOT_REDACTED: {NOT_REDACTED: 1}}]
+    assert lr._waiting[ORG] == 1
+    await asyncio.gather(*lr._scans.values())
+
+
+def test_the_check_of_the_names_stops_at_its_own_deadline(without_model, monkeypatch):
+    monkeypatch.setattr(lr, "TEXT_SECONDS", 0.0)
+    assert lr._redact((("a", "b"), (), [RULE], SETTINGS)) is lr._OUT_OF_TIME
+
+
+async def test_more_names_than_one_request_may_have_are_left_out(worker, monkeypatch):
+    monkeypatch.setattr(lr, "MAX_REQUEST_CHARS", 4)
+    assert await lr.redact_values(ORG, {"aa": 1, "bb": 2, "cc": 3}, [RULE], SETTINGS) == {NOT_REDACTED: 1, "bb": 2, "cc": 3}
 
 
 async def test_the_names_of_the_fields_go_with_a_value_and_into_its_key(worker, monkeypatch):
