@@ -37,6 +37,9 @@ class Detection:
     # True when the rule could not be checked (engine unavailable, invalid
     # pattern, scan exception) rather than when content matched.
     error: bool = False
+    # True (with error) when the text was too long to check. The caller chose the
+    # text, so this blocks whatever the on-error settings say.
+    too_long: bool = False
 
 
 class GuardrailScanError(Exception):
@@ -174,8 +177,10 @@ def _scan_pii(
     text: str,
     guardrail_rules: list[dict],
     settings: dict,
+    deadline: float | None = None,
 ) -> list[Detection]:
-    """Run Presidio PII scan.
+    """Run Presidio PII scan. deadline: when it must be done (time.monotonic),
+    PII_SCAN_SECONDS from now when not given.
 
     An entity the rule's config.entities lists takes its own action ("block"
     or "mask"; anything else falls back to the rule's action). An entity it
@@ -183,7 +188,7 @@ def _scan_pii(
     sets "unlisted_entity_action": "rule", in which case the rule's own action
     applies. MCP guardrail rules set it (see mcp_guardrail_service); LLM
     gateway rules do not."""
-    from services.presidio_engine import analyze_text, is_available
+    from services.presidio_engine import PII_SCAN_SECONDS, PiiTextTooLong, analyze_text, is_available
 
     if not is_available():
         if settings.get("pii_on_error", "block") == "block":
@@ -202,6 +207,8 @@ def _scan_pii(
         return []
 
     detections = []
+    if deadline is None:
+        deadline = time.monotonic() + PII_SCAN_SECONDS  # for all rules together
 
     for rule in guardrail_rules:
         if rule.get("guardrail_type") != "pii" or not rule.get("is_active", True):
@@ -216,12 +223,35 @@ def _scan_pii(
         entity_types = list(entities_config.keys()) if entities_config else None
 
         try:
+            # analyze_text checks the time only within a long text; many short
+            # ones (rules, template values) can add up to as much.
+            if time.monotonic() > deadline:
+                raise PiiTextTooLong("no time left for this rule or value")
             results = analyze_text(
                 text=text,
                 entities=entity_types,
                 language=language,
                 score_thresholds=score_thresholds,
+                deadline=deadline,
             )
+        except PiiTextTooLong as e:
+            # Refused whatever pii_on_error says: that setting is for a scanner
+            # that fails, and here the caller chose the text.
+            logger.warning(f"PII scan refused: {e}")
+            detections.append(
+                Detection(
+                    guardrail_id=rule.get("id"),
+                    guardrail_type="pii",
+                    entity_type="SYSTEM_ERROR",
+                    action="block",
+                    matched_text="Text too long to check",
+                    start=0,
+                    end=0,
+                    error=True,
+                    too_long=True,
+                )
+            )
+            break
         except Exception as e:
             logger.error(f"Presidio analysis failed: {e}")
             if settings.get("pii_on_error", "block") == "block":
@@ -332,6 +362,7 @@ def _scan_content_filter(
                     start=0,
                     end=0,
                     error=True,
+                    too_long=True,
                 )
             )
             break
@@ -413,6 +444,7 @@ def detect_text(
     guardrail_rules: list[dict],
     settings: dict,
     strict: bool = False,
+    pii_deadline: float | None = None,
 ) -> list[Detection]:
     """Every PII and content filter detection in text, block and mask alike.
 
@@ -428,7 +460,7 @@ def detect_text(
     detections: list[Detection] = []
     pii_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "pii"]
     if pii_rules:
-        detections.extend(_scan_pii(text, pii_rules, settings))
+        detections.extend(_scan_pii(text, pii_rules, settings, pii_deadline))
     cf_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "content_filter"]
     if cf_rules:
         detections.extend(_scan_content_filter(text, cf_rules, settings, strict=strict))
@@ -476,10 +508,18 @@ def _detect_in_values(
     nearby words decide some detections and a match can run across an edge. In
     context a match counts only if the values cause it: one the same rule also
     makes at the same place without them is the template's own. Mask
-    detections are cut to the values, so the template's text is never changed."""
+    detections are cut to the values, so the template's text is never changed.
+
+    The PII scans share one time limit, and the first text that is too long to
+    check ends the work: the request is blocked either way."""
+    from services.presidio_engine import PII_SCAN_SECONDS
+
+    deadline = time.monotonic() + PII_SCAN_SECONDS
     found: list[Detection] = []
     for start, end in spans:
-        for d in detect_text(text[start:end], guardrail_rules, settings):
+        for d in detect_text(text[start:end], guardrail_rules, settings, pii_deadline=deadline):
+            if d.too_long:
+                return [*found, d]
             found.append(d if d.error else replace(d, start=d.start + start, end=d.end + start))
 
     for chunk_start, chunk_end, inside in _context_chunks(len(text), spans):
@@ -487,7 +527,10 @@ def _detect_in_values(
         for start, end in inside:
             bare.append(text[pos:start])
             pos = end
-        without = detect_text("".join([*bare, text[pos:chunk_end]]), guardrail_rules, settings)
+        without = detect_text("".join([*bare, text[pos:chunk_end]]), guardrail_rules, settings, pii_deadline=deadline)
+        too_long = next((d for d in without if d.too_long), None)
+        if too_long is not None:
+            return [*found, too_long]
         own = {(d.guardrail_id, d.entity_type, d.start) for d in without}
 
         def place_without_values(at: int) -> int | None:
@@ -500,7 +543,9 @@ def _detect_in_values(
                     removed += end - start
             return at - removed - chunk_start
 
-        for d in detect_text(text[chunk_start:chunk_end], guardrail_rules, settings):
+        for d in detect_text(text[chunk_start:chunk_end], guardrail_rules, settings, pii_deadline=deadline):
+            if d.too_long:
+                return [*found, d]
             if d.error:
                 # Also without the values: the rule is broken, or the template's
                 # doing. The scan of the values alone reports a broken rule.
@@ -525,6 +570,12 @@ def _detect_in_values(
                 # elsewhere is the template's: the model just read it differently.
                 found.append(d)
     return found
+
+
+def _block_reason(d: Detection) -> str:
+    if d.too_long and d.guardrail_type == "pii":
+        return "pii: text too long to check"
+    return f"{d.guardrail_type}: {d.entity_type} detected"
 
 
 def mask_text(
@@ -586,7 +637,7 @@ def scan_text(
         first_block = block_detections[0]
         return ScanResult(
             blocked=True,
-            block_reason=f"{first_block.guardrail_type}: {first_block.entity_type} detected",
+            block_reason=_block_reason(first_block),
             detections=all_detections,
             execution_time_ms=int((time.time() - start_time) * 1000),
         )

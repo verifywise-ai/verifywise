@@ -7,6 +7,7 @@ Includes custom recognizers for EU-specific patterns (IBAN, TCKN, EU phone).
 
 import logging
 import re
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Optional
@@ -32,6 +33,21 @@ PII_SCAN_OVERLAP = 1_000
 # Longest text that is scanned: spaCy's own limit for one read. Pieces never
 # reach it, and all scans share one thread, so it is enforced here.
 PII_MAX_CHARS = 1_000_000
+# Longest the PII scans of one request text (every rule, every template value)
+# may take before it is refused. A single short text is not cut short.
+# Checked between pieces, between recognizers and at the end: a step that has
+# started is not cut short, but its text is still refused.
+PII_SCAN_SECONDS = 30.0
+# Longest one pattern may run on a text of any length before it is refused. Only
+# text made for it gets there: some patterns are slow on a long unbroken run.
+PII_PATTERN_SECONDS = 10.0
+# The model sees only the first 100 marks of an unbroken run of 500 or more
+# punctuation marks. It holds no name, and the time to split it into words grows with its square.
+_PUNCTUATION_RUN = re.compile(r"((?:[^\w\s]|_){100})(?:[^\w\s]|_){400,}")
+
+
+class PiiTextTooLong(Exception):
+    """The text is over PII_MAX_CHARS, or took too long to scan."""
 
 
 def nlp_configuration() -> dict:
@@ -60,6 +76,29 @@ def nlp_configuration() -> dict:
     english[0]["model_name"] = SPACY_MODEL
     config["models"] = english
     return config
+
+
+# Country code -> fewest and most digits after it, without a trunk 0.
+EU_PHONE_DIGITS = {
+    "30": (10, 10), "31": (7, 9), "32": (8, 9), "33": (9, 9), "34": (9, 9), "39": (8, 11), "41": (9, 9),
+    "43": (7, 12), "44": (7, 10), "45": (8, 8), "46": (7, 10), "47": (8, 8), "48": (9, 9), "49": (7, 11),
+    "90": (10, 10), "351": (9, 9), "353": (7, 9), "358": (5, 11),
+}
+
+
+def _eu_phone_regex() -> str:
+    """A + and a country code, then its digits however they are grouped: with
+    spaces, dots, hyphens, slashes or brackets between them, on one line.
+
+    Many people keep the trunk 0 (+44 07911 or +44 (0)7911), which is not one of
+    the country's digits; in Italy the 0 is. Digits that follow without a break
+    are taken too, so the end of a longer number is never left readable."""
+    between = r"[ \t\u00a0\u202f./()\u2010-\u2013-]{0,3}"
+    countries = "|".join(
+        rf"{code}{'' if code == '39' else f'(?:{between}0)?'}(?:{between}\d){{{fewest},{most}}}"
+        for code, (fewest, most) in EU_PHONE_DIGITS.items()
+    )
+    return rf"\+(?:{countries})\d*"
 
 
 def _get_custom_recognizers():
@@ -108,7 +147,7 @@ def _get_custom_recognizers():
             patterns=[
                 Pattern(
                     name="eu_phone_intl",
-                    regex=r"\+(?:33|49|44|34|39|31|32|43|41|90|48|46|47|45|358)[\s.-]?\d[\s.-]?\d{2,4}[\s.-]?\d{2,4}[\s.-]?\d{0,4}",
+                    regex=_eu_phone_regex(),
                     score=0.7,
                 )
             ],
@@ -117,6 +156,49 @@ def _get_custom_recognizers():
     )
 
     return recognizers
+
+
+def _check_deadline(deadline: float) -> None:
+    if time.monotonic() > deadline:
+        raise PiiTextTooLong(f"PII scan took longer than {PII_SCAN_SECONDS:.0f} seconds")
+
+
+def _stop_at_deadline(recognizer) -> None:
+    """Make recognizer raise PiiTextTooLong instead of starting on a text whose
+    time is up. _nlp_artifacts sets the deadline, for long texts only."""
+    analyze = recognizer.analyze
+
+    def analyze_in_time(text, entities, nlp_artifacts=None):
+        deadline = getattr(nlp_artifacts, "deadline", None)
+        if deadline is not None:
+            _check_deadline(deadline)
+        return analyze(text=text, entities=entities, nlp_artifacts=nlp_artifacts)
+
+    recognizer.analyze = analyze_in_time
+
+
+class _TimedPattern:
+    """A compiled pattern that raises PiiTextTooLong when it runs too long.
+    Presidio would log it and go on, so the text would pass partly checked.
+    (Its own IBAN recognizer compiles its pattern itself and is not covered.)"""
+
+    def __init__(self, compiled):
+        self._compiled = compiled
+
+    def finditer(self, text, **_presidio_timeout):
+        try:
+            yield from self._compiled.finditer(text, timeout=PII_PATTERN_SECONDS)
+        except TimeoutError:
+            raise PiiTextTooLong(f"A PII pattern ran longer than {PII_PATTERN_SECONDS:.0f} seconds") from None
+
+
+def _time_patterns(recognizer) -> None:
+    """Compile recognizer's patterns as Presidio does on first use, timed."""
+    import regex
+
+    for pattern in getattr(recognizer, "patterns", None) or []:
+        pattern.compiled_with_flags = recognizer.global_regex_flags
+        pattern.compiled_regex = _TimedPattern(regex.compile(pattern.regex, flags=recognizer.global_regex_flags))
 
 
 def _ensure_initialized():
@@ -131,14 +213,22 @@ def _ensure_initialized():
         from presidio_analyzer.nlp_engine import NlpEngineProvider
         from presidio_anonymizer import AnonymizerEngine
 
+        from services import presidio_fast_paths
+
         logger.info(f"Loading Presidio engine with {SPACY_MODEL}...")
         nlp_engine = NlpEngineProvider(nlp_configuration=nlp_configuration()).create_engine()
-        _analyzer = AnalyzerEngine(nlp_engine=nlp_engine)
+        presidio_fast_paths.install()
+        _analyzer = AnalyzerEngine(
+            nlp_engine=nlp_engine, context_aware_enhancer=presidio_fast_paths.FastContextEnhancer()
+        )
 
         # Add custom EU recognizers
         for recognizer in _get_custom_recognizers():
             _analyzer.registry.add_recognizer(recognizer)
             logger.info(f"Registered custom recognizer: {recognizer.name}")
+        for recognizer in _analyzer.registry.recognizers:
+            _stop_at_deadline(recognizer)
+            _time_patterns(recognizer)
 
         _anonymizer = AnonymizerEngine()
         _initialized = True
@@ -176,7 +266,7 @@ class _Entity:
     text: str
 
 
-def _nlp_artifacts(text: str, language: str):
+def _nlp_artifacts(text: str, language: str, deadline: float):
     """What Presidio's nlp_engine.process_text returns for text, with the model
     reading at most PII_SCAN_CHARS at a time.
 
@@ -194,6 +284,7 @@ def _nlp_artifacts(text: str, language: str):
     for start, end in _pieces(len(text)):
         lower = start + half if start else 0
         upper = end - half if end < len(text) else end
+        _check_deadline(deadline)
         piece = _analyzer.nlp_engine.process_text(text[start:end], language)
         for entity, score in zip(piece.entities, piece.scores):
             entity_start, entity_end = entity.start_char + start, entity.end_char + start
@@ -207,7 +298,7 @@ def _nlp_artifacts(text: str, language: str):
                 positions.append(word_start)
                 lemmas.append(lemma)
                 covered = word_end
-    return NlpArtifacts(
+    artifacts = NlpArtifacts(
         entities=entities,
         tokens=words,
         tokens_indices=positions,
@@ -216,6 +307,8 @@ def _nlp_artifacts(text: str, language: str):
         language=language,
         scores=scores,
     )
+    artifacts.deadline = deadline
+    return artifacts
 
 
 def analyze_text(
@@ -223,6 +316,7 @@ def analyze_text(
     entities: Optional[list[str]] = None,
     language: str = "en",
     score_thresholds: Optional[dict[str, float]] = None,
+    deadline: Optional[float] = None,
 ) -> list[dict]:
     """
     Analyze text for PII entities.
@@ -230,11 +324,25 @@ def analyze_text(
     Returns list of detections:
     [{ "entity_type": "EMAIL_ADDRESS", "start": 10, "end": 25, "score": 0.95, "text": "john@example.com" }]
 
-    Raises ValueError for a text over PII_MAX_CHARS characters.
+    Raises PiiTextTooLong for a text over PII_MAX_CHARS characters, and for one of
+    several pieces that is not done at the deadline (time.monotonic;
+    PII_SCAN_SECONDS from now when not given).
     """
     if len(text) > PII_MAX_CHARS:
-        raise ValueError(f"Text of {len(text)} characters is too long to scan (limit {PII_MAX_CHARS})")
+        raise PiiTextTooLong(f"Text of {len(text)} characters is too long to scan (limit {PII_MAX_CHARS})")
     _ensure_initialized()
+    if deadline is None:
+        deadline = time.monotonic() + PII_SCAN_SECONDS
+
+    long = len(text) > PII_SCAN_CHARS
+    # Same length, so every position stays the same.
+    model_text = _PUNCTUATION_RUN.sub(lambda run: run[1].ljust(len(run[0])), text)
+    if long:
+        nlp_artifacts = _nlp_artifacts(model_text, language, deadline)
+    elif model_text != text:
+        nlp_artifacts = _analyzer.nlp_engine.process_text(model_text, language)
+    else:
+        nlp_artifacts = None  # Presidio runs the model itself
 
     # Only the language model reads a long text in pieces. The patterns and the
     # search for nearby words run on the whole text, so no pattern match is cut.
@@ -242,8 +350,10 @@ def analyze_text(
         text=text,
         entities=entities,
         language=language,
-        nlp_artifacts=_nlp_artifacts(text, language) if len(text) > PII_SCAN_CHARS else None,
+        nlp_artifacts=nlp_artifacts,
     )
+    if long:
+        _check_deadline(deadline)  # the last recognizer and the steps after it
 
     global_threshold = (score_thresholds or {}).get("ALL", 0.0)
 

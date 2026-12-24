@@ -109,6 +109,8 @@ jobs:
             tests/test_mcp_run_detail_bodies.py \
             tests/test_guardrail_scan_offload.py \
             tests/test_presidio_long_text.py \
+            tests/test_presidio_fast_paths.py \
+            tests/test_eu_phone_rule.py \
             tests/test_spend_by_day_sql.py \
             tests/test_model_catalog_contract.py \
             tests/test_internal_completion_errors.py \
