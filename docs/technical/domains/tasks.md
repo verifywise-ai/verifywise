@@ -285,12 +285,24 @@ WHERE organization_id = :orgId
 
 | Action | Creator | Assignee | Admin |
 |--------|---------|----------|-------|
-| Update title/description | ✓ | ✓ | ✓ |
+| Update title/description/categories | ✓ | ✓ | ✓ |
+| Update assignees | ✓ | Only with `task.edit` | ✓ |
 | Update due_date | ✓ | ✗ | ✓ |
 | Update priority | ✓ | ✗ | ✓ |
 | Update status | ✓ | ✓ | ✓ |
 | Delete task | ✓ | ✗ | ✓ |
 | Restore task | ✓ | ✗ | ✓ |
+
+`PUT /tasks/:id` has no `authorize("task.edit")` on the route, so an assigned
+Reviewer or Auditor can edit the title, description, categories and status. They
+cannot change who is assigned: that answers 403, unless the `assignees` list
+names the same users as now (compared as a set of ids, for clients that send the
+full list on every save). The edit form sends only the fields the user changed
+(`CreateTask/getChangedTaskValues.ts`), so an untouched due date, priority or
+assignee list never fails an assignee's save. The controller resolves `task.edit` with
+`requestHasPermission`, which covers custom roles, and `updateTaskByIdQuery`
+applies the rules. A user who is neither creator, assignee nor admin cannot see
+the task and gets 404.
 
 ## Soft Delete Pattern
 
@@ -428,12 +440,12 @@ left gets no assignment.
 
 ```
 1. PUT /tasks/:id with partial data
-2. Permission check (creator/assignee/admin)
-3. Existing task fetched
+2. Transaction begins
+3. Existing task fetched (404 if not visible to the user)
 4. Schedule updates: creator/admin only
-5. Status updates: creator/assignee/admin
-6. Transaction begins
-7. Task updated, assignees replaced if provided
+5. Status, title, description, categories: creator/assignee/admin
+6. Assignee changes: creator/admin/`task.edit` holder; an unchanged list is accepted
+7. Task updated, assignees replaced if provided by someone who may change them
 8. Automation triggers executed (task_updated)
 9. Transaction committed
 ```

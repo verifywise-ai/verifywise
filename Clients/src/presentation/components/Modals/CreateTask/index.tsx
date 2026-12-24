@@ -23,6 +23,7 @@ import { checkStringValidation } from "../../../../application/validations/strin
 import { TaskPriority, TaskStatus } from "../../../../domain/enums/task.enum";
 import AutoCompleteField from "../../Inputs/Autocomplete";
 import { CustomSelect } from "../../CustomSelect";
+import { getChangedTaskValues } from "./getChangedTaskValues";
 import {
   PRIORITY_COLOR_MAP,
   PRIORITY_DISPLAY_MAP,
@@ -94,6 +95,8 @@ const CreateTask: FC<ICreateTaskProps> = ({
   // refetchOnWindowFocus) do NOT reset the form while the user is editing —
   // the old behavior silently wiped freshly added linked items.
   const hydratedRef = useRef<{ data: unknown; usersReady: boolean } | null>(null);
+  // The values as loaded from the task, to save only what the user changed.
+  const loadedValuesRef = useRef<ICreateTaskFormValues>(initialState);
 
   useEffect(() => {
     if (!isOpen) {
@@ -126,7 +129,7 @@ const CreateTask: FC<ICreateTaskProps> = ({
     );
 
     if (initialData) {
-      setValues({
+      const loadedValues: ICreateTaskFormValues = {
         title: initialData.title || "",
         description: initialData.description || "",
         priority: initialData.priority || TaskPriority.MEDIUM,
@@ -177,7 +180,9 @@ const CreateTask: FC<ICreateTaskProps> = ({
         })(),
         categories: initialData.categories || [],
         entity_links: initialData.entity_links || [],
-      });
+      };
+      loadedValuesRef.current = loadedValues;
+      setValues(loadedValues);
     } else {
       setValues(initialState);
     }
@@ -266,10 +271,12 @@ const CreateTask: FC<ICreateTaskProps> = ({
       try {
         let cfFlushFailed = false;
         if (onSuccess) {
+          const { assignees, ...otherValues } =
+            mode === "edit" ? getChangedTaskValues(values, loadedValuesRef.current) : values;
           // Convert assignees back to string array for API
           const formattedValues = {
-            ...values,
-            assignees: values.assignees.map((user) => String(user.id)),
+            ...otherValues,
+            ...(assignees && { assignees: assignees.map((user) => String(user.id)) }),
           };
           console.debug(
             "[TaskLinkDebug] submit entity_links:",

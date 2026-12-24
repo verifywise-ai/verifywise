@@ -412,6 +412,7 @@ const Tasks: React.FC = () => {
   const handleUpdateTask = async (formData: any) => {
     if (!editingTask) return;
 
+    // formData holds only the fields changed in the form, plus the linked items.
     try {
       // Extract entity_links - we'll pass them to the API for notification purposes
       // but also sync them separately after the update
