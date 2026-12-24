@@ -1165,7 +1165,7 @@ async def test_an_in_app_call_is_recorded_and_settled(db, call, monkeypatch, mes
     await tenant_proxy._finalize_spend(
         org, None, None, BAD * 100, BAD * 100, {"prompt_tokens": 5}, 0.25, 20, 200, 0.5,
         metadata={"team": BAD, "raw_prompt_ref": "r"}, request_messages=messages, response_text=BAD,
-        error_message=BAD, redacted_with={},
+        error_message=BAD, redacted_with=([], {}),
     )
     row = (await db.execute(text(
         "SELECT provider, model, metadata, request_messages, response_text, error_message "

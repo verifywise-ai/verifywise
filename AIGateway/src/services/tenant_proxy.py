@@ -345,27 +345,22 @@ async def build_final_messages(
 _WORD_END_CHARS = 100
 
 
-def _off_placeholders(text_str: str, at: int, step: int, redacted_with: dict) -> int:
+def _off_placeholders(text_str: str, at: int, step: int, redacted_with: tuple[list[dict], dict]) -> int:
     """at, moved out of a placeholder that it would cut in two: to its beginning
-    (step -1) or its end (step 1). Only text that merely looks like placeholders
-    can overlap; a long run of it is cut after a few steps."""
-    for _ in range(8):
-        cut_in_two = [
-            (start, end) for start, end in log_redaction.placeholders_near(text_str, at, at, redacted_with)
-            if start < at < end
-        ]
-        if not cut_in_two:
-            break
+    (step -1) or its end (step 1). In a row of them, text that only reads like
+    one can overlap the next, so this goes on until at is in none."""
+    while cut_in_two := log_redaction.placeholders_near(text_str, at, at, *redacted_with):
         at = min(start for start, _ in cut_in_two) if step < 0 else max(end for _, end in cut_in_two)
     return at
 
 
 def _truncate_log_text(
-    text_str: str, max_len: int = MAX_LOG_TEXT_LENGTH, redacted_with: Optional[dict] = None,
+    text_str: str, max_len: int = MAX_LOG_TEXT_LENGTH,
+    redacted_with: Optional[tuple[list[dict], dict]] = None,
 ) -> str:
     """The beginning and the end of a text over max_len. redacted_with: the
-    guardrail settings a redacted text was redacted with, so that no placeholder
-    is cut in two."""
+    guardrail rules and settings a redacted text was redacted with, so that no
+    placeholder is cut in two."""
     if not text_str or len(text_str) <= max_len:
         return text_str
     start = int(max_len * 0.8)
@@ -374,7 +369,7 @@ def _truncate_log_text(
     if redacted_with is not None:
         start = _off_placeholders(text_str, start, -1, redacted_with)
         tail_start = _off_placeholders(text_str, tail_start, 1, redacted_with)
-        near = log_redaction.placeholders_near(text_str, start - _WORD_END_CHARS, start, redacted_with)
+        near = log_redaction.placeholders_near(text_str, start - _WORD_END_CHARS, start, *redacted_with)
         head = clean_cut(text_str, near, start)
         if start - len(head) > _WORD_END_CHARS:  # text without spaces
             head = text_str[:start]
@@ -397,12 +392,12 @@ async def _finalize_spend(
     request_messages: list | str | None = None,
     response_text: Optional[str] = None,
     error_message: Optional[str] = None,
-    redacted_with: Optional[dict] = None,
+    redacted_with: Optional[tuple[list[dict], dict]] = None,
     settle: bool = True,
 ):
     """Log spend and reconcile budget after request completes.
 
-    redacted_with: the guardrail settings that request_messages and
+    redacted_with: the guardrail rules and settings that request_messages and
     error_message were redacted with. One text can then stand for all messages
     (services/prompt_log.py).
     settle: False when the budget is settled apart from the row."""
@@ -576,7 +571,7 @@ class _CallLog:
         return {
             "metadata": {**metadata, "raw_prompt_ref": str(self.original.ref)},
             "request_messages": messages,
-            "redacted_with": self._config[1],
+            "redacted_with": self._config,
         }
 
 

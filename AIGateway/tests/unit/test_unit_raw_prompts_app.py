@@ -680,7 +680,8 @@ async def _logged(gateway, content, written):
     started = time.perf_counter()
     await tenant_proxy._finalize_spend(
         1, 7, 2, "openai", "m", NO_TOKENS, 0, 1, 200, 0,
-        request_messages=[{"role": "user", "content": content}], error_message=content, redacted_with=settings,
+        request_messages=[{"role": "user", "content": content}], error_message=content,
+        redacted_with=([], settings),
     )
     took = time.perf_counter() - started
     row = gateway.rows.pop()
@@ -692,7 +693,8 @@ REPEATED = [between.join(["ENTITY_TYPE"] * times) for between in ("", "_", ":", 
 
 @pytest.mark.parametrize("written", [*REPEATED, *(f"{w}!" for w in REPEATED), *(f"<{w}>" for w in REPEATED)])
 async def test_a_format_that_repeats_the_type_is_found_in_little_time(gateway, written):
-    for text in ("a" * 200_000, "a_" * 100_000, "ax" * 100_000, "a:" * 100_000, "<a" * 100_000, "word " * 40_000):
+    for text in ("a" * 200_000, "a_" * 100_000, "ax" * 100_000, "a:" * 100_000, "<a" * 100_000, "word " * 40_000,
+                 "PERSON" * 33_000, "PERSON_" * 28_000):
         assert (await _logged(gateway, text, written))[2] < 0.5
 
 
@@ -712,6 +714,109 @@ async def test_the_cut_leaves_a_placeholder_of_any_format_whole(gateway, written
                 assert len(logged) <= limit
                 left = logged.replace(" ... ", "").replace("\u3042", "").replace(placeholder, "")
                 assert re.fullmatch(r"\(truncated \d+ chars\)", left)
+
+
+needs_model = pytest.mark.skipif(
+    not presidio_engine.is_available() or bool(presidio_engine._missing_spacy_models()),
+    reason="Presidio or its language model is not installed",
+)
+
+
+@pytest.fixture(scope="module")
+def engine():
+    log_redaction._prepare()
+    yield log_redaction._engine_entities
+    log_redaction._engine_entities = None
+
+
+@needs_model
+def test_the_gateway_knows_every_type_the_engine_can_write(engine):
+    assert log_redaction.ENGINE_ENTITIES == engine
+
+
+OWN_RULE = {
+    "id": 1, "guardrail_type": "pii", "name": "Own", "action": "mask", "is_active": True,
+    "config": {"entities": {"MAC_ADDRESS": "block", "EMPLOYEE_NUMBER": "mask", "Badge n\u00ba": "mask"}},
+}
+MAIL, PHONE = "john@example.com", "(416) 555-1234"
+# What is sent, and what the worker makes of it: a type in braces is a placeholder.
+# A zero-width space is dropped, so that what follows it comes to touch the placeholder.
+NEXT_TO = {
+    "nothing": ("John Smith", "{PERSON}"),
+    "words": ("see John Smith now", "see {PERSON} now"),
+    "underscores": ("see _John Smith_ now", "see _{PERSON}_ now"),
+    "more underscores": (f"tel _{PHONE}_ now", "tel _{PHONE_NUMBER}_ now"),
+    "a digit before": (f"call 5{PHONE} now", "call 5{PHONE_NUMBER} now"),
+    "digits": (f"at 1\u200b{MAIL}\u200b2 now", "at 1{EMAIL_ADDRESS}2 now"),
+    "letters": (f"at a\u200b{MAIL}\u200bb now", "at a{EMAIL_ADDRESS}b now"),
+    "other letters": (f"tel \u00e9{PHONE}\u200b\u00e9 now", "tel \u00e9{PHONE_NUMBER}\u00e9 now"),
+    "a row": (f"{MAIL}\u200bjane@example.com\u200b{PHONE}", "{EMAIL_ADDRESS}{EMAIL_ADDRESS}{PHONE_NUMBER}"),
+    "a row of words": ("John Smith, Jane Miller", "{PERSON}, {PERSON}"),
+    "an own rule": ("mac 00:1B:44:11:3A:B7 now", "mac {MAC_ADDRESS} now"),
+}
+FORMATS = [
+    "ENTITY_TYPE", "ENTITY_TYPEx", "xENTITY_TYPE", "_ENTITY_TYPE_", "ENTITY_TYPE_ENTITY_TYPE",
+    "<ENTITY_TYPE>", "<ENTITY_TYPE:ENTITY_TYPE>", "",
+]
+
+
+def _filled(template, written):
+    """template with its placeholders in the format, and where they are."""
+    text, spans = "", []
+    for part in re.split(r"({[^}]*})", template):
+        if part.startswith("{"):
+            part = written.replace("ENTITY_TYPE", part[1:-1])
+            spans.append((len(text), len(text) + len(part)))
+        text += part
+    return text, spans
+
+
+def _cut_everywhere(redacted, spans, written):
+    """Both borders of what is left out, for both limits, at every place in redacted."""
+    config = [OWN_RULE], {"pii_replacement_format": written}
+    for limit in (2048, 500):
+        for place in (int(limit * 0.8), 3000 - (limit - int(limit * 0.8) - 60)):
+            for offset in range(len(redacted) + 1):
+                before = "\u3042" * (place - offset)
+                content = (before + redacted).ljust(3000, "\u3042")
+                logged = tenant_proxy._truncate_log_text(content, limit, config)
+                assert len(logged) <= limit
+                head, skipped, tail = logged.split(" ... ")
+                assert content.startswith(head) and content.endswith(tail)
+                assert skipped == f"(truncated {len(content) - len(head) - len(tail)} chars)"
+                for cut in (len(head) - len(before), len(content) - len(tail) - len(before)):
+                    assert not [span for span in spans if span[0] < cut < span[1]], (redacted, cut)
+
+
+@needs_model
+@pytest.mark.parametrize("beside", NEXT_TO)
+@pytest.mark.parametrize("written", FORMATS)
+def test_no_placeholder_of_the_worker_is_cut(engine, written, beside):
+    sent, template = NEXT_TO[beside]
+    formats = {"pii_replacement_format": written, "content_filter_replacement": "[REDACTED]"}
+    expected, spans = _filled(template, written)
+    redacted = log_redaction._redact((sent, (), [OWN_RULE], formats))
+    assert redacted == expected
+    _cut_everywhere(redacted, spans, written)
+
+
+@pytest.mark.parametrize("template", [
+    "{EMPLOYEE_NUMBER}", "a{EMPLOYEE_NUMBER}b", "_{EMPLOYEE_NUMBER}_", "5{Badge n\u00ba}5", "\u00e9{Badge n\u00ba}\u00e9",
+    "{PERSON}{PERSON}{PERSON}", "{PERSON}_{PERSON}_{PERSON}", "{PERSON} {US_SSN} {Badge n\u00ba}",
+])
+@pytest.mark.parametrize("written", FORMATS)
+def test_no_placeholder_that_was_there_before_is_cut(written, template):
+    """Of a type only the organization's own rules name, or in a row."""
+    _cut_everywhere(*_filled(template, written), written)
+
+
+async def test_a_call_is_cut_with_the_types_of_its_own_rules(gateway):
+    gateway.rules = [OWN_RULE]
+    gateway.settings = {**STORE_ON, "pii_replacement_format": "ENTITY_TYPE"}
+    gateway.messages = [{"role": "user", "content": "\u3042" * 1630 + "5EMPLOYEE_NUMBER" + "\u3042" * 1000}]
+    await gateway.call()
+    logged = gateway.the_row()["request_messages"][-1]["content"]
+    assert logged.startswith("\u3042" * 1630 + "5 ... (truncated ")
 
 
 async def test_a_name_over_the_border_of_the_cut_is_redacted(gateway):
@@ -907,10 +1012,7 @@ async def test_a_client_that_leaves_while_the_estimate_is_released_loses_nothing
 
 # ─── The real redaction worker ───────────────────────────────────────────────
 
-@pytest.mark.skipif(
-    not presidio_engine.is_available() or bool(presidio_engine._missing_spacy_models()),
-    reason="Presidio or its language model is not installed",
-)
+@needs_model
 async def test_the_real_worker_redacts_every_part_of_the_row(gateway, monkeypatch):
     for name, real in REAL_WORKER.items():
         monkeypatch.setattr(log_redaction, name, real)
