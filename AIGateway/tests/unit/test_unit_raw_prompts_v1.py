@@ -630,6 +630,68 @@ async def test_a_budget_that_cannot_be_settled_afterwards_is_logged_without_its_
     assert NAME not in caplog.text
 
 
+async def test_a_call_whose_client_left_while_it_waited_reports_its_failure(gateway, caplog):
+    async def reconcile_budget(*_args):
+        raise RuntimeError(NAME)
+
+    gateway.hard_budget()
+    gateway.patch.setattr(proxy, "reconcile_budget", reconcile_budget)
+    gateway.redaction_ready.clear()
+    call = asyncio.ensure_future(gateway.call())
+    await asyncio.sleep(0.05)
+    call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await call
+    gateway.redaction_ready.set()
+    await gateway.settled()
+    assert "Failed to settle a call after its answer: RuntimeError" in caplog.text
+    assert NAME not in caplog.text
+
+
+@pytest.mark.parametrize("limit, value", [("MAX_QUEUED", 12), ("MAX_QUEUED_BODY_CHARS", 600)])
+async def test_calls_that_wait_for_their_text_are_bounded(gateway, monkeypatch, limit, value):
+    """By number and by size: some answer at once, the rest wait for their text
+    first. Those that answered do not write inline."""
+    monkeypatch.setattr(spend_writer, limit, value)
+    inline = []
+    log_spend = proxy.log_spend
+
+    async def counted(**spend):
+        inline.append(spend)
+        await log_spend(**spend)
+
+    monkeypatch.setattr(proxy, "log_spend", counted)
+    gateway.write_in_background()
+    gateway.redaction_ready.clear()
+    calls = []
+    for _ in range(12):
+        calls.append(asyncio.ensure_future(gateway.call()))
+        await asyncio.sleep(0.02)
+    answered = [call for call in calls if call.done()]
+    assert 0 < len(answered) <= 6
+    assert not spend_writer.has_room()
+
+    gateway.redaction_ready.set()
+    await asyncio.wait_for(asyncio.gather(*calls), 1)
+    await gateway.settled()
+    assert len(gateway.rows) == 12 and len(gateway.budget) == 12
+    assert len(inline) <= 12 - len(answered)
+    assert spend_writer.has_room()
+
+
+async def test_a_wait_that_is_cancelled_gives_its_room_back(gateway, monkeypatch):
+    monkeypatch.setattr(spend_writer, "MAX_QUEUED", 2)
+    gateway.write_in_background()
+    gateway.redaction_ready.clear()
+    await gateway.call()
+    assert not spend_writer.has_room()
+    await asyncio.sleep(0.01)
+    (waiting,) = detached._stream_accounting
+    waiting.cancel()
+    await gateway.settled()
+    assert spend_writer.has_room() and len(gateway.rows) == 1
+
+
 async def test_shutdown_waits_for_rows_that_wait_for_their_redaction(gateway):
     gateway.write_in_background()
     gateway.redaction_ready.clear()

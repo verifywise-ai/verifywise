@@ -83,6 +83,9 @@ _STOP = object()
 _queue: Optional[asyncio.Queue] = None
 _task: Optional[asyncio.Task] = None
 _queued_body_chars = 0
+# Calls whose settlement waits for its redacted text, and the size of their bodies.
+_waiting = 0
+_waiting_body_chars = 0
 
 
 def start() -> None:
@@ -101,22 +104,41 @@ def _running() -> bool:
 
 
 def has_room() -> bool:
-    """Whether a call may answer now and submit() its settlement later. Half of
-    the queue is kept for the calls that already did."""
+    """Whether a call may answer now and submit() its settlement later. The
+    calls that wait to do so count like the queued ones, and half of the queue
+    is kept free."""
     return (
-        _running() and _queue.qsize() < MAX_QUEUED / 2 and _queued_body_chars < MAX_QUEUED_BODY_CHARS / 2
+        _running()
+        and _queue.qsize() + _waiting < MAX_QUEUED / 2
+        and _queued_body_chars + _waiting_body_chars < MAX_QUEUED_BODY_CHARS / 2
     )
+
+
+def hold_room(body_chars: int) -> None:
+    """Keep room in the queue for a call that waits for its redacted text."""
+    global _waiting, _waiting_body_chars
+    _waiting += 1
+    _waiting_body_chars += body_chars
+
+
+def release_room(body_chars: int) -> None:
+    """Give back what hold_room() was given, right before the call submits."""
+    global _waiting, _waiting_body_chars
+    _waiting -= 1
+    _waiting_body_chars -= body_chars
 
 
 def submit(settlement: Settlement) -> bool:
     """Queue a settlement. False when the caller has to write it itself: the
     writer is not running (never started, stopping, or its task ended), or
-    its queue is full."""
+    its queue is full, with the room held for calls that wait."""
     global _queued_body_chars
     if not _running():
         return False
     size = settlement.body_chars()
-    if _queued_body_chars + size > MAX_QUEUED_BODY_CHARS:
+    if _queued_body_chars + _waiting_body_chars + size > MAX_QUEUED_BODY_CHARS:
+        return False
+    if _queue.qsize() + _waiting >= MAX_QUEUED:
         return False
     try:
         _queue.put_nowait(settlement)

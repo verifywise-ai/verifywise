@@ -116,6 +116,20 @@ async def test_text_parts_are_redacted_and_media_is_replaced_by_type_and_size(wo
     ]
 
 
+async def test_the_size_of_a_redaction_is_the_text_it_keeps(worker):
+    image = {"type": "image_url", "image_url": {"url": "data:image/png;base64," + "A" * 300_000}}
+    pending = lr.start(ORG, [
+        {"role": "user", "content": "x" * 300_000},  # over the limit: only the marker is kept
+        {"role": "user", "content": [image, {"type": "text", "text": "abc"}]}, {"role": "user", "content": "de"},
+    ], [], SETTINGS)
+    assert pending.body_chars == lr.MAX_REQUEST_CHARS  # not read yet
+    await pending.messages()
+    assert pending.body_chars == 5
+    named = lr.start(ORG, [{"role": "tool", "tool_call_id": "call_a", "content": "abc"}], [RULE], SETTINGS)
+    await named.messages()
+    assert named.body_chars == len("call_a" + "abc")
+
+
 async def test_what_is_not_known_becomes_the_marker(worker):
     unknown = [{"type": "hologram", "text": "a"}, {"text": "a"}, {"type": ["text"], "text": "a"}, "a", 5, None]
     assert await _content(unknown) == [NOT_REDACTED] * len(unknown)
@@ -821,6 +835,32 @@ def test_text_without_a_match_comes_back_as_sent(jane, text):
     assert _redact(text) == text
 
 
+@pytest.mark.parametrize("text", [
+    "\x00Jane\x00", "Hi Ja\x00ne, bye", "\x00", "password=Mil\x00ler99x", "Fal\x00con", '{"a": "\x00Jane\x00", "n": 1}',
+    '{"pass\x00word": "two words"}', "Hi\\\x00nJane",
+])
+def test_a_nul_changes_nothing(jane, text):
+    assert _redact(text, [RULE]) == _redact(text.replace("\x00", ""), [RULE])
+
+
+def test_a_nul_in_a_name_changes_nothing(without_model):
+    assert json.loads(_redact(("Fal\x00con", "a\x00"), [RULE])) == ["[REDACTED]", "a"]
+    assert _redact("two words", context=("pass\x00word",)) == "[redacted]"
+
+
+@pytest.mark.parametrize("text, expected", [
+    (r"\u0000Jane\u0000", r"\u0000<PERSON>\u0000"),
+    (r"Hi Ja\u0000ne, bye", "Hi <PERSON>, bye"),
+    (r'{"a": "\u0000Jane\u0000", "b": "Ja\u0000ne", "c": "\u0000"}',
+     r'{"a": "\u0000<PERSON>\u0000", "b": "<PERSON>", "c": "\u0000"}'),
+    (r'{"pass\u0000word": "two words"}', r'{"pass\u0000word": "[redacted]"}'),
+    (r'{"in": "{\"b\": \"Ja\\u0000ne\"}"}', r'{"in": "{\"b\": \"<PERSON>\"}"}'),
+])
+def test_an_escaped_nul_does_not_hide_a_match(jane, text, expected):
+    assert _redact(text) == expected
+    assert _redact(expected) == expected
+
+
 def test_a_secret_behind_escapes_goes(without_model):
     assert _redact('{"h": "Bearer\\u0020abc123def456"}') == '{"h": "Bearer\\u0020[redacted]"}'
     assert _redact('{"password":12345, "n": 1}') == '{"password":"[redacted]", "n": 1}'
@@ -1392,6 +1432,17 @@ def test_each_entity_is_found_next_to_a_word_that_names_it(engine, entity):
     text, data = NEXT_TO_A_NAME[entity]
     assert (entity, data) in _found_as(text)
     assert data not in _redact(text)
+
+
+@needs_model
+@pytest.mark.parametrize("text", ["Write to Joanna Doe", "My name is Jane Miller"])
+def test_a_nul_does_not_hide_a_name_from_the_engine(engine, text):
+    redacted = _redact(text)
+    assert "<PERSON>" in redacted
+    assert _redact(f"\x00{text}\x00") == redacted
+    assert _redact(f"\\u0000{text}\\u0000") == f"\\u0000{redacted}\\u0000"
+    arguments = json.dumps({"body": f"\x00{text}\x00"})
+    assert json.loads(_redact(arguments)) == {"body": f"\x00{redacted}\x00"}
 
 
 @needs_model

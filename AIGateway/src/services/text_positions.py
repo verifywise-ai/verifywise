@@ -115,7 +115,7 @@ def _plain_name(name: str) -> str:
 def _names(key: str) -> tuple[str, str]:
     """A key split at its capitals, and as it is: dbPassword is db_password, and
     passWord is password."""
-    key = key[-CONTEXT_CHARS:]
+    key = key.replace("\x00", "")[-CONTEXT_CHARS:]
     return _plain_name(_CAMEL_CASE.sub("_", key)), _plain_name(key)
 
 
@@ -239,6 +239,13 @@ class Reading:
         spans = [(m.start(), m.end(), _unescape(m)) for m in _escapes(self.text, placeholders)]
         return self.replaced(spans) if spans else None
 
+    def without_nul(self, placeholders: re.Pattern) -> "Reading":
+        """Without escaped NULs. They go before the first check: next to a name
+        they can hide a part of it, and the rest is no name any more."""
+        if "\\u0000" not in self.text:
+            return self
+        return self.replaced([(*m.span(), "") for m in _escapes(self.text, placeholders) if not _unescape(m)])
+
 
 _ESCAPE = re.compile(
     r"\\(?:u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|([\"\\/bfnrt]))"
@@ -252,6 +259,8 @@ def _unescape(match: re.Match) -> str:
         return chr(0x10000 + ((int(high, 16) - 0xD800) << 10) + int(low, 16) - 0xDC00)
     if code:
         char = chr(int(code, 16))
+        if char == "\x00":  # nobody sees it, and it hides the name next to it
+            return ""
         # Half a pair is no character, and the engine cannot read it.
         return "\ufffd" if "\ud800" <= char <= "\udfff" else char
     return _ESCAPED.get(letter, letter)
@@ -386,6 +395,7 @@ class Masked:
         if self._json:
             secret = [box for box in self._json.boxes if box.secret and box.start < box.end]
             self._place([(box.start, box.end, box, "[redacted]") for box in secret])
+        self.reading = self.reading.without_nul(placeholders)
 
     def unescape(self) -> bool:
         reading = self.reading.unescaped(self._placeholders)

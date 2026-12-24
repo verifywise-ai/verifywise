@@ -646,8 +646,13 @@ def _redact(payload: tuple) -> Optional[str]:
     A tuple in place of the text holds names, see _redact_names.
 
     A text with escapes is checked as it was sent and as it reads: in
-    "Jane\\nMiller" or "jane\\u0040example.com" they hide the match."""
+    "Jane\\nMiller" or "jane\\u0040example.com" they hide the match. A NUL does
+    too, and no row can hold one: the text is read and returned without it."""
     text, context, rules, settings = payload
+    if isinstance(text, tuple):
+        text = tuple(name.replace("\x00", "") for name in text)
+    else:
+        text = text.replace("\x00", "")
     if _engine_entities is None:
         raise GuardrailScanError("PII engine not available", pii_unavailable=True)
     named = {e for r in rules if r["guardrail_type"] == "pii" for e in (r["config"].get("entities") or {})}
@@ -877,6 +882,10 @@ class _Slot:
     def late_key(self) -> bytes:
         return self.key
 
+    @property
+    def chars(self) -> int:
+        return len(self.text)
+
     def fill(self, redacted: str) -> None:
         unchanged_number = self.number is not None and redacted == self.text
         self.into[self.at] = self.number if unchanged_number else redacted
@@ -896,6 +905,10 @@ class _Names:
         # in it, and would hold up the worker again.
         self.late_key = b""
         self._places: dict[str, list[tuple[Any, Any, Any]]] = {}
+
+    @property
+    def chars(self) -> int:
+        return sum(map(len, self.text))
 
     def add(self, into: Any, at: Any, name: Any) -> None:
         into[at] = NOT_REDACTED
@@ -1212,6 +1225,8 @@ class PendingRedaction:
     """A redaction under way. Make one with start()."""
 
     def __init__(self, organization_id: int, value: Any, walk: Callable, rules: list[dict], settings: dict):
+        # About how much text this keeps in memory; the most it can be until the request is read
+        self.body_chars = MAX_REQUEST_CHARS
         self._result: list = [NOT_REDACTED]  # in a list: a single text is a slot too
         self._copy: Optional[_Copy] = None  # has checked keys to put in place
         self._open: dict[asyncio.Task, list[_Slot | _Names]] = {}  # what each scan fills
@@ -1230,6 +1245,7 @@ class PendingRedaction:
             reading = asyncio.to_thread(_plan, organization_id, value, walk, rules, settings)
             del value  # the request can be large, and the scans can take minutes
             result, slots, rules, settings, copy = await reading
+            self.body_chars = sum(slot.chars for slot in slots)
             if not self._answered:
                 self._result, self._copy = result, copy
             for i, slot in enumerate(slots, start=1):

@@ -40,6 +40,8 @@ from sqlalchemy import text
 from database.db import get_db
 from services import raw_prompt_crypto
 from services.log_redaction import MEDIA_PARTS
+from utils.agent_run_id import storable_run_id
+from utils.pg_text import refused_for_its_data, storable_text
 
 logger = logging.getLogger(__name__)
 
@@ -88,11 +90,6 @@ ADD_NOT_STORED = text("""
             GREATEST(raw_prompts_not_stored_at, CAST(:at AS TIMESTAMP WITH TIME ZONE))
     WHERE organization_id = :organization_id
 """)
-
-# Classes of SQLSTATE that waiting does not change: the data does not fit,
-# a constraint (such as a deleted organization), a limit of PostgreSQL.
-_LASTING_SQLSTATES = ("22", "23", "54")
-
 
 @dataclass(frozen=True)
 class RawPrompt:
@@ -270,9 +267,7 @@ def _seal(prompt: RawPrompt, payload: dict, size: int) -> tuple[str, str, bool]:
 
 def _column_text(value: Any) -> Optional[str]:
     """Text PostgreSQL accepts: no NUL, no half of a character."""
-    if value is None:
-        return None
-    return str(value).replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
+    return None if value is None else storable_text(str(value))
 
 
 def _columns(prompt: RawPrompt, outcome: str) -> dict:
@@ -286,22 +281,10 @@ def _columns(prompt: RawPrompt, outcome: str) -> dict:
         "model": model[:MODEL_CHARS] if model else model,
         "virtual_key_id": prompt.virtual_key_id,
         "user_id": prompt.user_id,
-        "agent_run_id": _column_text(prompt.agent_run_id),
+        "agent_run_id": storable_run_id(prompt.agent_run_id),
         "guardrail_outcome": outcome,
         "requested_at": prompt.requested_at,
     }
-
-
-def _may_pass(error: Exception) -> bool:
-    """Whether the same write can succeed later."""
-    cause = getattr(error, "orig", None) or error  # SQLAlchemy wraps the driver's error
-    sqlstate = getattr(cause, "sqlstate", None) or getattr(cause.__cause__, "sqlstate", None)
-    if sqlstate:
-        return not sqlstate.startswith(_LASTING_SQLSTATES)
-    if isinstance(cause, OSError):
-        return True
-    # The driver's refusal of a value before it is sent is a ValueError.
-    return not any(isinstance(e, (TypeError, ValueError)) for e in (cause, cause.__cause__))
 
 
 # ─── The writer ──────────────────────────────────────────────────────────────
@@ -512,7 +495,7 @@ class _Writer:
 
     def _failed(self, lane: _Lane, batch: list[_Entry], error: Exception) -> bool:
         lane.batch = 1  # one row must not cost the others theirs
-        if not _may_pass(error):
+        if refused_for_its_data(error):
             if len(batch) == 1:
                 lane.rows.popleft()
                 self.finish(batch[0])

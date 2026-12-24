@@ -324,20 +324,26 @@ async def _settle(estimated_cost: float, **spend) -> None:
     if not isinstance(spend.get("request_messages"), PendingRedaction):
         await _record(estimated_cost, spend)
         return
-    recording = start_detached(_record_redacted(estimated_cost, spend))
-    if _settle_before_response.get() or not spend_writer.has_room():
+    answer_first = not _settle_before_response.get() and spend_writer.has_room()
+    # Held from here on, also when the response waits: its client can leave.
+    held = spend["request_messages"].body_chars + len(spend.get("response_text") or "")
+    spend_writer.hold_room(held)
+    recording = start_detached(_record_redacted(estimated_cost, spend, held))
+    recording.add_done_callback(_report_failure)
+    if not answer_first:
         await asyncio.shield(recording)
-    else:
-        recording.add_done_callback(_report_failure)
 
 
-async def _record_redacted(estimated_cost: float, spend: dict) -> None:
-    spend["request_messages"] = await prompt_log.redacted(spend["request_messages"])
+async def _record_redacted(estimated_cost: float, spend: dict, held: int) -> None:
+    try:
+        spend["request_messages"] = await prompt_log.redacted(spend["request_messages"])
+    finally:
+        spend_writer.release_room(held)
     await _record(estimated_cost, spend)
 
 
 def _report_failure(recording: asyncio.Task) -> None:
-    """Nobody waits for this one. Its error may quote the row: log its type."""
+    """Nobody may be waiting for it any more. Its error may quote the row: log its type."""
     error = None if recording.cancelled() else recording.exception()
     if error is not None:
         logger.error("Failed to settle a call after its answer: %s", type(error).__name__)

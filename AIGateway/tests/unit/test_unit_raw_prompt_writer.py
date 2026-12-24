@@ -21,6 +21,7 @@ import pytest
 from config import settings
 from services import raw_prompt_crypto as crypto
 from services import raw_prompt_writer as writer
+from utils.agent_run_id import storable_run_id
 
 ON = {"store_raw_prompts": True}
 SECRET = "the original words"
@@ -203,8 +204,16 @@ async def test_values_postgres_cannot_hold_do_not_lose_the_row(db):
     await _until(lambda: db.rows)
     (row,) = db.rows.values()
     assert row["model"] == "m" + "x" * 254
-    assert row["agent_run_id"] == "run?1"
+    assert row["agent_run_id"] == storable_run_id("run\x00\ud83d1")
     assert db.opened(prompt)["messages"][0]["content"] == "nul \x00 stays"
+
+
+async def test_a_long_run_id_is_the_one_of_the_spend_row(db):
+    prompt = _prompt(agent_run_id="r" * 5000)
+    await writer.store(prompt, "allowed")
+    await _until(lambda: db.rows)
+    (row,) = db.rows.values()
+    assert row["agent_run_id"] == storable_run_id("r" * 5000) and len(row["agent_run_id"]) == 64
 
 
 async def test_what_the_provider_call_changes_later_is_not_stored(db):
