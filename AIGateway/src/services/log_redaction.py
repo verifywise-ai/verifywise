@@ -39,6 +39,7 @@ from services.text_positions import (
     Masked,
     Named,
     Reading,
+    both_readings,
     digits_in,
     is_no_secret,
     is_plain_key,
@@ -49,7 +50,6 @@ from services.text_positions import (
     not_on,
     unique_names,
     visible,
-    visible_pattern,
 )
 from services.worker_pool import Outcome, Worker, WorkerPool, serve, start_worker
 from utils.redaction import _WEAK_LABEL_VALUE as WEAK_LABEL_VALUE
@@ -648,16 +648,12 @@ def _redact(payload: tuple) -> Optional[str]:
     A tuple in place of the text holds names, see _redact_names.
 
     A text with escapes is checked as it was sent and as it reads: in
-    "Jane\\nMiller" or "jane\\u0040example.com" they hide the match. So do NUL and
-    the characters nobody sees: the text and the names are read, and the text is
-    returned, without them. Only the logged copy goes through here."""
+    "Jane\\nMiller" or "jane\\u0040example.com" they hide the match. NUL and the
+    characters nobody sees can hide one as well, or be the border of a word: a
+    text that holds any is checked with and without them, and what either finds
+    goes. It is returned without them. Only the logged copy goes through here."""
     text, context, rules, settings = payload
-    if isinstance(text, tuple):
-        text = tuple(map(visible, text))
-    else:
-        text = visible(text)
-    context = tuple(map(visible, context))
-    rules = _for_visible_text(rules)
+    context = tuple(reading for name in context for reading in both_readings(name))
     if _engine_entities is None:
         raise GuardrailScanError("PII engine not available", pii_unavailable=True)
     named = {e for r in rules if r["guardrail_type"] == "pii" for e in (r["config"].get("entities") or {})}
@@ -678,22 +674,6 @@ def _redact(payload: tuple) -> Optional[str]:
         raise
 
 
-def _for_visible_text(rules: list[dict]) -> list[dict]:
-    """The rules, and for a pattern with a character nobody sees in it, such as
-    the joiner in a Persian word, the same rule without it."""
-    added = []
-    for rule in rules:
-        config = rule["config"]
-        pattern = config.get("pattern") if rule["guardrail_type"] == "content_filter" else None
-        if not isinstance(pattern, str) or visible(pattern) == pattern:
-            continue
-        is_keyword = config.get("type", "keyword") == "keyword"
-        without = visible(pattern) if is_keyword else visible_pattern(pattern)
-        if without:
-            added.append({**rule, "config": {**config, "pattern": without}})
-    return [*rules, *added] if added else rules
-
-
 def _redact_names(
     names: tuple[str, ...], rules: list[dict], settings: dict, placeholders: re.Pattern, deadline: float
 ) -> Optional[str]:
@@ -706,6 +686,8 @@ def _redact_names(
             return _OUT_OF_TIME
         masked = Masked(name, placeholders)
         _mask(masked, (), own_rules, settings, placeholders, deadline)
+        if masked.read_as_sent():
+            _mask(masked, (), own_rules, settings, placeholders, deadline)
         redacted.append(masked.result())
     return json.dumps(redacted)
 
@@ -718,7 +700,7 @@ def _named(context: tuple[str, ...]) -> Named:
 def _redact_text(
     text: str, context: tuple[str, ...], rules: list[dict], settings: dict, placeholders: re.Pattern, deadline: float
 ) -> str:
-    if is_secret(_named(context), text, placeholders):
+    if any(is_secret(_named(context), reading, placeholders) for reading in both_readings(text)):
         return "[redacted]"
     check = partial(
         _mask,
@@ -732,6 +714,13 @@ def _redact_text(
 
 
 def _check_all_readings(masked: Masked, check: Callable[[Masked], None]) -> str:
+    checked = _check_with_escapes(masked, check)
+    if checked and masked.read_as_sent():
+        checked = _check_with_escapes(masked, check)
+    return masked.result() if checked else NOT_REDACTED
+
+
+def _check_with_escapes(masked: Masked, check: Callable[[Masked], None]) -> bool:
     # In valid JSON only the undone escapes say what a value is.
     readings = int(masked.is_json and masked.unescape())
     check(masked)
@@ -739,7 +728,7 @@ def _check_all_readings(masked: Masked, check: Callable[[Masked], None]) -> str:
         check(masked)
         readings += 1
     # What the escapes that are left hide was not checked.
-    return NOT_REDACTED if masked.unescape() else masked.result()
+    return not masked.unescape()
 
 
 def _worker_main(conn) -> None:
@@ -981,10 +970,14 @@ def _is_id(value: str) -> bool:
 
 
 def _field_name(key: Any) -> tuple[str, ...]:
-    key = visible(key) if isinstance(key, str) else ""
-    if not key:
+    """The name of a field, cut when it is long. With characters nobody sees in it
+    also without them, as either can be the one that says what the value is."""
+    if not isinstance(key, str) or not visible(key):
         return ()
-    return (key if len(key) <= 2 * CONTEXT_CHARS else f"{key[:CONTEXT_CHARS]} {key[-CONTEXT_CHARS:]}",)
+    return tuple(
+        name if len(name) <= 2 * CONTEXT_CHARS else f"{name[:CONTEXT_CHARS]} {name[-CONTEXT_CHARS:]}"
+        for name in both_readings(key)
+    )
 
 
 def _with_unique_keys(fields: list[list]) -> dict:

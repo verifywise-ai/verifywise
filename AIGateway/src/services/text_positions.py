@@ -25,14 +25,13 @@ _PLAIN_KEY = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 
 # Unicode category Cf, the variation selectors and the other characters that have
 # no shape of their own (Default_Ignorable_Code_Point), and NUL. In the middle of
-# a name or a number they hide it from every check.
+# a name or a number they hide it from every check; between two words they can be
+# all that keeps them apart. So a text with them is read with and without them.
 _HIDDEN = re.compile(
     "[\x00\u00ad\u034f\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u115f\u1160\u17b4\u17b5\u180b-\u180f"
     "\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb"
     "\U000110bd\U000110cd\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
 )
-_HIDDEN_AND_HOW_OFTEN = re.compile(_HIDDEN.pattern + r"(?:(?:[*+?]|\{[\d,]+\})[?+]?)?")
-_HIDDEN_WITH_A_MEANING = re.compile(rf"[-\\]{_HIDDEN.pattern}|{_HIDDEN.pattern}-")
 # One character written as an escape, behind any number of backslashes.
 _ESCAPED_AT_ANY_DEPTH = re.compile(
     r"(?<!\\)(\\++)u(?:([dD][89abAB][0-9a-fA-F]{2})(\\++)u([dD][c-fC-F][0-9a-fA-F]{2})|([0-9a-fA-F]{4}))"
@@ -46,18 +45,9 @@ def visible(text: str) -> str:
     return _HIDDEN.sub("", text)
 
 
-def visible_pattern(regex: str) -> Optional[str]:
-    """The regex as it has to be for a text without these characters. None when
-    it has none, or cannot do without: as the end of a range or behind a backslash
-    one changes what the rest means, and a regex of nothing else would match
-    everywhere."""
-    if visible(regex) == regex or _HIDDEN_WITH_A_MEANING.search(regex):
-        return None
-    without = _HIDDEN_AND_HOW_OFTEN.sub("", regex)
-    try:
-        return None if re.compile(without).match("") else without
-    except re.error:
-        return None
+def both_readings(name: str) -> tuple[str, ...]:
+    """A name as it was sent, and without the characters nobody sees."""
+    return tuple(dict.fromkeys((name, visible(name))))
 
 
 def _from_pair(high: str, low: str) -> str:
@@ -158,7 +148,7 @@ def _plain_name(name: str) -> str:
 def _names(key: str) -> tuple[str, str]:
     """A key split at its capitals, and as it is: dbPassword is db_password, and
     passWord is password."""
-    key = visible(key)[-CONTEXT_CHARS:]
+    key = key[-CONTEXT_CHARS:]
     return _plain_name(_CAMEL_CASE.sub("_", key)), _plain_name(key)
 
 
@@ -249,6 +239,23 @@ class Reading:
     def of(cls, text: str) -> "Reading":
         return cls(text, range(len(text)), range(1, len(text) + 1))
 
+    @classmethod
+    def as_sent(cls, text: str) -> "Reading":
+        """The text with the characters nobody sees; the positions are those in
+        the text without them, where each of them takes no place."""
+        starts: list[int] = []
+        ends: list[int] = []
+        pos = 0
+        for match in _HIDDEN.finditer(text):
+            shown = match.start() - len(starts)
+            starts.extend(range(pos, pos + shown))
+            ends.extend(range(pos + 1, pos + shown + 1))
+            pos += shown
+            starts.append(pos)
+            ends.append(pos)
+        shown = len(text) - len(starts)
+        return cls(text, [*starts, *range(pos, pos + shown)], [*ends, *range(pos + 1, pos + shown + 1)])
+
     def find(self, start: int, end: int) -> tuple[int, int]:
         """Where a part of the text the reading began with is now."""
         return bisect_left(self.starts, start), bisect_left(self.starts, end)
@@ -277,9 +284,11 @@ class Reading:
             pos = end
         return Reading("".join(parts), starts, ends)
 
-    def unescaped(self, placeholders: Optional[re.Pattern] = None) -> Optional["Reading"]:
-        """With the escapes undone, valid JSON or not; None when there are none."""
-        spans = [(m.start(), m.end(), _unescape(m)) for m in _escapes(self.text, placeholders)]
+    def unescaped(self, placeholders: Optional[re.Pattern] = None, hidden: bool = False) -> Optional["Reading"]:
+        """With the escapes undone, valid JSON or not; None when there are none.
+        hidden: those of characters nobody sees too, which are left out otherwise."""
+        read = _unescape if hidden else _unescape_visible
+        spans = [(m.start(), m.end(), read(m)) for m in _escapes(self.text, placeholders)]
         return self.replaced(spans) if spans else None
 
     def without_hidden(self, placeholders: re.Pattern) -> "Reading":
@@ -288,17 +297,23 @@ class Reading:
         a part of it, and the rest is no name any more."""
         if "\\u" not in self.text:
             return self
-        spans = []
-        for match in not_on(placeholders, self.text, _ESCAPED_AT_ANY_DEPTH.finditer(self.text)):
-            before, high, between, low, code = match.groups()
-            # The escape itself takes 1, 2, 4... of the backslashes, by its depth;
-            # the ones before are backslashes of the text.
-            depth = len(before) & -len(before)
-            if high and len(between) != depth:
-                continue
-            if _HIDDEN.match(_from_pair(high, low) if high else chr(int(code, 16))):
-                spans.append((match.end(1) - depth, match.end(), ""))
+        spans = [(*span, "") for span in _hidden_escapes(self.text, placeholders)]
         return self.replaced(spans) if spans else self
+
+
+def _hidden_escapes(text: str, placeholders: Optional[re.Pattern] = None) -> list[tuple[int, int]]:
+    """Where characters nobody sees are written as escapes, at any depth."""
+    spans = []
+    for match in not_on(placeholders, text, _ESCAPED_AT_ANY_DEPTH.finditer(text)):
+        before, high, between, low, code = match.groups()
+        # The escape itself takes 1, 2, 4... of the backslashes, by its depth;
+        # the ones before are backslashes of the text.
+        depth = len(before) & -len(before)
+        if high and len(between) != depth:
+            continue
+        if _HIDDEN.match(_from_pair(high, low) if high else chr(int(code, 16))):
+            spans.append((match.end(1) - depth, match.end()))
+    return spans
 
 
 _ESCAPE = re.compile(
@@ -310,12 +325,16 @@ _ESCAPED = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
 def _unescape(match: re.Match) -> str:
     high, low, code, letter = match.groups()
     if high:
-        return visible(_from_pair(high, low))
+        return _from_pair(high, low)
     if code:
         char = chr(int(code, 16))
         # Half a pair is no character, and the engine cannot read it.
-        return "\ufffd" if "\ud800" <= char <= "\udfff" else visible(char)
+        return "\ufffd" if "\ud800" <= char <= "\udfff" else char
     return _ESCAPED.get(letter, letter)
+
+
+def _unescape_visible(match: re.Match) -> str:
+    return visible(_unescape(match))
 
 
 def _escapes(text: str, placeholders: Optional[re.Pattern]) -> list[re.Match]:
@@ -363,14 +382,17 @@ class Json:
     """Where the values and keys of a JSON text are, those of JSON inside its
     strings too."""
 
-    def __init__(self, placeholders: re.Pattern) -> None:
+    def __init__(self, placeholders: re.Pattern, as_sent: Optional[Reading]) -> None:
         self._placeholders = placeholders
+        self._as_sent = as_sent
         self.boxes: list[Box] = []  # in the order of the text
         self.objects: list[list[Box]] = []  # the keys of each object
 
     @classmethod
-    def of(cls, text: str, placeholders: re.Pattern) -> Optional["Json"]:
-        found = cls(placeholders)
+    def of(cls, text: str, placeholders: re.Pattern, as_sent: Optional[Reading] = None) -> Optional["Json"]:
+        """as_sent: the text with the characters nobody sees, when it has any. What
+        a key or a value says is judged by both."""
+        found = cls(placeholders, as_sent)
         return found if found._read(Reading.of(text), 0) else None
 
     def _read(self, reading: Reading, depth: int) -> bool:
@@ -406,7 +428,8 @@ class Json:
                 key = Box(*self._inside(reading, token), depth, plain_key=is_plain_key(token[1]))
                 keys.append(key)
                 self.boxes.append(key)
-                named = names_a_secret(self._unescaped(reading, token).text)
+                name = self._unescaped(reading, token).text
+                named = max(map(names_a_secret, self._both(name, key, depth)))
                 continue
             else:
                 self._read_string(reading, token, depth, max(above, named))
@@ -424,33 +447,62 @@ class Json:
         inner = reading.cut(*token.span(1))
         return inner.unescaped() or inner
 
+    def _both(self, text: str, box: Box, depth: int) -> list[str]:
+        """What is in a string, and the same as it was sent when that differs."""
+        if self._as_sent is None:
+            return [text]
+        sent = self._as_sent.cut(*self._as_sent.find(box.start, box.end))
+        for _ in range(depth + 1):
+            sent = sent.unescaped(hidden=True) or sent
+        return [text] if sent.text == text else [text, sent.text]
+
     def _read_string(self, reading: Reading, token: re.Match, depth: int, named: Named) -> None:
         value = self._unescaped(reading, token)
-        secret = is_secret(named, value.text, self._placeholders)
+        box = Box(*self._inside(reading, token), depth)
+        secret = named is not Named.NO and any(
+            is_secret(named, text, self._placeholders) for text in self._both(value.text, box, depth)
+        )
         # As deep as the escapes are undone: a text with more of them is left out.
         if not secret and depth < MAX_ESCAPED and self._read(value, depth + 1):
             return  # what is in it has boxes of its own
-        self.boxes.append(Box(*self._inside(reading, token), depth, secret=secret))
+        self.boxes.append(box._replace(secret=secret))
 
 
 class Masked:
     """A text and what is replaced in it. Everything that is not replaced comes
-    back as it was sent, character for character."""
+    back as it was sent, character for character, but for the characters nobody
+    sees. It is read without them first; see read_as_sent."""
 
     def __init__(self, text: str, placeholders: re.Pattern):
-        self._text = text
+        self._text = visible(text)
         self._placeholders = placeholders
-        self._edits: list[tuple[int, int, Optional[Box], str]] = []
-        self._json = Json.of(text, placeholders)
+        self._edits: list[tuple[int, int, bool, Optional[Box], str]] = []
+        self._with_hidden = False  # which of the two readings this is
+        self.reading = without = Reading.of(self._text).without_hidden(placeholders)
+        self._as_sent = Reading.as_sent(text) if text != self._text or without.text != text else None
+        self._json = Json.of(self._text, placeholders, self._as_sent)
         self.is_json = self._json is not None
-        self.reading = Reading.of(text)
+        if self._json and any(box.secret for box in self._json.boxes):
+            self.reading = Reading.of(self._text)
+            self._place_secrets()
+            self.reading = self.reading.without_hidden(placeholders)
+
+    def _place_secrets(self) -> None:
         if self._json:
             secret = [box for box in self._json.boxes if box.secret and box.start < box.end]
-            self._place([(box.start, box.end, box, "[redacted]") for box in secret])
-        self.reading = self.reading.without_hidden(placeholders)
+            self._place([(*self.reading.find(box.start, box.end), box, "[redacted]") for box in secret])
+
+    def read_as_sent(self) -> bool:
+        """Start again with the text as it was sent; False when it holds no
+        character nobody sees. What was found before stays."""
+        if self._as_sent is None:
+            return False
+        self.reading, self._with_hidden = self._as_sent, True
+        self._place_secrets()
+        return True
 
     def unescape(self) -> bool:
-        reading = self.reading.unescaped(self._placeholders)
+        reading = self.reading.unescaped(self._placeholders, hidden=self._with_hidden)
         if reading is None:
             return False
         self.reading = reading
@@ -467,14 +519,30 @@ class Masked:
     def replace(self, spans: list[tuple[int, int, str]], plain_keys: bool = False) -> None:
         """Replace parts of the current reading; in order, not overlapping.
         plain_keys: also what lies on a plain key of JSON."""
+        if self._with_hidden:
+            spans = [self._trimmed(*span) for span in spans]
         if spans:
             self._place(self._in_boxes(spans, plain_keys) if self._json else [(s, e, None, new) for s, e, new in spans])
+
+    def _trimmed(self, start: int, end: int, new: str) -> tuple[int, int, str]:
+        """Without characters nobody sees at its ends, which the engine takes for a
+        part of a name. One written as an escape stays in the text."""
+        found = self.reading.text[start:end]
+        hidden = sorted([*(m.span() for m in _HIDDEN.finditer(found)), *_hidden_escapes(found)])
+        first, last = 0, len(found)
+        for span in hidden:
+            if span[0] == first:
+                first = span[1]
+        for span in reversed(hidden):
+            if span[1] == last:
+                last = span[0]
+        return (start + first, start + last, new) if first < last else (start, end, new)
 
     def _place(self, placed: list[tuple[int, int, Optional[Box], str]]) -> None:
         if not placed:
             return
         for start, end, box, new in placed:
-            self._edits.append((*self.reading.origin(start, end), box, new))
+            self._edits.append((*self.reading.origin(start, end), self._with_hidden, box, new))
         self.reading = self.reading.replaced([(start, end, new) for start, end, _, new in placed])
 
     def _in_boxes(self, spans: list[tuple[int, int, str]], plain_keys: bool) -> list[tuple[int, int, Box, str]]:
@@ -517,12 +585,16 @@ class Masked:
     def result(self) -> str:
         if not self._edits:
             return self._text
-        # A later replacement covers an earlier one completely or not at all.
-        order = sorted(range(len(self._edits)), key=lambda i: (self._edits[i][0], -self._edits[i][1], -i))
+        # In one reading a later replacement covers an earlier one completely or not
+        # at all. Those of the two readings can overlap in part, and then go as one;
+        # of two for the same place that of the text without hidden characters stays.
+        order = sorted(range(len(self._edits)), key=lambda i: (self._edits[i][0], -self._edits[i][1], self._edits[i][2], -i))
         kept: list[tuple[int, int, str]] = []
         for i in order:
-            start, end, box, new = self._edits[i]
-            if not kept or start >= kept[-1][1]:
+            start, end, _, box, new = self._edits[i]
+            if kept and start < kept[-1][1]:
+                kept[-1] = (kept[-1][0], max(end, kept[-1][1]), kept[-1][2])
+            else:
                 kept.append((start, end, box.written(new) if box else new))
         if self._json:
             kept = sorted([*kept, *self._key_numbers(kept)], key=lambda edit: edit[:2])

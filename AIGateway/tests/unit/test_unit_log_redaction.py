@@ -881,7 +881,7 @@ def test_an_invisible_character_changes_nothing(jane, text, hidden):
 def test_an_invisible_character_in_a_name_changes_nothing(without_model, hidden):
     assert json.loads(_redact((f"Fal{hidden}con", f"a{hidden}"), [RULE])) == ["[REDACTED]", "a"]
     assert _redact("two words", context=(f"pass{hidden}word",)) == "[redacted]"
-    assert lr._field_name(f"pass{hidden * 300}word") == ("password",)
+    assert "password" in lr._field_name(f"pass{hidden * 300}word")
     assert lr._field_name(hidden) == ()
 
 
@@ -898,6 +898,77 @@ def test_a_rule_that_holds_an_invisible_character_still_finds_its_word(without_m
 @pytest.mark.parametrize("pattern", ["[\u200b-\u200f]", "[\u200b-\u200f\ufeff]+", "x\\\u200bb", "word|\u200b", "[a-\u200b]"])
 def test_a_rule_about_invisible_characters_finds_nothing_else(without_model, pattern):
     assert "-" in _redact("a-b c", [{**RULE, "config": {"type": "regex", "pattern": pattern}}])
+
+
+def _as_escapes(text):
+    return json.dumps(text)[1:-1]
+
+
+@pytest.mark.parametrize("hidden", ["\x00", *HIDDEN], ids=ascii)
+@pytest.mark.parametrize("text, expected", [
+    ("AcctMr~Jane", "AcctMr<PERSON>"),  # a word of its own only as it was sent
+    ("Mr Ja~ne", "Mr <PERSON>"),  # and only without the character
+    ("x one two~x three y", "x <PERSON> y"),  # overlapping: "one two" as sent, "twox three" without
+    ("a Ja~ne b~Jane", "a <PERSON> b<PERSON>"),
+    ('{"a": "AcctMr~Jane", "b": "one two~x three", "~n": 12}', '{"a": "AcctMr<PERSON>", "b": "<PERSON>", "n": 12}'),
+    ('~{"a": "b~Jane"}', '{"a": "b<PERSON>"}'),  # JSON only without it
+])
+def test_both_readings_are_checked(without_model, text, expected, hidden):
+    without_model[r"\bJane\b|\bone two\b|\btwox three\b"] = "PERSON"
+    assert _redact(text.replace("~", hidden)) == expected
+    if not text.startswith("~{"):
+        escaped = _redact(text.replace("~", _as_escapes(hidden)))
+        assert escaped.replace(_as_escapes(hidden), "") == expected
+    nested = json.dumps({"x": json.dumps({"y": text.replace("~", hidden)})})
+    out = json.loads(json.loads(_redact(nested))["x"])["y"]
+    assert "Jane" not in out and "one" not in out and "three" not in out
+
+
+def test_an_own_rule_with_an_invisible_character_matches_the_text_as_sent(without_model):
+    for kind, pattern in (("keyword", "x\u200by"), ("regex", "x\u200by"), ("regex", r"x\u200by"), ("regex", "x[\u200b-\u200f]y")):
+        rule = {**RULE, "config": {"type": kind, "pattern": pattern}}
+        assert _redact("a x\u200by b", [rule]) == "a [REDACTED] b"
+        assert _redact('{"a": "x\\u200by"}', [rule]) == '{"a": "[REDACTED]"}'
+        assert json.loads(_redact(("x\u200by", "xy"), [rule])) == ["[REDACTED]", "xy"]
+        assert _redact("a xy b", [rule]) == "a xy b"
+
+
+@pytest.mark.parametrize("name", ["pass\u200bword", "db\u200bpassword", "x\u200bsecret"])
+def test_a_field_name_counts_in_either_reading(without_model, name):
+    assert _redact("two words", context=(name,)) == "[redacted]"
+    assert _redact("two words", context=lr._field_name(name)) == "[redacted]"
+    clean = name.replace("\u200b", "")
+    assert _redact(json.dumps({name: "two words"}, ensure_ascii=False)) == json.dumps({clean: "[redacted]"})
+    assert json.loads(_redact(json.dumps({name: "two words"}))) == {name: "[redacted]"}
+    assert _redact("\ufeff" + json.dumps({name: "two words"}, ensure_ascii=False)) == json.dumps({clean: "[redacted]"})
+
+
+def test_a_text_is_checked_twice_only_when_it_holds_such_a_character(monkeypatch, without_model):
+    seen = []
+    mask = lr._mask
+    monkeypatch.setattr(lr, "_mask", lambda masked, *a, **k: (seen.append(masked.reading.text), mask(masked, *a, **k))[1])
+    for text, times in (("Hi é \U0001f600", 1), ("Hi\\nyou", 2), ("Hi\u200b", 2), ("Hi\\u200b", 3)):
+        seen.clear()
+        _redact(text)
+        assert len(seen) == times, text
+
+
+@pytest.mark.parametrize("failing", [1, 2])
+def test_a_reading_that_fails_or_takes_too_long_fails_the_text(monkeypatch, without_model, failing):
+    calls = []
+
+    def check(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == failing:
+            raise lr.GuardrailScanError("no time", too_long=too_long)
+
+    monkeypatch.setattr(lr, "_mask", check)
+    too_long = True
+    assert _redact("Hi\u200b") is lr._OUT_OF_TIME
+    calls.clear()
+    too_long = False
+    with pytest.raises(lr.GuardrailScanError):
+        _redact("Hi\u200b")
 
 
 def test_a_secret_behind_escapes_goes(without_model):
@@ -1496,6 +1567,14 @@ def test_an_invisible_character_does_not_hide_a_name_or_number_from_the_engine(e
         inner = json.dumps({"b": json.dumps({"c": text.replace("~", hidden)})})
         assert json.loads(json.loads(_redact(inner))["b"])["c"].replace(hidden, "") == plain
     assert "536" not in _redact("536904399", context=(f"s{hidden}sn",))
+
+
+@needs_model
+@pytest.mark.parametrize("hidden", ["\u200b", "\u2060", "\ufeff", "\u00ad", "\u202e"], ids=ascii)
+def test_an_invisible_character_that_joins_two_words_hides_no_number(engine, hidden):
+    for text, data in (("My ssn is A~536-90-4399", "536-90-4399"), ("call me~212-555-0123", "212-555-0123")):
+        assert data not in _redact(text.replace("~", hidden))
+        assert data not in _redact(text.replace("~", _as_escapes(hidden)))
 
 
 @needs_model
