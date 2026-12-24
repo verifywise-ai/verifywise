@@ -21,7 +21,7 @@ import time
 import uuid
 from collections import Counter
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -1216,3 +1216,216 @@ async def test_a_capped_purge_finishes_later_and_the_chain_goes_on(conn, purge, 
     out = await verify(org, "raw_prompt")
     assert (out["status"], out["rows_checked"]) == ("intact", 1), out
 
+
+
+# Reading the originals: the gateway's routes on the copy, and the script for a
+# downloaded locked copy.
+
+GATEWAY_DIR = SRC.parent
+SERVERS = GATEWAY_DIR.parent / "Servers"
+
+
+@pytest.fixture
+async def reader(copy, monkeypatch):
+    """Sends a request to the gateway's routes for an organization."""
+    import httpx
+
+    import crud.raw_prompts as raw_prompts
+    from app import app
+    from config import settings
+    from services import raw_prompt_crypto
+
+    raw_prompt_crypto._previous_keys.cache_clear()
+    monkeypatch.setattr(settings, "raw_prompt_encryption_key", PROMPT_KEY)
+    monkeypatch.setattr(settings, "raw_prompt_previous_keys", "")
+    monkeypatch.setattr(settings, "ai_gateway_internal_key", INTERNAL_KEY)
+    async with _get_db_on(copy) as get_db:
+        monkeypatch.setattr(raw_prompts, "get_db", get_db)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://gateway") as client:
+
+            async def send(org, method, path, role="Investigator", **kwargs):
+                headers = {"x-internal-key": INTERNAL_KEY, "x-organization-id": str(org), "x-user-id": "1", "x-role": role}
+                return await client.request(method, f"/internal/raw-prompts{path}", headers=headers, **kwargs)
+
+            yield send
+
+
+async def _member(conn, org, name, surname):
+    # The copied database has the tables only, no roles.
+    await conn.execute("INSERT INTO roles (id, name, description) VALUES (1, 'Admin', '') ON CONFLICT DO NOTHING")
+    async with conn.transaction():  # a user has to belong to an organization at its end
+        user = await conn.fetchval(
+            "INSERT INTO users (name, surname, email, password_hash) VALUES ($1, $2, $3, 'x') RETURNING id",
+            name, surname, f"{uuid.uuid4().hex}@example.com")
+        await conn.execute(
+            "INSERT INTO organization_members (organization_id, user_id, role_id) VALUES ($1, $2, 1)", org, user)
+    return user
+
+
+async def _key(conn, org, name):
+    return await conn.fetchval(
+        "INSERT INTO ai_gateway_virtual_keys (organization_id, key_hash, key_prefix, name) "
+        "VALUES ($1, $2, 'sk-vw-', $3) RETURNING id", org, uuid.uuid4().hex, name)
+
+
+async def test_the_list_names_only_what_belongs_to_the_organization(conn, reader):
+    org, other = await _org(conn), await _org(conn)
+    own, foreign = [
+        {
+            "endpoint_id": await _endpoint(conn, o, f"endpoint {name}", "http://localhost:1/v1"),
+            "virtual_key_id": await _key(conn, o, f"key {name}"),
+            "user_id": await _member(conn, o, name, "Smith"),
+        }
+        for o, name in ((org, "Ours"), (other, "Theirs"))
+    ]
+    first = await _raw_prompt(conn, org, **own)
+    second = await _raw_prompt(conn, org, **foreign, guardrail_outcome="blocked")
+    theirs = await _raw_prompt(conn, other, **foreign)
+
+    rows = (await reader(org, "GET", "")).json()["rows"]
+
+    assert [row["id"] for row in rows] == [second, first]
+    names = ("endpoint_name", "virtual_key_name", "user_name")
+    assert [rows[1][name] for name in names] == ["endpoint Ours", "key Ours", "Ours Smith"]
+    assert [rows[0][name] for name in names] == [None, None, None]
+    assert set(rows[0]) == {
+        "id", "ref", "requested_at", "source", "model", "agent_run_id", "guardrail_outcome", "incomplete",
+        "endpoint_id", "virtual_key_id", "user_id", *names,
+    }
+    assert [row["id"] for row in (await reader(other, "GET", "")).json()["rows"]] == [theirs]
+
+
+async def test_the_list_is_filtered_and_paged_without_gaps_or_repeats(conn, reader):
+    org, other = await _org(conn), await _org(conn)
+    ids = []
+    for n in range(7):  # the other organization's rows lie in between
+        ids.append(await _raw_prompt(
+            conn, org, endpoint_id=n % 2 + 1, guardrail_outcome="blocked" if n > 4 else "allowed"))
+        await _raw_prompt(conn, other, endpoint_id=1)
+        await conn.execute(
+            "UPDATE ai_gateway_raw_prompts SET requested_at = $2 WHERE id = $1", ids[-1],
+            datetime(2026, 12, 10 + n, 23, 30, tzinfo=timezone.utc))
+
+    async def page(**params):
+        answer = (await reader(org, "GET", "", params=params)).json()
+        return [row["id"] for row in answer["rows"]], answer["next_before_id"]
+
+    seen, before = [], {}
+    while True:
+        found, following = await page(limit=3, **before)
+        seen += found
+        if following is None:
+            break
+        before = {"before_id": following}
+    assert seen == ids[::-1]
+    assert await page(limit=7) == (ids[::-1], None)
+
+    assert (await page(endpoint_id=2))[0] == [ids[5], ids[3], ids[1]]
+    assert (await page(outcome="blocked"))[0] == [ids[6], ids[5]]
+    assert (await page(**{"from": "2026-12-12", "to": "2026-12-13"}))[0] == [ids[3], ids[2]]
+    assert (await page(**{"from": "2026-12-15T18:30:00-05:00"}))[0] == [ids[6], ids[5]]
+    assert await page(outcome="blocked", endpoint_id=2, limit=1) == ([ids[5]], None)
+
+
+async def test_a_prompt_opens_for_its_organization_while_the_store_is_on(conn, writer, reader):
+    org, other = await _org(conn), await _org(conn)
+    for o in (org, other):
+        await _settings_row(conn, o)
+    prompt = _captured(writer, org, template_values={"who": "Ada"}, endpoint_id=await _endpoint(conn, org, "ok", "http://x"))
+    await writer.store(prompt, "blocked")
+    await _all_written(writer)
+
+    opened = await reader(org, "POST", f"/{prompt.ref}/open")
+    assert (opened.status_code, opened.headers["cache-control"]) == (200, "no-store")
+    answer = opened.json()
+    assert datetime.fromisoformat(answer.pop("requested_at")) == prompt.requested_at
+    assert answer.pop("id") > 0
+    assert answer == {
+        "ref": str(prompt.ref), "endpoint_name": "ok", "messages": prompt.messages,
+        "template_values": {"who": "Ada"}, "incomplete": False, "guardrail_outcome": "blocked",
+    }
+
+    foreign = await reader(other, "POST", f"/{prompt.ref}/open")
+    missing = await reader(other, "POST", f"/{uuid.uuid4()}/open")
+    malformed = await reader(other, "POST", "/nothing/open")
+    assert foreign.status_code == 404
+    assert (foreign.content, foreign.headers) == (missing.content, missing.headers) == (malformed.content, malformed.headers)
+
+    await conn.execute("UPDATE ai_gateway_guardrail_settings SET store_raw_prompts = false WHERE organization_id = $1", org)
+    off = await reader(org, "POST", f"/{prompt.ref}/open")
+    assert (off.status_code, off.json()["detail"]["code"]) == (409, "store_off")
+    assert (await reader(org, "GET", "/status", role="Admin")).json()["enabled"] is False
+
+
+async def _call(conn, org, ref, ended, latency_ms=0):
+    """The request log row of a call."""
+    return await conn.fetchval(
+        "INSERT INTO ai_gateway_spend_logs (organization_id, model, provider, metadata, created_at, latency_ms) "
+        "VALUES ($1, 'm', 'openai', $2, $3, $4) RETURNING id",
+        org, json.dumps({"raw_prompt_ref": str(ref)}), ended, latency_ms)
+
+
+async def test_a_missing_original_says_whether_retention_removed_it(conn, purge, reader):
+    org, other = await _org(conn), await _org(conn)
+    now = await conn.fetchval("SELECT now()")
+    ref = uuid.uuid4()
+    before = await _call(conn, org, ref, now - timedelta(days=50))
+    # It was answered after the last removed prompt was stored, but began before.
+    slow = await _call(conn, org, ref, now - timedelta(days=35) + timedelta(minutes=5), latency_ms=5 * 60_000 + 500)
+    after = await _call(conn, org, ref, now - timedelta(days=34))
+    theirs = await _call(conn, other, ref, now - timedelta(days=50))
+    not_its_row = await _call(conn, org, uuid.uuid4(), now - timedelta(days=50))
+
+    async def why(log_id, o=org):
+        response = await reader(o, "POST", f"/{ref}/open", json={"log_id": log_id})
+        assert response.status_code == 404
+        return response.json()["detail"]["code"]
+
+    await _aged(conn, org, 40, 35)
+    await _aged(conn, org, 33, 2)
+    await _aged(conn, other, 40, 35)  # seals of the same numbers, none removed
+    assert await why(before) == "not_stored"  # nothing has been removed yet
+
+    assert (await purge(org, 30, 10))["deleted"] == 2
+
+    assert [await why(call) for call in (before, slow, after)] == [
+        "removed_by_retention", "removed_by_retention", "not_stored"]
+    assert [await why(call) for call in (theirs, not_its_row, None, 2_000_000_000)] == ["not_stored"] * 4
+    assert await why(theirs, other) == "not_stored"  # this organization has removed nothing
+
+
+async def test_the_script_opens_what_the_export_copied(copy, conn, writer, tmp_path):
+    if not (SERVERS / "node_modules" / ".bin" / "ts-node").exists():
+        pytest.skip("the backend's packages are not installed")
+    org = await _org(conn)
+    await _settings_row(conn, org)
+    prompts = [
+        _captured(writer, org, template_values={"who": "Ada"}, agent_run_id="run"),
+        _captured(writer, org, messages=[{"role": "user", "content": "Zażółć \\ \"日本語\"\n" * 1000}]),
+    ]
+    for prompt in prompts:
+        await writer.store(prompt, "allowed")
+    await _all_written(writer)
+    assert await _seal(conn, org) == 2
+
+    out = tmp_path / "copy"
+    env = {**os.environ, "DB_NAME": copy, "NODE_ENV": "development", "RLS_ENFORCEMENT_ENABLED": "false", "TZ": "America/Toronto"}
+    exported = await asyncio.to_thread(
+        subprocess.run, ["node_modules/.bin/ts-node", "--transpile-only", "scripts/exportSealedLogs.ts", "--out", str(out)],
+        cwd=SERVERS, env=env, capture_output=True, text=True, timeout=120)
+    assert exported.returncode == 0, exported.stderr[-2000:]
+
+    file = out / "gateway" / "raw_prompt" / f"org-{org}" / "seal-0000000001.jsonl"
+    for prompt, place in zip(prompts, (file, out)):
+        done = subprocess.run(
+            [sys.executable, str(GATEWAY_DIR / "scripts" / "read_raw_prompt_copy.py"), str(place), str(prompt.ref)],
+            cwd="/", env={"PATH": os.environ["PATH"], "RAW_PROMPT_ENCRYPTION_KEY": PROMPT_KEY},
+            capture_output=True, encoding="utf-8")
+        assert (done.returncode, done.stderr) == (0, "")
+        shown = json.loads(done.stdout)
+        assert (shown["messages"], shown["template_values"]) == (prompt.messages, prompt.template_values)
+        assert shown["requested_at"] == prompt.requested_at.strftime("%Y-%m-%d %H:%M:%S.%f UTC")
+        assert (shown["organization_id"], shown["agent_run_id"]) == (org, prompt.agent_run_id)
+    checked = subprocess.run(
+        [sys.executable, str(GATEWAY_DIR / "scripts" / "verify_log_copy.py"), str(out)], capture_output=True, text=True)
+    assert checked.returncode == 0, checked.stdout

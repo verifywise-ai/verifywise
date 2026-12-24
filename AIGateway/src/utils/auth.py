@@ -66,11 +66,12 @@ PROXY_HEADER = "x-verifywise-proxy"
 
 
 def require_internal_job(request: Request) -> None:
-    """Raise 403 unless the request comes from the backend's scheduled jobs.
+    """Raise 403 unless the backend calls on its own, as its scheduled jobs do.
 
     Every /internal route takes the internal key, and the backend proxy adds
     that key to any /api/ai-gateway/* request of a signed-in user. Routes that
-    act across organizations (budget resets, purges, sealing) must therefore
+    act across organizations (budget resets, purges, sealing), or that rely on
+    a check of the backend's own route (original prompts), must therefore
     refuse what came through the proxy.
     """
     if request.headers.get(PROXY_HEADER):

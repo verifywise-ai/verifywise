@@ -26,6 +26,7 @@ from routers.spend import router as spend_router
 from routers.guardrails_crud import router as guardrails_crud_router
 from routers.virtual_keys import router as virtual_keys_router
 from routers.prompts import router as prompts_router
+from routers.raw_prompts import router as raw_prompts_router
 from routers.risk import router as risk_router
 from routers.cache import router as cache_router
 from routers.retention import router as retention_router
@@ -241,6 +242,7 @@ include_internal_router(app, risk_router, tags=["CRUD"])
 include_internal_router(app, cache_router, tags=["CRUD"])
 include_internal_router(app, retention_router, tags=["CRUD"])
 include_internal_router(app, log_integrity_router, tags=["CRUD"])
+include_internal_router(app, raw_prompts_router, tags=["CRUD"])
 
 # MCP Gateway CRUD routes (internal)
 include_internal_router(app, mcp_agent_keys_router, tags=["MCP CRUD"])
