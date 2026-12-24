@@ -62,8 +62,9 @@ class Named(IntEnum):
 
     NO = 0
     IF_IT_LOOKS_LIKE_ONE = 1  # "key" and "sort_key" name many things
-    UNLESS_A_NUMBER = 2  # max_token: 100
-    ALWAYS = 3  # it is a secret, whatever it looks like
+    IF_IT_HAS_A_DIGIT = 2  # or looks like one: "Unexpected token: identifier"
+    UNLESS_A_NUMBER = 3  # max_token: 100
+    ALWAYS = 4  # it is a secret, whatever it looks like
 
 
 # Looks like a credential to every pattern that asks for that.
@@ -72,9 +73,18 @@ _CAMEL_CASE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 _NOT_IN_A_NAME = re.compile(r"[^a-z0-9]+")
 _ALWAYS_A_SECRET = re.compile(
     r"(?:passwords?|passwd|pwd|(?:api|secret|access|private|ssh|signing|encryption|master|license|tls)_?keys?"
-    r"|(?:^|_)(?:authorization|key))$"
+    r"|(?:^|_)authorization)$"
 )
-_HARMLESS_KEY = re.compile(r"(?:(?:sort|primary|foreign|partition|cache|public|idempotency|object|row|group)_)?key")
+_KEYBOARD = r"(?:hot|shift|ctrl|alt|meta|tab|enter|esc|escape|space|arrow)"
+_HARMLESS_KEY = re.compile(
+    r"^(?:(?:sort|primary|foreign|partition|cache|public|idempotency|object|row|group)_?)?key$"
+    rf"|(?:^|_){_KEYBOARD}_key$"  # event.shiftKey
+)
+# Words that only end like one.
+_NO_KEY = re.compile(
+    r"(?:^|_)(?:monkey|donkey|turkey|hockey|jockey|whiskey|lackey|flunkey|turnkey|hokey|pokey|okey|mickey|mikey|dickey|hickey"
+    rf"|{_KEYBOARD}key)$"
+)
 _COUNTS_TOKENS = re.compile(r"(?:^|_)(?:max|min|num|n|total|count|limit|input|output|prompt|completion)_token$")
 _NUMBER = re.compile(r"[+-]?\d[\d_]*(?:\.\d+)?")
 # To its END line, or to the end of the text when that is cut off.
@@ -83,9 +93,18 @@ PRIVATE_KEY = re.compile(
     r"(?:.*?-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|.*)",
     re.DOTALL,
 )
+# A value in a list or an object: a string, or what stands between the separators.
+_IN_BRACKETS = re.compile(
+    r"(\\{0,8}+[\"'`])((?:(?!\1).)*+)(?:\1)?|((?:[^\s,;\[\]{}\"'`\\]|\\(?!\\{0,8}+[\"'`]))++)", re.DOTALL
+)
 _NOT_IN_A_TOKEN = re.compile(r"[^A-Za-z0-9._~+/=-]")
 # reports/q3.csv: words, each with a short number at most, and a file extension.
 _FILE_NAME = re.compile(r"/?[A-Z]?[a-z]{0,19}\d{0,8}(?:[/._-][A-Z]?[a-z]{0,19}\d{0,8})*\.[a-z]{2,4}\d?")
+_ISO_TIME = r"(?:\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:[.,]\d{1,9})?)?|\d{8}T\d{6})(?:Z|[+-]\d\d:?\d\d)?"
+# Up to the end of the word, which can be the end of a sentence as well.
+_A_TIME = re.compile(_ISO_TIME + r"[.:!?)\]}>]{0,8}(?![^\s,;&\"'`\\])")
+_AROUND_A_WORD = "\"'`()[]{}<>\\"
+_AFTER_A_WORD = _AROUND_A_WORD + ".,:;!?"
 
 
 def _plain_name(name: str) -> str:
@@ -106,11 +125,13 @@ def names_a_secret(key: str) -> Named:
 
 
 def _name_says(name: str) -> Named:
-    if _HARMLESS_KEY.fullmatch(name):
+    if _NO_KEY.search(name):
+        return Named.NO
+    if _HARMLESS_KEY.search(name):
         return Named.IF_IT_LOOKS_LIKE_ONE
     if _COUNTS_TOKENS.search(name):
         return Named.UNLESS_A_NUMBER
-    if _ALWAYS_A_SECRET.search(name):
+    if _ALWAYS_A_SECRET.search(name) or name.endswith("key"):
         return Named.ALWAYS
     return Named.NO if redact_secrets(f"{name}: {_PROBE}").endswith(_PROBE) else Named.ALWAYS
 
@@ -119,18 +140,30 @@ def names_an_authorization(key: str) -> bool:
     return any(re.search(r"(?:^|_)authorization$", name) for name in _names(key))
 
 
-def is_file_name(value: str) -> bool:
-    return _FILE_NAME.fullmatch(value) is not None
+def names_some_key(key: str) -> bool:
+    """Whether the key ends in "key" but does not say what kind of secret it is:
+    webhook_key, not api_key. In event.key === "Enter" it is none."""
+    names = _names(key)
+    return any(name.endswith("key") for name in names) and not any(map(_ALWAYS_A_SECRET.search, names))
+
+
+def is_no_secret(text: str, start: int, end: int) -> bool:
+    """Whether what looks like a credential to the shared patterns is a file name
+    or the beginning of a time."""
+    name = text[start:end].rstrip(_AFTER_A_WORD)
+    start += len(name) - len(name.lstrip("="))  # key == 2026-12-24T10:00:00Z
+    return _FILE_NAME.fullmatch(name) is not None or _A_TIME.match(text, start) is not None
 
 
 def looks_like_a_secret(value: str) -> bool:
     """Whether any word of the value looks like a credential to the shared
-    patterns, or it holds a private key. A file name is none: reports/q3.csv has
-    a digit and is long enough."""
+    patterns, or it holds a private key. A file name or a time is none:
+    reports/q3.csv has a digit and is long enough."""
     if PRIVATE_KEY.search(value):
         return True
     for word in value.split():
-        if is_file_name(word):
+        bare = word.lstrip(_AROUND_A_WORD).rstrip(_AFTER_A_WORD)
+        if _FILE_NAME.fullmatch(bare) or _A_TIME.fullmatch(bare):
             continue
         # Those patterns stop at a character that is not usual in a token.
         labelled = f"key: {_NOT_IN_A_TOKEN.sub('_', word)}"
@@ -139,13 +172,19 @@ def looks_like_a_secret(value: str) -> bool:
     return False
 
 
-def is_secret(named: Named, value: str, placeholders: re.Pattern) -> bool:
-    """Whether a value goes, by what the names above it say."""
+def is_secret(named: Named, value: str, placeholders: re.Pattern, in_brackets: bool = False) -> bool:
+    """Whether a value goes, by what the names above it say. in_brackets: it is a
+    list or an object in a text, and goes when any value in it does."""
     if named is Named.NO or is_only_placeholders(value, placeholders):
         return False
+    if named is Named.ALWAYS:
+        return True
+    if in_brackets:
+        parts = (m[3] or m[2] for m in _IN_BRACKETS.finditer(placeholders.sub(" ", value)))
+        return any(is_secret(named, part, placeholders) for part in parts if any(c.isalnum() for c in part))
     if named is Named.UNLESS_A_NUMBER:
-        return _NUMBER.fullmatch(value.strip()) is None
-    return named is Named.ALWAYS or looks_like_a_secret(value)
+        return _NUMBER.fullmatch(value.strip().rstrip(_AFTER_A_WORD)) is None
+    return named is Named.IF_IT_HAS_A_DIGIT and digits_in(value) > 0 or looks_like_a_secret(value)
 
 
 def is_only_placeholders(text: str, placeholders: re.Pattern) -> bool:

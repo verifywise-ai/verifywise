@@ -1126,13 +1126,131 @@ def test_the_name_of_a_token_in_metadata_says_enough(without_model):
 
 
 @pytest.mark.parametrize("text", [
+    "TOKEN=swordfish", "token=hunter2", "token=abc123", "token: 483920", "token = ab1", "token:swordfish", "token= swordfish", "token =swordfish",
+    "x token=swordfish", "Token: hunter2", "token == ab1", "token=(swordfish)",
+])
+def test_a_token_written_like_a_setting_or_with_a_digit_goes(without_model, text):
+    out = _redact(text)
+    assert "[redacted]" in out and not re.search("swordfish|hunter|abc|ab1|483", out)
+    assert _redact(out) == out
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("token: pwd=blue", "token: pwd=[redacted]"),
+    ("token=ssh_key=blue", "token=[redacted]"),
+    ("key: pwd=blue", "key: pwd=[redacted]"),
+    ("key:pwd=blue", "key:pwd=[redacted]"),
+    ("sort_key=a:token=blue ok", "sort_key=a:token=[redacted] ok"),
+    ("token = key:pwd=blue; ok", "token = key:pwd=[redacted]; ok"),
+    ("key: [pwd=blue]", "key: [pwd=[redacted]]"),
+    ("key: {a: b, pwd: 'two words'} ok", "key: {a: b, pwd: '[redacted]'} ok"),
+    ("key: [a, key: {b: c, token=blue}] ok", "key: [a, key: {b: c, token=[redacted]}] ok"),
+    ("token === pwd=blue", "token === pwd=[redacted]"),
+])
+def test_a_value_that_stays_hides_no_label_in_it(without_model, text, expected):
+    assert _redact(text) == expected
+    assert _redact(expected) == expected
+
+
+def test_a_comparison_gives_a_key_no_value(without_model):
+    for text in (
+        "if (event.key === 'Enter') {", "event.key == 'Enter'", 'e.key==="Escape"', "if translation_key == home_title:", "row.webhook_key === null",
+        "key === 'Enter'", "key==2026-12-24T10:00:00Z", "if (token===null) return;", "(sortKey == [a, b])",
+    ):
+        assert _redact(text) == text
+    for text in (
+        "event.key === 'abc123blue456'", "webhook_key == abc123blue456", "webhook_key = 'blue'", "webhook_key => 'blue'", "webhook_key: 'blue'",
+        "password == 'blue'", "ssh_key == 'blue'", "token === 'blue'", "secret == blue",
+    ):
+        assert "blue" not in _redact(text) and "[redacted]" in _redact(text)
+
+
+K = "Zq7mVb2xLp9s"
+
+
+@pytest.mark.parametrize("text", [
+    *(form.replace("token", name) for name in ("token", "input_token", "prompt_token", "total_token", "max_token", "sort_key", "key") for form in (
+        "token=[K]", "token: {K}", 'token = ["K"]', "TOKEN={K}", "token={{K}}", 'const token = ["K"];', 'token={"a": "K"}', "--token [K]",
+        '{"token": ["K"], "b', '{"token": {K}, "b', "token: [\n  1,\n  'a K b'\n]", 'token: {\\"a\\": \\"K\\"}', "token: [a]K", "token: [[1], {b: `K`", "token=[a, K",
+    )),
+    "max_token: [blue]", "max_token={'a': 5}", "max_token: [5, blue]", "token=[blue]", "token: [hunter2]", 'key: ["Zq7m,Vb2]xLp9s"]',
+])
+def test_a_value_in_brackets_is_judged_by_what_is_in_them(without_model, text):
+    out = _redact(re.sub(r"\bK\b", K, text))
+    assert "[redacted]" in out and not re.search("Zq7m|Lp9s|blue|hunter|'a'", out)
+    assert _redact(out) == out
+
+
+@pytest.mark.parametrize("text", [
+    "max_token: [100, 200]", "max_token={100}", "max_token = [1_000, 2.5].", "max_token: []", "token = {}", "token: []", "sort_key={}", "key: [1, 2, 3]",
+    'key: ["created_at", "reports/q3.csv"]', '{"sort_key": {"id": 1, "name": "created_at", "at": "2026-12-24T10:00:00Z"}, "b', 'key: {"a":"x1","b":"hello","c":"two"}',
+    'x key: {\\"a\\":\\"x1\\",\\"b\\":\\"hello\\"}', "token: [string, null]", "max_token: [<PERSON>]", "key = [event.name, 'Enter']",
+])
+def test_ordinary_values_in_brackets_stay(without_model, text):
+    assert _redact(text) == text
+
+
+@pytest.mark.parametrize("text, expected", [
+    ('Authorization: Custom a;"horse" x', "Authorization: [redacted]"),
+    ("Authorization: Custom a|'horse' x\nnext", "Authorization: [redacted]\nnext"),
+    ("Authorization: Custom blue' horse", "Authorization: [redacted]"),
+    ("curl -H 'X: 1; Authorization: Custom a;\"horse\" x' https://x.example", "curl -H 'X: 1; Authorization: [redacted]' https://x.example"),
+    ('curl -H "Authorization: Custom a;\'horse\' x" https://x.example', 'curl -H "Authorization: [redacted]" https://x.example'),
+    ("curl -A 'a' -H 'Authorization: Custom it's x' https://x.example", "curl -A 'a' -H 'Authorization: [redacted]' https://x.example"),
+    ('a="b" Authorization: Custom a "horse" x', 'a="b" Authorization: [redacted]'),
+    ('say "a"\nAuthorization: Custom a;"horse" x', 'say "a"\nAuthorization: [redacted]'),
+    (r'{"in": "-H \"Authorization: Custom a;\\\"horse\\\" x\" ok", "b', r'{"in": "-H \"Authorization: [redacted]\" ok", "b'),
+])
+def test_an_authorization_ends_only_at_the_quote_around_it(without_model, text, expected):
+    assert _redact(text) == expected
+    assert _redact(expected) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "max_token: 100.", "It was max_token=100, then max_token=200.", "(max_token: 100).", "sort_key: 2026-12-24T10:00:00Z.", "key=2026-12-24T10:00:00.123+01:00, ok",
+    "key: '2026-12-24T10:00:00Z'", "The key: reports/2026/q3.csv.", "(see key: reports/2026/q3.csv).", "key: 'see reports/2026/q3.csv, or 2026-12-24T10:00:00Z.'",
+    "cache_key: 2026-12-24T10:00!", '{"sort_key": "2026-12-24T10:00:00+01:00"}', "monkey: blue", "Turkey: 85 million", "hotkey=ctrl", "if (event.shiftKey = true)",
+])
+def test_numbers_times_and_file_names_in_a_sentence_stay(without_model, text):
+    assert _redact(text) == text
+
+
+def test_what_only_begins_like_a_time_or_a_file_name_goes(without_model):
+    for value in ("2026-12-24T10:00:00Z-blue", "2026-12-24T10blue", "reports/2026/q3.csv=blue"):
+        for text in (f"sort_key: {value}", f"sort_key: '{value}.'", f'{{"sort_key": "{value}"}}', f"sort_key: [{value}]"):
+            assert "blue" not in _redact(text)
+
+
+# What the second round redacted and this one keeps has to be ordinary text by a
+# ruling: then the value has no digit and stands as in prose, code or a comparison.
+@pytest.mark.parametrize("name", ["token", "TOKEN", "input_token", "max_token", "access_token", "api_key", "webhook_key", "webhookkey", "password", "key", "sort_key"])
+@pytest.mark.parametrize("separator", ["=", ":", ": ", " = ", " := ", " => ", " == ", "===", "= ", " ="])
+@pytest.mark.parametrize("form", ["{}", "'{}'", "[{}]", "{{{}}}", '["{}"]', "{}.", "({})", "{} b=1", '{{"a": "{}"}}', "pwd={}"])
+def test_what_every_name_and_form_does_to_a_value(without_model, name, separator, form):
+    harmless = name in ("key", "sort_key")
+    for value in (K, "hunter2", "swordfish"):
+        out = _redact(f"x {name}{separator}{form.format(value)}")
+        as_in_code = separator in (": ", " = ", " := ", " => ", " == ", "===")
+        stays = value != K and "pwd" not in form and (
+            harmless
+            or name.startswith("webhook") and "==" in separator
+            or name.lower() == "token" and value == "swordfish" and as_in_code and form != "'{}'"
+        )
+        assert (value in out) == stays, out
+        assert _redact(out) == out
+
+
+@pytest.mark.parametrize("text", [
     "-----BEGIN ", "-----BEGIN PRIVATE KEY-----", "-----BEGIN A PRIVATE ", "-----BEGIN PRIVATE KEY----- -----END ", "password=[]a[ ", "password={a}} ", "password={a}b ",
     "password=['a ", "Authorization: a' ", 'Authorization: a=" ', "''authorization:x\n", '"authorization:x" ', 'authorization:a="""\n', "password=b'' ", "password=((( ", "token: a ", "key: a$1 ",
+    "key:", "key:a=", "token==", "key: [", "key: [a ", "token: {a: ", "max_token: [1 ", "key: ['a ", "key: []", "key: {\\\"", "[\\", "sort_key: \"\\", "Authorization: ' ", "x' Authorization: <PERSON> ",
+    "'a \"b ' authorization:\n", "\"authorization:\" ", "key: 2026-12-24T10:00:00Z", "key:2026-12-24T10:00:00Z.", "key: a/b1.", "webhookkey", "monkey_", "max_token: 1.", "token: pwd ",
 ])
-def test_text_made_to_be_slow_is_not(without_model, text):
+@pytest.mark.parametrize("before", ["", "\U0001f600", "key: ["])
+def test_text_made_to_be_slow_is_not(without_model, text, before):
     placeholders = lr._placeholders(frozenset({"PERSON"}), ("<ENTITY_TYPE>", "[redacted]"))
     began = time.process_time()
-    lr._secret_spans((text * (200_000 // len(text) + 1))[:200_000], placeholders)
+    lr._secret_spans((before + text * (200_000 // len(text) + 1))[:200_000], placeholders)
     assert time.process_time() - began < 3  # each under 0.5 s
 
 

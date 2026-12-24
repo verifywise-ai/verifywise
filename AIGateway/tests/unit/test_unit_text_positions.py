@@ -153,14 +153,18 @@ def test_plain_keys(key, plain):
         "tls_key", "tlskey", "ssh_keys", "tls.key", "webhook_key2", "x" * 300 + "_key",
         # A capital in the wrong place hides nothing.
         "passWord", "PassWord", "PassWd", "db_passWord", "pAssword", "apIKey",
+        # Without a separator too.
+        "webhookkey", "DEPLOYKEY", "webhookkey2", "passkey", "x.deploykey", "my_monkeykey",
     )),
     *((key, Named.UNLESS_A_NUMBER) for key in ("max_token", "maxToken", "num_token", "num-token", "min_token", "total_token", "input_token")),
     *((key, Named.IF_IT_LOOKS_LIKE_ONE) for key in (
         "key", "Key", "key2", "sort_key", "sortKey", "sort-key", "SORT_KEY", "primary-key", "foreign_key", "partitionKey", "cache_key",
         "public_key", "publicKey", "Idempotency-Key", "object_key", "row_key", "groupKey",
+        "sortkey", "PRIMARYKEY", "hot_key", "hotKey", "event.shiftKey", "ctrlKey",
     )),
     *((key, Named.NO) for key in (
         "max_tokens", "num_tokens", "token_count", "token_limit", "keys", "monkey", "keyboard", "author", "password_hint", "note", "",
+        "Monkey", "turkey", "hockey", "whiskey", "donkey", "jockey", "brass_monkey", "hotkey", "event.shiftkey", "CTRLKEY",
     )),
 ])
 def test_the_names_of_secrets(key, named):
@@ -173,6 +177,9 @@ def test_the_names_of_secrets(key, named):
     # All of it counts, not only how it begins.
     ("ab$abc123def456", True), ("two abc123def456xx words", True), ("a!b#c1d%e2f&g3", True), ("a!b#c1", False),
     ("see reports/2026/q3.csv or created_at", False), ("-----BEGIN EC PRIVATE KEY-----\nabc", True), ("-----BEGIN PRIVATE", False),
+    # Ordinary, also at the end of a sentence; what goes on after it is not.
+    ("reports/q3.csv.", False), ("(see reports/2026/q3.csv),", False), ("2026-12-24T10:00:00Z", False), ("2026-12-24T10:00:00.123+01:00.", False),
+    ("20261224T100000Z", False), ("2026-12-24T10:00:00Zab", True), ("2026-12-24T10:00:00Z.ab1", True), ("reports/q3.csv=ab", True),
 ])
 def test_what_looks_like_a_secret(value, looks):
     assert looks_like_a_secret(value) is looks
