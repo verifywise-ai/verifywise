@@ -1,6 +1,6 @@
 # AIGateway — LLM Gateway Service
 
-> **Last Updated:** 2026-12-22
+> **Last Updated:** 2026-12-23
 
 ---
 
@@ -115,7 +115,12 @@ every role except `assistant`. In-app chat fills a prompt template from the
 request's `metadata`: `tenant_proxy.build_final_messages` scans each value
 alone and in context (`guardrail_service._detect_in_values`: only what a value
 causes counts, never the template's own text) and
-returns the metadata to store without them. Presidio uses its default
+returns the metadata to store without them. For PII, the
+language model reads at most `PII_SCAN_CHARS` (20,000) characters at a time,
+because its memory grows with the text (`presidio_engine._nlp_artifacts`);
+Presidio's patterns still run on the whole text, so no pattern match is cut. Always scan
+through `analyze_text`, never the analyzer itself. A text over `PII_MAX_CHARS`
+(1,000,000) raises and follows `pii_on_error`. Presidio uses its default
 NLP config with the model swapped to `en_core_web_md`
 (`presidio_engine.SPACY_MODEL`), installed from a pinned wheel in
 `requirements.txt`. `presidio-analyzer` and `presidio-anonymizer` are pinned
