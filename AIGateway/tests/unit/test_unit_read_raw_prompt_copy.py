@@ -143,3 +143,128 @@ def test_a_missing_library_is_named(copied, tmp_path):
     assert done.returncode == 1
     assert "pip install cryptography" in done.stderr
     _clean(done)
+
+
+def _file(folder, name, *lines):
+    """A seal file. A line is a row, or bytes that are written as they are."""
+    folder.mkdir(exist_ok=True)
+    path = folder / name
+    path.write_bytes(b"".join(
+        line if isinstance(line, bytes) else (json.dumps(line, ensure_ascii=False) + "\n").encode() for line in lines))
+    return path
+
+
+def _changed_text(row):
+    """The row with its outer line whole and its text no longer JSON."""
+    return {**row, "text": row["text"].replace('"ref": "', '"ref" "')}
+
+
+@pytest.mark.parametrize("damage", [
+    lambda row: json.dumps(row).encode()[:-40],
+    lambda row: b"\xff" + json.dumps(row).encode() + b"\n",
+    lambda row: json.dumps(_changed_text(row)).encode() + b"\n",
+], ids=["cut off", "no UTF-8", "text is no JSON"])
+def test_a_damaged_line_that_holds_the_reference_is_reported(tmp_path, monkeypatch, damage):
+    row = _row(monkeypatch, 5, REF, KEY)
+    path = _file(tmp_path / "c", "seal-1.jsonl", b'{"id": 1, "te\n', damage(row))
+    done = _run(path, REF, RAW_PROMPT_ENCRYPTION_KEY=KEY)
+    assert (done.returncode, done.stdout) == (1, "")
+    assert "not found" in done.stderr
+    assert f'2 lines in "{path}"' in done.stderr
+    assert "holds the reference" in done.stderr
+    assert json.loads(row["text"])["content"][:20] not in done.stderr
+    _clean(done)
+
+    done = _run(path, uuid4(), RAW_PROMPT_ENCRYPTION_KEY=KEY)
+    assert "may be in" in done.stderr
+    assert "holds the reference" not in done.stderr
+
+
+def test_a_later_row_that_opens_is_printed(tmp_path, monkeypatch):
+    good = _row(monkeypatch, 5, REF, KEY)
+    changed = _row(monkeypatch, 5, REF, KEY, content="AAAA")
+    other = _row(monkeypatch, 5, REF, WRONG_KEY)
+    cut = json.dumps(good).encode()[:-40]
+    for n, first in enumerate((changed, other, cut)):
+        folder = tmp_path / str(n)
+        damaged = _file(folder, "seal-1.jsonl", first)
+        _file(folder, "seal-2.jsonl", good)
+        done = _run(folder, REF, RAW_PROMPT_ENCRYPTION_KEY=KEY)
+        assert (done.returncode, json.loads(done.stdout)["messages"]) == (0, PAYLOAD["messages"])
+        assert done.stderr == "" if first is not cut else f'1 line in "{damaged}"' in done.stderr
+        _clean_errors(done)
+
+
+def test_the_most_specific_problem_is_reported(tmp_path, monkeypatch):
+    changed = _row(monkeypatch, 5, REF, KEY, content="AAAA")
+    other = _row(monkeypatch, 5, REF, WRONG_KEY)
+    for n, rows in enumerate(((changed, other), (other, changed))):
+        done = _run(_file(tmp_path / str(n), "a.jsonl", *rows, b"cut"), REF, RAW_PROMPT_ENCRYPTION_KEY=KEY)
+        assert done.returncode == 1
+        assert "does not open" in done.stderr
+        assert "another key" not in done.stderr
+        assert "1 line in" in done.stderr
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="permissions do not stop this user")
+def test_folders_and_files_that_cannot_be_read_are_reported(tmp_path, monkeypatch):
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    closed = copy / "org-7"
+    inside = _file(closed, "seal-1.jsonl", _row(monkeypatch, 5, REF, KEY))
+    single = _file(copy, "a.jsonl", _row(monkeypatch, 4, OLD_REF, KEY))
+    closed.chmod(0)
+    single.chmod(0)
+    try:
+        done = _run(copy, REF, RAW_PROMPT_ENCRYPTION_KEY=KEY)
+        assert (done.returncode, done.stdout) == (1, "")
+        for path in (closed, single):
+            assert f'"{path}"' in done.stderr
+        assert "not found" in done.stderr
+        assert "may be in" in done.stderr
+
+        done = _run(single, REF, RAW_PROMPT_ENCRYPTION_KEY=KEY)
+        assert done.returncode == 1
+        assert f'"{single}"' in done.stderr
+
+        closed.chmod(0o700)
+        done = _run(copy, REF, RAW_PROMPT_ENCRYPTION_KEY=KEY)
+        assert (done.returncode, json.loads(done.stdout)["id"]) == (0, 5)
+        assert f'"{single}"' in done.stderr
+        assert str(inside) not in done.stderr
+    finally:
+        closed.chmod(0o700)
+        single.chmod(0o600)
+
+
+def test_a_long_list_of_damaged_files_is_shortened(tmp_path):
+    for n in range(25):
+        _file(tmp_path / "c", f"seal-{n:02}.jsonl", b"cut")
+    done = _run(tmp_path / "c", REF, RAW_PROMPT_ENCRYPTION_KEY=KEY)
+    assert "seal-19.jsonl" in done.stderr
+    assert "seal-20.jsonl" not in done.stderr
+    assert "5 more" in done.stderr
+
+
+def test_characters_that_change_what_a_terminal_shows_are_escaped(tmp_path, monkeypatch):
+    codes = [0x1B, *range(0x7F, 0xA0), 0x2028, 0x2029, 0x061C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)]
+    text = "a" + "b".join(map(chr, codes)) + "\\é日🙂\u00a0\u200d"
+    monkeypatch.setattr(sys.modules[__name__], "PAYLOAD", {"messages": [{text: text}], "template_values": None})
+    row = _row(monkeypatch, 5, REF, KEY, model=text, agent_run_id=text, requested_at=text)
+    # A file name is printed too.
+    folder = tmp_path / "x\u202ey\x1b"
+    _file(folder, "a.jsonl", b"cut\n", row)
+    done = _run(folder, REF, RAW_PROMPT_ENCRYPTION_KEY=KEY)
+    shown = json.loads(done.stdout)
+    assert shown["messages"] == [{text: text}]
+    assert (shown["model"], shown["agent_run_id"], shown["requested_at"]) == (text,) * 3
+    for code in codes:
+        assert chr(code) not in done.stdout + done.stderr
+        assert f"\\u{code:04x}" in done.stdout
+    assert "é日🙂\u00a0\u200d" in done.stdout
+    assert "x\\u202ey\\u001b" in done.stderr
+
+
+def _clean_errors(done):
+    for secret in (KEY, OLD_KEY, WRONG_KEY, "Margaret", "Traceback"):
+        assert secret not in done.stderr

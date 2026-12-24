@@ -15,7 +15,8 @@ key file instead: one key per line.
 
 It needs the Python package cryptography, but no VerifyWise code, settings or
 database. Prints the prompt as JSON. Exit code 0 when it was opened, 1 when it
-was not, 2 for wrong arguments.
+was not, 2 for wrong arguments. Lines, files and directories that could not be
+read on the way are named on stderr, whether or not the prompt was opened.
 
 A prompt that opens has not been changed since it was written. Its other
 fields (time, endpoint, outcome) are not covered by that: check the copy with
@@ -26,6 +27,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import sys
 import zlib
 from datetime import datetime, timezone
@@ -44,9 +46,24 @@ SHOWN = (
     "incomplete",
 )
 
+# How many files and directories one message names.
+MAX_PLACES = 20
+
+# What JSON leaves as it is although a terminal acts on it: DEL and the C1
+# controls, line separators, and the marks that turn the direction of text.
+CONTROLS = re.compile(r"[\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]")
+
 
 class Problem(Exception):
     """Something the user is told. Never quotes a key, an argument or a prompt."""
+
+
+class WrongKey(Problem):
+    pass
+
+
+class Damaged(Problem):
+    pass
 
 
 def decode_keys(entries, source):
@@ -81,36 +98,101 @@ def read_keys(key_file):
     return keys
 
 
-def seal_files(path):
+class Unreadable:
+    """What could not be read in the copy, to be named to the user."""
+
+    def __init__(self):
+        self.lines = {}  # file name -> how many of its lines
+        self.paths = []  # files and directories
+        self.with_reference = 0
+
+    def add_line(self, name, holds_reference):
+        self.lines[name] = self.lines.get(name, 0) + 1
+        self.with_reference += holds_reference
+
+    def message(self):
+        """None when everything could be read."""
+        places = [
+            "%d %s in %s" % (count, "line" if count == 1 else "lines", quoted(name))
+            for name, count in self.lines.items()
+        ] + [quoted(path) for path in self.paths]
+        if not places:
+            return None
+        shown = places[:MAX_PLACES]
+        if len(places) > MAX_PLACES:
+            shown.append("and %d more" % (len(places) - MAX_PLACES))
+        return "Could not be read:\n  " + "\n  ".join(shown)
+
+    def hint(self):
+        """What that means for a prompt that was not opened."""
+        if self.with_reference:
+            return "A line that could not be read holds the reference: the copy is damaged there."
+        return "The prompt may be in one of these places."
+
+
+def quoted(name):
+    return visible(json.dumps(name, ensure_ascii=False))
+
+
+def visible(text):
+    """JSON text with the characters escaped that can change what a terminal shows."""
+    return CONTROLS.sub(lambda found: "\\u%04x" % ord(found.group()), text)
+
+
+def seal_files(path, unreadable):
     if not os.path.isdir(path):
         return [path]
     return sorted(
         os.path.join(folder, name)
-        for folder, _, names in os.walk(path)
+        for folder, _, names in os.walk(path, onerror=lambda error: unreadable.paths.append(error.filename))
         for name in names
         if name.endswith(".jsonl")
     )
 
 
-def find_row(path, ref):
-    """The row with this reference, or None. Lines that are something else, such
-    as rows of another log or of another version, are passed over."""
+def read_line(line):
+    """The row in a line, or None for a line that is something else, such as the
+    seal itself or a removed row. ValueError when the line is damaged."""
+    entry = json.loads(line.decode("utf-8"))
+    if not isinstance(entry, dict) or not isinstance(entry.get("text"), str) or "row_hash" not in entry:
+        return None
+    return json.loads(entry["text"])
+
+
+def find_rows(path, ref, unreadable):
+    """Each prompt row with this reference. Rows of another log or of another
+    version are passed over, and what cannot be read is added to `unreadable`."""
     wanted = ref.encode("ascii")
-    for name in seal_files(path):
+    for name in seal_files(path, unreadable):
         try:
             with open(name, "rb") as f:
                 for line in f:
-                    if wanted not in line:
+                    if not line.strip():
                         continue
                     try:
-                        row = json.loads(json.loads(line.decode("utf-8"))["text"])
-                    except (ValueError, KeyError, TypeError, RecursionError):
+                        row = read_line(line)
+                    except (ValueError, RecursionError):
+                        unreadable.add_line(name, wanted in line)
                         continue
                     if isinstance(row, dict) and row.get("ref") == ref and "content" in row:
-                        return row
+                        yield row
         except OSError:
-            raise Problem("The copy cannot be read") from None
-    return None
+            unreadable.paths.append(name)
+
+
+def open_first(rows, keys):
+    """(row, prompt) of the first row that opens. When none does, the Problem
+    that says most: a row that has a key and still does not open."""
+    problem = Problem("The prompt was not found in this copy")
+    for row in rows:
+        try:
+            return row, open_content(row, keys)
+        except WrongKey as error:
+            if not isinstance(problem, Damaged):
+                problem = error
+        except Damaged as error:
+            problem = error
+    raise problem
 
 
 def open_content(row, keys):
@@ -123,7 +205,7 @@ def open_content(row, keys):
 
     key = next((k for k in keys if fingerprint(k) == row.get("key_fingerprint")), None)
     if key is None:
-        raise Problem("This prompt was written with another key than the ones given")
+        raise WrongKey("This prompt was written with another key than the ones given")
     try:
         context = b"raw_prompt\x00" + row["organization_id"].to_bytes(8, "big") + UUID(row["ref"]).bytes
         data = base64.b64decode(row["content"], validate=True)
@@ -137,7 +219,7 @@ def open_content(row, keys):
             raise ValueError
         return payload
     except (InvalidTag, zlib.error, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
-        raise Problem("This prompt does not open: its row was changed or is damaged") from None
+        raise Damaged("This prompt does not open: its row was changed or is damaged") from None
 
 
 def readable_time(value):
@@ -180,21 +262,22 @@ def main(argv):
     except ImportError:
         print("This script needs the Python package cryptography: pip install cryptography", file=sys.stderr)
         return 1
+    unreadable = Unreadable()
     try:
-        keys = read_keys(key_file)
-        row = find_row(path, ref)
-        if row is None:
-            raise Problem("The prompt was not found in this copy")
-        payload = open_content(row, keys)
+        row, payload = open_first(find_rows(path, ref, unreadable), read_keys(key_file))
     except Problem as problem:
         print(problem, file=sys.stderr)
+        if unreadable.message():
+            print(unreadable.message() + "\n" + unreadable.hint(), file=sys.stderr)
         return 1
+    if unreadable.message():
+        print("Warning: this copy is damaged. " + unreadable.message(), file=sys.stderr)
     shown = {name: row.get(name) for name in SHOWN}
     shown["requested_at"] = readable_time(shown["requested_at"])
     shown.update(messages=payload.get("messages"), template_values=payload.get("template_values"))
     # As UTF-8 whatever the terminal is set to. Half of a character, which has
     # no UTF-8, is written as \udXXX.
-    text = json.dumps(shown, ensure_ascii=False, indent=2) + "\n"
+    text = visible(json.dumps(shown, ensure_ascii=False, indent=2)) + "\n"
     sys.stdout.buffer.write(text.encode("utf-8", "backslashreplace"))
     return 0
 
