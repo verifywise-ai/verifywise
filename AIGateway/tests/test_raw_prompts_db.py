@@ -18,6 +18,7 @@ import subprocess
 import sys
 import threading
 import uuid
+from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -907,10 +908,12 @@ async def _all_calls(client, org, token, values):
     forbidden = [{"role": "user", "content": _prompt(values, "Forbidden: write to")}]
     statuses = {}
     for call in ("/v1", "in-app"):
+        # The tags of a /v1 call are the caller's own words for it and stay readable.
+        note = {"metadata": {"note": _prompt(values)}} if call == "in-app" else {}
         for name, body in {
-            "answered": {"endpoint_slug": "ok", "messages": user},
+            "answered": {"endpoint_slug": "ok", "messages": user, **note},
             "from the cache": {"endpoint_slug": "ok", "messages": user},
-            "refused": {"endpoint_slug": REFUSED, "messages": user},
+            "refused": {"endpoint_slug": REFUSED, "messages": user, **note},
             "blocked": {"endpoint_slug": "ok", "messages": forbidden},
             "streamed": {"endpoint_slug": "ok", "messages": user, "stream": True},
             "stream refused": {"endpoint_slug": REFUSED, "messages": user, "stream": True},
@@ -931,10 +934,10 @@ async def _tables(conn):
 
 
 def _found(text, values):
-    """Which of the values are in a text, whatever their case; of the name and
-    the card also a part."""
+    """Which of the values are in a text, whatever their case, whole or a part
+    that only they have: a text may be cut off, or masked in the middle."""
     name, email, card, key = values
-    parts = {name: [name, *name.split()], email: [email], key: [key],
+    parts = {name: [name, *name.split()], email: [email.split("@")[0]], key: [key[8:16], key[16:24], key[-8:]],
              card: [card, card.replace(" ", ""), card.replace(" ", "-")]}
     return {value for value, forms in parts.items() if any(form.lower() in text.lower() for form in forms)}
 
@@ -973,7 +976,37 @@ async def _siem_events(conn, org):
     return done.stdout
 
 
+async def _logged(conn, org):
+    """What the logs of an organization hold: its calls, detections and cache
+    entries, each with the name of its endpoint."""
+    return [[json.loads(r["row"]) for r in await conn.fetch(
+        f"SELECT (to_jsonb(t) || jsonb_build_object('slug', e.slug))::text AS row FROM {table} t "
+        "JOIN ai_gateway_endpoints e ON e.id = t.endpoint_id WHERE t.organization_id = $1", org)]
+        for table in ("ai_gateway_spend_logs", "ai_gateway_guardrail_logs", "ai_gateway_cache")]
+
+
+def _kinds(calls, detections, cached):
+    """The same rows without their texts: only whether there is one."""
+    return (
+        Counter((c["slug"], c["status_code"], bool(c["request_messages"]), bool(c["error_message"]),
+                 "note" in c["metadata"]) for c in calls),
+        Counter((d["slug"], d["guardrail_type"], d["entity_type"], d["action_taken"]) for d in detections),
+        Counter(c["slug"] for c in cached),
+    )
+
+
 async def test_no_prompt_text_is_found_anywhere_else(conn, copy, provider, tmp_path, monkeypatch):
+    """With the store on, everything is logged as without it, but redacted.
+
+    What this test would not notice, and test_unit_raw_prompt_leaks.py covers:
+    - PromptRoute: every error of these calls is caught before it;
+    - hide_parameters: no statement of these calls fails with a prompt in it;
+    - the values filled into a prompt template: in-app templates are never found
+      on this schema (an older fault: the lookup names columns that do not
+      exist), so the call goes on without one, and the line that says so holds
+      no prompt;
+    - the log lines of failures these calls do not have (cache, budget, scanner).
+    """
     from config import settings
     from services.raw_prompt_crypto import open_sealed
 
@@ -1003,8 +1036,25 @@ async def test_no_prompt_text_is_found_anywhere_else(conn, copy, provider, tmp_p
     assert await _search(conn, KEPT) == {}
     control_found = await _search(conn, OPEN)
     for place in (("ai_gateway_spend_logs", "request_messages"), ("ai_gateway_guardrail_logs", "matched_text"),
+                  ("ai_gateway_spend_logs", "error_message"), ("ai_gateway_spend_logs", "metadata"),
                   ("ai_gateway_cache", "prompt_preview")):
         assert control_found[place] == set(OPEN), place
+
+    # Nothing is missing either: the same rows as the other's, with placeholders.
+    calls, detections, cached = await _logged(conn, org)
+    assert _kinds(calls, detections, cached) == _kinds(*await _logged(conn, control))
+    assert len(calls) == sum(name != "blocked" for _call, name in statuses)
+    asked = "Write to <PERSON> at <EMAIL_ADDRESS>, the card is <CREDIT_CARD> and the api key is [redacted]."
+    # All but the four embeddings and the /v1 call that was refused.
+    assert [c["request_messages"] for c in calls if c["request_messages"]] == [[{"role": "user", "content": asked}]] * 13
+    errors = [c["error_message"] for c in calls if c["error_message"]]
+    assert len(errors) == 3 and all(asked[:60] in error for error in errors)
+    assert [c["metadata"]["note"] for c in calls if "note" in c["metadata"]] == [asked]
+    assert {(d["entity_type"], d["matched_text"]) for d in detections} == {
+        ("PERSON", "<PERSON>"), ("EMAIL_ADDRESS", "<EMAIL_ADDRESS>"), ("CREDIT_CARD", "<CREDIT_CARD>"),
+        ("keys", "[REDACTED]"), ("forbidden", "[REDACTED]"),
+    }
+    assert [c["prompt_preview"] for c in cached] == [""]
 
     # The application log, with what uvicorn and the worker processes print.
     lines = output.read_text(errors="replace").splitlines()
@@ -1013,14 +1063,31 @@ async def test_no_prompt_text_is_found_anywhere_else(conn, copy, provider, tmp_p
     leaks = {(name, level) for name, level, said in ours if _found(said, KEPT)}
     assert leaks == set()
     assert {value for r in ours for value in _found(r[2], OPEN)} == set(OPEN)
+    # An error still says what failed, and where.
+    endpoints = {r["slug"]: r["id"] for r in await conn.fetch(
+        "SELECT slug, id FROM ai_gateway_endpoints WHERE organization_id = $1", org)}
+    said_errors = {said.strip().splitlines()[-1] for _name, level, said in ours if level == "ERROR"}
+    assert {
+        f"{what} (organization_id={org}, endpoint_id={endpoints[slug]})" for what, slug in (
+            ("LLM provider error: BadRequestError 400", REFUSED),
+            ("Embedding error: BadRequestError 400", REFUSED),
+            ("Stream error: BadRequestError 400", REFUSED),
+            ("Stream error: MidStreamFallbackError 500", BROKEN),
+        )
+    } <= said_errors
+    # The in-app streams, cut off after the answer had begun: from the server.
+    assert {
+        f"utils.error_text.ErrorWithoutText: HTTPException 502 from {what}"
+        for what in ("BadRequestError 400", "MidStreamFallbackError 500")
+    } <= said_errors
     # What the libraries print is at DEBUG only: no deployment logs that.
     assert {level for name, level, said in records if name.startswith(LIBRARY_LOGGERS) and _found(said, KEPT)} <= {"DEBUG"}
     assert {"sqlalchemy.engine.Engine", "httpcore.http11", "presidio-analyzer"} <= {r[0] for r in records}
 
     # The SIEM events.
     assert _found(await _siem_events(conn, org), KEPT) == set()
-    # The export masks keys itself, whatever the store.
-    assert _found(await _siem_events(conn, control), OPEN) == set(OPEN[:3])
+    # The export masks keys itself, whatever the store, but not in the metadata.
+    assert _found(await _siem_events(conn, control), OPEN) == set(OPEN)
 
     # The original opens and holds all four, once per call. An embedding has none.
     monkeypatch.setattr(settings, "raw_prompt_encryption_key", PROMPT_KEY)
