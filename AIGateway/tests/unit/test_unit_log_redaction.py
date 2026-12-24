@@ -861,7 +861,8 @@ def test_an_escaped_nul_does_not_hide_a_match(jane, text, expected):
     assert _redact(expected) == expected
 
 
-HIDDEN = ["\u200b", "\u200d", "\u2060", "\ufeff", "\u00ad", "\u202e", "\u2066", "\ufe0f", "\U000e0101", "\U000e0041"]
+HIDDEN = ["\u200b", "\u200d", "\u2060", "\ufeff", "\u00ad", "\u202e", "\u2066", "\ufe0f", "\U000e0101", "\U000e0041",
+          "\x01", "\x0c", "\x1b", "\x7f", "\x85"]
 
 
 @pytest.mark.parametrize("hidden", HIDDEN, ids=ascii)
@@ -922,6 +923,20 @@ def test_both_readings_are_checked(without_model, text, expected, hidden):
     nested = json.dumps({"x": json.dumps({"y": text.replace("~", hidden)})})
     out = json.loads(json.loads(_redact(nested))["x"])["y"]
     assert "Jane" not in out and "one" not in out and "three" not in out
+
+
+@pytest.mark.parametrize("hidden", ["\x00", *HIDDEN], ids=ascii)
+def test_only_the_engine_reads_a_space_for_an_invisible_character(monkeypatch, without_model, hidden):
+    from services import presidio_engine
+
+    seen = []
+    monkeypatch.setattr(presidio_engine, "analyze_text", lambda text, **_: seen.append(text) or [])
+    rule = {**RULE, "config": {"type": "keyword", "pattern": "x y"}}
+    assert _redact(f"a x{hidden}y\tb\r\n", [rule]) == "a xy\tb\r\n"
+    assert seen == ["a xy\tb\r\n", "a x y\tb\r\n"]
+    # A secret pattern and a label: "pass word" would be none.
+    assert _redact(f"pass{hidden}word: two") == "password: [redacted]"
+    assert _redact(f"x{hidden}sk-abcdefghijk1") == "x[redacted]"
 
 
 def test_an_own_rule_with_an_invisible_character_matches_the_text_as_sent(without_model):
@@ -1570,11 +1585,20 @@ def test_an_invisible_character_does_not_hide_a_name_or_number_from_the_engine(e
 
 
 @needs_model
-@pytest.mark.parametrize("hidden", ["\u200b", "\u2060", "\ufeff", "\u00ad", "\u202e"], ids=ascii)
+@pytest.mark.parametrize("hidden", ["\x00", *HIDDEN], ids=ascii)
 def test_an_invisible_character_that_joins_two_words_hides_no_number(engine, hidden):
-    for text, data in (("My ssn is A~536-90-4399", "536-90-4399"), ("call me~212-555-0123", "212-555-0123")):
+    for text, data in (
+        ("My ssn is A~536-90-4399", "536-90-4399"), ("call me~212-555-0123", "212-555-0123"),
+        ("My ssn is A~536-90-4399~b", "536-90-4399"), ("write to~jane@example.com~now", "jane@example"),
+    ):
         assert data not in _redact(text.replace("~", hidden))
         assert data not in _redact(text.replace("~", _as_escapes(hidden)))
+
+
+@needs_model
+def test_a_soft_hyphen_inside_a_word_makes_no_match(engine):
+    text = "The inter~national organ~ization wrote a docu~mentation of photo~synthesis for the govern~ment."
+    assert _redact(text.replace("~", "\u00ad")) == text.replace("~", "")
 
 
 @needs_model

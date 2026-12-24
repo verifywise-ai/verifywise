@@ -24,25 +24,33 @@ _PLAIN_KEY = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 # --- Characters nobody sees --------------------------------------------------
 
 # Unicode category Cf, the variation selectors and the other characters that have
-# no shape of their own (Default_Ignorable_Code_Point), and NUL. In the middle of
-# a name or a number they hide it from every check; between two words they can be
-# all that keeps them apart. So a text with them is read with and without them.
+# no shape of their own (Default_Ignorable_Code_Point), and the control characters
+# but tab, line feed and carriage return. In the middle of a name or a number they
+# hide it from every check; between two words they can be all that keeps them
+# apart. So a text with them is read with and without them.
 _HIDDEN = re.compile(
-    "[\x00\u00ad\u034f\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u115f\u1160\u17b4\u17b5\u180b-\u180f"
+    "[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f"
+    "\u00ad\u034f\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u115f\u1160\u17b4\u17b5\u180b-\u180f"
     "\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb"
     "\U000110bd\U000110cd\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
 )
-# One character written as an escape, behind any number of backslashes.
+# One character written as an escape, behind any number of backslashes. \b and \f
+# are control characters.
 _ESCAPED_AT_ANY_DEPTH = re.compile(
     r"(?<!\\)(\\++)u(?:([dD][89abAB][0-9a-fA-F]{2})(\\++)u([dD][c-fC-F][0-9a-fA-F]{2})|([0-9a-fA-F]{4}))"
+    r"|(?<!\\)(\\++)([bf])"
 )
 
 
 def visible(text: str) -> str:
     """The text without the characters nobody sees. Tabs and line breaks stay."""
-    if text.isascii():
-        return text.replace("\x00", "")
     return _HIDDEN.sub("", text)
+
+
+def spaced(text: str) -> str:
+    """The text with a space for each character nobody sees, so that every
+    position stays: to the PII engine some of them are letters."""
+    return _HIDDEN.sub(" ", text)
 
 
 def both_readings(name: str) -> tuple[str, ...]:
@@ -295,17 +303,25 @@ class Reading:
         """Without the escapes of characters nobody sees, those in JSON inside a
         string too. They go before the first check: next to a name they can hide
         a part of it, and the rest is no name any more."""
-        if "\\u" not in self.text:
+        if "\\" not in self.text:
             return self
-        spans = [(*span, "") for span in _hidden_escapes(self.text, placeholders)]
+        spans = [(*span, "") for span in _hidden_escapes(self.text, placeholders, short=True)]
         return self.replaced(spans) if spans else self
 
 
-def _hidden_escapes(text: str, placeholders: Optional[re.Pattern] = None) -> list[tuple[int, int]]:
-    """Where characters nobody sees are written as escapes, at any depth."""
+def _hidden_escapes(
+    text: str, placeholders: Optional[re.Pattern] = None, short: bool = False
+) -> list[tuple[int, int]]:
+    """Where characters nobody sees are written as escapes, at any depth. short:
+    \\b and \\f too, which can also be the start of a word after a backslash."""
     spans = []
     for match in not_on(placeholders, text, _ESCAPED_AT_ANY_DEPTH.finditer(text)):
-        before, high, between, low, code = match.groups()
+        before, high, between, low, code, before_letter, letter = match.groups()
+        if letter:
+            if short:
+                depth = len(before_letter) & -len(before_letter)
+                spans.append((match.end(6) - depth, match.end()))
+            continue
         # The escape itself takes 1, 2, 4... of the backslashes, by its depth;
         # the ones before are backslashes of the text.
         depth = len(before) & -len(before)

@@ -48,6 +48,7 @@ from services.text_positions import (
     names_an_authorization,
     names_some_key,
     not_on,
+    spaced,
     unique_names,
     visible,
 )
@@ -623,9 +624,19 @@ def _mask(
     """Check the text as it reads now."""
     masked.replace(_secret_spans(masked.reading.text, placeholders, masked.strings))
     text = masked.reading.text
-    detections = guardrail_service.detect_text(
-        text, rules, settings, strict=True, pii_deadline=deadline, pii_context=list(context)
-    )
+    # The organization's own rules see the text itself: one can name such a character.
+    detections = [
+        found
+        for read, for_engine in ((spaced(text), True), (text, False))
+        for found in guardrail_service.detect_text(
+            read,
+            [r for r in rules if (r["guardrail_type"] == "pii") is for_engine],
+            settings,
+            strict=True,
+            pii_deadline=deadline,
+            pii_context=list(context),
+        )
+    ]
     # A placeholder is never replaced, cut or put inside another.
     detections = _outside(text, detections, [m.span() for m in placeholders.finditer(text)])
     # A plain key is a name of a field to the scan, whatever it looks like.
@@ -648,7 +659,7 @@ def _redact(payload: tuple) -> Optional[str]:
     A tuple in place of the text holds names, see _redact_names.
 
     A text with escapes is checked as it was sent and as it reads: in
-    "Jane\\nMiller" or "jane\\u0040example.com" they hide the match. NUL and the
+    "Jane\\nMiller" or "jane\\u0040example.com" they hide the match. Control and
     characters nobody sees can hide one as well, or be the border of a word: a
     text that holds any is checked with and without them, and what either finds
     goes. It is returned without them. Only the logged copy goes through here."""

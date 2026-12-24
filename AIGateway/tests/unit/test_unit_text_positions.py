@@ -194,9 +194,10 @@ def test_every_format_character_is_hidden_and_no_visible_one():
     assert not [c for c in kept if unicodedata.category(c) == "Cf"]
     assert {"\x00", *map(chr, range(0xFE00, 0xFE10)), *map(chr, range(0xE0100, 0xE01F0)), "\u180b", "\u034f"} <= hidden
     # Besides those: characters that have no shape of their own, and unassigned ones among them.
-    others = {c for c in hidden if unicodedata.category(c) not in ("Cf", "Cn")} - {"\x00"}
+    others = {c for c in hidden if unicodedata.category(c) not in ("Cf", "Cn", "Cc")}
     assert all("VARIATION SELECTOR" in unicodedata.name(c) or c in "\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0" for c in others)
-    assert not hidden & set("\t\n\r\x0b\x0c \xa0\u2028\u3000")
+    assert not hidden & set("\t\n\r \xa0\u2028\u3000")
+    assert [c for c in kept if unicodedata.category(c) == "Cc"] == ["\t", "\n", "\r"]
 
 
 @pytest.mark.parametrize("depth", [1, 2, 3])
