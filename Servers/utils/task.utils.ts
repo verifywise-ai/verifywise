@@ -660,7 +660,7 @@ export const canUserEditTaskQuery = async (
 };
 
 // Whether a requested assignee list names the same users as the current one,
-// whatever the order, duplicates or id type (the task form sends strings).
+// whatever the order, duplicates or id type (some clients send strings).
 const isSameAssigneeSet = (requested: unknown, current: unknown[]): boolean => {
   const requestedIds = new Set(Array.isArray(requested) ? requested.map(Number) : []);
   const currentIds = new Set(current.map(Number));
@@ -738,7 +738,7 @@ export const updateTaskByIdQuery = async (
   }
 
   // Being assigned is not enough to change who is assigned. An unchanged list
-  // is accepted, since the task form sends it on every save.
+  // is accepted, since a client may send the full task on every save.
   const canChangeAssignees = isCreator || isAdmin || hasTaskEditPermission;
   if (
     assignees !== undefined &&
