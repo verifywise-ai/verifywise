@@ -1,8 +1,26 @@
 import js from "@eslint/js";
+import jsxA11y from "eslint-plugin-jsx-a11y";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import globals from "globals";
 import tseslint from "typescript-eslint";
+
+// Recommended severities are "error". Rewrite them to "warn" so the existing
+// backlog does not fail CI (`--quiet`) or pre-commit. Raise a rule to "error"
+// only after its findings are fixed. "off" stays off, including option arrays.
+function warnJsxA11yRecommended(rules) {
+  return Object.fromEntries(
+    Object.entries(rules).map(([name, setting]) => {
+      if (Array.isArray(setting)) {
+        const [severity, ...options] = setting;
+        if (severity === "off" || severity === 0) return [name, setting];
+        return [name, options.length > 0 ? ["warn", ...options] : "warn"];
+      }
+      if (setting === "off" || setting === 0) return [name, "off"];
+      return [name, "warn"];
+    }),
+  );
+}
 
 export default tseslint.config(
   { ignores: ["dist"] },
@@ -14,10 +32,12 @@ export default tseslint.config(
       globals: globals.browser,
     },
     plugins: {
+      "jsx-a11y": jsxA11y,
       "react-hooks": reactHooks,
       "react-refresh": reactRefresh,
     },
     rules: {
+      ...warnJsxA11yRecommended(jsxA11y.flatConfigs.recommended.rules),
       ...reactHooks.configs.recommended.rules,
       // React Compiler rules that predate the working lint hook (hundreds of
       // existing findings). Warn so they stay visible without blocking

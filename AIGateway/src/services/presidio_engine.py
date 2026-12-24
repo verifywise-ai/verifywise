@@ -7,6 +7,8 @@ Includes custom recognizers for EU-specific patterns (IBAN, TCKN, EU phone).
 
 import logging
 import re
+from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Optional
 
 logger = logging.getLogger(__name__)
@@ -20,6 +22,16 @@ _initialized = False
 # default is en_core_web_lg (~560 MB), which nothing installs, so without this
 # the engine downloaded lg on its first PII scan.
 SPACY_MODEL = "en_core_web_md"
+
+# Most characters the language model reads at once. Its memory grows with the
+# text, so a longer one is read in pieces.
+PII_SCAN_CHARS = 20_000
+# Characters two neighbouring pieces share, so the model reads a name on a cut
+# with text on both sides of it.
+PII_SCAN_OVERLAP = 1_000
+# Longest text that is scanned: spaCy's own limit for one read. Pieces never
+# reach it, and all scans share one thread, so it is enforced here.
+PII_MAX_CHARS = 1_000_000
 
 
 def nlp_configuration() -> dict:
@@ -142,6 +154,70 @@ def _ensure_initialized():
         raise
 
 
+def _pieces(length: int) -> Iterator[tuple[int, int]]:
+    """(start, end) of the overlapping pieces that together cover a text."""
+    start = 0
+    while True:
+        end = min(start + PII_SCAN_CHARS, length)
+        yield start, end
+        if end == length:
+            return
+        start = end - PII_SCAN_OVERLAP
+
+
+@dataclass(frozen=True)
+class _Entity:
+    """The parts of a spaCy Span that Presidio reads. A Span would keep its
+    whole Doc in memory."""
+
+    label_: str
+    start_char: int
+    end_char: int
+    text: str
+
+
+def _nlp_artifacts(text: str, language: str):
+    """What Presidio's nlp_engine.process_text returns for text, with the model
+    reading at most PII_SCAN_CHARS at a time.
+
+    Two pieces meet in the middle of the part they share. An entity across that
+    point is taken from both: Presidio drops one that equals or lies within the
+    other, and masking joins two that overlap. The words cover the text without
+    a gap: Presidio looks up the one at each match. They are plain strings, so
+    Presidio's log_decision_process (off here) would not work on a long text."""
+    from presidio_analyzer.nlp_engine import NlpArtifacts
+
+    half = PII_SCAN_OVERLAP // 2
+    entities, scores = [], []
+    words, positions, lemmas = [], [], []
+    covered = 0  # where the last word taken ends
+    for start, end in _pieces(len(text)):
+        lower = start + half if start else 0
+        upper = end - half if end < len(text) else end
+        piece = _analyzer.nlp_engine.process_text(text[start:end], language)
+        for entity, score in zip(piece.entities, piece.scores):
+            entity_start, entity_end = entity.start_char + start, entity.end_char + start
+            if entity_end > lower and entity_start < upper:
+                entities.append(_Entity(entity.label_, entity_start, entity_end, entity.text))
+                scores.append(score)
+        for token, position, lemma in zip(piece.tokens, piece.tokens_indices, piece.lemmas):
+            word_start, word_end = max(position + start, covered), position + start + len(token)
+            if word_end > covered and word_start < upper:
+                words.append(text[word_start:word_end])
+                positions.append(word_start)
+                lemmas.append(lemma)
+                covered = word_end
+    return NlpArtifacts(
+        entities=entities,
+        tokens=words,
+        tokens_indices=positions,
+        lemmas=lemmas,
+        nlp_engine=_analyzer.nlp_engine,
+        language=language,
+        scores=scores,
+    )
+
+
 def analyze_text(
     text: str,
     entities: Optional[list[str]] = None,
@@ -153,13 +229,20 @@ def analyze_text(
 
     Returns list of detections:
     [{ "entity_type": "EMAIL_ADDRESS", "start": 10, "end": 25, "score": 0.95, "text": "john@example.com" }]
+
+    Raises ValueError for a text over PII_MAX_CHARS characters.
     """
+    if len(text) > PII_MAX_CHARS:
+        raise ValueError(f"Text of {len(text)} characters is too long to scan (limit {PII_MAX_CHARS})")
     _ensure_initialized()
 
+    # Only the language model reads a long text in pieces. The patterns and the
+    # search for nearby words run on the whole text, so no pattern match is cut.
     results = _analyzer.analyze(
         text=text,
         entities=entities,
         language=language,
+        nlp_artifacts=_nlp_artifacts(text, language) if len(text) > PII_SCAN_CHARS else None,
     )
 
     global_threshold = (score_thresholds or {}).get("ALL", 0.0)
