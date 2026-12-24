@@ -6,7 +6,8 @@ import json
 import pytest
 
 from services.proxy_service import spend_params
-from utils.pg_text import storable_json, storable_text
+from utils.agent_run_id import storable_run_id
+from utils.pg_text import refused_for_its_data, storable_json, storable_text
 
 ROW = dict(
     organization_id=1, endpoint_id=7, virtual_key_id=3, provider="openai", model="gpt-4o",
@@ -50,3 +51,30 @@ def test_the_objects_of_the_call_are_not_changed():
     before = copy.deepcopy(spend)
     spend_params(**spend)
     assert spend == before
+
+
+def test_numbers_json_does_not_have_become_null():
+    sent = {"a": [float("nan"), (float("inf"), {"b": -float("inf")})], "c": 1.5, float("nan"): 1}
+    assert storable_json(sent) == '{"a": [null, [null, {"b": null}]], "c": 1.5, "null": 1}'
+    assert storable_json(float("nan")) == "null"
+
+
+@pytest.mark.parametrize("run", ["r" * 129, "r\x00", "r" + HALF])
+def test_the_spend_row_stores_a_run_id_as_the_audit_log_does(run):
+    stored = spend_params(**{**ROW, "agent_run_id": run})["agent_run_id"]
+    assert stored == storable_run_id(run) == storable_run_id(stored) and len(stored) == 64
+    assert spend_params(**{**ROW, "agent_run_id": "r" * 128})["agent_run_id"] == "r" * 128
+
+
+class _Driver(Exception):
+    def __init__(self, sqlstate):
+        self.sqlstate = sqlstate
+
+
+@pytest.mark.parametrize("error, refused", [
+    (_Driver("22P05"), True), (_Driver("23514"), True), (_Driver("54000"), True), (ValueError(), True), (RecursionError(), True),
+    (_Driver("40001"), False), (_Driver("08006"), False), (_Driver("57P01"), False),
+    (ConnectionRefusedError(), False), (TimeoutError(), False), (RuntimeError(), False),
+])
+def test_only_the_data_of_a_row_counts_as_a_reason_to_change_it(error, refused):
+    assert refused_for_its_data(error) is refused

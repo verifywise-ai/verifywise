@@ -40,6 +40,7 @@ from services.proxy_service import (
     spend_params,
 )
 from services.spend_quota import active_quota_tiers, reconcile_org_quota
+from utils.pg_text import error_name
 
 logger = logging.getLogger("uvicorn")
 
@@ -148,7 +149,7 @@ async def _run(queue: asyncio.Queue) -> None:
             try:
                 await write(batch)
             except Exception as e:
-                logger.error(f"Spend writer failed on a batch of {len(batch)}: {e}")
+                logger.error(f"Spend writer failed on a batch of {len(batch)}: {error_name(e)}")
             _check_alerts(batch)
         if stopping:
             return
@@ -179,7 +180,7 @@ async def write(batch: list[Settlement]) -> None:
             logger.error(f"Spend batch of {len(batch)} may not have been stored, commit failed: {e.__cause__}")
             return
         except Exception as e:
-            logger.warning(f"Spend batch of {len(batch)} failed, writing its calls one by one: {e}")
+            logger.warning(f"Spend batch of {len(batch)} failed, writing its calls one by one: {error_name(e)}")
     for settlement in batch:
         # log_spend logs its own failures. One call's budget write failing
         # must not cost the calls after it theirs.

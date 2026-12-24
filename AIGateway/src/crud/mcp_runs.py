@@ -3,6 +3,7 @@
 
 from sqlalchemy import text
 from database.db import get_db
+from utils.agent_run_id import storable_run_id
 
 
 async def list_runs(org_id: int, limit: int = 50, offset: int = 0) -> dict:
@@ -113,7 +114,9 @@ async def list_runs(org_id: int, limit: int = 50, offset: int = 0) -> dict:
 
 
 async def get_run(org_id: int, run_id: str) -> dict:
-    """Interleaved entries (model + tool) for one run, ordered by created_at."""
+    """Interleaved entries (model + tool) for one run, ordered by created_at.
+    run_id: as the agent sent it, or as the rows store it."""
+    run_id = storable_run_id(run_id)
     params = {"org_id": org_id, "run_id": run_id}
 
     model_sql = """
