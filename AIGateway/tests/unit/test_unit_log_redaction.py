@@ -29,18 +29,20 @@ RULE = {
 # --- A worker without a model: marks the text, and misbehaves on request ------
 
 def _fake_handle(payload):
-    kind, text, rules, _settings = payload
+    text, _context, rules, _settings = payload
     if "raise" in text:
         raise ValueError(text)
     if "die" in text:
         os._exit(1)
     if "slow" in text:
         time.sleep(1.0)
+    if "nap" in text:
+        time.sleep(0.05)
     if "hang" in text:
         time.sleep(60)
     if text.isdigit():
         return "<CARD>" if len(text) == 16 else text
-    return f"{kind[0]}{len(rules)}({text})"
+    return f"t{len(rules)}({text})"
 
 
 def _fake_main(conn):
@@ -54,11 +56,11 @@ async def worker(monkeypatch):
     monkeypatch.setattr(lr, "_start_worker", lambda: start_worker(_fake_main))
     monkeypatch.setattr(lr, "_last_problem_log", None)
     pool = lr._running_pool()
-    assert (await pool.run(ORG, ("text", "ready", [], {}), 20)).value == "t0(ready)"
+    assert (await pool.run(ORG, ("ready", (), [], {}), 20)).value == "t0(ready)"
     run = pool.run
 
     async def recording_run(org_id, payload, limit):
-        seen.append(payload[1])
+        seen.append(payload[0])
         return await run(org_id, payload, limit)
 
     monkeypatch.setattr(pool, "run", recording_run)
@@ -134,13 +136,13 @@ async def test_tool_calls_keep_ids_and_names_and_their_arguments_stay_a_string(w
     assert out == {
         "role": "assistant", "content": None,
         "tool_calls": [
-            {"id": "call_1", "type": "function", "index": 0, "function": {"name": "send_mail", "arguments": 'a0({"to": "x"})'}},
-            {"id": "t0(jane@example.com)", "type": "function", "function": {"name": "t0(Jane Miller)", "arguments": "a0({not json)"}},
+            {"id": "call_1", "type": "function", "index": 0, "function": {"name": "send_mail", "arguments": 't0({"to": "x"})'}},
+            {"id": "t0(jane@example.com)", "type": "function", "function": {"name": "t0(Jane Miller)", "arguments": "t0({not json)"}},
             {"id": "c", "type": "function", "function": {"name": "f", "arguments": NOT_REDACTED}},
             {"id": "c", "type": "function", "function": NOT_REDACTED},
             NOT_REDACTED,
         ],
-        "function_call": {"name": "send_mail", "arguments": "a0({})"},
+        "function_call": {"name": "send_mail", "arguments": "t0({})"},
     }
 
 
@@ -158,6 +160,41 @@ async def test_a_persons_name_field_is_checked_and_a_tools_is_kept(worker):
 async def test_other_fields_of_a_message_are_checked_too(worker):
     (out,) = await _messages([{"role": "assistant", "content": None, "reasoning_content": "r", "x": [{"y": "z"}]}])
     assert out == {"role": "assistant", "content": None, "reasoning_content": "t0(r)", "x": [{"y": "t0(z)"}]}
+
+
+async def test_keys_that_can_be_data_are_checked(worker):
+    values = {
+        "a b": 1, "deep": [{"raise c": {"raise d": "x", "e f": None}, "raise g": 2, "plain": 3}], 4111111111111111: 4, 1766500000: 5, "": 6,
+        ("t",): 7,
+    }
+    before = copy.deepcopy(values)
+    expected = {
+        "t0(a b)": 1, "deep": [{NOT_REDACTED: {NOT_REDACTED: "t0(x)", "t0(e f)": None}, f"{NOT_REDACTED} 2": 2, "plain": 3}],
+        "<CARD>": 4, 1766500000: 5, "": 6, NOT_REDACTED: 7,
+    }
+    assert await lr.redact_values(ORG, values, [], SETTINGS) == expected
+    assert values == before
+    (out,) = await _messages([{"role": "user", "content": "a", "raise 1": 1, "raise 2": {"g h": 2}}])
+    assert out == {"role": "user", "content": "t0(a)", NOT_REDACTED: 1, f"{NOT_REDACTED} 2": {"t0(g h)": 2}}
+    assert await lr.redact_values(ORG, {"k": 1, "a b": 2, "c d": 3}, [None], SETTINGS) == {
+        "k": NOT_REDACTED, NOT_REDACTED: NOT_REDACTED, f"{NOT_REDACTED} 2": NOT_REDACTED,
+    }
+
+
+async def test_the_names_of_the_fields_go_with_a_value_and_into_its_key(worker, monkeypatch):
+    sent, run = [], worker.pool.run
+
+    async def recording_run(org_id, payload, limit):
+        sent.append(payload[:2])
+        return await run(org_id, payload, limit)
+
+    monkeypatch.setattr(worker.pool, "run", recording_run)
+    values = {"ssn": "a", "x": {"y": [{"ssn": "a"}], "z": "a"}, "pin": 1234, "password": 1234}
+    await lr.redact_values(ORG, values, [], SETTINGS)
+    await lr.redact_values(ORG, values, [], SETTINGS)
+    assert sorted(sent) == [("1234", ("password",)), ("a", ("ssn",)), ("a", ("x", "y", "ssn")), ("a", ("x", "z"))]
+    await _messages([{"role": "user", "content": "b", "user_phone": "c"}])
+    assert sorted(sent[4:]) == [("b", ()), ("c", ("user_phone",))]
 
 
 async def test_metadata_keeps_its_keys_and_every_value_is_checked(worker):
@@ -279,8 +316,9 @@ async def test_a_text_that_finds_the_line_full_gets_the_marker_at_once(worker, m
     monkeypatch.setattr(lr, "GRACE_SECONDS", 0.2)
     first = lr.start(ORG, [{"role": "user", "content": "slow"}], [], SETTINGS)
     await first.messages()
-    line = lr.start(ORG, [{"role": "user", "content": f"t{i}"} for i in range(lr.MAX_WAITING - 1)], [], SETTINGS)
-    await line.messages()
+    for org, count in ((ORG, lr.MAX_WAITING_PER_ORG - 1), (ORG + 2, lr.MAX_WAITING - lr.MAX_WAITING_PER_ORG)):
+        line = lr.start(org, [{"role": "user", "content": f"t{i}"} for i in range(count)], [], SETTINGS)
+        await line.messages()
     assert len(lr._scans) == lr.MAX_WAITING
     monkeypatch.setattr(lr, "GRACE_SECONDS", 10.0)
     assert await lr.redact_text(ORG + 1, "one more", [], SETTINGS) == NOT_REDACTED
@@ -288,6 +326,22 @@ async def test_a_text_that_finds_the_line_full_gets_the_marker_at_once(worker, m
     assert len(lr._scans) > lr.MAX_WAITING // 2  # it did not wait for the line to empty
     # A text already in line is waited for, not refused.
     assert await lr.redact_text(ORG, "t3", [], SETTINGS) == "t0(t3)"
+
+
+async def test_one_organization_leaves_room_and_turns_for_the_others(worker, monkeypatch):
+    # Each text takes 0.05 s, so the first organization's line is 5 s long.
+    texts = [{"role": "user", "content": f"nap {i}"} for i in range(lr.MAX_WAITING_PER_ORG + 20)]
+    first = lr.start(ORG, texts, [], SETTINGS)
+    await asyncio.sleep(0.2)
+    assert lr._waiting[ORG] > lr.MAX_WAITING_PER_ORG - 10
+    before = len(worker.seen)
+    assert await lr.redact_text(ORG + 1, "other", [], SETTINGS) == "t0(other)"
+    assert lr._waiting[ORG] > lr.MAX_WAITING_PER_ORG - 20  # it did not wait for them
+    assert before == lr.MAX_WAITING_PER_ORG  # the oldest 20 were never taken
+    monkeypatch.setattr(lr, "GRACE_SECONDS", 20.0)
+    out = [m["content"] for m in await first.messages()]
+    assert out == [NOT_REDACTED] * 20 + [f"t0({t['content']})" for t in texts[20:]]
+    assert not lr._waiting
 
 
 async def test_a_full_line_is_not_given_up_early():
@@ -311,11 +365,6 @@ async def test_a_text_is_scanned_once_until_the_rules_or_formats_change(worker):
 async def test_inactive_rules_and_other_types_are_not_sent(worker):
     rules = [{**RULE, "is_active": False}, {**RULE, "guardrail_type": "other"}]
     assert await lr.redact_text(ORG, "a", rules, SETTINGS) == "t0(a)"
-
-
-async def test_text_and_arguments_do_not_share_a_result(worker):
-    (out,) = await _messages([{"role": "assistant", "content": "{}", "function_call": {"name": "f", "arguments": "{}"}}])
-    assert (out["content"], out["function_call"]["arguments"]) == ("t0({})", "a0({})")
 
 
 async def test_the_key_of_a_kept_result_depends_on_a_secret_of_the_process(monkeypatch):
@@ -443,7 +492,7 @@ def _joined(*rules):
 def test_the_standard_list_is_always_there_with_national_ids_the_engine_adds():
     entities, scores = _joined()
     assert set(entities) == {*lr.STANDARD_LIMITS, "UK_NINO"}
-    assert (scores["PERSON"], scores["EMAIL_ADDRESS"], scores["CREDIT_CARD"], scores["UK_NINO"]) == (0.6, 0.7, 0.8, 0.8)
+    assert (scores["PERSON"], scores["EMAIL_ADDRESS"], scores["CREDIT_CARD"], scores["UK_NINO"]) == (0.6, 0.7, 0.8, 0.4)
 
 
 def test_an_own_rule_never_makes_the_standard_weaker():
@@ -485,8 +534,8 @@ def without_model(monkeypatch):
     return found
 
 
-def _redact(text, rules=(), settings=SETTINGS, kind="text"):
-    return lr._redact((kind, text, lr.guardrail_service.as_masking_rules(list(rules)), settings))
+def _redact(text, rules=(), settings=SETTINGS, context=()):
+    return lr._redact((text, context, lr.guardrail_service.as_masking_rules(list(rules)), settings))
 
 
 def test_block_rules_mask(without_model):
@@ -553,10 +602,80 @@ def test_a_match_that_covers_a_placeholder_is_masked_around_it(without_model):
 
 def test_escaped_arguments_are_checked_as_they_read(without_model):
     without_model[r"\bJane\b|j@x\.example"] = "PERSON"
-    out = _redact(json.dumps({"to": "j@x.example", "body": "Hi\nJane"}).replace("@", "\\u0040"), kind="arguments")
+    out = _redact(json.dumps({"to": "j@x.example", "body": "Hi\nJane"}).replace("@", "\\u0040"))
     assert json.loads(out) == {"to": "<PERSON>", "body": "Hi\n<PERSON>"}
-    assert _redact('{"to": "Jane\\', kind="arguments") == '{"to": "<PERSON>\\'
-    assert _redact('{"n":  1}', kind="arguments") == '{"n":  1}'
+    assert _redact('{"to": "Jane\\') == '{"to": "<PERSON>\\'
+    assert _redact('{"n":  1}') == '{"n":  1}'
+
+
+
+@pytest.fixture
+def jane(without_model):
+    without_model[r"\bJane\b|\w+@x\.example"] = "PERSON"
+    return without_model
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Hi\\nJane", "Hi\\n<PERSON>"),  # not JSON
+    ("mail j\\u0040x.example now", "mail <PERSON> now"),
+    ('{"to": "j\\u0040x.example", "a":  [1,2.50, "\\u00e9"]}', '{"to": "<PERSON>", "a":  [1,2.50, "\\u00e9"]}'),
+    ('{"to": "j\\u0040x.example", "bo', '{"to": "<PERSON>", "bo'),  # cut off
+    ('{"a": "{\\"b\\": \\"\\\\nJane\\"}"}', '{"a": "{\\"b\\": \\"\\\\n<PERSON>\\"}"}'),  # JSON in JSON
+    ('x "{\\"b\\": \\"\\\\nJane', 'x "{\\"b\\": \\"\\\\n<PERSON>'),
+    ("\\ud83d\\ude00\\nJane\\ud83d", "\\ud83d\\ude00\\n<PERSON>\\ud83d"),  # a pair, and half of one
+    ('{"a": "\\"Jane\\"\\/\\\\"}', '{"a": "\\"<PERSON>\\"\\/\\\\"}'),
+])
+def test_escapes_do_not_hide_a_match_and_the_rest_stays_as_sent(jane, text, expected):
+    assert _redact(text) == expected
+    assert _redact(expected) == expected
+
+
+@pytest.mark.parametrize("text", [
+    r"C:\new\table\users\bin\readme.txt", r"^\d{3}\.\w+\b[\"\\/]\u00zz$", '{ "a" :1.0,\n"b":"\\u00e9\\/", "c":[ ]}', "\\", "[1, 2",
+])
+def test_text_without_a_match_comes_back_as_sent(jane, text):
+    assert _redact(text) == text
+
+
+def test_a_secret_behind_escapes_goes(without_model):
+    assert _redact('{"h": "Bearer\\u0020abc123def456"}') == '{"h": "Bearer\\u0020[redacted]"}'
+    assert _redact('{"password":12345, "n": 1}') == '{"password":"[redacted]", "n": 1}'
+
+
+def test_json_stays_json(without_model):
+    without_model[r'Jane", "b": "Miller|5551234|\d+\], "z'] = "PERSON"
+    settings = {**SETTINGS, "pii_replacement_format": '"ENTITY_TYPE"\\'}
+    text = '{"a": "Jane", "b": "Miller x", "n": -5551234.0, "l": [1, 77], "z": 1, "in": "{\\"n\\": 5551234}"}'
+    out = json.loads(_redact(text, settings=settings))
+    new = '"PERSON"\\'
+    assert {k: v for k, v in out.items() if k != "in"} == {"a": new, "b": f"{new} x", "n": new, "l": [1, new], "z": 1}
+    assert json.loads(out["in"]) == {"n": new}
+
+
+def test_plain_keys_in_json_stay_and_others_are_checked(jane):
+    text = '{"Jane": "Jane", "j@x.example": 1, "k@x.example": {"l@x.example": 2, "<PERSON> 2": 3}, "Jane M": 4}'
+    out = _redact(text)
+    assert out == '{"Jane": "<PERSON>", "<PERSON>": 1, "<PERSON> 2": {"<PERSON>": 2, "<PERSON> 2": 3}, "<PERSON> M": 4}'
+    assert _redact(out) == out
+    inner = _redact(json.dumps({"x": '{"j@x.example": "\\n", "k@x.example": 2, "Jane": 0}'}))
+    assert json.loads(json.loads(inner)["x"]) == {"<PERSON>": "\n", "<PERSON> 2": 2, "Jane": 0}
+
+
+def test_the_name_of_a_field_makes_a_secret(without_model):
+    assert _redact("two words", context=("db", "password")) == "[redacted]"
+    assert _redact("two words", context=("password", "hint")) == "two words"
+    assert _redact("<PERSON>", context=("password",)) == "<PERSON>"
+    assert _redact("sk-abcdefghijk1 is old", context=("note",)) == "[redacted] is old"
+
+
+@pytest.mark.parametrize("key, plain", [
+    ("user_id", True), ("a.b-c", True), ("Miller", True), ("42", True), ("x" * 64, True), ("x" * 65, False),
+    ("", False), ("Jane Miller", False), ("j@x.example", False), ("1234567", False), ("id_1234567", False),
+    ("536-90-4399", False), ("10.1.2.3", False), ("sk-abcdefghijk1", False), ("é", False),
+    (12, True), (5551234567, False), (None, True), ((1,), False),
+])
+def test_which_keys_are_plain(key, plain):
+    assert lr._is_plain_key(key) is plain
 
 
 def test_placeholder_for():
@@ -593,6 +712,68 @@ def test_the_engine_still_finds_every_entity_of_the_standard_list(engine):
         "PERSON", "EMAIL_ADDRESS", "PHONE_NUMBER", "EU_PHONE", "CREDIT_CARD", "IBAN_CODE", "US_BANK_NUMBER",
         "IP_ADDRESS", "US_SSN", "US_PASSPORT", "US_DRIVER_LICENSE", "US_ITIN", "UK_NHS", "TR_TCKN",
     }
+
+
+NEXT_TO_A_NAME = {
+    "PERSON": ("My name is Jane Miller", "Jane Miller"),
+    "EMAIL_ADDRESS": ("Email me at jane@example.com", "jane@example.com"),
+    "PHONE_NUMBER": ("My phone number is 212-555-0123", "212-555-0123"),
+    "EU_PHONE": ("My mobile is +44 7911 123456", "+44 7911 123456"),
+    "CREDIT_CARD": ("My credit card is 4111 1111 1111 1111", "4111 1111 1111 1111"),
+    "IBAN_CODE": ("The IBAN is GB29 NWBK 6016 1331 9268 19", "GB29 NWBK 6016 1331 9268 19"),
+    "US_BANK_NUMBER": ("My bank account number is 945456787654", "945456787654"),
+    "IP_ADDRESS": ("The ip address is 10.1.2.3", "10.1.2.3"),
+    "US_SSN": ("My social security number is 536-90-4399", "536-90-4399"),
+    "US_PASSPORT": ("My passport number is 912803456", "912803456"),
+    "US_DRIVER_LICENSE": ("My driver license is H12234567", "H12234567"),
+    "US_ITIN": ("My itin is 911-70-1234", "911-70-1234"),
+    "UK_NHS": ("My NHS number is 943 476 5919", "943 476 5919"),
+    "TR_TCKN": ("My TCKN is 10000000146", "10000000146"),
+}
+
+
+def _found_as(text):
+    from services import presidio_engine
+
+    limits = lr.standard_limits(lr._engine_entities)
+    return {(d["entity_type"], d["text"]) for d in presidio_engine.analyze_text(text, list(limits), "en", limits)}
+
+
+@needs_model
+@pytest.mark.parametrize("entity", sorted(lr.STANDARD_LIMITS))
+def test_each_entity_is_found_next_to_a_word_that_names_it(engine, entity):
+    text, data = NEXT_TO_A_NAME[entity]
+    assert (entity, data) in _found_as(text)
+    assert data not in _redact(text)
+
+
+@needs_model
+@pytest.mark.parametrize("entity, data", [
+    ("PHONE_NUMBER", "212-555-0123"), ("IP_ADDRESS", "10.1.2.3"), ("US_SSN", "536-90-4399"), ("TR_TCKN", "10000000146"),
+])
+def test_some_are_found_without_such_a_word(engine, entity, data):
+    assert (entity, data) in _found_as(f"It says {data} here")
+    assert data not in _redact(f"It says {data} here") and data not in _redact(data)
+
+
+@needs_model
+@pytest.mark.parametrize("name, data", [
+    ("ssn", "536-90-4399"), ("bankAccount", "945456787654"), ("passport_no", "912803456"), ("driver_license", "H12234567"),
+])
+def test_the_name_of_a_field_counts_as_such_a_word(engine, name, data):
+    assert data not in _redact(data, context=("customer", name))
+    assert data not in _redact(json.dumps({name: data}))
+    if name in ("bankAccount", "passport_no"):
+        assert _redact(data) == data
+
+
+@needs_model
+def test_escapes_do_not_hide_real_data(engine):
+    for text in ("write to jane\\u0040example.com", '{"to": "jane\\u0040example.com"}', '{"to": "jane\\u0040example.com'):
+        assert "example.com" not in _redact(text)
+    assert "Miller" not in _redact("Contact:\\nJane\\nMiller, please")
+    for text in (r"C:\new\table\report.txt", r"^\d{3}\.\w+\b$", '{"a":"x\\ty",  "b":[1,2]}'):
+        assert _redact(text) == text
 
 
 @needs_model

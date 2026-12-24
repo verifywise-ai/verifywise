@@ -327,9 +327,11 @@ def analyze_text(
     language: str = "en",
     score_thresholds: Optional[dict[str, float]] = None,
     deadline: Optional[float] = None,
+    context: Optional[list[str]] = None,
 ) -> list[dict]:
     """
-    Analyze text for PII entities.
+    Analyze text for PII entities. context: words that count as if they stood
+    next to every match, such as the name of the field the text comes from.
 
     Returns list of detections:
     [{ "entity_type": "EMAIL_ADDRESS", "start": 10, "end": 25, "score": 0.95, "text": "john@example.com" }]
@@ -361,6 +363,7 @@ def analyze_text(
         entities=entities,
         language=language,
         nlp_artifacts=nlp_artifacts,
+        context=context,
     )
     if long:
         _check_deadline(deadline)  # the last recognizer and the steps after it

@@ -178,9 +178,10 @@ def _scan_pii(
     guardrail_rules: list[dict],
     settings: dict,
     deadline: float | None = None,
+    context: list[str] | None = None,
 ) -> list[Detection]:
     """Run Presidio PII scan. deadline: when it must be done (time.monotonic),
-    PII_SCAN_SECONDS from now when not given.
+    PII_SCAN_SECONDS from now when not given. context: see analyze_text.
 
     An entity the rule's config.entities lists takes its own action ("block"
     or "mask"; anything else falls back to the rule's action). An entity it
@@ -233,6 +234,7 @@ def _scan_pii(
                 language=language,
                 score_thresholds=score_thresholds,
                 deadline=deadline,
+                context=context,
             )
         except PiiTextTooLong as e:
             # Refused whatever pii_on_error says: that setting is for a scanner
@@ -393,6 +395,19 @@ def replacement_for(guardrail_type: str, entity_type: str, settings: dict) -> st
     return settings.get("content_filter_replacement", "[REDACTED]")
 
 
+def masked_spans(detections: list[Detection]) -> list[tuple[int, int, Detection]]:
+    """The parts to mask, in order: matches that overlap or touch are one part,
+    with the first of them for the replacement type."""
+    masks = sorted((d for d in detections if d.action == "mask" and d.end > d.start), key=lambda d: d.start)
+    merged: list[tuple[int, int, Detection]] = []
+    for det in masks:
+        if merged and det.start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], det.end), merged[-1][2])
+        else:
+            merged.append((det.start, det.end, det))
+    return merged
+
+
 def apply_mask_with_spans(
     text: str,
     detections: list[Detection],
@@ -400,18 +415,9 @@ def apply_mask_with_spans(
 ) -> tuple[str, list[tuple[int, int]]]:
     """Apply MASK replacements to text. Returns the masked text and the spans
     (in the masked text) of the placeholders written, in order."""
-    mask_detections = [d for d in detections if d.action == "mask" and d.end > d.start]
-    if not mask_detections:
+    merged = masked_spans(detections)
+    if not merged:
         return text, []
-
-    # Merge overlapping spans, keeping the first detection for replacement type
-    spans_with_det = sorted(((d.start, d.end, d) for d in mask_detections), key=lambda s: s[0])
-    merged: list[tuple[int, int, Detection]] = []
-    for start, end, det in spans_with_det:
-        if merged and start <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], end), merged[-1][2])
-        else:
-            merged.append((start, end, det))
 
     parts: list[str] = []
     written: list[tuple[int, int]] = []
@@ -448,8 +454,10 @@ def detect_text(
     settings: dict,
     strict: bool = False,
     pii_deadline: float | None = None,
+    pii_context: list[str] | None = None,
 ) -> list[Detection]:
     """Every PII and content filter detection in text, block and mask alike.
+    pii_context: words that count as if they stood next to every match.
 
     strict: scan the whole text (regexes too; the caller bounds its length)
     and raise GuardrailScanError when any rule could not be checked (Presidio
@@ -463,7 +471,7 @@ def detect_text(
     detections: list[Detection] = []
     pii_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "pii"]
     if pii_rules:
-        detections.extend(_scan_pii(text, pii_rules, settings, pii_deadline))
+        detections.extend(_scan_pii(text, pii_rules, settings, pii_deadline, pii_context))
     cf_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "content_filter"]
     if cf_rules:
         detections.extend(_scan_content_filter(text, cf_rules, settings, strict=strict))

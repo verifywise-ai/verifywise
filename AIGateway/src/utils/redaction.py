@@ -49,20 +49,40 @@ def _looks_like_secret(value: str) -> bool:
     )
 
 
+def _value(group: int, only_like_a_secret: bool = False):
+    def span(match: "re.Match[str]") -> "tuple[int, int] | None":
+        if only_like_a_secret and not _looks_like_secret(match[group]):
+            return None
+        return match.span(group)
+
+    return span
+
+
+# In the order they are applied: a pattern, and which part of a match is the secret
+# (None: this match is not one).
+SECRET_STEPS = [
+    (_QUERY_SECRET, lambda match: (match.end(1), match.end())),
+    (_URL_USERINFO, _value(2)),
+    (_STRONG_LABEL_VALUE, _value(3)),
+    (_SCHEME_VALUE, _value(3, only_like_a_secret=True)),
+    (_WEAK_LABEL_VALUE, _value(3, only_like_a_secret=True)),
+    *((pattern, _value(0)) for pattern in _PREFIXED_SECRETS),
+]
+
+
 def redact_secrets(text: str, known_secret: str = "") -> str:
     """Replace credential-looking values, and known_secret itself, with [redacted]."""
     if len(known_secret) >= MIN_LITERAL_KEY_LENGTH:
         text = text.replace(known_secret, "[redacted]")
 
-    def _keep_label(match: "re.Match[str]") -> str:
-        label, sep, value = match.groups()
-        return f"{label}{sep}[redacted]" if _looks_like_secret(value) else match.group(0)
+    for pattern, secret in SECRET_STEPS:
 
-    text = _QUERY_SECRET.sub(lambda m: f"{m.group(1)}[redacted]", text)
-    text = _URL_USERINFO.sub(lambda m: f"{m.group(1)}[redacted]{m.group(3)}", text)
-    text = _STRONG_LABEL_VALUE.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted]", text)
-    text = _SCHEME_VALUE.sub(_keep_label, text)
-    text = _WEAK_LABEL_VALUE.sub(_keep_label, text)
-    for pattern in _PREFIXED_SECRETS:
-        text = pattern.sub("[redacted]", text)
+        def _redacted(match: "re.Match[str]") -> str:
+            span = secret(match)
+            if span is None:
+                return match[0]
+            start, end = span[0] - match.start(), span[1] - match.start()
+            return f"{match[0][:start]}[redacted]{match[0][end:]}"
+
+        text = pattern.sub(_redacted, text)
     return text
