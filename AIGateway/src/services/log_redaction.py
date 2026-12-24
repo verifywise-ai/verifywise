@@ -926,7 +926,7 @@ _CALL_KEYS = frozenset({"id", "type", "function"})
 _FUNCTION_KEYS = frozenset({"name", "arguments"})
 _CALL_TYPES = frozenset({"function", "custom"})
 _TEXT_PARTS = frozenset({"text", "input_text", "output_text"})
-_MEDIA_PARTS = frozenset({
+MEDIA_PARTS = frozenset({
     "image_url", "input_image", "image", "input_audio", "audio", "audio_url",
     "video_url", "video", "input_file", "file", "document",
 })
@@ -1119,7 +1119,7 @@ class _Copy:
         kind = part.get("type") if isinstance(part, dict) else None
         if not isinstance(kind, str):
             return
-        if kind in _MEDIA_PARTS:
+        if kind in MEDIA_PARTS:
             size = _bytes_in([item for key, item in list(part.items()) if key != "type"])
             into[at] = {"type": kind, "omitted": f"{kind}, {size} bytes"}
         elif kind in _TEXT_PARTS:

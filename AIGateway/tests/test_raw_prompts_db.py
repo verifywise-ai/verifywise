@@ -527,3 +527,132 @@ async def test_the_switch_waits_for_a_change_of_the_ledger_and_sees_it(copy, con
         assert await _stored(conn, org) == (False, None)
     finally:
         await ledger_change.close()
+
+
+# ─── writing (services/raw_prompt_writer.py) ─────────────────────────────────
+
+@pytest.fixture
+async def writer(copy, monkeypatch):
+    """The running writer on the copy, with a usable key and short pauses."""
+    import base64
+
+    from config import settings
+    from services import raw_prompt_writer
+
+    monkeypatch.setattr(settings, "raw_prompt_encryption_key", base64.b64encode(bytes(range(32))).decode())
+    monkeypatch.setattr(raw_prompt_writer, "FIRST_PAUSE", 0.05)
+    async with _get_db_on(copy) as get_db:
+        monkeypatch.setattr(raw_prompt_writer, "get_db", get_db)
+        raw_prompt_writer.start()
+        yield raw_prompt_writer
+        await raw_prompt_writer.stop(timeout=3)
+
+
+def _captured(writer, org, **values):
+    return writer.capture(
+        {"store_raw_prompts": True}, organization_id=org, source="api",
+        **{"messages": [{"role": "user", "content": "hello 🙂 \x00"}], **values},
+    )
+
+
+async def _settings_row(conn, org, not_stored=0):
+    await conn.execute(
+        "INSERT INTO ai_gateway_guardrail_settings (organization_id, store_raw_prompts, raw_prompts_not_stored) "
+        "VALUES ($1, true, $2)", org, not_stored,
+    )
+
+
+async def _not_stored(conn, org):
+    return tuple(await conn.fetchrow(
+        "SELECT raw_prompts_not_stored, raw_prompts_not_stored_at FROM ai_gateway_guardrail_settings "
+        "WHERE organization_id = $1", org,
+    ))
+
+
+async def _all_written(writer):
+    async with asyncio.timeout(10):
+        while writer._writer.lanes or writer._writer.sealing:
+            await asyncio.sleep(0.01)
+
+
+async def test_a_prompt_is_written_once_opens_again_and_is_sealed(conn, writer, verify):
+    from services.raw_prompt_crypto import open_sealed
+
+    org = await _org(conn)
+    await _settings_row(conn, org)
+    prompt = _captured(
+        writer, org, template_values={"name": "Ada"}, endpoint_id=4, model="m\x00" + "x" * 300,
+        virtual_key_id=5, user_id=6, agent_run_id="run\x00 1",
+    )
+    await asyncio.gather(writer.store(prompt, "blocked"), writer.store(prompt, "blocked"))
+    await _all_written(writer)
+    await writer.store(prompt, "blocked")
+    await _all_written(writer)
+
+    (row,) = await conn.fetch("SELECT * FROM ai_gateway_raw_prompts WHERE organization_id = $1", org)
+    assert await _not_stored(conn, org) == (0, None)  # writing it again is no failure
+    assert (row["ref"], row["requested_at"]) == (prompt.ref, prompt.requested_at)
+    assert (row["source"], row["guardrail_outcome"], row["incomplete"]) == ("api", "blocked", False)
+    assert (row["endpoint_id"], row["virtual_key_id"], row["user_id"]) == (4, 5, 6)
+    assert (row["model"], row["agent_run_id"]) == ("m" + "x" * 254, "run 1")
+    assert open_sealed(org, prompt.ref, row["content"], row["key_fingerprint"]) == {
+        "messages": prompt.messages, "template_values": {"name": "Ada"},
+    }
+    assert await _seal(conn, org) == 1
+    assert (await verify(org, "raw_prompt"))["status"] == "intact"
+
+
+async def test_what_the_database_refuses_for_good_is_counted_at_once(conn, writer):
+    """The rows next to it are written, and the number is added to the stored one."""
+    org, deleted = await _org(conn), await _org(conn)
+    await _settings_row(conn, org, not_stored=40)
+    await conn.execute("DELETE FROM organizations WHERE id = $1", deleted)
+
+    # Too large for the column: the driver refuses it before it is sent.
+    prompts = [_captured(writer, org, endpoint_id=2**40 if i == 2 else i) for i in range(5)]
+    for prompt in [*prompts, _captured(writer, deleted)]:
+        await writer.store(prompt, "allowed")
+    await _all_written(writer)
+
+    stored = await conn.fetch("SELECT endpoint_id FROM ai_gateway_raw_prompts ORDER BY endpoint_id")
+    assert [row["endpoint_id"] for row in stored] == [0, 1, 3, 4]
+    number, at = await _not_stored(conn, org)
+    assert number == 41
+    assert at >= prompts[2].requested_at
+
+
+async def test_the_number_stops_at_the_largest_the_column_holds(conn, writer, monkeypatch):
+    from config import settings
+
+    org = await _org(conn)
+    await _settings_row(conn, org, not_stored=2**31 - 1)
+    monkeypatch.setattr(settings, "raw_prompt_encryption_key", "")
+    await writer.store(_captured(writer, org), "allowed")
+    await _all_written(writer)
+    number, at = await _not_stored(conn, org)
+    assert number == 2**31 - 1 and at is not None
+
+
+async def test_a_lock_and_a_lost_connection_delay_only_their_organization(conn, writer):
+    """The lock is the one ai_gateway_seal_logs takes."""
+    org, other = await _org(conn), await _org(conn)
+    await _settings_row(conn, org)
+    waiting = (
+        "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND NOT granted "
+        "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+    )
+    async with conn.transaction():
+        await conn.execute("SELECT pg_advisory_xact_lock(9102, hashtext($1))", f"{org}:raw_prompt")
+        await writer.store(_captured(writer, org), "allowed")
+        async with asyncio.timeout(10):
+            while not (pid := await conn.fetchval(waiting)):
+                await asyncio.sleep(0.01)
+            await writer.store(_captured(writer, other), "allowed")
+            while not await conn.fetchval("SELECT count(*) FROM ai_gateway_raw_prompts WHERE organization_id = $1", other):
+                await asyncio.sleep(0.01)
+            await conn.execute("SELECT pg_terminate_backend($1)", pid)
+            while await conn.fetchval(waiting) in (None, pid):  # it comes back on a new connection
+                await asyncio.sleep(0.01)
+    await _all_written(writer)
+    assert await conn.fetchval("SELECT count(*) FROM ai_gateway_raw_prompts WHERE organization_id = $1", org) == 1
+    assert (await _not_stored(conn, org))[0] == 0

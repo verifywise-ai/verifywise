@@ -41,7 +41,7 @@ from routers.mcp_proxy import router as mcp_proxy_router
 from routers.mcp_hook import router as mcp_hook_router
 from routers.tenant_chat import router as tenant_chat_router
 from middlewares.auth import include_internal_router
-from services import budget_alerts, log_redaction, raw_prompt_crypto, spend_writer
+from services import budget_alerts, log_redaction, raw_prompt_crypto, raw_prompt_writer, spend_writer
 from services.guardrail_service import preload_pii_engine, shutdown_scan_executor
 from services.mcp_argument_worker import shutdown_argument_workers
 from database.db import get_db
@@ -136,6 +136,7 @@ async def lifespan(_app: FastAPI):
     key_check = asyncio.create_task(_report_raw_prompt_key())
     redaction_start = asyncio.create_task(_start_log_redaction())
     spend_writer.start()
+    raw_prompt_writer.start()
     yield
     pii_check.cancel()
     key_check.cancel()
@@ -147,8 +148,13 @@ async def lifespan(_app: FastAPI):
             "Stream accounting was still running at shutdown: some spend rows "
             "or budget releases of disconnected streams may be missing"
         )
-    # After the streams: their accounting queues here too.
-    if not await spend_writer.stop(timeout=10):
+    # After the streams: their accounting queues here too. Both writers at the
+    # same time, so that the second does not add to how long a stop takes.
+    spend_written, _ = await asyncio.gather(
+        spend_writer.stop(timeout=10),
+        raw_prompt_writer.stop(timeout=10),  # logs what it could not write
+    )
+    if not spend_written:
         logger.warning(
             "The spend writer was still writing at shutdown: some spend rows "
             "or budget releases of the last calls may be missing"
