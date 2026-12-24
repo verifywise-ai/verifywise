@@ -9,6 +9,7 @@ import asyncio
 import copy
 import json
 import time
+from collections import Counter
 from types import SimpleNamespace
 
 import pytest
@@ -99,10 +100,13 @@ class Gateway:
         async def settle_call(cost, tokens, keep_estimate=False):
             self.limits.append((cost, tokens, keep_estimate))
 
-        async def scan(_key, _late_key, _organization_id, payload):
+        async def scan(_key, _late_key, organization_id, payload):
             self.redactions += 1
-            await self.redaction_ready.wait()
-            return payload[0].replace(NAME, "<PERSON>")
+            try:
+                await self.redaction_ready.wait()
+                return payload[0].replace(NAME, "<PERSON>")
+            finally:
+                log_redaction._waiting[organization_id] -= 1
 
         async def result(value):
             return value
@@ -111,6 +115,7 @@ class Gateway:
         monkeypatch.setattr(log_redaction, "_running_pool", lambda: None)
         monkeypatch.setattr(log_redaction, "_scan", scan)
         monkeypatch.setattr(log_redaction, "_scans", {})
+        monkeypatch.setattr(log_redaction, "_waiting", Counter())
         monkeypatch.setattr(log_redaction, "_cache", log_redaction._Cache())
         monkeypatch.setattr(proxy, "log_spend", log_spend)
         monkeypatch.setattr(proxy, "reconcile_budget", reconcile_budget)
