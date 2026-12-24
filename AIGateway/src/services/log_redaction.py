@@ -48,7 +48,6 @@ from services.text_positions import (
     names_an_authorization,
     names_some_key,
     not_on,
-    spaced,
     unique_names,
     visible,
 )
@@ -627,7 +626,7 @@ def _mask(
     # The organization's own rules see the text itself: one can name such a character.
     detections = [
         found
-        for read, for_engine in ((spaced(text), True), (text, False))
+        for read, for_engine in ((masked.for_engine(), True), (text, False))
         for found in guardrail_service.detect_text(
             read,
             [r for r in rules if (r["guardrail_type"] == "pii") is for_engine],

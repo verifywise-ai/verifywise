@@ -865,6 +865,11 @@ HIDDEN = ["\u200b", "\u200d", "\u2060", "\ufeff", "\u00ad", "\u202e", "\u2066", 
           "\x01", "\x0c", "\x1b", "\x7f", "\x85"]
 
 
+def _is_an_escape_in(text, hidden):
+    """\\f is one in JSON only; elsewhere it can be a path or code."""
+    return hidden != "\x0c" or text.startswith("{")
+
+
 @pytest.mark.parametrize("hidden", HIDDEN, ids=ascii)
 @pytest.mark.parametrize("text", [
     "Hi Ja~ne, bye", "~Jane~", "password=Mil~ler99x", "pass~word: two", "Fal~con", '{"a": "~Ja~ne~", "n": 1}',
@@ -873,9 +878,32 @@ HIDDEN = ["\u200b", "\u200d", "\u2060", "\ufeff", "\u00ad", "\u202e", "\u2066", 
 def test_an_invisible_character_changes_nothing(jane, text, hidden):
     plain = _redact(text.replace("~", ""), [RULE])
     assert _redact(text.replace("~", hidden), [RULE]) == plain
+    if not _is_an_escape_in(text, hidden):
+        return
     # As an escape, where only what is replaced goes with it.
     escaped = _redact(text.replace("~", json.dumps(hidden)[1:-1]), [RULE])
     assert escaped.replace(json.dumps(hidden)[1:-1], "") == plain
+
+
+@pytest.mark.parametrize("text", [
+    r"C:\projects\boston\frontend", r"re.compile(r'\bfoo\b')", r'{"cmd": "grep \\bfoo\\b"}', "a b",
+])
+def test_code_is_read_as_it_is(jane, monkeypatch, text):
+    """As it was sent (JSON: with its strings read) and with its escapes undone, by every check alike."""
+    read, detect = [], lr.guardrail_service.detect_text
+    monkeypatch.setattr(
+        lr.guardrail_service, "detect_text", lambda text, *args, **kw: read.append(text) or detect(text, *args, **kw)
+    )
+    assert _redact(text, [RULE]) == text
+    sent = text.replace("\\\\", "\\") if text.startswith("{") else text
+    undone = sent.replace(r"\b", "\b").replace(r"\f", "\f")
+    assert list(dict.fromkeys(read)) == list(dict.fromkeys([sent, undone]))
+
+
+@pytest.mark.parametrize("text", ['{"a": "Ja~ne"}', '{"a": "{\\"b\\": \\"Ja\\~ne\\"}"}'])
+@pytest.mark.parametrize("escape", [r"\b", r"\f"])
+def test_a_backspace_in_json_does_not_hide_a_match(jane, text, escape):
+    assert _redact(text.replace("~", escape)) == text.replace("\\~", "~").replace("Ja~ne", "<PERSON>")
 
 
 @pytest.mark.parametrize("hidden", ["\x00", *HIDDEN], ids=ascii)
@@ -917,7 +945,7 @@ def _as_escapes(text):
 def test_both_readings_are_checked(without_model, text, expected, hidden):
     without_model[r"\bJane\b|\bone two\b|\btwox three\b"] = "PERSON"
     assert _redact(text.replace("~", hidden)) == expected
-    if not text.startswith("~{"):
+    if not text.startswith("~{") and _is_an_escape_in(text, hidden):
         escaped = _redact(text.replace("~", _as_escapes(hidden)))
         assert escaped.replace(_as_escapes(hidden), "") == expected
     nested = json.dumps({"x": json.dumps({"y": text.replace("~", hidden)})})
@@ -1577,8 +1605,9 @@ def test_an_invisible_character_does_not_hide_a_name_or_number_from_the_engine(e
         plain = _redact(text.replace("~", ""))
         assert "<" in plain
         assert _redact(text.replace("~", hidden)) == plain
-        escaped = json.dumps(hidden)[1:-1]
-        assert _redact(text.replace("~", escaped)).replace(escaped, "") == plain
+        if _is_an_escape_in(text, hidden):
+            escaped = json.dumps(hidden)[1:-1]
+            assert _redact(text.replace("~", escaped)).replace(escaped, "") == plain
         inner = json.dumps({"b": json.dumps({"c": text.replace("~", hidden)})})
         assert json.loads(json.loads(_redact(inner))["b"])["c"].replace(hidden, "") == plain
     assert "536" not in _redact("536904399", context=(f"s{hidden}sn",))

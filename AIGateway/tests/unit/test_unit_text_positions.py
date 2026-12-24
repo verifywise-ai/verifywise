@@ -213,6 +213,34 @@ def test_an_escaped_hidden_character_is_not_read(depth, char):
     assert masked.reading.origin(0, len(plain)) == (0, len(text))
 
 
+CODE = [  # \b and \f in them are a backslash and a letter
+    r"""{"cmd": "re.compile(r'\\bfoo\\b')"}""", r"C:\projects\boston\frontend\berlin\france",
+    r"\\fileserver\britney\finance", r"re.compile(r'\bfoo\b')", r'{"cut off": "\bfoo',
+    r'{"in": "{\"re\": \"\\\\bfoo\\\\f\"}"}', r'{"in": "no JSON: \\bfoo"}', r'["\\\\bfoo", "\\n\\f"]',
+]
+
+
+@pytest.mark.parametrize("text", CODE)
+def test_a_backslash_before_b_or_f_in_code_stays(text):
+    masked = Masked(text, PLACEHOLDERS)
+    assert masked.reading.text == masked.result() == text
+    assert not masked.read_as_sent()
+
+
+@pytest.mark.parametrize("escape", [r"\b", r"\f"])
+def test_what_is_a_backspace_or_a_form_feed_in_json_is_not_read(escape):
+    inner = '{"b": "Ja~ne", "re": "' + "\\" + escape + 'x", "both": "' + "\\\\" + '~"}'
+    text = inner
+    for _ in range(MAX_ESCAPED):
+        masked = Masked(text.replace("~", escape), PLACEHOLDERS)
+        assert masked.reading.text == text.replace("~", "")
+        assert masked.result() == text.replace("~", escape)
+        assert masked.read_as_sent()
+        # The same inside a string of JSON.
+        text = json.dumps({"in": text})
+        escape = json.dumps(escape)[1:-1]
+
+
 def test_hidden_escapes_take_no_long_time():
     text = "\\" * 200_000 + "u200b" + "\\udb40" * 20_000
     assert Masked(text, PLACEHOLDERS).result() == text

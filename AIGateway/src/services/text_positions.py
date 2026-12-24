@@ -11,7 +11,7 @@ import re
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from enum import IntEnum
-from typing import Any, Iterable, NamedTuple, Optional, Sequence
+from typing import Any, Callable, Iterable, NamedTuple, Optional, Sequence
 
 from utils.redaction import redact_secrets
 
@@ -34,12 +34,13 @@ _HIDDEN = re.compile(
     "\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb"
     "\U000110bd\U000110cd\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
 )
-# One character written as an escape, behind any number of backslashes. \b and \f
-# are control characters.
+# One character written as an escape, behind any number of backslashes.
 _ESCAPED_AT_ANY_DEPTH = re.compile(
     r"(?<!\\)(\\++)u(?:([dD][89abAB][0-9a-fA-F]{2})(\\++)u([dD][c-fC-F][0-9a-fA-F]{2})|([0-9a-fA-F]{4}))"
-    r"|(?<!\\)(\\++)([bf])"
 )
+# \b and \f are control characters where the text is JSON, and nowhere else: in
+# code and in paths they are a backslash and a letter.
+_SHORT_ESCAPE = re.compile(r"(?<!\\)(\\++)[bf]")
 
 
 def visible(text: str) -> str:
@@ -292,36 +293,33 @@ class Reading:
             pos = end
         return Reading("".join(parts), starts, ends)
 
-    def unescaped(self, placeholders: Optional[re.Pattern] = None, hidden: bool = False) -> Optional["Reading"]:
+    def unescaped(
+        self, placeholders: Optional[re.Pattern] = None, read: Optional[Callable[[re.Match], str]] = None
+    ) -> Optional["Reading"]:
         """With the escapes undone, valid JSON or not; None when there are none.
-        hidden: those of characters nobody sees too, which are left out otherwise."""
-        read = _unescape if hidden else _unescape_visible
+        read: what an escape stands for, _unescape_visible when not given."""
+        read = read or _unescape_visible
         spans = [(m.start(), m.end(), read(m)) for m in _escapes(self.text, placeholders)]
         return self.replaced(spans) if spans else None
 
-    def without_hidden(self, placeholders: re.Pattern) -> "Reading":
+    def without_hidden(self, placeholders: re.Pattern, as_json: Optional["Json"]) -> "Reading":
         """Without the escapes of characters nobody sees, those in JSON inside a
-        string too. They go before the first check: next to a name they can hide
-        a part of it, and the rest is no name any more."""
+        string too. as_json: the text as JSON, when it is. They go before the
+        first check: next to a name they can hide a part of it, and the rest is
+        no name any more."""
         if "\\" not in self.text:
             return self
-        spans = [(*span, "") for span in _hidden_escapes(self.text, placeholders, short=True)]
-        return self.replaced(spans) if spans else self
+        hidden = _hidden_escapes(self.text, placeholders)
+        if as_json:
+            hidden = sorted([*hidden, *as_json.short_escapes(self)])
+        return self.replaced([(*span, "") for span in hidden]) if hidden else self
 
 
-def _hidden_escapes(
-    text: str, placeholders: Optional[re.Pattern] = None, short: bool = False
-) -> list[tuple[int, int]]:
-    """Where characters nobody sees are written as escapes, at any depth. short:
-    \\b and \\f too, which can also be the start of a word after a backslash."""
+def _hidden_escapes(text: str, placeholders: Optional[re.Pattern] = None) -> list[tuple[int, int]]:
+    """Where characters nobody sees are written as \\u escapes, at any depth."""
     spans = []
     for match in not_on(placeholders, text, _ESCAPED_AT_ANY_DEPTH.finditer(text)):
-        before, high, between, low, code, before_letter, letter = match.groups()
-        if letter:
-            if short:
-                depth = len(before_letter) & -len(before_letter)
-                spans.append((match.end(6) - depth, match.end()))
-            continue
+        before, high, between, low, code = match.groups()
         # The escape itself takes 1, 2, 4... of the backslashes, by its depth;
         # the ones before are backslashes of the text.
         depth = len(before) & -len(before)
@@ -350,6 +348,11 @@ def _unescape(match: re.Match) -> str:
 
 
 def _unescape_visible(match: re.Match) -> str:
+    return _unescape(match) if match[4] else visible(_unescape(match))
+
+
+def _unescape_visible_json(match: re.Match) -> str:
+    """In JSON, where \\b and \\f are characters nobody sees as well."""
     return visible(_unescape(match))
 
 
@@ -461,7 +464,23 @@ class Json:
     @staticmethod
     def _unescaped(reading: Reading, token: re.Match) -> Reading:
         inner = reading.cut(*token.span(1))
-        return inner.unescaped() or inner
+        return inner.unescaped(read=_unescape_visible_json) or inner
+
+    def short_escapes(self, reading: Reading) -> list[tuple[int, int]]:
+        """Where a reading of the text has \\b or \\f as an escape: in a string, behind
+        as many backslashes as the strings around it ask for."""
+        spans, box_starts = [], [box.start for box in self.boxes]
+        for match in _SHORT_ESCAPE.finditer(reading.text):
+            start = reading.starts[match.start()]
+            i = bisect_right(box_starts, start) - 1
+            if i < 0 or start >= self.boxes[i].end:
+                continue
+            # 1 in a string, 2 in a string in it, then 4... More are a backslash of
+            # what is written there, and then a letter.
+            depth = len(match[1]) & -len(match[1])
+            if depth <= 1 << self.boxes[i].depth:
+                spans.append((match.end(1) - depth, match.end()))
+        return spans
 
     def _both(self, text: str, box: Box, depth: int) -> list[str]:
         """What is in a string, and the same as it was sent when that differs."""
@@ -469,7 +488,7 @@ class Json:
             return [text]
         sent = self._as_sent.cut(*self._as_sent.find(box.start, box.end))
         for _ in range(depth + 1):
-            sent = sent.unescaped(hidden=True) or sent
+            sent = sent.unescaped(read=_unescape) or sent
         return [text] if sent.text == text else [text, sent.text]
 
     def _read_string(self, reading: Reading, token: re.Match, depth: int, named: Named) -> None:
@@ -494,14 +513,16 @@ class Masked:
         self._placeholders = placeholders
         self._edits: list[tuple[int, int, bool, Optional[Box], str]] = []
         self._with_hidden = False  # which of the two readings this is
-        self.reading = without = Reading.of(self._text).without_hidden(placeholders)
+        self._json = Json.of(self._text, placeholders)
+        self.reading = without = Reading.of(self._text).without_hidden(placeholders, self._json)
         self._as_sent = Reading.as_sent(text) if text != self._text or without.text != text else None
-        self._json = Json.of(self._text, placeholders, self._as_sent)
+        if self._json and self._as_sent:
+            self._json = Json.of(self._text, placeholders, self._as_sent)
         self.is_json = self._json is not None
         if self._json and any(box.secret for box in self._json.boxes):
             self.reading = Reading.of(self._text)
             self._place_secrets()
-            self.reading = self.reading.without_hidden(placeholders)
+            self.reading = self.reading.without_hidden(placeholders, self._json)
 
     def _place_secrets(self) -> None:
         if self._json:
@@ -518,11 +539,15 @@ class Masked:
         return True
 
     def unescape(self) -> bool:
-        reading = self.reading.unescaped(self._placeholders, hidden=self._with_hidden)
+        reading = self.reading.unescaped(self._placeholders, _unescape if self._with_hidden else None)
         if reading is None:
             return False
         self.reading = reading
         return True
+
+    def for_engine(self) -> str:
+        """The current reading as the PII engine gets it."""
+        return spaced(self.reading.text) if self._with_hidden else self.reading.text
 
     def plain_keys(self) -> list[tuple[int, int]]:
         """Where the plain keys are in the current reading."""
