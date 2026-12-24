@@ -8,6 +8,7 @@ import os
 import re
 import threading
 import time
+import weakref
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -36,6 +37,8 @@ def _fake_handle(payload):
         os._exit(1)
     if "slow" in text:
         time.sleep(1.0)
+    if "late" in text:
+        return lr._OUT_OF_TIME
     if "nap" in text:
         time.sleep(0.05)
     if "hang" in text:
@@ -176,9 +179,24 @@ async def test_keys_that_can_be_data_are_checked(worker):
     assert values == before
     (out,) = await _messages([{"role": "user", "content": "a", "raise 1": 1, "raise 2": {"g h": 2}}])
     assert out == {"role": "user", "content": "t0(a)", NOT_REDACTED: 1, f"{NOT_REDACTED} 2": {"t0(g h)": 2}}
-    assert await lr.redact_values(ORG, {"k": 1, "a b": 2, "c d": 3}, [None], SETTINGS) == {
-        "k": NOT_REDACTED, NOT_REDACTED: NOT_REDACTED, f"{NOT_REDACTED} 2": NOT_REDACTED,
+    # Nothing is known about any key when the rules cannot be read.
+    assert await lr.redact_values(ORG, {"k": 1, "a b": 2, "c d": 3}, [None], SETTINGS) == {NOT_REDACTED: NOT_REDACTED}
+
+
+async def test_a_plain_key_that_an_own_rule_matches_is_checked(worker):
+    values = {"Falcon": 1, "x": [{"falcon": {"y": 2}}], "Falcons": 3}
+    assert await lr.redact_values(ORG, values, [RULE], SETTINGS) == {"t1(Falcon)": 1, "x": [{"t1(falcon)": {"y": 2}}], "Falcons": 3}
+    assert await lr.redact_values(ORG, values, [{**RULE, "is_active": False}], SETTINGS) == values
+    # The names the API gives its own fields stay: without them nobody can read the message.
+    rule = {**RULE, "config": {"type": "regex", "pattern": "content|text|name|arguments|function|id"}}
+    (out,) = await _messages([{"role": "assistant", "content": [{"type": "text", "text": "a"}], "idea": 1, "function_call": {"name": "f", "arguments": "b"}}], [rule])
+    assert out == {
+        "role": "assistant", "content": [{"type": "text", "text": "t1(a)"}], "t1(idea)": 1,
+        "function_call": {"name": "f", "arguments": "t1(b)"},
     }
+    # A rule that cannot be run says nothing about a key.
+    broken = {**RULE, "config": {"type": "regex", "pattern": "("}}
+    assert await lr.redact_values(ORG, {"a": 1}, [broken], SETTINGS) == {"t1(a)": 1}
 
 
 async def test_the_names_of_the_fields_go_with_a_value_and_into_its_key(worker, monkeypatch):
@@ -189,12 +207,12 @@ async def test_the_names_of_the_fields_go_with_a_value_and_into_its_key(worker, 
         return await run(org_id, payload, limit)
 
     monkeypatch.setattr(worker.pool, "run", recording_run)
-    values = {"ssn": "a", "x": {"y": [{"ssn": "a"}], "z": "a"}, "pin": 1234, "password": 1234}
+    values = {"ssn": "a", "x": {"y": [{"ssn": "a"}], "z": "a"}, "pin": 1234, "password": 1234, "secret": {"n": [5, None, True]}}
     await lr.redact_values(ORG, values, [], SETTINGS)
     await lr.redact_values(ORG, values, [], SETTINGS)
-    assert sorted(sent) == [("1234", ("password",)), ("a", ("ssn",)), ("a", ("x", "y", "ssn")), ("a", ("x", "z"))]
+    assert sorted(sent) == [("1234", ("password",)), ("5", ("secret", "n")), ("a", ("ssn",)), ("a", ("x", "y", "ssn")), ("a", ("x", "z"))]
     await _messages([{"role": "user", "content": "b", "user_phone": "c"}])
-    assert sorted(sent[4:]) == [("b", ()), ("c", ("user_phone",))]
+    assert sorted(sent[5:]) == [("b", ()), ("c", ("user_phone",))]
 
 
 async def test_metadata_keeps_its_keys_and_every_value_is_checked(worker):
@@ -241,7 +259,8 @@ async def test_what_was_passed_in_never_changes(worker):
 
 async def test_rules_that_cannot_be_read_leave_everything_out(worker):
     assert await _messages([{"role": "user", "content": "a"}], [{"guardrail_type": "pii"}]) == NOT_REDACTED
-    assert await lr.redact_values(ORG, {"k": "a"}, [None], SETTINGS) == {"k": NOT_REDACTED}
+    assert await lr.redact_values(ORG, {"k": "a"}, [None], SETTINGS) == {NOT_REDACTED: NOT_REDACTED}
+    assert await lr.redact_values(ORG, {}, [None], SETTINGS) == {}
 
 
 # --- Limits -------------------------------------------------------------------
@@ -269,6 +288,56 @@ async def test_a_text_over_its_time_is_stopped_and_not_tried_again(worker, monke
     assert [m["content"] for m in await _messages(messages)] == [NOT_REDACTED, "t0(fine)"]
     assert worker.seen == ["fine", "hang"]
     assert worker.pids() == pids
+
+
+async def test_a_text_that_gave_up_by_itself_is_not_tried_again_either(worker, caplog):
+    for _ in range(2):
+        assert await lr.redact_text(ORG, "too late", [], SETTINGS) == NOT_REDACTED
+    assert worker.seen == ["too late"]
+    assert "ran out of time" in caplog.text and "too late" not in caplog.text
+
+
+class _Message(dict):
+    """A dict that can be watched."""
+
+
+async def test_the_request_is_let_go_once_it_is_read_and_the_answer_keeps_nothing(worker, monkeypatch):
+    monkeypatch.setattr(lr, "GRACE_SECONDS", 0.3)
+    image = _Message(url="data:" + "A" * 1000)
+    message = _Message(role="user", content=[{"type": "text", "text": "slow"}, {"type": "image_url", "image_url": image}])
+    message["Jane M"] = "x"  # a key that is checked keeps the object open until the end
+    watched = [weakref.ref(message), weakref.ref(image)]
+    pending = lr.start(ORG, [message], [], SETTINGS)
+    del message, image
+    began = time.monotonic()
+    while any(ref() is not None for ref in watched) and time.monotonic() - began < 5:
+        await asyncio.sleep(0.01)
+    assert [ref() for ref in watched] == [None, None]
+    assert not pending._work.done() or lr._scans  # the scan is still going on
+
+    assert (await pending.messages())[0]["content"][0]["text"] == NOT_REDACTED
+    assert pending._work.done() and not lr._redactions  # nobody waits any more
+    assert lr._scans
+    assert not pending._open and pending._copy is None
+    await asyncio.gather(*lr._scans.values())
+    assert await lr.redact_text(ORG, "slow", [], SETTINGS) == "t0(slow)"
+    assert worker.seen.count("slow") == 1
+
+
+async def test_a_small_answer_does_not_wait_for_a_thread(worker, monkeypatch):
+    pending = lr.start(ORG, [{"role": "user", "content": "slow", "Jane M": 1}], [], SETTINGS)
+    await asyncio.sleep(0.2)
+    monkeypatch.setattr(asyncio, "to_thread", AsyncMock(side_effect=AssertionError("a thread was used")))
+    assert await pending.messages() == [{"role": "user", "content": "t0(slow)", "t0(Jane M)": 1}]
+
+
+@pytest.mark.parametrize("value, stays", [
+    ("call_9", True), ("call_a1b2c3d4e5f6a7b8", True), ("get_weather_2026", True),
+    ("call_2125550123", False), ("call_212-555-0123", False), ("id.536-90-4399", False),
+])
+async def test_ids_and_tool_names_that_hold_a_long_number_are_checked(worker, value, stays):
+    (out,) = await _messages([{"role": "tool", "tool_call_id": value, "name": value, "content": None}])
+    assert out["tool_call_id"] == out["name"] == (value if stays else f"t0({value})")
 
 
 async def test_a_worker_that_does_not_start_gives_the_marker(monkeypatch):
@@ -663,9 +732,92 @@ def test_plain_keys_in_json_stay_and_others_are_checked(jane):
 
 def test_the_name_of_a_field_makes_a_secret(without_model):
     assert _redact("two words", context=("db", "password")) == "[redacted]"
-    assert _redact("two words", context=("password", "hint")) == "two words"
+    assert _redact("two words", context=("password", "hint")) == "[redacted]"
+    assert _redact(", two & words", context=("password",)) == "[redacted]"
+    assert _redact("two words", context=("passwords_hint", "note")) == "two words"
+    assert _redact("two words", context=("x" * 200 + "_password",)) == "[redacted]"
     assert _redact("<PERSON>", context=("password",)) == "<PERSON>"
     assert _redact("sk-abcdefghijk1 is old", context=("note",)) == "[redacted] is old"
+
+
+def _escaped(text, times):
+    for _ in range(times):
+        text = json.dumps(text)[1:-1]
+    return text
+
+
+@pytest.mark.parametrize("wrap", [lambda t: f"x {t}", lambda t: t], ids=["escapes", "json"])
+def test_text_with_more_escapes_than_are_undone_is_left_out(jane, wrap):
+    def nested(times):
+        value = '{"to": "j\\u0040x.example"}'
+        for _ in range(times - 1):
+            value = json.dumps({"in": value})
+        return value
+
+    make = nested if wrap("") == "" else lambda times: wrap(_escaped("j\\u0040x.example", times - 1))
+    text = make(lr.MAX_ESCAPED)
+    assert "0040x" in text and "0040x" not in _redact(text) and _redact(text) != NOT_REDACTED
+    assert _redact(make(lr.MAX_ESCAPED + 1)) == NOT_REDACTED
+
+
+HARD_VALUES = ["two words", "a, b", ",x1", "&x1", "a&b;c d", ";x", 'say \\"hi\\" now', '\\"x', "'x' y"]
+
+
+@pytest.mark.parametrize("value", HARD_VALUES)
+def test_all_of_a_value_that_a_key_makes_a_secret_goes(without_model, value):
+    for text in (
+        f'{{"password": "{value}", "n": 1}}', f'{{"password": ["{value}", 5], "n": 1}}',
+        f'{{"password": {{"value": {{"v": "{value}"}}, "n": 77}}, "n": 1}}', f'{{"pass\\u0077ord": "{value}", "n": 1}}',
+    ):
+        out = json.loads(_redact(text))
+        assert out.pop("n") == 1
+        ((_, left),) = out.items()
+        assert left in ("[redacted]", ["[redacted]"] * 2, {"value": {"v": "[redacted]"}, "n": "[redacted]"})
+        inner = json.loads(_redact(json.dumps({"in": text})))["in"]
+        assert json.loads(inner) == json.loads(_redact(text))
+    # Not JSON: cut off, or in a sentence.
+    assert _redact(f'{{"n": 1, "password": "{value}", "b": "ok') == '{"n": 1, "password": "[redacted]", "b": "ok'
+    assert _redact(f'set password = "{value}" here') == 'set password = "[redacted]" here'
+    cut = json.dumps({"in": f'{{"password": "{value}", "b": "ok"}}'})[:-2]
+    assert _redact(cut) == cut.split("password")[0] + 'password\\": \\"[redacted]\\", \\"b\\": \\"ok\\"}'
+
+
+def test_secrets_in_text_that_a_quote_does_not_end(without_model):
+    assert _redact('{"password": "two wor') == '{"password": "[redacted]'
+    assert _redact("password: 'two words\nnext line") == "password: '[redacted]\nnext line"
+    assert _redact("password=,x1 ok") == "password=[redacted] ok"
+    assert _redact("password: 'it is \"x\", ok' then") == "password: '[redacted]' then"
+
+
+def test_many_labels_in_one_word_are_read_once(without_model):
+    began = time.process_time()
+    assert _redact("password=," * 20_000) == "password=[redacted]"
+    assert time.process_time() - began < 3  # 0.1 s, and 9 s when each label reads the rest
+    assert _redact('password=,token="a b" c') == 'password=[redacted]" c'
+
+
+def test_the_key_alone_says_what_is_a_secret(without_model):
+    text = '{"token": "be", "api_key": "", "secret": null, "password": true, "note": "a, b", "tokenizer": "x y"}'
+    assert _redact(text) == text.replace('"be"', '"[redacted]"')
+    for text in ('{"password": "<PERSON>", "secret": ["<PERSON><EMAIL_ADDRESS>"]}', 'password="<PERSON>" x', "note: 'two words'"):
+        assert _redact(text) == text
+    keys = '{"secret": {"a b": 1, "c d": 2, "e": 3}}'
+    assert _redact(keys) == '{"secret": {"[redacted]": "[redacted]", "[redacted] 2": "[redacted]", "e": "[redacted]"}}'
+
+
+def test_a_plain_key_in_json_that_an_own_rule_matches_goes(jane):
+    text = '{"Falcon": 1, "falcon": {"Jane": "Falcon"}, "x": "{\\"Falcon\\": 2}"}'
+    expected = '{"[REDACTED]": 1, "[REDACTED] 2": {"Jane": "[REDACTED]"}, "x": "{\\"[REDACTED]\\": 2}"}'
+    assert _redact(text, [RULE]) == expected
+    jane["Falcon"] = "PERSON"  # the scan calls it a name as well
+    assert "alcon" not in _redact(text, [RULE])
+    assert _redact('{"Falcon": 1}') == '{"Falcon": 1}'
+
+
+def test_a_scan_that_ran_out_of_time_says_so(without_model, monkeypatch):
+    monkeypatch.setattr(lr, "TEXT_SECONDS", 0.0)
+    assert _redact("a") is lr._OUT_OF_TIME
+    monkeypatch.undo()
 
 
 @pytest.mark.parametrize("key, plain", [
@@ -748,6 +900,14 @@ def test_each_entity_is_found_next_to_a_word_that_names_it(engine, entity):
 
 
 @needs_model
+@pytest.mark.parametrize("entity, data", [("US_SSN", "536904399"), ("US_ITIN", "911701234")])
+def test_forms_without_separators_are_found_next_to_a_word(engine, entity, data):
+    assert (entity, data) in _found_as(f"My {entity[3:].lower()} is {data}")
+    assert data not in _redact(f"My {entity[3:].lower()} is {data}")
+    assert _redact(f"It says {data} here") == f"It says {data} here"
+
+
+@needs_model
 @pytest.mark.parametrize("entity, data", [
     ("PHONE_NUMBER", "212-555-0123"), ("IP_ADDRESS", "10.1.2.3"), ("US_SSN", "536-90-4399"), ("TR_TCKN", "10000000146"),
 ])
@@ -758,12 +918,12 @@ def test_some_are_found_without_such_a_word(engine, entity, data):
 
 @needs_model
 @pytest.mark.parametrize("name, data", [
-    ("ssn", "536-90-4399"), ("bankAccount", "945456787654"), ("passport_no", "912803456"), ("driver_license", "H12234567"),
+    ("ssn", "536-90-4399"), ("ssn", "536904399"), ("itin", "911701234"), ("bankAccount", "945456787654"), ("passport_no", "912803456"), ("driver_license", "H12234567"),
 ])
 def test_the_name_of_a_field_counts_as_such_a_word(engine, name, data):
     assert data not in _redact(data, context=("customer", name))
     assert data not in _redact(json.dumps({name: data}))
-    if name in ("bankAccount", "passport_no"):
+    if data.isdigit():
         assert _redact(data) == data
 
 

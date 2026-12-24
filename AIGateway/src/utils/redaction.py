@@ -2,8 +2,10 @@
 Redact credentials from provider error text before it leaves the gateway.
 
 A copy of EvalServer's redact_secrets (EvalServer/src/utils/error_detection.py); the two
-services deploy separately. Keep them in step: AIGateway/tests/test_redaction.py and
-EvalServer's tests use the same cases.
+services deploy separately. The patterns are the same, the structure is not: here they are
+a list of steps (SECRET_STEPS), because the log redaction has to know where a secret was. A
+change to a pattern goes into both, and what they replace has to stay the same:
+AIGateway/tests/test_redaction.py and EvalServer's tests use the same cases.
 """
 
 import re

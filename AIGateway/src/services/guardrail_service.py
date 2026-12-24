@@ -44,11 +44,13 @@ class Detection:
 
 class GuardrailScanError(Exception):
     """A strict scan (see detect_text) could not check the text.
-    pii_unavailable: the cause is that Presidio is not available."""
+    pii_unavailable: the cause is that Presidio is not available.
+    too_long: the text is too long to check, or was not done in time."""
 
-    def __init__(self, message: str, pii_unavailable: bool = False):
+    def __init__(self, message: str, pii_unavailable: bool = False, too_long: bool = False):
         super().__init__(message)
         self.pii_unavailable = pii_unavailable
+        self.too_long = too_long
 
 
 @dataclass
@@ -481,6 +483,7 @@ def detect_text(
             raise GuardrailScanError(
                 f"{failed.guardrail_type} rule {failed.guardrail_id}: {failed.matched_text}",
                 pii_unavailable=failed.matched_text == PII_UNAVAILABLE_TEXT,
+                too_long=any(d.error and d.too_long for d in detections),
             )
     return detections
 
