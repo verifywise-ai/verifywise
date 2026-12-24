@@ -17,6 +17,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from collections import Counter
 from contextlib import asynccontextmanager
@@ -1160,3 +1161,34 @@ async def test_retention_waits_for_the_locked_copy(conn, purge, monkeypatch):
     )
     assert (await purge(org, 30, 10))["deleted"] == 1
     assert await _ids(conn, org) == second
+
+
+async def test_a_purge_past_its_deadline_stops_after_one_batch(conn, purge, monkeypatch):
+    import crud.raw_prompts as raw_prompts
+
+    monkeypatch.setattr(raw_prompts, "PURGE_BATCH_SIZE", 1)
+    org = await _org(conn)
+    ids = await _aged(conn, org, 40, 39, 38)
+
+    out = await purge(org, 30, 10, deadline=time.monotonic() - 1)
+
+    assert out == {"deleted": 1, "capped": True}
+    assert await _ids(conn, org) == ids[1:]
+    assert await purge(org, 30, 10, deadline=time.monotonic() + 60) == {
+        "deleted": 2,
+        "capped": False,
+    }
+
+
+async def test_a_batch_of_prompts_is_limited_in_bytes(conn, purge, monkeypatch):
+    import crud.log_seals as log_seals
+
+    # Each row's content is 20 bytes, so a batch of at most 30 takes two.
+    monkeypatch.setitem(log_seals._PRUNE_MAX_BATCH_BYTES, "raw_prompt", 30)
+    org = await _org(conn)
+    ids = await _aged(conn, org, 40, 39, 38, 37, 36)
+
+    assert await purge(org, 30, 1) == {"deleted": 2, "capped": True}
+    assert await _ids(conn, org) == ids[2:]
+    assert await purge(org, 30, 10) == {"deleted": 3, "capped": False}
+

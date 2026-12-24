@@ -7,6 +7,7 @@ organization; the job calls it once per opted-in organization.
 """
 
 import logging
+import time
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, StrictInt
@@ -25,11 +26,15 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/retention", tags=["retention"])
 
 # One call purges one organization and stops after 100 batches of 1,000 rows
-# per log type, so a single call stays well inside the caller's timeout. The
-# caller repeats the call while a type is capped.
+# per log type. The caller repeats the call while a type is capped.
 ORG_PURGE_MAX_BATCHES = 100
 # Original prompts are deleted in smaller batches: as many rows per call.
 RAW_PROMPT_PURGE_MAX_BATCHES = ORG_PURGE_MAX_BATCHES * 1000 // PURGE_BATCH_SIZE
+# Their cost follows their bytes, not their rows, so they also stop by time:
+# no new batch this long after the organization's call began, the other two
+# types included. The backend's job waits 300 s for the whole call
+# (GATEWAY_PURGE_TIMEOUT_MS), which leaves 180 s for the last batch and answer.
+RAW_PROMPT_PURGE_DEADLINE_SECONDS = 120.0
 
 
 class PurgeRequest(BaseModel):
@@ -51,6 +56,7 @@ def _deleted_before(error: Exception) -> int:
 
 async def _purge_org(org: dict) -> dict:
     org_id = org["organization_id"]
+    raw_prompt_deadline = time.monotonic() + RAW_PROMPT_PURGE_DEADLINE_SECONDS
     entry = {
         "organization_id": org_id,
         "guardrail_deleted": 0,
@@ -92,7 +98,10 @@ async def _purge_org(org: dict) -> dict:
     entry["raw_prompt_capped"] = False
     try:
         raw = await purge_raw_prompts(
-            org_id, raw_prompt_days, max_batches=RAW_PROMPT_PURGE_MAX_BATCHES
+            org_id,
+            raw_prompt_days,
+            max_batches=RAW_PROMPT_PURGE_MAX_BATCHES,
+            deadline=raw_prompt_deadline,
         )
         entry["raw_prompt_deleted"] = raw["deleted"]
         entry["raw_prompt_capped"] = raw["capped"]
@@ -106,7 +115,9 @@ async def _purge_org(org: dict) -> dict:
 @router.post("/purge")
 async def purge_retention(request: Request, payload: PurgeRequest):
     """Purge guardrail logs, spend logs and original prompts for one
-    organization, when it opted in, with at most 100,000 rows per log type."""
+    organization, when it opted in, with at most 100,000 rows per log type.
+    Original prompts also stop by time (RAW_PROMPT_PURGE_DEADLINE_SECONDS);
+    a type that stopped early with rows left is answered as capped."""
     require_internal_job(request)
 
     async with get_db() as db:

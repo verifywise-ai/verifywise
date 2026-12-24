@@ -82,7 +82,7 @@ async def test_a_period_prunes_whole_seals_of_the_organization_in_small_batches(
     args, kwargs = prune.await_args
     org_id, log_type, cutoff, max_batches = args
     assert (org_id, log_type, max_batches) == (4, "raw_prompt", 10)
-    assert kwargs == {"batch_size": 100}
+    assert kwargs == {"batch_size": 100, "deadline": None}
     assert abs(cutoff - (before - timedelta(days=7))) < timedelta(minutes=1)
 
 
@@ -97,7 +97,23 @@ async def test_the_endpoint_reads_the_period_and_only_opted_in_organizations(pur
     assert results[0]["raw_prompt_capped"] is True
     assert "raw_prompt_error" not in results[0]
     # 100 batches of 1,000 rows, as for the other logs, in batches of 100.
-    purges.raw.assert_awaited_once_with(4, 7, max_batches=1000)
+    args, kwargs = purges.raw.await_args
+    assert (args, kwargs["max_batches"]) == ((4, 7), 1000)
+
+
+async def test_the_prompt_deadline_counts_from_the_start_of_the_whole_call(purges, monkeypatch):
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(retention_router.time, "monotonic", lambda: clock.now)
+
+    async def slow(*args, **kwargs):
+        clock.now += 90
+        return {"deleted": 0, "capped": False}
+
+    purges.guardrail.side_effect = slow
+
+    await _purge(monkeypatch, ROW)
+
+    assert purges.raw.await_args.kwargs["deadline"] == 1120.0
 
 
 async def test_an_organization_without_automatic_deletion_is_not_purged(purges, monkeypatch):

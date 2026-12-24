@@ -10,14 +10,19 @@ from crud.purge import retention_cutoff
 PURGE_BATCH_SIZE = 100
 
 
-async def purge_raw_prompts(org_id: int, retention_days: Optional[int], max_batches: int) -> dict:
+async def purge_raw_prompts(
+    org_id: int,
+    retention_days: Optional[int],
+    max_batches: int,
+    deadline: Optional[float] = None,
+) -> dict:
     """Delete original prompts older than `retention_days`: whole sealed
-    batches only, PURGE_BATCH_SIZE rows per committed batch, up to max_batches,
-    and nothing the locked copy does not hold yet (see
+    batches only, at most PURGE_BATCH_SIZE rows (fewer when they are large) per
+    committed batch, up to max_batches or until `deadline`, and nothing the locked copy does not hold yet (see
     crud.log_seals.prune_sealed_logs). No period keeps the prompts.
 
-    Returns {"deleted": <total>, "capped": <the batch limit was reached and
-    rows of pruned seals remain>}. A failure after some batches raises
+    Returns {"deleted": <total>, "capped": <the batch limit or the deadline was
+    reached and rows of pruned seals remain>}. A failure after some batches raises
     PartialPurgeError carrying the rows deleted so far.
     """
     if retention_days is None or retention_days <= 0:
@@ -26,6 +31,11 @@ async def purge_raw_prompts(org_id: int, retention_days: Optional[int], max_batc
     if cutoff is None:
         return {"deleted": 0, "capped": False}
     out = await prune_sealed_logs(
-        org_id, "raw_prompt", cutoff, max_batches, batch_size=PURGE_BATCH_SIZE
+        org_id,
+        "raw_prompt",
+        cutoff,
+        max_batches,
+        batch_size=PURGE_BATCH_SIZE,
+        deadline=deadline,
     )
     return {"deleted": out["deleted"], "capped": out["capped"]}

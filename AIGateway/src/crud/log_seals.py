@@ -31,6 +31,11 @@ SEAL_MAX_CALLS = 500
 # backend proxy times out after 30 s); the job seals the rest.
 PRUNE_SEAL_MAX_CALLS = 4
 
+# Types whose committed delete is limited in bytes as well as in rows: an
+# original prompt can hold tens of megabytes, and 100 of those would take
+# minutes to delete. A batch ends with the row that reaches the limit.
+_PRUNE_MAX_BATCH_BYTES = {"raw_prompt": 256 * 1024 * 1024}
+
 # Seals recomputed per query in verify: one, so the time budget is checked
 # after every seal (at most SEAL_MAX_ROWS rows of hashing).
 VERIFY_PAGE_SEALS = 1
@@ -121,10 +126,18 @@ _PRUNE_DELETE_SQL = {
             SELECT id FROM ai_gateway_mcp_audit_logs
             WHERE organization_id = :org_id AND id <= :bound LIMIT :batch_size)
     """,
+    # octet_length reads the size of a stored value without fetching it.
     "raw_prompt": """
         DELETE FROM ai_gateway_raw_prompts WHERE id IN (
-            SELECT id FROM ai_gateway_raw_prompts
-            WHERE organization_id = :org_id AND id <= :bound LIMIT :batch_size)
+            SELECT id FROM (
+                SELECT id, sum(size) OVER (ORDER BY id) - size AS bytes_before
+                FROM (
+                    SELECT id, octet_length(content) AS size FROM ai_gateway_raw_prompts
+                    WHERE organization_id = :org_id AND id <= :bound
+                    ORDER BY id LIMIT :batch_size
+                ) AS next_rows
+            ) AS sized
+            WHERE bytes_before < :max_batch_bytes)
     """,
 }
 
@@ -234,6 +247,7 @@ async def prune_sealed_logs(
     cutoff: datetime,
     max_batches: int,
     batch_size: int = 1000,
+    deadline: Optional[float] = None,
 ) -> dict:
     """Delete one organization's rows of whole seals older than `cutoff`.
 
@@ -245,12 +259,15 @@ async def prune_sealed_logs(
     the cutoff in a seal that also holds newer rows stays until the whole seal
     is old enough. With LOG_EXPORT_ENABLED, no checkpoint goes past the last
     seal the locked copy holds (crud/log_export.py): rows wait for the copy.
+    No new seal or batch starts after `deadline` (a time.monotonic() value),
+    but one batch always runs, so that a backlog shrinks with every call.
 
     Returns {"deleted", "batches", "capped"}; raises PartialPurgeError after a failure
     with the rows already deleted.
     """
     _check_type(log_type)
-    await seal_org(org_id, log_type, max_calls=PRUNE_SEAL_MAX_CALLS)
+    stop = {} if deadline is None else {"deadline": deadline}
+    await seal_org(org_id, log_type, max_calls=PRUNE_SEAL_MAX_CALLS, **stop)
 
     async with get_db() as db:
         max_seq = (
@@ -316,8 +333,11 @@ async def prune_sealed_logs(
 
     total = 0
     batches = 0
-    full_last_batch = False
+    rows_may_remain = False
     params = {"org_id": org_id, "bound": bound, "batch_size": batch_size}
+    max_batch_bytes = _PRUNE_MAX_BATCH_BYTES.get(log_type)
+    if max_batch_bytes is not None:
+        params["max_batch_bytes"] = max_batch_bytes
     try:
         async with get_db() as db:
             for _ in range(max_batches):
@@ -329,14 +349,15 @@ async def prune_sealed_logs(
                 batches += 1
                 deleted = result.rowcount or 0
                 total += deleted
-                full_last_batch = deleted == batch_size
-                if not full_last_batch:
+                # A batch cut short by its bytes says nothing about what is left.
+                rows_may_remain = deleted == batch_size or (max_batch_bytes is not None and deleted > 0)
+                if not rows_may_remain or (deadline is not None and time.monotonic() > deadline):
                     break
     except Exception as error:
         raise PartialPurgeError(total, error) from error
 
     capped = False
-    if full_last_batch:
+    if rows_may_remain:
         try:
             async with get_db() as db:
                 capped = bool(
