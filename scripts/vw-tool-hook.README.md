@@ -66,9 +66,10 @@ events timeline, viewable in the Activity drawer.
 | Approval not decided in time | `VW_APPROVAL_FAIL_MODE=closed` (default) blocks; `open` runs |
 | Gateway rate-limits the call | `VW_FAIL_MODE=open` (default) runs; `closed` blocks |
 | No connection to the gateway | `VW_FAIL_MODE=open` runs; `closed` blocks |
-| Gateway answers 429 or 5xx | `VW_FAIL_MODE=open` runs; `closed` blocks |
+| Gateway answers 429 or a 5xx other than 504 | `VW_FAIL_MODE=open` runs; `closed` blocks |
 | Agent key revoked, expired or invalid (HTTP 401 or 403), whatever the fail mode | blocked (exit 2), also while waiting for an approval |
-| Check timed out or lost its connection after connecting, whatever the fail mode | blocked (exit 2) |
+| Check timed out (also HTTP 408 or 504) or lost its connection after connecting, whatever the fail mode | blocked (exit 2) |
+| Wait for an approval ends while the gateway does not finish its answers, whatever the fail mode | blocked (exit 2) |
 | Call that `jq` or the gateway cannot read (HTTP 400, 413 or 422), whatever the fail mode | blocked (exit 2) |
 | PostToolUse result capture | best-effort; tool already ran, result POSTed to the gateway, never blocks |
 
@@ -88,8 +89,8 @@ connected, a check may take `VW_TIMEOUT` plus 1 second per 10 KB of the call, up
 A call can be made slow to check, so running out of that time blocks it. If ordinary calls are
 blocked this way, raise `VW_TIMEOUT`.
 
-If a proxy stands in front of VerifyWise, give it a read timeout above 60 seconds. A proxy that
-gives up earlier answers 502 or 504, which follows `VW_FAIL_MODE`.
+If a proxy stands in front of VerifyWise, give it a read timeout above 60 seconds. When a proxy
+gives up earlier it should answer 504, which blocks the call. A 502 or 503 follows `VW_FAIL_MODE`.
 
 ## Updating
 

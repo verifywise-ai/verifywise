@@ -52,12 +52,16 @@ UNFINISHED_REASON = "the check did not finish in time or lost its connection"
 NO_CONNECTION = (
     httpx.ConnectError,
     httpx.ConnectTimeout,
-    httpx.PoolTimeout,
     httpx.ProxyError,
     httpx.UnsupportedProtocol,
     httpx.InvalidURL,
 )
+# A check that began and got no answer, by whoever on the way gave up on it.
+TIMEOUT_ANSWERS = (408, 504)
 CONNECT_SECONDS = 3.0
+# The longest wait for a free connection of the pool. An agent that makes many
+# calls at once fills it, so they queue; one that gets none is refused.
+POOL_SECONDS = 60.0
 # A check may take 1 s more per this many bytes, up to MOST_SECONDS in all.
 BYTES_PER_SECOND = 10_000
 MOST_SECONDS = 60.0
@@ -320,7 +324,7 @@ class _ClientBase:
         """The limits for a request with ``size`` bytes. A longer ``timeout`` setting is kept."""
         wanted = self.settings.timeout
         seconds = min(wanted + size // BYTES_PER_SECOND, max(wanted, MOST_SECONDS))
-        return httpx.Timeout(seconds, connect=min(wanted, CONNECT_SECONDS))
+        return httpx.Timeout(seconds, connect=min(wanted, CONNECT_SECONDS), pool=max(wanted, POOL_SECONDS))
 
     # ── Outcomes ────────────────────────────────────────────────────────────
 
@@ -364,7 +368,7 @@ class _ClientBase:
             reason=f"the gateway could not read the tool call (HTTP {status_code})",
         )
 
-    def _unfinished(self, tool_name: str, problem: str) -> Decision:
+    def _unfinished(self, tool_name: str, problem: str, approval_id: str | None = None) -> Decision:
         """The gateway was reached, but gave no whole answer. What the model sent
         can cause that, so the fail mode does not apply."""
         logger.error(
@@ -372,7 +376,9 @@ class _ClientBase:
             log_safe(tool_name),
             problem,
         )
-        return Decision(allowed=False, status=d.CHECK_UNFINISHED, reason=UNFINISHED_REASON)
+        return Decision(
+            allowed=False, status=d.CHECK_UNFINISHED, reason=UNFINISHED_REASON, approval_id=approval_id
+        )
 
     def _unsendable(self, tool_name: str, exc: UnsendableArguments) -> Decision:
         """Arguments that can't be sent exactly are never checked in a lossy form:
@@ -425,8 +431,8 @@ class _ClientBase:
             return self._key_rejected(tool_name, response.status_code)
         if response.status_code in CALL_FAILURES:
             return self._call_rejected(tool_name, response.status_code)
-        if response.status_code == 408:
-            return self._unfinished(tool_name, "HTTP 408")
+        if response.status_code in TIMEOUT_ANSWERS:
+            return self._unfinished(tool_name, f"HTTP {response.status_code}")
         if response.status_code != 200:
             return self._fail(tool_name, f"HTTP {response.status_code}")
         try:
@@ -503,7 +509,11 @@ class _ClientBase:
             return self._approval_fallback(tool_name, d.APPROVAL_EXPIRED, pending.approval_id, "expired")
         return None
 
-    def _timed_out(self, tool_name: str, pending: _Pending) -> Decision:
+    def _timed_out(self, tool_name: str, pending: _Pending, unfinished: str | None) -> Decision:
+        """The wait is over. unfinished: why the last poll began and got no answer.
+        Whether somebody decided is not known then, so the fail mode does not apply."""
+        if unfinished:
+            return self._unfinished(tool_name, unfinished, pending.approval_id)
         return self._approval_fallback(
             tool_name,
             d.APPROVAL_TIMEOUT,
@@ -603,19 +613,25 @@ class AgentControlClient(_ClientBase):
     def _wait_for_approval(self, tool_name: str, pending: _Pending) -> Decision:
         url = self.settings.gateway_url + pending.endpoint
         deadline = self._clock() + self.settings.approval_wait
+        unfinished = None
         while self._clock() < deadline:
+            response, unfinished = None, None
             try:
                 response = self._http.get(
                     url, headers=self._headers(), timeout=self._timeout(), follow_redirects=False
                 )
-            except (httpx.HTTPError, httpx.InvalidURL):
-                response = None
+            except NO_CONNECTION:
+                pass
+            except httpx.HTTPError as exc:
+                unfinished = type(exc).__name__
             if response is not None:
+                if response.status_code in TIMEOUT_ANSWERS:
+                    unfinished = f"HTTP {response.status_code}"
                 outcome = self._interpret_poll(tool_name, pending, response)
                 if outcome is not None:
                     return outcome
             self._sleep(min(self.settings.approval_poll_interval, max(deadline - self._clock(), 0)))
-        return self._timed_out(tool_name, pending)
+        return self._timed_out(tool_name, pending, unfinished)
 
     def report(
         self,
@@ -755,20 +771,26 @@ class AsyncAgentControlClient(_ClientBase):
     async def _wait_for_approval(self, tool_name: str, pending: _Pending) -> Decision:
         url = self.settings.gateway_url + pending.endpoint
         deadline = self._clock() + self.settings.approval_wait
+        unfinished = None
         while self._clock() < deadline:
+            response, unfinished = None, None
             try:
                 http = await self._client()
                 response = await http.get(
                     url, headers=self._headers(), timeout=self._timeout(), follow_redirects=False
                 )
-            except (httpx.HTTPError, httpx.InvalidURL):
-                response = None
+            except NO_CONNECTION:
+                pass
+            except httpx.HTTPError as exc:
+                unfinished = type(exc).__name__
             if response is not None:
+                if response.status_code in TIMEOUT_ANSWERS:
+                    unfinished = f"HTTP {response.status_code}"
                 outcome = self._interpret_poll(tool_name, pending, response)
                 if outcome is not None:
                     return outcome
             await self._sleep(min(self.settings.approval_poll_interval, max(deadline - self._clock(), 0)))
-        return self._timed_out(tool_name, pending)
+        return self._timed_out(tool_name, pending, unfinished)
 
     async def report(
         self,

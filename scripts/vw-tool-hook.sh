@@ -125,7 +125,8 @@ case "$http_code" in
   # Can come before curl has sent everything, which it then reports as an error.
   400|413|422) deny "the gateway could not read the tool call (HTTP $http_code), so it was not checked" ;;
   401|403) deny "the gateway rejected the agent key (HTTP $http_code)" ;;
-  408) deny "$UNFINISHED" ;;
+  # Someone on the way gave up on the check. That can be the call's doing as well.
+  408|504) deny "$UNFINISHED" ;;
   429|5[0-9][0-9]) fail "gateway returned HTTP $http_code" ;;
 esac
 case "$curl_code" in
@@ -164,15 +165,25 @@ case "$decision" in
     fi
     echo "vw-tool-hook: awaiting human approval (id=$approval_id, up to ${APPROVAL_WAIT}s)" >&2
     deadline=$(( $(date +%s) + APPROVAL_WAIT ))
+    unfinished=""   # whether the last poll began and got no answer
     while [ "$(date +%s)" -lt "$deadline" ]; do
-      praw="$(curl -s -w '\n%{http_code}' --connect-timeout "$CONNECT" --max-time "$(seconds 0 "$MOST_SECONDS")" \
+      praw="$(curl -s -w '\n%{http_code} %{time_pretransfer}' --connect-timeout "$CONNECT" --max-time "$(seconds 0 "$MOST_SECONDS")" \
         -H "Authorization: Bearer $VW_AGENT_KEY" \
         "$VW_GATEWAY_URL$poll_endpoint")"
       pcurl=$?
-      pcode="${praw##*$'\n'}"
+      plast="${praw##*$'\n'}"
+      pcode="${plast%% *}"
       pbody="${praw%$'\n'*}"
       case "$pcode" in 401|403) deny "the gateway rejected the agent key (HTTP $pcode)" ;; esac
       # Anything else that is no answer is asked again until the wait is over.
+      unfinished=""
+      case "$pcode" in
+        408|504) unfinished=1 ;;
+        429|5[0-9][0-9]) ;;
+        *) if [ "$pcurl" -ne 0 ]; then
+             case "${plast#"$pcode"}" in *[1-9]*) unfinished=1 ;; esac
+           fi ;;
+      esac
       [ "$pcurl" -eq 0 ] || { sleep 2; continue; }
       [ "$pcode" = "200" ] || { sleep 2; continue; }
       pstatus="$(printf '%s' "$pbody" | jq -r '.status // "pending"')"
@@ -191,6 +202,8 @@ case "$decision" in
         *) sleep 2 ;;
       esac
     done
+    # Whether somebody decided is not known, so this is not "no decision".
+    [ -z "$unfinished" ] || deny "$UNFINISHED"
     # No decision in time. Approval-specific fail mode (default closed = deny).
     echo "vw-tool-hook: approval timed out" >&2
     if [ "$APPROVAL_FAIL_MODE" = "open" ]; then exit 0; fi

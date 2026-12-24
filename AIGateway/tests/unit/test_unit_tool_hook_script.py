@@ -42,7 +42,7 @@ class Gateway:
 
     def __init__(self):
         self.status, self.answer, self.answers_first = 200, {"decision": "allow"}, False
-        self.poll = (200, {"status": "approved"})  # or "hang" or "close"
+        self.poll = (200, {"status": "approved"})  # or "hang", "close" or a list, one for each poll
         self.asked: list[tuple[str, bytes]] = []
         gateway = self
 
@@ -60,11 +60,12 @@ class Gateway:
 
             def do_GET(self):
                 assert self.headers["authorization"] == f"Bearer {KEY}"
-                if gateway.poll in ("hang", "close"):
-                    time.sleep(0.6 if gateway.poll == "hang" else 0)
+                poll = gateway.poll.pop(0) if isinstance(gateway.poll, list) else gateway.poll
+                if poll in ("hang", "close"):
+                    time.sleep(0.6 if poll == "hang" else 0)
                     self.close_connection = True
                     return
-                self._answer(*reversed(gateway.poll))
+                self._answer(*reversed(poll))
 
             def _answer(self, answer=None, status=None):
                 answer = answer or gateway.answer
@@ -228,6 +229,13 @@ def test_a_rejected_key_is_denied(gateway, run, status, mode):
     assert run(_call("{}"), VW_FAIL_MODE=mode) == (DENY, REJECTED.format(status))
 
 
+@pytest.mark.parametrize("status", [408, 504])
+@pytest.mark.parametrize("mode", ["open", "closed"])
+def test_a_check_someone_on_the_way_gave_up_on_is_denied(gateway, run, status, mode):
+    gateway.status, gateway.answer = status, {"detail": MARK}
+    assert run(_call("{}"), VW_FAIL_MODE=mode) == (DENY, UNFINISHED)
+
+
 def test_a_call_turned_away_before_it_is_read_is_denied(gateway, run):
     gateway.status, gateway.answers_first = 413, True
     assert run(_call(json.dumps({"content": "a" * 11_000_000})))[0] == DENY
@@ -343,15 +351,39 @@ def test_a_key_rejected_while_waiting_for_approval_is_denied(gateway, run, statu
     assert code == DENY and output.endswith(REJECTED.format(status))
 
 
-@pytest.mark.parametrize("poll", ["hang", "close", (429, {}), (500, {})], ids=str)
-@pytest.mark.parametrize("mode, code", [("open", ALLOW), ("closed", DENY)])
-def test_an_approval_that_cannot_be_read_follows_the_approval_fail_mode(gateway, run, tmp_path, poll, mode, code):
+@pytest.fixture
+def waits(gateway, run, tmp_path):
+    """Runs a call that needs an approval. The script counts whole seconds: 2 are at least 1."""
     sleep = tmp_path / "bin" / "sleep"  # between two polls
     sleep.write_text("#!/bin/sh\nexec /bin/sleep 0.1\n")
     sleep.chmod(0o755)
-    gateway.answer, gateway.poll = APPROVAL, poll
-    limits = {"VW_APPROVAL_WAIT": "1", "VW_TIMEOUT": "0.5"}
-    assert run(_call("{}"), VW_FAIL_MODE="open", VW_APPROVAL_FAIL_MODE=mode, **limits)[0] == code
+    gateway.answer = APPROVAL
+    return lambda mode, wait=2: run(
+        _call("{}"), VW_FAIL_MODE="open", VW_APPROVAL_FAIL_MODE=mode, VW_APPROVAL_WAIT=str(wait), VW_TIMEOUT="0.5"
+    )
+
+
+@pytest.mark.parametrize("poll, mode, code", [
+    ((200, {"status": "pending"}), "closed", DENY), ((200, {"status": "pending"}), "open", ALLOW),
+    ((429, {}), "open", ALLOW), ((500, {}), "open", ALLOW), ((503, {}), "closed", DENY),
+], ids=str)
+def test_an_approval_without_a_decision_follows_the_approval_fail_mode(gateway, waits, poll, mode, code):
+    gateway.poll = poll
+    assert waits(mode)[0] == code
+
+
+@pytest.mark.parametrize("poll", ["hang", "close", (408, {}), (504, {})], ids=str)
+def test_a_wait_that_ends_in_an_unfinished_poll_is_a_deny(gateway, waits, poll):
+    gateway.poll = poll
+    code, output = waits("open")
+    assert code == DENY and output.endswith(UNFINISHED)
+
+
+@pytest.mark.parametrize("poll", ["close", (504, {})], ids=str)
+def test_one_unfinished_poll_does_not_end_the_wait(gateway, waits, poll):
+    gateway.poll = [poll, (200, {"status": "approved"})]
+    code, output = waits("closed", wait=30)
+    assert code == ALLOW and "Approved" in output
 
 
 def test_a_kill_leaves_no_file(run, tmp_path):

@@ -18,6 +18,14 @@ const MAX_BODY = "10mb";
 // the gateway does not decompress request bodies.
 const rawBody = express.raw({ type: () => true, limit: MAX_BODY });
 
+/** Whether a request failed before it had a connection to the gateway. */
+function neverConnected(err: unknown): boolean {
+  const { errors, syscall } = (err ?? {}) as { errors?: unknown[]; syscall?: string };
+  // Node tries every address of a name, and then gives one error for each
+  if (Array.isArray(errors) && errors.length > 0) return errors.every(neverConnected);
+  return syscall === "connect" || syscall === "getaddrinfo";
+}
+
 function virtualKeyProxyRoutes() {
   const router = Router();
 
@@ -63,7 +71,9 @@ function virtualKeyProxyRoutes() {
           res.destroy();
           return;
         }
-        res.writeHead(502, { "Content-Type": "application/json" });
+        // The hook's adapters let a tool call run when the gateway is down, but
+        // not when its check began and was lost: a call can cause that itself
+        res.writeHead(neverConnected(err) ? 503 : 504, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ detail: "AI Gateway proxy error" }));
       },
     },

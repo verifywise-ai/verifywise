@@ -26,7 +26,7 @@ export const connectAnyAgentContent: ArticleContent = {
         { text: 'POST the tool call to /v1/mcp/hook with your agent key. Send tool_name, arguments, session_id and tool_use_id.' },
         { text: 'Read the decision in the response: allow, deny, approval_required or rate_limited.' },
         { text: 'Run the tool only on allow. On deny block it. On approval_required poll until you get a final answer. On rate_limited back off.' },
-        { text: 'Block the call on HTTP 400, 401, 403, 408, 413 or 422, and when the connection breaks or times out before you have the whole answer. The call was not checked.' },
+        { text: 'Block the call on HTTP 400, 401, 403, 408, 413, 422 or 504, and when the connection breaks or times out before you have the whole answer. The call was not checked.' },
       ],
     },
     {

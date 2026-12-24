@@ -52,20 +52,22 @@ If the gateway URL or key is missing, the SDK logs a warning and applies `VW_FAI
 | `deny` | Doesn't run the tool. The model gets `Blocked by VerifyWise policy: <reason>` and the agent continues |
 | `approval_required` | Polls every 2 s for up to `VW_APPROVAL_WAIT`. Approved → runs. Denied → refusal. Expired or timed out → `VW_APPROVAL_FAIL_MODE` |
 | `rate_limited` | Applies `VW_FAIL_MODE`. A tool that runs has its result recorded on the gateway's `rate_limited` row |
-| No connection, HTTP 5xx or other non-200, unreadable reply | Applies `VW_FAIL_MODE` (default: run the tool). No result is recorded afterwards: the gateway has no record of the call to attach it to |
+| No connection, HTTP 5xx other than 504, or other non-200, unreadable reply | Applies `VW_FAIL_MODE` (default: run the tool). No result is recorded afterwards: the gateway has no record of the call to attach it to |
 | HTTP 401 or 403 (agent key revoked, expired or invalid) | Always refuses, whatever `VW_FAIL_MODE` says, and logs an `ERROR`. The refusal reads `VerifyWise rejected the agent key (revoked, expired or invalid)` |
-| Timeout or lost connection after connecting, or HTTP 408 | Always refuses, whatever `VW_FAIL_MODE` says, and logs an `ERROR`: a call can be made slow to check. The refusal reads `the check did not finish in time or lost its connection`. If ordinary calls are refused this way, raise `VW_TIMEOUT` |
+| Timeout or lost connection after connecting, or HTTP 408 or 504 (also when the wait for an approval ends that way) | Always refuses, whatever `VW_FAIL_MODE` says, and logs an `ERROR`: a call can be made slow to check. The refusal reads `the check did not finish in time or lost its connection`. If ordinary calls are refused this way, raise `VW_TIMEOUT` |
 | HTTP 400, 413 or 422 (the gateway, or a proxy in front of it, could not take the call, for example because it is too large) | Always refuses, whatever `VW_FAIL_MODE` says, and logs an `ERROR`. The refusal reads `the gateway could not read the tool call (HTTP 413)` |
 | Arguments JSON can't represent exactly | Always refuses, without contacting the gateway, and logs an `ERROR` (see below) |
 | An error inside the SDK itself | Always refuses (as if `VW_FAIL_MODE=closed`) and logs an `ERROR` with the traceback. A bug in the SDK is not a gateway outage, so it never opens the gate |
 
 To stop the agent instead of handing the model a refusal, pass `on_deny="raise"`; a refused call then raises `VerifyWiseDenied`.
 
-`VW_FAIL_MODE=open` exists so that a gateway outage doesn't stop your agent. It covers a gateway that cannot be reached, not one that was reached and did not finish the check. A proxy in front of VerifyWise that gives up on a slow check answers 502 or 504, which does follow the fail mode, so give it a read timeout above 60 seconds. The fail mode never covers a rejected key: revoking a key in VerifyWise stops every agent that uses it.
+`VW_FAIL_MODE=open` exists so that a gateway outage doesn't stop your agent. It covers a gateway that cannot be reached, not one that was reached and did not finish the check. If a proxy stands in front of VerifyWise, give it a read timeout above 60 seconds, and let it answer 504 when it gives up: a 502 or 503 does follow the fail mode. The fail mode never covers a rejected key: revoking a key in VerifyWise stops every agent that uses it.
 
 Tool arguments are sent to the gateway exactly as the tool gets them, so the guardrails check what actually runs. JSON-native values (dicts with string keys, lists and tuples, strings, finite numbers, booleans, `None`) go unchanged. Anything JSON can't represent exactly (a non-string key, a value that contains itself, a `datetime`, `Decimal`, `set`, `bytes`, NaN or any other object) is never converted: the call is refused with `arguments could not be sent to VerifyWise for checking`, whatever `VW_FAIL_MODE` says, and an `ERROR` is logged. Pass such values as strings or numbers if the tool should run.
 
 Right before the tool runs, the adapters compare its arguments with what the gateway checked. If they changed in between (another thread, or code that edited them during an approval wait), the call is refused with `arguments changed after VerifyWise checked them`.
+
+A client makes up to 100 requests at a time. More calls than that wait for up to 60 seconds, and a call that gets no connection by then is refused.
 
 Only the approval status path the gateway hands out for that approval (`/v1/mcp/approvals/<id>/status`) is polled, on the configured gateway URL, and redirects are never followed, so the agent key is never sent anywhere else.
 
