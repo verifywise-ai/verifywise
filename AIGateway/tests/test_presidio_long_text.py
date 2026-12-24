@@ -8,6 +8,7 @@ once. No live services."""
 import os
 import random
 import sys
+import time
 
 import pytest
 
@@ -135,14 +136,138 @@ def test_a_value_joined_to_one_very_long_word_can_be_scanned(value):
     assert pe.analyze_text("x" * (3 * SIZE) + "=" + value, ["URL", "PHONE_NUMBER"])
 
 
+PII_RULE = {"id": 1, "guardrail_type": "pii", "name": "PII", "config": {}, "scope": "input", "action": "mask"}
+
+
+def _assert_refused(text, on_error):
+    result = gs.scan_text(text, [PII_RULE, {**PII_RULE, "id": 2}], {"pii_on_error": on_error})
+    assert result.blocked
+    assert [(d.guardrail_id, d.matched_text) for d in result.detections] == [(1, "Text too long to check")]
+
+
 def test_text_over_the_limit_is_refused_unread(reads):
-    with pytest.raises(ValueError):
+    with pytest.raises(pe.PiiTextTooLong):
         pe.analyze_text(" " * (pe.PII_MAX_CHARS + 1), ["EMAIL_ADDRESS"])
     assert reads == []
 
 
-@pytest.mark.parametrize("on_error, blocked", [("block", True), ("allow", False)])
-def test_text_over_the_limit_follows_the_scan_on_error_setting(on_error, blocked):
-    rule = {"id": 1, "guardrail_type": "pii", "name": "PII", "config": {}, "scope": "input", "action": "block"}
-    result = gs.scan_text(" " * (pe.PII_MAX_CHARS + 1), [rule], {"pii_on_error": on_error})
-    assert result.blocked is blocked
+@pytest.mark.parametrize("on_error", ["block", "allow"])
+def test_text_over_the_limit_is_blocked_whatever_scan_on_error_says(on_error):
+    _assert_refused(" " * (pe.PII_MAX_CHARS + 1), on_error)
+
+
+@pytest.mark.parametrize("on_error", ["block", "allow"])
+def test_a_scan_out_of_time_is_blocked_whatever_scan_on_error_says(monkeypatch, on_error):
+    monkeypatch.setattr(pe, "PII_SCAN_SECONDS", -1.0)
+    _assert_refused(_place("jane@example.com", SIZE), on_error)
+
+
+def test_a_scan_out_of_time_stops_between_pieces(monkeypatch, reads):
+    now = [0.0]
+    monkeypatch.setattr(pe.time, "monotonic", lambda: now[0])
+    process_text = pe._analyzer.nlp_engine.process_text
+
+    def slow(text, language):
+        now[0] += 20
+        return process_text(text, language)
+
+    monkeypatch.setattr(pe._analyzer.nlp_engine, "process_text", slow)
+    with pytest.raises(pe.PiiTextTooLong):
+        pe.analyze_text((FILLER * SIZE)[: 5 * SIZE])
+    assert len(reads) == 2
+
+
+def test_a_scan_out_of_time_stops_between_recognizers(monkeypatch):
+    checks = []
+
+    def check(deadline):
+        checks.append(deadline)
+        if len(checks) > 4:  # two pieces, then two recognizers
+            raise pe.PiiTextTooLong()
+
+    monkeypatch.setattr(pe, "_check_deadline", check)
+    with pytest.raises(pe.PiiTextTooLong):
+        pe.analyze_text((FILLER * SIZE)[: SIZE + 100], deadline=7.0)
+    assert checks == [7.0] * 5
+
+
+def test_a_text_the_model_reads_in_one_go_is_never_out_of_time():
+    found = pe.analyze_text("Mail jane@example.com", ["EMAIL_ADDRESS"], deadline=0.0)
+    assert [d["text"] for d in found] == ["jane@example.com"]
+
+
+def test_a_scan_that_ends_late_is_refused(monkeypatch):
+    # Nothing checks the time after the last recognizer has started.
+    now = [0.0]
+    monkeypatch.setattr(pe.time, "monotonic", lambda: now[0])
+    analyze = pe._analyzer.analyze
+
+    def late(**kwargs):
+        results = analyze(**kwargs)
+        now[0] = pe.PII_SCAN_SECONDS + 1
+        return results
+
+    monkeypatch.setattr(pe._analyzer, "analyze", late)
+    with pytest.raises(pe.PiiTextTooLong):
+        pe.analyze_text(_place("jane@example.com", SIZE))
+
+
+@pytest.mark.parametrize("unit", ["::1 ", "10.0.0.1:8080 ", "=", ":", "#=", "[2001:db8::1]:443 "])
+def test_a_short_text_is_never_slow(unit):
+    started = time.process_time()
+    pe.analyze_text((unit * SIZE)[:SIZE])
+    assert time.process_time() - started < 20  # each takes a few seconds at most; each took minutes
+
+
+@pytest.mark.parametrize("on_error", ["block", "allow"])
+def test_a_pattern_out_of_time_blocks(monkeypatch, on_error):
+    monkeypatch.setattr(pe, "PII_PATTERN_SECONDS", 0.05)
+    _assert_refused("a." * 2500, on_error)
+
+
+def test_values_next_to_a_long_run_of_punctuation_are_found():
+    text = "Maria Garcia " + "=" * 3000 + "jane@example.com" + "-" * 3000 + "+33612345678"
+    found = {(d["entity_type"], d["text"]) for d in pe.analyze_text(text)}
+    assert {("PERSON", "Maria Garcia"), ("EMAIL_ADDRESS", "jane@example.com"), ("EU_PHONE", "+33612345678")} <= found
+
+
+def test_the_caller_is_told_the_text_is_too_long():
+    result = gs.scan_text(" " * (pe.PII_MAX_CHARS + 1), [PII_RULE], {})
+    assert result.block_reason == "pii: text too long to check"
+
+
+@pytest.mark.parametrize("on_error", ["block", "allow"])
+def test_template_values_share_one_time_limit_and_stop_at_it(monkeypatch, on_error):
+    calls = []
+
+    def analyze(text, deadline, **_kwargs):
+        calls.append(deadline)
+        if len(calls) == 3:
+            raise pe.PiiTextTooLong()
+        return []
+
+    monkeypatch.setattr(pe, "analyze_text", analyze)
+    result = gs.scan_text("a b c d e f", [PII_RULE], {"pii_on_error": on_error}, within=[(0, 1), (4, 5), (8, 9)])
+    assert result.blocked
+    assert len(calls) == 3 and len(set(calls)) == 1
+
+
+@pytest.mark.parametrize("failing_call", [2, 3])
+def test_a_template_too_long_to_check_in_context_blocks(monkeypatch, failing_call):
+    # Call 1 scans the value, 2 the template without it, 3 the template with it.
+    calls = []
+
+    def analyze(text, **_kwargs):
+        calls.append(text)
+        if len(calls) == failing_call:
+            raise pe.PiiTextTooLong()
+        return []
+
+    monkeypatch.setattr(pe, "analyze_text", analyze)
+    assert gs.scan_text("mail bob now", [PII_RULE], {"pii_on_error": "allow"}, within=[(5, 8)]).blocked
+
+
+def test_a_strict_scan_out_of_time_raises(monkeypatch):
+    monkeypatch.setattr(pe, "PII_SCAN_SECONDS", -1.0)
+    with pytest.raises(gs.GuardrailScanError):
+        gs.mask_text(_place("jane@example.com", SIZE), [PII_RULE], {})
