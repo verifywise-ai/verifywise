@@ -275,6 +275,20 @@ async def test_names_that_could_not_be_checked_are_left_out(worker, name, rule, 
     assert len(worker.seen) == (2 if again else 1)
 
 
+async def test_names_that_ran_out_of_time_do_not_stall_the_worker_with_the_next_id(worker):
+    def message(number):
+        return {"role": "tool", "tool_call_id": f"call_{number}", "content": None, "late": 1}
+
+    replaced = [{"role": "tool", "tool_call_id": NOT_REDACTED, "content": None, NOT_REDACTED: 1}]
+    for number in range(3):
+        assert await _messages([message(number)], [RULE]) == replaced
+    assert len(worker.seen) == 1
+    # Only for these rules, and texts are still checked.
+    assert await lr.redact_text(ORG, "a", [RULE], SETTINGS) == "t1(a)"
+    await _messages([message(1)], [_own("x")])
+    assert len(worker.seen) == 3
+
+
 async def test_names_that_take_too_long_do_not_hold_up_the_answer(worker, monkeypatch):
     monkeypatch.setattr(lr, "GRACE_SECONDS", 0.2)
     pending = lr.start(ORG, [{"role": "user", "content": None, "slow": {"b": 1}}], [RULE], SETTINGS)
@@ -301,12 +315,19 @@ async def test_the_names_of_the_fields_go_with_a_value_and_into_its_key(worker, 
         return await run(org_id, payload, limit)
 
     monkeypatch.setattr(worker.pool, "run", recording_run)
-    values = {"ssn": "a", "x": {"y": [{"ssn": "a"}], "z": "a"}, "pin": 1234, "password": 1234, "secret": {"n": [5, None, True]}}
+    values = {"ssn": "a", "x": {"y": [{"ssn": "a"}], "z": "a"}, "pin": 1234, "password": 1234, "secret": {"n": [5, None, True]}, "passwd": 5}
     await lr.redact_values(ORG, values, [], SETTINGS)
     await lr.redact_values(ORG, values, [], SETTINGS)
-    assert sorted(sent) == [("1234", ("password",)), ("5", ("secret", "n")), ("a", ("ssn",)), ("a", ("x", "y", "ssn")), ("a", ("x", "z"))]
+    assert sorted(sent) == [("1234", ("password",)), ("5", ("passwd",)), ("a", ("ssn",)), ("a", ("x", "y", "ssn")), ("a", ("x", "z"))]
     await _messages([{"role": "user", "content": "b", "user_phone": "c"}])
     assert sorted(sent[5:]) == [("b", ()), ("c", ("user_phone",))]
+
+
+async def test_metadata_under_the_key_of_a_secret_goes_as_a_whole(worker):
+    values = {"password": {"hunter2x": True}, "a": [{"dbPassword": [None]}, {"token": []}], "key": {"b": 1}}
+    assert await lr.redact_values(ORG, values, [], SETTINGS) == {
+        "password": "[redacted]", "a": [{"dbPassword": "[redacted]"}, {"token": []}], "key": {"b": 1},
+    }
 
 
 async def test_metadata_keeps_its_keys_and_every_value_is_checked(worker):
@@ -427,7 +448,7 @@ async def test_a_small_answer_does_not_wait_for_a_thread(worker, monkeypatch):
 
 @pytest.mark.parametrize("value, stays", [
     ("call_9", True), ("call_a1b2c3d4e5f6a7b8", True), ("get_weather_2026", True),
-    ("call_2125550123", False), ("call_212-555-0123", False), ("id.536-90-4399", False),
+    ("call_536--90--4399", False), ("call_536-_.90--4399", False), ("call_2125550123", False), ("call_212-555-0123", False), ("id.536-90-4399", False),
 ])
 async def test_ids_and_tool_names_that_hold_a_long_number_are_checked(worker, value, stays):
     (out,) = await _messages([{"role": "tool", "tool_call_id": value, "name": value, "content": None}])
@@ -865,8 +886,7 @@ def test_all_of_a_value_that_a_key_makes_a_secret_goes(without_model, value):
     ):
         out = json.loads(_redact(text))
         assert out.pop("n") == 1
-        ((_, left),) = out.items()
-        assert left in ("[redacted]", ["[redacted]"] * 2, {"value": {"v": "[redacted]"}, "n": "[redacted]"})
+        assert list(out.values()) == ["[redacted]"]
         inner = json.loads(_redact(json.dumps({"in": text})))["in"]
         assert json.loads(inner) == json.loads(_redact(text))
     # Not JSON: cut off, or in a sentence.
@@ -893,10 +913,87 @@ def test_many_labels_in_one_word_are_read_once(without_model):
 def test_the_key_alone_says_what_is_a_secret(without_model):
     text = '{"token": "be", "api_key": "", "secret": null, "password": true, "note": "a, b", "tokenizer": "x y"}'
     assert _redact(text) == text.replace('"be"', '"[redacted]"')
-    for text in ('{"password": "<PERSON>", "secret": ["<PERSON><EMAIL_ADDRESS>"]}', 'password="<PERSON>" x', "note: 'two words'"):
+    for text in ('{"password": "<PERSON>", "secret": "<PERSON><EMAIL_ADDRESS>", "token": [], "passwd": {}}', 'password="<PERSON>" x', "note: 'two words'"):
         assert _redact(text) == text
-    keys = '{"secret": {"a b": 1, "c d": 2, "e": 3}}'
-    assert _redact(keys) == '{"secret": {"[redacted]": "[redacted]", "[redacted] 2": "[redacted]", "e": "[redacted]"}}'
+    # A list or an object goes as a whole, with its keys.
+    for value in ('{"hunter2x": true}', '[null, {"a": [1]}, "}"]', '["<PERSON>"]'):
+        assert _redact(f'{{"a": [{{"secret": {value}, "b": 1}}, 2], "c": "d"}}') == '{"a": [{"secret": "[redacted]", "b": 1}, 2], "c": "d"}'
+
+
+@pytest.mark.parametrize("text, expected", [
+    (r'password=\"hunter2x\"', r'password=\"[redacted]\"'),
+    (r'{"cmd": "login --password=\"hunter2x\" -v", "cut', r'{"cmd": "login --password=\"[redacted]\" -v", "cut'),
+    (r'api_key: \"blue horse\" ok', r'api_key: \"[redacted]\" ok'),
+    (r"password=\'two words\' ok", r"password=\'[redacted]\' ok"),
+    ('password=""two words"" ok', 'password=""[redacted]"" ok'),
+    ('a,"password=""two words"" ok",b', 'a,"password=""[redacted]"" ok",b'),
+    ("password='it''s two' ok", "password='[redacted]' ok"),
+    ('password="""two\nwords""" ok', 'password="""[redacted]""" ok'),
+    (r'password="ends in \\" ok', 'password="[redacted]" ok'),
+    (r'"password=\"two words" ok', r'"password=\"[redacted]" ok'),  # the outer quote ends it
+    ('password="" user="" x=\'\'', 'password="" user="" x=\'\''),
+    ("password=O'Brien1 ok", "password=[redacted] ok"),
+    ("{'password' => 'two words', 'a' => 'b'}", "{'password' => '[redacted]', 'a' => 'b'}"),
+    ('env["password"] = "two words"', 'env["password"] = "[redacted]"'),
+    ("password: `two words` ok", "password: `[redacted]` ok"),
+    ("Authorization: Basic abcdefgh ok", "Authorization: [redacted] ok"),
+    ("mysql --user me --password two -v", "mysql --user me --password [redacted] -v"),
+    ("tool --password --verbose, the password works", "tool --password --verbose, the password works"),
+    ('x {"password": {"a]": "two }", "b": ["words"]}, "c": 1', 'x {"password": [redacted], "c": 1'),
+    ('{"n": 1, "password": ["two", "wor', '{"n": 1, "password": [redacted]'),
+])
+def test_a_value_after_a_label_goes_up_to_where_it_ends(without_model, text, expected):
+    assert _redact(text) == expected
+    assert _redact(expected) == expected
+
+
+def _cut(text, end):
+    return text[: text.index(end) + len(end)]
+
+
+@pytest.mark.parametrize("label", ["password={}", "password: {}", '"password": {}', "--password {}"])
+@pytest.mark.parametrize("quote", ["", "'", '"', "`", r"\"", r"\'", r"\\\"", '""', "''", r'\"\"', '"""'])
+@pytest.mark.parametrize("form", [
+    lambda t: t,
+    lambda t: _cut(t, "two wor"),
+    lambda t: json.dumps({"cmd": t}),
+    lambda t: json.dumps({"in": json.dumps({"cmd": t})}),
+    lambda t: json.dumps({"cmd": t, "b": 1})[:-1],
+    lambda t: _cut(json.dumps({"cmd": t}), "two wor"),
+    lambda t: json.dumps({"in": json.dumps({"cmd": t})})[:-1],
+], ids=["plain", "plain cut", "json", "json in json", "json cut after", "json cut inside", "json in json cut"])
+def test_no_form_of_a_label_and_its_value_gets_through(without_model, label, quote, form):
+    out = _redact(form(f"login {label.format(quote + 'two words' + quote)} -v"))
+    if out == NOT_REDACTED:
+        return
+    assert "login" in out and "[redacted]" in out and "two" not in out
+    # Without quotes nothing tells where the value ends: its first word is all
+    # that is known to belong to it.
+    assert bool(re.search(r"\bwor", out)) == (quote == "")
+
+
+@pytest.mark.parametrize("value", ['{"value": "two words"}', '["blue horse"]', '"two words"', '{"hunter2x": true}'])
+def test_the_structure_is_read_at_every_level_that_is_checked(without_model, value):
+    text, expected = f'{{"password": {value}}}', '{"password": "[redacted]"}'
+    for _ in range(lr.MAX_ESCAPED):
+        assert _redact(text) == expected
+        text, expected = json.dumps({"in": text}), json.dumps({"in": expected})
+    assert _redact(text) == expected
+    assert _redact(json.dumps({"in": text})) == NOT_REDACTED
+
+
+SECRET_LOOKING = "abc123def456xx"
+
+
+@pytest.mark.parametrize("name", ["key", "sort_key", "sortKey", "sort-key"])
+def test_a_key_is_a_secret_only_when_its_value_looks_like_one(without_model, name):
+    for value in ("created_at", "reports/q3.csv", "reports/2026/q3.csv", "Enter", "two words"):
+        for text in (f'{{"{name}": "{value}"}}', f'{{"{name}": ["{value}", 5]}}', f'{name}: "{value}" x', f'{{"{name}": "{value}", "b'):
+            assert _redact(text) == text
+        assert _redact(value, context=(name,)) == value
+    for text in (f'{{"{name}": "{SECRET_LOOKING}"}}', f'{{"{name}": ["{SECRET_LOOKING}"]}}', f'{name}: "{SECRET_LOOKING}" x', f"{name}={SECRET_LOOKING} x"):
+        assert _redact(text) == text.replace(SECRET_LOOKING, "[redacted]")
+    assert _redact(SECRET_LOOKING, context=(name, "value")) == "[redacted]"
 
 
 def test_a_plain_key_in_json_that_an_own_rule_matches_goes(jane):

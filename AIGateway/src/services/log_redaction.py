@@ -36,15 +36,19 @@ from services.text_positions import (
     LONG_NUMBER_DIGITS,
     MAX_ESCAPED,
     Masked,
+    Named,
     Reading,
     digits_in,
+    is_file_name,
     is_only_placeholders,
     is_plain_key,
+    looks_like_a_secret,
     names_a_secret,
     not_on,
     unique_names,
 )
 from services.worker_pool import Outcome, Worker, WorkerPool, serve, start_worker
+from utils.redaction import _WEAK_LABEL_VALUE as WEAK_LABEL_VALUE
 from utils.redaction import SECRET_STEPS, redact_secrets
 
 logger = logging.getLogger("uvicorn")
@@ -225,43 +229,109 @@ def _outside(text: str, detections: list[Detection], spans: list[tuple[int, int]
     return kept
 
 
-_VALUE_STARTS_AFTER = re.compile(r"[\s\"'=:]")
+_VALUE_STARTS_AFTER = re.compile(r"[\s\"'`=:]")
 _VALUE_GOES_ON = re.compile(r"(?!@)[^\s\"',;&]{0,200}?\w")
-# A key with a value redact_secrets sees only the first word of, or nothing: one
-# in quotes, or one that starts like the end of a value.
-_LABEL = re.compile(r"(?<![\w.-])([\w.-]++)[\"']?\s{0,50}[:=]\s{0,50}(?:([\"'])|(?=[,;&]))")
-_TO_QUOTE = {
-    '"': re.compile(r'(?:[^"\\]++|\\.)*+(?=")', re.DOTALL),
-    "'": re.compile(r"(?:[^'\\]++|\\.)*+(?=')", re.DOTALL),
-}
+# A name with a value, in any text: password=, "password": or --password. The
+# quotes can be escaped, as in JSON in a string, or doubled, as in CSV.
+_LABEL = re.compile(
+    r"(?<![\w.-])(?:([\w.-]++)(?:\\*+[\"'`]){0,3}+\]?\s{0,50}[:=]{1,3}+>?\s{0,50}|(-[\w.-]++)\s{1,50}(?!-))"
+)
+_OPENING_QUOTE = re.compile(r"((\\*+)([\"'`]))(\1*+)")
+_ANY_QUOTE = {quote: re.compile(r"(?<!\\)(\\*+)" + quote) for quote in "\"'`"}
+_EMPTY_BEFORE = re.compile(r"[\s,;&)\]}:\\\"'`]|\Z")  # after two quotes: they were an empty value
 _TO_LINE_END = re.compile(r"[^\r\n]*")
 _TO_SPACE = re.compile(r"\S*")
+_WORD = re.compile(r"(?:(?i:bearer|basic|digest|negotiate|token)\s{1,5})?[^\s,;&]+")
+_BRACKET_OR_QUOTE = re.compile(r"[\[\]{}]|(?<!\\)(\\*+)([\"'`])")
+_BEFORE_A_VALUE = re.compile(r"[\\`>]*")  # what redact_secrets takes for the value in password=\"x\" or => 'x'
+
+
+def _closing_quote(text: str, pos: int, escapes: int, quote: str, times: int = 1) -> Optional[int]:
+    """Where the string that began before pos ends. escapes: the backslashes
+    before its opening quote, times: how often that is repeated."""
+    closing = ("\\" * escapes + quote) * times
+    for found in _ANY_QUOTE[quote].finditer(text, pos):
+        # Backslashes in the string itself come in pairs, each escaped again.
+        # With fewer than the opening quote has, a string around this one ends.
+        more = len(found[1]) % (2 * (escapes + 1))
+        end = found.end() - 1 - more
+        if more > escapes or end < pos or times > 1 and not text.startswith(closing, end):
+            continue
+        if text.startswith(closing, end + len(closing)):
+            pos = end + 2 * len(closing)  # doubled: a quote in the string
+            continue
+        return end
+    return None
+
+
+def _closing_bracket(text: str, start: int) -> int:
+    """The end of the list or object that begins at start, or of the text."""
+    depth, pos = 0, start
+    while found := _BRACKET_OR_QUOTE.search(text, pos):
+        pos = found.end()
+        if found[2]:
+            # An apostrophe in a word opens nothing.
+            if text[: found.start()][-1:] in tuple("[{(,:= \n\t"):
+                end = _closing_quote(text, pos, len(found[1]), found[2])
+                if end is None:
+                    break
+                pos = end + len(found[1]) + 1
+            continue
+        depth += 1 if found[0] in "[{" else -1
+        if depth == 0:
+            return pos
+    return len(text)
 
 
 def _labelled_spans(text: str, placeholders: re.Pattern) -> list[tuple[int, int]]:
-    spans = []
-    word_end = 0  # of the last value without quotes: labels in it have the same end
+    """The values whose label says that they are secrets."""
+    spans: list[tuple[int, int]] = []
+    covered = 0  # the end of the last value without quotes: labels in it add nothing
+    unclosed = set()  # quotes that are not closed in the rest of the text
     for label in not_on(placeholders, text, _LABEL.finditer(text)):
-        if not names_a_secret(label[1]):
-            continue
+        named = names_a_secret(label[1] or label[2])
         start = label.end()
-        if label[2]:
-            # Without its closing quote (the text is cut off): the rest of the line.
-            value = _TO_QUOTE[label[2]].match(text, start) or _TO_LINE_END.match(text, start)
-        elif start < word_end:
+        if named is Named.NO or placeholders.match(text, start):
             continue
-        else:
-            value = _TO_SPACE.match(text, start)
-            word_end = value.end()
-            if not any(c.isalnum() for c in value[0]):
+        if opening := _OPENING_QUOTE.match(text, start):
+            unit, times = opening[1], 1 + len(opening[4]) // len(opening[1])
+            if times == 2 and _EMPTY_BEFORE.match(text, opening.end()):
                 continue
-        if value[0].strip() and not is_only_placeholders(value[0], placeholders):
-            spans.append(value.span())
+            start = opening.end()
+            end = None
+            if (unit, times) not in unclosed:
+                end = _closing_quote(text, start, len(opening[2]), opening[3], times)
+            if end is None:  # the text is cut off
+                unclosed.add((unit, times))
+                end = _TO_LINE_END.match(text, start).end()
+        elif start < covered:
+            continue
+        elif text[start : start + 1] in ("[", "{"):
+            if named is not Named.ALWAYS:
+                continue
+            end = covered = _closing_bracket(text, start)
+            if not text[start + 1 : end - 1].strip():
+                continue
+        else:
+            # Nothing says where it ends. A value can begin like the end of one.
+            begins_odd = text[start : start + 1] in (",", ";", "&")
+            word = (_TO_SPACE if begins_odd else _WORD).match(text, start)
+            if word is None:
+                continue
+            covered = word.end()
+            end = start + len(word[0].rstrip("\\\"'`)]}>"))
+            if not any(c.isalnum() for c in text[start:end]):
+                continue
+        value = text[start:end]
+        if not value.strip() or is_only_placeholders(value, placeholders):
+            continue
+        if named is Named.ALWAYS or looks_like_a_secret(value):
+            spans.append((start, end))
     return spans
 
 
 def _secret_spans(text: str, placeholders: re.Pattern) -> list[tuple[int, int, str]]:
-    """What redact_secrets replaces, and all of a quoted value. A placeholder
+    """What redact_secrets replaces, and all of a value after a label. A placeholder
     that is a whole value ("password=<PERSON>") stays. One inside a longer
     secret goes with it, so no end of the secret is left."""
     whole = Reading.of(text)
@@ -276,6 +346,9 @@ def _secret_spans(text: str, placeholders: re.Pattern) -> list[tuple[int, int, s
             for match in pattern.finditer(part.text):
                 span = secret(match)
                 if span is None or span[0] == span[1]:
+                    continue
+                span = (_BEFORE_A_VALUE.match(part.text, *span).end(), span[1])
+                if span[0] == span[1] or pattern is WEAK_LABEL_VALUE and is_file_name(part.text[slice(*span)]):
                     continue
                 spans.append(span)
                 found.append(part.origin(*span))
@@ -370,11 +443,19 @@ def _redact_names(
     return json.dumps(redacted)
 
 
+def _named(context: tuple[str, ...]) -> Named:
+    """What the names of the fields around a value say about it."""
+    return max((names_a_secret(name) for name in context), default=Named.NO)
+
+
 def _redact_text(
     text: str, context: tuple[str, ...], rules: list[dict], settings: dict, placeholders: re.Pattern, deadline: float
 ) -> str:
-    if any(names_a_secret(name) for name in context):
-        return text if is_only_placeholders(text, placeholders) else "[redacted]"
+    named = _named(context)
+    if named is Named.ALWAYS and not is_only_placeholders(text, placeholders):
+        return "[redacted]"
+    if named is Named.IF_IT_LOOKS_LIKE_ONE and looks_like_a_secret(text):
+        return "[redacted]"
     check = partial(
         _mask,
         context=context,
@@ -516,8 +597,9 @@ def _log_problem(problem: str) -> None:
         logger.warning("Text was left out of the logs because it could not be redacted: %s", problem)
 
 
-async def _scan(key: bytes, organization_id: int, payload: tuple) -> Optional[str]:
-    """One text through the worker; None when it could not be checked. Never raises."""
+async def _scan(key: bytes, late_key: bytes, organization_id: int, payload: tuple) -> Optional[str]:
+    """One text through the worker; None when it could not be checked. Never raises.
+    late_key: where to remember that it ran out of time."""
     try:
         result = await _running_pool().run(organization_id, payload, TEXT_SECONDS)
         if result.outcome is Outcome.DONE and result.value is not _OUT_OF_TIME:
@@ -525,7 +607,7 @@ async def _scan(key: bytes, organization_id: int, payload: tuple) -> Optional[st
             return result.value
         if result.outcome in (Outcome.DONE, Outcome.TIMED_OUT):
             # It would again on the agent's next turn, and hold up the worker each time.
-            _cache.put(key, NOT_REDACTED)
+            _cache.put(late_key, NOT_REDACTED)
             _log_problem("it ran out of time")
         else:
             _log_problem(result.outcome.name)
@@ -553,6 +635,10 @@ class _Slot:
     number: Any = None  # the number this text was written from
     key: bytes = b""
 
+    @property
+    def late_key(self) -> bytes:
+        return self.key
+
     def fill(self, redacted: str) -> None:
         unchanged_number = self.number is not None and redacted == self.text
         self.into[self.at] = self.number if unchanged_number else redacted
@@ -568,6 +654,9 @@ class _Names:
     def __init__(self) -> None:
         self.text: tuple[str, ...] = ()  # what the worker gets
         self.key = b""
+        # The same for all names under these rules: the next turn has a new id
+        # in it, and would hold up the worker again.
+        self.late_key = b""
         self._places: dict[str, list[tuple[Any, Any, Any]]] = {}
 
     def add(self, into: Any, at: Any, name: Any) -> None:
@@ -608,7 +697,7 @@ _MEDIA_PARTS = frozenset({
 _IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,127}")
 # Digits with nothing but separators between them, as in 212-555-0123. Ids are
 # full of single digits between letters, and those say nothing.
-_LONG_NUMBER_IN_ID = re.compile(r"\d(?:[_.-]?\d){%d}" % (LONG_NUMBER_DIGITS - 1))
+_LONG_NUMBER_IN_ID = re.compile(r"\d(?:[_.-]*+\d){%d}" % (LONG_NUMBER_DIGITS - 1))
 
 
 def _is_id(value: str) -> bool:
@@ -729,12 +818,14 @@ class _Copy:
             self.text(into, at, value, context)
         elif isinstance(value, (int, float)):
             written = str(value)
-            if digits_in(written) < LONG_NUMBER_DIGITS and not any(names_a_secret(name) for name in context):
+            if digits_in(written) < LONG_NUMBER_DIGITS and _named(context) is not Named.ALWAYS:
                 into[at] = value
             else:
                 self.slots.append(_Slot(into, at, written, context, number=value))
         elif depth >= MAX_DEPTH:
             return
+        elif isinstance(value, (dict, list, tuple)) and value and _named(context) is Named.ALWAYS:
+            into[at] = "[redacted]"  # with its keys
         elif isinstance(value, dict):
 
             def field(into: Any, at: Any, key: Any, item: Any) -> None:
@@ -870,6 +961,7 @@ def _plan(
         if names.text:
             # First: without the keys and names, nobody can read the rest.
             what = hmac.digest(_CACHE_KEY, b"names", "sha256")
+            names.late_key = hmac.digest(_CACHE_KEY, before + b"late names", "sha256")
             names.key = hmac.digest(_CACHE_KEY, before + what + json.dumps(names.text).encode(), "sha256")
             slots.insert(0, names)
     return result, slots, masking, formats, copy
@@ -912,6 +1004,8 @@ class PendingRedaction:
     def _check(self, organization_id: int, slot: "_Slot | _Names", rules: list[dict], settings: dict) -> None:
         """Fill the slot from the cache, or when its scan is done."""
         known = _cache.get(slot.key)
+        if known is None and slot.late_key != slot.key:
+            known = _cache.get(slot.late_key)
         if known is not None:
             if not self._answered:
                 slot.fill(known)
@@ -922,7 +1016,7 @@ class PendingRedaction:
                 _log_problem("too many texts are waiting")
                 return
             scan = asyncio.get_running_loop().create_task(
-                _scan(slot.key, organization_id, (slot.text, slot.context, rules, settings))
+                _scan(slot.key, slot.late_key, organization_id, (slot.text, slot.context, rules, settings))
             )
             _scans[slot.key] = scan
             _waiting[organization_id] += 1

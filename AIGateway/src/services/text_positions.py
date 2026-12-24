@@ -10,6 +10,7 @@ import json
 import re
 from bisect import bisect_left, bisect_right
 from collections import Counter
+from enum import IntEnum
 from typing import Any, Iterable, NamedTuple, Optional, Sequence
 
 from utils.redaction import redact_secrets
@@ -56,13 +57,45 @@ def unique_names(names: list[tuple[Any, bool]]) -> list[Any]:
     return unique
 
 
+class Named(IntEnum):
+    """What the name of a field says about the value under it."""
+
+    NO = 0
+    IF_IT_LOOKS_LIKE_ONE = 1  # "key" and "sort_key" name many things
+    ALWAYS = 2  # it is a secret, whatever it looks like
+
+
 # Looks like a credential to every pattern that asks for that.
 _PROBE = "Aa1Aa1Aa1Aa1Aa1Aa1"
+_CAMEL_CASE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+_NOT_IN_A_NAME = re.compile(r"[^a-z0-9]+")
+_ALWAYS_A_SECRET = re.compile(r"(?:passwords?|passwd|pwd|(?:api|secret|access|private)_?keys?|(?:^|_)authorization)$")
+_SOME_KEY = re.compile(r"(?:^|_)key$")
+# reports/q3.csv: words, each with a short number at most, and a file extension.
+_FILE_NAME = re.compile(r"/?[A-Z]?[a-z]{0,19}\d{0,8}(?:[/._-][A-Z]?[a-z]{0,19}\d{0,8})*\.[a-z]{2,4}\d?")
 
 
-def names_a_secret(key: str) -> bool:
-    """Whether what stands under this key is a secret, whatever it looks like."""
-    return not redact_secrets(f"{key[-CONTEXT_CHARS:]}: {_PROBE}").endswith(_PROBE)
+def names_a_secret(key: str) -> Named:
+    """What the key alone says. dbPassword, db-password and DB_PASSWORD are the
+    same name; so are password and password2."""
+    name = _CAMEL_CASE.sub("_", key[-CONTEXT_CHARS:]).lower()
+    name = _NOT_IN_A_NAME.sub("_", name).strip("_").rstrip("0123456789").rstrip("_")
+    if _ALWAYS_A_SECRET.search(name):
+        return Named.ALWAYS
+    if _SOME_KEY.search(name):
+        return Named.IF_IT_LOOKS_LIKE_ONE
+    return Named.NO if redact_secrets(f"{name}: {_PROBE}").endswith(_PROBE) else Named.ALWAYS
+
+
+def is_file_name(value: str) -> bool:
+    return _FILE_NAME.fullmatch(value) is not None
+
+
+def looks_like_a_secret(value: str) -> bool:
+    """The check redact_secrets makes for the value of a key. A file name is
+    none: reports/q3.csv has a digit and is long enough."""
+    labelled = f"key: {value.strip()}"
+    return redact_secrets(labelled) != labelled and not is_file_name(value.strip())
 
 
 def is_only_placeholders(text: str, placeholders: re.Pattern) -> bool:
@@ -154,18 +187,19 @@ def not_on(placeholders: Optional[re.Pattern], text: str, matches: Iterable[re.M
 
 
 class Box(NamedTuple):
-    """A part of a JSON text that may change: what a string or a number holds."""
+    """A part of a JSON text that may change: what is in a string, a number, or
+    all of a list or an object under the key of a secret."""
 
     start: int
     end: int
     depth: int  # how many strings it lies in
-    number: bool = False
-    secret: bool = False  # a key above it says so: all of it goes
+    quoted: bool = True  # it lies in quotes already
+    secret: bool = False  # all of it goes
     plain_key: bool = False  # only the organization's own rules change it
 
     def written(self, new: str) -> str:
         new = json.dumps(new, ensure_ascii=False)
-        if not self.number:
+        if self.quoted:
             new = new[1:-1]
         for _ in range(self.depth):
             new = json.dumps(new, ensure_ascii=False)[1:-1]
@@ -197,45 +231,61 @@ class Json:
             json.loads(text, strict=False)
         except (ValueError, RecursionError):
             return False
-        open_objects: list[tuple[list[Box], bool]] = [([], False)]  # keys, under a secret's key
-        named = False  # the key before this value names a secret
+        open_objects: list[tuple[list[Box], Named]] = [([], Named.NO)]  # keys, and what the names above say
+        named = Named.NO  # what the key before this value says
+        hidden, start = 0, 0  # in a list or object that goes as a whole: how deep, and where it began
         for token in _JSON_TOKEN.finditer(text):
-            keys, secret = open_objects[-1]
+            if hidden:
+                hidden += (token[0] in ("{", "[")) - (token[0] in ("}", "]"))
+                if not hidden and text[start + 1 : token.start()].strip():
+                    self.boxes.append(Box(*reading.origin(start, token.end()), depth, quoted=False, secret=True))
+                continue
+            keys, above = open_objects[-1]
             if token[0] in ("{", "["):
-                open_objects.append(([], secret or named))
-                self.objects.append(open_objects[-1][0])
+                if named is Named.ALWAYS:
+                    hidden, start = 1, token.start()
+                else:
+                    open_objects.append(([], max(above, named)))
+                    self.objects.append(open_objects[-1][0])
             elif token[0] in ("}", "]"):
                 open_objects.pop()
             elif token[1] is None:
-                self.boxes.append(Box(*reading.origin(*token.span()), depth, number=True, secret=secret or named))
-            else:
-                self._read_string(reading, token, depth, keys, secret, named)
-                named = token[2] is not None and names_a_secret(self._unescaped(reading, token).text)
+                secret = self._is_secret(max(above, named), token[0])
+                self.boxes.append(Box(*reading.origin(*token.span()), depth, quoted=False, secret=secret))
+            elif token[2]:
+                key = Box(*self._inside(reading, token), depth, plain_key=is_plain_key(token[1]))
+                keys.append(key)
+                self.boxes.append(key)
+                named = names_a_secret(self._unescaped(reading, token).text)
                 continue
-            named = False
+            else:
+                self._read_string(reading, token, depth, max(above, named))
+            named = Named.NO
         return True
+
+    def _is_secret(self, named: Named, value: str) -> bool:
+        if named is Named.ALWAYS:
+            return not is_only_placeholders(value, self._placeholders)
+        return named is Named.IF_IT_LOOKS_LIKE_ONE and looks_like_a_secret(value)
+
+    @staticmethod
+    def _inside(reading: Reading, token: re.Match) -> tuple[int, int]:
+        """Where a string is without its quotes."""
+        start, end = token.span(1)
+        return reading.starts[start], reading.starts[end]
 
     @staticmethod
     def _unescaped(reading: Reading, token: re.Match) -> Reading:
         inner = reading.cut(*token.span(1))
         return inner.unescaped() or inner
 
-    def _read_string(
-        self, reading: Reading, token: re.Match, depth: int, keys: list[Box], under_secret: bool, named: bool
-    ) -> None:
-        start, end = token.span(1)
-        box = Box(reading.starts[start], reading.starts[end], depth)
-        is_key = token[2] is not None
-        plain = is_key and is_plain_key(token[1])
-        if under_secret or named and not is_key:
-            hidden = is_only_placeholders(self._unescaped(reading, token).text, self._placeholders)
-            box = box._replace(secret=not plain and not hidden)
-        box = box._replace(plain_key=plain)
-        if is_key:
-            keys.append(box)
-        elif not box.secret and depth + 1 < MAX_ESCAPED and self._read(self._unescaped(reading, token), depth + 1):
+    def _read_string(self, reading: Reading, token: re.Match, depth: int, named: Named) -> None:
+        value = self._unescaped(reading, token)
+        secret = self._is_secret(named, value.text)
+        # As deep as the escapes are undone: a text with more of them is left out.
+        if not secret and depth < MAX_ESCAPED and self._read(value, depth + 1):
             return  # what is in it has boxes of its own
-        self.boxes.append(box)
+        self.boxes.append(Box(*self._inside(reading, token), depth, secret=secret))
 
 
 class Masked:
@@ -305,7 +355,7 @@ class Masked:
                 a, b = max(start, box_start), min(end, box_end)
                 if a >= b or ((a, b) != (start, end) and not any(c.isalnum() for c in text[a:b])):
                     continue
-                if box.number:
+                if not box.quoted:
                     a, b = box_start, box_end
                 if placed and a < placed[-1][1]:
                     first = placed[-1]

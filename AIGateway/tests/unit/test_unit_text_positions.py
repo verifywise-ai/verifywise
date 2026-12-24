@@ -6,7 +6,9 @@ import re
 
 import pytest
 
-from services.text_positions import MAX_ESCAPED, Json, Masked, Reading, is_plain_key, names_a_secret, unique_names
+from services.text_positions import (
+    MAX_ESCAPED, Json, Masked, Named, Reading, is_plain_key, looks_like_a_secret, names_a_secret, unique_names,
+)
 
 PLACEHOLDERS = re.compile(r"(?:<PERSON>|\[redacted\])+")
 
@@ -58,19 +60,19 @@ def test_the_parts_of_json():
 
 def test_strings_in_strings_are_read_to_a_depth():
     text = '{"v": "w"}'
-    for depth in range(MAX_ESCAPED + 1):
+    for depth in range(MAX_ESCAPED + 2):
         read = "w" in _parts(text)
-        assert read == (depth < MAX_ESCAPED)
+        assert read == (depth <= MAX_ESCAPED)
         text = json.dumps({"v": text})
 
 
 def test_what_stands_under_the_key_of_a_secret():
-    text = '{"password": {"a b": [1, "x"], "c": "<PERSON>"}, "d": 2, "secret": "y", "e": "z"}'
+    text = '{"password": {"a b": [1, "x"], "c": "<PERSON>"}, "d": 2, "secret": "y", "token": "<PERSON>", "pwd": [], "e": "z"}'
     boxes = Json.of(text, PLACEHOLDERS).boxes
-    assert [text[b.start : b.end] for b in boxes if b.secret] == ["a b", "1", "x", "y"]
-    assert [text[b.start : b.end] for b in boxes if b.plain_key] == ["password", "c", "d", "secret", "e"]
+    assert [text[b.start : b.end] for b in boxes if b.secret] == ['{"a b": [1, "x"], "c": "<PERSON>"}', "y"]
+    assert [text[b.start : b.end] for b in boxes if b.plain_key] == ["password", "d", "secret", "token", "pwd", "e"]
     assert Masked(text, PLACEHOLDERS).result() == (
-        '{"password": {"[redacted]": ["[redacted]", "[redacted]"], "c": "<PERSON>"}, "d": 2, "secret": "[redacted]", "e": "z"}'
+        '{"password": "[redacted]", "d": 2, "secret": "[redacted]", "token": "<PERSON>", "pwd": [], "e": "z"}'
     )
 
 
@@ -140,9 +142,23 @@ def test_plain_keys(key, plain):
     assert is_plain_key(key) is plain
 
 
-@pytest.mark.parametrize("key, secret", [
-    ("password", True), ("db_password", True), ("api-key", True), ("token", True), ("x" * 300 + "_secret", True),
-    ("max_tokens", False), ("monkey", False), ("note", False), ("", False),
+@pytest.mark.parametrize("key, named", [
+    *((key, "always") for key in (
+        "password", "db_password", "dbPassword", "DBPassword", "userpassword", "passwords", "password2", "passwd", "pwd",
+        "authorization", "Proxy-Authorization", "secret", "client_secret", "clientSecret", "token", "access_token", "refreshToken",
+        "api_key", "apiKey", "API_KEY", "x-api-key", "openaiApiKey", "secret_key", "secretKey", "aws_secret_access_key",
+        "accessKey", "private-key", "privateKey", "--password", "x" * 300 + "_secret",
+    )),
+    *((key, "if it looks like one") for key in ("key", "Key", "sort_key", "sortKey", "primary-key")),
+    *((key, None) for key in ("max_tokens", "keys", "monkey", "keyboard", "author", "password_hint", "note", "")),
 ])
-def test_the_names_of_secrets(key, secret):
-    assert names_a_secret(key) is secret
+def test_the_names_of_secrets(key, named):
+    assert names_a_secret(key) is {"always": Named.ALWAYS, "if it looks like one": Named.IF_IT_LOOKS_LIKE_ONE, None: Named.NO}[named]
+
+
+@pytest.mark.parametrize("value, looks", [
+    ("abc123def456xx", True), ("AbCdEfGhIjKl", True), ("eyJhbGciOi.eyJzdWIi.abc1", True), ("created_at", False), ("two words", False),
+    ("reports/q3.csv", False), ("/data/2026/Report-12.json", False), ("a9x8b7c6d5e4.json", True), ("", False),
+])
+def test_what_looks_like_a_secret(value, looks):
+    assert looks_like_a_secret(value) is looks
