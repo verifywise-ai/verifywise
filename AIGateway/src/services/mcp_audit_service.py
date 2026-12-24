@@ -9,23 +9,31 @@ from typing import Optional
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from database.db import get_db
-from utils.agent_run_id import storable_run_id, storable_tool_name
-from utils.storable_json import storable
+from utils.agent_run_id import approval_tool_name, storable_run_id
+from utils.pg_text import error_name, storable_json, storable_text
 
 logger = logging.getLogger("uvicorn")
 
 MAX_ARGUMENTS_SIZE = 10_240  # 10 KB
+SUMMARY_CHARS = 500  # of the column
 
 
 def _cap_arguments(arguments: dict | None) -> str:
     """Serialize arguments to JSON, truncating to MAX_ARGUMENTS_SIZE."""
     if not arguments:
         return "{}"
-    serialized = json.dumps(storable(arguments))
+    serialized = storable_json(arguments)
     if len(serialized) <= MAX_ARGUMENTS_SIZE:
         return serialized
     original_size = len(serialized)
     return json.dumps({"_truncated": True, "_original_size": original_size})
+
+
+def _summary(value: Optional[str]) -> Optional[str]:
+    value = storable_text(value)
+    if value and len(value) > SUMMARY_CHARS:
+        return value[: SUMMARY_CHARS - 3] + "..."
+    return value
 
 
 async def log_tool_call(
@@ -59,13 +67,9 @@ async def log_tool_call(
     """
     session_id = storable_run_id(session_id)
     tool_use_id = storable_run_id(tool_use_id)
-    tool_name = storable_tool_name(tool_name)
+    tool_name = approval_tool_name(tool_name)
     agent_run_id = storable_run_id(agent_run_id) or session_id
     try:
-        # Truncate result_summary to 500 chars
-        if result_summary and len(result_summary) > 500:
-            result_summary = result_summary[:497] + "..."
-
         async with get_db() as db:
             inserted = await db.execute(
                 text("""
@@ -89,23 +93,23 @@ async def log_tool_call(
                     "tool_name": tool_name,
                     "arguments": _cap_arguments(arguments),
                     "result_status": result_status,
-                    "result_summary": storable(result_summary),
+                    "result_summary": _summary(result_summary),
                     "is_error": is_error,
                     "latency_ms": latency_ms,
                     "session_id": session_id,
-                    "metadata": json.dumps(storable(metadata or {})),
+                    "metadata": storable_json(metadata or {}),
                     "tool_use_id": tool_use_id,
-                    "events": json.dumps(storable(events or [])),
+                    "events": storable_json(events or []),
                     "agent_run_id": agent_run_id,
                     "matched_rule_id": matched_rule_id,
-                    "matched_rule_name": matched_rule_name,
+                    "matched_rule_name": storable_text(matched_rule_name),
                 },
             )
             row_id = inserted.scalar()
             await db.commit()
             return row_id
     except Exception as e:
-        logger.error(f"Failed to log MCP tool call: {e}")
+        logger.error(f"Failed to log MCP tool call: {error_name(e)}")
         return None
 
 
@@ -118,8 +122,6 @@ async def update_tool_call_summary(
     writes the row before replying and the masked summary after). Truncated to
     500 characters like log_tool_call. Errors are logged, not raised."""
     try:
-        if result_summary and len(result_summary) > 500:
-            result_summary = result_summary[:497] + "..."
         async with get_db() as db:
             await db.execute(
                 text("""
@@ -127,11 +129,11 @@ async def update_tool_call_summary(
                     SET result_summary = :result_summary
                     WHERE id = :id AND organization_id = :org_id
                 """),
-                {"result_summary": storable(result_summary), "id": audit_id, "org_id": organization_id},
+                {"result_summary": _summary(result_summary), "id": audit_id, "org_id": organization_id},
             )
             await db.commit()
     except Exception as e:
-        logger.error(f"Failed to update MCP audit summary: {e}")
+        logger.error(f"Failed to update MCP audit summary: {error_name(e)}")
 
 
 async def update_tool_result(
@@ -190,10 +192,10 @@ async def update_tool_result(
                 """),
                 {
                     "id": row["id"],
-                    "result_response": json.dumps(storable(result_response)),
+                    "result_response": storable_json(result_response),
                     "result_truncated": result_truncated,
                     "new_status": new_status,
-                    "events": json.dumps(storable(new_events)),
+                    "events": storable_json(new_events),
                 },
             )
             await db.commit()
@@ -208,8 +210,8 @@ async def update_tool_result(
                 session_id,
             )
             return "sealed"
-        logger.error(f"Failed to update MCP tool result: {e}")
+        logger.error(f"Failed to update MCP tool result: {error_name(e)}")
         return "error"
     except Exception as e:
-        logger.error(f"Failed to update MCP tool result: {e}")
+        logger.error(f"Failed to update MCP tool result: {error_name(e)}")
         return "error"

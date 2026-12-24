@@ -7,7 +7,7 @@ from starlette.requests import Request
 
 from crud import mcp_approvals
 from services import mcp_audit_service
-from utils.agent_run_id import extract_run_id, storable_run_id, storable_tool_name
+from utils.agent_run_id import approval_tool_name, extract_run_id, storable_run_id
 
 
 def _request(**headers):
@@ -50,14 +50,6 @@ def test_a_long_header_is_shortened():
     assert len(extract_run_id(_request(x_session_id="x" * 5000))) == 64
 
 
-@pytest.mark.parametrize(
-    "name, stored",
-    [("Bash", "Bash"), ("x" * 255, "x" * 255), ("x" * 256, "x" * 255), ("a\x00b", "a\ufffdb")],
-)
-def test_a_tool_name_is_stored_so_that_it_fits(name, stored):
-    assert storable_tool_name(name) == stored
-
-
 async def test_a_call_and_its_result_use_the_same_stored_ids(monkeypatch):
     executed = []
 
@@ -82,9 +74,9 @@ async def test_a_call_and_its_result_use_the_same_stored_ids(monkeypatch):
 
     logged, updated = executed
     assert len(logged["session_id"]) == len(logged["tool_use_id"]) == 64
-    assert len(logged["tool_name"]) == 255
+    assert logged["tool_name"] == approval_tool_name("t" * 300)
     assert (logged["session_id"], logged["tool_use_id"]) == (updated["session_id"], updated["tool_use_id"])
-    assert "\\u0000" not in logged["arguments"] and "ufffd" in logged["arguments"]
+    assert logged["arguments"] == '{"a": ["b"]}'
 
 
 async def test_an_approval_request_can_store_any_arguments(monkeypatch):

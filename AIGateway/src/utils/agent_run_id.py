@@ -35,16 +35,6 @@ def storable_run_id(value: Optional[str]) -> Optional[str]:
 
 
 MAX_TOOL_NAME_LENGTH = 255  # ai_gateway_mcp_audit_logs.tool_name is VARCHAR(255)
-
-
-def storable_tool_name(name: str) -> str:
-    """The tool name for the log: control characters replaced, cut to its column.
-
-    Policies are checked against the name as sent; this is only the stored copy.
-    """
-    return "".join(c if c.isprintable() else "\ufffd" for c in name)[:MAX_TOOL_NAME_LENGTH]
-
-
 _CONVERTED_NAME = re.compile(r"\.\.\. \([0-9a-f]{64}\)\Z")
 
 

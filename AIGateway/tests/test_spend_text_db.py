@@ -23,10 +23,11 @@ pytest.importorskip("asyncpg")
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from crud import mcp_runs  # noqa: E402
+from crud import mcp_approvals, mcp_audit, mcp_runs  # noqa: E402
 from routers import proxy  # noqa: E402
 from services import mcp_audit_service, proxy_service, spend_writer  # noqa: E402
-from utils.agent_run_id import storable_run_id  # noqa: E402
+from utils.agent_run_id import approval_tool_name, storable_run_id  # noqa: E402
+from utils.mcp_arguments import hash_arguments  # noqa: E402
 
 DB_NAME = os.getenv("LOG_SEALS_TEST_DB_NAME")
 pytestmark = pytest.mark.skipif(not DB_NAME, reason="LOG_SEALS_TEST_DB_NAME not set")
@@ -64,7 +65,7 @@ async def db(monkeypatch):
             async with AsyncSession(connection, join_transaction_mode="create_savepoint") as session:
                 yield session
 
-        for module in (proxy_service, spend_writer, mcp_audit_service, mcp_runs):
+        for module in (proxy_service, spend_writer, mcp_audit_service, mcp_audit, mcp_approvals, mcp_runs):
             monkeypatch.setattr(module, "get_db", get_db)
         monkeypatch.setattr(proxy.budget_alerts, "after_spend", lambda *_args: None)
         try:
@@ -243,3 +244,176 @@ async def test_the_key_is_charged_when_no_row_can_be_stored(db, call, write, cap
     assert len(await _rows(db, call)) == 2
     await _all_charged(db, call, 3)
     assert "only its spend" in caplog.text and "Joanna" not in caplog.text
+
+
+# ─── Runs stored before long ids were shortened ──────────────────────────────
+
+async def _store_whole(db, org, run, model=None, tool=None):
+    """Rows as they were written before, with the whole id."""
+    if model:
+        await db.execute(text(
+            "INSERT INTO ai_gateway_spend_logs (organization_id, provider, model, agent_run_id, created_at) "
+            "VALUES (:org, 'openai', :model, :run, NOW() - INTERVAL '1 day')"
+        ), {"org": org, "model": model, "run": run})
+    if tool:
+        await db.execute(text(
+            "INSERT INTO ai_gateway_mcp_audit_logs (organization_id, tool_name, result_status, agent_run_id, created_at) "
+            "VALUES (:org, :tool, 'success', :run, NOW() - INTERVAL '1 day')"
+        ), {"org": org, "tool": tool, "run": run})
+
+
+async def _opened(org, asked):
+    return [(e["kind"], e["model"]) for e in (await mcp_runs.get_run(org, asked))["entries"]]
+
+
+async def test_a_run_stored_with_its_whole_id_opens(db, call):
+    org, run = call["organization_id"], secrets.token_hex(300)
+    await _store_whole(db, org, run, model="old-model", tool="old-tool")
+    await _store_whole(db, org, run[:-1] + "x", model="other-model", tool="other-tool")
+    listed = [r["agent_run_id"] for r in (await mcp_runs.list_runs(org))["data"]]
+    assert run in listed
+    assert sorted(await _opened(org, run)) == [("model", "old-model"), ("tool", "old-tool")]
+
+
+@pytest.mark.parametrize("chars", [129, 600])
+async def test_a_run_with_old_and_new_rows_shows_both(db, call, chars):
+    org, run = call["organization_id"], ("Zürich " + secrets.token_hex(300))[:chars]
+    await _store_whole(db, org, run, model="old-model", tool="old-tool")
+    await _store_whole(db, org, run[:-1] + "x", model="other-model", tool="other-tool")
+    await proxy_service.log_spend(**{**call, "agent_run_id": run, "model": "new-model"})
+    assert await _tool_call(org, session_id=run, tool_name="new-tool")
+    for asked in (run, storable_run_id(run)):
+        assert sorted(await _opened(org, asked)) == [
+            ("model", "new-model"), ("model", "old-model"), ("tool", "new-tool"), ("tool", "old-tool"),
+        ]
+
+
+async def test_a_short_run_stored_with_a_character_that_cannot_be_printed_opens(db, call):
+    org, run = call["organization_id"], "caf\u00a0\u00e9"
+    await _store_whole(db, org, run, model="old-model")
+    await proxy_service.log_spend(**{**call, "agent_run_id": run, "model": "new-model"})
+    for asked in (run, storable_run_id(run)):
+        assert sorted(await _opened(org, asked)) == [("model", "new-model"), ("model", "old-model")]
+
+
+async def test_the_digest_of_a_run_stored_as_it_is_does_not_open_it(db, call):
+    org = call["organization_id"]
+    await _store_whole(db, org, "run-1", model="m")
+    assert await _opened(org, hashlib.sha256(b"run-1").hexdigest()) == []
+
+
+async def test_a_run_of_another_organization_is_not_found(db, call):
+    other = await db.scalar(text("INSERT INTO organizations (name) VALUES ('spend text other') RETURNING id"))
+    run = secrets.token_hex(300)
+    await _store_whole(db, other, run, model="m", tool="t")
+    for asked in (run, storable_run_id(run)):
+        assert await _opened(call["organization_id"], asked) == []
+
+
+# ─── Tool calls ──────────────────────────────────────────────────────────────
+
+BAD_ARGUMENTS = json.loads('{"a\\u0000b\\ud83dc": ["a\\u0000b\\ud83dc", NaN, {"x": Infinity}]}')
+GOOD_ARGUMENTS = {GOOD: [GOOD, None, {"x": None}]}
+
+
+async def _tool_call(org, **fields):
+    return await mcp_audit_service.log_tool_call(**{
+        **dict(
+            organization_id=org, agent_key_id=None, server_id=None, tool_name="t", arguments={},
+            result_status="success", result_summary=None, is_error=False, latency_ms=1,
+        ), **fields,
+    })
+
+
+async def _tool_row(db, audit_id):
+    return (await db.execute(
+        text("SELECT * FROM ai_gateway_mcp_audit_logs WHERE id = :id"), {"id": audit_id}
+    )).mappings().one()
+
+
+async def _attach(org, session_id, tool_use_id, response=None, detail="d"):
+    return await mcp_audit_service.update_tool_result(
+        organization_id=org, session_id=session_id, tool_use_id=tool_use_id, agent_key_id=None,
+        result_response=response, result_truncated=False, outcome_event={"type": "completed", "detail": detail},
+    )
+
+
+@pytest.mark.parametrize("fields, column, stored", [
+    ({"arguments": BAD_ARGUMENTS}, "arguments", GOOD_ARGUMENTS),
+    ({"metadata": BAD_ARGUMENTS}, "metadata", GOOD_ARGUMENTS),
+    ({"events": [BAD_ARGUMENTS]}, "events", [GOOD_ARGUMENTS]),
+    ({"result_summary": BAD}, "result_summary", GOOD),
+    ({"result_summary": "\x00" * 600 + "a"}, "result_summary", "a"),
+    ({"tool_name": BAD}, "tool_name", approval_tool_name(BAD)),
+    ({"tool_name": "n" * 300}, "tool_name", approval_tool_name("n" * 300)),
+    ({"matched_rule_name": BAD}, "matched_rule_name", GOOD),
+    ({"session_id": BAD}, "session_id", storable_run_id(BAD)),
+    ({"tool_use_id": BAD}, "tool_use_id", storable_run_id(BAD)),
+    ({"tool_use_id": "u" * 128}, "tool_use_id", "u" * 128),
+    ({"tool_use_id": "u" * 129}, "tool_use_id", storable_run_id("u" * 129)),
+], ids=[
+    "arguments", "metadata", "events", "summary", "summary of NULs", "tool name", "long tool name", "rule name",
+    "session id", "tool use id", "id that fits", "long id",
+])
+async def test_a_tool_call_keeps_its_audit_row(db, call, fields, column, stored):
+    audit_id = await _tool_call(call["organization_id"], **fields)
+    assert audit_id is not None
+    assert (await _tool_row(db, audit_id))[column] == stored
+
+
+async def test_the_result_finds_the_call_with_the_same_long_id(db, call):
+    """Ids that differ only after the place where they are cut stay apart."""
+    org, long_id = call["organization_id"], "u" * 200
+    first = await _tool_call(org, session_id="s", tool_use_id=long_id + "1")
+    second = await _tool_call(org, session_id="s", tool_use_id=long_id + "2")
+    assert await _attach(org, "s", long_id + "1", {"n": 1}) == "ok"
+    assert (await _tool_row(db, first))["result_response"] == {"n": 1}
+    assert (await _tool_row(db, second))["result_response"] is None
+    assert await _attach(org, "s", long_id + "3", {"n": 3}) == "no_match"
+
+
+async def test_a_result_with_such_values_is_stored(db, call):
+    org = call["organization_id"]
+    audit_id = await _tool_call(org, session_id=BAD, tool_use_id=BAD)
+    assert await _attach(org, BAD, BAD, BAD_ARGUMENTS, detail=BAD) == "ok"
+    row = await _tool_row(db, audit_id)
+    assert row["result_response"] == GOOD_ARGUMENTS and row["events"][-1]["detail"] == GOOD
+    await mcp_audit_service.update_tool_call_summary(org, audit_id, BAD)
+    assert (await _tool_row(db, audit_id))["result_summary"] == GOOD
+
+
+async def test_the_log_is_filtered_by_a_long_tool_name(db, call):
+    org, name = call["organization_id"], "n" * 300
+    audit_id = await _tool_call(org, tool_name=name)
+    await _tool_call(org, tool_name=name + "x")
+    for asked in (name, approval_tool_name(name)):  # as sent, and as the log shows it
+        found = await mcp_audit.get_audit_logs(org, filters={"tool_name": asked})
+        assert [row["id"] for row in found["data"]] == [audit_id]
+
+
+async def test_an_error_in_the_audit_log_does_not_quote_the_call(db, call, caplog):
+    assert await _tool_call(call["organization_id"], result_status="x" * 21, arguments={"a": "Joanna Doe"}) is None
+    assert "Failed to log MCP tool call" in caplog.text and "Joanna" not in caplog.text
+
+
+async def test_an_approval_is_never_that_of_a_call_with_a_similar_name_or_text(db, call):
+    """Approvals compare the call as it was sent, not as the audit log stores it."""
+    org = call["organization_id"]
+    key = await db.scalar(text(
+        "INSERT INTO ai_gateway_mcp_agent_keys (organization_id, key_hash, key_prefix, name) "
+        "VALUES (:org, 'spend-text-agent', 'sk-mcp-test', 'k') RETURNING id"
+    ), {"org": org})
+    sent = {"path": "/tmp/" + "a" * 300}
+    await db.execute(text(
+        "INSERT INTO ai_gateway_mcp_approval_requests "
+        "(organization_id, agent_key_id, tool_name, arguments, arguments_hash, status, expires_at) "
+        "VALUES (:org, :key, :tool, '{}', :hash, 'approved', NOW() + INTERVAL '1 hour')"
+    ), {"org": org, "key": key, "tool": "n" * 250, "hash": hash_arguments(sent)})
+
+    async def approved(tool, arguments):
+        return await mcp_approvals.get_active_request(org, key, tool, hash_arguments(arguments), native=True)
+
+    assert await approved("n" * 250, sent) is not None
+    assert await approved("n" * 251, sent) is None
+    for other in ({"path": sent["path"] + "b"}, {"path": sent["path"] + "\x00"}, {"path": sent["path"] + "\u200b"}):
+        assert await approved("n" * 250, other) is None
