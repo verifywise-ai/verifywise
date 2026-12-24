@@ -77,6 +77,29 @@ def nlp_configuration() -> dict:
     return config
 
 
+# Country code -> fewest and most digits after it, without a trunk 0.
+EU_PHONE_DIGITS = {
+    "30": (10, 10), "31": (7, 9), "32": (8, 9), "33": (9, 9), "34": (9, 9), "39": (8, 11), "41": (9, 9),
+    "43": (7, 12), "44": (7, 10), "45": (8, 8), "46": (7, 10), "47": (8, 8), "48": (9, 9), "49": (7, 11),
+    "90": (10, 10), "351": (9, 9), "353": (7, 9), "358": (5, 11),
+}
+
+
+def _eu_phone_regex() -> str:
+    """A + and a country code, then its digits however they are grouped: with
+    spaces, dots, hyphens, slashes or brackets between them, on one line.
+
+    Many people keep the trunk 0 (+44 07911 or +44 (0)7911), which is not one of
+    the country's digits; in Italy the 0 is. Digits that follow without a break
+    are taken too, so the end of a longer number is never left readable."""
+    between = r"[ \t\u00a0\u202f./()\u2010-\u2013-]{0,3}"
+    countries = "|".join(
+        rf"{code}{'' if code == '39' else f'(?:{between}0)?'}(?:{between}\d){{{fewest},{most}}}"
+        for code, (fewest, most) in EU_PHONE_DIGITS.items()
+    )
+    return rf"\+(?:{countries})\d*"
+
+
 def _get_custom_recognizers():
     """Build custom pattern recognizers for EU-specific PII."""
     from presidio_analyzer import Pattern, PatternRecognizer
@@ -123,7 +146,7 @@ def _get_custom_recognizers():
             patterns=[
                 Pattern(
                     name="eu_phone_intl",
-                    regex=r"\+(?:33|49|44|34|39|31|32|43|41|90|48|46|47|45|358)[\s.-]?\d[\s.-]?\d{2,4}[\s.-]?\d{2,4}[\s.-]?\d{0,4}",
+                    regex=_eu_phone_regex(),
                     score=0.7,
                 )
             ],
