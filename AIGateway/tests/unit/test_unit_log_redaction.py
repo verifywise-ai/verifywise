@@ -936,7 +936,7 @@ def test_the_key_alone_says_what_is_a_secret(without_model):
     ("{'password' => 'two words', 'a' => 'b'}", "{'password' => '[redacted]', 'a' => 'b'}"),
     ('env["password"] = "two words"', 'env["password"] = "[redacted]"'),
     ("password: `two words` ok", "password: `[redacted]` ok"),
-    ("Authorization: Basic abcdefgh ok", "Authorization: [redacted] ok"),
+    ("Authorization: Basic abcdefgh ok\nnext", "Authorization: [redacted]\nnext"),
     ("mysql --user me --password two -v", "mysql --user me --password [redacted] -v"),
     ("tool --password --verbose, the password works", "tool --password --verbose, the password works"),
     ('x {"password": {"a]": "two }", "b": ["words"]}, "c": 1', 'x {"password": [redacted], "c": 1'),
@@ -994,6 +994,146 @@ def test_a_key_is_a_secret_only_when_its_value_looks_like_one(without_model, nam
     for text in (f'{{"{name}": "{SECRET_LOOKING}"}}', f'{{"{name}": ["{SECRET_LOOKING}"]}}', f'{name}: "{SECRET_LOOKING}" x', f"{name}={SECRET_LOOKING} x"):
         assert _redact(text) == text.replace(SECRET_LOOKING, "[redacted]")
     assert _redact(SECRET_LOOKING, context=(name, "value")) == "[redacted]"
+
+
+@pytest.mark.parametrize("name", ["ssh_key", "signingKey", "encryption-key", "master_key", "LICENSE_KEY", "tls_key", "PassWd", "passWord"])
+def test_the_key_of_anything_else_is_always_a_secret(without_model, name):
+    for text in (f'{{"{name}": "blue"}}', f'{{"{name}": ["blue", 5]}}', f'{name}: "blue" x', f"{name}=blue x", f'{{"{name}": "blue", "b'):
+        assert "blue" not in _redact(text) and "[redacted]" in _redact(text)
+    assert _redact("blue", context=(name,)) == "[redacted]"
+
+
+PRIVATE_KEY = "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\nblue/horse+\nhorse==\n-----END RSA PRIVATE KEY-----"
+
+
+@pytest.mark.parametrize("key", [
+    PRIVATE_KEY, PRIVATE_KEY.replace("RSA ", ""), PRIVATE_KEY.replace("RSA ", "OPENSSH "), PRIVATE_KEY.replace("\n", "\r\n"),
+    PRIVATE_KEY.replace("RSA PRIVATE KEY", "PGP PRIVATE KEY BLOCK"), PRIVATE_KEY.replace("\n", " "),
+])
+def test_a_private_key_goes_with_or_without_a_label(without_model, key):
+    assert _redact(f"here:\n{key}\nthanks") == "here:\n[redacted]\nthanks"
+    assert _redact(f"{key}\n{key} ok") == "[redacted]\n[redacted] ok"
+    assert _redact(json.dumps({"a": f"x {key} y", "b": 1})) == '{"a": "x [redacted] y", "b": 1}'
+    assert _redact(json.dumps({"in": json.dumps({"a": key, "b": 1})})) == json.dumps({"in": '{"a": "[redacted]", "b": 1}'})
+    escaped = json.dumps(key)[1:-1]
+    assert _redact(f'KEY="{escaped}" ok') == 'KEY="[redacted]" ok'
+    assert _redact(f"x {escaped} ok") == "x [redacted] ok"
+    # Cut off: up to the end.
+    for text in (f"x {key}", f"x {escaped}", json.dumps({"in": f"x {key}"})):
+        for end in ("KEY", "blue", "horse="):
+            out = _redact(_cut(text, end))
+            assert "blue" not in out and "horse" not in out
+    for name in ("public_key", "key"):
+        assert _redact(key, context=(name,)) == "[redacted]"
+
+
+def test_a_public_key_block_and_words_about_one_stay(without_model):
+    for text in ("-----BEGIN CERTIFICATE-----\nblue\n-----END CERTIFICATE-----", "the PRIVATE KEY is in the vault", "-----BEGIN PUBLIC KEY-----\nblue"):
+        assert _redact(text) == text
+
+
+AWS = "AWS4-HMAC-SHA256 Credential=blue/20261224/us-east-1/s3/aws4_request, SignedHeaders=host;range, Signature=horse"
+DIGEST = 'Digest username="blue", realm="a b", response="horse"'
+
+
+@pytest.mark.parametrize("name", ["Authorization", "Proxy-Authorization", "authorization", "proxyAuthorization"])
+@pytest.mark.parametrize("value", [AWS, DIGEST, "ApiKey blue horse", "Bearer blue; horse", "blue's horse", "[blue] horse", "{blue}, horse"])
+def test_all_of_an_authorization_goes_whatever_its_scheme(without_model, name, value):
+    def gone(text):
+        out = _redact(text)
+        assert "blue" not in out and "horse" not in out
+        return out
+
+    assert gone(f"GET /\n{name}: {value}\nHost: x") == f"GET /\n{name}: [redacted]\nHost: x"
+    assert gone(f"{name}: {value}") == f"{name}: [redacted]"
+    assert gone(json.dumps({"in": f"GET /\n{name}: {value}\nHost: x", "b": 1})) == json.dumps({"in": f"GET /\n{name}: [redacted]\nHost: x", "b": 1})
+    assert gone(json.dumps({name: value, "b": 1})) == json.dumps({name: "[redacted]", "b": 1})
+    gone(json.dumps({"in": json.dumps({"in": f"{name}: {value}"})})[:-2])
+    assert gone(f"{name}: <PERSON> {value}") == f"{name}: [redacted]"
+    if value[0] not in "[{":
+        gone(f'{{"{name}": {value}')
+    if "'" not in value:
+        for text in (f"curl -H '{name}: {value}' https://x.example", f"curl -H 'X: 1; {name}: {value}' https://x.example"):
+            assert gone(text) == text.replace(value, "[redacted]")
+    if '"' not in value:
+        text = f'curl -H "{name}: {value}" https://x.example'
+        assert gone(text) == text.replace(value, "[redacted]")
+        assert gone(json.dumps({"in": text})[:-1]) == json.dumps({"in": text.replace(value, "[redacted]")})[:-1]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("password={abc}def ok", "password=[redacted] ok"),
+    ("password=[abc]def ok", "password=[redacted] ok"),
+    ("password=[]secret ok", "password=[redacted] ok"),
+    ("password={}secret; ok", "password=[redacted]; ok"),
+    ("Driver={SQL Server};Server=db;PWD={ab}}c d;e}};f};Encrypt=yes", "Driver={SQL Server};Server=db;PWD=[redacted];Encrypt=yes"),
+    ("PWD={ab}}};Encrypt=yes", "PWD=[redacted];Encrypt=yes"),
+    ("Pwd={ab}}c d;e\nnext", "Pwd=[redacted]\nnext"),  # cut off
+    ("pwd=[] ok", "pwd=[] ok"),
+    ("f(pwd=[], token={})", "f(pwd=[], token={})"),
+    ("{'a': {'pwd': []}}", "{'a': {'pwd': []}}"),
+    ("{'a': {'password': {'b': 1}}, 'c': 2", "{'a': {'password': [redacted]}, 'c': 2"),
+])
+def test_a_bracket_does_not_end_the_value_by_itself(without_model, text, expected):
+    assert _redact(text) == expected
+    assert _redact(expected) == expected
+
+
+@pytest.mark.parametrize("before, after", [
+    *((before, "") for before in ("b", "f", "r", "R", "rb", "Rb", "u", "$", "@", "$@", "L")), ("(", ")"), ("( ", " )"), ("<", ">"), ("(b", ")"),
+])
+@pytest.mark.parametrize("quote", ['"', "'", '"""', r"\""])
+def test_what_stands_before_a_quote_does_not_hide_the_value(without_model, before, after, quote):
+    for name in ("password=", "password = ", "api_key: ", "--password "):
+        text = f"{name}{before}{quote}two words{quote}{after} ok"
+        assert _redact(text) == text.replace("two words", "[redacted]")
+        assert _redact(_redact(text)) == _redact(text)
+        assert "wor" not in _redact(_cut(text, "two wor")).replace("password", "")
+    text = f"password={before}{quote}{quote}{after} ok"
+    assert _redact(text) == text
+
+
+def test_a_short_value_before_the_closing_quote_is_no_prefix(without_model):
+    for value in ("fr", "b", "$@"):
+        assert _redact(json.dumps({"cmd": f"password={value}", "b": 1})) == '{"cmd": "password=[redacted]", "b": 1}'
+        for text in (f'x "password={value}" ok', f'x "password={value}"', f'password={value}" two words"'):
+            out = _redact(text)
+            assert f"={value}" not in out and "two" not in out
+
+
+@pytest.mark.parametrize("text", [
+    "max_token=100", "max_tokens = 4096", "num_token: 12", "num_tokens=12", "token_count=5", "token_limit: 8000", '{"max_token": 100, "maxToken": "2_000"}',
+    '{"max_token": 100, "b', "llm(max_token=100, n=1)", "if (token === null) return;", "token == None", "Unexpected token: identifier",
+    "SyntaxError: Unexpected token: }", "Unexpected token: < in JSON at position 0", "const token = getToken();", "token: string;",
+    "for token in tokens:", "sort_key = 'created_at'", "cacheKey: `user:${id}`", "KeyError: 'name'", "dict(key=lambda x: x[1])",
+])
+def test_ordinary_code_and_error_lines_stay(without_model, text):
+    assert _redact(text) == text
+
+
+@pytest.mark.parametrize("text", [
+    'token="blue"', "token = 'blue'", '{"token": "blue"}', '{"token": "blue", "b', "{'token': blue}", "token=blue$abc123def456", "token: Bearer abc123blue456",
+    "access_token=blue", "csrf_token: blue", "tool --token blue", 'max_token="blue"', '{"max_token": "blue"}', "max_token=blue",
+])
+def test_a_token_that_can_be_one_goes(without_model, text):
+    assert "blue" not in _redact(text) and "[redacted]" in _redact(text)
+
+
+def test_the_name_of_a_token_in_metadata_says_enough(without_model):
+    assert _redact("blue", context=("token",)) == "[redacted]"
+    assert _redact("100", context=("max_token",)) == "100"
+    assert _redact("blue", context=("max_token",)) == "[redacted]"
+
+
+@pytest.mark.parametrize("text", [
+    "-----BEGIN ", "-----BEGIN PRIVATE KEY-----", "-----BEGIN A PRIVATE ", "-----BEGIN PRIVATE KEY----- -----END ", "password=[]a[ ", "password={a}} ", "password={a}b ",
+    "password=['a ", "Authorization: a' ", 'Authorization: a=" ', "''authorization:x\n", '"authorization:x" ', 'authorization:a="""\n', "password=b'' ", "password=((( ", "token: a ", "key: a$1 ",
+])
+def test_text_made_to_be_slow_is_not(without_model, text):
+    placeholders = lr._placeholders(frozenset({"PERSON"}), ("<ENTITY_TYPE>", "[redacted]"))
+    began = time.process_time()
+    lr._secret_spans((text * (200_000 // len(text) + 1))[:200_000], placeholders)
+    assert time.process_time() - began < 3  # each under 0.5 s
 
 
 def test_a_plain_key_in_json_that_an_own_rule_matches_goes(jane):

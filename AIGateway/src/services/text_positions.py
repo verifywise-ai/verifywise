@@ -62,29 +62,61 @@ class Named(IntEnum):
 
     NO = 0
     IF_IT_LOOKS_LIKE_ONE = 1  # "key" and "sort_key" name many things
-    ALWAYS = 2  # it is a secret, whatever it looks like
+    UNLESS_A_NUMBER = 2  # max_token: 100
+    ALWAYS = 3  # it is a secret, whatever it looks like
 
 
 # Looks like a credential to every pattern that asks for that.
 _PROBE = "Aa1Aa1Aa1Aa1Aa1Aa1"
 _CAMEL_CASE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 _NOT_IN_A_NAME = re.compile(r"[^a-z0-9]+")
-_ALWAYS_A_SECRET = re.compile(r"(?:passwords?|passwd|pwd|(?:api|secret|access|private)_?keys?|(?:^|_)authorization)$")
-_SOME_KEY = re.compile(r"(?:^|_)key$")
+_ALWAYS_A_SECRET = re.compile(
+    r"(?:passwords?|passwd|pwd|(?:api|secret|access|private|ssh|signing|encryption|master|license|tls)_?keys?"
+    r"|(?:^|_)(?:authorization|key))$"
+)
+_HARMLESS_KEY = re.compile(r"(?:(?:sort|primary|foreign|partition|cache|public|idempotency|object|row|group)_)?key")
+_COUNTS_TOKENS = re.compile(r"(?:^|_)(?:max|min|num|n|total|count|limit|input|output|prompt|completion)_token$")
+_NUMBER = re.compile(r"[+-]?\d[\d_]*(?:\.\d+)?")
+# To its END line, or to the end of the text when that is cut off.
+PRIVATE_KEY = re.compile(
+    r"-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----"
+    r"(?:.*?-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|.*)",
+    re.DOTALL,
+)
+_NOT_IN_A_TOKEN = re.compile(r"[^A-Za-z0-9._~+/=-]")
 # reports/q3.csv: words, each with a short number at most, and a file extension.
 _FILE_NAME = re.compile(r"/?[A-Z]?[a-z]{0,19}\d{0,8}(?:[/._-][A-Z]?[a-z]{0,19}\d{0,8})*\.[a-z]{2,4}\d?")
 
 
+def _plain_name(name: str) -> str:
+    """db-password2 as db_password."""
+    return _NOT_IN_A_NAME.sub("_", name.lower()).strip("_").rstrip("0123456789").rstrip("_")
+
+
+def _names(key: str) -> tuple[str, str]:
+    """A key split at its capitals, and as it is: dbPassword is db_password, and
+    passWord is password."""
+    key = key[-CONTEXT_CHARS:]
+    return _plain_name(_CAMEL_CASE.sub("_", key)), _plain_name(key)
+
+
 def names_a_secret(key: str) -> Named:
-    """What the key alone says. dbPassword, db-password and DB_PASSWORD are the
-    same name; so are password and password2."""
-    name = _CAMEL_CASE.sub("_", key[-CONTEXT_CHARS:]).lower()
-    name = _NOT_IN_A_NAME.sub("_", name).strip("_").rstrip("0123456789").rstrip("_")
+    """What the key alone says; the stricter answer for the ways to read it."""
+    return max(map(_name_says, _names(key)))
+
+
+def _name_says(name: str) -> Named:
+    if _HARMLESS_KEY.fullmatch(name):
+        return Named.IF_IT_LOOKS_LIKE_ONE
+    if _COUNTS_TOKENS.search(name):
+        return Named.UNLESS_A_NUMBER
     if _ALWAYS_A_SECRET.search(name):
         return Named.ALWAYS
-    if _SOME_KEY.search(name):
-        return Named.IF_IT_LOOKS_LIKE_ONE
     return Named.NO if redact_secrets(f"{name}: {_PROBE}").endswith(_PROBE) else Named.ALWAYS
+
+
+def names_an_authorization(key: str) -> bool:
+    return any(re.search(r"(?:^|_)authorization$", name) for name in _names(key))
 
 
 def is_file_name(value: str) -> bool:
@@ -92,10 +124,28 @@ def is_file_name(value: str) -> bool:
 
 
 def looks_like_a_secret(value: str) -> bool:
-    """The check redact_secrets makes for the value of a key. A file name is
-    none: reports/q3.csv has a digit and is long enough."""
-    labelled = f"key: {value.strip()}"
-    return redact_secrets(labelled) != labelled and not is_file_name(value.strip())
+    """Whether any word of the value looks like a credential to the shared
+    patterns, or it holds a private key. A file name is none: reports/q3.csv has
+    a digit and is long enough."""
+    if PRIVATE_KEY.search(value):
+        return True
+    for word in value.split():
+        if is_file_name(word):
+            continue
+        # Those patterns stop at a character that is not usual in a token.
+        labelled = f"key: {_NOT_IN_A_TOKEN.sub('_', word)}"
+        if redact_secrets(labelled) != labelled:
+            return True
+    return False
+
+
+def is_secret(named: Named, value: str, placeholders: re.Pattern) -> bool:
+    """Whether a value goes, by what the names above it say."""
+    if named is Named.NO or is_only_placeholders(value, placeholders):
+        return False
+    if named is Named.UNLESS_A_NUMBER:
+        return _NUMBER.fullmatch(value.strip()) is None
+    return named is Named.ALWAYS or looks_like_a_secret(value)
 
 
 def is_only_placeholders(text: str, placeholders: re.Pattern) -> bool:
@@ -250,7 +300,7 @@ class Json:
             elif token[0] in ("}", "]"):
                 open_objects.pop()
             elif token[1] is None:
-                secret = self._is_secret(max(above, named), token[0])
+                secret = is_secret(max(above, named), token[0], self._placeholders)
                 self.boxes.append(Box(*reading.origin(*token.span()), depth, quoted=False, secret=secret))
             elif token[2]:
                 key = Box(*self._inside(reading, token), depth, plain_key=is_plain_key(token[1]))
@@ -262,11 +312,6 @@ class Json:
                 self._read_string(reading, token, depth, max(above, named))
             named = Named.NO
         return True
-
-    def _is_secret(self, named: Named, value: str) -> bool:
-        if named is Named.ALWAYS:
-            return not is_only_placeholders(value, self._placeholders)
-        return named is Named.IF_IT_LOOKS_LIKE_ONE and looks_like_a_secret(value)
 
     @staticmethod
     def _inside(reading: Reading, token: re.Match) -> tuple[int, int]:
@@ -281,7 +326,7 @@ class Json:
 
     def _read_string(self, reading: Reading, token: re.Match, depth: int, named: Named) -> None:
         value = self._unescaped(reading, token)
-        secret = self._is_secret(named, value.text)
+        secret = is_secret(named, value.text, self._placeholders)
         # As deep as the escapes are undone: a text with more of them is left out.
         if not secret and depth < MAX_ESCAPED and self._read(value, depth + 1):
             return  # what is in it has boxes of its own

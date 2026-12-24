@@ -143,22 +143,36 @@ def test_plain_keys(key, plain):
 
 
 @pytest.mark.parametrize("key, named", [
-    *((key, "always") for key in (
+    *((key, Named.ALWAYS) for key in (
         "password", "db_password", "dbPassword", "DBPassword", "userpassword", "passwords", "password2", "passwd", "pwd",
         "authorization", "Proxy-Authorization", "secret", "client_secret", "clientSecret", "token", "access_token", "refreshToken",
         "api_key", "apiKey", "API_KEY", "x-api-key", "openaiApiKey", "secret_key", "secretKey", "aws_secret_access_key",
         "accessKey", "private-key", "privateKey", "--password", "x" * 300 + "_secret",
+        # Any other key, however it is written.
+        "ssh_key", "sshKey", "SSH-KEY", "signing_key", "signingKey", "encryption_key", "master_key", "masterkey", "license_key",
+        "tls_key", "tlskey", "ssh_keys", "tls.key", "webhook_key2", "x" * 300 + "_key",
+        # A capital in the wrong place hides nothing.
+        "passWord", "PassWord", "PassWd", "db_passWord", "pAssword", "apIKey",
     )),
-    *((key, "if it looks like one") for key in ("key", "Key", "sort_key", "sortKey", "primary-key")),
-    *((key, None) for key in ("max_tokens", "keys", "monkey", "keyboard", "author", "password_hint", "note", "")),
+    *((key, Named.UNLESS_A_NUMBER) for key in ("max_token", "maxToken", "num_token", "num-token", "min_token", "total_token", "input_token")),
+    *((key, Named.IF_IT_LOOKS_LIKE_ONE) for key in (
+        "key", "Key", "key2", "sort_key", "sortKey", "sort-key", "SORT_KEY", "primary-key", "foreign_key", "partitionKey", "cache_key",
+        "public_key", "publicKey", "Idempotency-Key", "object_key", "row_key", "groupKey",
+    )),
+    *((key, Named.NO) for key in (
+        "max_tokens", "num_tokens", "token_count", "token_limit", "keys", "monkey", "keyboard", "author", "password_hint", "note", "",
+    )),
 ])
 def test_the_names_of_secrets(key, named):
-    assert names_a_secret(key) is {"always": Named.ALWAYS, "if it looks like one": Named.IF_IT_LOOKS_LIKE_ONE, None: Named.NO}[named]
+    assert names_a_secret(key) is named
 
 
 @pytest.mark.parametrize("value, looks", [
     ("abc123def456xx", True), ("AbCdEfGhIjKl", True), ("eyJhbGciOi.eyJzdWIi.abc1", True), ("created_at", False), ("two words", False),
     ("reports/q3.csv", False), ("/data/2026/Report-12.json", False), ("a9x8b7c6d5e4.json", True), ("", False),
+    # All of it counts, not only how it begins.
+    ("ab$abc123def456", True), ("two abc123def456xx words", True), ("a!b#c1d%e2f&g3", True), ("a!b#c1", False),
+    ("see reports/2026/q3.csv or created_at", False), ("-----BEGIN EC PRIVATE KEY-----\nabc", True), ("-----BEGIN PRIVATE", False),
 ])
 def test_what_looks_like_a_secret(value, looks):
     assert looks_like_a_secret(value) is looks

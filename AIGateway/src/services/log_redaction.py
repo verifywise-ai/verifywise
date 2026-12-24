@@ -35,15 +35,16 @@ from services.text_positions import (
     CONTEXT_CHARS,
     LONG_NUMBER_DIGITS,
     MAX_ESCAPED,
+    PRIVATE_KEY,
     Masked,
     Named,
     Reading,
     digits_in,
     is_file_name,
-    is_only_placeholders,
     is_plain_key,
-    looks_like_a_secret,
+    is_secret,
     names_a_secret,
+    names_an_authorization,
     not_on,
     unique_names,
 )
@@ -234,16 +235,34 @@ _VALUE_GOES_ON = re.compile(r"(?!@)[^\s\"',;&]{0,200}?\w")
 # A name with a value, in any text: password=, "password": or --password. The
 # quotes can be escaped, as in JSON in a string, or doubled, as in CSV.
 _LABEL = re.compile(
-    r"(?<![\w.-])(?:([\w.-]++)(?:\\*+[\"'`]){0,3}+\]?\s{0,50}[:=]{1,3}+>?\s{0,50}|(-[\w.-]++)\s{1,50}(?!-))"
+    r"(?<![\w.-])(?:([\w.-]++)((?:\\*+[\"'`]){0,3}+)\]?\s{0,50}[:=]{1,3}+>?\s{0,50}|(-[\w.-]++)\s{1,50}(?!-))"
 )
+# b"...", $'...', @"..." or ("..."): what may stand between a label and the quote.
+_BEFORE_A_QUOTE = re.compile(r"[(<]{0,3}\s{0,5}(?:(?i:[bfru]|br|rb|fr|rf)|L|[$@]{1,2})?(?=\\*+[\"'`])")
 _OPENING_QUOTE = re.compile(r"((\\*+)([\"'`]))(\1*+)")
 _ANY_QUOTE = {quote: re.compile(r"(?<!\\)(\\*+)" + quote) for quote in "\"'`"}
-_EMPTY_BEFORE = re.compile(r"[\s,;&)\]}:\\\"'`]|\Z")  # after two quotes: they were an empty value
+_EMPTY_BEFORE = re.compile(r"[\s,;&)\]}>:\\\"'`]|\Z")  # after two quotes: they were an empty value
 _TO_LINE_END = re.compile(r"[^\r\n]*")
 _TO_SPACE = re.compile(r"\S*")
 _WORD = re.compile(r"(?:(?i:bearer|basic|digest|negotiate|token)\s{1,5})?[^\s,;&]+")
 _BRACKET_OR_QUOTE = re.compile(r"[\[\]{}]|(?<!\\)(\\*+)([\"'`])")
+_LINE_END_OR_QUOTE = re.compile(r"[\r\n]|(?<!\\)\\*+[\"'`]")
+_BEFORE_OPENING = tuple("[{(,:= \n\t")  # a quote after anything else, as in it's, opens nothing
+# In PWD={a}}b;c} the braces in the value are doubled. Up to the line end when cut off.
+_IN_BRACES = re.compile(r"\{(?:[^}\r\n]|\}\})*+\}?")
+_NEXT_TO_A_BRACKET = re.compile(r"[^\s,;&]*")
 _BEFORE_A_VALUE = re.compile(r"[\\`>]*")  # what redact_secrets takes for the value in password=\"x\" or => 'x'
+
+
+def _opening_quote(text: str, start: int) -> tuple[Optional[re.Match], int]:
+    """The quote a value begins with, and where the value begins. In
+    "password=fr" the quote ends it: then the letters belong to it."""
+    before = _BEFORE_A_QUOTE.match(text, start)
+    opening = before and _OPENING_QUOTE.match(text, before.end())
+    if not opening:
+        return None, start
+    odd = opening.start() > start and not opening[4] and _EMPTY_BEFORE.match(text, opening.end())
+    return opening, start if odd else opening.end()
 
 
 def _closing_quote(text: str, pos: int, escapes: int, quote: str, times: int = 1) -> Optional[int]:
@@ -270,8 +289,7 @@ def _closing_bracket(text: str, start: int) -> int:
     while found := _BRACKET_OR_QUOTE.search(text, pos):
         pos = found.end()
         if found[2]:
-            # An apostrophe in a word opens nothing.
-            if text[: found.start()][-1:] in tuple("[{(,:= \n\t"):
+            if text[found.start() - 1 : found.start()] in _BEFORE_OPENING:
                 end = _closing_quote(text, pos, len(found[1]), found[2])
                 if end is None:
                     break
@@ -283,22 +301,77 @@ def _closing_bracket(text: str, start: int) -> int:
     return len(text)
 
 
+def _line_value_end(text: str, label: re.Match) -> int:
+    """The end of the line, or of the string that the label is in. The value
+    can have strings of its own."""
+    start = label.end()
+    quote = text[label.start() - 1 : label.start()]
+    around = None  # the quote right before the label, unless only the name is in it
+    if quote and quote in "\"'`" and not label[2]:
+        around = text[_backslashes(text, label.start() - 1) : label.start()]
+    inside = None
+    for found in _LINE_END_OR_QUOTE.finditer(text, start):
+        unit = found[0]
+        if unit in ("\r", "\n"):
+            return found.start()
+        if around:
+            # With fewer backslashes, a string around that one ends.
+            if unit[-1] == around[-1] and len(unit) <= len(around):
+                return found.start()
+        elif inside:
+            inside = None if unit == inside else inside
+        elif found.start() == start or text[found.start() - 1] in _BEFORE_OPENING:
+            inside = unit
+        elif not (text[found.start() - 1].isalnum() and text[found.end() : found.end() + 1].isalnum()):
+            return found.start()
+    return len(text)
+
+
+def _backslashes(text: str, pos: int) -> int:
+    """Where the backslashes before pos begin."""
+    while pos and text[pos - 1] == "\\":
+        pos -= 1
+    return pos
+
+
+def _without_closing(text: str, start: int, end: int) -> int:
+    """The end without quotes and brackets that close something around the value."""
+    return start + len(text[start:end].rstrip("\\\"'`)]}> \t"))
+
+
+def _bracket_value_end(text: str, start: int, doubled: bool) -> Optional[int]:
+    """The end of a value that begins with a bracket; None for an empty one.
+    doubled: a closing brace in it can be written twice."""
+    end = _closing_bracket(text, start)
+    if doubled and text[start] == "{" and text[end : end + 1] == "}":
+        end = max(end, _IN_BRACES.match(text, start).end())
+    elif not text[start + 1 : end - 1].strip() and _EMPTY_BEFORE.match(text, end):
+        return None
+    return max(end, _without_closing(text, end, _NEXT_TO_A_BRACKET.match(text, end).end()))
+
+
 def _labelled_spans(text: str, placeholders: re.Pattern) -> list[tuple[int, int]]:
     """The values whose label says that they are secrets."""
     spans: list[tuple[int, int]] = []
     covered = 0  # the end of the last value without quotes: labels in it add nothing
     unclosed = set()  # quotes that are not closed in the rest of the text
     for label in not_on(placeholders, text, _LABEL.finditer(text)):
-        named = names_a_secret(label[1] or label[2])
-        start = label.end()
-        if named is Named.NO or placeholders.match(text, start):
+        name, is_field = label[1] or label[3], bool(label[2])
+        named = names_a_secret(name)
+        if named is Named.NO:
             continue
-        if opening := _OPENING_QUOTE.match(text, start):
+        start = label.end()
+        whole_line = names_an_authorization(name)
+        if placeholders.match(text, start) and not whole_line:
+            continue
+        opening, start = _opening_quote(text, start)
+        if opening:
             unit, times = opening[1], 1 + len(opening[4]) // len(opening[1])
-            if times == 2 and _EMPTY_BEFORE.match(text, opening.end()):
+            if times in (2, 6) and _EMPTY_BEFORE.match(text, opening.end()):
                 continue
-            start = opening.end()
-            end = None
+            if start < opening.start() and named is Named.ALWAYS:
+                spans.append((start, opening.start()))
+            start, end = opening.end(), None
             if (unit, times) not in unclosed:
                 end = _closing_quote(text, start, len(opening[2]), opening[3], times)
             if end is None:  # the text is cut off
@@ -306,26 +379,34 @@ def _labelled_spans(text: str, placeholders: re.Pattern) -> list[tuple[int, int]
                 end = _TO_LINE_END.match(text, start).end()
         elif start < covered:
             continue
-        elif text[start : start + 1] in ("[", "{"):
-            if named is not Named.ALWAYS:
-                continue
-            end = covered = _closing_bracket(text, start)
-            if not text[start + 1 : end - 1].strip():
-                continue
         else:
-            # Nothing says where it ends. A value can begin like the end of one.
-            begins_odd = text[start : start + 1] in (",", ";", "&")
-            word = (_TO_SPACE if begins_odd else _WORD).match(text, start)
-            if word is None:
+            in_brackets = text[start : start + 1] in ("[", "{")
+            if label[1] and not is_field and name.lower() == "token":
+                named = Named.IF_IT_LOOKS_LIKE_ONE  # Unexpected token: identifier
+            if in_brackets and named is not Named.ALWAYS:
                 continue
-            covered = word.end()
-            end = start + len(word[0].rstrip("\\\"'`)]}>"))
+            end = start
+            if in_brackets:
+                assigned = not is_field and label[0].rstrip().endswith("=")
+                end = _bracket_value_end(text, start, doubled=assigned) or start
+                if end == start and not whole_line:
+                    continue
+                covered = end
+            if whole_line and not (in_brackets and is_field):
+                covered = max(end, _line_value_end(text, label))
+                end = start + len(text[start:covered].rstrip())
+            elif not in_brackets:
+                # Nothing says where it ends. A value can begin like the end of one.
+                begins_odd = text[start : start + 1] in (",", ";", "&")
+                word = (_TO_SPACE if begins_odd else _WORD).match(text, start)
+                if word is None:
+                    continue
+                covered = word.end()
+                end = _without_closing(text, start, covered)
             if not any(c.isalnum() for c in text[start:end]):
                 continue
         value = text[start:end]
-        if not value.strip() or is_only_placeholders(value, placeholders):
-            continue
-        if named is Named.ALWAYS or looks_like_a_secret(value):
+        if value.strip() and is_secret(named, value, placeholders):
             spans.append((start, end))
     return spans
 
@@ -336,6 +417,7 @@ def _secret_spans(text: str, placeholders: re.Pattern) -> list[tuple[int, int, s
     secret goes with it, so no end of the secret is left."""
     whole = Reading.of(text)
     found = _labelled_spans(text, placeholders)
+    found += [match.span() for match in PRIVATE_KEY.finditer(text)]
 
     def search(start: int, end: int, hidden: list[tuple[int, int]]) -> None:
         # Placeholders are out of sight: their own characters are no secret.
@@ -347,8 +429,12 @@ def _secret_spans(text: str, placeholders: re.Pattern) -> list[tuple[int, int, s
                 span = secret(match)
                 if span is None or span[0] == span[1]:
                     continue
-                span = (_BEFORE_A_VALUE.match(part.text, *span).end(), span[1])
-                if span[0] == span[1] or pattern is WEAK_LABEL_VALUE and is_file_name(part.text[slice(*span)]):
+                # What comes before the quote, and the quote, are not the value.
+                # Read in the whole text: this part can end right after the quote.
+                began = part.starts[span[0]]
+                value = span[0] + _opening_quote(text, began)[1] - began
+                span = (_BEFORE_A_VALUE.match(part.text, value).end(), span[1])
+                if span[0] >= span[1] or pattern is WEAK_LABEL_VALUE and is_file_name(part.text[slice(*span)]):
                     continue
                 spans.append(span)
                 found.append(part.origin(*span))
@@ -451,10 +537,7 @@ def _named(context: tuple[str, ...]) -> Named:
 def _redact_text(
     text: str, context: tuple[str, ...], rules: list[dict], settings: dict, placeholders: re.Pattern, deadline: float
 ) -> str:
-    named = _named(context)
-    if named is Named.ALWAYS and not is_only_placeholders(text, placeholders):
-        return "[redacted]"
-    if named is Named.IF_IT_LOOKS_LIKE_ONE and looks_like_a_secret(text):
+    if is_secret(_named(context), text, placeholders):
         return "[redacted]"
     check = partial(
         _mask,
