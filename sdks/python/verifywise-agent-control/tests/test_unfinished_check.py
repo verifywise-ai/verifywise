@@ -356,6 +356,13 @@ async def test_a_key_that_cannot_be_a_header_is_refused(key):
             assert not (await client.check("x", {})).allowed
 
 
+async def test_an_unknown_fail_mode_counts_as_closed(gateway, check, caplog):
+    gateway.post(HOOK).respond(503)
+
+    assert not (await check(fail_mode="opened")).allowed
+    assert "fail_mode is neither open nor closed" in caplog.records[0].getMessage()
+
+
 async def test_an_unknown_approval_fail_mode_counts_as_closed(gateway, check, caplog):
     gateway.post(HOOK).respond(200, json=APPROVAL)
     gateway.get(POLL).respond(200, json={"status": "expired"})

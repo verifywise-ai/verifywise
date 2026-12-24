@@ -52,12 +52,11 @@ def test_none_overrides_fall_back_to_env(monkeypatch):
 
 
 def test_fail_modes_follow_shell_semantics(monkeypatch):
-    # Like the shell hook: only "closed" closes VW_FAIL_MODE, only "open" opens
-    # VW_APPROVAL_FAIL_MODE; anything else keeps the safe default.
+    # Like the shell hook: anything but "open" and "closed" counts as closed.
     monkeypatch.setenv("VW_FAIL_MODE", "bogus")
     monkeypatch.setenv("VW_APPROVAL_FAIL_MODE", "bogus")
     s = Settings.from_env()
-    assert s.fail_mode == "open"
+    assert s.fail_mode == "closed"
     assert s.approval_fail_mode == "closed"
 
 

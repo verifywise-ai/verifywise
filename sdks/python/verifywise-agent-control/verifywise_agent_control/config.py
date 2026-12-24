@@ -69,10 +69,10 @@ def _number(value: Any, default: float, name: str, *, allow_zero: bool) -> float
     return number
 
 
-def _approval_fail_mode(value: Any) -> str:
-    mode = (_text(value) or "closed").lower()
+def _fail_mode(value: Any, default: str, name: str) -> str:
+    mode = (_text(value) or default).lower()
     if mode not in ("open", "closed"):
-        logger.warning("approval_fail_mode is neither open nor closed; using closed")
+        logger.warning("%s is neither open nor closed; using closed", name)
         return "closed"
     return mode
 
@@ -143,8 +143,8 @@ class Settings:
         fix = {
             "gateway_url": url.rstrip("/") if url else None,
             "agent_key": _text(self.agent_key),
-            "fail_mode": "closed" if (_text(self.fail_mode) or "").lower() == "closed" else "open",
-            "approval_fail_mode": _approval_fail_mode(self.approval_fail_mode),
+            "fail_mode": _fail_mode(self.fail_mode, "open", "fail_mode"),
+            "approval_fail_mode": _fail_mode(self.approval_fail_mode, "closed", "approval_fail_mode"),
             "timeout": _number(self.timeout, DEFAULT_TIMEOUT, "timeout", allow_zero=False),
             "approval_wait": _number(
                 self.approval_wait, DEFAULT_APPROVAL_WAIT, "approval_wait", allow_zero=True

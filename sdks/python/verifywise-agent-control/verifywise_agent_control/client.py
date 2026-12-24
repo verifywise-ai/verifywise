@@ -65,8 +65,10 @@ POOL_SECONDS = 60.0
 BYTES_PER_SECOND = 10_000
 MOST_SECONDS = 60.0
 # Servers close an idle connection after about 5 s. One used again at that moment
-# loses the check, so it is given up well before. The other two are httpx's defaults.
-LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=1.0)
+# loses the check, so it is given up well before. As many may stay open as the pool
+# holds: above a lower limit the pool closes connections that look idle, and between
+# threads that can hit one just given to another call, which is then refused.
+LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=100, keepalive_expiry=1.0)
 # The gateway's 403 detail when a result is reported under another agent key.
 RESULT_NOT_OWNED = "result does not belong to this agent key"
 _MAX_DEPTH = 64

@@ -28,7 +28,7 @@ Create an agent key in AI Gateway → Agent Control → Agent keys (the value st
 |---|---|---|---|
 | `VW_GATEWAY_URL` | yes | | The URL you open VerifyWise at, e.g. `https://verifywise.example.com` (in local development the Vite dev server does not forward `/v1`, so use the backend, e.g. `http://localhost:3000`) |
 | `VW_AGENT_KEY` | yes | | Agent key, `sk-mcp-...` |
-| `VW_FAIL_MODE` | no | `open` | `open` runs the tool when the gateway can't decide; `closed` refuses it. Any other value counts as `open` (in the shell hook as `closed`) |
+| `VW_FAIL_MODE` | no | `open` | `open` runs the tool when the gateway can't decide; `closed` refuses it. Any other value counts as `closed` |
 | `VW_TIMEOUT` | no | `3` | Seconds per gateway request. A check gets 1 s more per 10 KB of arguments, up to 60 s. Connecting may take 3 s, or `VW_TIMEOUT` when that is shorter |
 | `VW_APPROVAL_WAIT` | no | `120` | Max seconds to wait for a human approval |
 | `VW_APPROVAL_FAIL_MODE` | no | `closed` | When nobody decided in time, or the request expired: `closed` refuses, `open` runs. Any other value counts as `closed` |
