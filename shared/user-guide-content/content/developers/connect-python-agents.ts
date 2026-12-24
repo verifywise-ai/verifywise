@@ -17,7 +17,7 @@ export const connectPythonAgentsContent: ArticleContent = {
       { key: 'meaning', label: 'Default and meaning', width: '70%' },
     ], rows: [
       { name: 'VW_FAIL_MODE', meaning: 'open. When the gateway can\'t decide, open runs the tool and closed refuses it.' },
-      { name: 'VW_TIMEOUT', meaning: '3. Seconds per gateway request.' },
+      { name: 'VW_TIMEOUT', meaning: '3. Seconds per gateway request. Large calls get more time, up to 60 seconds.' },
       { name: 'VW_APPROVAL_WAIT', meaning: '120. The longest the agent waits for a human approval, in seconds.' },
       { name: 'VW_APPROVAL_FAIL_MODE', meaning: 'closed. On approval timeout or expiry, closed refuses the call and open runs it.' },
     ]},
@@ -47,7 +47,8 @@ export const connectPythonAgentsContent: ArticleContent = {
       { answer: 'deny', behaviour: 'Does not run the tool. The model gets "Blocked by VerifyWise policy: <reason>" as the tool result and the agent continues, so it can explain or try something else.' },
       { answer: 'approval_required', behaviour: 'Waits and polls every 2 seconds, up to VW_APPROVAL_WAIT. Approved runs the tool, denied refuses it, and expiry or timeout follows VW_APPROVAL_FAIL_MODE.' },
       { answer: 'Monitor only key', behaviour: 'The decision is always allow, so the tool runs and its output is recorded. When a rule matched, the package logs one warning saying what would have happened, and Activity shows the call as Would block or Would need approval.' },
-      { answer: 'Gateway down, timing out, erroring (5xx) or rate limited', behaviour: 'Follows VW_FAIL_MODE. By default the tool runs.' },
+      { answer: 'No connection to the gateway, an error (5xx) or rate limited', behaviour: 'Follows VW_FAIL_MODE. By default the tool runs.' },
+      { answer: 'Check timed out or lost its connection after connecting', behaviour: 'Always refuses the call, whatever VW_FAIL_MODE says, with "the check did not finish in time or lost its connection". If this happens to ordinary calls, raise VW_TIMEOUT.' },
       { answer: 'Agent key rejected (401 or 403)', behaviour: 'Always refuses the call, whatever VW_FAIL_MODE says, with "VerifyWise rejected the agent key (revoked, expired or invalid)". Revoking a key stops every agent that uses it.' },
       { answer: 'Arguments that JSON can\'t represent exactly', behaviour: 'Always refuses the call without contacting the gateway, with "arguments could not be sent to VerifyWise for checking". Arguments are never converted, so the rules check exactly what the tool runs with. Pass dates, decimals and other objects as strings or numbers.' },
       { answer: 'An error inside the package', behaviour: 'Always refuses the call and logs an error. A bug in the package is not a gateway outage, so it never lets a call through unchecked.' },
@@ -58,7 +59,7 @@ export const connectPythonAgentsContent: ArticleContent = {
     { type: 'paragraph', text: 'Tool calls are grouped into runs automatically: per LangGraph thread_id in LangChain, per kickoff in CrewAI and per session in Agent Framework (when you pass session= to agent.run). To choose the run id yourself, wrap the work in vw_session.' },
     { type: 'paragraph', text: 'If your model calls also go through the VerifyWise AI Gateway, send the same id in the x-vw-agent-run-id header on them. Model calls and tool calls then show up together in one run.' },
     { type: 'code', language: 'python', code: 'from verifywise_agent_control import vw_session\n\nwith vw_session() as run_id:\n    # send run_id as the x-vw-agent-run-id header on your model client\n    agent.invoke({"messages": [{"role": "user", "content": "Email the weekly report"}]})' },
-    { type: 'callout', variant: 'tip', title: 'Fail-open by default', text: 'If the gateway is unreachable, tools still run, so an outage never stops your agent. Set VW_FAIL_MODE=closed to refuse calls instead. A rejected agent key is always refused, and so is a call the gateway cannot read.' },
+    { type: 'callout', variant: 'tip', title: 'Fail-open by default', text: 'If no connection to the gateway can be made, tools still run, so an outage never stops your agent. Set VW_FAIL_MODE=closed to refuse calls instead. Some calls are always refused: with a rejected agent key, when the gateway cannot read the call, and when a check does not finish.' },
     { type: 'article-links', title: 'Related articles', items: [
       { collectionId: 'developers', articleId: 'connect-google-adk', title: 'Connect Google ADK agents', description: 'Function tools, MCP tools and model calls of ADK agents.' },
       { collectionId: 'developers', articleId: 'governing-tool-calls', title: 'Governing tool calls', description: 'The decisions, approvals and fail-modes in detail.' },

@@ -227,17 +227,36 @@ Two Claude Code hooks point at the same script:
   matchers in the Claude Code docs; test before adding them.)
 
 Env: `VW_GATEWAY_URL`, `VW_AGENT_KEY` (sk-mcp-*), `VW_FAIL_MODE` (open|closed, default open —
-for gateway-unreachable and rate_limited), `VW_TIMEOUT`, `VW_APPROVAL_WAIT`,
-`VW_APPROVAL_FAIL_MODE` (default closed). HTTP 401/403 (the agent key is rejected), on the
-hook call or while polling an approval, is always a deny, whatever the fail modes say.
+for gateway-unreachable and rate_limited), `VW_TIMEOUT` (default 3 s, at most 60),
+`VW_APPROVAL_WAIT` (default 120 s), `VW_APPROVAL_FAIL_MODE` (default closed).
 
-**The fail mode is for outages, not for calls.** It applies when the gateway is unreachable, times
-out, or answers 429, 5xx or anything else that is no decision. What the call itself causes is
-always a deny (exit 2), since the agent chooses its arguments: input that `jq` cannot read (half a
+**The fail mode is for outages, not for calls.** It applies when no connection to the
+gateway could be made, or when it answers 429, 5xx or anything else that is no decision. What the
+call itself can cause is always a deny (exit 2), since the agent chooses its arguments: input that `jq` cannot read (half a
 surrogate pair, more levels than this version of `jq` takes, about 256) or that is not one JSON
 object, and an answer of 400, 413 (over 10 MB through VerifyWise) or 422. The script cannot know
 the mode of its key, so this holds for a monitor-only key too, and the gateway has no row of a call
 that was never sent. PostToolUse still never blocks.
+
+**A rejected key and an unfinished check are denied too**, in both fail modes:
+
+- 401 and 403: the agent key was rejected. **Revoking a key stops the tool calls of every agent that
+  uses it**, also of one that is waiting for an approval.
+- 408, a timeout or a lost connection after the connection was made. A call can be made slow to send
+  or to check, so this is no outage. curl's `time_pretransfer` tells the cases apart: it is 0 until
+  the connection stands, TLS included. Connecting may take 3 s (`VW_TIMEOUT` when that is shorter).
+- A check may take `VW_TIMEOUT` plus 1 s per 10 KB of the body, up to 60 s in all.
+- While waiting for an approval, a poll without an answer is repeated until `VW_APPROVAL_WAIT` is
+  over. Then `VW_APPROVAL_FAIL_MODE` applies. The check itself is done by then.
+
+**The hook entry needs a `timeout` longer than the script can take.** Claude Code (600 s by default)
+and Cursor stop a hook that takes longer, and both then let the tool run. The longest run is 60 s
+for the check, `VW_APPROVAL_WAIT`, and one last poll of at most 60 s. The documented entries set 300;
+with a longer `VW_APPROVAL_WAIT`, use at least that plus 180.
+
+A 502 or 504 can come from a proxy that gave up on a slow check. The adapters cannot tell that from
+an outage, so it follows the fail mode. The read timeout of a proxy in front of VerifyWise should
+be longer than 60 s, or the fail mode closed.
 
 The body goes to `jq` and `curl` through standard input. It is never an argument (Linux allows
 128 KB for one, so larger writes used to go unchecked in open mode) and never a file. The script's
@@ -246,7 +265,7 @@ messages quote neither the call nor the gateway's answer, except the reason of a
 
 **Installed copies do not update themselves.** Whoever copied the script into a repository or a
 home directory, for Claude Code or for Cursor, has to replace it to get these denies; an older copy
-lets such calls run in open mode.
+lets such calls run in open mode, and those of a revoked key.
 
 ## Adapters: Python SDK (`sdks/python/verifywise-agent-control/`)
 
@@ -276,8 +295,10 @@ Guide: `shared/user-guide-content/content/developers/connect-google-adk.ts`.
 
 Fail behaviour and integrity rules (`client.py`, `_core.py`):
 
-- `VW_FAIL_MODE` covers only gateway outages: unreachable, timeout, 5xx / other non-200,
-  unreadable reply, `rate_limited`, missing config. Always refused regardless: HTTP 401/403
+- `VW_FAIL_MODE` covers only gateway outages: no connection (`NO_CONNECTION` in `client.py`),
+  5xx / other non-200, unreadable reply, `rate_limited`, missing config. Always refused
+  regardless: any other httpx error and HTTP 408 (`check_unfinished`, "the check did not finish
+  in time or lost its connection"; the time limits are those of the script), HTTP 401/403
   (`auth_rejected`, "VerifyWise rejected the agent key (revoked, expired or invalid)"), HTTP
   400/413/422 (`call_rejected`, "the gateway could not read the tool call (HTTP ...)"), an
   exception inside the SDK (`sdk_error`), arguments JSON can't represent exactly

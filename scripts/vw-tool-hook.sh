@@ -2,9 +2,9 @@
 # VerifyWise tool gate — Claude Code PreToolUse/PostToolUse hook.
 # PreToolUse: reads the tool call as JSON on stdin, asks the AI Gateway to
 # adjudicate, and exits 0 (allow) or non-zero (deny). Fails open by default
-# so a gateway outage never halts your workflow. A call that jq or the gateway
-# cannot read is no outage: it is denied, whatever the fail mode, and so is a
-# call with a rejected agent key (HTTP 401/403).
+# so a gateway outage never halts your workflow. These are no outage, so they are
+# denied whatever the fail mode: a call that jq or the gateway cannot read, a
+# rejected agent key, and a check that began but did not finish.
 # PostToolUse: captures the tool result and forwards it to the gateway
 # best-effort; always exits 0 — result capture must never block.
 #
@@ -14,13 +14,19 @@
 #                               so use the backend, e.g. http://localhost:3000)
 #   VW_AGENT_KEY    (required)  sk-mcp-...
 #   VW_FAIL_MODE          (optional)  open | closed   (default: open)
-#   VW_TIMEOUT            (optional)  seconds          (default: 3)
+#   VW_TIMEOUT            (optional)  seconds for a check (default: 3, at most 60); a large
+#                                     call gets 1 s more per 10 KB, up to 60 s in all
 #   VW_APPROVAL_WAIT      (optional)  max seconds to block on human approval (default: 120)
 #   VW_APPROVAL_FAIL_MODE (optional)  open | closed, on approval timeout (default: closed)
+#
+# The "timeout" of the hook entry must be longer than all of that together (at least
+# VW_APPROVAL_WAIT + 180): the tool runs when the hook is stopped before it answers.
 set -uo pipefail
 
 FAIL_MODE="${VW_FAIL_MODE:-open}"
 TIMEOUT="${VW_TIMEOUT:-3}"
+MOST_SECONDS=60      # the longest one request may take, whatever its size
+CONNECT_SECONDS=3    # the longest wait for a connection
 APPROVAL_WAIT="${VW_APPROVAL_WAIT:-120}"
 APPROVAL_FAIL_MODE="${VW_APPROVAL_FAIL_MODE:-closed}"
 
@@ -28,14 +34,6 @@ fail() {  # $1 = stderr message
   echo "vw-tool-hook: $1" >&2
   if [ "$FAIL_MODE" = "closed" ]; then exit 2; fi
   exit 0   # fail-open
-}
-
-deny_rejected_key() {  # $1 = HTTP status. A revoked key is not an outage, so no fail mode applies.
-  case "$1" in
-    401 | 403)
-      echo "Blocked by VerifyWise: the gateway rejected the agent key (HTTP $1)" >&2
-      exit 2 ;;
-  esac
 }
 
 # For what the call itself causes: the agent chose it, so no fail mode applies.
@@ -51,15 +49,30 @@ while [ "${VW_GATEWAY_URL%/}" != "$VW_GATEWAY_URL" ]; do VW_GATEWAY_URL="${VW_GA
 command -v jq   >/dev/null 2>&1 || fail "jq not found"
 command -v curl >/dev/null 2>&1 || fail "curl not found"
 
+# curl reads 0 as "no limit", and an unusable value would stop every check.
+if ! [[ "$TIMEOUT" =~ ^[0-9]*[.]?[0-9]*$ && "$TIMEOUT" =~ [1-9] ]]; then TIMEOUT=3; fi
+whole="${TIMEOUT%%.*}"
+while [ "${whole#0}" != "$whole" ]; do whole="${whole#0}"; done
+part="${TIMEOUT#"${TIMEOUT%%.*}"}"   # ".5" of "2.5", or nothing
+if [ "${#whole}" -gt 4 ]; then whole="$MOST_SECONDS"; fi
+whole="${whole:-0}"
+
+seconds() {  # $1 = bytes to send, $2 = the most seconds; prints the time limit
+  local total=$(( whole + $1 / 10000 ))
+  if [ "$total" -ge "$2" ]; then echo "$2"; else echo "$total$part"; fi
+}
+bytes() { (LC_ALL=C; printf '%s' "${#1}"); }
+CONNECT="$(seconds 0 "$CONNECT_SECONDS")"
+
 # The call goes to jq and curl through standard input only. An argument may have
 # 128 KB on Linux, and a temporary file could stay behind. What jq says about an
 # error can quote the call, so it is dropped.
 UNREADABLE="the tool call could not be read, so it was not checked"
 
-send() {  # $1 = path, $2 = body, then more curl options; the exit code is curl's
-  local path="$1" body="$2"
-  shift 2
-  printf '%s' "$body" 2>/dev/null | curl -s --max-time "$TIMEOUT" "$@" \
+send() {  # $1 = path, $2 = body, $3 = seconds, then more curl options; the exit code is curl's
+  local path="$1" body="$2" limit="$3"
+  shift 3
+  printf '%s' "$body" 2>/dev/null | curl -s --connect-timeout "$CONNECT" --max-time "$limit" "$@" \
     -X POST "$VW_GATEWAY_URL$path" \
     -H "Authorization: Bearer $VW_AGENT_KEY" \
     -H "Content-Type: application/json" \
@@ -84,7 +97,7 @@ if [ "$hook_event" = "PostToolUse" ]; then
   rpayload="$(printf '%s' "$input" 2>/dev/null | jq -cs "$TEXT $ONE"' | {
     tool_name: (.tool_name // .tool.name // "unknown" | text), tool_response: (.tool_response // {}),
     session_id: (.session_id | text), tool_use_id: (.tool_use_id | text)}' 2>/dev/null)" || exit 0
-  send /v1/mcp/hook/result "$rpayload" -o /dev/null 2>/dev/null || true
+  send /v1/mcp/hook/result "$rpayload" "$(seconds 0 "$MOST_SECONDS")" -o /dev/null 2>/dev/null || true
   exit 0
 fi
 
@@ -96,23 +109,35 @@ payload="$(printf '%s' "$input" 2>/dev/null | jq -cs "$TEXT $ONE"' | {
 printf '%s' "$payload" 2>/dev/null | jq -es "$ONE | true" >/dev/null 2>&1 || deny "$UNREADABLE"
 
 # Append the HTTP status on its own trailing line so we never write a
-# response file to a predictable /tmp path (symlink-attack surface).
-raw="$(send /v1/mcp/hook "$payload" -w '\n%{http_code}')"
+# response file to a predictable /tmp path (symlink-attack surface). The second
+# number is 0 until the connection stands (with TLS) and curl can send.
+raw="$(send /v1/mcp/hook "$payload" "$(seconds "$(bytes "$payload")" "$MOST_SECONDS")" \
+  -w '\n%{http_code} %{time_pretransfer}')"
 curl_code=$?
 
-http_code="${raw##*$'\n'}"   # last line
+last="${raw##*$'\n'}"         # last line
 resp="${raw%$'\n'*}"         # everything before it
+http_code="${last%% *}"
+connected="${last#"$http_code"}"
 
-deny_rejected_key "$http_code"
+UNFINISHED="the check did not finish in time or lost its connection"
 case "$http_code" in
   # Can come before curl has sent everything, which it then reports as an error.
   400|413|422) deny "the gateway could not read the tool call (HTTP $http_code), so it was not checked" ;;
+  401|403) deny "the gateway rejected the agent key (HTTP $http_code)" ;;
+  408) deny "$UNFINISHED" ;;
+  429|5[0-9][0-9]) fail "gateway returned HTTP $http_code" ;;
 esac
 case "$curl_code" in
   # curl could not read the body or had no memory for it.
   26|27) deny "$UNREADABLE" ;;
 esac
-[ "$curl_code" -eq 0 ] || fail "gateway unreachable"
+if [ "$curl_code" -ne 0 ]; then
+  # A call can be made slow to send or to check, so only a connection that never
+  # stood is an outage.
+  case "$connected" in *[1-9]*) deny "$UNFINISHED" ;; esac
+  fail "gateway unreachable"
+fi
 [ "$http_code" = "200" ] || fail "gateway returned HTTP $http_code"
 [ -n "$resp" ] || fail "empty gateway response"
 
@@ -140,12 +165,15 @@ case "$decision" in
     echo "vw-tool-hook: awaiting human approval (id=$approval_id, up to ${APPROVAL_WAIT}s)" >&2
     deadline=$(( $(date +%s) + APPROVAL_WAIT ))
     while [ "$(date +%s)" -lt "$deadline" ]; do
-      praw="$(curl -s -w '\n%{http_code}' --max-time "$TIMEOUT" \
+      praw="$(curl -s -w '\n%{http_code}' --connect-timeout "$CONNECT" --max-time "$(seconds 0 "$MOST_SECONDS")" \
         -H "Authorization: Bearer $VW_AGENT_KEY" \
-        "$VW_GATEWAY_URL$poll_endpoint")" || { sleep 2; continue; }
+        "$VW_GATEWAY_URL$poll_endpoint")"
+      pcurl=$?
       pcode="${praw##*$'\n'}"
       pbody="${praw%$'\n'*}"
-      deny_rejected_key "$pcode"
+      case "$pcode" in 401|403) deny "the gateway rejected the agent key (HTTP $pcode)" ;; esac
+      # Anything else that is no answer is asked again until the wait is over.
+      [ "$pcurl" -eq 0 ] || { sleep 2; continue; }
       [ "$pcode" = "200" ] || { sleep 2; continue; }
       pstatus="$(printf '%s' "$pbody" | jq -r '.status // "pending"')"
       case "$pstatus" in

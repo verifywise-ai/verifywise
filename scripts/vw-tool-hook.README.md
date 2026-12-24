@@ -22,7 +22,7 @@ events timeline, viewable in the Activity drawer.
    export VW_AGENT_KEY=sk-mcp-...
    # optional:
    export VW_FAIL_MODE=open   # open (default) | closed
-   export VW_TIMEOUT=3        # seconds
+   export VW_TIMEOUT=3        # seconds for a check, at most 60; large calls get more
    export VW_APPROVAL_WAIT=120         # max seconds to block on human approval
    export VW_APPROVAL_FAIL_MODE=closed # closed (default) | open, on approval timeout
    ```
@@ -34,7 +34,7 @@ events timeline, viewable in the Activity drawer.
      "hooks": {
        "PreToolUse": [
          { "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
-           "hooks": [{ "type": "command", "command": "scripts/vw-tool-hook.sh" }] }
+           "hooks": [{ "type": "command", "command": "scripts/vw-tool-hook.sh", "timeout": 300 }] }
        ],
        "PostToolUse": [
          { "matcher": "Bash|Edit|Write",
@@ -43,6 +43,10 @@ events timeline, viewable in the Activity drawer.
      }
    }
    ```
+
+   Keep the `timeout` (in seconds). Claude Code and Cursor stop a hook that takes longer, and
+   then **run the tool unchecked**. 300 is enough for the defaults. If you raise
+   `VW_APPROVAL_WAIT`, set it to at least `VW_APPROVAL_WAIT` + 180.
 
    The PostToolUse matcher uses `Bash|Edit|Write` because `MultiEdit` and
    `NotebookEdit` are not confirmed as PostToolUse-matchable tools in the Claude
@@ -61,9 +65,10 @@ events timeline, viewable in the Activity drawer.
 | Call matches a require-approval rule | hook blocks up to `VW_APPROVAL_WAIT`; approved runs, denied blocks |
 | Approval not decided in time | `VW_APPROVAL_FAIL_MODE=closed` (default) blocks; `open` runs |
 | Gateway rate-limits the call | `VW_FAIL_MODE=open` (default) runs; `closed` blocks |
-| Gateway rejects the agent key (HTTP 401/403: revoked, expired or invalid) | blocked (exit 2), whatever the fail modes are |
-| Gateway unreachable / timeout | `VW_FAIL_MODE=open` runs; `closed` blocks |
+| No connection to the gateway | `VW_FAIL_MODE=open` runs; `closed` blocks |
 | Gateway answers 429 or 5xx | `VW_FAIL_MODE=open` runs; `closed` blocks |
+| Agent key revoked, expired or invalid (HTTP 401 or 403), whatever the fail mode | blocked (exit 2), also while waiting for an approval |
+| Check timed out or lost its connection after connecting, whatever the fail mode | blocked (exit 2) |
 | Call that `jq` or the gateway cannot read (HTTP 400, 413 or 422), whatever the fail mode | blocked (exit 2) |
 | PostToolUse result capture | best-effort; tool already ran, result POSTed to the gateway, never blocks |
 
@@ -76,11 +81,22 @@ Requires `curl` and `jq` on PATH.
 A call that cannot be read is no outage, so `VW_FAIL_MODE=open` does not let it run. Examples are
 input that is not valid JSON, arguments nested about 256 levels deep or more, and calls over 10 MB.
 
+A revoked key stops the agent's tool calls: `VW_FAIL_MODE=open` does not let them run.
+
+The script waits up to 3 seconds for a connection (`VW_TIMEOUT` when that is shorter). Once it is
+connected, a check may take `VW_TIMEOUT` plus 1 second per 10 KB of the call, up to 60 seconds.
+A call can be made slow to check, so running out of that time blocks it. If ordinary calls are
+blocked this way, raise `VW_TIMEOUT`.
+
+If a proxy stands in front of VerifyWise, give it a read timeout above 60 seconds. A proxy that
+gives up earlier answers 502 or 504, which follows `VW_FAIL_MODE`.
+
 ## Updating
 
 A copy of this script does not update itself. If you copied it into another repository or your
 home directory, replace that copy with the current one: older versions let calls they could not
-read or send run when `VW_FAIL_MODE=open`, including file writes over 128 KB on Linux.
+read or send run when `VW_FAIL_MODE=open`, including file writes over 128 KB on Linux. They also
+let calls run after a timeout or with a revoked key. Add the `timeout` to your hook entry as well.
 
 ## Correlating tool calls and model calls into one run
 

@@ -48,8 +48,9 @@ export const governingToolCallsContent: ArticleContent = {
     { type: 'callout', variant: 'tip', title: 'Use the same id on every call', text: 'A run only groups correctly when the agent sends the same run id on every call, including sub-calls. A call with no id is still checked and logged; it just will not appear inside a run. With the bundled script, calls from an agent that sends no session id are grouped together in one run without an id.' },
     { type: 'heading', id: 'failures', level: 2, text: 'Failures and fail-modes' },
     { type: 'bullet-list', items: [
-      { bold: 'Gateway unreachable', text: 'With VW_FAIL_MODE=open (the default) the call runs anyway, so an outage never blocks your agent. Set it to closed to block instead.' },
-      { bold: 'Agent key rejected', text: 'A revoked, expired or invalid key (HTTP 401 or 403) always blocks the call, whatever VW_FAIL_MODE says.' },
+      { bold: 'Gateway unreachable', text: 'When no connection can be made and VW_FAIL_MODE is open (the default), the call runs anyway, so an outage never blocks your agent. Set it to closed to block instead.' },
+      { bold: 'Check not finished', text: 'A check that times out or loses its connection after connecting is blocked, whatever VW_FAIL_MODE says. A check may take VW_TIMEOUT (3 seconds by default) plus 1 second per 10 KB of the call, up to 60 seconds.' },
+      { bold: 'Agent key rejected', text: 'A call with a revoked, expired or invalid key is blocked, whatever VW_FAIL_MODE says. Revoking a key stops the tool calls of every agent that uses it.' },
       { bold: 'Call that cannot be read', text: 'A call that is not valid JSON, is nested too deeply or is larger than 10 MB is blocked, whatever VW_FAIL_MODE says, because it was not checked.' },
       { bold: 'Approval timed out', text: 'Controlled by VW_APPROVAL_FAIL_MODE (default closed, which blocks). Set it to open to allow on timeout.' },
       { bold: 'Rate limited', text: 'Follows VW_FAIL_MODE. The call is an infra outcome, not a policy block.' },

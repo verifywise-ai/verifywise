@@ -165,7 +165,7 @@ async def test_a_call_the_gateway_cannot_read_is_refused_on_the_async_client(
 def test_other_failures_still_follow_the_fail_mode(gateway, make_client, failure):
     route = gateway.post(HOOK)
     if failure == "timeout":
-        route.mock(side_effect=httpx.ReadTimeout("slow"))
+        route.mock(side_effect=httpx.ConnectTimeout("slow"))
     elif failure == "unreachable":
         route.mock(side_effect=httpx.ConnectError("down"))
     else:

@@ -148,7 +148,7 @@ def test_plain_allow_logs_no_warning(gateway, make_client, caplog):
 
 FAILURES = {
     "unreachable": lambda route: route.mock(side_effect=httpx.ConnectError("down")),
-    "timeout": lambda route: route.mock(side_effect=httpx.ReadTimeout("slow")),
+    "timeout": lambda route: route.mock(side_effect=httpx.ConnectTimeout("slow")),
     "http_500": lambda route: route.respond(500, text="boom"),
     # 401/403 are refused whatever the fail mode (see test_review_fixes.py).
     "not_json": lambda route: route.respond(200, text="<html>"),

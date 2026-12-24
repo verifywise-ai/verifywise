@@ -7,9 +7,12 @@ outage follows the fail mode.
 import json
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import threading
+import time
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -19,6 +22,8 @@ SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "vw-tool-hook.sh"
 KEY = "sk-mcp-not-a-real-key"
 MARK = "Joanna"  # in every call; never in what the script prints
 ALLOW, DENY = 0, 2
+REJECTED = "Blocked by VerifyWise: the gateway rejected the agent key (HTTP {})\n"
+UNFINISHED = "Blocked by VerifyWise: the check did not finish in time or lost its connection\n"
 
 
 def _all_of(name):
@@ -37,6 +42,7 @@ class Gateway:
 
     def __init__(self):
         self.status, self.answer, self.answers_first = 200, {"decision": "allow"}, False
+        self.poll = (200, {"status": "approved"})  # or "hang" or "close"
         self.asked: list[tuple[str, bytes]] = []
         gateway = self
 
@@ -53,12 +59,17 @@ class Gateway:
                     self._answer()
 
             def do_GET(self):
-                self._answer({"status": "approved"})
+                assert self.headers["authorization"] == f"Bearer {KEY}"
+                if gateway.poll in ("hang", "close"):
+                    time.sleep(0.6 if gateway.poll == "hang" else 0)
+                    self.close_connection = True
+                    return
+                self._answer(*reversed(gateway.poll))
 
-            def _answer(self, answer=None):
+            def _answer(self, answer=None, status=None):
                 answer = answer or gateway.answer
                 reply = answer if isinstance(answer, bytes) else json.dumps(answer).encode()
-                self.send_response(gateway.status)
+                self.send_response(status or gateway.status)
                 self.send_header("content-length", str(len(reply)))
                 self.end_headers()
                 self.wfile.write(reply)
@@ -91,19 +102,30 @@ def run(request, gateway, tmp_path):
     temporary.mkdir()
     (tools / "jq").symlink_to(jq)
 
-    def run(call, url=None, **env):
-        """The exit code and the error output for a call, given as JSON text."""
-        done = subprocess.run(
-            [shell, str(SCRIPT)],
-            input=call if isinstance(call, bytes) else call.encode(),
-            capture_output=True,
-            timeout=60,
+    def run(call, url=None, _most=None, _kill_after=None, **env):
+        """The exit code and the error output for a call, given as JSON text.
+        _most: the upper bound of the time for a check, in a copy of the script."""
+        script = SCRIPT
+        if _most:
+            script = tmp_path / "hook.sh"
+            script.write_text(SCRIPT.read_text().replace("MOST_SECONDS=60", f"MOST_SECONDS={_most}"))
+        with subprocess.Popen(
+            [shell, str(script)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
             env={
                 "PATH": f"{tools}:/usr/bin:/bin", "HOME": str(tmp_path), "TMPDIR": str(temporary),
                 "VW_GATEWAY_URL": url or gateway.url, "VW_AGENT_KEY": KEY, "VW_TIMEOUT": "20", **env,
             },
-        )
-        output = (done.stdout + done.stderr).decode()
+        ) as done:
+            try:
+                out, err = done.communicate(call if isinstance(call, bytes) else call.encode(), timeout=_kill_after or 60)
+            except subprocess.TimeoutExpired:
+                os.killpg(done.pid, signal.SIGTERM)
+                out, err = done.communicate(timeout=10)
+        output = (out + err).decode()
         assert MARK not in output and KEY not in output
         assert list(temporary.iterdir()) == []
         return done.returncode, output
@@ -199,6 +221,13 @@ def test_a_call_the_gateway_turns_away_is_denied(gateway, run, status, mode):
     assert code == DENY and f"HTTP {status}" in output
 
 
+@pytest.mark.parametrize("status", [401, 403])
+@pytest.mark.parametrize("mode", ["open", "closed"])
+def test_a_rejected_key_is_denied(gateway, run, status, mode):
+    gateway.status, gateway.answer = status, {"detail": MARK}
+    assert run(_call("{}"), VW_FAIL_MODE=mode) == (DENY, REJECTED.format(status))
+
+
 def test_a_call_turned_away_before_it_is_read_is_denied(gateway, run):
     gateway.status, gateway.answers_first = 413, True
     assert run(_call(json.dumps({"content": "a" * 11_000_000})))[0] == DENY
@@ -236,10 +265,99 @@ def test_a_call_too_large_for_curl_is_denied(gateway, run, tmp_path, code):
 
 
 @pytest.mark.parametrize("mode, code", [("open", ALLOW), ("closed", DENY)])
-def test_a_timeout_follows_the_fail_mode(run, mode, code):
-    with socket.create_server(("127.0.0.1", 0)) as silent:
-        url = f"http://127.0.0.1:{silent.getsockname()[1]}"
-        assert run(_call("{}"), url, VW_FAIL_MODE=mode, VW_TIMEOUT="1")[0] == code
+def test_no_connection_in_time_follows_the_fail_mode(run, mode, code):
+    nobody = "http://192.0.2.1"  # an address for documentation, nobody has it
+    assert run(_call("{}"), nobody, VW_FAIL_MODE=mode, VW_TIMEOUT="0.5")[0] == code
+
+
+@contextmanager
+def _peer(says=b"", closes=False):
+    """Accepts, says something and then hangs or closes. Never a whole answer."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        kept = []
+
+        def serve():
+            while True:
+                try:
+                    connection, _ = server.accept()
+                except OSError:
+                    return
+                kept.append(connection)
+                connection.recv(100)
+                connection.sendall(says)
+                if closes:
+                    connection.close()
+
+        threading.Thread(target=serve, daemon=True).start()
+        yield f"http://127.0.0.1:{server.getsockname()[1]}"
+        for connection in kept:
+            connection.close()
+
+
+CUT_OFF = b'HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{"decision": "allow"}'
+
+
+@pytest.mark.parametrize("size, peer", [
+    (1, {}), (1, {"closes": True}), (1, {"says": CUT_OFF}), (1, {"says": CUT_OFF, "closes": True}),
+    (1, {"says": b"HTTP/1.1 200 OK\r\n"}), (1_100_000, {}), (1_100_000, {"closes": True}),
+    (1_100_000, {"says": b"HTTP/1.1 100 Continue\r\n\r\n"}),
+], ids=["never answers", "closes", "stops", "closes midway", "half a header", "large", "large closes", "only 100"])
+@pytest.mark.parametrize("mode", ["open", "closed"])
+def test_a_check_that_does_not_finish_is_a_deny(run, peer, mode, size):
+    # Large bodies get more time, so those run into the upper bound here.
+    with _peer(**peer) as url:
+        call = _call(json.dumps({"content": "a" * size}))
+        assert run(call, url, VW_FAIL_MODE=mode, VW_TIMEOUT="0.5", _most="1") == (DENY, UNFINISHED)
+
+
+@pytest.mark.parametrize("size, seconds", [(10, 3), (200_000, 23), (11_000_000, 60)])
+def test_a_large_call_gets_more_time(gateway, run, tmp_path, size, seconds):
+    real = shutil.which("curl")
+    curl = tmp_path / "bin" / "curl"
+    curl.write_text(f'#!/bin/sh\necho "$*" > {tmp_path}/args\nexec {real} "$@"\n')
+    curl.chmod(0o755)
+    assert run(_call(json.dumps({"content": "a" * size})), VW_TIMEOUT="3")[0] == ALLOW
+    args = (tmp_path / "args").read_text()
+    assert int(float(args.split("--max-time ")[1].split()[0])) == seconds
+    assert float(args.split("--connect-timeout ")[1].split()[0]) == 3
+
+
+@pytest.mark.parametrize("value, seconds", [("0.5", 0.5), ("500", 60), ("0", 3), ("-1", 3), ("soon", 3)])
+def test_the_time_limit_is_a_number_within_bounds(gateway, run, tmp_path, value, seconds):
+    curl = tmp_path / "bin" / "curl"
+    curl.write_text(f'#!/bin/sh\necho "$*" > {tmp_path}/args\nexit 7\n')
+    curl.chmod(0o755)
+    run(_call("{}"), VW_TIMEOUT=value)
+    args = (tmp_path / "args").read_text()
+    assert float(args.split("--max-time ")[1].split()[0]) == seconds
+
+
+APPROVAL = {"decision": "approval_required", "approval_id": 7, "poll_endpoint": "/v1/mcp/approvals/7/status"}
+
+
+@pytest.mark.parametrize("status", [401, 403])
+@pytest.mark.parametrize("mode", ["open", "closed"])
+def test_a_key_rejected_while_waiting_for_approval_is_denied(gateway, run, status, mode):
+    gateway.answer, gateway.poll = APPROVAL, (status, {"detail": MARK})
+    code, output = run(_call("{}"), VW_FAIL_MODE=mode, VW_APPROVAL_FAIL_MODE=mode)
+    assert code == DENY and output.endswith(REJECTED.format(status))
+
+
+@pytest.mark.parametrize("poll", ["hang", "close", (429, {}), (500, {})], ids=str)
+@pytest.mark.parametrize("mode, code", [("open", ALLOW), ("closed", DENY)])
+def test_an_approval_that_cannot_be_read_follows_the_approval_fail_mode(gateway, run, tmp_path, poll, mode, code):
+    sleep = tmp_path / "bin" / "sleep"  # between two polls
+    sleep.write_text("#!/bin/sh\nexec /bin/sleep 0.1\n")
+    sleep.chmod(0o755)
+    gateway.answer, gateway.poll = APPROVAL, poll
+    limits = {"VW_APPROVAL_WAIT": "1", "VW_TIMEOUT": "0.5"}
+    assert run(_call("{}"), VW_FAIL_MODE="open", VW_APPROVAL_FAIL_MODE=mode, **limits)[0] == code
+
+
+def test_a_kill_leaves_no_file(run, tmp_path):
+    with _peer() as url:
+        assert run(_call(json.dumps({"content": "a" * 200_000})), url, _kill_after=0.7)[0] != ALLOW
+    assert list((tmp_path / "tmp").iterdir()) == []
 
 
 @pytest.mark.parametrize("mode", ["open", "closed"])

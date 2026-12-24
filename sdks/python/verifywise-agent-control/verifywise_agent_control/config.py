@@ -105,7 +105,8 @@ class Settings:
         agent_key: Agent key ``sk-mcp-...`` (``VW_AGENT_KEY``).
         fail_mode: ``open`` runs the tool when the gateway cannot decide; ``closed``
             refuses it (``VW_FAIL_MODE``, default ``open``).
-        timeout: Seconds per gateway request (``VW_TIMEOUT``, default 3).
+        timeout: Seconds per gateway request (``VW_TIMEOUT``, default 3). A check
+            gets 1 s more per 10 KB of arguments, up to 60 s; connecting may take 3 s.
         approval_wait: Max seconds to wait for a human approval (``VW_APPROVAL_WAIT``, default 120).
         approval_fail_mode: What to do when no approval decision arrives in time
             (``VW_APPROVAL_FAIL_MODE``, default ``closed``).

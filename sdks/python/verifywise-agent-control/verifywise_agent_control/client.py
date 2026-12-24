@@ -4,11 +4,12 @@
 waits for a human approval when one is required, and applies the fail modes.
 ``report()`` records the tool's result (``POST /v1/mcp/hook/result``).
 
-Neither method raises. In ``check``, a network failure, timeout, 5xx or
-unreadable reply becomes a Decision chosen by the fail mode; a rejected agent
-key (HTTP 401/403), a call the gateway cannot read (HTTP 400/413/422) and an
-error inside the SDK itself are always refused, whatever the fail mode, since
-none is a gateway outage. ``report`` only logs.
+Neither method raises. In ``check``, a gateway that cannot be connected to, a
+5xx or an unreadable reply becomes a Decision chosen by the fail mode; a rejected
+agent key (HTTP 401/403), a call the gateway cannot read (HTTP 400/413/422), a
+check that began but did not finish (a timeout or a lost connection) and an error
+inside the SDK itself are always refused, whatever the fail mode, since none is a
+gateway outage. ``report`` only logs.
 """
 
 from __future__ import annotations
@@ -44,6 +45,25 @@ KEY_REJECTED_REASON = "VerifyWise rejected the agent key (revoked, expired or in
 AUTH_FAILURES = (401, 403)
 # What the gateway or a proxy before it answers to a body it cannot take.
 CALL_FAILURES = (400, 413, 422)
+UNFINISHED_REASON = "the check did not finish in time or lost its connection"
+# The gateway was not reached, or the settings are wrong: the only errors the
+# fail mode applies to. A call can be made slow to send or to check, so an error
+# after the connection was made is no outage.
+NO_CONNECTION = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.PoolTimeout,
+    httpx.ProxyError,
+    httpx.UnsupportedProtocol,
+    httpx.InvalidURL,
+)
+CONNECT_SECONDS = 3.0
+# A check may take 1 s more per this many bytes, up to MOST_SECONDS in all.
+BYTES_PER_SECOND = 10_000
+MOST_SECONDS = 60.0
+# Servers close an idle connection after about 5 s. One used again at that moment
+# loses the check, so it is given up well before. The other two are httpx's defaults.
+LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=1.0)
 # The gateway's 403 detail when a result is reported under another agent key.
 RESULT_NOT_OWNED = "result does not belong to this agent key"
 _MAX_DEPTH = 64
@@ -296,6 +316,12 @@ class _ClientBase:
         }
         return json.dumps(payload).encode("utf-8")
 
+    def _timeout(self, size: int = 0) -> httpx.Timeout:
+        """The limits for a request with ``size`` bytes. A longer ``timeout`` setting is kept."""
+        wanted = self.settings.timeout
+        seconds = min(wanted + size // BYTES_PER_SECOND, max(wanted, MOST_SECONDS))
+        return httpx.Timeout(seconds, connect=min(wanted, CONNECT_SECONDS))
+
     # ── Outcomes ────────────────────────────────────────────────────────────
 
     def _fail(self, tool_name: str, problem: str, status: str = d.GATEWAY_ERROR) -> Decision:
@@ -337,6 +363,16 @@ class _ClientBase:
             status=d.CALL_REJECTED,
             reason=f"the gateway could not read the tool call (HTTP {status_code})",
         )
+
+    def _unfinished(self, tool_name: str, problem: str) -> Decision:
+        """The gateway was reached, but gave no whole answer. What the model sent
+        can cause that, so the fail mode does not apply."""
+        logger.error(
+            "VerifyWise did not finish the check of tool '%s' (%s); refusing it",
+            log_safe(tool_name),
+            problem,
+        )
+        return Decision(allowed=False, status=d.CHECK_UNFINISHED, reason=UNFINISHED_REASON)
 
     def _unsendable(self, tool_name: str, exc: UnsendableArguments) -> Decision:
         """Arguments that can't be sent exactly are never checked in a lossy form:
@@ -389,6 +425,8 @@ class _ClientBase:
             return self._key_rejected(tool_name, response.status_code)
         if response.status_code in CALL_FAILURES:
             return self._call_rejected(tool_name, response.status_code)
+        if response.status_code == 408:
+            return self._unfinished(tool_name, "HTTP 408")
         if response.status_code != 200:
             return self._fail(tool_name, f"HTTP {response.status_code}")
         try:
@@ -517,7 +555,7 @@ class AgentControlClient(_ClientBase):
     def __init__(self, *, http_client: httpx.Client | None = None, **kwargs: Any):
         super().__init__(**kwargs)
         self._owns_http = http_client is None
-        self._http = http_client or httpx.Client()
+        self._http = http_client or httpx.Client(limits=LIMITS)
         self._sleep = time.sleep
 
     def check(
@@ -542,18 +580,21 @@ class AgentControlClient(_ClientBase):
         session_id = session_id or self.session_id
         call_id = call_id or str(uuid.uuid4())
         checked = arguments_json(arguments)
+        body = self._hook_body(tool_name, checked, session_id, call_id)
         try:
             response = self._http.post(
                 self.settings.gateway_url + HOOK_PATH,
-                content=self._hook_body(tool_name, checked, session_id, call_id),
+                content=body,
                 headers=self._headers(session_id),
-                timeout=self.settings.timeout,
+                timeout=self._timeout(len(body)),
                 follow_redirects=False,
             )
         except httpx.LocalProtocolError:
             raise  # a request we could not build is not an outage: refuse the call
-        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        except NO_CONNECTION as exc:
             return self._fail(tool_name, f"gateway unreachable: {type(exc).__name__}")
+        except httpx.HTTPError as exc:
+            return self._unfinished(tool_name, type(exc).__name__)
         outcome = self._interpret(tool_name, response)
         if not isinstance(outcome, Decision):
             outcome = self._wait_for_approval(tool_name, outcome)
@@ -565,7 +606,7 @@ class AgentControlClient(_ClientBase):
         while self._clock() < deadline:
             try:
                 response = self._http.get(
-                    url, headers=self._headers(), timeout=self.settings.timeout, follow_redirects=False
+                    url, headers=self._headers(), timeout=self._timeout(), follow_redirects=False
                 )
             except (httpx.HTTPError, httpx.InvalidURL):
                 response = None
@@ -593,7 +634,7 @@ class AgentControlClient(_ClientBase):
                 self.settings.gateway_url + RESULT_PATH,
                 content=self._result_body(session_id, call_id, tool_name, output, error),
                 headers=self._headers(session_id),
-                timeout=self.settings.timeout,
+                timeout=self._timeout(),
                 follow_redirects=False,
             )
             self._log_report_status(tool_name, response)
@@ -661,7 +702,7 @@ class AsyncAgentControlClient(_ClientBase):
             entry = self._pools.get(loop)
             if entry is not None and not entry[0].is_closed:
                 return entry[0]
-            http = httpx.AsyncClient()
+            http = httpx.AsyncClient(limits=LIMITS)
             closer = _close_with_loop(http)
             self._pools[loop] = (http, closer)
         # First iteration registers the generator with this loop's shutdown.
@@ -690,19 +731,22 @@ class AsyncAgentControlClient(_ClientBase):
         session_id = session_id or self.session_id
         call_id = call_id or str(uuid.uuid4())
         checked = arguments_json(arguments)
+        body = self._hook_body(tool_name, checked, session_id, call_id)
         try:
             http = await self._client()
             response = await http.post(
                 self.settings.gateway_url + HOOK_PATH,
-                content=self._hook_body(tool_name, checked, session_id, call_id),
+                content=body,
                 headers=self._headers(session_id),
-                timeout=self.settings.timeout,
+                timeout=self._timeout(len(body)),
                 follow_redirects=False,
             )
         except httpx.LocalProtocolError:
             raise  # a request we could not build is not an outage: refuse the call
-        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        except NO_CONNECTION as exc:
             return self._fail(tool_name, f"gateway unreachable: {type(exc).__name__}")
+        except httpx.HTTPError as exc:
+            return self._unfinished(tool_name, type(exc).__name__)
         outcome = self._interpret(tool_name, response)
         if not isinstance(outcome, Decision):
             outcome = await self._wait_for_approval(tool_name, outcome)
@@ -715,7 +759,7 @@ class AsyncAgentControlClient(_ClientBase):
             try:
                 http = await self._client()
                 response = await http.get(
-                    url, headers=self._headers(), timeout=self.settings.timeout, follow_redirects=False
+                    url, headers=self._headers(), timeout=self._timeout(), follow_redirects=False
                 )
             except (httpx.HTTPError, httpx.InvalidURL):
                 response = None
@@ -744,7 +788,7 @@ class AsyncAgentControlClient(_ClientBase):
                 self.settings.gateway_url + RESULT_PATH,
                 content=self._result_body(session_id, call_id, tool_name, output, error),
                 headers=self._headers(session_id),
-                timeout=self.settings.timeout,
+                timeout=self._timeout(),
                 follow_redirects=False,
             )
             self._log_report_status(tool_name, response)

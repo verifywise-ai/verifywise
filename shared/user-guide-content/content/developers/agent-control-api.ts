@@ -67,7 +67,7 @@ export const agentControlApiContent: ArticleContent = {
       { key: 'meaning', label: 'Meaning', width: '80%' },
     ], rows: [
       { status: '400', meaning: 'POST /v1/mcp/hook/result only: the body is not a JSON object, or a required field is missing or has the wrong type.' },
-      { status: '401', meaning: 'The Authorization header is missing, or the agent key is invalid, revoked or expired.' },
+      { status: '401', meaning: 'The Authorization header is missing, or the agent key is invalid, revoked or expired. For POST /v1/mcp/hook, treat this as a deny. The bundled script and the Python package do, so revoking a key stops the tool calls of every agent that uses it.' },
       { status: '403', meaning: 'POST /v1/mcp/hook/result only: the result belongs to a call made with a different agent key.' },
       { status: '413', meaning: 'The body is larger than 10 MB. For POST /v1/mcp/hook, treat this as a deny: the call was not checked. The bundled script and the Python package do.' },
       { status: '429', meaning: 'Too many requests from your IP address. VerifyWise allows 3000 requests a minute per IP on /v1 in production. The body is { "detail": "Too many requests from this IP, please slow down and retry" }, and RateLimit-* headers tell you when to retry.' },

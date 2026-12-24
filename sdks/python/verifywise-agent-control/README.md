@@ -29,7 +29,7 @@ Create an agent key in AI Gateway → Agent Control → Agent keys (the value st
 | `VW_GATEWAY_URL` | yes | | The URL you open VerifyWise at, e.g. `https://verifywise.example.com` (in local development the Vite dev server does not forward `/v1`, so use the backend, e.g. `http://localhost:3000`) |
 | `VW_AGENT_KEY` | yes | | Agent key, `sk-mcp-...` |
 | `VW_FAIL_MODE` | no | `open` | `open` runs the tool when the gateway can't decide; `closed` refuses it |
-| `VW_TIMEOUT` | no | `3` | Seconds per gateway request |
+| `VW_TIMEOUT` | no | `3` | Seconds per gateway request. A check gets 1 s more per 10 KB of arguments, up to 60 s. Connecting may take 3 s, or `VW_TIMEOUT` when that is shorter |
 | `VW_APPROVAL_WAIT` | no | `120` | Max seconds to wait for a human approval |
 | `VW_APPROVAL_FAIL_MODE` | no | `closed` | On approval timeout or expiry: `closed` refuses, `open` runs |
 
@@ -52,15 +52,16 @@ If the gateway URL or key is missing, the SDK logs a warning and applies `VW_FAI
 | `deny` | Doesn't run the tool. The model gets `Blocked by VerifyWise policy: <reason>` and the agent continues |
 | `approval_required` | Polls every 2 s for up to `VW_APPROVAL_WAIT`. Approved → runs. Denied → refusal. Expired or timed out → `VW_APPROVAL_FAIL_MODE` |
 | `rate_limited` | Applies `VW_FAIL_MODE`. A tool that runs has its result recorded on the gateway's `rate_limited` row |
-| Unreachable, timeout, HTTP 5xx or other non-200, unreadable reply | Applies `VW_FAIL_MODE` (default: run the tool). No result is recorded afterwards: the gateway has no record of the call to attach it to |
+| No connection, HTTP 5xx or other non-200, unreadable reply | Applies `VW_FAIL_MODE` (default: run the tool). No result is recorded afterwards: the gateway has no record of the call to attach it to |
 | HTTP 401 or 403 (agent key revoked, expired or invalid) | Always refuses, whatever `VW_FAIL_MODE` says, and logs an `ERROR`. The refusal reads `VerifyWise rejected the agent key (revoked, expired or invalid)` |
+| Timeout or lost connection after connecting, or HTTP 408 | Always refuses, whatever `VW_FAIL_MODE` says, and logs an `ERROR`: a call can be made slow to check. The refusal reads `the check did not finish in time or lost its connection`. If ordinary calls are refused this way, raise `VW_TIMEOUT` |
 | HTTP 400, 413 or 422 (the gateway, or a proxy in front of it, could not take the call, for example because it is too large) | Always refuses, whatever `VW_FAIL_MODE` says, and logs an `ERROR`. The refusal reads `the gateway could not read the tool call (HTTP 413)` |
 | Arguments JSON can't represent exactly | Always refuses, without contacting the gateway, and logs an `ERROR` (see below) |
 | An error inside the SDK itself | Always refuses (as if `VW_FAIL_MODE=closed`) and logs an `ERROR` with the traceback. A bug in the SDK is not a gateway outage, so it never opens the gate |
 
 To stop the agent instead of handing the model a refusal, pass `on_deny="raise"`; a refused call then raises `VerifyWiseDenied`.
 
-`VW_FAIL_MODE=open` exists so that a gateway outage doesn't stop your agent. It never covers a rejected key: revoking a key in VerifyWise stops every agent that uses it.
+`VW_FAIL_MODE=open` exists so that a gateway outage doesn't stop your agent. It covers a gateway that cannot be reached, not one that was reached and did not finish the check. A proxy in front of VerifyWise that gives up on a slow check answers 502 or 504, which does follow the fail mode, so give it a read timeout above 60 seconds. The fail mode never covers a rejected key: revoking a key in VerifyWise stops every agent that uses it.
 
 Tool arguments are sent to the gateway exactly as the tool gets them, so the guardrails check what actually runs. JSON-native values (dicts with string keys, lists and tuples, strings, finite numbers, booleans, `None`) go unchanged. Anything JSON can't represent exactly (a non-string key, a value that contains itself, a `datetime`, `Decimal`, `set`, `bytes`, NaN or any other object) is never converted: the call is refused with `arguments could not be sent to VerifyWise for checking`, whatever `VW_FAIL_MODE` says, and an `ERROR` is logged. Pass such values as strings or numbers if the tool should run.
 
