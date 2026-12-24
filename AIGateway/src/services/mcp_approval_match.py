@@ -9,7 +9,6 @@ are SHARED with the content-filter scanner
 can never diverge on what a pattern means or how they read a long command.
 """
 
-import json
 import logging
 from typing import Optional
 
@@ -23,7 +22,7 @@ from services.guardrail_service import (
     run_on_scan_thread,
 )
 from utils.mcp_tool_content import extract_scannable_content
-from utils.storable_json import storable
+from utils.pg_text import storable_json, storable_text
 
 logger = logging.getLogger("uvicorn")
 
@@ -34,9 +33,9 @@ def _serialize(arguments: dict) -> str:
     parts: list[str] = []
     for value in arguments.values():
         if isinstance(value, str):
-            parts.append(value)
+            parts.append(storable_text(value))
         elif isinstance(value, (dict, list)):
-            parts.append(json.dumps(value))
+            parts.append(storable_json(value))
     return "\n".join(parts)
 
 
@@ -92,7 +91,7 @@ async def check_require_approval(
                   )
                 ORDER BY created_at
             """),
-            {"org_id": org_id, "tool_name": storable(tool_name), "agent_key_id": agent_key_id},
+            {"org_id": org_id, "tool_name": storable_text(tool_name), "agent_key_id": agent_key_id},
         )
         rules = [dict(r) for r in result.mappings().fetchall()]
 

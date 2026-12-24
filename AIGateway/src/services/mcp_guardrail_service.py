@@ -27,8 +27,8 @@ from services.guardrail_service import (
     scan_text_async,
 )
 from utils.mcp_tool_content import extract_scannable_content
+from utils.pg_text import storable_json, storable_serialized, storable_text
 from utils.redis import get_redis, log_fail_open
-from utils.storable_json import storable
 
 logger = logging.getLogger("uvicorn")
 
@@ -156,13 +156,16 @@ async def scan_tool_input(
 def _flatten_arguments(arguments: dict) -> str:
     """The text the input scan reads: top-level strings as they are, nested
     objects and lists as JSON, one per line. Other top-level values are not
-    scanned (the MCP proxy's masking checks numbers, see _MaskWalk)."""
+    scanned (the MCP proxy's masking checks numbers, see _MaskWalk).
+
+    As the audit log stores them (utils.pg_text): a NUL must not hide from a
+    rule what the stored row then shows."""
     text_parts: list[str] = []
     for value in arguments.values():
         if isinstance(value, str):
-            text_parts.append(value)
+            text_parts.append(storable_text(value))
         elif isinstance(value, (dict, list)):
-            text_parts.append(json.dumps(value))
+            text_parts.append(storable_json(value))
     return "\n".join(text_parts)
 
 
@@ -211,7 +214,7 @@ async def load_input_rules(
                   )
                 ORDER BY created_at
             """),
-            {"org_id": org_id, "tool_name": storable(tool_name), "agent_key_id": agent_key_id},
+            {"org_id": org_id, "tool_name": storable_text(tool_name), "agent_key_id": agent_key_id},
         )
         mcp_rules = [dict(r) for r in rules_result.mappings().fetchall()]
 
@@ -319,7 +322,10 @@ class _MaskWalk:
     what is left in it, and checks every object key. Raises ArgumentNameMatch
     at the first key a mask rule matches, _Leftover at the first mask match
     that is still in a value, and GuardrailScanError when a rule cannot be
-    checked. masked_by is the first rule that replaced something."""
+    checked. masked_by is the first rule that replaced something.
+
+    Strings and keys are checked as the audit log stores them (storable_text).
+    One without a match comes back as it was sent, for the tool."""
 
     def __init__(self, rules: list[dict], settings: dict, injection_rule: Optional[dict]):
         self.rules = rules
@@ -340,22 +346,24 @@ class _MaskWalk:
         return [d for d in found if d.end > d.start]
 
     def string(self, value: str) -> str:
-        found = self._mask_detections(value)
-        masked, written = apply_mask_with_spans(value, found, self.settings)
-        if written:
-            if self.masked_by is None:
-                self.masked_by = found[0].guardrail_id
-            # Re-check the masked string; a match inside a placeholder this
-            # masking wrote is not a leftover, any other match is.
-            left = next(
-                (
-                    d for d in self._mask_detections(masked)
-                    if not any(a <= d.start and d.end <= b for a, b in written)
-                ),
-                None,
-            )
-            if left is not None:
-                raise _Leftover(left.guardrail_id)
+        stored = storable_text(value)
+        found = self._mask_detections(stored)
+        masked, written = apply_mask_with_spans(stored, found, self.settings)
+        if not written:
+            return value
+        if self.masked_by is None:
+            self.masked_by = found[0].guardrail_id
+        # Re-check the masked string; a match inside a placeholder this
+        # masking wrote is not a leftover, any other match is.
+        left = next(
+            (
+                d for d in self._mask_detections(masked)
+                if not any(a <= d.start and d.end <= b for a, b in written)
+            ),
+            None,
+        )
+        if left is not None:
+            raise _Leftover(left.guardrail_id)
         return masked
 
     def value(self, value):
@@ -363,7 +371,7 @@ class _MaskWalk:
             return self.string(value)
         if isinstance(value, dict):
             for key in value:
-                found = self._mask_detections(str(key))
+                found = self._mask_detections(storable_text(str(key)))
                 if found:
                     raise ArgumentNameMatch(found[0].guardrail_id)
             return {k: self.value(v) for k, v in value.items()}
@@ -656,6 +664,8 @@ async def mask_result_text(
     Fails closed: a rule that could not be checked raises GuardrailScanError
     (and a database error propagates), so the caller stores nothing rather
     than the raw text."""
+    # The rules see the text as it is stored.
+    blob = storable_serialized(blob) if blob else blob
     if not blob or not blob.strip():
         return clean_cut(blob, [], max_chars, max_bytes, was_cut) if blob else blob
     transformed_rules, guardrail_settings = await _load_result_rules(org_id, agent_key_id)

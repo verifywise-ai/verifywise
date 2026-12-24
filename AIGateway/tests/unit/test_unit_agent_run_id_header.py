@@ -98,4 +98,4 @@ async def test_an_approval_request_can_store_any_arguments(monkeypatch):
     with pytest.raises(RuntimeError):
         await mcp_approvals.create_approval_request(1, {"tool_name": "t", "arguments": {"a": "b\x00"}})
 
-    assert any("ufffd" in str(value) and "u0000" not in str(value) for value in executed[0].values())
+    assert executed[0]["arguments"] == '{"a": "b"}'

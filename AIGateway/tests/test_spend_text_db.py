@@ -13,6 +13,8 @@ import os
 import secrets
 import sys
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import text
@@ -24,8 +26,8 @@ pytest.importorskip("asyncpg")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from crud import mcp_approvals, mcp_audit, mcp_runs  # noqa: E402
-from routers import proxy  # noqa: E402
-from services import mcp_audit_service, proxy_service, spend_writer  # noqa: E402
+from routers import mcp_hook, mcp_proxy, proxy  # noqa: E402
+from services import mcp_approval_match, mcp_audit_service, mcp_guardrail_service, proxy_service, spend_writer  # noqa: E402
 from utils.agent_run_id import approval_tool_name, storable_run_id  # noqa: E402
 from utils.mcp_arguments import hash_arguments  # noqa: E402
 
@@ -65,7 +67,10 @@ async def db(monkeypatch):
             async with AsyncSession(connection, join_transaction_mode="create_savepoint") as session:
                 yield session
 
-        for module in (proxy_service, spend_writer, mcp_audit_service, mcp_audit, mcp_approvals, mcp_runs):
+        for module in (
+            proxy_service, spend_writer, mcp_audit_service, mcp_audit, mcp_approvals, mcp_runs,
+            mcp_guardrail_service, mcp_approval_match,
+        ):
             monkeypatch.setattr(module, "get_db", get_db)
         monkeypatch.setattr(proxy.budget_alerts, "after_spend", lambda *_args: None)
         try:
@@ -417,3 +422,146 @@ async def test_an_approval_is_never_that_of_a_call_with_a_similar_name_or_text(d
     assert await approved("n" * 251, sent) is None
     for other in ({"path": sent["path"] + "b"}, {"path": sent["path"] + "\x00"}, {"path": sent["path"] + "\u200b"}):
         assert await approved("n" * 250, other) is None
+
+
+# ─── Rules see the text that is stored ───────────────────────────────────────
+
+HALF = "\ud83d"
+HIDDEN = ["TCK\x00-4821", f"code{HALF}4821"]  # stored as TCK-4821 and code?4821
+
+
+@pytest.fixture
+async def agent(db, call, monkeypatch):
+    """Both endpoints for an agent key, with real rules and a real log. The
+    upstream answers with .result and keeps what it was sent in .sent."""
+    org = call["organization_id"]
+    key = await db.scalar(text(
+        "INSERT INTO ai_gateway_mcp_agent_keys (organization_id, key_hash, key_prefix, name) "
+        "VALUES (:org, 'spend-text-agent', 'sk-mcp-test', 'k') RETURNING id"
+    ), {"org": org})
+    state = SimpleNamespace(org=org, key=key, sent=[], result="ok")
+
+    async def forward(**kwargs):
+        state.sent.append(kwargs["arguments"])
+        return {"content": [{"type": "text", "text": state.result}]}, None
+
+    async def rule(action, pattern, kind="content_filter"):
+        await db.execute(text(
+            "INSERT INTO ai_gateway_mcp_guardrail_rules (organization_id, name, rule_type, action, config, scope, is_active) "
+            "VALUES (:org, 'r', :kind, :action, CAST(:config AS jsonb), 'tool_input', true)"
+        ), {"org": org, "kind": kind, "action": action, "config": json.dumps({"type": "regex", "pattern": pattern})})
+
+    async def last_row():
+        return (await db.execute(text(
+            "SELECT * FROM ai_gateway_mcp_audit_logs WHERE organization_id = :org ORDER BY id DESC LIMIT 1"
+        ), {"org": org})).mappings().one()
+
+    def request(body):
+        return SimpleNamespace(json=AsyncMock(return_value=body), headers={"mcp-session-id": "s"})
+
+    async def hook(arguments, tool_name="Bash"):
+        response = await mcp_hook.mcp_hook(request(
+            {"tool_name": tool_name, "arguments": arguments, "session_id": "s", "tool_use_id": "u"}
+        ))
+        return json.loads(response.body)
+
+    async def report(tool_response):
+        await mcp_hook.mcp_hook_result(request(
+            {"tool_name": "Bash", "session_id": "s", "tool_use_id": "u", "tool_response": tool_response}
+        ))
+
+    async def proxied(arguments):
+        response = await mcp_proxy.mcp_jsonrpc(request({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "search", "arguments": arguments},
+        }))
+        if response.background is not None:
+            await response.background()
+        return json.loads(response.body)
+
+    agent_key = {
+        "id": key, "organization_id": org, "name": "k", "allowed_tools": [], "blocked_tools": [],
+        "rate_limit_rpm": None, "enforcement_mode": "enforce",
+    }
+    tool = {"id": 1, "tool_name": "search", "server_id": None, "url": "http://upstream", "input_schema": None}
+    breaker = SimpleNamespace(
+        is_open=AsyncMock(return_value=False), record_success=AsyncMock(), record_failure=AsyncMock(),
+    )
+    for module in (mcp_hook, mcp_proxy):
+        monkeypatch.setattr(module, "extract_agent_key", AsyncMock(return_value=agent_key))
+        monkeypatch.setattr(module, "enforce_mcp_rate_limits", AsyncMock())
+        monkeypatch.setattr(module, "notify_approval_pending", AsyncMock())
+    for name, fake in {
+        "resolve_tool": AsyncMock(return_value=tool), "definition_block": lambda _tool: None,
+        "definition_refusal": lambda *_args: None, "check_arguments": AsyncMock(return_value=None),
+        "forward_tool_call": forward, "CircuitBreaker": breaker, "check_anomaly": AsyncMock(return_value=False),
+        "get_backend_session": AsyncMock(return_value=None), "set_backend_session": AsyncMock(),
+        "_key_roles": AsyncMock(return_value=[]), "tool_access_denial": lambda *_args: None,
+    }.items():
+        monkeypatch.setattr(mcp_proxy, name, fake)
+    state.rule, state.last_row, state.hook, state.report, state.proxied = rule, last_row, hook, report, proxied
+    return state
+
+
+@pytest.mark.parametrize("value", HIDDEN)
+async def test_the_proxy_stores_and_forwards_masked_values(agent, value):
+    await agent.rule("mask", r"TCK-\d+|code\?\d+")
+    agent.result = "found " + value.replace(HALF, "\\ud83d")  # a reply cannot hold half a pair
+    assert "result" in await agent.proxied({"q": f"see {value}", "other": "a\x00b"})
+    assert agent.sent == [{"q": "see [REDACTED]", "other": "a\x00b"}]
+    row = await agent.last_row()
+    assert row["arguments"] == {"q": "see [REDACTED]", "other": "ab"}
+    assert row["result_summary"] == "found [REDACTED]"
+
+
+@pytest.mark.parametrize("value", HIDDEN)
+@pytest.mark.parametrize("wrap", [
+    lambda v: {"a": [f"x {v}"]}, lambda v: f"x {v}", lambda v: {"a": json.dumps({"b": v})}, lambda v: {v: 1},
+], ids=["nested", "text", "JSON in a text", "name"])
+async def test_a_reported_result_is_stored_masked(db, agent, value, wrap):
+    await agent.hook({"command": "ls"})
+    await agent.rule("mask", r"TCK-\d+|code\?\d+")
+    await agent.report(wrap(value))
+    stored = json.dumps((await agent.last_row())["result_response"])
+    assert "[REDACTED]" in stored and "4821" not in stored
+
+
+@pytest.mark.parametrize("value", HIDDEN)
+async def test_a_block_rule_stops_the_call_on_both_ways(agent, value):
+    await agent.rule("block", r"TCK-\d+|code\?\d+")
+    assert (await agent.hook({"command": value}))["decision"] == "deny"
+    assert (await agent.last_row())["result_status"] == "blocked"
+    assert "Blocked by guardrail" in (await agent.proxied({"q": [value]}))["error"]["message"]
+    assert agent.sent == []
+
+
+@pytest.mark.parametrize("value", HIDDEN)
+async def test_an_approval_belongs_to_the_arguments_as_they_were_sent(db, agent, value):
+    await agent.rule("block", r"TCK-\d+|code\?\d+", kind="require_approval")
+    clean = value.replace("\x00", "").replace(HALF, "?")
+    first = await agent.hook({"command": value})
+    assert first["decision"] == "approval_required"
+    request = (await db.execute(text(
+        "SELECT arguments, arguments_hash FROM ai_gateway_mcp_approval_requests WHERE id = :id"
+    ), {"id": first["approval_id"]})).mappings().one()
+    assert request["arguments"] == {"command": clean}
+    assert request["arguments_hash"] == hash_arguments({"command": value})
+    await db.execute(text(
+        "UPDATE ai_gateway_mcp_approval_requests SET status = 'approved' WHERE id = :id"
+    ), {"id": first["approval_id"]})
+    assert (await agent.hook({"command": value}))["decision"] == "allow"
+    second = await agent.hook({"command": clean})
+    assert second["decision"] == "approval_required" and second["approval_id"] != first["approval_id"]
+
+
+async def test_an_ordinary_call_is_decided_and_stored_as_before(agent):
+    await agent.rule("mask", r"TCK-\d+")
+    sent = {"q": "Zürich \U0001f600 C:\\u0000", "n": [1, 2.5, None, {"é": "a\nb"}]}
+    agent.result = "Zürich \U0001f600 a\\b"
+    assert "result" in await agent.proxied(sent)
+    assert agent.sent == [sent]
+    row = await agent.last_row()
+    assert (row["arguments"], row["result_summary"], row["result_status"]) == (sent, agent.result, "success")
+    assert (await agent.hook(sent))["decision"] == "allow"
+    await agent.report({"out": [agent.result, 1.5, None]})
+    row = await agent.last_row()
+    assert (row["arguments"], row["result_response"]) == (sent, {"out": [agent.result, 1.5, None]})

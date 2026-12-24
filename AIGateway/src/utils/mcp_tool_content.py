@@ -16,6 +16,8 @@ using the full arguments (the path is part of a call's identity and record).
 
 from typing import Any
 
+from utils.pg_text import storable_value
+
 # tool_name -> list of argument keys whose values are "written content".
 # Hardcoded: covers the file-write tools coding agents expose today.
 # To gate a new write-like tool, add its tool_name -> written-content field(s)
@@ -26,6 +28,12 @@ FILE_WRITE_CONTENT_FIELDS: dict[str, list[str]] = {
     "Edit": ["new_string"],
     "NotebookEdit": ["new_source"],
 }
+
+
+def _as_text(value: Any) -> str:
+    # str() writes a NUL inside a list or an object as an escape, which no rule
+    # would see through.
+    return value if isinstance(value, str) else str(storable_value(value))
 
 
 def extract_scannable_content(tool_name: str, arguments: dict) -> dict:
@@ -58,7 +66,7 @@ def extract_scannable_content(tool_name: str, arguments: dict) -> dict:
         if isinstance(edits, list):
             for edit in edits:
                 if isinstance(edit, dict) and "new_string" in edit:
-                    new_strings.append(str(edit["new_string"]))
+                    new_strings.append(_as_text(edit["new_string"]))
         if not new_strings:
             return {}  # no written content -> nothing to scan
         # Raw concatenation, mirroring how Write/Edit content is scanned.
@@ -71,4 +79,4 @@ def extract_scannable_content(tool_name: str, arguments: dict) -> dict:
 
     # Coerce to str so a non-string written value (None/int) is still scanned,
     # not silently dropped by the scanner's str-only serialization.
-    return {k: str(arguments[k]) for k in fields if k in arguments}
+    return {k: _as_text(arguments[k]) for k in fields if k in arguments}

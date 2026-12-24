@@ -55,6 +55,7 @@ from services.mcp_monitor import (
 from services.mcp_proxy_service import extract_agent_key, enforce_mcp_rate_limits, tool_acl_violation
 from utils.agent_run_id import approval_tool_name
 from utils.mcp_arguments import hash_arguments
+from utils.pg_text import storable_serialized
 from utils.notifications import notify_approval_pending
 from utils.rate_limit import RateLimiterUnavailable
 
@@ -476,8 +477,9 @@ async def mcp_hook_result(request: Request):
         raise HTTPException(status_code=400, detail="tool_name must be a non-empty string")
 
     # ensure_ascii=False so rules match non-ASCII text as written, not as
-    # \uXXXX escapes.
-    serialized = json.dumps(tool_response, ensure_ascii=False) if tool_response is not None else "{}"
+    # \uXXXX escapes. Without NUL, which no row can hold: the rules see the
+    # text as it is stored.
+    serialized = storable_serialized(json.dumps(tool_response, ensure_ascii=False)) if tool_response is not None else "{}"
     truncated = len(serialized.encode("utf-8")) > MCP_RESULT_CAP_BYTES
     # Only a window a little longer than MCP_RESULT_CAP_BYTES is masked, then
     # cut to the cap at the last whitespace or placeholder end, so a value that

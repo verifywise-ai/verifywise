@@ -17,6 +17,12 @@ _ESCAPE = re.compile(
     r"(\\\\|\\ud[89ab][0-9a-f]{2}\\ud[c-f][0-9a-f]{2})|(\\u0000)|\\ud[89a-f][0-9a-f]{2}"
 )
 
+# The same in a text that may be JSON, or hold JSON in a string: behind any
+# number of backslashes.
+_ESCAPE_AT_ANY_DEPTH = re.compile(
+    r"(?<!\\)(\\++)(?:(ud[89ab][0-9a-f]{2}\\++ud[c-f][0-9a-f]{2})|(u0000)|ud[89a-f][0-9a-f]{2})", re.IGNORECASE
+)
+
 
 def storable_text(value: Any) -> Any:
     """A string without NUL and with "?" for half a pair. Two halves that belong
@@ -37,6 +43,30 @@ def storable_json(value: Any) -> str:
     if "\\u0000" not in encoded and "\\ud" not in encoded:
         return encoded
     return _ESCAPE.sub(lambda m: m[1] or ("" if m[2] else "?"), encoded)
+
+
+def storable_value(value: Any) -> Any:
+    """A JSON value as it comes back from a jsonb column; the value itself when
+    there is nothing to replace."""
+    encoded = json.dumps(value)
+    cleaned = storable_json(value)
+    return value if cleaned == encoded else json.loads(cleaned)
+
+
+def storable_serialized(value: str) -> str:
+    """storable_text for a text that may be JSON: NUL and half a pair written as
+    an escape go too, and valid JSON stays valid."""
+    value = storable_text(value)
+    return _ESCAPE_AT_ANY_DEPTH.sub(_without_escape, value) if "\\u" in value.lower() else value
+
+
+def _without_escape(match: re.Match) -> str:
+    backslashes, pair, nul = match.groups()
+    if pair:
+        return match[0]
+    # An odd one begins the escape, and the pairs before it are backslashes of the text.
+    kept = backslashes[1:] if len(backslashes) % 2 else ""
+    return kept if nul else kept + "?"
 
 
 def _finite(value: Any) -> Any:

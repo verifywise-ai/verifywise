@@ -84,4 +84,4 @@ async def test_rules_load_for_a_name_postgres_refuses(monkeypatch, module, load)
     with pytest.raises(RuntimeError):
         await load("a\x00b")
 
-    assert seen == ["a\ufffdb"]
+    assert seen == ["ab"]
