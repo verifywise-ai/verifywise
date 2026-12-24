@@ -28,6 +28,7 @@ what the AI *does* (tool calls).
 
 ```
 extract_agent_key (sk-mcp-*)                    -- shared with the proxy
+  → malformed_call                              -- tool name, argument names, numbers → deny
   → tool lists (only if apply_tool_lists_to_hook) -- key's allowed_tools / blocked_tools; violation → deny
   → scan_tool_input(field_aware=True)           -- guardrail scan; block/mask → deny
   → check_require_approval                      -- hook-only; match → create/reuse approval
@@ -40,6 +41,13 @@ extract_agent_key (sk-mcp-*)                    -- shared with the proxy
 for enforce and monitor keys alike, whatever `RATE_LIMIT_FAIL_MODE` says (it calls
 `enforce_mcp_rate_limits(..., fail_open=False)`). It must not answer `rate_limited` or a
 non-200: adapters let the command run on both.
+
+**When a check fails** for any other reason (an error while the call is evaluated, approved or
+answered), the hook answers `{"decision": "deny", "reason": "internal error during adjudication"}`
+with HTTP 200 and writes an `error` row without the arguments. If that row fails as well, the
+answer stays a deny and only the type of the error is logged. A monitor-only key's failed check is
+recorded as `would_block` and the call goes on. The proxy answers -32603 for either kind of key,
+audits `error` and does not forward the call.
 
 For a **monitor-only** key (see *Monitor-only mode* below) the flow is different: the tool
 lists (when opted in), the guardrail scan and `check_require_approval` all run (no early
@@ -332,10 +340,9 @@ took) lands in `ai_gateway_mcp_audit_logs`. Run correlation joins them into one 
   Only `agent_run_id` changes; `session_id` stays the MCP session.
 - Ids over 128 characters (the width of `session_id`) or with control characters are stored as
   their SHA-256 (`storable_run_id`), since a row PostgreSQL refuses is a lost log entry. That
-  covers `tool_use_id` too, and tool names are cut to 255 characters in the log. An approval is
-  stored and looked up under `approval_tool_name`: a name that does not fit becomes its start
-  and the SHA-256 of the whole name, so two tools never share an approval. The
-  Python SDK does the same (`session.safe_run_id`), so both sides agree on the run.
+  covers `tool_use_id` too. The Python SDK does the same (`session.safe_run_id`), so both sides
+  agree on the run. `get_run` finds a run by the id as sent, by its SHA-256, and rows written
+  before with the whole id. For tool names see *Tool name of a call*.
 
 **Storage.** `agent_run_id` (nullable `TEXT`) is added to both `ai_gateway_spend_logs` and
 `ai_gateway_mcp_audit_logs` in migration `a0008`. A reserved nullable `agent_run_path` column
@@ -399,15 +406,40 @@ blocking. `_text_scan_rules` sets `"unlisted_entity_action": "rule"` on the MCP 
 to `_scan_pii`; LLM gateway rules (chat completions) do not set it and keep masking unlisted
 entities, unchanged.
 
-**NUL and half a surrogate pair** (`utils/pg_text.py`; PostgreSQL stores neither). A call with
-one in an argument name, at any depth, is refused before the rules, the approval and the tool
-(`malformed_name_refusal`): without the character two names could become one. The answer and the
-audit row say how many names, not which, and the row has no arguments; a monitor-only key records
-it as `would_block`. In a value the rules check the text as sent and as stored (`scanned_forms`,
-`_detect_in_both`); a match in either counts, and a masked value goes on to the tool as it is
-stored. The approval request shows the character written out (`\u0000`), and its hash is of the
-original arguments. In a tool result, names that become the same one are numbered
-(`distinct_names`).
+**Malformed calls** (`malformed_call`, `utils/pg_text.py`) are refused before the rules, the
+approval and the tool, because an approver would see something else than the tool gets:
+
+- the tool name holds a NUL or half of a surrogate pair (PostgreSQL stores neither, and without
+  the character it could be another name). The audit row has the converted name (see *Tool name of
+  a call* below);
+- an argument name, at any depth, holds such a character. The answer and the row say how many
+  names, not which, and the row has no arguments;
+- an argument, at any depth, is `NaN`, `Infinity` or a number too large for 64 bit readers
+  (`1e999`): it would be shown as null. The row has no arguments;
+- on the hook, the call cannot be read at all: nested deeper than the JSON parser goes (about
+  10,000 levels) or a number of more than 4,300 digits. The row's tool is `unknown`.
+
+The hook answers `deny` (HTTP 200) and the proxy -32003, both audited as `blocked`. A monitor-only
+key records `would_block` and the call goes on, except on the proxy for a malformed tool name,
+which no tool can have. The hook takes half a surrogate pair from the body itself:
+`InvalidUnicodeMiddleware`, whose 400 would let adapters run the command, leaves its path out. On
+`/v1/mcp` it lets only a call with one in the tool name through, to be audited; one elsewhere gets
+the JSON-RPC parse error.
+
+**Tool name of a call** (`shown_tool_name`, `utils/agent_run_id.py`). A name that is over 255
+characters, holds such a character or already looks converted becomes its first 180 characters,
+`... (` and the SHA-256 of the whole name. The hook and the proxy convert it once, when the call
+comes in, and the approval, the audit row, the notification and every message use the result: two
+different names never share an approval. Nothing converts it again, because that would give another
+name. `applies_to_tools` and `blocked_tools` match the name as sent and as shown;
+`allowed_tools` do not take a sent name that looks converted. The log's `tool_name` filter finds
+both. The proxy forwards the registered name.
+
+**NUL and half a surrogate pair in a value.** The rules check the text as sent and as stored
+(`scanned_forms`, `_detect_in_both`); a match in either counts, and a masked value goes on to
+the tool as it is stored. The approval request shows the character as `<U+0000>` or `<U+D83D>`,
+also next to a masked value (`CallMasking.arguments_to_review`), and its hash is of the original
+arguments. In a tool result, names that become the same one are numbered (`distinct_names`).
 
 **Stored arguments on the hook.** The hook never forwards a call, but its audit rows and approval
 requests store the arguments masked with the same `CallMasking` as the proxy (null when they

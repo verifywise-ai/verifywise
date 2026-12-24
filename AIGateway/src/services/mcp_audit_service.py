@@ -9,7 +9,7 @@ from typing import Optional
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from database.db import get_db
-from utils.agent_run_id import approval_tool_name, storable_run_id
+from utils.agent_run_id import storable_run_id
 from utils.pg_text import error_name, storable_json, storable_text
 
 logger = logging.getLogger("uvicorn")
@@ -67,7 +67,6 @@ async def log_tool_call(
     """
     session_id = storable_run_id(session_id)
     tool_use_id = storable_run_id(tool_use_id)
-    tool_name = approval_tool_name(tool_name)
     agent_run_id = storable_run_id(agent_run_id) or session_id
     try:
         async with get_db() as db:

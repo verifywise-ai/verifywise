@@ -102,7 +102,7 @@ async def extract_agent_key(request: Request) -> dict:
 
 # ─── Tool ACL Enforcement ──────────────────────────────────────────────────
 
-from utils.acl import matches_acl
+from utils.agent_run_id import is_listed_tool
 
 
 def tool_acl_violation(agent_key: dict, tool_name: str) -> Optional[str]:
@@ -111,11 +111,11 @@ def tool_acl_violation(agent_key: dict, tool_name: str) -> Optional[str]:
     Returns why the tool is not permitted, or None when it is.
     """
     allowed_tools = agent_key.get("allowed_tools") or []
-    if allowed_tools and not matches_acl(tool_name, allowed_tools):
+    if allowed_tools and not is_listed_tool(tool_name, allowed_tools, to_allow=True):
         return f"Agent key does not allow tool: {tool_name}"
 
     blocked_tools = agent_key.get("blocked_tools") or []
-    if blocked_tools and matches_acl(tool_name, blocked_tools):
+    if blocked_tools and is_listed_tool(tool_name, blocked_tools, to_allow=False):
         return f"Agent key blocks tool: {tool_name}"
 
     return None

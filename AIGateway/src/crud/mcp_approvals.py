@@ -11,7 +11,6 @@ def _text(sql: str):
 from database.db import get_db
 from crud.mcp_audit import DECISION_STATUSES
 from services.mcp_audit_service import _cap_arguments
-from utils.agent_run_id import approval_tool_name
 from utils.pg_text import marked_json
 
 
@@ -82,7 +81,7 @@ async def create_approval_request(org_id: int, data: dict) -> dict:
                 "org_id": org_id,
                 "agent_key_id": data.get("agent_key_id"),
                 "tool_id": data.get("tool_id"),
-                "tool_name": approval_tool_name(data["tool_name"]),
+                "tool_name": data["tool_name"],
                 "arguments": arguments_json,
                 "arguments_hash": data.get("arguments_hash"),
                 "expires_at": data.get("expires_at"),
@@ -213,7 +212,7 @@ async def get_pending_request(
             {
                 "org_id": org_id,
                 "agent_key_id": agent_key_id,
-                "tool_name": approval_tool_name(tool_name),
+                "tool_name": tool_name,
                 "arguments_hash": arguments_hash,
                 **_tool_id_param(native, tool_id),
             },
@@ -255,7 +254,7 @@ async def get_approved_request(
             {
                 "org_id": org_id,
                 "agent_key_id": agent_key_id,
-                "tool_name": approval_tool_name(tool_name),
+                "tool_name": tool_name,
                 "arguments_hash": arguments_hash,
                 **_tool_id_param(native, tool_id),
             },
@@ -301,7 +300,7 @@ async def get_active_request(
             {
                 "org_id": org_id,
                 "agent_key_id": agent_key_id,
-                "tool_name": approval_tool_name(tool_name),
+                "tool_name": tool_name,
                 "arguments_hash": arguments_hash,
             },
         )

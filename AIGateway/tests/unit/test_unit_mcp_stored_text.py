@@ -203,5 +203,5 @@ def test_names_that_become_the_same_one_are_kept_apart():
 
 def test_a_reviewer_sees_what_the_log_leaves_out():
     value = {"q": f"rm\x00 {HALF} \\u0000 \U0001f600", "n": float("nan")}
-    assert json.loads(pg_text.marked_json(value)) == {"q": "rm\\u0000 \\ud83d \\u0000 \U0001f600", "n": None}
+    assert json.loads(pg_text.marked_json(value)) == {"q": "rm<U+0000> <U+D83D> \\u0000 \U0001f600", "n": None}
     assert pg_text.marked_json(ORDINARY) == json.dumps(ORDINARY)

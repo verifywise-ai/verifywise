@@ -16,7 +16,9 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
+from fastapi import FastAPI
 from sqlalchemy import text
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -26,9 +28,10 @@ pytest.importorskip("asyncpg")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from crud import mcp_approvals, mcp_audit, mcp_runs  # noqa: E402
+from middlewares.invalid_unicode import InvalidUnicodeMiddleware  # noqa: E402
 from routers import mcp_hook, mcp_proxy, proxy  # noqa: E402
 from services import mcp_approval_match, mcp_audit_service, mcp_guardrail_service, proxy_service, spend_writer  # noqa: E402
-from utils.agent_run_id import approval_tool_name, storable_run_id  # noqa: E402
+from utils.agent_run_id import approval_tool_name, shown_tool_name, storable_run_id  # noqa: E402
 from utils.mcp_arguments import hash_arguments  # noqa: E402
 
 DB_NAME = os.getenv("LOG_SEALS_TEST_DB_NAME")
@@ -321,10 +324,10 @@ BAD_ARGUMENTS = json.loads('{"a\\u0000b\\ud83dc": ["a\\u0000b\\ud83dc", NaN, {"x
 GOOD_ARGUMENTS = {GOOD: [GOOD, None, {"x": None}]}
 
 
-async def _tool_call(org, **fields):
+async def _tool_call(org, tool_name="t", **fields):
     return await mcp_audit_service.log_tool_call(**{
         **dict(
-            organization_id=org, agent_key_id=None, server_id=None, tool_name="t", arguments={},
+            organization_id=org, agent_key_id=None, server_id=None, tool_name=shown_tool_name(tool_name), arguments={},
             result_status="success", result_summary=None, is_error=False, latency_ms=1,
         ), **fields,
     })
@@ -445,11 +448,11 @@ async def agent(db, call, monkeypatch):
         state.sent.append(kwargs["arguments"])
         return {"content": [{"type": "text", "text": state.result}]}, None
 
-    async def rule(action, pattern, kind="content_filter"):
+    async def rule(action, pattern, kind="content_filter", tools=None):
         await db.execute(text(
-            "INSERT INTO ai_gateway_mcp_guardrail_rules (organization_id, name, rule_type, action, config, scope, is_active) "
-            "VALUES (:org, 'r', :kind, :action, CAST(:config AS jsonb), 'tool_input', true)"
-        ), {"org": org, "kind": kind, "action": action, "config": json.dumps({"type": "regex", "pattern": pattern})})
+            "INSERT INTO ai_gateway_mcp_guardrail_rules (organization_id, name, rule_type, action, config, scope, is_active, "
+            "applies_to_tools) VALUES (:org, 'r', :kind, :action, CAST(:config AS jsonb), 'tool_input', true, :tools)"
+        ), {"org": org, "tools": tools, "kind": kind, "action": action, "config": json.dumps({"type": "regex", "pattern": pattern})})
 
     async def last_row():
         return (await db.execute(text(
@@ -546,7 +549,7 @@ async def test_an_approval_belongs_to_the_arguments_as_they_were_sent(db, agent,
         "SELECT arguments, arguments_hash FROM ai_gateway_mcp_approval_requests WHERE id = :id"
     ), {"id": first["approval_id"]})).mappings().one()
     # Shown with what the log leaves out.
-    assert request["arguments"] == {"command": value.replace("\x00", r"\u0000").replace(HALF, r"\ud83d")}
+    assert request["arguments"] == {"command": value.replace("\x00", "<U+0000>").replace(HALF, "<U+D83D>")}
     assert request["arguments_hash"] == hash_arguments({"command": value})
     await db.execute(text(
         "UPDATE ai_gateway_mcp_approval_requests SET status = 'approved' WHERE id = :id"
@@ -686,3 +689,345 @@ async def test_a_value_across_the_cap_is_still_stored_masked(agent):
     await agent.report(("word " * cap)[: cap - 15] + CARD + " end" * 500)
     raw = (await agent.last_row())["result_response"]["_raw"]
     assert raw.rstrip().endswith("[REDACTED]") and len(raw) > cap - 30
+
+
+# ─── Calls the hook must answer, over HTTP ───────────────────────────────────
+
+HOOK, PROXY = "/v1/mcp/hook", "/v1/mcp"
+FAILED = "internal error during adjudication"
+
+
+@pytest.fixture
+async def http(db, agent):
+    """agent, asked over HTTP with a raw body, behind the check for invalid text."""
+    app = FastAPI()
+    app.add_middleware(InvalidUnicodeMiddleware)
+    app.include_router(mcp_hook.router)
+    app.include_router(mcp_proxy.router)
+
+    async def rows():
+        return (await db.execute(text(
+            "SELECT * FROM ai_gateway_mcp_audit_logs WHERE organization_id = :org ORDER BY id"
+        ), {"org": agent.org})).mappings().all()
+
+    async def requests():
+        return (await db.execute(text(
+            "SELECT arguments FROM ai_gateway_mcp_approval_requests WHERE organization_id = :org"
+        ), {"org": agent.org})).scalars().all()
+
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://gateway") as client:
+
+        async def post(path, body):
+            """The answer and the one audit row of the call."""
+            before = len(await rows())
+            response = await client.post(path, content=body, headers={"content-type": "application/json"})
+            assert response.status_code == 200, response.text
+            new = (await rows())[before:]
+            assert len(new) == 1
+            return response.json(), new[0]
+
+        async def hook(arguments, tool_name='"Bash"'):
+            return await post(HOOK, f'{{"tool_name": {tool_name}, "arguments": {arguments}, "session_id": "s"}}')
+
+        async def proxied(arguments, tool_name='"search"', id="1"):
+            return await post(PROXY, (
+                f'{{"jsonrpc": "2.0", "id": {id}, "method": "tools/call", '
+                f'"params": {{"name": {tool_name}, "arguments": {arguments}}}}}'
+            ))
+
+        agent.client, agent.post, agent.requests = client, post, requests
+        agent.http_hook, agent.http_proxied = hook, proxied
+        yield agent
+
+
+def _deep(depth, inner):
+    return '{"a": ' + "[" * depth + inner + "]" * depth + "}"
+
+
+INNER = {
+    "value": '"secret"', "name": '{"secret": 1}',
+    "value and number": '"secret", 1e999', "name and number": '{"secret": 1e999}',
+}
+
+
+@pytest.mark.parametrize("mode", ["enforce", "monitor"])
+@pytest.mark.parametrize("rule", ["block", "require_approval", None])
+@pytest.mark.parametrize("inner", INNER)
+@pytest.mark.parametrize("depth", [100, 990, 3000])
+async def test_a_deeply_nested_call_is_decided(http, depth, inner, rule, mode):
+    http.agent_key["enforcement_mode"] = mode
+    await http.rule("mask", "zzz")
+    if rule:
+        await http.rule("block", "secret", kind="content_filter" if rule == "block" else rule)
+    answer, row = await http.http_hook(_deep(depth, INNER[inner]))
+    enforced = {"block": ("deny", "blocked"), None: ("allow", "success"),
+                "require_approval": ("approval_required", "approval_required")}[rule]
+    if "number" in inner:
+        enforced = ("deny", "blocked")
+        assert "1 number in the arguments is NaN, infinite or too large" in str(answer)
+        assert row["arguments"] == {}
+    if mode == "enforce":
+        assert (answer["decision"], row["result_status"]) == enforced
+    else:
+        recorded = {"deny": "would_block", "approval_required": "would_need_approval", "allow": "success"}
+        assert (answer["decision"], row["result_status"]) == ("allow", recorded[enforced[0]])
+    assert len(await http.requests()) == (mode == "enforce" and enforced[0] == "approval_required")
+
+
+NUMBERS = ["NaN", "Infinity", "-Infinity", "1e999", "-1e999", "1" + "0" * 400]
+
+
+@pytest.mark.parametrize("number", NUMBERS, ids=lambda n: n[:9])
+@pytest.mark.parametrize("wrap", ['{"n": %s}', '{"a": [{"b": %s}]}'])
+async def test_a_number_json_does_not_have_is_refused(http, number, wrap):
+    await http.rule("block", "n", kind="require_approval")
+    reason = "1 number in the arguments is NaN, infinite or too large"
+    answer, row = await http.http_hook(wrap % number)
+    assert answer == {"decision": "deny", "reason": reason, "detections": []}
+    assert (row["result_status"], row["result_summary"], row["arguments"]) == ("blocked", f"Hook deny: {reason}", {})
+
+    http.tool["requires_approval"] = True
+    answer, row = await http.http_proxied(wrap % number)
+    assert answer["error"] == {"code": -32003, "message": f"Blocked by guardrail: {reason}"}
+    assert (row["result_status"], row["result_summary"], row["arguments"]) == ("blocked", f"Guardrail: {reason}", {})
+    assert http.sent == [] and await http.requests() == []
+
+
+async def test_ordinary_numbers_are_allowed(http):
+    sent = '{"n": [0, -1, 1.5, 1e3, 123456789012345678901234567890, true, null]}'
+    answer, row = await http.http_hook(sent)
+    assert answer == {"decision": "allow"} and row["arguments"] == json.loads(sent)
+
+
+TOOL_NAMES = {
+    '"Ba\\u0000sh"': (approval_tool_name("Ba\x00sh"), "holds a NUL character or half of a surrogate pair"),
+    '"Ba\\ud83dsh"': (approval_tool_name("Ba\ud83dsh"), "holds a NUL character or half of a surrogate pair"),
+}
+
+
+@pytest.mark.parametrize("name", TOOL_NAMES, ids=["NUL", "half a pair"])
+@pytest.mark.parametrize("lists", [False, True])
+async def test_a_malformed_tool_name_is_refused(http, name, lists):
+    http.agent_key.update(apply_tool_lists_to_hook=lists, blocked_tools=["*"])
+    stored, problem = TOOL_NAMES[name]
+    reason = f"the tool name {problem}"
+    answer, row = await http.http_hook('{"command": "ls"}', name)
+    assert answer == {"decision": "deny", "reason": reason, "detections": []}
+    assert (row["tool_name"], row["result_status"], row["result_summary"]) == (stored, "blocked", f"Hook deny: {reason}")
+
+    answer, row = await http.http_proxied('{"q": "a"}', name)
+    assert answer["error"] == {"code": -32003, "message": f"Blocked by guardrail: {reason}"}
+    assert (row["tool_name"], row["result_status"], row["result_summary"]) == (stored, "blocked", f"Guardrail: {reason}")
+    assert http.sent == []
+
+
+@pytest.mark.parametrize("name", TOOL_NAMES, ids=["NUL", "half a pair"])
+async def test_a_monitor_key_records_a_malformed_tool_name(http, name):
+    http.agent_key.update(enforcement_mode="monitor", apply_tool_lists_to_hook=True, blocked_tools=["*"])
+    await http.rule("block", "ls")
+    answer, row = await http.http_hook('{"command": "ls"}', name)
+    assert answer["decision"] == "allow"
+    assert (row["tool_name"], row["result_status"]) == (TOOL_NAMES[name][0], "would_block")
+    assert [o["source"] for o in answer["monitored"]["outcomes"]] == ["guardrail", "tool_acl", "guardrail"]
+    # No tool can have such a name, so there is nothing to forward.
+    answer, row = await http.http_proxied('{"q": "a"}', name)
+    assert answer["error"]["code"] == -32003 and row["result_status"] == "blocked" and http.sent == []
+
+
+async def test_a_name_of_255_characters_is_stored_as_it_is(http):
+    answer, row = await http.http_hook("{}", '"' + "n" * 255 + '"')
+    assert answer == {"decision": "allow"} and row["tool_name"] == "n" * 255
+
+
+LONG = "n" * 300
+SHOWN = approval_tool_name(LONG)
+
+
+@pytest.mark.parametrize("listed", [LONG, SHOWN], ids=["as sent", "as shown"])
+@pytest.mark.parametrize("kind, decision", [("content_filter", "deny"), ("require_approval", "approval_required")])
+async def test_a_long_name_does_not_escape_a_rule_for_it(agent, listed, kind, decision):
+    await agent.rule("block", "ls", kind=kind, tools=[listed])
+    assert (await agent.hook({"command": "ls"}, LONG))["decision"] == decision
+    assert (await agent.last_row())["tool_name"] == SHOWN
+    assert (await agent.hook({"command": "ls"}, LONG + "n"))["decision"] == "allow"
+
+
+@pytest.mark.parametrize("listed", [LONG, SHOWN, "n" * 200 + "*"], ids=["as sent", "as shown", "beginning"])
+async def test_a_long_name_does_not_escape_a_blocked_list(agent, listed):
+    agent.agent_key.update(apply_tool_lists_to_hook=True, blocked_tools=[listed])
+    assert (await agent.hook({}, LONG))["decision"] == "deny"
+
+
+@pytest.mark.parametrize("listed", [LONG, SHOWN], ids=["as sent", "as shown"])
+async def test_an_allowed_long_name_is_allowed_and_its_imitation_is_not(agent, listed):
+    agent.agent_key.update(apply_tool_lists_to_hook=True, allowed_tools=[listed])
+    assert (await agent.hook({}, LONG))["decision"] == "allow"
+    assert (await agent.hook({}, SHOWN))["decision"] == "deny"
+
+
+async def test_an_approval_is_not_shared_with_a_tool_named_like_the_converted_name(db, agent):
+    await agent.rule("block", "ls", kind="require_approval")
+    first = await agent.hook({"command": "ls"}, LONG)
+    await db.execute(text(
+        "UPDATE ai_gateway_mcp_approval_requests SET status = 'approved' WHERE id = :id"
+    ), {"id": first["approval_id"]})
+    assert (await agent.hook({"command": "ls"}, LONG))["decision"] == "allow"
+    others = [await agent.hook({"command": "ls"}, name) for name in (SHOWN, approval_tool_name(SHOWN), LONG + "n")]
+    assert [other["decision"] for other in others] == ["approval_required"] * 3
+    assert len({first["approval_id"], *(other["approval_id"] for other in others)}) == 4
+
+
+async def test_the_proxy_calls_the_registered_name_and_records_the_shown_one(agent, monkeypatch):
+    """A registered name may look converted itself."""
+    called = []
+
+    async def forward(**kwargs):
+        called.append(kwargs["tool_name"])
+        return {"content": []}, None
+
+    monkeypatch.setattr(mcp_proxy, "forward_tool_call", forward)
+    agent.tool["tool_name"] = SHOWN
+    await agent.rule("block", "zzz", tools=[SHOWN])
+    assert "result" in await agent.proxied({"q": "a"})
+    assert called == [SHOWN] and (await agent.last_row())["tool_name"] == approval_tool_name(SHOWN)
+    assert "Blocked by guardrail" in (await agent.proxied({"q": "zzz"}))["error"]["message"]
+
+
+@pytest.mark.parametrize("value", [r"code\ud83d4821", r"TCK\u0000-4821"])
+async def test_half_a_pair_in_a_value_is_checked_and_not_turned_away(http, value):
+    await http.rule("block", r"code\?\d+|TCK-\d+")
+    answer, row = await http.http_hook(f'{{"command": "{value}"}}')
+    assert (answer["decision"], row["result_status"]) == ("deny", "blocked")
+
+
+@pytest.mark.parametrize("id", ["NaN", "1e999"])
+async def test_an_id_that_cannot_be_answered_is_an_invalid_request(http, id):
+    response = await http.client.post(PROXY, content=f'{{"jsonrpc": "2.0", "id": {id}, "method": "ping"}}')
+    assert response.status_code == 200
+    assert response.json() == {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
+
+
+UNREADABLE = {"nested": "[" * 200_000 + "]" * 200_000, "digits": "1" * 5000}
+
+
+@pytest.mark.parametrize("arguments", UNREADABLE.values(), ids=UNREADABLE)
+@pytest.mark.parametrize("mode", ["enforce", "monitor"])
+async def test_a_call_that_cannot_be_read_is_refused(http, arguments, mode):
+    http.agent_key["enforcement_mode"] = mode
+    reason = "the call is nested too deeply or holds a number with too many digits"
+    answer, row = await http.http_hook(f'{{"a": {arguments}}}')
+    assert (row["tool_name"], row["arguments"]) == ("unknown", {})
+    if mode == "enforce":
+        assert answer == {"decision": "deny", "reason": reason, "detections": []}
+        assert row["result_status"] == "blocked"
+    else:
+        assert answer["decision"] == "allow" and answer["monitored"]["reason"] == reason
+        assert row["result_status"] == "would_block"
+
+
+@pytest.mark.parametrize("body", ["{", "[1]", '{"tool_name": 1}'])
+async def test_a_body_that_is_no_call_is_still_a_400(http, body):
+    assert (await http.client.post(HOOK, content=body)).status_code == 400
+
+
+# ─── A check that fails ──────────────────────────────────────────────────────
+
+STAGES = [
+    "scan_tool_input", "check_require_approval", "hash_arguments", "get_active_request", "create_approval_request",
+    "notify_approval_pending", "enforce_mcp_rate_limits",
+]
+
+
+def _fails(*_args, **_kwargs):
+    raise RuntimeError("Joanna Doe")
+
+
+@pytest.mark.parametrize("stage", STAGES)
+async def test_an_error_in_a_check_is_a_deny(http, monkeypatch, caplog, stage):
+    if stage != "enforce_mcp_rate_limits":
+        await http.rule("block", "Joanna", kind="require_approval")
+    monkeypatch.setattr(mcp_hook, stage, _fails)
+    answer, row = await http.http_hook('{"command": "Joanna Doe"}')
+    assert answer == {"decision": "deny", "reason": FAILED}
+    assert (row["tool_name"], row["result_status"], row["is_error"], row["session_id"]) == ("Bash", "error", True, "s")
+    if stage != "enforce_mcp_rate_limits":
+        assert row["arguments"] == {} and "Joanna" not in str(dict(row))
+    assert "RuntimeError" in caplog.text and "Joanna" not in caplog.text
+
+
+@pytest.mark.parametrize("stage", ["scan_tool_input", "check_require_approval"])
+async def test_a_monitor_key_records_a_failed_check(http, monkeypatch, stage):
+    http.agent_key["enforcement_mode"] = "monitor"
+    monkeypatch.setattr(mcp_hook, stage, _fails)
+    answer, row = await http.http_hook('{"command": "Joanna Doe"}')
+    assert answer["decision"] == "allow" and answer["monitored"]["reason"] == FAILED
+    assert row["result_status"] == "would_block"
+    mcp_hook.enforce_mcp_rate_limits.assert_awaited_once()  # still enforced
+
+
+async def test_a_monitor_call_is_denied_when_its_rate_limit_fails(http, monkeypatch):
+    http.agent_key["enforcement_mode"] = "monitor"
+    monkeypatch.setattr(mcp_hook, "enforce_mcp_rate_limits", _fails)
+    answer, row = await http.http_hook('{"command": "ls"}')
+    assert (answer["decision"], row["result_status"]) == ("deny", "error")
+
+
+@pytest.mark.parametrize("mode, decision", [("enforce", "deny"), ("monitor", "allow")])
+async def test_an_error_in_the_log_as_well_is_still_answered(http, monkeypatch, caplog, mode, decision):
+    http.agent_key["enforcement_mode"] = mode
+    monkeypatch.setattr(mcp_hook, "log_tool_call", _fails)
+    response = await http.client.post(HOOK, content='{"tool_name": "Bash", "arguments": {"command": "Joanna Doe"}}')
+    assert response.status_code == 200 and response.json()["decision"] == decision
+    assert "RuntimeError" in caplog.text and "Joanna" not in caplog.text
+
+
+async def test_an_answer_that_cannot_be_built_is_a_deny(http, monkeypatch):
+    async def hit(*_args, **_kwargs):
+        return [mcp_hook.PolicyHit(kind="deny", reason=HALF)]
+
+    monkeypatch.setattr(mcp_hook, "evaluate_hook_policies", hit)
+    answer, row = await http.http_hook('{"command": "ls"}')
+    assert answer == {"decision": "deny", "reason": FAILED} and row["result_status"] == "error"
+
+
+@pytest.mark.parametrize("stage", ["scan_tool_input", "hash_arguments", "check_arguments", "create_approval_request"])
+@pytest.mark.parametrize("mode", ["enforce", "monitor"])
+async def test_an_error_in_a_check_stops_the_call_on_the_proxy(http, monkeypatch, stage, mode):
+    http.agent_key["enforcement_mode"] = mode
+    http.tool["requires_approval"] = stage in ("hash_arguments", "create_approval_request")
+    if mode == "monitor" and http.tool["requires_approval"]:
+        return  # a monitor key asks for no approval
+    monkeypatch.setattr(mcp_proxy, stage, _fails)
+    answer, row = await http.http_proxied('{"q": "a"}')
+    assert answer["error"] == {"code": -32603, "message": "Internal error"}
+    assert (row["result_status"], row["is_error"]) == ("error", True) and http.sent == []
+
+
+@pytest.mark.parametrize("depth", [100, 990, 3000])
+async def test_the_proxy_masks_and_forwards_a_deeply_nested_call(http, depth):
+    await http.rule("mask", "secret")
+    answer, row = await http.http_proxied(_deep(depth, '"a secret"'))
+    assert "result" in answer and row["result_status"] == "success"
+    expected = _deep(depth, '"a [REDACTED]"')
+    assert [json.dumps(sent) for sent in http.sent] == [expected] and json.dumps(row["arguments"]) == expected
+
+
+# ─── What the approver sees ──────────────────────────────────────────────────
+
+@pytest.mark.parametrize("way", ["hook", "proxy"])
+async def test_the_approver_sees_marks_and_masks_in_one_text(http, way):
+    await http.rule("block", "rm", kind="require_approval")
+    # A mask rule stops the call on the hook unless the match is not scanned.
+    await http.rule("mask", r"TCK-\d+")
+    call = r'{"%s": "\u0000rm\ud83d TCK\u0000-4821\u0000 \\u0000 \ud83d\ude00"%s}'
+    shown = r"<U+0000>rm<U+D83D> [REDACTED]<U+0000> \u0000 😀"
+    if way == "hook":
+        answer, _row = await http.http_hook(call % ("old_string", ', "new_string": "rm"'), '"Edit"')
+        assert answer["decision"] == "approval_required"
+        assert await http.requests() == [{"old_string": shown, "new_string": "rm"}]
+    else:
+        http.tool.update(requires_approval=True, id=None)  # the tool is not in the database
+        arguments = json.loads(call % ("q", ""))
+        assert (await http.proxied(arguments))["error"]["code"] == -32001  # half a pair in a value stops before the route
+        assert await http.requests() == [{"q": shown}]

@@ -22,7 +22,7 @@ from services.guardrail_service import (
     run_on_scan_thread,
 )
 from services.mcp_guardrail_service import scanned_forms
-from utils.pg_text import storable_text
+from utils.agent_run_id import matched_tool_names
 
 logger = logging.getLogger("uvicorn")
 
@@ -78,7 +78,7 @@ async def check_require_approval(
                   AND (
                       applies_to_tools IS NULL
                       OR array_length(applies_to_tools, 1) IS NULL
-                      OR :tool_name = ANY(applies_to_tools)
+                      OR applies_to_tools && CAST(:tool_names AS text[])
                   )
                   AND (
                       agent_scope = 'all'
@@ -86,7 +86,7 @@ async def check_require_approval(
                   )
                 ORDER BY created_at
             """),
-            {"org_id": org_id, "tool_name": storable_text(tool_name), "agent_key_id": agent_key_id},
+            {"org_id": org_id, "tool_names": matched_tool_names(tool_name), "agent_key_id": agent_key_id},
         )
         rules = [dict(r) for r in result.mappings().fetchall()]
 

@@ -25,10 +25,13 @@ from services.guardrail_service import (
     scan_windows,
     scan_text_async,
 )
+from utils.agent_run_id import matched_tool_names
 from utils.mcp_tool_content import extract_scannable_content
 from utils.pg_text import (
+    every_value,
     json_as_sent,
     malformed_names,
+    malformed_numbers,
     positions_when_stored,
     storable_json,
     storable_text,
@@ -223,6 +226,17 @@ def _detect_in_both(
     return stored, found
 
 
+def _when_sent(sent: str, found: list[Detection]) -> list[Detection]:
+    """What was found in the stored text, at its place in the text as sent."""
+    first: dict[int, int] = {}  # where each character of the stored text begins in the one sent
+    at = positions_when_stored(sent)
+    for i, pos in enumerate(at):
+        if i == len(sent) or sent[i] != "\x00":
+            first.setdefault(pos, i)
+    ends = {pos: i for i, pos in reversed(list(enumerate(at)))}  # before the characters that are not stored
+    return [replace(d, start=first[d.start], end=ends[d.end]) for d in found if d.end > d.start]
+
+
 @dataclass
 class InputRules:
     """The active MCP guardrail rules for one call (tool and agent key) and
@@ -260,7 +274,7 @@ async def load_input_rules(
                   AND (
                       applies_to_tools IS NULL
                       OR array_length(applies_to_tools, 1) IS NULL
-                      OR :tool_name = ANY(applies_to_tools)
+                      OR applies_to_tools && CAST(:tool_names AS text[])
                   )
                   AND (
                       agent_scope = 'all'
@@ -268,7 +282,7 @@ async def load_input_rules(
                   )
                 ORDER BY created_at
             """),
-            {"org_id": org_id, "tool_name": storable_text(tool_name), "agent_key_id": agent_key_id},
+            {"org_id": org_id, "tool_names": matched_tool_names(tool_name), "agent_key_id": agent_key_id},
         )
         mcp_rules = [dict(r) for r in rules_result.mappings().fetchall()]
 
@@ -362,13 +376,7 @@ class _Leftover(Exception):
 
 def _checked_leaf_count(value) -> int:
     """Strings and numbers at any depth: the values masking checks one by one."""
-    if isinstance(value, dict):
-        return sum(_checked_leaf_count(v) for v in value.values())
-    if isinstance(value, list):
-        return sum(_checked_leaf_count(v) for v in value)
-    if isinstance(value, str) or (isinstance(value, (int, float)) and not isinstance(value, bool)):
-        return 1
-    return 0
+    return sum(isinstance(v, (str, int, float)) and not isinstance(v, bool) for v in every_value(value))
 
 
 class _MaskWalk:
@@ -381,12 +389,16 @@ class _MaskWalk:
     Strings are checked as they were sent and as the audit log stores them
     (storable_text). One with a match in either comes back as it is stored, with
     the match replaced, so the tool and the log get the same; one without comes
-    back as it was sent."""
+    back as it was sent. With keep_removed, for the approver, the first keeps
+    the characters that are not stored too, except in the match."""
 
-    def __init__(self, rules: list[dict], settings: dict, injection_rule: Optional[dict]):
+    def __init__(
+        self, rules: list[dict], settings: dict, injection_rule: Optional[dict], keep_removed: bool = False
+    ):
         self.rules = rules
         self.settings = settings
         self.injection_rule = injection_rule
+        self.keep_removed = keep_removed
         self.masked_by: Optional[int] = None
 
     def _mask_detections(self, text_in: str) -> list[Detection]:
@@ -423,19 +435,38 @@ class _MaskWalk:
         )
         if left is not None:
             raise _Leftover(left.guardrail_id)
+        if self.keep_removed and stored != value:
+            kept, _ = apply_mask_with_spans(value, _when_sent(value, found), self.settings)
+            # Only what was checked above, and the characters that are not stored.
+            return kept if storable_text(kept) == masked else masked
         return masked
 
     def value(self, value):
+        """The masked copy. Without recursion, and in the order of the text."""
+        result = [None]
+        left = [(result, 0, value)]
+        while left:
+            into, at, item = left.pop()
+            if isinstance(item, dict):
+                self._check_names(item)
+                into[at] = dict(item)
+                left.extend((into[at], name, item[name]) for name in reversed(item))
+            elif isinstance(item, list):
+                into[at] = list(item)
+                left.extend((into[at], i, item[i]) for i in reversed(range(len(item))))
+            else:
+                into[at] = self._leaf(item)
+        return result[0]
+
+    def _check_names(self, fields: dict) -> None:
+        for name in fields:
+            _, found = _detect_in_both(str(name), self._mask_detections)
+            if found:
+                raise ArgumentNameMatch(found[0].guardrail_id)
+
+    def _leaf(self, value):
         if isinstance(value, str):
             return self.string(value)
-        if isinstance(value, dict):
-            for key in value:
-                _, found = _detect_in_both(str(key), self._mask_detections)
-                if found:
-                    raise ArgumentNameMatch(found[0].guardrail_id)
-            return {k: self.value(v) for k, v in value.items()}
-        if isinstance(value, list):
-            return [self.value(v) for v in value]
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             # A number cannot be masked without changing its type, so a match
             # in one is a leftover.
@@ -446,7 +477,7 @@ class _MaskWalk:
 
 
 def _mask_arguments_sync(
-    arguments: dict, rules: list[dict], settings: dict, injection_rule: Optional[dict]
+    arguments: dict, rules: list[dict], settings: dict, injection_rule: Optional[dict], keep_removed: bool = False
 ) -> tuple[Optional[dict], Optional[int], Optional[int]]:
     """Mask each string value of the arguments on its own and re-check it, and
     check each number and object key. Returns (masked arguments, None, id of
@@ -455,7 +486,7 @@ def _mask_arguments_sync(
 
     Fails closed: every scan is strict, so a rule that could not be checked
     raises GuardrailScanError. A key match raises ArgumentNameMatch."""
-    walk = _MaskWalk(rules, settings, injection_rule)
+    walk = _MaskWalk(rules, settings, injection_rule, keep_removed)
     try:
         return walk.value(arguments), None, walk.masked_by
     except _Leftover as left:
@@ -465,6 +496,8 @@ def _mask_arguments_sync(
 async def mask_tool_arguments(
     arguments: dict,
     input_rules: InputRules,
+    *,
+    keep_removed: bool = False,
 ) -> tuple[Optional[dict], Optional[int], Optional[int]]:
     """The tool call arguments with every mask-rule match replaced (the MCP
     proxy forwards and stores them; the native hook stores them), the id of
@@ -477,7 +510,7 @@ async def mask_tool_arguments(
     mask, the arguments are returned unchanged without a scan. Otherwise every
     string value is masked whole, so the work is bounded: arguments whose JSON
     is longer than MCP_MASK_MAX_CHARS, or with more than MCP_MASK_MAX_LEAVES
-    strings and numbers, raise MaskLimitExceeded.
+    strings and numbers, raise MaskLimitExceeded. keep_removed: see _MaskWalk.
 
     Raises GuardrailScanError when a mask rule could not be checked (fail
     closed), and ArgumentNameMatch when an object key matches a mask rule."""
@@ -503,6 +536,7 @@ async def mask_tool_arguments(
         _text_scan_rules(mask_rules),
         input_rules.settings,
         injection_rule,
+        keep_removed,
     )
 
 
@@ -521,16 +555,32 @@ KEY_MATCH_REASON = "an argument name matches a mask rule"
 WOULD_MASK_REASON = "a mask rule matched the arguments, which an enforce key would mask"
 
 
-def malformed_name_refusal(arguments: Any) -> Optional[str]:
-    """Why a call is refused for the names of its arguments, or None. No row can
-    hold such a name as it is, and without the character it could be the same as
-    another one, so that a reviewer sees one value and the tool gets two. The
-    names themselves are not in the reason: they can hold personal data."""
-    count = malformed_names(arguments)
-    if not count:
-        return None
-    names = "1 argument name holds" if count == 1 else f"{count} argument names hold"
-    return f"{names} a NUL character or half of a surrogate pair"
+UNREADABLE_CALL_REASON = "the call is nested too deeply or holds a number with too many digits"
+# A check that failed for a reason nobody thought of (native hook).
+FAILED_CHECK_REASON = "internal error during adjudication"
+
+
+def malformed_call(tool_name: Any, arguments: Any) -> Optional[str]:
+    """Why a call is refused before any rule reads it, or None: what a reviewer
+    is shown would not be what the tool gets.
+
+    The tool's name, or the name of an argument, that no row can hold as it is:
+    without the character it could be the same as another one. A number that JSON
+    does not have, or too large for most readers: it is shown as null. The names
+    themselves are not in the reason: they can hold personal data."""
+    if not isinstance(tool_name, str):
+        return "the tool name is not a text"
+    if storable_text(tool_name) != tool_name:
+        return "the tool name holds a NUL character or half of a surrogate pair"
+    names = malformed_names(arguments)
+    if names:
+        subject = "1 argument name holds" if names == 1 else f"{names} argument names hold"
+        return f"{subject} a NUL character or half of a surrogate pair"
+    numbers = malformed_numbers(arguments)
+    if numbers:
+        subject = "1 number in the arguments is" if numbers == 1 else f"{numbers} numbers in the arguments are"
+        return f"{subject} NaN, infinite or too large"
+    return None
 
 
 @dataclass
@@ -627,12 +677,24 @@ class CallMasking:
         """The copy every stored record keeps (audit rows, approval requests):
         the masked arguments, or None when they could not be fully masked, so
         a value a mask rule matches is never stored in the clear. None as well
-        for a call with a malformed name (see malformed_name_refusal): two names
-        could become one in the row."""
-        if malformed_names(self.arguments):
+        for malformed arguments (see malformed_call): two names could become one
+        in the row."""
+        if malformed_names(self.arguments) or malformed_numbers(self.arguments):
             return None
         outcome = await self.outcome()
         return outcome.arguments if outcome.status == "ok" else None
+
+    async def arguments_to_review(self) -> Optional[dict]:
+        """The masked arguments for an approval request, once outcome() is "ok":
+        with the characters that are not stored, which marked_json shows. Raises
+        when they cannot be masked again."""
+        outcome = await self.outcome()
+        if outcome.masked_by is None or storable_json(self.arguments) == json.dumps(self.arguments):
+            return outcome.arguments
+        masked, rule_id, _ = await mask_tool_arguments(self.arguments, await self.rules(), keep_removed=True)
+        if rule_id is not None:
+            raise GuardrailScanError("the arguments could not be masked for review")
+        return masked
 
     async def rule_name(self, rule_id: Optional[int]) -> Optional[str]:
         if rule_id is None or self._rules is None:

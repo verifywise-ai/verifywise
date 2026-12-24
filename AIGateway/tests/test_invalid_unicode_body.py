@@ -299,3 +299,19 @@ def test_escaped_pairs_do_not_need_a_json_parse(monkeypatch):
     monkeypatch.setattr(mod, "_loads", lambda *a, **kw: calls.append(1) or real_loads(*a, **kw))
     assert has_invalid_unicode(b'{"a": "' + b"\\ud83d\\ude00" * 1000 + b'"}') is False
     assert calls == []
+
+
+def test_the_tool_call_hook_gets_the_body_as_it_was_sent():
+    app = FastAPI()
+    app.add_middleware(InvalidUnicodeMiddleware)
+
+    @app.post("/v1/mcp/hook")
+    @app.post("/v1/mcp")
+    async def route(request: Request):
+        return {"passed": ascii(await request.json())}
+
+    client = TestClient(app)
+    body = b'{"method": "tools/call", "params": {"name": "%s", "arguments": {"a": "%s"}}}'
+    assert "ud800" in client.post("/v1/mcp/hook", content=body % (b"a", b"\\ud800")).json()["passed"]
+    assert "ud800" in client.post("/v1/mcp", content=body % (b"\\ud800", b"a")).json()["passed"]
+    assert client.post("/v1/mcp", content=body % (b"a", b"\\ud800")).json()["error"]["code"] == -32700

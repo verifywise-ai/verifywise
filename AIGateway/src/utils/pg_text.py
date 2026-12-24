@@ -6,7 +6,7 @@ import json
 import math
 import re
 from collections import Counter
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterator, Optional
 
 # Classes of SQLSTATE that blame the row and not the database: its data does not
 # fit, a constraint, a limit of PostgreSQL.
@@ -59,6 +59,7 @@ def _encoded(value: Any) -> str:
     try:
         return json.dumps(value, allow_nan=False)
     except ValueError:
+        json.dumps(value)  # raises for a value that holds itself, which _finite would not finish
         return json.dumps(_finite(value), allow_nan=False)
 
 
@@ -76,8 +77,8 @@ def storable_json(value: Any) -> str:
 
 def marked_json(value: Any) -> str:
     """storable_json for a person who decides about the value: NUL and half a
-    pair stay visible, as the text \\u0000 or \\ud83d."""
-    return _replace_escapes(_encoded(value), lambda escape: "\\" + escape)
+    pair stay visible, as <U+0000> or <U+D83D>, unlike a typed \\u0000."""
+    return _replace_escapes(_encoded(value), lambda escape: f"<U+{escape[2:].upper()}>")
 
 
 def json_as_sent(value: Any) -> str:
@@ -109,17 +110,38 @@ def distinct_names(fields: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def malformed_names(value: Any) -> int:
-    """How many names in a JSON value, at any depth, a row cannot hold as they are."""
-    count, left = 0, [value]
+def every_value(value: Any) -> Iterator[Any]:
+    """The value and every one in it. Without recursion, like all that walks what
+    a caller sent: nesting it deeply must not make a check fail."""
+    left = [value]
     while left:
         item = left.pop()
+        yield item
         if isinstance(item, dict):
-            count += sum(storable_text(name) != name for name in item)
             left.extend(item.values())
         elif isinstance(item, (list, tuple)):
             left.extend(item)
-    return count
+
+
+def malformed_names(value: Any) -> int:
+    """How many names in a JSON value, at any depth, a row cannot hold as they are."""
+    return sum(
+        storable_text(name) != name for item in every_value(value) if isinstance(item, dict) for name in item
+    )
+
+
+def _too_large(value: Any) -> bool:
+    """NaN, Infinity, or an integer that a reader with 64 bit numbers, such as a
+    browser, takes for Infinity."""
+    try:
+        return isinstance(value, (int, float)) and not math.isfinite(value)
+    except OverflowError:
+        return True
+
+
+def malformed_numbers(value: Any) -> int:
+    """How many numbers in a JSON value, at any depth, are shown as null."""
+    return sum(_too_large(item) for item in every_value(value))
 
 
 def text_as_sent(value: str) -> str:
@@ -149,13 +171,24 @@ def text_as_sent(value: str) -> str:
 
 
 def _finite(value: Any) -> Any:
-    if isinstance(value, float):
-        return value if math.isfinite(value) else None
-    if isinstance(value, dict):
-        return {_finite(key) if isinstance(key, float) else key: _finite(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_finite(item) for item in value]
-    return value
+    """A copy with None for every NaN and Infinity."""
+    def number(item):
+        return None if isinstance(item, float) and not math.isfinite(item) else item
+
+    result = [value]
+    left: list[Any] = [result]
+    while left:
+        copy = left.pop()
+        for at, item in copy.items() if isinstance(copy, dict) else enumerate(copy):
+            if isinstance(item, dict):
+                copy[at] = {number(key): field for key, field in item.items()}
+                left.append(copy[at])
+            elif isinstance(item, (list, tuple)):
+                copy[at] = list(item)
+                left.append(copy[at])
+            else:
+                copy[at] = number(item)
+    return result[0]
 
 
 def _causes(error: BaseException) -> list[Optional[BaseException]]:

@@ -7,7 +7,7 @@ import pytest
 
 from services.proxy_service import spend_params
 from utils.agent_run_id import storable_run_id
-from utils.pg_text import refused_for_its_data, storable_json, storable_text
+from utils.pg_text import malformed_numbers, refused_for_its_data, storable_json, storable_text
 
 ROW = dict(
     organization_id=1, endpoint_id=7, virtual_key_id=3, provider="openai", model="gpt-4o",
@@ -78,3 +78,23 @@ class _Driver(Exception):
 ])
 def test_only_the_data_of_a_row_counts_as_a_reason_to_change_it(error, refused):
     assert refused_for_its_data(error) is refused
+
+
+def test_a_deeply_nested_value_with_such_a_number_is_encoded():
+    text = "[" * 3000 + "%s, {\"a\": %s}" + "]" * 3000
+    assert storable_json(json.loads(text % ("NaN", "1e999"))) == text % ("null", "null")
+
+
+def test_a_value_that_holds_itself_is_an_error():
+    value = [float("nan")]
+    value.append(value)
+    with pytest.raises(ValueError):
+        storable_json(value)
+
+
+@pytest.mark.parametrize("sent, count", [
+    ('{"a": [NaN, {"b": -Infinity}], "c": 1e999}', 3), ("1" + "0" * 308, 0), ("1" + "0" * 309, 1),
+    ('[1.7e308, 5, true, null, "NaN", {"Infinity": 1}]', 0),
+])
+def test_numbers_that_are_shown_as_null_are_counted(sent, count):
+    assert malformed_numbers(json.loads(sent)) == count

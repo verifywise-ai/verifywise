@@ -2,11 +2,12 @@
 
 import hashlib
 import re
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import Request
 
-from utils.storable_json import storable
+from utils.acl import matches_acl
+from utils.pg_text import storable_text
 
 # The first one present wins. The aliases are intentional: agents already
 # instrumented for Helicone or LangSmith, and Google ADK agents (whose LiteLlm
@@ -43,13 +44,59 @@ def approval_tool_name(name: str) -> str:
 
     A name that fits its column is used as it is. Any other becomes its start and
     the SHA-256 of the whole name: cut alone, two tools could share an approval.
-    A name that already looks converted is converted too, for the same reason.
+    A name that already looks converted is converted too, for the same reason, so
+    a name must be converted once only: use shown_tool_name for that of a call.
     """
-    stored = storable(name)
+    stored = storable_text(name)
     if stored == name and len(name) <= MAX_TOOL_NAME_LENGTH and not _CONVERTED_NAME.search(name):
         return name
     digest = hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()
     return f"{stored[:180]}... ({digest})"
+
+
+UNKNOWN_TOOL = "unknown"  # the tool of a call whose own name cannot be read
+
+
+class ShownToolName(str):
+    """A converted name that remembers the one it was made from."""
+
+    sent: str
+
+
+def shown_tool_name(name: Any) -> str:
+    """The name a call has from where it comes in: in its approval, its audit row,
+    messages and notifications. The name as sent, or that of approval_tool_name.
+
+    Rules and tool lists read both (matched_tool_names, is_listed_tool), and what
+    is forwarded has the name of the registered tool. A name that was converted
+    here is returned as it is."""
+    if isinstance(name, ShownToolName):
+        return name
+    if not isinstance(name, str):
+        return UNKNOWN_TOOL
+    converted = approval_tool_name(name)
+    if converted == name:
+        return name
+    shown = ShownToolName(converted)
+    shown.sent = name
+    return shown
+
+
+def matched_tool_names(shown: str) -> list[str]:
+    """The names under which a rule or a blocked list may have a call's tool: as
+    it is shown, which is what an Admin copies from the log, and as it was sent."""
+    sent = getattr(shown, "sent", shown)
+    return list(dict.fromkeys([str(shown), storable_text(sent)]))
+
+
+def is_listed_tool(shown: str, patterns: list[str], *, to_allow: bool) -> bool:
+    """Whether a list of a key has a call's tool. To allow it, a sent name that
+    looks converted does not count: the list then means the tool that is shown
+    under it, not one that took its name."""
+    names = matched_tool_names(shown)
+    if to_allow and len(names) > 1 and (_CONVERTED_NAME.search(names[1]) or names[1] != shown.sent):
+        names = names[:1]
+    return any(matches_acl(name, patterns) for name in names)
 
 
 def extract_run_id(request: Request) -> Optional[str]:
