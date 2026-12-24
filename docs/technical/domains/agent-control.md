@@ -157,7 +157,9 @@ PostToolUse → POST /v1/mcp/hook/result  -- find row by (org, session_id, tool_
   last whitespace or placeholder end (`clean_cut`), so a value straddling the cap is neither kept
   in part nor left unmasked. When the window is shorter than the serialized result
   (`was_cut`), the masked text is cut back like this even when it fits the cap, since the
-  window's own end can split a value. The result is serialized with `ensure_ascii=False`, so
+  window's own end can split a value. The last 1,000 characters of a cut window, counted in the
+  stored text, are left out first, so NULs or long masked values before them do not bring the
+  split value into the row. The result is serialized with `ensure_ascii=False`, so
   rules see non-ASCII text as written. Then it calls `update_tool_result` (synchronously, before the reply). When the
   masking fails, `result_response` is stored as JSON null and the outcome event gets
   `detail: "Result not stored: it could not be masked"` (`RESULT_NOT_STORED_DETAIL`), with
@@ -399,12 +401,13 @@ entities, unchanged.
 
 **NUL and half a surrogate pair** (`utils/pg_text.py`; PostgreSQL stores neither). A call with
 one in an argument name, at any depth, is refused before the rules, the approval and the tool
-(`malformed_name_refusal`): without the character two names could become one. The audit row has
-the names, masked, and no arguments; a monitor-only key records it as `would_block`. In a value
-the rules check the text as sent and as stored (`scanned_forms`, `_detect_in_both`); a match in
-either counts, and a masked value goes on to the tool as it is stored. The approval request
-shows the character written out (`\u0000`), and its hash is of the original arguments. In a tool
-result, names that become the same one are numbered (`distinct_names`).
+(`malformed_name_refusal`): without the character two names could become one. The answer and the
+audit row say how many names, not which, and the row has no arguments; a monitor-only key records
+it as `would_block`. In a value the rules check the text as sent and as stored (`scanned_forms`,
+`_detect_in_both`); a match in either counts, and a masked value goes on to the tool as it is
+stored. The approval request shows the character written out (`\u0000`), and its hash is of the
+original arguments. In a tool result, names that become the same one are numbered
+(`distinct_names`).
 
 **Stored arguments on the hook.** The hook never forwards a call, but its audit rows and approval
 requests store the arguments masked with the same `CallMasking` as the proxy (null when they

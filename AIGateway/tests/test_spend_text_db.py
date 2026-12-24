@@ -582,32 +582,32 @@ async def test_a_call_with_a_malformed_name_is_refused(db, agent, monkeypatch, w
     if rule:
         await agent.rule("block", "secret", kind="content_filter" if rule == "block" else rule)
     await agent.rule("mask", "zzz")
-    reason = "an argument name holds a NUL character or half of a surrogate pair"
-    shown = '"a?"' if "x" in wrap(1) else '"a"'
+    reason = "1 argument name holds a NUL character or half of a surrogate pair"
 
     assert await agent.hook(wrap("secret")) == {"decision": "deny", "reason": reason, "detections": []}
     row = await agent.last_row()
     assert (row["result_status"], row["arguments"], row["matched_rule_id"]) == ("blocked", {}, None)
-    assert row["result_summary"] == f"Hook deny: {reason}: {shown}"
+    assert row["result_summary"] == f"Hook deny: {reason}"
 
     agent.tool["requires_approval"] = True
     assert (await agent.proxied(wrap("secret")))["error"] == {"code": -32003, "message": f"Blocked by guardrail: {reason}"}
     row = await agent.last_row()
     assert (row["result_status"], row["arguments"]) == ("blocked", {})
-    assert row["result_summary"] == f"Guardrail: {reason}: {shown}"
+    assert row["result_summary"] == f"Guardrail: {reason}"
     assert agent.sent == []
     assert await db.scalar(text(
         "SELECT count(*) FROM ai_gateway_mcp_approval_requests WHERE organization_id = :org"
     ), {"org": agent.org}) == 0
 
 
-async def test_the_name_of_a_refused_call_is_stored_masked(agent):
-    await agent.rule("mask", r"TCK-\d+")
-    await agent.hook({"TCK-4821\x00": 1})
-    assert (await agent.last_row())["result_summary"].endswith('pair: "[REDACTED]"')
-    await agent.rule("mask", "(")  # cannot be checked
-    await agent.hook({"TCK-4821\x00": 1})
-    assert (await agent.last_row())["result_summary"].endswith("half of a surrogate pair")
+async def test_the_names_are_left_out_of_the_answer_and_the_row(agent):
+    sent = {"TCK-4821\x00": 1, "x": [{"TCK-4821\x00": 1, f"TCK{HALF}": 2}]}
+    reason = "3 argument names hold a NUL character or half of a surrogate pair"
+    assert (await agent.hook(sent))["reason"] == reason
+    hooked = await agent.last_row()
+    assert (await agent.proxied(sent))["error"]["message"] == f"Blocked by guardrail: {reason}"
+    for row in (hooked, await agent.last_row()):
+        assert reason in row["result_summary"] and "TCK" not in str(dict(row))
 
 
 async def test_a_monitor_key_records_a_malformed_name_and_lets_the_call_go(db, agent):
@@ -620,7 +620,7 @@ async def test_a_monitor_key_records_a_malformed_name_and_lets_the_call_go(db, a
     assert agent.sent == [sent]
     for row in (hooked, await agent.last_row()):
         assert (row["result_status"], row["arguments"]) == ("would_block", {})
-        assert any("an argument name holds" in (e.get("detail") or "") for e in row["events"])
+        assert any("1 argument name holds" in (e.get("detail") or "") for e in row["events"])
 
 
 async def test_a_value_that_matches_only_as_sent_is_masked_everywhere(agent):
@@ -640,3 +640,49 @@ async def test_equal_names_in_a_result_are_both_stored(agent):
     assert (await agent.last_row())["result_response"] == {
         "a": "[REDACTED]", "a (2)": "[REDACTED] b", "[REDACTED]": 3, "[REDACTED] (2)": 4,
     }
+
+
+CARD = "4111 1111 1111 1111"
+
+
+@pytest.mark.parametrize("nuls", [0, 700, 1500, 9000])
+@pytest.mark.parametrize("kept", [4, 9, 14, 18])
+async def test_a_value_across_the_end_of_what_is_read_is_not_stored_in_part(agent, nuls, kept):
+    await agent.rule("mask", CARD)
+    await agent.hook({"command": "ls"})
+    window = mcp_hook.MCP_RESULT_CAP_BYTES + mcp_hook.RESULT_MASK_MARGIN_CHARS
+    before = "\x00" * nuls
+    words = ("word " * window)[: window - nuls - kept - 1]  # and the quote
+    await agent.report(before + words + CARD + " end" * 500)
+    row = await agent.last_row()
+    assert row["result_truncated"] is True
+    assert "4111" not in json.dumps(row["result_response"])
+
+    window = mcp_proxy.RESULT_SUMMARY_MASK_CHARS
+    nuls = nuls * window // 11_000
+    for nul in ("\x00", r"\u0000"):
+        words = ("word " * window)[: window - nuls * len(nul) - kept] if nuls * len(nul) + kept < window else ""
+        agent.result = nul * nuls + words + CARD + " end" * 500
+        await agent.proxied({"q": "a"})
+        assert "4111" not in (await agent.last_row())["result_summary"]
+
+
+async def test_values_that_get_shorter_do_not_bring_the_end_in(agent):
+    await agent.rule("mask", f"{CARD}|k{{900}}")
+    await agent.hook({"command": "ls"})
+    window = mcp_hook.MCP_RESULT_CAP_BYTES + mcp_hook.RESULT_MASK_MARGIN_CHARS
+    text_in = ("k" * 900 + " ") * 12
+    text_in += "w " * ((window - len(text_in) - 11) // 2)
+    text_in += "w" * (window - len(text_in) - 11) + " "
+    await agent.report(text_in[1:] + CARD + " end" * 500)
+    stored = json.dumps((await agent.last_row())["result_response"])
+    assert "[REDACTED]" in stored and "4111" not in stored
+
+
+async def test_a_value_across_the_cap_is_still_stored_masked(agent):
+    await agent.rule("mask", CARD)
+    await agent.hook({"command": "ls"})
+    cap = mcp_hook.MCP_RESULT_CAP_BYTES
+    await agent.report(("word " * cap)[: cap - 15] + CARD + " end" * 500)
+    raw = (await agent.last_row())["result_response"]["_raw"]
+    assert raw.rstrip().endswith("[REDACTED]") and len(raw) > cap - 30

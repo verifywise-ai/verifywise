@@ -101,12 +101,12 @@ async def test_the_engine_reads_half_a_pair_as_an_unknown_character(monkeypatch)
     assert [text for text in read if text != "q"] == ["a?b", "a\ufffd\x00b", "a\ufffd\x00b", "a\ufffd\x00b", "a?b"]
 
 
-@pytest.mark.parametrize("arguments, names", [
-    ({"a\x00": 1, "a": 2}, ["a"]), ({"x": [{"y": {f"b{HALF}": 1}}]}, ["b?"]), ({"\x00": 1}, [""]),
-    ([{"c\x00": 1}], ["c"]), ({"a\U0001f600": "\x00", "é\n": [1, None]}, []), ("\x00", []), (None, []),
+@pytest.mark.parametrize("arguments, count", [
+    ({"a\x00": 1, "a": 2}, 1), ({"x": [{"y": {f"b{HALF}": 1}}, {f"b{HALF}": 1}]}, 2), ({"\x00": 1}, 1),
+    ([{"c\x00": 1}], 1), ({"a\U0001f600": "\x00", "é\n": [1, None]}, 0), ("\x00", 0), (None, 0),
 ])
-def test_malformed_names_are_found_at_any_depth(arguments, names):
-    assert malformed_names(arguments) == names
+def test_malformed_names_are_counted_at_any_depth(arguments, count):
+    assert malformed_names(arguments) == count
 
 
 async def test_stored_arguments_hold_nothing_of_a_call_with_a_malformed_name():

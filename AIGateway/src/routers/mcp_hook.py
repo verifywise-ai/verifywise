@@ -33,7 +33,6 @@ from services.mcp_audit_service import log_tool_call, update_tool_result
 from services.mcp_approval_match import check_require_approval
 from services.guardrail_service import GuardrailScanError
 from services.mcp_guardrail_service import (
-    MALFORMED_NAME_REASON,
     PII_UNAVAILABLE_DETAIL,
     CallMasking,
     blocking_rule,
@@ -80,14 +79,14 @@ class PolicyHit:
     rule_name: str | None = None
     detections: list = field(default_factory=list)  # deny only
     approval_rule: dict | None = None  # approval only
-    audit_summary: str | None = None  # names the key's lists (tool_acl) or the malformed argument names (deny)
+    audit_summary: str | None = None  # tool_acl only: names the key's lists
 
     def as_outcome(self) -> dict:
         """The monitor-mode record of this hit."""
         if self.kind == "tool_acl":
             return outcome(WOULD_BLOCK, self.reason, SOURCE_TOOL_ACL)
         if self.kind == "deny":
-            return outcome(WOULD_BLOCK, self.audit_summary or self.reason, SOURCE_GUARDRAIL, self.rule_id, self.rule_name)
+            return outcome(WOULD_BLOCK, self.reason, SOURCE_GUARDRAIL, self.rule_id, self.rule_name)
         return outcome(
             WOULD_NEED_APPROVAL,
             f"rule '{self.rule_name}' requires approval" if self.rule_name else "a rule requires approval",
@@ -147,9 +146,9 @@ async def evaluate_hook_policies(
         if first_only:
             return hits
 
-    malformed = await malformed_name_refusal(org_id, arguments, agent_key_id=agent_key_id)
+    malformed = malformed_name_refusal(arguments)
     if malformed:
-        hits.append(PolicyHit(kind="deny", reason=MALFORMED_NAME_REASON, audit_summary=malformed))
+        hits.append(PolicyHit(kind="deny", reason=malformed))
         if first_only:
             return hits
 
@@ -294,7 +293,7 @@ async def mcp_hook(request: Request):
     if hit and hit.kind == "deny":
         await _audit(
             "blocked",
-            f"Hook deny: {hit.audit_summary or hit.reason}",
+            f"Hook deny: {hit.reason}",
             "deny",
             matched_rule_id=hit.rule_id,
             matched_rule_name=hit.rule_name,

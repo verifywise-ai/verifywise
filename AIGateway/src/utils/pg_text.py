@@ -109,19 +109,17 @@ def distinct_names(fields: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def malformed_names(value: Any) -> list[str]:
-    """The names in a JSON value that a row cannot hold as they are, each as it
-    would be stored."""
-    found: dict[str, None] = {}
-    left = [value]
+def malformed_names(value: Any) -> int:
+    """How many names in a JSON value, at any depth, a row cannot hold as they are."""
+    count, left = 0, [value]
     while left:
         item = left.pop()
         if isinstance(item, dict):
-            found.update((clean, None) for name in item if (clean := storable_text(name)) != name)
+            count += sum(storable_text(name) != name for name in item)
             left.extend(item.values())
         elif isinstance(item, (list, tuple)):
             left.extend(item)
-    return list(found)
+    return count
 
 
 def text_as_sent(value: str) -> str:

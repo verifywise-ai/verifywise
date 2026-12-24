@@ -521,31 +521,16 @@ KEY_MATCH_REASON = "an argument name matches a mask rule"
 WOULD_MASK_REASON = "a mask rule matched the arguments, which an enforce key would mask"
 
 
-MALFORMED_NAME_REASON = "an argument name holds a NUL character or half of a surrogate pair"
-MALFORMED_NAMES_CHARS = 300  # of them in the audit summary
-
-
-async def malformed_name_refusal(org_id: int, arguments: Any, *, agent_key_id: Optional[int]) -> Optional[str]:
+def malformed_name_refusal(arguments: Any) -> Optional[str]:
     """Why a call is refused for the names of its arguments, or None. No row can
     hold such a name as it is, and without the character it could be the same as
-    another one, so that a reviewer sees one value and the tool gets two.
-
-    For the audit row, with the names: masked like a result, and left out when
-    that fails. The agent gets MALFORMED_NAME_REASON."""
-    names = malformed_names(arguments)
-    if not names:
+    another one, so that a reviewer sees one value and the tool gets two. The
+    names themselves are not in the reason: they can hold personal data."""
+    count = malformed_names(arguments)
+    if not count:
         return None
-    listed = ", ".join(f'"{name}"' for name in names)
-    window = 2 * MALFORMED_NAMES_CHARS
-    try:
-        listed = await mask_result_text(
-            org_id, listed[:window], agent_key_id=agent_key_id,
-            max_chars=MALFORMED_NAMES_CHARS, was_cut=len(listed) > window,
-        )
-    except Exception as e:
-        logger.error("MCP argument names could not be masked: org=%s (%s)", org_id, type(e).__name__)
-        listed = ""
-    return f"{MALFORMED_NAME_REASON}: {listed}" if listed else MALFORMED_NAME_REASON
+    names = "1 argument name holds" if count == 1 else f"{count} argument names hold"
+    return f"{names} a NUL character or half of a surrogate pair"
 
 
 @dataclass
@@ -734,7 +719,12 @@ def clean_cut(text_in: str, placeholders: list[tuple[int, int]], max_chars: Opti
     return text_in[:cut]
 
 
-def _mask_result_sync(sent: str, rules: list[dict], settings: dict) -> tuple[str, list[tuple[int, int]]]:
+def _mask_result_sync(
+    sent: str, rules: list[dict], settings: dict, margin: int
+) -> tuple[str, list[tuple[int, int]]]:
+    """The text masked, without its last margin characters, and the placeholders
+    in it. A match that reaches into the margin is masked whole."""
+
     def detect(text_in: str) -> list[Detection]:
         return [
             d for text_read, for_it in _readable(text_in, rules)
@@ -742,7 +732,12 @@ def _mask_result_sync(sent: str, rules: list[dict], settings: dict) -> tuple[str
         ]
 
     stored, found = _detect_in_both(sent, detect)
-    return apply_mask_with_spans(stored, found, settings)
+    end = max(0, len(stored) - margin)
+    for d in sorted(found, key=lambda d: d.start):
+        if d.start < end < d.end:
+            end = d.end
+    end += len(stored[end:]) - len(stored[end:].lstrip())  # spaces hold nothing
+    return apply_mask_with_spans(stored[:end], [d for d in found if d.start < end], settings)
 
 
 async def mask_result_text(
@@ -759,13 +754,17 @@ async def mask_result_text(
     stored result, the MCP proxy's stored summary), then cut cleanly to
     max_chars / max_bytes (see clean_cut). The caller passes only a window a
     little longer than the limit, with was_cut when the window is shorter than
-    the text it came from. The rules are those of _load_result_rules,
-    every one set to mask: the tool has already run, so nothing is blocked.
+    the text it came from. That margin is counted in what is stored: a value the
+    window cut in half is left out, however many NULs or masked values are
+    before it. The rules are those of _load_result_rules, every one set
+    to mask: the tool has already run, so nothing is blocked.
 
     Fails closed: a rule that could not be checked raises GuardrailScanError
     (and a database error propagates), so the caller stores nothing rather
     than the raw text."""
     # The rules see the text as it was sent and as it is stored, without NUL.
+    limit = max_bytes if max_chars is None else max_chars
+    margin = max(0, len(blob) - limit) if blob and was_cut and limit is not None else 0
     sent = text_as_sent(blob or "")
     blob = storable_text(sent)
     if not blob.strip():
@@ -773,7 +772,7 @@ async def mask_result_text(
     transformed_rules, guardrail_settings = await _load_result_rules(org_id, agent_key_id)
     if transformed_rules:
         masked, placeholders = await run_on_scan_thread(
-            _mask_result_sync, sent, transformed_rules, guardrail_settings
+            _mask_result_sync, sent, transformed_rules, guardrail_settings, margin
         )
     else:
         masked, placeholders = blob, []
