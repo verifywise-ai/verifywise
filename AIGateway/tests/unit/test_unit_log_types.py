@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from pydantic import ValidationError
 
 GATEWAY = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(GATEWAY / "src"))
@@ -20,6 +21,7 @@ sys.path.insert(0, str(GATEWAY / "src"))
 import crud.log_export as log_export
 import crud.log_seals as log_seals
 from crud.log_types import LOG_TYPES
+from routers.log_integrity import VerifyRequest
 
 SQL_MAPS = ["_ORGS_WITH_UNSEALED_SQL", "_UNSEALED_COUNT_SQL", "_PRUNE_DELETE_SQL", "_PRUNE_REMAIN_SQL"]
 
@@ -45,9 +47,28 @@ def test_the_values_are_unchanged():
         "spend": timedelta(hours=1),
         "guardrail": timedelta(hours=1),
         "agent_control": timedelta(hours=24),
+        "raw_prompt": timedelta(hours=1),
     }
-    assert log_seals.SEAL_MAX_ROWS == {"spend": 1_000, "guardrail": 5_000, "agent_control": 2_000}
-    assert log_seals.LOG_TYPES == log_export.GATEWAY_LOG_TYPES == ("spend", "guardrail", "agent_control")
+    assert log_seals.SEAL_MAX_ROWS == {
+        "spend": 1_000,
+        "guardrail": 5_000,
+        "agent_control": 2_000,
+        "raw_prompt": 100,
+    }
+    assert {log_type: spec.table for log_type, spec in LOG_TYPES.items()} == {
+        "spend": "ai_gateway_spend_logs",
+        "guardrail": "ai_gateway_guardrail_logs",
+        "agent_control": "ai_gateway_mcp_audit_logs",
+        "raw_prompt": "ai_gateway_raw_prompts",
+    }
+    assert log_seals.LOG_TYPES == log_export.GATEWAY_LOG_TYPES == tuple(LOG_TYPES)
+
+
+def test_the_verify_route_takes_every_type_and_no_other():
+    for log_type in LOG_TYPES:
+        assert VerifyRequest(log_type=log_type).log_type == log_type
+    with pytest.raises(ValidationError):
+        VerifyRequest(log_type="audit_ledger")
 
 
 def test_the_standalone_verifier_knows_every_type():

@@ -1,7 +1,7 @@
 """Sealed batches of AI Gateway logs: sealing, verification and retention.
 
-The hashes, the sealing itself and the guards live in the database (migration
-a0022); this module drives them. See docs/technical/domains/data-retention.md,
+The hashes, the sealing itself and the guards live in the database (migrations
+a0022 and a0030); this module drives them. See docs/technical/domains/data-retention.md,
 "Tamper-evident AI Gateway logs".
 """
 
@@ -74,6 +74,16 @@ _ORGS_WITH_UNSEALED_SQL = {
                 ORDER BY s.seq DESC LIMIT 1), 0))
         ORDER BY o.id
     """,
+    "raw_prompt": """
+        SELECT o.id FROM organizations o
+        WHERE EXISTS (
+            SELECT 1 FROM ai_gateway_raw_prompts t
+            WHERE t.organization_id = o.id AND t.id > COALESCE((
+                SELECT s.through_id FROM ai_gateway_log_seals s
+                WHERE s.organization_id = o.id AND s.log_type = 'raw_prompt'
+                ORDER BY s.seq DESC LIMIT 1), 0))
+        ORDER BY o.id
+    """,
 }
 
 _UNSEALED_COUNT_SQL = {
@@ -87,6 +97,10 @@ _UNSEALED_COUNT_SQL = {
     """,
     "agent_control": """
         SELECT count(*) FROM ai_gateway_mcp_audit_logs
+        WHERE organization_id = :org_id AND id > :after
+    """,
+    "raw_prompt": """
+        SELECT count(*) FROM ai_gateway_raw_prompts
         WHERE organization_id = :org_id AND id > :after
     """,
 }
@@ -107,6 +121,11 @@ _PRUNE_DELETE_SQL = {
             SELECT id FROM ai_gateway_mcp_audit_logs
             WHERE organization_id = :org_id AND id <= :bound LIMIT :batch_size)
     """,
+    "raw_prompt": """
+        DELETE FROM ai_gateway_raw_prompts WHERE id IN (
+            SELECT id FROM ai_gateway_raw_prompts
+            WHERE organization_id = :org_id AND id <= :bound LIMIT :batch_size)
+    """,
 }
 
 _PRUNE_REMAIN_SQL = {
@@ -120,6 +139,10 @@ _PRUNE_REMAIN_SQL = {
     """,
     "agent_control": """
         SELECT EXISTS (SELECT 1 FROM ai_gateway_mcp_audit_logs
+                       WHERE organization_id = :org_id AND id <= :bound)
+    """,
+    "raw_prompt": """
+        SELECT EXISTS (SELECT 1 FROM ai_gateway_raw_prompts
                        WHERE organization_id = :org_id AND id <= :bound)
     """,
 }

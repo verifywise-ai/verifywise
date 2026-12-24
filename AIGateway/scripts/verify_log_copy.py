@@ -24,7 +24,7 @@ import re
 import sys
 
 GENESIS = "0" * 64
-LOG_TYPES = ("spend", "guardrail", "agent_control")
+LOG_TYPES = ("spend", "guardrail", "agent_control", "raw_prompt")
 
 SEAL_RE = re.compile(r"^seal-(\d+)\.jsonl$")
 ENTRIES_RE = re.compile(r"^entries-(\d+)-(\d+)\.jsonl$")

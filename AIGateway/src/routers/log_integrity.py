@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/log-integrity", tags=["Log integrity"])
 
 class VerifyRequest(BaseModel):
-    log_type: str = Field(..., pattern="^(spend|guardrail|agent_control)$")
+    log_type: str = Field(..., pattern="^(spend|guardrail|agent_control|raw_prompt)$")
     from_seq: int = Field(1, ge=1)
 
 
