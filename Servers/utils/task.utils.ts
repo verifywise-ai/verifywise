@@ -640,8 +640,9 @@ const getTaskInvolvement = async (
 
 // True when the task is visible to the user and they are one of the people who
 // may change its status: its creator, an assignee or an admin. Callers add
-// task.edit. Deliberately stricter than PUT /tasks/:id, which lets any viewer
-// change the title and description.
+// task.edit. PUT /tasks/:id has no such route permission: it lets the same
+// people, read-only roles included, change the title, description, categories
+// and status, and limits the other fields (see updateTaskByIdQuery).
 export const canUserEditTaskQuery = async (
   taskId: number,
   { userId, role }: { userId: number; role: string },
@@ -658,19 +659,32 @@ export const canUserEditTaskQuery = async (
   return isCreator || isAdmin || isAssignee;
 };
 
-// Update task with permission checks
+// Whether a requested assignee list names the same users as the current one,
+// whatever the order, duplicates or id type (the task form sends strings).
+const isSameAssigneeSet = (requested: unknown, current: unknown[]): boolean => {
+  const requestedIds = new Set(Array.isArray(requested) ? requested.map(Number) : []);
+  const currentIds = new Set(current.map(Number));
+  return (
+    requestedIds.size === currentIds.size && [...requestedIds].every((id) => currentIds.has(id))
+  );
+};
+
+// Update task with permission checks. `hasTaskEditPermission` is the caller's
+// answer for task.edit: a role name alone cannot resolve a custom role here.
 export const updateTaskByIdQuery = async (
   {
     id,
     task,
     userId,
     role,
+    hasTaskEditPermission = false,
     transaction,
   }: {
     id: number;
     task: Partial<ITask>;
     userId: number;
     role: string;
+    hasTaskEditPermission?: boolean;
     transaction: Transaction;
   },
   organizationId: number,
@@ -709,6 +723,35 @@ export const updateTaskByIdQuery = async (
     );
   }
 
+  // Anyone involved (creator, assignee, admin) can update the content fields
+  if (
+    (task.title !== undefined || task.description !== undefined || task.categories !== undefined) &&
+    !isCreator &&
+    !isAssignee &&
+    !isAdmin
+  ) {
+    throw new ForbiddenException(
+      "Only task creator, assignee, or admin can update title, description, and categories",
+      "task",
+      "update_content",
+    );
+  }
+
+  // Being assigned is not enough to change who is assigned. An unchanged list
+  // is accepted, since the task form sends it on every save.
+  const canChangeAssignees = isCreator || isAdmin || hasTaskEditPermission;
+  if (
+    assignees !== undefined &&
+    !canChangeAssignees &&
+    !isSameAssigneeSet(assignees, (existingTask.dataValues as any)["assignees"] ?? [])
+  ) {
+    throw new ForbiddenException(
+      "Only task creator, admin, or a user with task edit permission can change assignees",
+      "task",
+      "update_assignees",
+    );
+  }
+
   const updateTask: QueryReplacements = {};
   const setClause = ["title", "description", "due_date", "priority", "status", "categories"]
     .filter((f) => {
@@ -741,8 +784,9 @@ export const updateTaskByIdQuery = async (
 
   const updatedTask = result[0];
 
-  // Handle assignees update if provided
-  if (assignees !== undefined) {
+  // Handle assignees update if provided. An accepted list from someone who may
+  // not change assignees is not written, so it cannot undo a concurrent change.
+  if (assignees !== undefined && canChangeAssignees) {
     // Remove existing assignees
     await sequelize.query(
       `DELETE FROM task_assignees WHERE organization_id = :organizationId AND task_id = :taskId`,

@@ -35,6 +35,7 @@ import {
   persistTaskEntityLinks,
 } from "../utils/taskEntityLink.utils";
 import { translateError } from "../utils/i18n.utils";
+import { requestHasPermission } from "../utils/rolePermissions.utils";
 import {
   recordEntityCreation,
   trackEntityChanges,
@@ -529,12 +530,18 @@ export async function updateTask(req: Request, res: Response): Promise<any> {
     if (status !== undefined) updateData.status = status;
     if (categories !== undefined) updateData.categories = categories;
 
+    // Read-only roles may be assigned a task and edit its text, so the route has
+    // no task.edit check; the permission only decides who may change assignees.
+    const hasTaskEditPermission =
+      assignees !== undefined && (await requestHasPermission(req, "task.edit"));
+
     const updatedTask = await updateTaskByIdQuery(
       {
         id: taskId,
         task: updateData,
         userId,
         role,
+        hasTaskEditPermission,
         transaction,
       },
       req.organizationId!,
@@ -703,6 +710,19 @@ export async function updateTask(req: Request, res: Response): Promise<any> {
         organizationId: req.organizationId!,
       });
       return res.status(400).json(STATUS_CODE[400](translateError(req, error)));
+    }
+
+    if (error instanceof ForbiddenException) {
+      await logFailure({
+        eventType: "Update",
+        description: `Permission denied: ${error.message}`,
+        functionName: "updateTask",
+        fileName: "task.ctrl.ts",
+        error: error as Error,
+        userId: req.userId!,
+        organizationId: req.organizationId!,
+      });
+      return res.status(403).json(STATUS_CODE[403](translateError(req, error)));
     }
 
     if (error instanceof BusinessLogicException) {
