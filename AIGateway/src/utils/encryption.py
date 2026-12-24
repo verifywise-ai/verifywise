@@ -47,7 +47,7 @@ def encrypt(plaintext: str) -> str:
     if not plaintext:
         raise ValueError("Text to encrypt cannot be empty")
 
-    data = encrypt_bytes(_get_key(), plaintext.encode("utf-8"))
+    data = encrypt_bytes(_get_key(), plaintext.encode("utf-8"), None)
     nonce = data[:NONCE_SIZE]
     ciphertext = data[NONCE_SIZE:-TAG_SIZE]
     tag = data[-TAG_SIZE:]
@@ -78,7 +78,7 @@ def decrypt(encrypted_text: str) -> str:
         if len(nonce) != NONCE_SIZE or len(tag) != TAG_SIZE:
             raise ValueError("Invalid encrypted format")
         ct = bytes.fromhex(data_hex)
-        return decrypt_bytes(key, nonce + ct + tag).decode("utf-8")
+        return decrypt_bytes(key, nonce + ct + tag, None).decode("utf-8")
 
     raise ValueError("Invalid encrypted format")
 

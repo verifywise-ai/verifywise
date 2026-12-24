@@ -2,7 +2,8 @@
 AES-256-GCM on bytes, with a key and a context given by the caller.
 
 The context is authenticated but not stored: pass what ties the value to its
-place (such as its row), and the value does not open anywhere else.
+place (such as its row), and the value does not open anywhere else. Pass None
+only when nothing ties it: the value then opens wherever it is put.
 """
 
 import os
@@ -22,14 +23,14 @@ def _cipher(key: bytes) -> AESGCM:
     return AESGCM(key)
 
 
-def encrypt_bytes(key: bytes, plaintext: bytes, context: Optional[bytes] = None) -> bytes:
+def encrypt_bytes(key: bytes, plaintext: bytes, context: Optional[bytes]) -> bytes:
     """Encrypt with a new random nonce. Returns nonce, then ciphertext, then tag."""
     cipher = _cipher(key)
     nonce = os.urandom(NONCE_SIZE)
     return nonce + cipher.encrypt(nonce, plaintext, context)
 
 
-def decrypt_bytes(key: bytes, data: bytes, context: Optional[bytes] = None) -> bytes:
+def decrypt_bytes(key: bytes, data: bytes, context: Optional[bytes]) -> bytes:
     """Open what encrypt_bytes returned.
 
     Raises cryptography.exceptions.InvalidTag when the key or context is not the

@@ -11,7 +11,7 @@ engine of its own masks texts of 2,000, 20,000 and 200,000 characters in turn,
 without a pause. --without-redaction starts no worker, for comparison.
 
 --long-scans also scans 200,000-character messages in this process, one at a time
-without a pause, since the gateway scans a message whatever its length. It is for
+without a pause, since the gateway also scans long messages. It is for
 memory only: scan times are null, and the masking times are not to be compared
 with those of other runs. The peak depends on which phases of a long scan and of a
 long masking meet, so judge the highest peak of several runs, not their median.

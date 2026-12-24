@@ -29,11 +29,11 @@ def test_round_trip_with_context():
 
 def test_layout_is_nonce_then_ciphertext_then_tag():
     assert (NONCE_SIZE, TAG_SIZE) == (12, 16)
-    assert len(encrypt_bytes(KEY, b"text")) == NONCE_SIZE + len(b"text") + TAG_SIZE
+    assert len(encrypt_bytes(KEY, b"text", None)) == NONCE_SIZE + len(b"text") + TAG_SIZE
 
 
 def test_the_same_text_never_encrypts_the_same():
-    assert encrypt_bytes(KEY, b"text") != encrypt_bytes(KEY, b"text")
+    assert encrypt_bytes(KEY, b"text", None) != encrypt_bytes(KEY, b"text", None)
 
 
 @pytest.mark.parametrize("key, context", [(OTHER, b"org:1"), (KEY, b"org:2"), (KEY, None)])
@@ -45,17 +45,17 @@ def test_does_not_open_with_another_key_or_context(key, context):
 @pytest.mark.parametrize("length", [0, 16, 31, 33])
 def test_a_key_of_another_length_is_refused_not_padded(length):
     with pytest.raises(ValueError):
-        encrypt_bytes(b"k" * length, b"text")
+        encrypt_bytes(b"k" * length, b"text", None)
     with pytest.raises(ValueError):
-        decrypt_bytes(b"k" * length, bytes(40))
+        decrypt_bytes(b"k" * length, bytes(40), None)
 
 
 def test_changed_or_short_data_is_refused():
-    data = encrypt_bytes(KEY, b"text")
+    data = encrypt_bytes(KEY, b"text", None)
     with pytest.raises(InvalidTag):
-        decrypt_bytes(KEY, data[:-1] + bytes([data[-1] ^ 1]))
+        decrypt_bytes(KEY, data[:-1] + bytes([data[-1] ^ 1]), None)
     with pytest.raises(ValueError):
-        decrypt_bytes(KEY, bytes(27))
+        decrypt_bytes(KEY, bytes(27), None)
 
 
 def test_values_stored_before_still_open(monkeypatch):

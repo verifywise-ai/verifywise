@@ -588,25 +588,26 @@ def mask_text(
 
     pii_seconds: the time limit of the PII scan, PII_SCAN_SECONDS when not
     given. That one protects the scan thread all requests share; a caller in a
-    process of its own can allow more.
+    process of its own can allow more. PII_PATTERN_SECONDS applies either way.
 
     Unlike scan_text, a block-action match does not stop the masking: the
     caller decides separately whether the input is blocked. The scan is strict:
     a rule that could not be checked raises GuardrailScanError, so a value is
     never returned as masked when it was not fully checked."""
-    deadline = None if pii_seconds is None else time.monotonic() + pii_seconds
-    detections = detect_text(text, guardrail_rules, settings, strict=True, pii_deadline=deadline)
-    return _apply_mask(text, detections, settings)
+    return mask_text_with_spans(text, guardrail_rules, settings, pii_seconds)[0]
 
 
 def mask_text_with_spans(
     text: str,
     guardrail_rules: list[dict],
     settings: dict,
+    pii_seconds: float | None = None,
 ) -> tuple[str, list[tuple[int, int]]]:
     """mask_text, plus the spans of the placeholders written (see
-    apply_mask_with_spans). Strict, like mask_text."""
-    return apply_mask_with_spans(text, detect_text(text, guardrail_rules, settings, strict=True), settings)
+    apply_mask_with_spans). Strict, with the same pii_seconds."""
+    deadline = None if pii_seconds is None else time.monotonic() + pii_seconds
+    detections = detect_text(text, guardrail_rules, settings, strict=True, pii_deadline=deadline)
+    return apply_mask_with_spans(text, detections, settings)
 
 
 def as_masking_rules(rules: list[dict], type_key: str = "guardrail_type") -> list[dict]:

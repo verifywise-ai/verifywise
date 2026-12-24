@@ -15,7 +15,7 @@ blocks on a worker.
 A pool is shared by every organization, so one organization holds at most
 ``size - 1`` workers at a time (its other jobs wait for its own share, within
 the same idle wait) and another organization still finds a worker. With a pool
-of one worker that share is the whole pool: no fairness is possible.
+of one worker the organizations take turns, but a long job still delays them all.
 
 Payloads and answers never appear in logs: a failed job is logged by the type of
 its exception only.
