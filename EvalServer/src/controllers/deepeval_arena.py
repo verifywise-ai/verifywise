@@ -25,6 +25,7 @@ from crud.deepeval_arena import (
     delete_arena_comparison,
 )
 from database.redis import get_redis
+from utils.dataset_paths import resolve_dataset_path
 from utils.error_detection import redact_secrets
 
 import logging
@@ -38,51 +39,19 @@ async def load_dataset_prompts(dataset_path: str, organization_id: int) -> List[
     """
     Load prompts from a dataset file.
     """
-    import json
-    import os
-    from pathlib import Path
-
     logger.info(f"[ARENA] Loading dataset: path={dataset_path}, organization_id={organization_id}")
-    
-    # Handle different dataset path formats
+
     if not dataset_path:
         logger.warning("[ARENA] No dataset path provided")
         return []
-    
-    # Get the correct base paths
-    root_path = Path(__file__).parent.parent.parent.parent
-    evaluation_module_path = root_path / "EvaluationModule"
-    datasets_base = evaluation_module_path / "data" / "datasets"
-    uploads_base = evaluation_module_path / "data"
-    
-    logger.debug(f"[ARENA] Datasets base: {datasets_base}")
-    logger.debug(f"[ARENA] Uploads base: {uploads_base}")
-    
-    file_path = None
-    
-    # Check if it's a user upload path (starts with "data/uploads/")
-    if dataset_path.startswith("data/uploads/"):
-        file_path = uploads_base.parent / dataset_path
-    else:
-        # Built-in dataset path (e.g., "chatbot/chatbot_basic.json")
-        file_path = datasets_base / dataset_path
-    
-    logger.debug(f"[ARENA] Trying file path: {file_path}")
-    
-    if not file_path.exists():
-        # Try alternate paths
-        alt_paths = [
-            Path(dataset_path),  # Absolute path
-            datasets_base / dataset_path.lstrip("/"),
-            uploads_base / dataset_path,
-        ]
-        for alt in alt_paths:
-            logger.debug(f"[ARENA] Trying alternate: {alt}")
-            if alt.exists():
-                file_path = alt
-                break
-    
-    if not file_path or not file_path.exists():
+
+    try:
+        file_path = resolve_dataset_path(dataset_path, organization_id)
+    except ValueError as e:
+        logger.error(f"[ARENA] {e}")
+        return []
+
+    if not file_path.is_file():
         logger.error(f"[ARENA] Dataset file not found: {file_path}")
         return []
     

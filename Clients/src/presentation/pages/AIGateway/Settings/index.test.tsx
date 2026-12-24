@@ -13,6 +13,11 @@ vi.mock("react-router", async () => {
   };
 });
 
+const authState = vi.hoisted(() => ({ role: "Admin" }));
+vi.mock("../../../../application/hooks/useAuth", () => ({
+  useAuth: () => ({ userRoleName: authState.role }),
+}));
+
 vi.mock("../../../../infrastructure/api/networkServices", () => ({
   apiServices: {
     get: vi.fn(),
@@ -82,6 +87,7 @@ function mockLoad(overrides: { keys?: any[]; budget?: any; gs?: any } = {}) {
 describe("AIGateway - Settings", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authState.role = "Admin";
     mockParams = {};
     mockLoad();
     mockPost.mockResolvedValue({ data: {} });
@@ -1165,7 +1171,7 @@ describe("AIGateway - Settings", () => {
   it("shows a risks loading skeleton then renders risk conditions", async () => {
     mockParams = { tab: "risks" };
     mockGet.mockImplementation((url: string) => {
-      if (url.includes("/ai-gateway/risk-settings")) {
+      if (url.includes("/ai-gateway/risk/settings")) {
         return Promise.resolve({
           data: {
             settings: [
@@ -1182,7 +1188,7 @@ describe("AIGateway - Settings", () => {
           },
         });
       }
-      if (url.includes("/ai-gateway/risk-suggestions")) {
+      if (url.includes("/ai-gateway/risk/suggestions")) {
         return Promise.resolve({ data: { suggestions: [] } });
       }
       if (url.includes("/ai-gateway/keys")) return Promise.resolve({ data: { data: [] } });
@@ -1200,7 +1206,7 @@ describe("AIGateway - Settings", () => {
   it("toggles a risk condition and saves settings", async () => {
     mockParams = { tab: "risks" };
     mockGet.mockImplementation((url: string) => {
-      if (url.includes("/ai-gateway/risk-settings")) {
+      if (url.includes("/ai-gateway/risk/settings")) {
         return Promise.resolve({
           data: {
             settings: [
@@ -1217,7 +1223,7 @@ describe("AIGateway - Settings", () => {
           },
         });
       }
-      if (url.includes("/ai-gateway/risk-suggestions")) {
+      if (url.includes("/ai-gateway/risk/suggestions")) {
         return Promise.resolve({ data: { suggestions: [] } });
       }
       return Promise.resolve({ data: { data: [] } });
@@ -1238,7 +1244,7 @@ describe("AIGateway - Settings", () => {
 
     await waitFor(() => {
       expect(mockPut).toHaveBeenCalledWith(
-        "/ai-gateway/risk-settings/no_guardrails",
+        "/ai-gateway/risk/settings/no_guardrails",
         expect.objectContaining({ is_enabled: false }),
       );
     });
@@ -1247,14 +1253,14 @@ describe("AIGateway - Settings", () => {
   it("runs risk detection and shows the result message", async () => {
     mockParams = { tab: "risks" };
     mockGet.mockImplementation((url: string) => {
-      if (url.includes("/ai-gateway/risk-settings"))
+      if (url.includes("/ai-gateway/risk/settings"))
         return Promise.resolve({ data: { settings: [] } });
-      if (url.includes("/ai-gateway/risk-suggestions"))
+      if (url.includes("/ai-gateway/risk/suggestions"))
         return Promise.resolve({ data: { suggestions: [] } });
       return Promise.resolve({ data: { data: [] } });
     });
     mockPost.mockImplementation((url: string) => {
-      if (url.includes("/risk-suggestions/detect")) {
+      if (url === "/ai-gateway/risk/detect") {
         return Promise.resolve({ data: { new_suggestions_count: 2 } });
       }
       return Promise.resolve({ data: {} });
@@ -1275,9 +1281,9 @@ describe("AIGateway - Settings", () => {
   it("accepts a pending risk suggestion", async () => {
     mockParams = { tab: "risks" };
     mockGet.mockImplementation((url: string) => {
-      if (url.includes("/ai-gateway/risk-settings"))
+      if (url.includes("/ai-gateway/risk/settings"))
         return Promise.resolve({ data: { settings: [] } });
-      if (url.includes("/ai-gateway/risk-suggestions")) {
+      if (url.includes("/ai-gateway/risk/suggestions")) {
         return Promise.resolve({
           data: {
             suggestions: [
@@ -1312,7 +1318,7 @@ describe("AIGateway - Settings", () => {
 
     await waitFor(() => {
       expect(mockPost).toHaveBeenCalledWith(
-        "/ai-gateway/risk-suggestions/9/accept",
+        "/ai-gateway/risk/suggestions/9/accept",
         expect.objectContaining({ risk_name: "Budget nearly exhausted", severity: "high" }),
       );
     });
@@ -1321,9 +1327,9 @@ describe("AIGateway - Settings", () => {
   it("dismisses a pending risk suggestion with a reason", async () => {
     mockParams = { tab: "risks" };
     mockGet.mockImplementation((url: string) => {
-      if (url.includes("/ai-gateway/risk-settings"))
+      if (url.includes("/ai-gateway/risk/settings"))
         return Promise.resolve({ data: { settings: [] } });
-      if (url.includes("/ai-gateway/risk-suggestions")) {
+      if (url.includes("/ai-gateway/risk/suggestions")) {
         return Promise.resolve({
           data: {
             suggestions: [
@@ -1358,18 +1364,70 @@ describe("AIGateway - Settings", () => {
     fireEvent.click(dismissButtons[dismissButtons.length - 1]);
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/risk-suggestions/9/dismiss", {
+      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/risk/suggestions/9/dismiss", {
         dismiss_reason: "Already handled",
       });
     });
   });
 
+  it("lets only an Admin act on risks, as the gateway does", async () => {
+    authState.role = "Editor";
+    mockParams = { tab: "risks" };
+    mockGet.mockImplementation((url: string) => {
+      if (url === "/ai-gateway/risk/settings") {
+        return Promise.resolve({
+          data: {
+            settings: [
+              {
+                condition_id: "no_guardrails",
+                label: "No guardrails",
+                default_threshold: {},
+                default_severity: "medium",
+                is_enabled: true,
+                threshold: {},
+                severity_override: null,
+              },
+            ],
+          },
+        });
+      }
+      if (url === "/ai-gateway/risk/suggestions") {
+        return Promise.resolve({
+          data: {
+            suggestions: [
+              {
+                id: 9,
+                condition_id: "budget_exhaustion",
+                title: "Budget nearly exhausted",
+                description: "Spend is at 90%.",
+                severity: "high",
+                evidence: {},
+                compliance_tags: [],
+                suggested_mitigation: null,
+                status: "pending",
+                created_at: "2025-01-01T00:00:00Z",
+              },
+            ],
+          },
+        });
+      }
+      return Promise.resolve({ data: { data: [] } });
+    });
+    renderWithProviders(<AIGatewaySettingsPage />);
+
+    expect(await screen.findByText("Budget nearly exhausted")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch"));
+    for (const name of ["Run detection now", "Save settings", "Dismiss", "Accept as risk"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+  });
+
   it("expands the history section for reviewed suggestions", async () => {
     mockParams = { tab: "risks" };
     mockGet.mockImplementation((url: string) => {
-      if (url.includes("/ai-gateway/risk-settings"))
+      if (url.includes("/ai-gateway/risk/settings"))
         return Promise.resolve({ data: { settings: [] } });
-      if (url.includes("/ai-gateway/risk-suggestions")) {
+      if (url.includes("/ai-gateway/risk/suggestions")) {
         return Promise.resolve({
           data: {
             suggestions: [
@@ -1404,6 +1462,42 @@ describe("AIGateway - Settings", () => {
     expect(screen.getByText(/Jane Doe/)).toBeInTheDocument();
   });
 
+  it("names the things listed in a suggestion's evidence", async () => {
+    mockParams = { tab: "risks" };
+    mockGet.mockImplementation((url: string) => {
+      if (url === "/ai-gateway/risk/settings") return Promise.resolve({ data: { settings: [] } });
+      if (url === "/ai-gateway/risk/suggestions") {
+        return Promise.resolve({
+          data: {
+            suggestions: [
+              {
+                id: 4,
+                condition_id: "no_guardrails",
+                title: "Active Endpoints Without Guardrails",
+                description: "desc",
+                severity: "medium",
+                evidence: {
+                  unprotected_endpoints: [{ id: 1, name: "Support bot" }],
+                  breakdown: [{ provider: "openai", spend_usd: 2 }],
+                },
+                compliance_tags: [],
+                suggested_mitigation: null,
+                status: "pending",
+                created_at: "2025-01-01T00:00:00Z",
+              },
+            ],
+          },
+        });
+      }
+      return Promise.resolve({ data: { data: [] } });
+    });
+    renderWithProviders(<AIGatewaySettingsPage />);
+
+    expect(
+      await screen.findByText(/unprotected endpoints: Support bot · breakdown: openai/),
+    ).toBeInTheDocument();
+  });
+
   it("tolerates risk-settings/risk-suggestions fetch failures without crashing", async () => {
     // Both requests are individually `.catch(() => null)`-guarded in the
     // component, so a rejection here resolves to an empty risks view rather
@@ -1411,8 +1505,8 @@ describe("AIGateway - Settings", () => {
     mockParams = { tab: "risks" };
     mockGet.mockImplementation((url: string) => {
       if (
-        url.includes("/ai-gateway/risk-settings") ||
-        url.includes("/ai-gateway/risk-suggestions")
+        url.includes("/ai-gateway/risk/settings") ||
+        url.includes("/ai-gateway/risk/suggestions")
       ) {
         return Promise.reject(new Error("boom"));
       }

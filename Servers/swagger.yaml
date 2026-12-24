@@ -2583,8 +2583,7 @@ components:
           type: integer
         params:
           type: string
-          description: 'JSON-encoded trigger parameters'
-          default: '{}'
+          description: 'JSON-encoded trigger parameters. Omitted or null keeps the saved value.'
         is_active:
           type: boolean
         actions:
@@ -10431,7 +10430,7 @@ paths:
       security:
         -
           bearerAuth: []
-      description: 'Requires role: Admin'
+      description: 'Requires role: Admin. Removes what the demo data created; real Shadow AI data stays.'
       responses:
         '200':
           description: 'Deleted successfully'
@@ -11263,6 +11262,10 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'Unknown permission key, or allowed is not a boolean'
+        '403':
+          description: 'Turns on a permission the caller does not have'
         '500':
           description: 'Internal server error'
       tags:
@@ -17303,8 +17306,12 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'Validation error, for example an unknown status'
         '401':
           description: Unauthorized
+        '403':
+          description: 'Only the task creator or an Admin can set the status to Deleted'
         '500':
           description: 'Internal server error'
     delete:
@@ -18272,6 +18279,7 @@ paths:
       tags:
         - 'Share Links'
       summary: 'Get Share Links For Resource'
+      description: 'share_token and shareable_url are returned only to the creator of the link or with the organization.admin permission'
       operationId: getShareLinksForResource
       security:
         -
@@ -18546,6 +18554,8 @@ paths:
           description: Unauthorized
         '403':
           description: 'Forbidden - insufficient role'
+        '409':
+          description: 'review_status is controlled by the approval workflow of the file or by a request for it'
         '500':
           description: 'Internal server error'
   '/file-manager/{id}/versions':
@@ -18746,7 +18756,7 @@ paths:
       tags:
         - Automations
       summary: 'Update Automation'
-      description: 'A Send Teams message action (`send_teams_message`) takes `webhook_url`, a Teams Workflows webhook URL (https on logic.azure.com, api.powerplatform.com or logic.azure.us). It is stored encrypted and never returned. On update, an empty `webhook_url` keeps the saved one.'
+      description: 'A Send Teams message action (`send_teams_message`) takes `webhook_url`, a Teams Workflows webhook URL (https on logic.azure.com, api.powerplatform.com or logic.azure.us). It is stored encrypted and never returned. On update, an empty `webhook_url` keeps the saved one. `params` left out or null keeps the saved trigger settings; an object replaces them.'
       operationId: updateAutomation
       security:
         -
@@ -21734,6 +21744,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'Validation error, or an entity_type that cannot be requested here (policy, ai_action)'
         '401':
           description: Unauthorized
         '500':
@@ -23912,6 +23924,8 @@ paths:
           description: Success
         '401':
           description: Unauthorized
+        '403':
+          description: 'Requires the organization.admin permission'
         '500':
           description: 'Internal server error'
   '/shadow-ai/users/{email}/activity':
@@ -23935,6 +23949,8 @@ paths:
           description: Success
         '401':
           description: Unauthorized
+        '403':
+          description: 'Requires the organization.admin permission'
         '500':
           description: 'Internal server error'
   /shadow-ai/departments:
@@ -23951,6 +23967,8 @@ paths:
           description: Success
         '401':
           description: Unauthorized
+        '403':
+          description: 'Requires the organization.admin permission'
         '500':
           description: 'Internal server error'
   /shadow-ai/tools:
@@ -23974,6 +23992,7 @@ paths:
       tags:
         - 'Shadow AI'
       summary: 'Get Tool By Id'
+      description: 'top_users is empty unless the caller has the organization.admin permission'
       operationId: getToolById
       security:
         -
@@ -24141,6 +24160,7 @@ paths:
       tags:
         - 'Shadow AI'
       summary: 'Get Alert History'
+      description: 'trigger_data names no user unless the caller has the organization.admin permission'
       operationId: getAlertHistory
       security:
         -
@@ -33017,6 +33037,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'MFA is already enabled'
         '500':
           description: 'Internal server error'
       tags:
@@ -33031,6 +33053,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'MFA is already enabled, enrollment was not started, or the code is wrong'
         '500':
           description: 'Internal server error'
       tags:

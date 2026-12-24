@@ -40,7 +40,7 @@ async def upsert_risk_setting(
                 INSERT INTO ai_gateway_risk_settings
                     (organization_id, condition_id, is_enabled, threshold, severity_override)
                 VALUES
-                    (:org_id, :condition_id, :is_enabled, :threshold::jsonb, :severity_override)
+                    (:org_id, :condition_id, :is_enabled, CAST(:threshold AS jsonb), :severity_override)
                 ON CONFLICT (organization_id, condition_id) DO UPDATE SET
                     is_enabled       = EXCLUDED.is_enabled,
                     threshold        = COALESCE(EXCLUDED.threshold, ai_gateway_risk_settings.threshold),
@@ -84,7 +84,7 @@ async def create_suggestion(
                      evidence, compliance_tags, suggested_mitigation, status)
                 VALUES
                     (:org_id, :condition_id, :title, :description, :severity,
-                     :evidence::jsonb, CAST(:compliance_tags AS text[]), :suggested_mitigation, 'pending')
+                     CAST(:evidence AS jsonb), CAST(:compliance_tags AS text[]), :suggested_mitigation, 'pending')
                 RETURNING *
                 """
             ),

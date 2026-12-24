@@ -41,6 +41,7 @@ import { ApprovalWorkflowStepModel } from "../domain.layer/models/approvalWorkfl
 import { ApprovalRequestStatus } from "../domain.layer/enums/approval-workflow.enum";
 import {
   createApprovalRequestQuery,
+  getApprovalStatusQuery,
   rejectApprovalRequestOnEntityDelete,
 } from "../utils/approvalRequest.utils";
 import { notifyStepApprovers, notifyRequesterRejected } from "../services/notification.service";
@@ -1219,6 +1220,26 @@ export const updateMetadata = async (req: Request, res: Response): Promise<any> 
           .status(400)
           .json(STATUS_CODE[400](req.t!("Description must not exceed 2000 characters")));
       }
+    }
+
+    // Nobody approves a file by hand while a request for it is pending or after a rejection, nor
+    // ever when it was uploaded with a workflow (withdrawing the request does not open the way).
+    // With a workflow, a pending or rejected request locks the other statuses too.
+    const approving = review_status === "approved";
+    if (
+      review_status !== undefined &&
+      review_status !== currentFile.review_status &&
+      (approving || currentFile.approval_workflow_id) &&
+      ((approving && currentFile.approval_workflow_id) ||
+        (await getApprovalStatusQuery(fileId, "file", orgId)))
+    ) {
+      return res
+        .status(409)
+        .json(
+          STATUS_CODE[409](
+            req.t!("Status is controlled by the approval workflow and cannot be changed manually."),
+          ),
+        );
     }
 
     const updates: UpdateFileMetadataInput = {

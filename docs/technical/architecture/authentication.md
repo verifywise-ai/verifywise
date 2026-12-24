@@ -367,6 +367,8 @@ Each key sits in one tier, and the tier decides which built-in roles hold it:
 | Reader | all four | `aiDetection.read` |
 | Super | Admin, SuperAdmin | `auditLedger.super`, `invitation.super`, `user.deleteSuper`, `riskLinks.admin` |
 
+**Granting permissions to a custom role.** `PUT /roles/:id/permissions` replaces the whole matrix and needs `roles.manage`. Turning on a key that the caller does not hold and the role does not already have answers 403, so a role manager cannot give their own or another custom role more than they have. Keys already on may stay on (the screen sends the whole catalog on save), and anyone with `roles.manage` can turn a key off. Every `allowed` must be a boolean (400). The built-in Admin holds every key, so it is not limited.
+
 ### Permission-based UI gating (#5314)
 
 The client decides which controls to show from the same keys, through one hook: `useCan(key)` / `useCanCheck()` in `Clients/src/application/hooks/useCan.ts` (the old `useHasPermission` and `useCanEditAiApps` are gone). Once `GET /roles/my-permissions` has loaded, the answer is that list. While it loads, or if it fails, a built-in role falls back to the static table in `Clients/src/application/constants/permissions.ts` (a copy of the server's built-in matrix for the keys the UI uses, parity-tested against `rolePermissions.config.ts`), and a custom role is denied. Built-in roles therefore never see a control flicker, and a custom role never sees a control before it is known to be allowed. Pages that redirect or refuse when a key is missing wait for `usePermissionsSettled()` first, so a custom role is not sent away while its permissions load.
@@ -486,6 +488,14 @@ async updatePassword(newPassword: string): Promise<void> {
   await this.save();
 }
 ```
+
+### Changing a password
+
+`PATCH /api/users/chng-pass/:id` (own account only) requires the current password. A missing or wrong one, or an account that has no password (SSO), answers 400 `Current password is incorrect`. Only the reset link flow sets a password without the old one.
+
+## Two-factor Authentication (TOTP)
+
+A user enrolls with `POST /api/users/mfa/enroll` and confirms with `POST /api/users/mfa/verify`; an Admin past the grace period does the same during sign-in (`/api/users/login/mfa-setup/*`). Once MFA is enabled neither path can replace the secret or the recovery codes: enroll and verify answer 400 `MFA is already enabled` (the sign-in setup answers 401), and the update that activates a secret carries the same condition. To move to a new authenticator, disable MFA (current password and a code from the authenticator or a recovery code), then enable it again. There is no admin reset for a user who has lost both the authenticator and the recovery codes.
 
 ## Registration Flow
 

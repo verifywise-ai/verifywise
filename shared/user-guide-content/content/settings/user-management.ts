@@ -180,7 +180,7 @@ export const userManagementContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'To turn it off, click **Disable MFA** and confirm with your password and a code from the app or a recovery code.',
+      text: 'To turn it off, click **Disable MFA** and confirm with your password and a code from the app or a recovery code. To move to a new authenticator app, turn it off first, then enable it again.',
     },
     {
       type: 'callout',

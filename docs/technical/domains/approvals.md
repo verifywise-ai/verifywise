@@ -254,6 +254,10 @@ The withdrawer is recorded as the actor.
 workflow read or insert. Policy requests come only from
 `POST /v1/policies/:id/submit-for-approval`; see [Policy requests](#policy-requests).
 
+It refuses `entity_type: "ai_action"` the same way ("AI action requests can only
+be filed by the AI advisor"): approving one runs the tool named in its
+`entity_data`, so only the advisor files them, server-side.
+
 ## Workflow Configuration
 
 ### Create Workflow Request

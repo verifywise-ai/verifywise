@@ -27,6 +27,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from tests.conftest import ALLOWED_DATASET_PATHS, REFUSED_DATASET_PATHS
+
 
 def _async_noop(*args: Any, **kwargs: Any) -> Any:
     return None
@@ -566,7 +568,10 @@ async def test_scenario_file_from_path_runs_simulated(
     dataset_file.write_text(
         json.dumps([{"scenario": "Reset a password", "expected_outcome": "Steps given"}])
     )
-    config = _scenario_config({"path": str(dataset_file)})
+    from utils import dataset_paths
+
+    monkeypatch.setattr(dataset_paths, "_safe_evalmodule_data_root", lambda: tmp_path)
+    config = _scenario_config({"path": dataset_file.name})
     result = await run_evaluation(
         db=mock_db_session, experiment_id="exp-sim-4", config=config, organization_id=1
     )
@@ -611,7 +616,7 @@ async def test_dataset_loading_custom_path_missing_file(
         "project_id": "p1",
         "model": {"name": "m", "provider": "ollama"},
         "judgeLlm": {},
-        "dataset": {"path": "/nonexistent/path/never.json"},
+        "dataset": {"path": "never.json"},
         "metrics": {},
         "evaluationMode": "standard",
     }
@@ -779,39 +784,61 @@ def test_single_turn_prompt_may_use_context_key() -> None:
     ) == ["R."]
 
 # --------------------------------------------------------------------------- #
-# Relative dataset paths resolve like the dataset read endpoint                #
+# dataset.path opens only built-in datasets and the organization's own uploads #
 # --------------------------------------------------------------------------- #
 
 
-def test_relative_dataset_path_resolves_under_datasets_folder() -> None:
-    """A dataset record path ("demo/...") is relative to data/datasets, not EvaluationModule/."""
-    from utils import run_evaluation as run_eval_module
+async def _run_with_path(mock_db_session: AsyncMock, path: str) -> Dict[str, Any]:
+    from utils.run_evaluation import run_evaluation
 
-    resolved = run_eval_module._resolve_relative_dataset_path(
-        __import__("pathlib").Path("demo/knowledge_base_golden_set.json")
+    config = {
+        "project_id": "p1",
+        "model": {"name": "m", "provider": "ollama"},
+        "judgeLlm": {},
+        "dataset": {"path": path},
+        "metrics": {},
+        "evaluationMode": "standard",
+    }
+    return await run_evaluation(
+        db=mock_db_session, experiment_id="exp-path", config=config, organization_id=1
     )
-    assert resolved.exists()
-    assert resolved.parent.name == "demo"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("template, prompt", ALLOWED_DATASET_PATHS)
+async def test_run_loads_own_uploads_and_built_ins(
+    mock_db_session: AsyncMock,
+    patched_dependencies: MagicMock,
+    dataset_roots,
+    template: str,
+    prompt: str,
+) -> None:
+    result = await _run_with_path(mock_db_session, template.format(**dataset_roots))
+
+    assert "error" not in result
+    assert patched_dependencies.call_count == 1
+    assert prompt in str(patched_dependencies.call_args)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("template", REFUSED_DATASET_PATHS)
+async def test_run_refuses_every_other_path(
+    mock_db_session: AsyncMock,
+    patched_dependencies: MagicMock,
+    dataset_roots,
+    template: str,
+) -> None:
+    path = template.format(**dataset_roots)
+    result = await _run_with_path(mock_db_session, path)
+
+    assert result.get("error") == f"Invalid dataset path: {path}"
+    assert patched_dependencies.call_count == 0
+
+
+def test_built_in_dataset_record_path_resolves_to_the_repository_file() -> None:
+    """A dataset record path ("demo/...") is relative to data/datasets."""
+    from utils.dataset_paths import resolve_dataset_path
+
+    resolved = resolve_dataset_path("demo/knowledge_base_golden_set.json", 1)
+    assert resolved.is_file()
     assert resolved.parent.parent.name == "datasets"
-
-
-def test_relative_dataset_path_keeps_legacy_module_relative_paths() -> None:
-    """Older configs stored paths relative to EvaluationModule/; those still load."""
-    from pathlib import Path
-
-    from utils import run_evaluation as run_eval_module
-
-    resolved = run_eval_module._resolve_relative_dataset_path(
-        Path("data/datasets/chatbot/chatbot_customer_support.json")
-    )
-    assert resolved.exists()
-    assert resolved.name == "chatbot_customer_support.json"
-
-
-def test_relative_dataset_path_rejects_traversal() -> None:
-    from pathlib import Path
-
-    from utils import run_evaluation as run_eval_module
-
-    with pytest.raises(ValueError):
-        run_eval_module._resolve_relative_dataset_path(Path("../../../../../../etc/passwd"))

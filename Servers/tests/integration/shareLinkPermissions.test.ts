@@ -224,4 +224,33 @@ describe("share link permissions and fields", () => {
       ).status,
     ).toBe(404);
   });
+
+  it("lists every link, but its token and URL only to the creator and an Admin", async () => {
+    const make = async (userId: number, role: RoleName) =>
+      (await (await as(orgA, userId, role)).post("/api/shares").send(link("model", 0))).body.data
+        .id;
+    const mine = await make(editorA, "Editor");
+    const theirs = await make(adminA, "Admin");
+    const list = async (userId: number, role: RoleName) => {
+      const res = await (await as(orgA, userId, role)).get("/api/shares/model/0");
+      expect(res.status).toBe(200);
+      const byId = (id: number) => res.body.data.find((l: any) => l.id === id);
+      return { mine: byId(mine), theirs: byId(theirs) };
+    };
+
+    const editor = await list(editorA, "Editor");
+    expect(editor.mine.created_by).toBe(editorA);
+    expect(editor.mine.shareable_url).toContain(editor.mine.share_token);
+    expect(editor.theirs).toMatchObject({ created_by: adminA, is_enabled: true });
+    expect(editor.theirs).not.toHaveProperty("share_token");
+    expect(editor.theirs).not.toHaveProperty("shareable_url");
+
+    const auditor = await list(auditorA, "Auditor");
+    expect(auditor.mine).not.toHaveProperty("share_token");
+    expect(auditor.theirs).not.toHaveProperty("share_token");
+
+    const admin = await list(adminA, "Admin");
+    expect(admin.mine.share_token).toBeTruthy();
+    expect(admin.theirs.share_token).toBeTruthy();
+  });
 });

@@ -26,8 +26,8 @@ export interface ManageShareLinksProps {
 
 interface ShareLink {
   id: number;
-  share_token: string;
-  shareable_url: string;
+  /** Only sent to the link's creator and Admins. */
+  shareable_url?: string;
   is_enabled: boolean;
   created_at: string;
   settings?: {
@@ -228,8 +228,8 @@ const ManageShareLinks: React.FC<ManageShareLinksProps> = ({
                 <Tooltip title={copySuccess === shareLink.id ? "Copied!" : "Copy link"}>
                   <IconButton
                     size="small"
-                    onClick={() => handleCopyLink(shareLink.shareable_url, shareLink.id)}
-                    disabled={!shareLink.is_enabled}
+                    onClick={() => handleCopyLink(shareLink.shareable_url!, shareLink.id)}
+                    disabled={!shareLink.is_enabled || !shareLink.shareable_url}
                     sx={{
                       "p": 0.5,
                       "color": `${brand.primary}`,
@@ -244,8 +244,8 @@ const ManageShareLinks: React.FC<ManageShareLinksProps> = ({
                 <Tooltip title="Open in new tab">
                   <IconButton
                     size="small"
-                    onClick={() => handleOpenLink(shareLink.shareable_url)}
-                    disabled={!shareLink.is_enabled}
+                    onClick={() => handleOpenLink(shareLink.shareable_url!)}
+                    disabled={!shareLink.is_enabled || !shareLink.shareable_url}
                     sx={{
                       "p": 0.5,
                       "color": `${brand.primary}`,

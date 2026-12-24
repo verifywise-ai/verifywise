@@ -260,6 +260,7 @@ import {
   refreshAccessToken,
   logoutUser,
   ChangePassword,
+  confirmMfaSetup,
   updateUserRole,
   getUserProfilePhoto,
   deleteUserProfilePhoto,
@@ -295,7 +296,11 @@ import {
   updateOrganizationMemberRoleQuery,
 } from "../../utils/organizationMember.utils";
 import { isUserSuperAdmin } from "../../utils/superAdmin.utils";
-import { evaluateLoginMfa, verifyMfaLogin } from "../../services/mfa.service";
+import {
+  confirmForcedMfaSetup,
+  evaluateLoginMfa,
+  verifyMfaLogin,
+} from "../../services/mfa.service";
 import { getRoleNameById } from "../../utils/roleMap";
 import { generateUserTokens } from "../../utils/auth.utils";
 import { isSSOFeatureEnabled } from "../../utils/ssoConfig.utils";
@@ -1857,12 +1862,42 @@ describe("user.ctrl", () => {
       await ChangePassword(req, res);
       expect(res.status).toHaveBeenCalledWith(202);
     });
+    it.each([
+      ["no current password", "old", undefined],
+      ["an empty current password", "old", ""],
+      ["a current password that is not a string", "old", 12345678],
+      ["an account without a password", null, "old"],
+    ])("should return 400 and write nothing with %s", async (_name, hash, currentPassword) => {
+      mockGetById.mockResolvedValue(mockUser(buildUser({ password_hash: hash as string })) as any);
+      const resetMock = resetPasswordQuery as jest.MockedFunction<typeof resetPasswordQuery>;
+      resetMock.mockClear();
+      resetMock.mockResolvedValue(mockUser(buildUser()) as any);
+      const req = createReq({ body: { id: 1, currentPassword, newPassword: "new" } });
+      const res = createRes();
+      await ChangePassword(req, res);
+      expect(resetMock).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+    });
     it("should return 500 on error", async () => {
       mockGetById.mockRejectedValue(new Error("DB error"));
       const req = createReq({ body: { id: 1, currentPassword: "old", newPassword: "new" } });
       const res = createRes();
       await ChangePassword(req, res);
       expect(res.status).toHaveBeenCalledWith(500);
+    });
+  });
+
+  describe("confirmMfaSetup", () => {
+    it("should refuse, without a session, when MFA is already enabled", async () => {
+      (confirmForcedMfaSetup as jest.Mock).mockResolvedValue({
+        status: "already_enabled",
+      } as never);
+      (generateUserTokens as jest.Mock).mockClear();
+      const req = createReq({ body: { mfaSetupToken: "t", code: "123456" } });
+      const res = createRes();
+      await confirmMfaSetup(req, res);
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(generateUserTokens).not.toHaveBeenCalled();
     });
   });
 

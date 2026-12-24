@@ -32,6 +32,7 @@ import { toolsDefinition as readinessDefs } from "../../advisor/tools/readinessT
 import { toolsDefinition as complianceDefs } from "../../advisor/tools/complianceTools";
 import { toolsDefinition as modelDefs } from "../../advisor/tools/modelInventoryTools";
 import { writeToolExecutors } from "../../advisor/confirmation/createWriteTool";
+import { createEUAIActOrganizationFrameworkQuery } from "../../utils/eu.utils";
 
 /**
  * U-H1: the advisor sees the use cases the user's list shows, and its use
@@ -286,6 +287,64 @@ describe("advisor tools that name a use case, through the tool bridge", () => {
         projects_frameworks_id: await createTestProjectFramework(orgId, projectId, 1),
       });
 
+    const euSubcontrolOf = async (controlId: number): Promise<number> => {
+      const [[row]] = (await sequelize.query(
+        `INSERT INTO subcontrols_eu (organization_id, control_id, status, implementation_details)
+         VALUES (:orgId, :controlId, 'Waiting', 'kept text') RETURNING id`,
+        { replacements: { orgId, controlId } },
+      )) as any;
+      return row.id as number;
+    };
+
+    it("agent_save_eu_ai_act_control stores the note on the subcontrol and derives the control's status", async () => {
+      const control = await euControlOf(mine);
+      const first = await euSubcontrolOf(control);
+      const second = await euSubcontrolOf(control);
+      const save = writeToolExecutors.get("agent_save_eu_ai_act_control")!;
+      const stored = async () =>
+        (await sequelize.query(
+          `SELECT s.status, s.implementation_details AS note, c.status AS control_status
+             FROM subcontrols_eu s JOIN controls_eu c ON c.id = s.control_id
+            WHERE s.control_id = :control ORDER BY s.id`,
+          { replacements: { control }, type: QueryTypes.SELECT },
+        )) as any[];
+
+      await save(
+        {
+          subcontrol_id: first,
+          status: "Done",
+          notes: "<p>Logged</p><script>x()</script>",
+          _userId: owner,
+        },
+        orgId,
+      );
+      expect(await stored()).toEqual([
+        { status: "Done", note: "<p>Logged</p>", control_status: "In progress" },
+        { status: "Waiting", note: "kept text", control_status: "In progress" },
+      ]);
+
+      const elsewhere = await createTestOrganization();
+      const stranger = await user(elsewhere, "Admin");
+      await expect(
+        save({ subcontrol_id: second, status: "Done", _userId: stranger }, elsewhere),
+      ).rejects.toThrow(`Subcontrol #${second} not found`);
+
+      await save({ subcontrol_id: second, status: "Done", _userId: owner }, orgId);
+      expect(await stored()).toEqual([
+        { status: "Done", note: "<p>Logged</p>", control_status: "Done" },
+        { status: "Done", note: "kept text", control_status: "Done" },
+      ]);
+    });
+
+    it("agent_save_eu_ai_act_control offers the statuses the column takes", async () => {
+      const [{ taken }] = (await sequelize.query(
+        `SELECT enum_range(NULL::enum_subcontrols_status)::text[] AS taken`,
+        { type: QueryTypes.SELECT },
+      )) as any[];
+      const save = euAiActDefs.find((d) => d.function.name === "agent_save_eu_ai_act_control");
+      expect(save.function.parameters.properties.status.enum).toEqual(taken);
+    });
+
     const cycleOf = async (projectId: number, stakeholder: number | null) => {
       const [[config]] = (await sequelize.query(
         `INSERT INTO post_market_monitoring_configs (organization_id, project_id, is_active)
@@ -301,9 +360,9 @@ describe("advisor tools that name a use case, through the tool bridge", () => {
       return cycle.id as number;
     };
 
-    it("agent_save_eu_ai_act_control refuses a control of a use case the user cannot change", async () => {
+    it("agent_save_eu_ai_act_control refuses a subcontrol of a use case the user cannot change", async () => {
       const other = await hidden();
-      const control = await euControlOf(other);
+      const subcontrol = await euSubcontrolOf(await euControlOf(other));
       const result = await run(
         "agent_save_eu_ai_act_control",
         euAiActDefs,
@@ -311,15 +370,15 @@ describe("advisor tools that name a use case, through the tool bridge", () => {
         owner,
         {
           project_id: other,
-          control_id: control,
+          subcontrol_id: subcontrol,
           status: "Done",
         },
       );
       expect(result).toEqual({ error: `You do not have access to use case ${other}` });
     });
 
-    it("agent_save_eu_ai_act_control refuses a control of another use case than the one named", async () => {
-      const control = await euControlOf(await hidden());
+    it("agent_save_eu_ai_act_control refuses a subcontrol of another use case than the one named", async () => {
+      const subcontrol = await euSubcontrolOf(await euControlOf(await hidden()));
       const result = await run(
         "agent_save_eu_ai_act_control",
         euAiActDefs,
@@ -327,11 +386,83 @@ describe("advisor tools that name a use case, through the tool bridge", () => {
         admin,
         {
           project_id: mine,
-          control_id: control,
+          subcontrol_id: subcontrol,
           status: "Done",
         },
       );
       expect(result).toEqual({ error: `You do not have access to use case ${mine}` });
+    });
+
+    // As PATCH /api/eu-ai-act/saveControls/:id refuses them.
+    it.each([
+      [
+        "while the use case waits for approval",
+        "Editor" as const,
+        "This use case has a pending approval request. Controls cannot be modified until the approval process is complete.",
+      ],
+      [
+        "for a role without framework.edit",
+        "Reviewer" as const,
+        "Your role does not allow changing framework controls",
+      ],
+    ])("agent_save_eu_ai_act_control changes nothing %s", async (_when, role, message) => {
+      const requester = await user(orgId, role);
+      const project = await createTestProject(orgId, requester);
+      const subcontrol = await euSubcontrolOf(await euControlOf(project));
+      if (role === "Editor") {
+        await sequelize.query(
+          `INSERT INTO approval_requests (organization_id, request_name, entity_id, entity_type, status)
+           VALUES (:orgId, 'Review', :project, 'use_case', 'Pending')`,
+          { replacements: { orgId, project } },
+        );
+      }
+      const params = { project_id: project, subcontrol_id: subcontrol, status: "Done", notes: "x" };
+
+      // Refused before anyone is asked to approve it, and again if it was approved earlier.
+      expect(
+        await run(
+          "agent_save_eu_ai_act_control",
+          euAiActDefs,
+          availableEuAiActTools,
+          requester,
+          params,
+        ),
+      ).toEqual({ success: false, message });
+      expect(
+        await writeToolExecutors.get("agent_save_eu_ai_act_control")!(
+          { ...params, _userId: admin, _requesterId: requester },
+          orgId,
+        ),
+      ).toEqual({ success: false, message });
+      expect(
+        await sequelize.query(
+          `SELECT status, implementation_details AS note FROM subcontrols_eu WHERE id = :subcontrol`,
+          { replacements: { subcontrol }, type: QueryTypes.SELECT },
+        ),
+      ).toEqual([{ status: "Waiting", note: "kept text" }]);
+    });
+
+    it("agent_save_eu_ai_act_control finds its ids in EU AI Act (organization) too", async () => {
+      const project = await createTestProject(orgId, owner);
+      await createTestProjectFramework(orgId, project, 29);
+      await sequelize.transaction((transaction) =>
+        createEUAIActOrganizationFrameworkQuery(project, false, orgId, transaction),
+      );
+      const compliance = await run(
+        "get_eu_ai_act_project_compliance",
+        euAiActDefs,
+        availableEuAiActTools,
+        owner,
+        { project_id: project },
+      );
+      const subcontrol = compliance[0].dataValues.controls[0].subControls[0];
+
+      expect(
+        await writeToolExecutors.get("agent_save_eu_ai_act_control")!(
+          { project_id: project, subcontrol_id: subcontrol.id, status: "Done", _userId: owner },
+          orgId,
+        ),
+      ).toMatchObject({ id: subcontrol.id, updated: true });
     });
 
     it("get_pmm_cycle_detail refuses a cycle of a use case the user cannot see", async () => {

@@ -7,10 +7,13 @@ suggestion row.
 """
 
 import asyncio
+import logging
 from typing import Optional
 from sqlalchemy import text
 from database.db import get_db
 from crud.risk import get_risk_settings, has_pending_suggestion, get_all_pending_condition_ids
+
+logger = logging.getLogger("uvicorn")
 
 
 # ---------------------------------------------------------------------------
@@ -44,9 +47,8 @@ async def _evaluate_pii_exposure(org_id: int, threshold: dict) -> dict:
         """
         SELECT COUNT(*) AS pii_count
         FROM ai_gateway_guardrail_logs gl
-        JOIN ai_gateway_endpoints ep ON ep.id = gl.endpoint_id
-        WHERE ep.org_id = :org_id
-          AND gl.triggered_rule_type = 'pii'
+        WHERE gl.organization_id = :org_id
+          AND gl.guardrail_type = 'pii'
           AND gl.created_at >= NOW() - INTERVAL '1 day' * :days
         """,
         {"org_id": org_id, "days": days},
@@ -77,15 +79,16 @@ async def _evaluate_no_guardrails(org_id: int, threshold: dict) -> dict:
     """Find active endpoints with zero active guardrail rules."""
     rows = await _fetch_all(
         """
-        SELECT ep.id, ep.name
+        SELECT ep.id, ep.display_name AS name
         FROM ai_gateway_endpoints ep
-        WHERE ep.org_id = :org_id
+        WHERE ep.organization_id = :org_id
           AND ep.is_active = TRUE
           AND NOT EXISTS (
-              SELECT 1 FROM ai_gateway_guardrail_rules gr
-              WHERE gr.endpoint_id = ep.id
-                AND gr.is_active = TRUE
+              SELECT 1 FROM ai_gateway_guardrails g
+              WHERE g.organization_id = ep.organization_id
+                AND g.is_active = TRUE
           )
+        ORDER BY ep.id
         """,
         {"org_id": org_id},
     )
@@ -117,14 +120,9 @@ async def _evaluate_budget_exhaustion(org_id: int, threshold: dict) -> dict:
 
     row = await _fetch_one(
         """
-        SELECT
-            SUM(s.total_cost)                         AS total_spend,
-            MAX(b.monthly_budget_usd)                 AS budget
-        FROM ai_gateway_spend_logs s
-        JOIN ai_gateway_virtual_keys vk ON vk.id = s.virtual_key_id
-        LEFT JOIN ai_gateway_budgets b ON b.org_id = vk.org_id
-        WHERE vk.org_id = :org_id
-          AND DATE_TRUNC('month', s.created_at) = DATE_TRUNC('month', NOW())
+        SELECT current_spend_usd AS total_spend, monthly_limit_usd AS budget
+        FROM ai_gateway_budgets
+        WHERE organization_id = :org_id
         """,
         {"org_id": org_id},
     )
@@ -166,10 +164,9 @@ async def _evaluate_provider_concentration(org_id: int, threshold: dict) -> dict
         """
         SELECT
             sl.provider,
-            SUM(sl.total_cost) AS provider_spend
+            SUM(sl.cost_usd) AS provider_spend
         FROM ai_gateway_spend_logs sl
-        JOIN ai_gateway_virtual_keys vk ON vk.id = sl.virtual_key_id
-        WHERE vk.org_id = :org_id
+        WHERE sl.organization_id = :org_id
           AND sl.created_at >= NOW() - INTERVAL '30 days'
         GROUP BY sl.provider
         ORDER BY provider_spend DESC
@@ -230,9 +227,9 @@ async def _evaluate_error_rate_spike(org_id: int, threshold: dict) -> dict:
                 WHERE created_at >= NOW() - INTERVAL '7 days'
                   AND status_code >= 400
             )                                                                        AS err_7d
-        FROM ai_gateway_request_logs rl
-        JOIN ai_gateway_endpoints ep ON ep.id = rl.endpoint_id
-        WHERE ep.org_id = :org_id
+        FROM ai_gateway_spend_logs
+        WHERE organization_id = :org_id
+          AND created_at >= NOW() - INTERVAL '7 days'
         """,
         {"org_id": org_id},
     )
@@ -280,15 +277,15 @@ async def _evaluate_cost_anomaly(org_id: int, threshold: dict) -> dict:
     row = await _fetch_one(
         """
         SELECT
-            SUM(sl.total_cost) FILTER (
+            SUM(sl.cost_usd) FILTER (
                 WHERE DATE_TRUNC('day', sl.created_at) = DATE_TRUNC('day', NOW())
             )                                                           AS today_cost,
-            SUM(sl.total_cost) FILTER (
+            SUM(sl.cost_usd) FILTER (
                 WHERE sl.created_at >= NOW() - INTERVAL '7 days'
             ) / 7.0                                                     AS avg_daily_cost
         FROM ai_gateway_spend_logs sl
-        JOIN ai_gateway_virtual_keys vk ON vk.id = sl.virtual_key_id
-        WHERE vk.org_id = :org_id
+        WHERE sl.organization_id = :org_id
+          AND sl.created_at >= NOW() - INTERVAL '7 days'
         """,
         {"org_id": org_id},
     )
@@ -330,15 +327,17 @@ async def _evaluate_stale_virtual_key(org_id: int, threshold: dict) -> dict:
             vk.id,
             vk.name,
             vk.created_at,
-            SUM(sl.total_cost) AS total_spend
+            SUM(sl.cost_usd) AS total_spend
         FROM ai_gateway_virtual_keys vk
-        JOIN ai_gateway_spend_logs sl ON sl.virtual_key_id = vk.id
-        WHERE vk.org_id = :org_id
+        JOIN ai_gateway_spend_logs sl
+          ON sl.virtual_key_id = vk.id AND sl.organization_id = vk.organization_id
+        WHERE vk.organization_id = :org_id
           AND vk.is_active = TRUE
+          AND vk.revoked_at IS NULL
           AND vk.created_at <= NOW() - INTERVAL '1 day' * :days
           AND sl.created_at >= NOW() - INTERVAL '30 days'
         GROUP BY vk.id, vk.name, vk.created_at
-        HAVING SUM(sl.total_cost) > 0
+        HAVING SUM(sl.cost_usd) > 0
         """,
         {"org_id": org_id, "days": days},
     )
@@ -378,12 +377,12 @@ async def _evaluate_unused_endpoint(org_id: int, threshold: dict) -> dict:
 
     rows = await _fetch_all(
         """
-        SELECT ep.id, ep.name, ep.created_at
+        SELECT ep.id, ep.display_name AS name, ep.created_at
         FROM ai_gateway_endpoints ep
-        WHERE ep.org_id = :org_id
+        WHERE ep.organization_id = :org_id
           AND ep.is_active = TRUE
           AND NOT EXISTS (
-              SELECT 1 FROM ai_gateway_request_logs rl
+              SELECT 1 FROM ai_gateway_spend_logs rl
               WHERE rl.endpoint_id = ep.id
                 AND rl.created_at >= NOW() - INTERVAL '1 day' * :days
           )
@@ -519,7 +518,10 @@ async def evaluate_all_conditions(org_id: int) -> list[dict]:
         # threshold may be stored as a dict (after JSON parsing by SQLAlchemy) or None
         threshold = raw_threshold if isinstance(raw_threshold, dict) else defn["default_threshold"]
         evaluator = _EVALUATOR_MAP[cid]
-        return await evaluator(org_id, threshold)
+        result = await evaluator(org_id, threshold)
+        if setting.get("severity_override"):
+            result["severity"] = setting["severity_override"]
+        return result
 
     tasks = [_run(defn) for defn in enabled_definitions]
     raw_results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -530,11 +532,14 @@ async def evaluate_all_conditions(org_id: int) -> list[dict]:
     results: list[dict] = []
     for defn, outcome in zip(enabled_definitions, raw_results):
         if isinstance(outcome, Exception):
+            logger.error(
+                "Risk condition %s failed for org %s", defn["id"], org_id, exc_info=outcome
+            )
             results.append(
                 {
                     "condition_id": defn["id"],
                     "detected": False,
-                    "error": str(outcome),
+                    "error": "Evaluation failed",
                     "already_pending": defn["id"] in pending_ids,
                 }
             )

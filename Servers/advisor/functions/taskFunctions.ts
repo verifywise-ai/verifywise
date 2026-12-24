@@ -608,6 +608,10 @@ const agentUpdateTaskStatus = createWriteToolFn({
   executeFn: async (params, organizationId) => {
     const taskId = params.task_id as number;
     const status = params.status as string;
+    // No creator or admin check here, so this tool cannot delete (["Deleted"] would be stored too).
+    if (String(status) === TaskStatus.DELETED) {
+      throw new Error("Only task creator or admin can delete tasks");
+    }
 
     const [result] = await sequelize.query(
       `UPDATE tasks SET status = :status WHERE organization_id = :organizationId AND id = :id AND status != :deletedStatus RETURNING *`,

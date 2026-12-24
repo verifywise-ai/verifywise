@@ -596,8 +596,12 @@ async def tenant_stream_completion(
     metadata: Optional[dict] = None,
     _fallback_depth: int = 0,
     _prompt_keys: frozenset = frozenset(),
+    use_endpoint_prompt: bool = True,
 ) -> AsyncIterator[str]:
-    """Proxy a tenant-authenticated streaming chat completion."""
+    """Proxy a tenant-authenticated streaming chat completion.
+
+    use_endpoint_prompt=False sends the messages without the endpoint's prompt
+    template or system prompt: a prompt test must send only what is tested."""
     endpoint = await resolve_endpoint(organization_id, endpoint_slug, role_id)
 
     # Rate limit
@@ -609,9 +613,11 @@ async def tenant_stream_completion(
     scanned_messages = await run_guardrails(organization_id, messages, endpoint["id"])
 
     # Prompt template resolution
-    final_messages, stored_metadata = await build_final_messages(
-        organization_id, endpoint, scanned_messages, metadata
-    )
+    final_messages, stored_metadata = scanned_messages, metadata or {}
+    if use_endpoint_prompt:
+        final_messages, stored_metadata = await build_final_messages(
+            organization_id, endpoint, scanned_messages, metadata
+        )
     # A value an earlier endpoint's template used is prompt text here too.
     stored_metadata = {k: v for k, v in stored_metadata.items() if k not in _prompt_keys}
     if endpoint.get("vertex"):
@@ -735,7 +741,7 @@ async def tenant_stream_completion(
                 async with aclosing(tenant_stream_completion(
                     organization_id, fallback["slug"], scanned_messages,
                     user_id, role_id, max_tokens, temperature, top_p,
-                    metadata, _fallback_depth + 1, prompt_keys,
+                    metadata, _fallback_depth + 1, prompt_keys, use_endpoint_prompt,
                 )) as fallback_stream:
                     async for chunk in fallback_stream:
                         yield chunk

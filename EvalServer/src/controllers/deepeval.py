@@ -27,6 +27,11 @@ from crud.deepeval_scorers import (
     delete_scorer,
     get_scorer_by_id,
 )
+from utils.dataset_paths import (
+    _get_uploads_root,
+    _safe_evalmodule_data_root,
+    resolve_dataset_path,
+)
 from utils.run_custom_scorer import run_custom_scorer
 from utils.scenario_rows import is_scenario_row
 
@@ -362,23 +367,6 @@ async def upload_deepeval_dataset_controller(
         )
 
 
-def _safe_evalmodule_data_root() -> Path:
-    """
-    Returns the path to built-in datasets.
-    In Docker: /app/datasets
-    In development: EvaluationModule/data/datasets (relative to repo root)
-    """
-    # Check for Docker environment first (datasets copied to /app/datasets)
-    docker_datasets = Path("/app/datasets")
-    if docker_datasets.exists():
-        return docker_datasets
-
-    # Fallback for local development
-    root_path = Path(__file__).parent.parent.parent.parent
-    evaluation_module_path = root_path / "EvaluationModule"
-    return evaluation_module_path / "data" / "datasets"
-
-
 def _get_evaluation_module_path() -> Path:
     """
     Returns the path to EvaluationModule/data directory.
@@ -386,22 +374,6 @@ def _get_evaluation_module_path() -> Path:
     """
     root_path = Path(__file__).parent.parent.parent.parent
     return root_path / "EvaluationModule" / "data"
-
-
-def _get_uploads_root() -> Path:
-    """
-    Returns the path to user uploads directory.
-    In Docker: /app/data/uploads (mounted as volume for persistence)
-    In development: EvaluationModule/data/uploads (relative to repo root)
-    """
-    # Check for Docker environment first
-    docker_uploads = Path("/app/data/uploads")
-    if docker_uploads.exists():
-        return docker_uploads
-
-    # Fallback for local development
-    root_path = Path(__file__).parent.parent.parent.parent
-    return root_path / "EvaluationModule" / "data" / "uploads"
 
 
 def _extract_dataset_stats(file_path: Path) -> dict:
@@ -496,42 +468,16 @@ async def list_deepeval_datasets_controller() -> JSONResponse:
         raise HTTPException(status_code=500, detail=f"Failed to list datasets: {e}")
 
 
-async def read_deepeval_dataset_controller(path: str) -> JSONResponse:
+async def read_deepeval_dataset_controller(path: str, organization_id: int) -> JSONResponse:
     """
     Return the JSON contents of a dataset at a relative path.
     Path can be:
     - Relative to datasets folder (e.g., "chatbot/chatbot_basic.json")
-    - For uploads: "data/uploads/{organization_id}/file.json"
+    - For the organization's own uploads: "data/uploads/{organization_id}/file.json"
     """
     try:
-        # Security: Early rejection of suspicious path patterns
-        if ".." in path or path.startswith("/") or path.startswith("\\"):
-            raise HTTPException(status_code=400, detail="Invalid dataset path: path traversal not allowed")
-
-        target = None
-        allowed_base = None
-
-        # Check if it's a user upload path (starts with "data/uploads/")
-        if path.startswith("data/uploads/"):
-            # Extract org_folder and filename from path: "data/uploads/{organization_id}/{filename}"
-            path_parts = path.split("/")
-            if len(path_parts) >= 4:
-                org_folder = path_parts[2]
-                filename = "/".join(path_parts[3:])
-                uploads_root = _get_uploads_root()
-                target = (uploads_root / org_folder / filename).resolve()
-                allowed_base = (uploads_root / org_folder).resolve()
-            else:
-                raise HTTPException(status_code=400, detail="Invalid upload path format")
-        else:
-            # Built-in dataset path (e.g., "chatbot/chatbot_basic.json")
-            datasets_base = _safe_evalmodule_data_root()
-            target = (datasets_base / path).resolve()
-            allowed_base = datasets_base.resolve()
-
-        # Security check: ensure resolved target is inside allowed directory
         try:
-            target.relative_to(allowed_base)
+            target = resolve_dataset_path(path, organization_id)
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid dataset path: access denied")
 

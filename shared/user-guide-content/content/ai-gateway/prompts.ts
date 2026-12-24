@@ -135,7 +135,7 @@ export const promptsContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'Test requests use real endpoints',
-      text: 'Test requests go straight to the provider using the endpoint\'s API key. They are not scanned by guardrails, not rate limited and not counted in gateway spend or budgets, but the provider still charges for them. Model parameters set in the editor are not applied to test requests.',
+      text: 'Test requests go through the gateway like Playground requests. The endpoint\'s role access and rate limit apply, and guardrails scan the prompt\'s own text as well as your messages (messages with the assistant role are not scanned). Each request that reaches the provider is logged and counted in spend and budgets. The endpoint\'s own prompt template and system prompt are not added: only the prompt you are testing and your chat messages are sent. Model parameters set in the editor are not applied to test requests; the endpoint\'s own settings are.',
     },
     {
       type: 'heading',

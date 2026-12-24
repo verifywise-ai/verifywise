@@ -169,6 +169,7 @@ cd EvaluationModule && python -m pytest tests/ -m "not integration"
 |------|---------------|
 | `test_gateway_litellm_client.py` | `to_litellm_model` × all provider/model shapes; `gateway_mode_enabled`; mocked sync/async chat completion |
 | `test_dataset_loading.py` | All 5 dataset source types (inline single-turn, multi-turn, builtin presets, custom path, simulated mode) |
+| `test_dataset_paths.py` | Which dataset files an organization may open, through the read endpoint, a run and Arena |
 | `test_evaluation_modes.py` | `evaluationMode = standard / scorer / both`; `selectedScorers` filtering |
 | `test_metrics_and_usecases.py` | All 20 metric mappings; default metric sets per task type (chatbot/rag/agent); RAG context-missing skip; multi-turn fixed metric set; known `metric_thresholds` vs `thresholds` mismatch |
 | `test_custom_scorers.py` | Object vs legacy string `judgeModel`; `{{input}}/{{output}}/{{expected}}` template rendering; PASS/FAIL boundary; provider client dispatch (OpenAI / Anthropic / Mistral / self-hosted) |

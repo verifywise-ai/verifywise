@@ -12,14 +12,32 @@ import {
   getToolTopUsersQuery,
   updateToolStatusQuery,
 } from "../../utils/shadowAiTools.utils";
-import { getAlertHistoryQuery, createRuleQuery } from "../../utils/shadowAiRules.utils";
+import {
+  getAlertHistoryQuery,
+  createRuleQuery,
+  withoutAlertUsers,
+} from "../../utils/shadowAiRules.utils";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
+import { actingRequesterId } from "./actingRequester";
+import { userHasPermission } from "../../utils/userPermission.utils";
+import {
+  SHADOW_AI_TRIGGER_TYPES,
+  ShadowAiTriggerType,
+} from "../../domain.layer/interfaces/i.shadowAi";
 import { sequelize } from "../../database/db";
 import logger from "../../utils/logger/fileLogger";
 
 // ============================================================================
 // Read Tools
 // ============================================================================
+
+// Per-person usage, under the same rule as the REST routes.
+const mayViewUsers = (params: object, organizationId: number) =>
+  userHasPermission(
+    organizationId,
+    actingRequesterId(params as Record<string, unknown>),
+    "organization.admin",
+  );
 
 const getShadowAiSummary = async (
   _params: Record<string, unknown>,
@@ -118,6 +136,10 @@ const getShadowAiUserActivity = async (
   organizationId: number,
 ): Promise<unknown> => {
   try {
+    if (!(await mayViewUsers(params, organizationId))) {
+      return { message: "Your role does not allow viewing Shadow AI user activity" };
+    }
+
     const result = await getUserActivityQuery(organizationId, {
       department: undefined,
     });
@@ -154,7 +176,9 @@ const getShadowAiToolDetail = async (
     // Fetch additional details
     const [departments, topUsers] = await Promise.all([
       getToolDepartmentsQuery(organizationId, params.tool_id),
-      getToolTopUsersQuery(organizationId, params.tool_id),
+      (await mayViewUsers(params, organizationId))
+        ? getToolTopUsersQuery(organizationId, params.tool_id)
+        : [],
     ]);
 
     return {
@@ -179,6 +203,9 @@ const getShadowAiAlertHistory = async (
       limit: params.limit || 20,
       ruleId: params.rule_id,
     });
+    if (!(await mayViewUsers(params, organizationId))) {
+      result.alerts = withoutAlertUsers(result.alerts);
+    }
     return result;
   } catch (error) {
     logger.error("Error fetching Shadow AI alert history:", error);
@@ -244,40 +271,70 @@ const agentStartShadowAiGovernance = createWriteToolFn({
   },
 });
 
+/**
+ * The rule the tool asks for, shaped as the evaluator reads it, or why it
+ * cannot be created. The person who asked is its creator and recipient.
+ */
+function ruleRequest(params: Record<string, unknown>) {
+  const refused = (message: string) => ({ ok: false as const, message });
+  const name = typeof params.name === "string" ? params.name.trim() : "";
+  if (!name) return refused("name is required");
+  const type = params.condition as ShadowAiTriggerType;
+  if (!SHADOW_AI_TRIGGER_TYPES.includes(type)) {
+    return refused(`condition must be one of: ${SHADOW_AI_TRIGGER_TYPES.join(", ")}`);
+  }
+  const userId = actingRequesterId(params);
+  if (!userId) return refused("Alert rule was not created: the requesting user is unknown");
+
+  // The model can send numbers as text.
+  const threshold = params.threshold === undefined ? undefined : Number(params.threshold);
+  let config: Record<string, unknown> = {};
+  if (type === "usage_threshold_exceeded") {
+    const events = threshold ?? 100;
+    if (!Number.isInteger(events) || events < 1) {
+      return refused("threshold must be a positive whole number");
+    }
+    config = { event_count_threshold: events };
+  } else if (type === "risk_score_exceeded") {
+    const score = threshold ?? 70;
+    if (!Number.isInteger(score) || score < 1 || score > 100) {
+      return refused("threshold must be a whole number between 1 and 100");
+    }
+    config = { risk_score_min: score };
+  } else if (type === "sensitive_department") {
+    const departments = (Array.isArray(params.departments) ? params.departments : [])
+      .filter((d): d is string => typeof d === "string")
+      .map((d) => d.trim())
+      .filter(Boolean);
+    if (departments.length === 0) return refused("Enter at least one department");
+    config = { departments };
+  }
+  return { ok: true as const, name, type, config, userId };
+}
+
 const agentCreateShadowAiAlertRule = createWriteToolFn({
   toolName: "agent_create_shadow_ai_alert_rule",
   warningLevel: "warning",
   descriptionFn: (params) =>
-    `Create Shadow AI alert rule "${params.name}" with condition "${params.condition}"`,
+    `Create Shadow AI alert rule "${params.name}" with condition "${params.condition}" that notifies the requester`,
+  precheckFn: async (params) => {
+    const request = ruleRequest(params);
+    return request.ok ? null : request.message;
+  },
   executeFn: async (params, organizationId) => {
-    const name = params.name as string;
-    const condition = params.condition as string;
-    const threshold = params.threshold as number | undefined;
-    const notificationChannels = params.notification_channels as string[] | undefined;
-
-    const triggerConfig: Record<string, unknown> = {};
-    if (threshold !== undefined) {
-      triggerConfig.threshold = threshold;
-    }
-
-    const actions: Array<{ type: string }> = [];
-    if (notificationChannels && notificationChannels.length > 0) {
-      for (const channel of notificationChannels) {
-        actions.push({ type: channel });
-      }
-    } else {
-      actions.push({ type: "in_app" });
-    }
+    const request = ruleRequest(params);
+    if (!request.ok) return { success: false, message: request.message };
 
     const result = await createRuleQuery(organizationId, {
-      name,
-      description: `Auto-created rule: ${name}`,
+      name: request.name,
+      description: `Auto-created rule: ${request.name}`,
       is_active: true,
-      trigger_type: condition,
-      trigger_config: triggerConfig,
-      actions,
+      trigger_type: request.type,
+      trigger_config: request.config,
+      actions: [{ type: "send_alert" }],
       cooldown_minutes: 1440,
-      created_by: (params._userId as number) || 0,
+      created_by: request.userId,
+      notification_user_ids: [request.userId],
     });
 
     return {

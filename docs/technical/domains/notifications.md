@@ -188,6 +188,16 @@ Nothing is sent when that person made the decision or is no longer a member of t
 
 One message per person and check, dedup by `copilot_usage_findings.notified_at`. Rules in [Extensions](../infrastructure/extensions.md#finding-notifications). Link: `/shadow-ai/copilot?tab=findings`. `metadata`: `{ finding_ids }`.
 
+### Shadow AI alerts
+
+Sent by `sendRuleAlert` in `services/shadowAiAlertNotification.service.ts` when a Shadow AI rule fires. Type `shadow_ai_alert`, entity type `shadow_ai_tool`; the link opens `/shadow-ai/rules`.
+
+| Type | Trigger | Delivery | Recipients |
+|------|---------|----------|------------|
+| `shadow_ai_alert` | A rule fires, outside its cooldown | In-app + Email | The rule's `notification_user_ids`; nobody when it is empty (the alert is only in the alert history) |
+
+The text names the tool or department, never the person whose use fired the rule: only someone with `organization.admin` may see that (User activity page). Migration `20261224120000-shadow-ai-alert-notification-values.js` adds both values to the Postgres enums; before it an alert reached the alert history but no notification or email went out.
+
 #### Deadline escalation dedup
 
 The nightly deadline sweep notifies the owner plus every org admin, so the

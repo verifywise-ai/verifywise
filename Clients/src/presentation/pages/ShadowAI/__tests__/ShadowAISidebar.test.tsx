@@ -55,8 +55,13 @@ describe("ShadowAISidebar", () => {
     vi.clearAllMocks();
   });
 
-  it("renders the main menu items", () => {
+  it("leaves user activity out unless the user may see it", () => {
     render(<ShadowAISidebar activeTab="insights" onTabChange={vi.fn()} />);
+    expect(screen.queryByTestId("menu-item-users")).not.toBeInTheDocument();
+  });
+
+  it("renders the main menu items", () => {
+    render(<ShadowAISidebar activeTab="insights" onTabChange={vi.fn()} showUsers />);
 
     expect(screen.getByTestId("menu-item-insights")).toBeInTheDocument();
     expect(screen.getByTestId("menu-item-users")).toBeInTheDocument();

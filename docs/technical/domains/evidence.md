@@ -115,6 +115,19 @@ type ReviewStatus =
   | "expired"; // Past expiry date
 ```
 
+`PATCH /file-manager/:id/metadata` answers 409 when an approval request decides
+the status:
+
+- A file uploaded with an approval workflow (`files.approval_workflow_id`) is
+  never set to `approved` by hand, also after its request was withdrawn. Its
+  other statuses are locked too while the latest request is pending or rejected.
+- A file without a workflow is not set to `approved` by hand while the latest
+  request for it is pending or rejected. Its other statuses stay manual.
+
+A withdrawn request is skipped when looking for the latest one, so a file that
+was rejected before stays locked. A PATCH that leaves `review_status` out or
+unchanged saves the other fields.
+
 ### File Source
 
 ```typescript

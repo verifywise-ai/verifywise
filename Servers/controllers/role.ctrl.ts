@@ -235,6 +235,10 @@ export async function createRole(req: Request, res: Response): Promise<any> {
     const newRole = req.body;
     const organizationId = req.organizationId ?? null;
 
+    // An array such as ["SuperAdmin"] would pass the check below and be stored as its element.
+    if (typeof newRole.name !== "string") {
+      throw new ValidationException("name must be a string", "name", newRole.name);
+    }
     // Custom roles cannot shadow a built-in role name (built-in names are
     // global; getRoleByName would otherwise resolve ambiguously).
     if (BUILTIN_ROLE_NAMES.has(newRole.name)) {
@@ -374,6 +378,9 @@ export async function updateRoleById(req: Request, res: Response): Promise<any> 
     }
 
     if (updatedRole.name && updatedRole.name !== existingRole.name) {
+      if (typeof updatedRole.name !== "string") {
+        throw new ValidationException("name must be a string", "name", updatedRole.name);
+      }
       if (BUILTIN_ROLE_NAMES.has(updatedRole.name)) {
         throw new ValidationException(
           "Name is reserved for a built-in role",

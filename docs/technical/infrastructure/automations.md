@@ -198,10 +198,11 @@ export async function scheduleReportNotification() {
 
 **Processing Logic:**
 1. Fetches active `scheduled_report` automations
-2. Checks frequency (daily/weekly/monthly)
-3. Generates reports using v2 reporting system
-4. Uploads reports as files
-5. Sends emails with attachments
+2. Skips, with a warning, an automation without a project or a list of report types, or whose project is gone or has no framework. An empty list of report types is not skipped: the email goes out without attachments
+3. Checks frequency (daily/weekly/monthly; daily when none is saved). Weekly runs on `dayOfWeek` (0 is Sunday; Monday when none is saved). Monthly runs on `dayOfMonth` (the 1st when none is saved), or on the last day of a shorter month. Days are server local time
+4. Generates reports using v2 reporting system
+5. Uploads reports as files
+6. Sends emails with attachments
 
 ### PMM Hourly Check
 

@@ -105,12 +105,13 @@ describe("the rule engine sees the requester's role", () => {
     // Not checked against the requester yet, so not open to Auditors.
     "agent_update_task_status",
     "agent_save_entity_graph_view",
-    "agent_update_note",
-    "agent_delete_note",
     "agent_submit_pmm_responses",
     "agent_flag_pmm_concern",
-    // Run as the approving Admin, so they can't act for the Auditor.
+    // Run for the requester, but still need an Admin's approval.
     "agent_create_note",
+    "agent_update_note",
+    "agent_delete_note",
+    // Run as the approving Admin, so they can't act for the Auditor.
     "agent_approve_approval_step",
     "agent_reject_approval_step",
     "agent_withdraw_approval_request",

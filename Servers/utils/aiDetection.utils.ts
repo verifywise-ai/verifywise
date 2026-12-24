@@ -207,7 +207,7 @@ export async function getScanWithUserQuery(
  * @param input - Update input
  * @param organizationId - Organization ID for multi-tenancy
  * @param transaction - Optional transaction
- * @returns Updated scan or null
+ * @returns Updated scan, or null when no row matched (also a refused status change)
  */
 export async function updateScanProgressQuery(
   scanId: number,
@@ -263,10 +263,18 @@ export async function updateScanProgressQuery(
     replacements.vulnerability_check_status = input.vulnerability_check_status;
   }
 
+  // A cancelled scan stays cancelled, and a finished one cannot become cancelled.
+  const guard =
+    input.status === undefined
+      ? ""
+      : input.status === "cancelled"
+        ? "AND status NOT IN ('completed', 'failed')"
+        : "AND status <> 'cancelled'";
+
   const query = `
     UPDATE ai_detection_scans
     SET ${setClauses.join(", ")}
-    WHERE id = :scanId AND organization_id = :organizationId
+    WHERE id = :scanId AND organization_id = :organizationId ${guard}
     RETURNING *;
   `;
 

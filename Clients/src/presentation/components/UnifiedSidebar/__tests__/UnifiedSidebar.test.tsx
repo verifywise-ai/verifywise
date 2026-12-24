@@ -169,6 +169,8 @@ describe("UnifiedSidebar: active item per route (Review focus 1)", () => {
     ["/settings", "settings", "settings"],
     ["/event-tracker", "settings", "event-tracker"],
   ])("%s → %s / %s", (route, itemId, subId) => {
+    // Shows the User activity page, which is gated.
+    permissions.add("organization.admin");
     renderAt(route);
     if (subId) {
       expect(item(itemId)).toHaveAttribute("aria-expanded", "true");
@@ -176,6 +178,12 @@ describe("UnifiedSidebar: active item per route (Review focus 1)", () => {
     } else {
       expect(isSelected(item(itemId))).toBe(true);
     }
+  });
+
+  it("leaves User activity out without organization.admin", () => {
+    renderAt("/shadow-ai/tools");
+    expect(sub("ai-detection", "ai-tools")).toBeInTheDocument();
+    expect(querySub("ai-detection", "user-activity")).not.toBeInTheDocument();
   });
 
   it("opens Agent controls, not AI Gateway, on /ai-gateway/mcp/*", () => {

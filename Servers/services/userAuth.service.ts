@@ -27,6 +27,7 @@ import type {
   SsoRoleName,
 } from "../domain.layer/interfaces/i.ssoConfig";
 import { UserModel } from "../domain.layer/models/user/user.model";
+import { ValidationException } from "../domain.layer/exceptions/custom.exception";
 import {
   createNewUserQuery,
   getUserByEmailQuery,
@@ -1181,6 +1182,12 @@ export async function changePasswordForUser(params: {
     if (!user) {
       await transaction.rollback();
       return { status: "user_not_found" };
+    }
+
+    // updatePassword checks the current password only when given one; here it is required.
+    // An account without a password (SSO) has nothing to match.
+    if (typeof currentPassword !== "string" || !currentPassword || !user.password_hash) {
+      throw new ValidationException("Current password is incorrect", "currentPassword");
     }
 
     await user.updatePassword(newPassword, currentPassword);

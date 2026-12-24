@@ -255,6 +255,14 @@ async function sendReportNotification() {
         const today = new Date();
         const frequency = params.frequency || "daily";
 
+        // Rows with empty params exist (the on/off switch used to erase them).
+        if (!parseInt(params.projectId) || !Array.isArray(params.reportType)) {
+          logger.warn(
+            `Scheduled report automation ${automation.automation_id} has no project or report type. Skipping.`,
+          );
+          continue;
+        }
+
         const projectDetails = (await sequelize.query(
           `SELECT
             p.project_title AS project_title,
@@ -278,13 +286,14 @@ async function sendReportNotification() {
           }[],
           number,
         ];
+        if (!projectDetails[0][0]) {
+          logger.warn(
+            `Scheduled report automation ${automation.automation_id}: project ${params.projectId} is gone or has no framework. Skipping.`,
+          );
+          continue;
+        }
         const full_name = await resolveProjectOwnerName(projectDetails[0][0], "Unknown");
-        const [[{ organization_name }]] = (await sequelize.query(
-          `SELECT name FROM organizations WHERE id = :orgId;`,
-          {
-            replacements: { orgId: org.id },
-          },
-        )) as [{ organization_name: string }[], number];
+        const organization_name = org.name;
 
         if (frequency === "daily") {
           await enqueueAutomationAction(
@@ -314,13 +323,13 @@ async function sendReportNotification() {
           );
           continue;
         } else if (frequency === "monthly") {
-          // if (today.getMonth() === 1 && params.dayOfMonth! > 28 && today.getDate() === 28) {
-          // }
-          if (today.getMonth() !== params.dayOfMonth! - 1) {
+          // A month shorter than the chosen day sends on its last day.
+          const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+          if (today.getDate() !== Math.min(Number(params.dayOfMonth) || 1, lastDay)) {
             continue;
           }
         } else if (frequency === "weekly") {
-          if (today.getDay() !== params.dayOfWeek) {
+          if (today.getDay() !== Number(params.dayOfWeek ?? 1)) {
             continue;
           }
         }
@@ -383,12 +392,12 @@ export async function sendReportNotificationEmail(jobData: any) {
   // Build reporting replacements for email template
   const replacements = await buildReportingReplacements({
     reportType: automation_params.reportType,
-    frequency: automation_params.frequency,
+    frequency: automation_params.frequency || "daily",
     organizationId,
     reportLevel: automation_params.reportLevel,
     projectDetails: { ...projectDetails, owner_name: full_name },
   });
-  const params = automation.params!;
+  const params = automation.params || {};
   // Replace variables in subject and body
   const processedParams = {
     ...params,

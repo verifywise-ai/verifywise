@@ -16,6 +16,7 @@ jest.mock("../../utils/files/file.utils", () => ({
 jest.mock("../../utils/approvalRequest.utils", () => ({
   createApprovalRequestQuery: jest.fn(),
   rejectApprovalRequestOnEntityDelete: jest.fn(),
+  getApprovalStatusQuery: jest.fn(),
 }));
 jest.mock("../../services/notification.service", () => ({
   notifyStepApprovers: jest.fn<any>().mockResolvedValue(undefined),
@@ -52,6 +53,7 @@ jest.mock("../../utils/statusCode.utils", () => ({
     400: (d: any) => ({ message: "Bad Request", data: d }),
     403: (d: any) => ({ message: "Forbidden", data: d }),
     404: (d: any) => ({ message: "Not Found", data: d }),
+    409: (d: any) => ({ message: "Conflict", data: d }),
     413: (d: any) => ({ message: "Payload Too Large", data: d }),
     500: (d: any) => ({ message: "Internal Server Error", data: d }),
   },
@@ -80,6 +82,7 @@ import { extractText, normalizeText } from "../../services/fileIngestion/textExt
 import { notifyRequesterRejected } from "../../services/notification.service";
 import {
   createApprovalRequestQuery,
+  getApprovalStatusQuery,
   rejectApprovalRequestOnEntityDelete,
 } from "../../utils/approvalRequest.utils";
 import { getProjectByIdQuery } from "../../utils/project.utils";
@@ -849,6 +852,83 @@ describe("fileManager.ctrl", () => {
         expect.objectContaining({ retention_policy: "1_year" }),
         1,
       );
+    });
+
+    describe("review status under an approval workflow", () => {
+      const mockApprovalStatus = getApprovalStatusQuery as jest.MockedFunction<
+        typeof getApprovalStatusQuery
+      >;
+      const patch = async (body: Record<string, unknown>) => {
+        const res = createRes();
+        await updateMetadata(createReq({ params: { id: "1" }, body }), res);
+        return res;
+      };
+
+      beforeEach(() => {
+        const file = makeDbFile({ review_status: "pending_review", approval_workflow_id: 3 });
+        mockGetFileById.mockResolvedValue(file as any);
+        mockGetFileMeta.mockResolvedValue(file as any);
+        mockUpdateMeta.mockResolvedValue(file as any);
+      });
+
+      it.each(["pending", "rejected"] as const)(
+        "refuses a manual change with 409 while the request is %s",
+        async (status) => {
+          mockApprovalStatus.mockResolvedValue(status);
+
+          const res = await patch({ review_status: "superseded", tags: ["a"] });
+
+          expect(res.status).toHaveBeenCalledWith(409);
+          expect(res.json).toHaveBeenCalledWith({
+            message: "Conflict",
+            data: "Status is controlled by the approval workflow and cannot be changed manually.",
+          });
+          expect(mockApprovalStatus).toHaveBeenCalledWith(1, "file", 1);
+          expect(mockUpdateMeta).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([
+        ["the status is sent unchanged", { review_status: "pending_review", version: "1.1" }],
+        ["only other fields are sent", { tags: ["a"], expiry_date: "2027-01-01" }],
+      ])("saves when %s", async (_label, body) => {
+        mockApprovalStatus.mockResolvedValue("pending");
+
+        expect((await patch(body)).status).toHaveBeenCalledWith(200);
+        expect(mockUpdateMeta).toHaveBeenCalled();
+      });
+
+      it("leaves approving to the workflow after the request was withdrawn", async () => {
+        mockApprovalStatus.mockResolvedValue(null);
+
+        expect((await patch({ review_status: "approved" })).status).toHaveBeenCalledWith(409);
+        expect(mockUpdateMeta).not.toHaveBeenCalled();
+
+        expect((await patch({ review_status: "superseded" })).status).toHaveBeenCalledWith(200);
+        expect(mockUpdateMeta).toHaveBeenCalled();
+      });
+
+      it.each(["pending", "rejected"] as const)(
+        "refuses only approving a file without a workflow while a request for it is %s",
+        async (status) => {
+          mockGetFileById.mockResolvedValue(makeDbFile() as any);
+          mockApprovalStatus.mockResolvedValue(status);
+
+          expect((await patch({ review_status: "approved" })).status).toHaveBeenCalledWith(409);
+          expect(mockUpdateMeta).not.toHaveBeenCalled();
+
+          expect((await patch({ review_status: "superseded" })).status).toHaveBeenCalledWith(200);
+          expect(mockUpdateMeta).toHaveBeenCalled();
+        },
+      );
+
+      it("keeps the manual status of a file without a workflow or a request", async () => {
+        mockGetFileById.mockResolvedValue(makeDbFile() as any);
+        mockApprovalStatus.mockResolvedValue(null);
+
+        expect((await patch({ review_status: "approved" })).status).toHaveBeenCalledWith(200);
+        expect(mockUpdateMeta).toHaveBeenCalled();
+      });
     });
 
     it("returns 400 when expiry_date is not in YYYY-MM-DD form", async () => {

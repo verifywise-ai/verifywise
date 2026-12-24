@@ -700,6 +700,16 @@ export const updateTaskByIdQuery = async (
     );
   }
 
+  // An array such as ["Deleted"] would pass the check below and be stored as its element.
+  if (task.status !== undefined && !Object.values(TaskStatus).includes(task.status)) {
+    throw new ValidationException("Invalid status", "status", task.status);
+  }
+
+  // Setting Deleted is deleting: same rule as DELETE (deleteTaskByIdQuery).
+  if (task.status === TaskStatus.DELETED && !isCreator && !isAdmin) {
+    throw new ForbiddenException("Only task creator or admin can delete tasks", "task", "delete");
+  }
+
   // Anyone involved (creator, assignee, admin) can update status
   if (task.status !== undefined && !isCreator && !isAssignee && !isAdmin) {
     throw new ForbiddenException(

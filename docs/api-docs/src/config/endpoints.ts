@@ -1767,6 +1767,7 @@ export const approvalWorkflowEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 201, description: "Created successfully" },
+      { status: 400, description: "Validation error, or an entity_type that cannot be requested here (policy, ai_action)" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -2241,7 +2242,7 @@ export const automationEndpoints: Endpoint[] = [
     method: 'PUT',
     path: '/automations/{id}',
     summary: "Update Automation",
-    description: "A Send Teams message action (`send_teams_message`) takes `webhook_url`, a Teams Workflows webhook URL (https on logic.azure.com, api.powerplatform.com or logic.azure.us). It is stored encrypted and never returned. On update, an empty `webhook_url` keeps the saved one.",
+    description: "A Send Teams message action (`send_teams_message`) takes `webhook_url`, a Teams Workflows webhook URL (https on logic.azure.com, api.powerplatform.com or logic.azure.us). It is stored encrypted and never returned. On update, an empty `webhook_url` keeps the saved one. `params` left out or null keeps the saved trigger settings; an object replaces them.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
@@ -2886,7 +2887,7 @@ export const demoDataEndpoints: Endpoint[] = [
     method: 'DELETE',
     path: '/autoDrivers',
     summary: "Delete Auto Driver",
-    description: "Requires role: Admin",
+    description: "Requires role: Admin. Removes what the demo data created; real Shadow AI data stays.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Deleted successfully" },
@@ -4947,6 +4948,7 @@ export const fileEndpoints: Endpoint[] = [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - insufficient role" },
+      { status: 409, description: "review_status is controlled by the approval workflow of the file or by a request for it" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Files",
@@ -10677,6 +10679,8 @@ export const roleEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "Unknown permission key, or allowed is not a boolean" },
+      { status: 403, description: "Turns on a permission the caller does not have" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Roles",
@@ -10851,6 +10855,7 @@ export const shadowAiEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Requires the organization.admin permission" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Shadow AI",
@@ -10866,6 +10871,7 @@ export const shadowAiEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Requires the organization.admin permission" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Shadow AI",
@@ -10878,6 +10884,7 @@ export const shadowAiEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Requires the organization.admin permission" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Shadow AI",
@@ -10898,6 +10905,7 @@ export const shadowAiEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/shadow-ai/tools/{id}',
     summary: "Get Tool By Id",
+    description: "top_users is empty unless the caller has the organization.admin permission",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
@@ -10998,6 +11006,7 @@ export const shadowAiEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/shadow-ai/rules/alert-history',
     summary: "Get Alert History",
+    description: "trigger_data names no user unless the caller has the organization.admin permission",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -11165,6 +11174,7 @@ export const shareLinkEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/shares/{resourceType}/{resourceId}',
     summary: "Get Share Links For Resource",
+    description: "share_token and shareable_url are returned only to the creator of the link or with the organization.admin permission",
     requiresAuth: true,
     parameters: [
       { name: 'resourceType', in: 'path', type: 'string', required: true, description: "The resourceType" },
@@ -11916,7 +11926,9 @@ export const taskEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "Validation error, for example an unknown status" },
       { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Only the task creator or an Admin can set the status to Deleted" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Tasks",
@@ -12594,6 +12606,7 @@ export const userEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "MFA is already enabled" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Users",
@@ -12605,6 +12618,7 @@ export const userEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "MFA is already enabled, enrollment was not started, or the code is wrong" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Users",

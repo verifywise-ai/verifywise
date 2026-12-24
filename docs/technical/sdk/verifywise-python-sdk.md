@@ -151,7 +151,7 @@ exp = client.experiments.create(
 | `model_name` | `str` | *(required)* | Model identifier (e.g. `gpt-4o-mini`, `claude-3-5-sonnet`) |
 | `model_provider` | `str` | *(required)* | One of: `openai`, `anthropic`, `google`, `mistral`, `xai`, `self-hosted` |
 | `dataset_id` | `str` | `None` | Dataset ID — the SDK resolves its file path via `datasets/user` |
-| `dataset_path` | `str` | `None` | Direct dataset file path (alternative to `dataset_id`) |
+| `dataset_path` | `str` | `None` | Path of a built-in dataset or of one of your own uploads (alternative to `dataset_id`) |
 | `metrics` | `List[str]` | `None` | Metric names to evaluate |
 | `threshold` | `float` | `0.7` | Pass/fail threshold (0–1) |
 | `judge_model` | `str` | `"gpt-4o"` | LLM used to judge responses |
@@ -160,6 +160,8 @@ exp = client.experiments.create(
 | `config_overrides` | `Dict` | `None` | Arbitrary keys merged into the experiment config |
 
 Either `dataset_id` or `dataset_path` must be provided.
+
+`dataset_path` takes the path a dataset listing returns: a built-in dataset (`chatbot/chatbot_basic.json`) or one of your organization's uploads (`data/uploads/<organization id>/<file>.json`). Absolute paths, paths with `..` and other organizations' folders are refused, and the run fails with `Invalid dataset path`.
 
 #### `client.experiments.list(...) -> List[Experiment]`
 
@@ -246,10 +248,10 @@ Get metadata about built-in datasets (prompt counts, categories, difficulties).
 
 #### `client.datasets.read(path) -> List[Dict]`
 
-Read the contents of a dataset file by its server-side path.
+Read the contents of a dataset file by its server-side path. Only built-in datasets and your organization's own uploads can be read.
 
 ```python
-prompts = client.datasets.read("data/uploads/org1/my_dataset.json")
+prompts = client.datasets.read("data/uploads/1/my_dataset.json")  # 1 = your organization id
 for p in prompts:
     print(p["input"], "->", p.get("expected_output"))
 ```
@@ -272,7 +274,7 @@ client.datasets.upload(
 Delete uploaded datasets by their server-side file paths.
 
 ```python
-client.datasets.delete(["data/uploads/org1/old_dataset.json"])
+client.datasets.delete(["data/uploads/1/old_dataset.json"])
 ```
 
 #### `client.datasets.list_uploads() -> List[Dict]`
@@ -838,7 +840,7 @@ The `run` subcommand creates an experiment, polls until completion, prints a pas
 | `--model-name` | *(required)* | Model to evaluate |
 | `--model-provider` | *(required)* | Provider name |
 | `--dataset-id` | — | Dataset ID |
-| `--dataset-path` | — | Direct dataset file path |
+| `--dataset-path` | — | Path of a built-in dataset or of one of your own uploads |
 | `--metrics` | *(required)* | Comma-separated metric names |
 | `--threshold` | `0.7` | Pass threshold (0–1) |
 | `--judge-model` | `gpt-4o` | Judge LLM model |

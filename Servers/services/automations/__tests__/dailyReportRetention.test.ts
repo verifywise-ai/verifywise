@@ -64,7 +64,7 @@ function captureProcessor(): (job: { name: string; data: unknown }) => Promise<u
 }
 
 function queueOneReportAutomation(params: Record<string, unknown>) {
-  (getAllOrganizationsQuery as jest.Mock).mockResolvedValue([{ id: 9 }]);
+  (getAllOrganizationsQuery as jest.Mock).mockResolvedValue([{ id: 9, name: "Org" }]);
   mockQuery
     .mockResolvedValueOnce([
       [{ id: 41, automation_id: 40, automation_params: params, user_id: 3 }],
@@ -74,8 +74,7 @@ function queueOneReportAutomation(params: Record<string, unknown>) {
       [{ project_title: "P", owner: 3, framework_id: 1, project_framework_id: 2 }],
       1,
     ])
-    .mockResolvedValueOnce([[{ full_name: "Ada Lovelace" }], 1])
-    .mockResolvedValueOnce([[{ organization_name: "Org" }], 1]);
+    .mockResolvedValueOnce([[{ full_name: "Ada Lovelace" }], 1]);
 }
 
 describe("send_report_notification: the daily report job's retention", () => {

@@ -43,14 +43,15 @@ export async function setPendingTotpSecret(userId: number, encryptedSecret: stri
 /**
  * Promotes the pending secret. `verifiedStep` is the timestep of the code
  * that confirmed enrollment, recorded so that code cannot be replayed.
+ * Returns false, writing nothing, when MFA is already enabled.
  */
 export async function activateTotp(
   userId: number,
   encryptedSecret: string,
   recoveryHashesJson: string,
   verifiedStep: number,
-): Promise<void> {
-  await sequelize.query(
+): Promise<boolean> {
+  const [rows] = (await sequelize.query(
     `UPDATE users
         SET totp_enabled = true,
             totp_secret_encrypted = :encryptedSecret,
@@ -58,9 +59,15 @@ export async function activateTotp(
             totp_recovery_codes = :recoveryHashesJson,
             totp_enabled_at = NOW(),
             totp_last_step = :verifiedStep
-      WHERE id = :userId`,
-    { replacements: { userId, encryptedSecret, recoveryHashesJson, verifiedStep } },
-  );
+      WHERE id = :userId
+        AND (totp_enabled IS NOT TRUE OR totp_secret_encrypted IS NULL)
+      RETURNING id`,
+    {
+      replacements: { userId, encryptedSecret, recoveryHashesJson, verifiedStep },
+      type: QueryTypes.UPDATE,
+    },
+  )) as unknown as [Array<{ id: number }>, number];
+  return Array.isArray(rows) && rows.length > 0;
 }
 
 export async function clearTotp(userId: number): Promise<void> {

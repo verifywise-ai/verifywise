@@ -41,6 +41,7 @@ import {
   startTotpEnrollment,
 } from "../../services/mfa.service";
 import { getUserByIdQuery } from "../../utils/user.utils";
+import { logEvent } from "../../utils/logger/dbLogger";
 
 const res = () => {
   const r = { status: jest.fn().mockReturnThis(), json: jest.fn().mockReturnThis() };
@@ -73,6 +74,21 @@ describe("mfa.ctrl", () => {
     const ok = res();
     await confirmMfaEnrollmentHandler(req({ code: "123456" }), ok);
     expect(ok.status).toHaveBeenCalledWith(200);
+  });
+
+  it("answers 400 to enroll and verify when MFA is already enabled", async () => {
+    (getUserByIdQuery as jest.Mock).mockResolvedValue({ id: 5, email: "a@b.com" });
+    (startTotpEnrollment as jest.Mock).mockResolvedValue(null);
+    const enroll = res();
+    await enrollMfaHandler(req(), enroll);
+    expect(enroll.status).toHaveBeenCalledWith(400);
+    expect(enroll.json).toHaveBeenCalledWith({ data: "MFA is already enabled" });
+
+    (confirmTotpEnrollment as jest.Mock).mockResolvedValue({ status: "already_enabled" });
+    const verify = res();
+    await confirmMfaEnrollmentHandler(req({ code: "123456" }), verify);
+    expect(verify.status).toHaveBeenCalledWith(400);
+    expect(logEvent).not.toHaveBeenCalled();
   });
 
   it("rejects disable when the current password is wrong", async () => {
