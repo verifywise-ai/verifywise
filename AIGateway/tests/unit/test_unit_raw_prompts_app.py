@@ -3,13 +3,14 @@ original in the restricted store, its reference on every spend row, and redacted
 text where the log held the prompt. With the store off nothing changes, except
 that a caller cannot set the reference and text PostgreSQL refuses is cleaned.
 
-No database, Redis, provider or redaction worker: the calls to them are fakes.
-The rows are the parameters of the INSERT.
+No database, Redis or provider: the calls to them are fakes, and so is the
+redaction worker except in one test. The rows are the parameters of the INSERT.
 """
 
 import asyncio
 import copy
 import json
+import re
 import time
 from collections import Counter
 from contextlib import asynccontextmanager
@@ -18,7 +19,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from services import detached, log_redaction, raw_prompt_crypto, raw_prompt_writer, tenant_proxy
+from services import (
+    detached, log_redaction, presidio_engine, proxy_service, raw_prompt_crypto, raw_prompt_writer, tenant_proxy,
+)
 
 NAME = "Joanna Doe"
 MARKER = "[Not logged: could not be redacted]"
@@ -52,6 +55,7 @@ STREAM = [CHUNK, COST, DONE]
 ERROR = f"provider refused {NAME}"
 
 REAL_STORE = raw_prompt_writer.store
+REAL_WORKER = {"_running_pool": log_redaction._running_pool, "_scan": log_redaction._scan}
 
 
 async def _hang(**_kwargs):
@@ -72,6 +76,7 @@ class Gateway:
         self.budget = []      # (estimate, cost)
         self.sent = []        # what each provider call got
         self.redactions = []  # each text that was scanned
+        self.configs = []     # the config each guardrail check was given
         self.settings = dict(STORE_ON)
         self.rules = []
         self.metadata = copy.deepcopy(METADATA)
@@ -112,7 +117,8 @@ class Gateway:
                 log_redaction._scans.pop(key, None)
                 log_redaction._waiting[organization_id] -= 1
 
-        async def run_guardrails(_org_id, messages, _endpoint_id, **_kwargs):
+        async def run_guardrails(_org_id, messages, _endpoint_id, config=None, **_kwargs):
+            self.configs.append(config)
             return [
                 {**m, "content": m["content"].replace("4111", "<CARD>")} if isinstance(m.get("content"), str) else m
                 for m in messages
@@ -450,6 +456,43 @@ async def test_a_refused_call_is_stored_as_blocked(gateway, streamed, blocked, v
     assert gateway.rows == [] and gateway.budget == [] and gateway.redactions == []
 
 
+@either_way
+@pytest.mark.parametrize("blocked", [False, True], ids=["allowed", "blocked"])
+async def test_the_original_holds_a_value_only_a_fallback_uses(gateway, streamed, blocked):
+    async def run_guardrails(_org_id, messages, _endpoint_id, **_kwargs):
+        if blocked and any("politely" in m["content"] for m in messages):
+            raise HTTPException(status_code=400, detail="Request blocked by guardrail: PII")
+        return messages
+
+    gateway.patch.setattr(tenant_proxy, "run_guardrails", run_guardrails)
+    gateway.add_fallbacks(1, prompt_id=9)
+    gateway.templates[9] = TEMPLATE
+    gateway.metadata = {"customer": NAME, "team": "sales", "raw_prompt_ref": "x", "raw_prompt_\x00ref": "x"}
+    gateway.provider(failures=1)
+    if blocked:
+        with pytest.raises(HTTPException) as refused:
+            await gateway.call(streamed)
+        assert refused.value.status_code == 400
+    else:
+        await gateway.call(streamed)
+    await gateway.settled()
+    outcome, _prompt, values = gateway.the_original()
+    # The first attempt was let through
+    assert (outcome, values) == ("allowed", {"customer": NAME, "team": "sales"})
+    assert len(gateway.rows) == len(gateway.budget) == (1 if blocked else 2)
+    assert not [row for row in gateway.rows if NAME in str([row["metadata"], row["request_messages"]])]
+
+
+@either_way
+async def test_with_a_fallback_the_original_holds_more_than_the_first_template_used(gateway, streamed):
+    gateway.endpoint["prompt_id"] = 9
+    gateway.add_fallbacks(1)
+    gateway.templates[9] = TEMPLATE
+    gateway.metadata = {"customer": NAME, "other": "x"}
+    await gateway.call(streamed)
+    assert gateway.the_original()[2] == {"customer": NAME, "other": "x"}
+
+
 async def test_metadata_that_is_no_object_does_not_break_the_call(gateway):
     gateway.endpoint["prompt_id"] = 9
     gateway.metadata = ["x"]
@@ -491,6 +534,48 @@ async def test_a_call_over_the_budget_was_still_allowed(gateway, streamed):
     assert refused.value.status_code == 429
     assert gateway.the_original()[0] == "allowed"
     assert gateway.rows == [] and gateway.budget == [] and gateway.redactions == []
+
+
+# ─── The guardrail config ────────────────────────────────────────────────────
+
+@either_way
+async def test_a_config_that_cannot_be_read_refuses_the_call(gateway, streamed):
+    """Although the next read would succeed: whether to keep the original is unknown."""
+    reads = []
+
+    async def config(_org_id):
+        reads.append(1)
+        if len(reads) == 1:
+            raise TimeoutError("no connection")
+        return [], gateway.settings
+
+    gateway.patch.setattr(tenant_proxy, "get_guardrail_config", config)
+    gateway.patch.setattr(proxy_service, "get_guardrail_config", config)
+    gateway.patch.setattr(tenant_proxy, "run_guardrails", proxy_service.run_guardrails)
+    with pytest.raises(TimeoutError):
+        await gateway.call(streamed)
+    await gateway.settled()
+    assert gateway.sent == [] and gateway.rows == [] and gateway.originals == [] and gateway.budget == []
+
+
+@either_way
+@pytest.mark.parametrize("settings", [STORE_ON, STORE_OFF], ids=["on", "off"])
+async def test_the_config_is_read_once_for_a_call_and_its_fallbacks(gateway, settings, streamed):
+    read = []
+
+    async def config(_org_id):
+        read.append(([], settings))
+        return read[-1]
+
+    gateway.settings = settings
+    gateway.patch.setattr(tenant_proxy, "get_guardrail_config", config)
+    gateway.add_fallbacks(1, prompt_id=9)
+    gateway.templates[9] = [{"role": "system", "content": "Answer {{contact}}"}]
+    gateway.provider(failures=1)
+    await gateway.call(streamed)
+    assert len(read) == 1
+    # The messages twice, and the value in the fallback's template
+    assert len(gateway.configs) == 3 and all(used is read[0] for used in gateway.configs)
 
 
 # ─── The reference and the switches ──────────────────────────────────────────
@@ -590,6 +675,45 @@ async def test_the_cut_does_not_split_a_placeholder(gateway, monkeypatch, writte
         assert skipped == f"(truncated {len(content) - len(head) - len(tail)} chars)"
 
 
+async def _logged(gateway, content, written):
+    settings = {**STORE_ON, "pii_replacement_format": written}
+    started = time.perf_counter()
+    await tenant_proxy._finalize_spend(
+        1, 7, 2, "openai", "m", NO_TOKENS, 0, 1, 200, 0,
+        request_messages=[{"role": "user", "content": content}], error_message=content, redacted_with=settings,
+    )
+    took = time.perf_counter() - started
+    row = gateway.rows.pop()
+    return json.loads(row["request_messages"])[0]["content"], row["error_message"], took
+
+
+REPEATED = [between.join(["ENTITY_TYPE"] * times) for between in ("", "_", ":", "x") for times in (1, 2, 4, 8)]
+
+
+@pytest.mark.parametrize("written", [*REPEATED, *(f"{w}!" for w in REPEATED), *(f"<{w}>" for w in REPEATED)])
+async def test_a_format_that_repeats_the_type_is_found_in_little_time(gateway, written):
+    for text in ("a" * 200_000, "a_" * 100_000, "ax" * 100_000, "a:" * 100_000, "<a" * 100_000, "word " * 40_000):
+        assert (await _logged(gateway, text, written))[2] < 0.5
+
+
+@pytest.mark.parametrize("entity", ["PERSON", "US_SSN"])
+@pytest.mark.parametrize("written", [
+    "ENTITY_TYPE", "ENTITY_TYPEx", "xENTITY_TYPE", "ENTITY_TYPE_ENTITY_TYPE", "ENTITY_TYPEENTITY_TYPE",
+    "[ENTITY_TYPE: a ENTITY_TYPE]", "***",
+])
+async def test_the_cut_leaves_a_placeholder_of_any_format_whole(gateway, written, entity):
+    placeholder = written.replace("ENTITY_TYPE", entity)
+    for limit, wanted in ((2048, 0), (500, 1)):
+        for place in (int(limit * 0.8), 3000 - (limit - int(limit * 0.8) - 60)):
+            for offset in range(len(placeholder) + 1):
+                before = "\u3042" * (place - offset)
+                content = before + placeholder + "\u3042" * (3000 - len(before) - len(placeholder))
+                logged = (await _logged(gateway, content, written))[wanted]
+                assert len(logged) <= limit
+                left = logged.replace(" ... ", "").replace("\u3042", "").replace(placeholder, "")
+                assert re.fullmatch(r"\(truncated \d+ chars\)", left)
+
+
 async def test_a_name_over_the_border_of_the_cut_is_redacted(gateway):
     content = "x" * 1635 + f" {NAME} " + "y" * 2000
     gateway.messages = [{"role": "user", "content": content}]
@@ -606,6 +730,7 @@ async def test_an_error_is_redacted_before_it_is_cut(gateway, streamed):
     with pytest.raises(HTTPException) as refused:
         await gateway.call(streamed)
     assert NAME in refused.value.detail  # the answer is what it was
+    await gateway.settled()
     message = gateway.the_row()["error_message"]
     assert "Joan" not in message and len(message) <= 500
 
@@ -654,6 +779,7 @@ async def test_a_redaction_that_takes_too_long_leaves_the_marker(gateway, monkey
         await gateway.call(streamed)
     except HTTPException:
         pass
+    await gateway.settled()
     assert time.monotonic() - started < 0.38
     row = gateway.the_row()
     assert [message["content"] for message in row["request_messages"]] == [MARKER] * 3
@@ -676,6 +802,7 @@ async def test_a_redaction_that_fails_does_not_lose_the_row(gateway, monkeypatch
         await gateway.call(streamed)
     except HTTPException:
         pass
+    await gateway.settled()
     row = gateway.the_row()
     ref = str(gateway.the_original()[1].ref)
     assert row["request_messages"] == MARKER
@@ -707,6 +834,126 @@ async def test_a_client_that_leaves_while_its_call_waits_does_not_lose_the_row(g
     assert gateway.budget == [(ESTIMATE, 0.001)]
 
 
+@either_way
+async def test_only_the_attempt_that_answers_waits_for_the_redaction(gateway, monkeypatch, streamed):
+    """Three attempts, and room for the estimate of one in a hard budget."""
+    held, log = [0.0], []
+
+    async def reserve(_org_id, estimate):
+        if held[0] + estimate > ESTIMATE:
+            return False
+        held[0] += estimate
+        log.append("reserved")
+        return True
+
+    async def reconcile(_org_id, estimate, cost):
+        await asyncio.sleep(0.002)
+        held[0] += cost - estimate
+        log.append("settled")
+
+    grace = 0.2
+    monkeypatch.setattr(log_redaction, "GRACE_SECONDS", grace)
+    monkeypatch.setattr(tenant_proxy, "check_org_budget", reserve)
+    monkeypatch.setattr(tenant_proxy, "reconcile_budget", reconcile)
+    gateway.redaction_ready.clear()
+    gateway.add_fallbacks(2)
+    gateway.provider(failures=2)
+    started = time.monotonic()
+    await gateway.call(streamed)
+    assert (time.monotonic() - started) / grace < 1.6
+    await gateway.settled()
+    assert log == ["reserved", "settled"] * 3
+    assert sorted((row["endpoint_id"], row["status_code"]) for row in gateway.rows) == [(7, 500), (8, 500), (9, 200)]
+    ref = str(gateway.the_original()[1].ref)
+    for row in map(_read, gateway.rows):
+        assert [message["content"] for message in row["request_messages"]] == [MARKER] * 3
+        assert row["metadata"]["raw_prompt_ref"] == ref
+    assert held[0] == pytest.approx(0.001)
+
+
+@either_way
+async def test_a_client_that_leaves_during_a_fallback_loses_no_row(gateway, streamed):
+    gateway.redaction_ready.clear()
+    gateway.add_fallbacks(1)
+    gateway.provider(failures=1)
+    await _cancel_after(gateway.call(streamed), 0.05)
+    assert len(gateway.sent) == 2  # the fallback did not wait
+    assert await detached.wait_for_stream_accounting(timeout=0.02) is False  # the shutdown waits for both
+    gateway.redaction_ready.set()
+    await gateway.settled()
+    assert sorted((row["endpoint_id"], row["status_code"]) for row in gateway.rows) == [(7, 500), (8, 200)]
+    assert all(_read(row)["request_messages"] == [SYSTEM, *REDACTED] for row in gateway.rows)
+    assert sorted(gateway.budget) == [(ESTIMATE, 0), (ESTIMATE, 0.001)]
+
+
+@either_way
+async def test_a_client_that_leaves_while_the_estimate_is_released_loses_nothing(gateway, streamed):
+    release = asyncio.Event()
+
+    async def reconcile(_org_id, estimate, cost):
+        await release.wait()
+        gateway.budget.append((estimate, cost))
+
+    gateway.patch.setattr(tenant_proxy, "reconcile_budget", reconcile)
+    gateway.add_fallbacks(1)
+    gateway.provider(failures=1)
+    await _cancel_after(gateway.call(streamed), 0.05)
+    release.set()
+    await gateway.settled()
+    assert len(gateway.sent) == 1
+    assert [(row["endpoint_id"], row["status_code"]) for row in gateway.rows] == [(7, 500)]
+    assert gateway.budget == [(ESTIMATE, 0)]
+
+
+# ─── The real redaction worker ───────────────────────────────────────────────
+
+@pytest.mark.skipif(
+    not presidio_engine.is_available() or bool(presidio_engine._missing_spacy_models()),
+    reason="Presidio or its language model is not installed",
+)
+async def test_the_real_worker_redacts_every_part_of_the_row(gateway, monkeypatch):
+    for name, real in REAL_WORKER.items():
+        monkeypatch.setattr(log_redaction, name, real)
+    monkeypatch.setattr(log_redaction, "GRACE_SECONDS", 90)  # the model is loaded first
+    monkeypatch.setattr(tenant_proxy, "run_guardrails", _unchanged)
+    text = "Please write to John Smith at john.smith@example.com, card 4111 1111 1111 1111"
+    hidden = ["John", "Smith", "example.com", "4111 1111"]
+
+    async def fail(**_kwargs):
+        raise RuntimeError(f"Invalid request: {text}")
+
+    gateway.messages = [
+        {"role": "user", "content": text},
+        {"role": "user", "content": [{"type": "text", "text": text}]},
+    ]
+    gateway.metadata = {"contact": "John Smith", "nested": {"mail": "john.smith@example.com"}, "team": "sales"}
+    try:
+        for streamed in (False, True):
+            for failing in (False, True):
+                gateway.rows.clear()
+                gateway.originals.clear()
+                if failing:
+                    gateway.provider(then=fail)
+                    with pytest.raises(HTTPException):
+                        await gateway.call(streamed)
+                else:
+                    gateway.provider()
+                    await gateway.call(streamed)
+                await gateway.settled()
+                row = gateway.the_row()
+                logged = json.dumps([row["metadata"], row["request_messages"], row["error_message"]])
+                assert not [part for part in hidden if part in logged]
+                assert MARKER not in logged and "Please write to <PERSON>" in logged
+                assert gateway.sent[-1][1]["content"] == text
+                assert gateway.originals[0][2][0]["content"] == text
+                if failing:
+                    assert row["error_message"].startswith("Invalid request: Please write to <PERSON>")
+                else:
+                    assert row["metadata"]["contact"] == "<PERSON>" and row["metadata"]["team"] == "sales"
+    finally:
+        await log_redaction.shutdown()
+
+
 # ─── Text PostgreSQL refuses ─────────────────────────────────────────────────
 
 @pytest.mark.parametrize("settings", [STORE_ON, STORE_OFF], ids=["on", "off"])
@@ -727,6 +974,7 @@ async def test_text_the_database_refuses_is_cleaned(gateway, settings):
     gateway.patch.setattr(tenant_proxy, "chat_completion", fail)
     with pytest.raises(HTTPException):
         await gateway.call()
+    await gateway.settled()
     answered, failed = gateway.rows
     assert (answered["model"], answered["response_text"], failed["error_message"]) == ("ab?c",) * 3
     for row in gateway.rows:

@@ -297,6 +297,7 @@ async def test_a_fallback_does_not_store_the_first_templates_values(rules, templ
         return 0.0
 
     for name, fake in {"resolve_endpoint": resolve, "resolve_endpoint_by_id": by_id, "_finalize_spend": finalize,
+                       "get_guardrail_config": proxy_service.get_guardrail_config,  # the fixture's
                        "chat_completion": chat, "stream_chat_completion": stream, "check_org_budget": allowed,
                        "estimate_endpoint_prompt_cost": estimate}.items():
         monkeypatch.setattr(tenant_proxy, name, fake)

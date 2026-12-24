@@ -200,18 +200,39 @@ def _formats(settings: dict) -> tuple[str, ...]:
     )
 
 
+_TYPE_CHARS = 64  # the longest entity type looked for by placeholders_near
+
+
 @lru_cache(maxsize=64)
-def _one_placeholder(formats: tuple[str, ...]) -> re.Pattern:
-    written = sorted({f for f in formats if f and f.strip()}, key=len, reverse=True)
-    return re.compile("|".join(re.escape(f).replace("ENTITY_TYPE", r"[A-Za-z]\w{0,63}") for f in written))
+def _single_placeholders(formats: tuple[str, ...]) -> list[tuple[re.Pattern, int]]:
+    """For each format, a pattern for one placeholder and the most characters it
+    matches. Of any type, because only the worker knows them all. The type is the
+    same everywhere in a placeholder, so only the first is searched for: a format
+    that repeats it adds no ways to match."""
+    patterns = []
+    for written in {f for f in formats if f and f.strip()}:
+        first, *others = map(re.escape, written.split("ENTITY_TYPE"))
+        pattern = first
+        if others:
+            # A type is looked for from the beginning of a word.
+            at_a_word = r"(?<!\w)" if re.match(r"\w", written, re.ASCII) else ""
+            name = rf"([A-Za-z]\w{{0,{_TYPE_CHARS - 1}}})"
+            pattern = at_a_word + first + name + r"(?:\1)".join(others)
+        patterns.append((re.compile(pattern, re.ASCII), len(written) + _TYPE_CHARS * len(others)))
+    return patterns
 
 
-def placeholder_spans(text: str, settings: dict) -> list[tuple[int, int]]:
-    """Where a redacted text must not be cut: its placeholders, each by itself.
-    Other text in the same form counts too, because only the worker knows every
-    type. settings are get_guardrail_config's."""
+def placeholders_near(text: str, begin: int, end: int, settings: dict) -> list[tuple[int, int]]:
+    """What may be a placeholder of a redacted text and begins before end and ends
+    after begin. Other text in the same form counts too, so two can overlap.
+    Reads only around there. settings are get_guardrail_config's."""
     formats = _formats({"pii_replacement_format": None, "content_filter_replacement": None, **settings})
-    return [found.span() for found in _one_placeholder(formats).finditer(text)]
+    found = [
+        pattern.match(text, at)
+        for pattern, most in _single_placeholders(formats)
+        for at in range(max(0, begin - most), min(end, len(text)))
+    ]
+    return [match.span() for match in found if match and match.end() > begin]
 
 
 @lru_cache(maxsize=64)
