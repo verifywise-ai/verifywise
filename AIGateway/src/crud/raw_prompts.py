@@ -135,18 +135,18 @@ async def list_raw_prompts(
     return rows, rows[-1]["id"] if len(found) > limit else None
 
 
-async def get_sealed_prompt(org_id: int, ref: UUID) -> Optional[dict]:
-    """One prompt as it is stored, encrypted, with store_on: whether the
-    organization's store is on. While it is off, content is None."""
+async def get_prompt(org_id: int, ref: UUID, with_content: bool = False) -> Optional[dict]:
+    """One prompt, with store_on: whether the organization's store is on. With
+    `with_content` also the encrypted text, which is None while the store is off."""
+    content = ", CASE WHEN s.store_raw_prompts THEN p.content END AS content" if with_content else ""
     async with get_db() as db:
         row = (
             await db.execute(
                 text(
-                    """
+                    f"""
                     SELECT p.id, p.ref, p.requested_at, p.guardrail_outcome, p.incomplete,
                            p.key_fingerprint, ep.display_name AS endpoint_name,
-                           COALESCE(s.store_raw_prompts, false) AS store_on,
-                           CASE WHEN s.store_raw_prompts THEN p.content END AS content
+                           COALESCE(s.store_raw_prompts, false) AS store_on{content}
                     FROM ai_gateway_raw_prompts p
                     LEFT JOIN ai_gateway_endpoints ep
                            ON ep.id = p.endpoint_id AND ep.organization_id = p.organization_id

@@ -50,8 +50,14 @@ def client():
 
 @pytest.fixture
 def db(monkeypatch):
-    """Answers the queries with the given rows, one result for each query."""
-    def use(*results):
+    """Answers the queries with the given rows, one result for each query. A row
+    with content is asked for twice: first without it."""
+    def use(*given):
+        results = []
+        for r in given:
+            if isinstance(r, dict) and r.get("content"):
+                results.append({name: value for name, value in r.items() if name != "content"})
+            results.append(r)
         session = FakeSession([FakeResult(row=r) if not isinstance(r, list) else FakeResult(rows=r) for r in results])
         monkeypatch.setattr(raw_prompts, "get_db", make_get_db(session))
         return session
@@ -288,14 +294,14 @@ async def test_other_requests_go_on_while_a_prompt_is_opened(db, monkeypatch):
     from httpx import ASGITransport, AsyncClient
 
     working, go_on = threading.Event(), threading.Event()
-    opened = crypto.open_sealed
+    opened = crypto.open_text
 
     def slow(*args):
         working.set()
         assert go_on.wait(10)
         return opened(*args)
 
-    monkeypatch.setattr(crypto, "open_sealed", slow)
+    monkeypatch.setattr(crypto, "open_text", slow)
     db(_row())
     async with AsyncClient(transport=ASGITransport(app), base_url="http://gateway", headers=HEADERS) as client:
         opening = asyncio.create_task(client.post(f"/internal/raw-prompts/{REF}/open"))
@@ -312,4 +318,160 @@ async def test_other_requests_go_on_while_a_prompt_is_opened(db, monkeypatch):
 def test_a_wrong_log_id_is_refused(client, db, log_id):
     session = db()
     assert _open(client, json={"log_id": log_id}).status_code == 422
+    assert session.queries == []
+
+
+# Waiting: only one prompt is opened at a time
+
+@pytest.fixture
+async def waiting_client(monkeypatch):
+    """A client of a gateway that is opening another prompt, and what it waits for."""
+    from httpx import ASGITransport, AsyncClient
+
+    from routers import raw_prompts as routes
+
+    opening = asyncio.Semaphore(1)
+    monkeypatch.setattr(routes, "_opening", opening)
+    await opening.acquire()
+    async with AsyncClient(transport=ASGITransport(app), base_url="http://gateway", headers=HEADERS) as client:
+        yield client, opening
+
+
+async def _asked(session):
+    """Waits until a query was sent."""
+    async with asyncio.timeout(5):
+        while not session.queries:
+            await asyncio.sleep(0.001)
+
+
+async def test_a_refusal_does_not_wait_and_reads_no_content(waiting_client, db):
+    client, _ = waiting_client
+    for ref, rows, code in (
+        ("wrong", (), "not_stored"),
+        (REF, (None, None), "not_stored"),
+        (REF, (None, {"removed": True}), "removed_by_retention"),
+        (REF, (_row(store_on=False, content=None),), "store_off"),
+    ):
+        session = db(*rows)
+        response = await asyncio.wait_for(client.post(f"/internal/raw-prompts/{ref}/open", json={"log_id": 1}), 5)
+        assert response.json()["detail"]["code"] == code
+        assert len(session.queries) == len(rows)
+        assert not any("content" in sql for sql, _ in session.queries)
+
+
+async def test_a_prompt_that_goes_away_while_it_waits_is_refused(waiting_client, db):
+    client, opening = waiting_client
+    session = db(_row(content=None), None)
+    waiting = asyncio.create_task(client.post(f"/internal/raw-prompts/{REF}/open"))
+    await _asked(session)
+    opening.release()
+    _refused(await asyncio.wait_for(waiting, 5), 404, "not_stored")
+    assert not opening.locked()
+
+
+async def test_nothing_is_read_for_a_caller_who_has_gone(waiting_client, db):
+    _, opening = waiting_client
+    session = db(_row(content=None), _row())
+    gone = asyncio.Event()
+    body_sent = False
+    sent = []
+
+    async def receive():
+        nonlocal body_sent
+        if not body_sent:
+            body_sent = True
+            return {"type": "http.request", "body": b"", "more_body": False}
+        await gone.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    path = f"/internal/raw-prompts/{REF}/open"
+    call = asyncio.create_task(app({
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+        "path": path, "raw_path": path.encode(), "query_string": b"", "root_path": "", "client": None, "server": None,
+        "headers": [(name.encode(), value.encode()) for name, value in HEADERS.items()],
+    }, receive, send))
+    await _asked(session)
+    gone.set()
+    await asyncio.sleep(0.05)  # it is noticed while the request still waits
+    opening.release()
+    await asyncio.wait_for(call, 5)
+    assert len(session.queries) == 1
+    assert not opening.locked()
+    assert not any(message.get("body") for message in sent)
+
+
+# The text goes out as it was stored, without being read as JSON in between
+
+@pytest.mark.parametrize("step", [1, 2, 3, 7, 1 << 20])
+def test_the_text_is_the_same_wherever_it_is_cut(client, db, monkeypatch, step):
+    from services import raw_prompt_text
+
+    monkeypatch.setattr(crypto, "STEP", step)
+    monkeypatch.setattr(raw_prompt_text, "STEP", step)
+    nan, infinity = float("nan"), float("inf")
+    payload = {
+        "messages": [
+            "", "\\", '"', '\\"NaN', "[NaN, -Infinity]", "é日🙂\ud83d", "\ude00\x00\x01\n", "\ud7ff\ue000",
+            nan, [nan, infinity, -infinity], {"NaN": nan, "a\\": [-infinity]}, -1.5e-7, None, True, {},
+        ],
+        "template_values": {"Infinity": infinity},
+    }
+    db(_row(payload))
+    response = _open(client)
+    assert int(response.headers["content-length"]) == len(response.content)
+    answer = json.loads(response.content.decode("utf-8"), parse_constant=pytest.fail)
+    expected = json.loads(json.dumps(payload), parse_constant=str)
+    assert {name: answer[name] for name in payload} == expected
+
+
+@pytest.mark.parametrize("cut", range(1, 40))
+def test_a_text_cut_anywhere_does_not_open(client, db, monkeypatch, cut):
+    monkeypatch.setattr(crypto, "STEP", 5)
+    db(_row(sealed=_sealed(zlib.compress(json.dumps({"messages": MESSAGES}).encode())[:-cut])))
+    _refused(_open(client), 409, "unreadable")
+
+
+def test_opening_a_large_prompt_takes_little_more_memory_than_its_text(db):
+    import tracemalloc
+
+    from routers import raw_prompts as routes
+
+    row = _row({"messages": ["\x01" * 5_000_000 + "🙂 [NaN]"], "template_values": None})
+    tracemalloc.start()
+    try:
+        response = routes._open(ORG, row)
+        size, peak = int(response.headers["content-length"]), tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert size > 30_000_000
+    assert peak < 1.5 * size
+
+
+def test_an_old_call_is_told_only_what_is_known(client, db):
+    db(None, {"removed": True})
+    assert _open(client, json={"log_id": 12}).json()["detail"] == {
+        "code": "removed_by_retention", "message": "This call is older than the originals that are still kept",
+    }
+
+
+@pytest.mark.parametrize("method, path", [
+    ("GET", "/internal/raw-prompts"), ("POST", f"/internal/raw-prompts/{REF}/open"),
+])
+@pytest.mark.parametrize("values", [[""], ["", "1"], ["1", ""], ["0"]])
+def test_any_proxy_header_refuses(client, db, method, path, values):
+    session = db()
+    response = client.request(method, path, headers=[("x-verifywise-proxy", value) for value in values])
+    assert (response.status_code, response.json()) == (403, {"detail": "Scheduled job route"})
+    assert session.queries == []
+
+
+# Dates the database driver cannot send
+@pytest.mark.parametrize("path", ["/internal/raw-prompts?from=", "/internal/raw-prompts?to=", "/internal/mcp/audit/logs?start_date="])
+@pytest.mark.parametrize("value", ["0001-01-01T00:00:00%2B05:00", "9999-12-31T23:00:00-05:00"])
+def test_a_date_outside_the_calendar_is_refused(client, db, path, value):
+    session = db()
+    assert client.get(path + value, headers={"x-role": "Admin"}).status_code == 422
     assert session.queries == []

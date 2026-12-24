@@ -31,6 +31,9 @@ logger = logging.getLogger(__name__)
 # (a control character becomes \u0001), so every prompt it stored fits.
 MAX_ENCODED_BYTES = 400_000_000
 
+# How much is unpacked at once.
+STEP = 1 << 20
+
 KEY_PROBLEM_MESSAGES = {
     "missing": "RAW_PROMPT_ENCRYPTION_KEY is not set on the AI Gateway",
     "invalid": "RAW_PROMPT_ENCRYPTION_KEY on the AI Gateway is not 32 bytes in base64",
@@ -141,31 +144,57 @@ def seal_encoded(organization_id: int, ref: UUID, encoded: bytes) -> tuple[str, 
     return base64.b64encode(data).decode("ascii"), fingerprint(key)
 
 
-def _decompress(data: bytes) -> bytes:
-    """All of the compressed text, or ValueError when it is cut or over MAX_ENCODED_BYTES."""
+def _decompress(data: bytes) -> bytearray:
+    """All of the compressed text, or ValueError when it is cut or over MAX_ENCODED_BYTES.
+
+    In steps into one growing buffer: in one call zlib would collect the text
+    in blocks and copy them together, and hold it twice."""
     unpacking = zlib.decompressobj()
-    # One byte more than allowed tells a text that just fits from a larger one.
-    encoded = unpacking.decompress(data, MAX_ENCODED_BYTES + 1)
-    if len(encoded) > MAX_ENCODED_BYTES or not unpacking.eof:
-        raise ValueError("The compressed text is cut or too large")
+    encoded = bytearray()
+    packed = memoryview(data)
+    at = 0
+    while not unpacking.eof:
+        # With all input given, b"" still brings out what zlib held back.
+        waiting = unpacking.unconsumed_tail
+        if not waiting:
+            waiting = packed[at : at + STEP]
+            at += STEP
+        piece = unpacking.decompress(waiting, STEP)
+        if not piece and not waiting:
+            raise ValueError("The compressed text is cut")
+        encoded += piece
+        if len(encoded) > MAX_ENCODED_BYTES:
+            raise ValueError("The compressed text is too large")
     return encoded
 
 
-def open_sealed(organization_id: int, ref: UUID, content: str, key_fingerprint: str) -> dict:
-    """The payload seal() was given, or RawPromptUnreadable. Previous keys open
-    their prompts even while the current key has a problem. NaN and Infinity,
-    which JSON does not have, come back as text."""
+def open_text(organization_id: int, ref: UUID, content: str, key_fingerprint: str) -> bytearray:
+    """The text encode() made of a prompt, or RawPromptUnreadable. Previous keys
+    open their prompts even while the current key has a problem."""
     current, _ = _current_key()
     keys = (*((current,) if current else ()), *_previous_keys(settings.raw_prompt_previous_keys))
     key = next((k for k in keys if fingerprint(k) == key_fingerprint), None)
     if key is None:
         raise RawPromptUnreadable("No configured key has the fingerprint of this prompt's key")
     try:
-        data = decrypt_bytes(key, base64.b64decode(content, validate=True), _context(organization_id, ref))
-        payload = json.loads(_decompress(data).decode("utf-8", "surrogatepass"), parse_constant=str)
-    except (InvalidTag, ValueError, RecursionError, zlib.error):
+        data = base64.b64decode(content, validate=True)
+        del content  # each form is let go once the next one is there
+        data = decrypt_bytes(key, data, _context(organization_id, ref))
+        return _decompress(data)
+    except (InvalidTag, ValueError, zlib.error):
         # from None: the cause's text could quote the content.
         raise RawPromptUnreadable("This prompt does not open with its key") from None
+
+
+def open_sealed(organization_id: int, ref: UUID, content: str, key_fingerprint: str) -> dict:
+    """The payload seal() was given, or RawPromptUnreadable. NaN and Infinity,
+    which JSON does not have, come back as text. The gateway's route passes
+    open_text on instead, since objects take many times the memory."""
+    encoded = open_text(organization_id, ref, content, key_fingerprint)
+    try:
+        payload = json.loads(encoded.decode("utf-8", "surrogatepass"), parse_constant=str)
+    except (ValueError, RecursionError):
+        raise RawPromptUnreadable("This prompt is not in the form it was stored in") from None
     if not isinstance(payload, dict):
         raise RawPromptUnreadable("This prompt is not in the form it was stored in")
     return payload

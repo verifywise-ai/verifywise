@@ -74,7 +74,9 @@ def require_internal_job(request: Request) -> None:
     a check of the backend's own route (original prompts), must therefore
     refuse what came through the proxy.
     """
-    if request.headers.get(PROXY_HEADER):
+    # The header alone counts: .get() would see only the first of several, which
+    # can be empty.
+    if PROXY_HEADER in request.headers:
         raise HTTPException(status_code=403, detail="Scheduled job route")
 
 

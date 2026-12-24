@@ -13,14 +13,17 @@ through the general proxy, which does neither.
 
 import asyncio
 import json
-from typing import Literal, Optional
+from contextlib import asynccontextmanager
+from typing import AsyncIterator, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from crud import raw_prompts
 from services import raw_prompt_crypto
+from services.raw_prompt_text import find_constants, json_pieces
 from utils.auth import get_org_id, require_admin, require_internal_job
 from utils.dates import parse_when
 
@@ -33,12 +36,12 @@ NO_STORE = {"Cache-Control": "no-store"}
 # Why a prompt is not opened: code -> (status, message).
 REFUSALS = {
     "not_stored": (404, "The original was not stored"),
-    "removed_by_retention": (404, "The original was removed by the retention period"),
+    "removed_by_retention": (404, "This call is older than the originals that are still kept"),
     "store_off": (409, "The store of original prompts is off"),
     "unreadable": (409, "The original does not open with the keys of the AI Gateway"),
 }
 
-# Opening takes several times the size of a prompt in memory, so one at a time.
+# A prompt can unpack to 400 MB, so one at a time.
 _opening = asyncio.Semaphore(1)
 
 
@@ -82,44 +85,88 @@ async def list_originals(
     return {"rows": rows, "next_before_id": next_before_id}
 
 
-def _open(org_id: int, row: dict) -> bytes:
-    """The answer for one prompt. Runs in a thread."""
-    payload = raw_prompt_crypto.open_sealed(org_id, row["ref"], row["content"], row["key_fingerprint"])
-    if "messages" not in payload:
-        raise raw_prompt_crypto.RawPromptUnreadable("This prompt has no messages")
+@asynccontextmanager
+async def _caller_leaves(request: Request) -> AsyncIterator[asyncio.Task]:
+    """A task that is done once the caller has gone. request.is_disconnected()
+    never notices it here: it does not wait for the message, and TenantMiddleware
+    passes none on without waiting."""
+
+    async def listen() -> None:
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+
+    listening = asyncio.create_task(listen())
+    try:
+        yield listening
+    finally:
+        listening.cancel()
+        await asyncio.wait([listening])
+
+
+async def _find(org_id: int, ref: UUID, log_id: Optional[int], with_content: bool = False) -> dict:
+    """The prompt's row, or the refusal for one that is not there or not to be opened."""
+    row = await raw_prompts.get_prompt(org_id, ref, with_content)
+    if row is None:
+        removed = log_id is not None and await raw_prompts.was_removed_by_retention(org_id, ref, log_id)
+        raise _refusal("removed_by_retention" if removed else "not_stored")
+    if not row["store_on"]:
+        raise _refusal("store_off")
+    return row
+
+
+def _open(org_id: int, row: dict) -> StreamingResponse:
+    """The answer for one prompt, or RawPromptUnreadable. Runs in a thread."""
+    # pop: the encrypted text is let go as soon as it is decoded.
+    encoded = raw_prompt_crypto.open_text(org_id, row["ref"], row.pop("content"), row["key_fingerprint"])
     answer = {
         "id": row["id"],
         "ref": str(row["ref"]),
         "requested_at": row["requested_at"].isoformat(),
         "endpoint_name": row["endpoint_name"],
-        "messages": payload["messages"],
-        "template_values": payload.get("template_values"),
         "incomplete": row["incomplete"],
         "guardrail_outcome": row["guardrail_outcome"],
     }
-    # Half of a character has no UTF-8. backslashreplace writes it as \udXXX,
-    # which is how JSON writes it too.
-    return json.dumps(answer, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "backslashreplace")
+    # The stored text is an object with "messages" and "template_values": it
+    # goes on where this one stops, without its opening brace.
+    head = json.dumps(answer).encode()[:-1] + b","
+    try:
+        if not (encoded.startswith(b'{"messages":') and encoded.endswith(b"}")):
+            raise ValueError("This prompt is not in the form it was stored in")
+        constants = find_constants(encoded)
+        # Goes through all of it before the first piece is sent, so that no
+        # answer breaks off in the middle.
+        size = len(head) + sum(len(piece) for piece in json_pieces(encoded, constants, start=1))
+    except ValueError:
+        # from None: the cause's text could quote the prompt.
+        raise raw_prompt_crypto.RawPromptUnreadable("This prompt is not in the form it was stored in") from None
+
+    async def pieces() -> AsyncIterator[bytes]:
+        yield head
+        for piece in json_pieces(encoded, constants, start=1):
+            yield piece
+
+    return StreamingResponse(
+        pieces(), media_type="application/json", headers={**NO_STORE, "Content-Length": str(size)}
+    )
 
 
 @router.post("/{ref}/open", dependencies=[Depends(require_internal_job)])
 async def open_original(request: Request, ref: str, payload: Optional[OpenRequest] = None):
     org_id = get_org_id(request)
+    log_id = payload.log_id if payload else None
     try:
         prompt_ref = UUID(ref)
     except ValueError:
         # No row has it: the same answer as for one that is not there.
         raise _refusal("not_stored") from None
-    async with _opening:
-        row = await raw_prompts.get_sealed_prompt(org_id, prompt_ref)
-        if row is None:
-            log_id = payload.log_id if payload else None
-            removed = log_id is not None and await raw_prompts.was_removed_by_retention(org_id, prompt_ref, log_id)
-            raise _refusal("removed_by_retention" if removed else "not_stored")
-        if not row["store_on"]:
-            raise _refusal("store_off")
+    # A refusal does not wait for the prompt that is being opened.
+    await _find(org_id, prompt_ref, log_id)
+    async with _caller_leaves(request) as gone, _opening:
+        if gone.done():
+            return Response(status_code=499, headers=NO_STORE)  # nobody reads it
+        # Again, since the prompt or the switch can have changed while it waited.
+        row = await _find(org_id, prompt_ref, log_id, with_content=True)
         try:
-            body = await asyncio.to_thread(_open, org_id, row)
+            return await asyncio.to_thread(_open, org_id, row)
         except raw_prompt_crypto.RawPromptUnreadable:
             raise _refusal("unreadable") from None
-    return Response(content=body, media_type="application/json", headers=NO_STORE)

@@ -17,8 +17,10 @@ def parse_when(value: str, name: str, end_of_day: bool = False) -> datetime:
             day = date.fromisoformat(text)
             return datetime.combine(day, time.max if end_of_day else time.min, timezone.utc)
         when = datetime.fromisoformat(text)
-    except ValueError:
+        # Also refuses a time that is outside the years 1 to 9999 in UTC, which
+        # the database driver cannot send.
+        return when.astimezone(timezone.utc) if when.tzinfo else when.replace(tzinfo=timezone.utc)
+    except (ValueError, OverflowError):
         raise HTTPException(
             status_code=422, detail=f"{name} must be an ISO 8601 date or date-time"
         )
-    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
