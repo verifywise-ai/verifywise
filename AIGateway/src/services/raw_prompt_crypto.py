@@ -114,16 +114,25 @@ def _context(organization_id: int, ref: UUID) -> bytes:
     return b"raw_prompt\x00" + organization_id.to_bytes(8, "big") + ref.bytes
 
 
+def encode(payload: dict) -> bytes:
+    """The JSON text of one prompt, as it is compressed and encrypted."""
+    # surrogatepass: half an emoji in a prompt must not lose the whole prompt.
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "surrogatepass")
+
+
 def seal(organization_id: int, ref: UUID, payload: dict) -> tuple[str, str]:
     """Encrypt one prompt. Returns (content in base64, fingerprint of the key).
 
     Raises RawPromptKeyMissing while key_problem() names a problem."""
+    return seal_encoded(organization_id, ref, encode(payload))
+
+
+def seal_encoded(organization_id: int, ref: UUID, encoded: bytes) -> tuple[str, str]:
+    """seal() for a prompt that encode() has already turned into text."""
     key, problem = _current_key()
     if key is None:
         raise RawPromptKeyMissing(problem)
-    # surrogatepass: half an emoji in a prompt must not lose the whole prompt.
-    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "surrogatepass")
-    data = encrypt_bytes(key, zlib.compress(text), _context(organization_id, ref))
+    data = encrypt_bytes(key, zlib.compress(encoded), _context(organization_id, ref))
     return base64.b64encode(data).decode("ascii"), fingerprint(key)
 
 

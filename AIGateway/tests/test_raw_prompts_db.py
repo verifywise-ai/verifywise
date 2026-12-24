@@ -541,6 +541,7 @@ async def writer(copy, monkeypatch):
 
     monkeypatch.setattr(settings, "raw_prompt_encryption_key", base64.b64encode(bytes(range(32))).decode())
     monkeypatch.setattr(raw_prompt_writer, "FIRST_PAUSE", 0.05)
+    monkeypatch.setattr(raw_prompt_writer, "COUNT_SECONDS", 0.05)
     async with _get_db_on(copy) as get_db:
         monkeypatch.setattr(raw_prompt_writer, "get_db", get_db)
         raw_prompt_writer.start()

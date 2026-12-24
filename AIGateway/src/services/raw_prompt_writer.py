@@ -7,7 +7,8 @@ per organization writes what that organization has waiting. An organization
 whose writes fail or hang therefore holds up only itself.
 
 What waits is limited by its size, from the call of store() on. Without room a
-call waits for its own prompt, for at most FULL_WAIT_SECONDS. A write that
+call waits for its own prompt, for at most FULL_WAIT_SECONDS. A prompt that is
+over the limit by itself, its files left out, is given up. A write that
 fails is repeated for RETRY_SECONDS, unless waiting cannot help. A prompt that
 is given up is counted, and the count is added to the organization's settings
 once the database answers. No call is refused because of its prompt.
@@ -23,7 +24,6 @@ database error quotes the values it was given.
 import asyncio
 import base64
 import hashlib
-import json
 import logging
 import re
 import sys
@@ -31,7 +31,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 from urllib.parse import unquote_to_bytes
 from uuid import UUID, uuid4
 
@@ -50,6 +50,11 @@ RETRY_SECONDS = 300.0
 
 FIRST_PAUSE = 1.0
 LONGEST_PAUSE = 30.0
+# From a prompt that is given up to the saving of its count, together with those
+# that follow it: a missing key fails every call.
+COUNT_SECONDS = 5.0
+# The same line about an organization is not logged again for this long.
+LOG_SECONDS = 60.0
 # Between tries while the gateway is stopping, when there is no time for more.
 STOPPING_PAUSE = 0.25
 # One transaction, or one saved count, may take this long.
@@ -111,6 +116,10 @@ class NoRoom(Exception):
     """MAX_WAITING_BYTES was in use for all of FULL_WAIT_SECONDS."""
 
 
+class TooLarge(Exception):
+    """The prompt is over MAX_WAITING_BYTES, also without its files."""
+
+
 class NotRunning(Exception):
     """The writer was never started, or has stopped."""
 
@@ -152,7 +161,10 @@ def _own_copy(value: Any) -> tuple[Any, int]:
     while todo:
         container = todo.pop()
         size += sys.getsizeof(container)
-        for at, item in list(container.items()) if isinstance(container, dict) else enumerate(container):
+        is_object = isinstance(container, dict)
+        for at, item in list(container.items()) if is_object else enumerate(container):
+            if is_object:
+                size += sys.getsizeof(at)
             if isinstance(item, (dict, list)):
                 container[at] = item.copy()
                 todo.append(container[at])
@@ -194,11 +206,10 @@ def _without_file(value: str, key: Any, kind: str) -> Optional[dict]:
     return _omitted(kind, data) if data else None
 
 
-def _omit_files(payload: dict) -> bool:
-    """Replace the files embedded in images, audio and files by their type,
-    size and SHA-256. Returns whether there were any. Text stays as it is, also
-    text that looks like a file."""
-    found = False
+def _possible_files(payload: dict) -> Iterator[tuple[Any, Any, str, str]]:
+    """(container, key, string, kind) of every string that can be the data of
+    an image, audio or file. Text is not among them, also not text that looks
+    like a file. The string may be replaced in its container meanwhile."""
     todo: list[tuple[Any, Optional[str]]] = [(payload, None)]
     while todo:
         container, kind = todo.pop()
@@ -222,19 +233,38 @@ def _omit_files(payload: dict) -> bool:
             if isinstance(item, (dict, list)):
                 todo.append((item, "audio" if in_message and at == "audio" else kind))
             elif is_file and isinstance(item, str) and at != "text":
-                replacement = _without_file(item, at, named or kind or "file")
-                if replacement:
-                    container[at] = replacement
-                    found = True
-    return found
+                if at in _DATA_KEYS or _DATA_URI.match(item):
+                    yield container, at, item, named or kind or "file"
 
 
-def _seal(prompt: RawPrompt, payload: dict) -> tuple[str, str, bool]:
+def _omit_files(payload: dict) -> tuple[bool, int]:
+    """Replace embedded files by their type, size and SHA-256. Returns whether
+    there were any, and the memory of what was replaced."""
+    found, freed = False, 0
+    for container, at, item, kind in _possible_files(payload):
+        replacement = _without_file(item, at, kind)
+        if replacement:
+            container[at] = replacement
+            found = True
+            freed += sys.getsizeof(item) - _own_copy(replacement)[1]
+    return found, freed
+
+
+def _seal(prompt: RawPrompt, payload: dict, size: int) -> tuple[str, str, bool]:
     """(content, key fingerprint, incomplete). Runs in a thread; `payload` is
-    the writer's own copy."""
-    size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "surrogatepass"))
-    incomplete = size > MAX_REQUEST_BYTES and _omit_files(payload)
-    content, key_fingerprint = raw_prompt_crypto.seal(prompt.organization_id, prompt.ref, payload)
+    the writer's own copy, and `size` the memory it takes. Files are left out of
+    a request over MAX_REQUEST_BYTES, and of one that is over MAX_WAITING_BYTES
+    with them. The text is encoded a second time only if it has changed."""
+    encoded = raw_prompt_crypto.encode(payload) if size <= MAX_WAITING_BYTES else None
+    incomplete = False
+    if encoded is None or len(encoded) > MAX_REQUEST_BYTES:
+        incomplete, freed = _omit_files(payload)
+        if size - freed > MAX_WAITING_BYTES:
+            raise TooLarge()
+        if incomplete or encoded is None:
+            encoded = None  # not two of them at once
+            encoded = raw_prompt_crypto.encode(payload)
+    content, key_fingerprint = raw_prompt_crypto.seal_encoded(prompt.organization_id, prompt.ref, encoded)
     return content, key_fingerprint, incomplete
 
 
@@ -289,15 +319,16 @@ class _Entry:
 
 @dataclass(eq=False)
 class _Lane:
-    """What one organization has waiting, and the task that writes it."""
+    """What one organization has waiting, and the tasks that write its rows and
+    save its count."""
 
     organization_id: int
     rows: deque = field(default_factory=deque)
     batch: int = MAX_BATCH
     not_stored: int = 0
     not_stored_at: Optional[datetime] = None
-    logged: set = field(default_factory=set)  # error types, since the last saved count
-    task: Optional[asyncio.Task] = None
+    writing: Optional[asyncio.Task] = None
+    counting: Optional[asyncio.Task] = None
 
 
 class _Writer:
@@ -308,13 +339,14 @@ class _Writer:
         self.room = asyncio.Event()
         self.stopping = asyncio.Event()
         self.closed = False
+        self.logged: dict[tuple, float] = {}  # (message, organization, error type) -> when
         self.connections = asyncio.Semaphore(CONNECTIONS)
         self.threads = ThreadPoolExecutor(THREADS, thread_name_prefix="raw-prompts")
 
     # What waits
 
     def has_room(self, size: int) -> bool:
-        # A prompt larger than the limit goes when it is the only one.
+        # One that is over the limit with its files goes when it is the only one.
         return not self.waiting_bytes or self.waiting_bytes + size <= MAX_WAITING_BYTES
 
     def hold(self, entry: _Entry, size: int) -> None:
@@ -338,6 +370,10 @@ class _Writer:
         entry = _Entry(prompt.organization_id)
         columns = _columns(prompt, outcome)
         payload, size = _own_copy({"messages": prompt.messages, "template_values": prompt.template_values})
+        if size > MAX_WAITING_BYTES:
+            files = sum(sys.getsizeof(item) for _, _, item, _ in _possible_files(payload))
+            if size - files > MAX_WAITING_BYTES:
+                raise TooLarge()  # store() counts it
         waits = not self.has_room(size)
         if not waits:
             self.hold(entry, size)
@@ -359,7 +395,7 @@ class _Writer:
                 await self._wait_for_room(size)
                 self.hold(entry, size)
             content, key_fingerprint, incomplete = await asyncio.get_running_loop().run_in_executor(
-                self.threads, _seal, prompt, payload
+                self.threads, _seal, prompt, payload, size
             )
         except Exception as e:
             self.finish(entry)
@@ -389,34 +425,58 @@ class _Writer:
         return self.lanes.setdefault(organization_id, _Lane(organization_id))
 
     def work(self, lane: _Lane) -> None:
-        if not self.closed and (lane.task is None or lane.task.done()):
-            lane.task = asyncio.create_task(self._work(lane))
+        """Start the tasks the lane needs and does not have."""
+        if self.closed:
+            return
+        if lane.rows and (lane.writing is None or lane.writing.done()):
+            lane.writing = asyncio.create_task(self._write(lane))
+        if lane.not_stored and (lane.counting is None or lane.counting.done()):
+            lane.counting = asyncio.create_task(self._count(lane))
+
+    def leave(self, lane: _Lane) -> None:
+        if not lane.rows and not lane.not_stored:
+            self.lanes.pop(lane.organization_id, None)
+
+    def log(self, level: int, message: str, organization_id: int, error: BaseException) -> None:
+        """One line for an organization and type of error every LOG_SECONDS."""
+        now = asyncio.get_running_loop().time()
+        self.logged = {key: at for key, at in self.logged.items() if now - at < LOG_SECONDS}
+        key = (message, organization_id, type(error).__name__)
+        if key not in self.logged:
+            self.logged[key] = now
+            logger.log(level, message, organization_id, type(error).__name__)
 
     def count(self, organization_id: int, error: BaseException) -> None:
         """One prompt of the organization is given up."""
         lane = self.lane(organization_id)
         lane.not_stored += 1
         lane.not_stored_at = datetime.now(timezone.utc)
-        # A missing key or a full queue fails every call: one line until the
-        # count is saved.
-        kind = type(error).__name__
-        if kind not in lane.logged:
-            lane.logged.add(kind)
-            logger.error("Original prompts of organization %s were not stored: %s", organization_id, kind)
+        if not self.closed:  # what is left at the end is logged as a number
+            self.log(
+                logging.ERROR, "Original prompts of organization %s were not stored: %s", organization_id, error,
+            )
         self.work(lane)
 
-    async def _work(self, lane: _Lane) -> None:
+    async def _write(self, lane: _Lane) -> None:
         pause = FIRST_PAUSE
-        while lane.rows or lane.not_stored:
-            written = await self._write_rows(lane)
-            saved = await self._save_count(lane)
-            if written and saved:
+        while lane.rows:
+            if await self._write_rows(lane):
                 pause = FIRST_PAUSE
             else:
                 await self._pause(pause)
                 pause = min(pause * 2, LONGEST_PAUSE)
         # No await since the check, so nothing was added in between.
-        del self.lanes[lane.organization_id]
+        self.leave(lane)
+
+    async def _count(self, lane: _Lane) -> None:
+        pause, after_failure = COUNT_SECONDS, FIRST_PAUSE
+        while lane.not_stored:
+            await self._pause(pause)
+            if await self._save_count(lane):
+                pause, after_failure = COUNT_SECONDS, FIRST_PAUSE
+            else:
+                pause, after_failure = after_failure, min(after_failure * 2, LONGEST_PAUSE)
+        self.leave(lane)
 
     async def _pause(self, seconds: float) -> None:
         if self.stopping.is_set():
@@ -458,10 +518,7 @@ class _Writer:
                 self.finish(batch[0])
                 self.count(lane.organization_id, error)
             return True
-        logger.warning(
-            "Could not write original prompts of organization %s, trying again: %s",
-            lane.organization_id, type(error).__name__,
-        )
+        self._log_try("Could not write original prompts of organization %s, trying again: %s", lane, error)
         # The next try takes another row, in case only this one fails.
         lane.rows.rotate(-len(batch))
         now = asyncio.get_running_loop().time()
@@ -470,6 +527,11 @@ class _Writer:
             self.finish(entry)
             self.count(lane.organization_id, error)
         return False
+
+    def _log_try(self, message: str, lane: _Lane, error: Exception) -> None:
+        # While stopping the tries are close together, and the end has its own line.
+        if not self.stopping.is_set():
+            self.log(logging.WARNING, message, lane.organization_id, error)
 
     async def _save_count(self, lane: _Lane) -> bool:
         number = lane.not_stored
@@ -480,13 +542,11 @@ class _Writer:
                 "organization_id": lane.organization_id, "number": number, "at": lane.not_stored_at,
             })
         except Exception as e:
-            logger.warning(
-                "Could not save how many original prompts of organization %s were not stored: %s",
-                lane.organization_id, type(e).__name__,
+            self._log_try(
+                "Could not save how many original prompts of organization %s were not stored: %s", lane, e,
             )
             return False
         lane.not_stored -= number
-        lane.logged.clear()
         return True
 
     async def _commit(self, statement, params) -> None:
@@ -518,7 +578,8 @@ class _Writer:
         return False
 
     def _tasks(self) -> set[asyncio.Task]:
-        return self.sealing | {lane.task for lane in self.lanes.values() if lane.task}
+        ours = {task for lane in self.lanes.values() for task in (lane.writing, lane.counting)}
+        return self.sealing | {task for task in ours if task and not task.done()}
 
     async def _count_the_rest(self, end: float) -> None:
         lanes = list(self.lanes.values())
@@ -535,10 +596,14 @@ class _Writer:
             )
         # A task that did not end in time may still hold a connection.
         self.connections = asyncio.Semaphore(CONNECTIONS)
-        saving = [asyncio.create_task(self._save_count(lane)) for lane in lanes]
+        saving = [asyncio.create_task(self._save_last_count(lane)) for lane in lanes]
         await asyncio.wait(saving, timeout=max(0, end - asyncio.get_running_loop().time()))
         for task in saving:
             task.cancel()
+
+    async def _save_last_count(self, lane: _Lane) -> None:
+        while not await self._save_count(lane):
+            await asyncio.sleep(STOPPING_PAUSE)
 
 
 _writer: Optional[_Writer] = None

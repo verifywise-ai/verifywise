@@ -150,11 +150,15 @@ async def lifespan(_app: FastAPI):
         )
     # After the streams: their accounting queues here too. Both writers at the
     # same time, so that the second does not add to how long a stop takes.
-    spend_written, _ = await asyncio.gather(
+    spend_written, prompts_written = await asyncio.gather(
         spend_writer.stop(timeout=10),
         raw_prompt_writer.stop(timeout=10),  # logs what it could not write
+        return_exceptions=True,  # the steps below run in any case
     )
-    if not spend_written:
+    for name, result in (("spend writer", spend_written), ("raw prompt writer", prompts_written)):
+        if isinstance(result, BaseException):
+            logger.error("Stopping the %s failed: %s", name, type(result).__name__)
+    if spend_written is False:
         logger.warning(
             "The spend writer was still writing at shutdown: some spend rows "
             "or budget releases of the last calls may be missing"

@@ -43,6 +43,7 @@ class Database:
         self.not_stored = {}
         self.not_stored_at = {}
         self.inserts = 0
+        self.updates = 0
         self.down = None                 # an exception every connection raises
         self.refuse = lambda row: None   # an exception for one row, or None
         self.hang = lambda params: False
@@ -80,6 +81,7 @@ class _Session:
             ])
         else:
             assert "UPDATE ai_gateway_guardrail_settings" in str(statement)
+            database.updates += 1
             if database.counts_down:
                 raise ConnectionError()
             if database.hang(params):
@@ -106,6 +108,7 @@ def _settings(monkeypatch):
     monkeypatch.setattr(settings, "encryption_key", "another key")
     monkeypatch.setattr(writer, "FIRST_PAUSE", 0.01)
     monkeypatch.setattr(writer, "LONGEST_PAUSE", 0.05)
+    monkeypatch.setattr(writer, "COUNT_SECONDS", 0.01, raising=False)
 
 
 @pytest.fixture
@@ -204,7 +207,7 @@ async def test_values_postgres_cannot_hold_do_not_lose_the_row(db):
     assert db.opened(prompt)["messages"][0]["content"] == "nul \x00 stays"
 
 
-async def test_what_the_provider_call_changes_later_is_not_stored(db, monkeypatch):
+async def test_what_the_provider_call_changes_later_is_not_stored(db):
     """The provider library edits the message list it is given while the prompt
     may still wait for its thread."""
     prompt = _prompt(messages=[{"role": "system", "content": "s"}, {"role": "user", "content": [{"type": "text"}]}])
@@ -218,14 +221,14 @@ async def test_what_the_provider_call_changes_later_is_not_stored(db, monkeypatc
 
 
 async def test_compressing_and_encrypting_leave_the_event_loop_free(db, monkeypatch):
-    threads, seal = [], crypto.seal
+    threads, seal = [], crypto.seal_encoded
 
     def slow(*args):
         threads.append(threading.current_thread())
         time.sleep(0.2)
         return seal(*args)
 
-    monkeypatch.setattr(crypto, "seal", slow)
+    monkeypatch.setattr(crypto, "seal_encoded", slow)
     started = time.monotonic()
     await writer.store(_prompt(), "allowed")
     assert time.monotonic() - started < 0.1
@@ -322,8 +325,8 @@ async def test_a_file_in_a_request_under_the_limit_is_stored(db):
 @pytest.fixture
 def held_seal(monkeypatch):
     """Sealing waits until the test lets it go."""
-    go, seal = threading.Event(), crypto.seal
-    monkeypatch.setattr(crypto, "seal", lambda *args: (go.wait(5), seal(*args))[1])
+    go, seal = threading.Event(), crypto.seal_encoded
+    monkeypatch.setattr(crypto, "seal_encoded", lambda *args: (go.wait(5), seal(*args))[1])
     yield go
     go.set()
 
@@ -366,10 +369,73 @@ async def test_a_call_waits_no_longer_than_the_limit_and_its_prompt_is_counted(d
     assert list(db.rows) == [(1, first.ref)] and writer._writer.waiting_bytes == 0
 
 
-async def test_a_prompt_larger_than_the_limit_is_stored_when_nothing_else_waits(db, monkeypatch):
-    monkeypatch.setattr(writer, "MAX_WAITING_BYTES", 1_000)
+def test_the_size_counts_the_names_of_the_fields():
+    _, short = writer._own_copy({"a": 1})
+    _, long = writer._own_copy({"a" * 5_001: 1})
+    assert long - short == 5_000
+
+
+@pytest.fixture
+def small_limits(monkeypatch):
+    monkeypatch.setattr(writer, "MAX_WAITING_BYTES", 150_000)
+    monkeypatch.setattr(writer, "MAX_REQUEST_BYTES", 50_000)
+
+
+async def _a_text_over_the_limit_is_counted(db, caplog, expected_rows):
+    started = time.monotonic()
+    await writer.store(_prompt("x" * 200_000, org=2), "allowed")
+    assert time.monotonic() - started < 0.5  # it does not wait for room it cannot get
+    await _until(lambda: db.not_stored == {2: 1})
+    assert len(db.rows) == expected_rows
+    assert "organization 2 were not stored: TooLarge" in caplog.text
+
+
+async def test_a_text_over_the_limit_is_counted_and_never_compressed(db, small_limits, monkeypatch, caplog):
+    monkeypatch.setattr(crypto, "seal_encoded", lambda *args: pytest.fail("compressed"))
+    await _a_text_over_the_limit_is_counted(db, caplog, expected_rows=0)
+    assert writer._writer.waiting_bytes == 0
+
+
+async def test_a_text_over_the_limit_does_not_wait_for_the_others(db, small_limits, held_seal, caplog):
     await writer.store(_prompt("x" * 100_000), "allowed")
+    await _a_text_over_the_limit_is_counted(db, caplog, expected_rows=0)
+
+
+def _with_image(text, size):
+    url = f"data:image/png;base64,{_b64(bytes(size))}"
+    return _prompt([{"type": "text", "text": text}, {"type": "image_url", "image_url": {"url": url}}])
+
+
+async def test_a_request_over_the_limit_is_stored_when_its_files_make_it_so(db, small_limits):
+    prompt = _with_image("words", 300_000)
+    await writer.store(prompt, "allowed")
+    await _until(_idle)
+    assert db.opened(prompt)["messages"][0]["content"] == [
+        {"type": "text", "text": "words"}, {"type": "image_url", "image_url": {"url": _omitted("image/png", bytes(300_000))}},
+    ]
+    assert db.not_stored == {}
+
+
+async def test_a_request_still_over_the_limit_without_its_files_is_counted(db, small_limits, monkeypatch):
+    monkeypatch.setattr(crypto, "seal_encoded", lambda *args: pytest.fail("compressed"))
+    await writer.store(_with_image("x" * 200_000, 300_000), "allowed")
+    await _until(lambda: db.not_stored == {1: 1})
+
+
+async def test_what_only_looks_like_a_file_can_be_over_the_limit_too(db, small_limits, monkeypatch):
+    """Only the thread finds out that it is not one."""
+    monkeypatch.setattr(crypto, "seal_encoded", lambda *args: pytest.fail("compressed"))
+    await writer.store(_prompt([{"type": "file", "file": {"file_data": "not base64! " * 20_000}}]), "allowed")
+    await _until(lambda: db.not_stored == {1: 1})
+    assert writer._writer.waiting_bytes == 0
+
+
+async def test_a_prompt_is_encoded_once(db, monkeypatch):
+    encoded, encode = [], crypto.encode
+    monkeypatch.setattr(crypto, "encode", lambda payload: (encoded.append(1), encode(payload))[1])
+    await writer.store(_prompt("x" * 9_000_000), "allowed")
     await _until(lambda: db.rows)
+    assert encoded == [1]
 
 
 async def test_a_cancelled_call_passes_it_on_and_its_prompt_is_still_written(db, held_seal, monkeypatch):
@@ -471,7 +537,7 @@ async def test_a_row_that_keeps_failing_holds_up_nobody(db):
     assert 1 in writer._writer.lanes
 
 
-async def test_organizations_whose_writes_hang_leave_room_for_the_others(db, monkeypatch):
+async def test_organizations_whose_writes_hang_leave_room_for_the_others(db):
     """Many prompts of one organization, all waiting for a lock, hold one connection."""
     db.hang = lambda params: params["organization_id"] == 1
     for _ in range(3 * writer.CONNECTIONS):
@@ -510,6 +576,40 @@ async def test_a_failure_logs_the_organization_and_the_type_of_the_error_only(db
     ]
     assert all(r.exc_info is None for r in ours)
     assert SECRET not in caplog.text
+
+
+async def test_without_a_key_many_calls_make_one_log_line_and_few_saves(db, monkeypatch, caplog):
+    monkeypatch.setattr(settings, "raw_prompt_encryption_key", "")
+    monkeypatch.setattr(writer, "COUNT_SECONDS", 0.2)
+    for _ in range(30):
+        await writer.store(_prompt(), "allowed")
+        await asyncio.sleep(0.01)
+    await writer.store(_prompt(org=2), "allowed")
+    await _until(lambda: db.not_stored == {1: 30, 2: 1})
+    assert db.updates <= 5
+    lines = [r.getMessage() for r in caplog.records if r.name == writer.logger.name]
+    assert sorted(lines) == [
+        f"Original prompts of organization {org} were not stored: RawPromptKeyMissing" for org in (1, 2)
+    ]
+
+
+async def test_a_log_line_comes_back_after_its_time(db, monkeypatch, caplog):
+    monkeypatch.setattr(settings, "raw_prompt_encryption_key", "")
+    monkeypatch.setattr(writer, "LOG_SECONDS", 0.1)
+    for _ in range(2):
+        await writer.store(_prompt(), "allowed")
+        await asyncio.sleep(0.15)
+    assert caplog.text.count("RawPromptKeyMissing") == 2
+
+
+async def test_rows_do_not_wait_for_a_count_to_be_saved(db, monkeypatch):
+    monkeypatch.setattr(writer, "COUNT_SECONDS", 60.0)
+    writer._writer.count(1, ValueError())
+    await writer.store(_prompt(), "allowed")
+    await _until(lambda: db.rows)
+    assert db.not_stored == {}
+    assert await writer.stop(timeout=5) is True
+    assert db.not_stored == {1: 1}
 
 
 async def test_store_does_not_raise_when_the_writer_is_not_running(caplog):
@@ -584,6 +684,31 @@ async def test_the_numbers_are_logged_when_the_database_never_answers(db, caplog
     assert "1 original prompts of organization 5 " in caplog.text
 
 
+async def test_the_last_count_is_tried_until_the_time_is_over(db, monkeypatch):
+    monkeypatch.setattr(writer, "STOPPING_PAUSE", 0.02)
+    db.down = ConnectionError()
+    await writer.store(_prompt(org=5), "allowed")
+    stopping = asyncio.create_task(writer.stop(timeout=1.5))
+    await asyncio.sleep(1.2)  # the last third, after its first tries
+    assert not stopping.done() and db.not_stored == {}
+    db.down = None
+    assert await stopping is False
+    assert db.not_stored == {5: 1}
+
+
+async def test_a_stop_logs_one_line_per_organization(db, monkeypatch, caplog):
+    monkeypatch.setattr(writer, "STOPPING_PAUSE", 0.02)
+    for org in (1, 1, 2):
+        await writer.store(_prompt(org=org), "allowed")
+    db.down = ConnectionError()
+    assert await writer.stop(timeout=0.6) is False
+    lines = [r.getMessage() for r in caplog.records if r.name == writer.logger.name]
+    assert sorted(lines) == [
+        "The gateway stopped before 1 original prompts of organization 2 were stored",
+        "The gateway stopped before 2 original prompts of organization 1 were stored",
+    ]
+
+
 async def test_the_writer_can_be_started_again(db):
     assert await writer.stop(timeout=1) is True
     assert await writer.stop(timeout=1) is True
@@ -595,7 +720,9 @@ async def test_the_writer_can_be_started_again(db):
     await _until(lambda: db.rows)
 
 
-async def test_the_app_starts_the_writer_and_stops_it_after_the_streams(monkeypatch):
+@pytest.fixture
+def app_steps(monkeypatch):
+    """(app, the steps of its start and stop, in order), with every step a fake."""
     import app
 
     order = []
@@ -619,6 +746,27 @@ async def test_the_app_starts_the_writer_and_stops_it_after_the_streams(monkeypa
     monkeypatch.setattr(app.raw_prompt_writer, "start", lambda: order.append("started"))
     monkeypatch.setattr(app.raw_prompt_writer, "stop", record("stopped"))
 
+    return app, order
+
+
+async def test_the_app_starts_the_writer_and_stops_it_after_the_streams(app_steps):
+    app, order = app_steps
     async with app.lifespan(app.app):
         assert "started" in order and "stopped" not in order
     assert order.index("streams") < order.index("stopped")
+
+
+@pytest.mark.parametrize("failing, name", [
+    ("spend_writer", "spend writer"), ("raw_prompt_writer", "raw prompt writer"),
+])
+async def test_a_writer_that_fails_to_stop_does_not_skip_the_rest(app_steps, monkeypatch, caplog, failing, name):
+    app, order = app_steps
+
+    async def fail(timeout):
+        raise RuntimeError(SECRET)
+
+    monkeypatch.setattr(getattr(app, failing), "stop", fail)
+    async with app.lifespan(app.app):
+        pass
+    assert order[-2:] == ["arguments", "log redaction"]
+    assert f"Stopping the {name} failed: RuntimeError" in caplog.text and SECRET not in caplog.text
