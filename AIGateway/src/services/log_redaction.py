@@ -191,6 +191,29 @@ def _with_standard_list(rules: list[dict], engine_entities: frozenset) -> list[d
     return [joined, *others]
 
 
+def _formats(settings: dict) -> tuple[str, ...]:
+    """Everything that may stand for a match in a redacted text. The defaults as
+    well: earlier text can hold them from before a change."""
+    return (
+        settings["pii_replacement_format"], settings["content_filter_replacement"],
+        "<ENTITY_TYPE>", "[REDACTED]", "[redacted]", NOT_REDACTED,
+    )
+
+
+@lru_cache(maxsize=64)
+def _one_placeholder(formats: tuple[str, ...]) -> re.Pattern:
+    written = sorted({f for f in formats if f and f.strip()}, key=len, reverse=True)
+    return re.compile("|".join(re.escape(f).replace("ENTITY_TYPE", r"[A-Za-z]\w{0,63}") for f in written))
+
+
+def placeholder_spans(text: str, settings: dict) -> list[tuple[int, int]]:
+    """Where a redacted text must not be cut: its placeholders, each by itself.
+    Other text in the same form counts too, because only the worker knows every
+    type. settings are get_guardrail_config's."""
+    formats = _formats({"pii_replacement_format": None, "content_filter_replacement": None, **settings})
+    return [found.span() for found in _one_placeholder(formats).finditer(text)]
+
+
 @lru_cache(maxsize=64)
 def _placeholders(entity_types: frozenset, formats: tuple[str, ...]) -> re.Pattern:
     """Matches a run of placeholders written in one of the formats."""
@@ -667,12 +690,7 @@ def _redact(payload: tuple) -> Optional[str]:
     if _engine_entities is None:
         raise GuardrailScanError("PII engine not available", pii_unavailable=True)
     named = {e for r in rules if r["guardrail_type"] == "pii" for e in (r["config"].get("entities") or {})}
-    # The defaults as well: earlier text can hold them from before a change.
-    formats = (
-        settings["pii_replacement_format"], settings["content_filter_replacement"],
-        "<ENTITY_TYPE>", "[REDACTED]", "[redacted]", NOT_REDACTED,
-    )
-    placeholders = _placeholders(frozenset({*_engine_entities, *STANDARD_LIMITS, *named}), formats)
+    placeholders = _placeholders(frozenset({*_engine_entities, *STANDARD_LIMITS, *named}), _formats(settings))
     deadline = time.monotonic() + TEXT_SECONDS - STOP_EARLY_SECONDS
     try:
         if isinstance(text, tuple):
@@ -1351,9 +1369,20 @@ def start(organization_id: int, messages: list, rules: list[dict], settings: dic
     return PendingRedaction(organization_id, value, _Copy.messages, rules, settings)
 
 
+def start_text(organization_id: int, text: str, rules: list[dict], settings: dict) -> PendingRedaction:
+    """Begin redacting one text, as start() does with messages."""
+    return PendingRedaction(organization_id, text, _Copy.text, rules, settings)
+
+
+def start_values(organization_id: int, values: dict, rules: list[dict], settings: dict) -> PendingRedaction:
+    """Begin redacting what redact_values() does. NOT_REDACTED stands for all of
+    it when it could not be read."""
+    return PendingRedaction(organization_id, values, _Copy.value, rules, settings)
+
+
 async def redact_text(organization_id: int, text: str, rules: list[dict], settings: dict) -> str:
     """text as the logs may store it, within the same limits as start()."""
-    return await PendingRedaction(organization_id, text, _Copy.text, rules, settings).messages()
+    return await start_text(organization_id, text, rules, settings).messages()
 
 
 async def redact_values(organization_id: int, values: dict, rules: list[dict], settings: dict) -> dict:
@@ -1363,7 +1392,7 @@ async def redact_values(organization_id: int, values: dict, rules: list[dict], s
     marker stands for all of it: {NOT_REDACTED: NOT_REDACTED}."""
     if not isinstance(values, dict):
         return {}
-    redacted = await PendingRedaction(organization_id, values, _Copy.value, rules, settings).messages()
+    redacted = await start_values(organization_id, values, rules, settings).messages()
     if isinstance(redacted, dict):
         return redacted
     return {NOT_REDACTED: NOT_REDACTED} if values else {}

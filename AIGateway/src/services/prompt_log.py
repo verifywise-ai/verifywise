@@ -9,7 +9,7 @@ call, and whoever writes the row waits for it (redacted()).
 
 import asyncio
 from dataclasses import dataclass, field
-from typing import Awaitable, Optional
+from typing import Any, Awaitable, Optional, TypeVar
 
 from services import log_redaction, raw_prompt_writer
 from services.log_redaction import NOT_REDACTED, PendingRedaction
@@ -29,10 +29,12 @@ class PromptLog:
 
 NOTHING_LOGGED = PromptLog()
 
+Checked = TypeVar("Checked")
 
-async def keep_original(original: Optional[RawPrompt], guardrails: Awaitable[list]) -> list:
+
+async def keep_original(original: Optional[RawPrompt], guardrails: Awaitable[Checked]) -> Checked:
     """Run the guardrails of a request and store its original (capture()'s) with
-    their outcome. Returns the messages they let through; an error of theirs
+    their outcome. Returns what they let through; an error of theirs
     refuses the call and is passed on. A request whose client leaves during the
     scan is not stored."""
     try:
@@ -63,3 +65,15 @@ async def redacted(pending: PendingRedaction) -> list | str:
         return await pending.messages()
     except (Exception, asyncio.CancelledError):
         return NOT_REDACTED
+
+
+async def all_redacted(*values: Any) -> list:
+    """The values, with the result of redacted() for each redaction under way.
+    They are waited for together, so for no longer than one. Never raises."""
+    async def result(value: Any) -> Any:
+        return await redacted(value) if isinstance(value, PendingRedaction) else value
+
+    try:
+        return await asyncio.gather(*map(result, values))
+    except asyncio.CancelledError:
+        return [NOT_REDACTED if isinstance(value, PendingRedaction) else value for value in values]

@@ -23,7 +23,8 @@ import logging
 import re
 import time
 from contextlib import aclosing
-from typing import AsyncIterator, Optional
+from dataclasses import dataclass
+from typing import Any, AsyncIterator, Awaitable, Optional
 
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -35,22 +36,30 @@ from services.cost_service import (
 )
 from services.detached import finish_detached
 from services.llm_service import chat_completion, embedding, stream_chat_completion
+from services.log_redaction import NOT_REDACTED
+from services.mcp_guardrail_service import clean_cut
 from services.proxy_service import (
+    MODEL_CHARS,
+    PROVIDER_CHARS,
     check_org_budget,
     check_rate_limit,
     fallback_endpoint,
+    get_guardrail_config,
     log_spend,
     provider_access,
     reconcile_budget,
     run_guardrails,
 )
-from services import budget_alerts
+from services import budget_alerts, log_redaction, prompt_log, raw_prompt_writer
+from services.raw_prompt_writer import RawPrompt
+from utils.pg_text import error_name, storable_json, storable_text
 from utils.vertex import VertexConfigError, VertexRequestError, check_embedding_input, check_messages
 
 logger = logging.getLogger("uvicorn")
 
 MAX_FALLBACK_DEPTH = 3
 MAX_LOG_TEXT_LENGTH = 2048
+MAX_ERROR_LENGTH = 500
 # A custom server's error text can carry internal hosts, paths or bodies, so callers get this instead.
 CUSTOM_SERVER_ERROR = "The model server returned an error."
 
@@ -282,6 +291,7 @@ async def build_final_messages(
     endpoint: dict,
     scanned_messages: list[dict],
     metadata: Optional[dict] = None,
+    template_values: Optional[dict] = None,
 ) -> tuple[list[dict], dict]:
     """The messages to send, with the endpoint's prompt template or system
     prompt in front, and the metadata to store with the call.
@@ -290,7 +300,11 @@ async def build_final_messages(
     are prompt text: they are scanned (_fill_template), and left out of the
     stored metadata. When the endpoint has a prompt that gives no template (no
     published version, or it cannot be read), which values were meant for it is
-    unknown and none is stored."""
+    unknown and none is stored.
+
+    template_values, when given, holds the metadata that may be prompt text. It
+    is reduced to the values that filled the template once that is known, before
+    they are scanned."""
     metadata = metadata if isinstance(metadata, dict) else {}
     template = None
     if endpoint.get("prompt_id"):
@@ -308,6 +322,9 @@ async def build_final_messages(
             logger.error(f"Failed to resolve prompt template: {e}")
             template = None
         if template:
+            if template_values is not None:
+                template_values.clear()
+                template_values.update(used)
             # Outside the try: a blocked value must refuse the call.
             filled = await _fill_template(organization_id, endpoint["id"], template, used)
             stored = {k: v for k, v in metadata.items() if k not in used}
@@ -322,13 +339,28 @@ async def build_final_messages(
 
 # ─── Spend Logging ────────────────────────────────────────────────────────────
 
-def _truncate_log_text(text_str: str, max_len: int = MAX_LOG_TEXT_LENGTH) -> str:
+# A redacted text is cut at the end of a word when one is this close.
+_WORD_END_CHARS = 100
+
+
+def _truncate_log_text(
+    text_str: str, max_len: int = MAX_LOG_TEXT_LENGTH, placeholders: Optional[list[tuple[int, int]]] = None,
+) -> str:
+    """The beginning and the end of a text over max_len. placeholders are those
+    of a redacted text (log_redaction.placeholder_spans): none is cut in two."""
     if not text_str or len(text_str) <= max_len:
         return text_str
     start = int(max_len * 0.8)
     end = max(0, max_len - start - 60)
-    skipped = len(text_str) - start - end
-    return f"{text_str[:start]} ... (truncated {skipped} chars) ... {text_str[-end:]}" if end > 0 else text_str[:start]
+    head, tail_start = text_str[:start], len(text_str) - end
+    if placeholders is not None:
+        start = next((s for s, e in placeholders if s < start < e), start)
+        tail_start = next((e for s, e in placeholders if s < tail_start < e), tail_start)
+        head = clean_cut(text_str, placeholders, start)
+        if start - len(head) > _WORD_END_CHARS:  # text without spaces
+            head = text_str[:start]
+    skipped = tail_start - len(head)
+    return f"{head} ... (truncated {skipped} chars) ... {text_str[tail_start:]}" if end > 0 else head
 
 
 async def _finalize_spend(
@@ -343,11 +375,20 @@ async def _finalize_spend(
     status_code: int,
     estimated_cost: float,
     metadata: Optional[dict] = None,
-    request_messages: Optional[list] = None,
+    request_messages: list | str | None = None,
     response_text: Optional[str] = None,
     error_message: Optional[str] = None,
+    redacted_with: Optional[dict] = None,
 ):
-    """Log spend and reconcile budget after request completes."""
+    """Log spend and reconcile budget after request completes.
+
+    redacted_with: the guardrail settings that request_messages and
+    error_message were redacted with. One text can then stand for all messages
+    (services/prompt_log.py)."""
+    def cut(value: str, max_len: int = MAX_LOG_TEXT_LENGTH) -> str:
+        spans = None if redacted_with is None else log_redaction.placeholder_spans(value, redacted_with)
+        return _truncate_log_text(value, max_len, spans)
+
     # Second spend-log write path (tenant/JWT flow), parallel to
     # proxy_service.log_spend — sanitize cost here too so a non-finite cost can
     # never be persisted to cost_usd or reconciled into the budget counter.
@@ -374,10 +415,13 @@ async def _finalize_spend(
 
         # Truncate messages for logging
         req_msgs = None
-        if log_bodies["request"] and request_messages:
+        if log_bodies["request"] and isinstance(request_messages, str):
+            req_msgs = request_messages
+        elif log_bodies["request"] and request_messages:
             last_n = request_messages[-3:]
             req_msgs = [
-                {**m, "content": _truncate_log_text(m.get("content", "")) if isinstance(m.get("content"), str) else m.get("content")}
+                m if redacted_with is not None and not isinstance(m, dict) else
+                {**m, "content": cut(m.get("content", "")) if isinstance(m.get("content"), str) else m.get("content")}
                 for m in last_n
             ]
 
@@ -385,7 +429,7 @@ async def _finalize_spend(
         if log_bodies["response"] and response_text:
             resp_text = _truncate_log_text(response_text)
 
-        err_msg = _truncate_log_text(error_message, 500) if error_message else None
+        err_msg = cut(error_message, MAX_ERROR_LENGTH) if error_message else None
 
         async with get_db() as db:
             await db.execute(
@@ -405,23 +449,23 @@ async def _finalize_spend(
                     "org_id": organization_id,
                     "endpoint_id": endpoint_id,
                     "user_id": user_id,
-                    "provider": provider,
-                    "model": model,
+                    "provider": storable_text(provider)[:PROVIDER_CHARS],
+                    "model": storable_text(model)[:MODEL_CHARS],
                     "prompt_tokens": usage.get("prompt_tokens", 0),
                     "completion_tokens": usage.get("completion_tokens", 0),
                     "total_tokens": usage.get("total_tokens", 0),
                     "cost_usd": cost_usd,
                     "latency_ms": latency_ms,
                     "status_code": status_code,
-                    "metadata": json.dumps(metadata or {}),
-                    "request_messages": json.dumps(req_msgs) if req_msgs else None,
-                    "response_text": resp_text,
-                    "error_message": err_msg,
+                    "metadata": storable_json(metadata or {}),
+                    "request_messages": storable_json(req_msgs) if req_msgs else None,
+                    "response_text": storable_text(resp_text),
+                    "error_message": storable_text(err_msg),
                 },
             )
             await db.commit()
     except Exception as e:
-        logger.error(f"Failed to log spend: {e}")
+        logger.error(f"Failed to log spend: {error_name(e)}")
 
     # Reconcile budget
     try:
@@ -433,21 +477,133 @@ async def _finalize_spend(
     budget_alerts.after_spend(organization_id)
 
 
+async def _finalize_call(row: Awaitable[dict], *spend, **more) -> None:
+    """_finalize_spend with what a _CallLog says about the call. The budget waits
+    with it: until then it counts the estimate."""
+    await _finalize_spend(*spend, **more, **await row)
+
+
 async def _finalize_cancelled(
     organization_id: int, endpoint: dict, user_id: int, estimated_cost: float, start_time: float,
-    metadata: Optional[dict] = None, request_messages: Optional[list] = None,
+    log: Optional["_CallLog"] = None,
 ) -> None:
     """Record a call cancelled while it waited for the provider. The provider
     usually finishes it, so it keeps its whole estimate, as on /v1
     (routers/proxy.py, _settle_cancelled)."""
-    await finish_detached(_finalize_spend(
+    await finish_detached(_finalize_call(
+        (log or _CallLog(None, None, {})).row(client_aborted=True, cost_estimated=True),
         organization_id, endpoint["id"], user_id,
         endpoint["provider"], endpoint["model"],
         {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
         estimated_cost, int((time.time() - start_time) * 1000), 200, estimated_cost,
-        metadata={**(metadata or {}), "client_aborted": True, "cost_estimated": True},
-        request_messages=request_messages,
     ))
+
+
+# ─── Original Prompts ─────────────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class _Kept:
+    """The original of a request in the restricted store, shared by its
+    fallbacks, and the guardrail config its log is redacted with."""
+
+    original: RawPrompt
+    config: tuple[list, dict]
+
+
+class _CallLog:
+    """What the spend row of one attempt says about its messages, metadata and
+    error. With the restricted store off: as they are. With it on: redacted,
+    with the reference of the original. The redaction runs beside the provider
+    call, and the row waits for it."""
+
+    def __init__(self, kept: Optional[_Kept], messages: Optional[list], metadata: dict):
+        self._kept, self._messages, self._metadata = kept, messages, metadata
+        if kept is not None:
+            _, guardrail_settings = kept.config
+            self._messages = prompt_log.start(
+                kept.original, messages, kept.config, bool(guardrail_settings.get("log_request_body")),
+            ).request_messages
+            if metadata:
+                self._metadata = log_redaction.start_values(
+                    kept.original.organization_id, metadata, *kept.config,
+                )
+
+    async def row(self, **about_the_call: Any) -> dict:
+        """_finalize_spend's arguments for a call that did not fail."""
+        if self._kept is None:
+            return {"metadata": {**self._metadata, **about_the_call}, "request_messages": self._messages}
+        messages, metadata = await prompt_log.all_redacted(self._messages, self._metadata)
+        if not isinstance(metadata, dict):
+            metadata = {NOT_REDACTED: NOT_REDACTED}
+        return self._redacted({**metadata, **about_the_call}, messages)
+
+    async def failed(self, error: Exception) -> dict:
+        """_finalize_spend's arguments for a provider failure."""
+        if self._kept is None:
+            return {"request_messages": self._messages, "error_message": str(error)[:MAX_ERROR_LENGTH]}
+        messages, error_message = await prompt_log.all_redacted(
+            self._messages,
+            log_redaction.start_text(self._kept.original.organization_id, str(error), *self._kept.config),
+        )
+        return {**self._redacted({}, messages), "error_message": error_message}
+
+    def _redacted(self, metadata: dict, messages: list | str | None) -> dict:
+        return {
+            "metadata": {**metadata, "raw_prompt_ref": str(self._kept.original.ref)},
+            "request_messages": messages,
+            "redacted_with": self._kept.config[1],
+        }
+
+
+async def _guardrail_config(organization_id: int) -> tuple[list, dict]:
+    try:
+        return await get_guardrail_config(organization_id)
+    except Exception:
+        # run_guardrails reads the same next, and refuses the call with its error.
+        return [], {}
+
+
+async def _checked_messages(
+    organization_id: int, endpoint: dict, messages: list[dict], metadata: Optional[dict], user_id: int,
+    fallback_depth: int, kept: Optional[_Kept], prompt_keys: frozenset, use_endpoint_prompt: bool = True,
+) -> tuple[list[dict], list[dict], dict, Optional[_Kept]]:
+    """Run the guardrails and build the messages to send. Returns the scanned
+    messages, those to send, the metadata to store, and the original kept of the
+    request. Raises when the call is refused.
+
+    The original is stored once, by the first attempt: a fallback starts from
+    messages that are masked already."""
+    original, for_template = None, {}
+    if fallback_depth == 0:
+        config = await _guardrail_config(organization_id)
+        # Until the template is read, any of the metadata may be meant for it.
+        may_fill = use_endpoint_prompt and endpoint.get("prompt_id") and isinstance(metadata, dict)
+        values = dict(metadata) if may_fill else None
+        original = raw_prompt_writer.capture(
+            config[1], organization_id=organization_id, source="app", messages=messages, template_values=values,
+            endpoint_id=endpoint["id"], model=endpoint["model"], user_id=user_id,
+        )
+        if original is not None:
+            kept = _Kept(original, config)
+            for_template = {"template_values": values}
+
+    async def guardrails() -> tuple[list[dict], list[dict], dict]:
+        scanned = await run_guardrails(organization_id, messages, endpoint["id"])
+        if not use_endpoint_prompt:
+            return scanned, scanned, metadata or {}
+        final, stored = await build_final_messages(organization_id, endpoint, scanned, metadata, **for_template)
+        return scanned, final, stored
+
+    scanned_messages, final_messages, stored_metadata = await prompt_log.keep_original(original, guardrails())
+    stored_metadata = {
+        k: v for k, v in stored_metadata.items()
+        # A value an earlier endpoint's template used is prompt text here too.
+        # The reference is the gateway's own; the row is stored without NUL.
+        if k not in prompt_keys and storable_text(k) != "raw_prompt_ref"
+    }
+    if endpoint.get("vertex"):
+        check_messages(final_messages)
+    return scanned_messages, final_messages, stored_metadata, kept
 
 
 # ─── Chat Completion ──────────────────────────────────────────────────────────
@@ -464,6 +620,7 @@ async def tenant_chat_completion(
     metadata: Optional[dict] = None,
     _fallback_depth: int = 0,
     _prompt_keys: frozenset = frozenset(),
+    _kept: Optional[_Kept] = None,
 ) -> dict:
     """Proxy a tenant-authenticated chat completion through the full pipeline."""
     endpoint = await resolve_endpoint(organization_id, endpoint_slug, role_id)
@@ -473,17 +630,10 @@ async def tenant_chat_completion(
         if not await check_rate_limit(f"ep:{endpoint['id']}", endpoint["rate_limit_rpm"]):
             raise HTTPException(status_code=429, detail=f"Rate limit exceeded for endpoint {endpoint_slug}")
 
-    # Guardrails
-    scanned_messages = await run_guardrails(organization_id, messages, endpoint["id"])
-
-    # Prompt template resolution
-    final_messages, stored_metadata = await build_final_messages(
-        organization_id, endpoint, scanned_messages, metadata
+    # Guardrails, prompt template resolution
+    scanned_messages, final_messages, stored_metadata, _kept = await _checked_messages(
+        organization_id, endpoint, messages, metadata, user_id, _fallback_depth, _kept, _prompt_keys,
     )
-    # A value an earlier endpoint's template used is prompt text here too.
-    stored_metadata = {k: v for k, v in stored_metadata.items() if k not in _prompt_keys}
-    if endpoint.get("vertex"):
-        check_messages(final_messages)
 
     # Cost estimation + budget
     estimated_cost = 0.0
@@ -502,6 +652,7 @@ async def tenant_chat_completion(
     start_time = time.time()
     status_code = 200
     settled = False  # the call's accounting has started
+    log = _CallLog(_kept, final_messages, stored_metadata)
 
     try:
         result = await chat_completion(
@@ -520,12 +671,12 @@ async def tenant_chat_completion(
         cost_usd = result.get("cost_usd", 0)
 
         settled = True
-        await finish_detached(_finalize_spend(
-            organization_id, endpoint["id"], user_id,
+        response_text = result.get("choices", [{}])[0].get("message", {}).get("content")
+        await finish_detached(_finalize_call(
+            log.row(), organization_id, endpoint["id"], user_id,
             endpoint["provider"], result.get("model", endpoint["model"]),
             usage, cost_usd, latency_ms, status_code, estimated_cost,
-            metadata=stored_metadata, request_messages=final_messages,
-            response_text=result.get("choices", [{}])[0].get("message", {}).get("content"),
+            response_text=response_text,
         ))
 
         return result
@@ -533,19 +684,18 @@ async def tenant_chat_completion(
     except asyncio.CancelledError:
         if not settled:
             await _finalize_cancelled(
-                organization_id, endpoint, user_id, estimated_cost, start_time, stored_metadata, final_messages,
+                organization_id, endpoint, user_id, estimated_cost, start_time, log,
             )
         raise
     except HTTPException:
         raise
     except Exception as e:
         latency_ms = int((time.time() - start_time) * 1000)
-        await finish_detached(_finalize_spend(
-            organization_id, endpoint["id"], user_id,
+        await finish_detached(_finalize_call(
+            log.failed(e), organization_id, endpoint["id"], user_id,
             endpoint["provider"], endpoint["model"],
             {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
             0, latency_ms, 500, estimated_cost,
-            request_messages=final_messages, error_message=str(e)[:500],
         ))
 
         # Fallback chain
@@ -565,7 +715,7 @@ async def tenant_chat_completion(
                 return await tenant_chat_completion(
                     organization_id, fallback["slug"], scanned_messages,
                     user_id, role_id, max_tokens, temperature, top_p,
-                    metadata, _fallback_depth + 1, prompt_keys,
+                    metadata, _fallback_depth + 1, prompt_keys, _kept,
                 )
 
         raise HTTPException(status_code=502, detail=_provider_error_detail(endpoint, e))
@@ -599,6 +749,7 @@ async def tenant_stream_completion(
     _fallback_depth: int = 0,
     _prompt_keys: frozenset = frozenset(),
     use_endpoint_prompt: bool = True,
+    _kept: Optional[_Kept] = None,
 ) -> AsyncIterator[str]:
     """Proxy a tenant-authenticated streaming chat completion.
 
@@ -611,19 +762,11 @@ async def tenant_stream_completion(
         if not await check_rate_limit(f"ep:{endpoint['id']}", endpoint["rate_limit_rpm"]):
             raise HTTPException(status_code=429, detail=f"Rate limit exceeded for endpoint {endpoint_slug}")
 
-    # Guardrails
-    scanned_messages = await run_guardrails(organization_id, messages, endpoint["id"])
-
-    # Prompt template resolution
-    final_messages, stored_metadata = scanned_messages, metadata or {}
-    if use_endpoint_prompt:
-        final_messages, stored_metadata = await build_final_messages(
-            organization_id, endpoint, scanned_messages, metadata
-        )
-    # A value an earlier endpoint's template used is prompt text here too.
-    stored_metadata = {k: v for k, v in stored_metadata.items() if k not in _prompt_keys}
-    if endpoint.get("vertex"):
-        check_messages(final_messages)
+    # Guardrails, prompt template resolution
+    scanned_messages, final_messages, stored_metadata, _kept = await _checked_messages(
+        organization_id, endpoint, messages, metadata, user_id, _fallback_depth, _kept, _prompt_keys,
+        use_endpoint_prompt,
+    )
 
     # Cost estimation + budget
     estimated_cost = 0.0
@@ -646,6 +789,7 @@ async def tenant_stream_completion(
     streamed: list[str] = []
     billed = False  # the provider's own cost arrived, in one of the last chunks
     settled = False  # the call's accounting has started
+    log = _CallLog(_kept, final_messages, stored_metadata)
 
     try:
         stream = stream_chat_completion(
@@ -684,11 +828,10 @@ async def tenant_stream_completion(
             yield chunk
 
         settled = True
-        await finish_detached(_finalize_spend(
-            organization_id, endpoint["id"], user_id,
+        await finish_detached(_finalize_call(
+            log.row(), organization_id, endpoint["id"], user_id,
             endpoint["provider"], final_model,
             total_usage, total_cost, int((time.time() - start_time) * 1000), 200, estimated_cost,
-            metadata=stored_metadata, request_messages=final_messages,
         ))
 
     except (asyncio.CancelledError, GeneratorExit):
@@ -696,8 +839,8 @@ async def tenant_stream_completion(
         # and what it generated, so unless its own cost already arrived, count
         # the prompt and the text streamed so far, as on /v1.
         if not settled:
+            about_the_call = {} if billed else {"client_aborted": True}
             if not billed:
-                stored_metadata = {**stored_metadata, "client_aborted": True}
                 try:
                     total_cost, total_usage = calculate_stream_cost(
                         endpoint["model"], final_messages, "".join(streamed),
@@ -706,23 +849,21 @@ async def tenant_stream_completion(
                     logger.warning(f"Could not estimate the cost of a cut-off stream: {estimate_err}")
                 if endpoint.get("api_base"):
                     total_cost = 0.0  # a custom server is never priced
-            await finish_detached(_finalize_spend(
-                organization_id, endpoint["id"], user_id,
+            await finish_detached(_finalize_call(
+                log.row(**about_the_call), organization_id, endpoint["id"], user_id,
                 endpoint["provider"], final_model,
                 total_usage, total_cost, int((time.time() - start_time) * 1000), 200, estimated_cost,
-                metadata=stored_metadata, request_messages=final_messages,
             ))
         raise
     except HTTPException:
         raise
     except Exception as e:
         latency_ms = int((time.time() - start_time) * 1000)
-        await finish_detached(_finalize_spend(
-            organization_id, endpoint["id"], user_id,
+        await finish_detached(_finalize_call(
+            log.failed(e), organization_id, endpoint["id"], user_id,
             endpoint["provider"], endpoint["model"],
             {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
             0, latency_ms, 500, estimated_cost,
-            request_messages=final_messages, error_message=str(e)[:500],
         ))
 
         # Fallback chain
@@ -743,7 +884,7 @@ async def tenant_stream_completion(
                 async with aclosing(tenant_stream_completion(
                     organization_id, fallback["slug"], scanned_messages,
                     user_id, role_id, max_tokens, temperature, top_p,
-                    metadata, _fallback_depth + 1, prompt_keys, use_endpoint_prompt,
+                    metadata, _fallback_depth + 1, prompt_keys, use_endpoint_prompt, _kept,
                 )) as fallback_stream:
                     async for chunk in fallback_stream:
                         yield chunk
