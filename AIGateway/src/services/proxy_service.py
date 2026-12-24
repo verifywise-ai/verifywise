@@ -30,6 +30,7 @@ from services.spend_quota import (
 )
 from utils.encryption import decrypt as decrypt_api_key  # noqa: F401 — re-export
 from utils.redis import get_redis as _get_redis
+from utils.pg_text import storable_json, storable_text
 from utils.rate_limit import check_rate_limit
 from utils.vertex import VERTEX_PROVIDER, VertexConfigError, service_account_email
 
@@ -432,23 +433,26 @@ def spend_params(
     models it can't price. A NaN persisted to cost_usd breaks the spend
     dashboards and, via the virtual-key/budget counters, silently defeats
     budget enforcement.
+
+    So is the text of the caller and the provider: with a character PostgreSQL
+    refuses, the row and the key's spend would be lost.
     """
     return {
         "org_id": organization_id,
         "endpoint_id": endpoint_id,
-        "provider": provider,
-        "model": model,
+        "provider": storable_text(provider),
+        "model": storable_text(model),
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "total_tokens": total_tokens,
         "cost_usd": _safe_cost(cost_usd),
         "latency_ms": latency_ms,
         "status_code": status_code,
-        "metadata": json.dumps(metadata or {}),
+        "metadata": storable_json(metadata or {}),
         "vk_id": virtual_key_id,
-        "agent_run_id": agent_run_id,
-        "request_messages": json.dumps(request_messages) if request_messages is not None else None,
-        "response_text": response_text,
+        "agent_run_id": storable_text(agent_run_id),
+        "request_messages": storable_json(request_messages) if request_messages is not None else None,
+        "response_text": storable_text(response_text),
         "created_at": created_at,
     }
 
