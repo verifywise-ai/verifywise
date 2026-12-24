@@ -143,10 +143,12 @@ async def lifespan(_app: FastAPI):
     redaction_start.cancel()
     # Spend rows and budget releases of streams whose client disconnected run
     # in tasks of their own; give them a moment before the loop closes.
-    if not await wait_for_stream_accounting(timeout=5):
+    # The rows that wait for their redaction get what is left of its time, and a
+    # little to be handed over.
+    if not await wait_for_stream_accounting(timeout=log_redaction.GRACE_SECONDS + 3):
         logger.warning(
             "Stream accounting was still running at shutdown: some spend rows "
-            "or budget releases of disconnected streams may be missing"
+            "or budget releases of finished calls may be missing"
         )
     # After the streams: their accounting queues here too. Both writers at the
     # same time, so that the second does not add to how long a stop takes.

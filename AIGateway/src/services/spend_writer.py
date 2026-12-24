@@ -64,8 +64,11 @@ class Settlement:
     def body_chars(self) -> int:
         """Rough size of the captured bodies this settlement keeps in memory."""
         size = len(self.spend.get("response_text") or "")
-        for message in self.spend.get("request_messages") or ():
-            content = message.get("content") if isinstance(message, dict) else None
+        messages = self.spend.get("request_messages") or ()
+        if isinstance(messages, str):  # stands for all of them (services/prompt_log.py)
+            messages = (messages,)
+        for message in messages:
+            content = message.get("content") if isinstance(message, dict) else message
             size += len(content) if isinstance(content, str) else len(str(content))
         return size
 
@@ -93,12 +96,24 @@ def start() -> None:
     _task = asyncio.create_task(_run(_queue))
 
 
+def _running() -> bool:
+    return _queue is not None and _task is not None and not _task.done()
+
+
+def has_room() -> bool:
+    """Whether a call may answer now and submit() its settlement later. Half of
+    the queue is kept for the calls that already did."""
+    return (
+        _running() and _queue.qsize() < MAX_QUEUED / 2 and _queued_body_chars < MAX_QUEUED_BODY_CHARS / 2
+    )
+
+
 def submit(settlement: Settlement) -> bool:
     """Queue a settlement. False when the caller has to write it itself: the
     writer is not running (never started, stopping, or its task ended), or
     its queue is full."""
     global _queued_body_chars
-    if _queue is None or _task is None or _task.done():
+    if not _running():
         return False
     size = settlement.body_chars()
     if _queued_body_chars + size > MAX_QUEUED_BODY_CHARS:
