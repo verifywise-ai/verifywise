@@ -14,9 +14,7 @@ Only the SCAN uses this subset. Audit logging and approval argument-hashing keep
 using the full arguments (the path is part of a call's identity and record).
 """
 
-from typing import Any
-
-from utils.pg_text import storable_value
+from typing import Any, Callable
 
 # tool_name -> list of argument keys whose values are "written content".
 # Hardcoded: covers the file-write tools coding agents expose today.
@@ -30,20 +28,14 @@ FILE_WRITE_CONTENT_FIELDS: dict[str, list[str]] = {
 }
 
 
-def _as_text(value: Any) -> str:
-    # str() writes a NUL inside a list or an object as an escape, which no rule
-    # would see through.
-    return value if isinstance(value, str) else str(storable_value(value))
-
-
-def extract_scannable_content(tool_name: str, arguments: dict) -> dict:
+def extract_scannable_content(tool_name: str, arguments: dict, as_text: Callable[[Any], str] = str) -> dict:
     """Return the subset of `arguments` that should be scanned for content.
 
     File-write tools -> only the written-content fields, as RAW text. MultiEdit's
     per-edit new_strings are joined with newlines so a regex matches the same way
     it would against Write/Edit content (a JSON-list form would escape newlines
-    and quotes and match differently). Non-string values are coerced to str so
-    they cannot slip past the scanner's str-only serialization.
+    and quotes and match differently). Non-string values are coerced to str
+    (as_text) so they cannot slip past the scanner's str-only serialization.
 
     Everything else (Bash, MCP-proxied, unknown) -> the full arguments, returned
     as a shallow copy.
@@ -66,7 +58,7 @@ def extract_scannable_content(tool_name: str, arguments: dict) -> dict:
         if isinstance(edits, list):
             for edit in edits:
                 if isinstance(edit, dict) and "new_string" in edit:
-                    new_strings.append(_as_text(edit["new_string"]))
+                    new_strings.append(as_text(edit["new_string"]))
         if not new_strings:
             return {}  # no written content -> nothing to scan
         # Raw concatenation, mirroring how Write/Edit content is scanned.
@@ -79,4 +71,4 @@ def extract_scannable_content(tool_name: str, arguments: dict) -> dict:
 
     # Coerce to str so a non-string written value (None/int) is still scanned,
     # not silently dropped by the scanner's str-only serialization.
-    return {k: _as_text(arguments[k]) for k in fields if k in arguments}
+    return {k: as_text(arguments[k]) for k in fields if k in arguments}

@@ -397,6 +397,15 @@ blocking. `_text_scan_rules` sets `"unlisted_entity_action": "rule"` on the MCP 
 to `_scan_pii`; LLM gateway rules (chat completions) do not set it and keep masking unlisted
 entities, unchanged.
 
+**NUL and half a surrogate pair** (`utils/pg_text.py`; PostgreSQL stores neither). A call with
+one in an argument name, at any depth, is refused before the rules, the approval and the tool
+(`malformed_name_refusal`): without the character two names could become one. The audit row has
+the names, masked, and no arguments; a monitor-only key records it as `would_block`. In a value
+the rules check the text as sent and as stored (`scanned_forms`, `_detect_in_both`); a match in
+either counts, and a masked value goes on to the tool as it is stored. The approval request
+shows the character written out (`\u0000`), and its hash is of the original arguments. In a tool
+result, names that become the same one are numbered (`distinct_names`).
+
 **Stored arguments on the hook.** The hook never forwards a call, but its audit rows and approval
 requests store the arguments masked with the same `CallMasking` as the proxy (null when they
 cannot be fully masked). When a `require_approval` rule matches and the arguments cannot be fully

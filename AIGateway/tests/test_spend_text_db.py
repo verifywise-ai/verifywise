@@ -498,6 +498,7 @@ async def agent(db, call, monkeypatch):
         "_key_roles": AsyncMock(return_value=[]), "tool_access_denial": lambda *_args: None,
     }.items():
         monkeypatch.setattr(mcp_proxy, name, fake)
+    state.agent_key, state.tool = agent_key, tool
     state.rule, state.last_row, state.hook, state.report, state.proxied = rule, last_row, hook, report, proxied
     return state
 
@@ -516,7 +517,8 @@ async def test_the_proxy_stores_and_forwards_masked_values(agent, value):
 @pytest.mark.parametrize("value", HIDDEN)
 @pytest.mark.parametrize("wrap", [
     lambda v: {"a": [f"x {v}"]}, lambda v: f"x {v}", lambda v: {"a": json.dumps({"b": v})}, lambda v: {v: 1},
-], ids=["nested", "text", "JSON in a text", "name"])
+    lambda v: {"a\x00": v, "a": 1}, lambda v: {"a": 1, "a\x00": v},
+], ids=["nested", "text", "JSON in a text", "name", "first of equal names", "second of equal names"])
 async def test_a_reported_result_is_stored_masked(db, agent, value, wrap):
     await agent.hook({"command": "ls"})
     await agent.rule("mask", r"TCK-\d+|code\?\d+")
@@ -543,7 +545,8 @@ async def test_an_approval_belongs_to_the_arguments_as_they_were_sent(db, agent,
     request = (await db.execute(text(
         "SELECT arguments, arguments_hash FROM ai_gateway_mcp_approval_requests WHERE id = :id"
     ), {"id": first["approval_id"]})).mappings().one()
-    assert request["arguments"] == {"command": clean}
+    # Shown with what the log leaves out.
+    assert request["arguments"] == {"command": value.replace("\x00", r"\u0000").replace(HALF, r"\ud83d")}
     assert request["arguments_hash"] == hash_arguments({"command": value})
     await db.execute(text(
         "UPDATE ai_gateway_mcp_approval_requests SET status = 'approved' WHERE id = :id"
@@ -565,3 +568,75 @@ async def test_an_ordinary_call_is_decided_and_stored_as_before(agent):
     await agent.report({"out": [agent.result, 1.5, None]})
     row = await agent.last_row()
     assert (row["arguments"], row["result_response"]) == (sent, {"out": [agent.result, 1.5, None]})
+
+
+NAMES = [
+    lambda v: {"a\x00": v, "a": "ok"}, lambda v: {"a": "ok", "a\x00": v}, lambda v: {"a": v, "a\x00": "ok"},
+    lambda v: {"x": [{f"a{HALF}": v}]},
+]
+
+
+@pytest.mark.parametrize("wrap", NAMES, ids=["first", "second", "the other one", "nested"])
+@pytest.mark.parametrize("rule", ["block", "require_approval", None])
+async def test_a_call_with_a_malformed_name_is_refused(db, agent, monkeypatch, wrap, rule):
+    if rule:
+        await agent.rule("block", "secret", kind="content_filter" if rule == "block" else rule)
+    await agent.rule("mask", "zzz")
+    reason = "an argument name holds a NUL character or half of a surrogate pair"
+    shown = '"a?"' if "x" in wrap(1) else '"a"'
+
+    assert await agent.hook(wrap("secret")) == {"decision": "deny", "reason": reason, "detections": []}
+    row = await agent.last_row()
+    assert (row["result_status"], row["arguments"], row["matched_rule_id"]) == ("blocked", {}, None)
+    assert row["result_summary"] == f"Hook deny: {reason}: {shown}"
+
+    agent.tool["requires_approval"] = True
+    assert (await agent.proxied(wrap("secret")))["error"] == {"code": -32003, "message": f"Blocked by guardrail: {reason}"}
+    row = await agent.last_row()
+    assert (row["result_status"], row["arguments"]) == ("blocked", {})
+    assert row["result_summary"] == f"Guardrail: {reason}: {shown}"
+    assert agent.sent == []
+    assert await db.scalar(text(
+        "SELECT count(*) FROM ai_gateway_mcp_approval_requests WHERE organization_id = :org"
+    ), {"org": agent.org}) == 0
+
+
+async def test_the_name_of_a_refused_call_is_stored_masked(agent):
+    await agent.rule("mask", r"TCK-\d+")
+    await agent.hook({"TCK-4821\x00": 1})
+    assert (await agent.last_row())["result_summary"].endswith('pair: "[REDACTED]"')
+    await agent.rule("mask", "(")  # cannot be checked
+    await agent.hook({"TCK-4821\x00": 1})
+    assert (await agent.last_row())["result_summary"].endswith("half of a surrogate pair")
+
+
+async def test_a_monitor_key_records_a_malformed_name_and_lets_the_call_go(db, agent):
+    agent.agent_key["enforcement_mode"] = "monitor"
+    await agent.rule("block", "secret", kind="require_approval")
+    sent = {"a\x00": "secret", "a": 1}
+    assert (await agent.hook(sent))["decision"] == "allow"
+    hooked = await agent.last_row()
+    assert "result" in await agent.proxied(sent)
+    assert agent.sent == [sent]
+    for row in (hooked, await agent.last_row()):
+        assert (row["result_status"], row["arguments"]) == ("would_block", {})
+        assert any("an argument name holds" in (e.get("detail") or "") for e in row["events"])
+
+
+async def test_a_value_that_matches_only_as_sent_is_masked_everywhere(agent):
+    await agent.rule("mask", r"\b\d{3}-\d\d-\d{4}\b")
+    agent.result = "x\x00123-45-6789"
+    assert "result" in await agent.proxied({"q": agent.result})
+    assert agent.sent == [{"q": "x[REDACTED]"}]
+    row = await agent.last_row()
+    assert (row["arguments"], row["result_summary"]) == ({"q": "x[REDACTED]"}, "x[REDACTED]")
+    assert (await agent.hook({"q": agent.result}))["decision"] == "deny"
+
+
+async def test_equal_names_in_a_result_are_both_stored(agent):
+    await agent.rule("mask", r"TCK-\d+")
+    await agent.hook({"command": "ls"})
+    await agent.report({"a\x00": "TCK-1", "a": "TCK\x00-2 b", "TCK-3": 3, "TCK-4": 4})
+    assert (await agent.last_row())["result_response"] == {
+        "a": "[REDACTED]", "a (2)": "[REDACTED] b", "[REDACTED]": 3, "[REDACTED] (2)": 4,
+    }

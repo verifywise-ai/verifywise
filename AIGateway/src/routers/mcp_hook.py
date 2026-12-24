@@ -33,10 +33,12 @@ from services.mcp_audit_service import log_tool_call, update_tool_result
 from services.mcp_approval_match import check_require_approval
 from services.guardrail_service import GuardrailScanError
 from services.mcp_guardrail_service import (
+    MALFORMED_NAME_REASON,
     PII_UNAVAILABLE_DETAIL,
     CallMasking,
     blocking_rule,
     load_input_rules,
+    malformed_name_refusal,
     mask_result_text,
     scan_tool_input,
 )
@@ -55,7 +57,7 @@ from services.mcp_monitor import (
 from services.mcp_proxy_service import extract_agent_key, enforce_mcp_rate_limits, tool_acl_violation
 from utils.agent_run_id import approval_tool_name
 from utils.mcp_arguments import hash_arguments
-from utils.pg_text import storable_serialized
+from utils.pg_text import distinct_names, storable_text, text_as_sent
 from utils.notifications import notify_approval_pending
 from utils.rate_limit import RateLimiterUnavailable
 
@@ -78,14 +80,14 @@ class PolicyHit:
     rule_name: str | None = None
     detections: list = field(default_factory=list)  # deny only
     approval_rule: dict | None = None  # approval only
-    audit_summary: str | None = None  # tool_acl only: names the key's lists
+    audit_summary: str | None = None  # names the key's lists (tool_acl) or the malformed argument names (deny)
 
     def as_outcome(self) -> dict:
         """The monitor-mode record of this hit."""
         if self.kind == "tool_acl":
             return outcome(WOULD_BLOCK, self.reason, SOURCE_TOOL_ACL)
         if self.kind == "deny":
-            return outcome(WOULD_BLOCK, self.reason, SOURCE_GUARDRAIL, self.rule_id, self.rule_name)
+            return outcome(WOULD_BLOCK, self.audit_summary or self.reason, SOURCE_GUARDRAIL, self.rule_id, self.rule_name)
         return outcome(
             WOULD_NEED_APPROVAL,
             f"rule '{self.rule_name}' requires approval" if self.rule_name else "a rule requires approval",
@@ -128,7 +130,7 @@ async def evaluate_hook_policies(
     first_only: bool,
 ) -> list[PolicyHit]:
     """Evaluate the key's tool lists (only when the key opted in), then the
-    guardrails, then the require_approval rules, for one native tool call.
+    argument names (malformed_name_refusal), the guardrails, then the require_approval rules, for one native tool call.
     Read-only: creates no approval request and sends nothing. The key's id
     scopes the guardrails and approval rules.
 
@@ -142,6 +144,12 @@ async def evaluate_hook_policies(
     acl_hit = _tool_acl_hit(agent_key, tool_name)
     if acl_hit:
         hits.append(acl_hit)
+        if first_only:
+            return hits
+
+    malformed = await malformed_name_refusal(org_id, arguments, agent_key_id=agent_key_id)
+    if malformed:
+        hits.append(PolicyHit(kind="deny", reason=MALFORMED_NAME_REASON, audit_summary=malformed))
         if first_only:
             return hits
 
@@ -286,7 +294,7 @@ async def mcp_hook(request: Request):
     if hit and hit.kind == "deny":
         await _audit(
             "blocked",
-            f"Hook deny: {hit.reason}",
+            f"Hook deny: {hit.audit_summary or hit.reason}",
             "deny",
             matched_rule_id=hit.rule_id,
             matched_rule_name=hit.rule_name,
@@ -477,10 +485,11 @@ async def mcp_hook_result(request: Request):
         raise HTTPException(status_code=400, detail="tool_name must be a non-empty string")
 
     # ensure_ascii=False so rules match non-ASCII text as written, not as
-    # \uXXXX escapes. Without NUL, which no row can hold: the rules see the
-    # text as it is stored.
-    serialized = storable_serialized(json.dumps(tool_response, ensure_ascii=False)) if tool_response is not None else "{}"
-    truncated = len(serialized.encode("utf-8")) > MCP_RESULT_CAP_BYTES
+    # \uXXXX escapes. A NUL is the character here, which mask_result_text checks
+    # and leaves out: no row can hold one.
+    serialized = text_as_sent(json.dumps(tool_response, ensure_ascii=False)) if tool_response is not None else "{}"
+    was_cut = len(serialized) > MCP_RESULT_CAP_BYTES + RESULT_MASK_MARGIN_CHARS
+    truncated = was_cut or len(storable_text(serialized).encode("utf-8")) > MCP_RESULT_CAP_BYTES
     # Only a window a little longer than MCP_RESULT_CAP_BYTES is masked, then
     # cut to the cap at the last whitespace or placeholder end, so a value that
     # straddles the cap is neither stored in part nor left unmasked. It fails
@@ -493,7 +502,7 @@ async def mcp_hook_result(request: Request):
             serialized[:MCP_RESULT_CAP_BYTES + RESULT_MASK_MARGIN_CHARS],
             agent_key_id=agent_key["id"],
             max_bytes=MCP_RESULT_CAP_BYTES,
-            was_cut=len(serialized) > MCP_RESULT_CAP_BYTES + RESULT_MASK_MARGIN_CHARS,
+            was_cut=was_cut,
         )
     except Exception as e:
         logger.error("MCP hook result masking failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
@@ -503,7 +512,8 @@ async def mcp_hook_result(request: Request):
         stored = None
     if not masking_failed:
         try:
-            stored = json.loads(masked)
+            # Names that are the same without a NUL, or masked, are all kept.
+            stored = json.loads(masked, object_pairs_hook=distinct_names)
         except Exception:
             logger.warning("masked tool result is not JSON; storing as _raw")
             stored = {"_raw": masked}

@@ -1,6 +1,7 @@
 """Which request headers name the agent run a call belongs to."""
 
 import hashlib
+import json
 
 import pytest
 from starlette.requests import Request
@@ -98,4 +99,5 @@ async def test_an_approval_request_can_store_any_arguments(monkeypatch):
     with pytest.raises(RuntimeError):
         await mcp_approvals.create_approval_request(1, {"tool_name": "t", "arguments": {"a": "b\x00"}})
 
-    assert executed[0]["arguments"] == '{"a": "b"}'
+    # Written out, so the approver sees it.
+    assert json.loads(executed[0]["arguments"]) == {"a": "b\\u0000"}

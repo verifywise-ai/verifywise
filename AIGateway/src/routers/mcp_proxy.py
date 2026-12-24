@@ -51,10 +51,12 @@ from services.mcp_monitor import (
 )
 from services.guardrail_service import GuardrailScanError
 from services.mcp_guardrail_service import (
+    MALFORMED_NAME_REASON,
     PII_UNAVAILABLE_DETAIL,
     CallMasking,
     blocking_rule,
     load_input_rules,
+    malformed_name_refusal,
     mask_result_text,
     scan_tool_input,
     check_anomaly,
@@ -412,6 +414,18 @@ async def mcp_jsonrpc(request: Request):
 
             # Rate limit and circuit breaker stay enforced for a monitor key.
             await enforce_mcp_rate_limits(agent_key, tool_name)
+
+            # Before the approval and the rules: they could not show or check
+            # both of two names that differ in such a character only.
+            malformed = await malformed_name_refusal(org_id, arguments, agent_key_id=agent_key["id"])
+            if malformed and monitor:
+                outcomes.append(outcome(WOULD_BLOCK, f"Guardrail: {malformed}", SOURCE_GUARDRAIL))
+            elif malformed:
+                await _audit("blocked", f"Guardrail: {malformed}", False)
+                return JSONResponse(
+                    content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {MALFORMED_NAME_REASON}"),
+                    status_code=200,
+                )
 
             # Arguments against the tool's input schema, before approval so no
             # request is raised for a call the upstream could not take. The

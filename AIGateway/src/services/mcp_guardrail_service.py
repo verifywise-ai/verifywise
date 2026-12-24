@@ -7,8 +7,8 @@ import json
 import logging
 import re
 import time
-from dataclasses import dataclass, field
-from typing import Optional
+from dataclasses import dataclass, field, replace
+from typing import Any, Callable, Optional
 
 from sqlalchemy import text
 
@@ -19,7 +19,6 @@ from services.guardrail_service import (
     GuardrailScanError,
     apply_mask_with_spans,
     as_masking_rules,
-    mask_text_with_spans,
     ScanResult,
     detect_text,
     run_on_scan_thread,
@@ -27,7 +26,16 @@ from services.guardrail_service import (
     scan_text_async,
 )
 from utils.mcp_tool_content import extract_scannable_content
-from utils.pg_text import storable_json, storable_serialized, storable_text
+from utils.pg_text import (
+    json_as_sent,
+    malformed_names,
+    positions_when_stored,
+    storable_json,
+    storable_text,
+    storable_value,
+    text_as_sent,
+    without_halves,
+)
 from utils.redis import get_redis, log_fail_open
 
 logger = logging.getLogger("uvicorn")
@@ -98,10 +106,8 @@ async def scan_tool_input(
     input_rules: the rules already loaded for this call (load_input_rules), so
     a caller that also masks uses one rule set. Loaded here when not given.
     """
-    scannable = extract_scannable_content(tool_name, arguments) if field_aware else arguments
-    input_text = _flatten_arguments(scannable)
-
-    if not input_text.strip():
+    forms = scanned_forms(tool_name, arguments, field_aware=field_aware)
+    if not any(form.strip() for form in forms):
         return ScanResult()
 
     start_time = time.time()
@@ -112,16 +118,21 @@ async def scan_tool_input(
     transformed_rules = _text_scan_rules(mcp_rules)
 
     # Run existing scan_text for PII + content filter rules
-    result = await scan_text_async(
-        text=input_text,
-        guardrail_rules=transformed_rules,
-        settings=guardrail_settings,
-    )
+    result = ScanResult()
+    for form in forms:
+        for text_in, rules in _readable(form, transformed_rules):
+            scanned = await scan_text_async(text=text_in, guardrail_rules=rules, settings=guardrail_settings)
+            result.detections += scanned.detections
+            if scanned.blocked and not result.blocked:
+                result.blocked, result.block_reason = True, scanned.block_reason
 
     # Check for prompt injection patterns
     injection_rule = _injection_rule(mcp_rules)
     if injection_rule:
-        matched_patterns = await run_on_scan_thread(_check_prompt_injection, input_text)
+        matched_patterns: list[str] = []
+        for form in forms:
+            matched_patterns += await run_on_scan_thread(_check_prompt_injection, form)
+        matched_patterns = list(dict.fromkeys(matched_patterns))
         if matched_patterns:
             injection_action = injection_rule.get("action", "block")
             from services.guardrail_service import Detection
@@ -153,20 +164,63 @@ async def scan_tool_input(
     return result
 
 
-def _flatten_arguments(arguments: dict) -> str:
+def _flatten_arguments(
+    arguments: dict, text_of: Callable[[str], str] = str, json_of: Callable[[Any], str] = json.dumps
+) -> str:
     """The text the input scan reads: top-level strings as they are, nested
     objects and lists as JSON, one per line. Other top-level values are not
-    scanned (the MCP proxy's masking checks numbers, see _MaskWalk).
-
-    As the audit log stores them (utils.pg_text): a NUL must not hide from a
-    rule what the stored row then shows."""
+    scanned (the MCP proxy's masking checks numbers, see _MaskWalk)."""
     text_parts: list[str] = []
     for value in arguments.values():
         if isinstance(value, str):
-            text_parts.append(storable_text(value))
+            text_parts.append(text_of(value))
         elif isinstance(value, (dict, list)):
-            text_parts.append(storable_json(value))
+            text_parts.append(json_of(value))
     return "\n".join(text_parts)
+
+
+def scanned_forms(tool_name: str, arguments: dict, *, field_aware: bool) -> list[str]:
+    """What the rules read of the arguments, for the input scan and the approval
+    rules. One text, unless there is a NUL or half a surrogate pair in it: then
+    also with these as characters inside JSON, and as the row is stored
+    (utils.pg_text). A rule may match any of them: the tool gets the arguments
+    as sent, and the log shows them as stored."""
+
+    def flattened(as_text, text_of, json_of) -> str:
+        content = extract_scannable_content(tool_name, arguments, as_text) if field_aware else arguments
+        return _flatten_arguments(content, text_of, json_of)
+
+    sent = flattened(str, str, json.dumps)
+    stored = flattened(lambda value: str(storable_value(value)), storable_text, storable_json)
+    if stored == sent:
+        return [sent]
+    return [sent, flattened(lambda v: v if isinstance(v, str) else json_as_sent(v), str, json_as_sent), stored]
+
+
+def _readable(text_in: str, rules: list[dict]) -> list[tuple[str, list[dict]]]:
+    """The text and the rules to check it against. The PII engine fails on half
+    a surrogate pair, so its rules get another copy when there is one."""
+    readable = without_halves(text_in)
+    if readable == text_in:
+        return [(text_in, rules)]
+    pii = [r for r in rules if r["guardrail_type"] == "pii"]
+    return [(text_in, [r for r in rules if r not in pii]), (readable, pii)]
+
+
+def _detect_in_both(
+    sent: str, detect: Callable[[str], list[Detection]]
+) -> tuple[str, list[Detection]]:
+    """The text as it is stored, and what detect finds in it or in the text as
+    sent, at its place in the stored one. A NUL is no letter: in
+    "x\\x00123-45-6789" it is what lets the number begin a word."""
+    stored = storable_text(sent)
+    found = detect(stored)
+    if stored != sent:
+        at = positions_when_stored(sent)
+        # To the end of the last character: that of a pair begins before its second half.
+        found += [replace(d, start=at[d.start], end=max(at[d.end], at[d.end - 1] + (sent[d.end - 1] != "\x00")))
+                  for d in detect(sent) if d.end > d.start]
+    return stored, found
 
 
 @dataclass
@@ -324,8 +378,10 @@ class _MaskWalk:
     that is still in a value, and GuardrailScanError when a rule cannot be
     checked. masked_by is the first rule that replaced something.
 
-    Strings and keys are checked as the audit log stores them (storable_text).
-    One without a match comes back as it was sent, for the tool."""
+    Strings are checked as they were sent and as the audit log stores them
+    (storable_text). One with a match in either comes back as it is stored, with
+    the match replaced, so the tool and the log get the same; one without comes
+    back as it was sent."""
 
     def __init__(self, rules: list[dict], settings: dict, injection_rule: Optional[dict]):
         self.rules = rules
@@ -336,7 +392,10 @@ class _MaskWalk:
     def _mask_detections(self, text_in: str) -> list[Detection]:
         """Mask-action matches with content: a zero-length match (a
         lookahead-only pattern) has nothing to replace."""
-        found = [d for d in detect_text(text_in, self.rules, self.settings, strict=True) if d.action == "mask"]
+        found = [
+            d for text_read, rules in _readable(text_in, self.rules)
+            for d in detect_text(text_read, rules, self.settings, strict=True) if d.action == "mask"
+        ]
         if self.injection_rule is not None:
             found += [
                 Detection(self.injection_rule["id"], "prompt_injection", name, "mask", m.group(), m.start(), m.end())
@@ -346,11 +405,11 @@ class _MaskWalk:
         return [d for d in found if d.end > d.start]
 
     def string(self, value: str) -> str:
-        stored = storable_text(value)
-        found = self._mask_detections(stored)
-        masked, written = apply_mask_with_spans(stored, found, self.settings)
-        if not written:
+        stored, found = _detect_in_both(value, self._mask_detections)
+        if not found:
             return value
+        # Nothing is written for a match on characters that are not stored.
+        masked, written = apply_mask_with_spans(stored, found, self.settings)
         if self.masked_by is None:
             self.masked_by = found[0].guardrail_id
         # Re-check the masked string; a match inside a placeholder this
@@ -371,7 +430,7 @@ class _MaskWalk:
             return self.string(value)
         if isinstance(value, dict):
             for key in value:
-                found = self._mask_detections(storable_text(str(key)))
+                _, found = _detect_in_both(str(key), self._mask_detections)
                 if found:
                     raise ArgumentNameMatch(found[0].guardrail_id)
             return {k: self.value(v) for k, v in value.items()}
@@ -460,6 +519,33 @@ KEY_MATCH_REASON = "an argument name matches a mask rule"
 # Monitor-only keys: the arguments are forwarded as sent, so a mask match
 # that an enforce key would have replaced is recorded instead.
 WOULD_MASK_REASON = "a mask rule matched the arguments, which an enforce key would mask"
+
+
+MALFORMED_NAME_REASON = "an argument name holds a NUL character or half of a surrogate pair"
+MALFORMED_NAMES_CHARS = 300  # of them in the audit summary
+
+
+async def malformed_name_refusal(org_id: int, arguments: Any, *, agent_key_id: Optional[int]) -> Optional[str]:
+    """Why a call is refused for the names of its arguments, or None. No row can
+    hold such a name as it is, and without the character it could be the same as
+    another one, so that a reviewer sees one value and the tool gets two.
+
+    For the audit row, with the names: masked like a result, and left out when
+    that fails. The agent gets MALFORMED_NAME_REASON."""
+    names = malformed_names(arguments)
+    if not names:
+        return None
+    listed = ", ".join(f'"{name}"' for name in names)
+    window = 2 * MALFORMED_NAMES_CHARS
+    try:
+        listed = await mask_result_text(
+            org_id, listed[:window], agent_key_id=agent_key_id,
+            max_chars=MALFORMED_NAMES_CHARS, was_cut=len(listed) > window,
+        )
+    except Exception as e:
+        logger.error("MCP argument names could not be masked: org=%s (%s)", org_id, type(e).__name__)
+        listed = ""
+    return f"{MALFORMED_NAME_REASON}: {listed}" if listed else MALFORMED_NAME_REASON
 
 
 @dataclass
@@ -555,7 +641,11 @@ class CallMasking:
     async def stored_arguments(self) -> Optional[dict]:
         """The copy every stored record keeps (audit rows, approval requests):
         the masked arguments, or None when they could not be fully masked, so
-        a value a mask rule matches is never stored in the clear."""
+        a value a mask rule matches is never stored in the clear. None as well
+        for a call with a malformed name (see malformed_name_refusal): two names
+        could become one in the row."""
+        if malformed_names(self.arguments):
+            return None
         outcome = await self.outcome()
         return outcome.arguments if outcome.status == "ok" else None
 
@@ -644,6 +734,17 @@ def clean_cut(text_in: str, placeholders: list[tuple[int, int]], max_chars: Opti
     return text_in[:cut]
 
 
+def _mask_result_sync(sent: str, rules: list[dict], settings: dict) -> tuple[str, list[tuple[int, int]]]:
+    def detect(text_in: str) -> list[Detection]:
+        return [
+            d for text_read, for_it in _readable(text_in, rules)
+            for d in detect_text(text_read, for_it, settings, strict=True)
+        ]
+
+    stored, found = _detect_in_both(sent, detect)
+    return apply_mask_with_spans(stored, found, settings)
+
+
 async def mask_result_text(
     org_id: int,
     blob: str,
@@ -664,14 +765,15 @@ async def mask_result_text(
     Fails closed: a rule that could not be checked raises GuardrailScanError
     (and a database error propagates), so the caller stores nothing rather
     than the raw text."""
-    # The rules see the text as it is stored.
-    blob = storable_serialized(blob) if blob else blob
-    if not blob or not blob.strip():
-        return clean_cut(blob, [], max_chars, max_bytes, was_cut) if blob else blob
+    # The rules see the text as it was sent and as it is stored, without NUL.
+    sent = text_as_sent(blob or "")
+    blob = storable_text(sent)
+    if not blob.strip():
+        return clean_cut(blob, [], max_chars, max_bytes, was_cut)
     transformed_rules, guardrail_settings = await _load_result_rules(org_id, agent_key_id)
     if transformed_rules:
         masked, placeholders = await run_on_scan_thread(
-            mask_text_with_spans, blob, transformed_rules, guardrail_settings
+            _mask_result_sync, sent, transformed_rules, guardrail_settings
         )
     else:
         masked, placeholders = blob, []
