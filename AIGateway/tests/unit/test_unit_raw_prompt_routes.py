@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import zlib
+from contextlib import AsyncExitStack
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -369,38 +370,199 @@ async def test_a_prompt_that_goes_away_while_it_waits_is_refused(waiting_client,
     assert not opening.locked()
 
 
+class Call:
+    """A call of the open route as a server makes it. `gone` tells that the
+    caller left; `on_send` can hold up a message of the answer or fail on it."""
+
+    def __init__(self, on_send=None, spec_version="2.3"):  # what uvicorn says
+        self.gone = asyncio.Event()
+        self.sent = []
+        self.sending = asyncio.Event()  # a piece of the text was handed over
+        self._on_send = on_send
+        self._body_read = False
+        path = f"/internal/raw-prompts/{REF}/open"
+        self.task = asyncio.create_task(app({
+            "type": "http", "asgi": {"version": "3.0", "spec_version": spec_version}, "http_version": "1.1",
+            "method": "POST", "scheme": "http", "path": path, "raw_path": path.encode(), "query_string": b"",
+            "root_path": "", "client": None, "server": None,
+            "headers": [(name.encode(), value.encode()) for name, value in HEADERS.items()],
+        }, self._receive, self._send))
+
+    async def _receive(self):
+        if not self._body_read:
+            self._body_read = True
+            return {"type": "http.request", "body": b"", "more_body": False}
+        await self.gone.wait()
+        return {"type": "http.disconnect"}
+
+    async def _send(self, message):
+        if message.get("body"):
+            self.sending.set()
+        if self._on_send:
+            await self._on_send(message)
+        self.sent.append(message)
+
+    @property
+    def status(self):
+        return self.sent[0]["status"] if self.sent else None
+
+    @property
+    def whole(self):
+        return bool(self.sent) and self.sent[-1].get("more_body") is False
+
+
 async def test_nothing_is_read_for_a_caller_who_has_gone(waiting_client, db):
     _, opening = waiting_client
     session = db(_row(content=None), _row())
-    gone = asyncio.Event()
-    body_sent = False
-    sent = []
-
-    async def receive():
-        nonlocal body_sent
-        if not body_sent:
-            body_sent = True
-            return {"type": "http.request", "body": b"", "more_body": False}
-        await gone.wait()
-        return {"type": "http.disconnect"}
-
-    async def send(message):
-        sent.append(message)
-
-    path = f"/internal/raw-prompts/{REF}/open"
-    call = asyncio.create_task(app({
-        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
-        "path": path, "raw_path": path.encode(), "query_string": b"", "root_path": "", "client": None, "server": None,
-        "headers": [(name.encode(), value.encode()) for name, value in HEADERS.items()],
-    }, receive, send))
+    call = Call()
     await _asked(session)
-    gone.set()
+    call.gone.set()
     await asyncio.sleep(0.05)  # it is noticed while the request still waits
     opening.release()
-    await asyncio.wait_for(call, 5)
+    await asyncio.wait_for(call.task, 5)
     assert len(session.queries) == 1
     assert not opening.locked()
-    assert not any(message.get("body") for message in sent)
+    assert not any(message.get("body") for message in call.sent)
+
+
+# The next prompt is opened only when the one before has been sent
+
+@pytest.fixture
+def opening(monkeypatch):
+    from routers import raw_prompts as routes
+
+    slot = asyncio.Semaphore(1)
+    monkeypatch.setattr(routes, "_opening", slot)
+    return slot
+
+
+@pytest.fixture
+def texts(monkeypatch):
+    """The decrypted texts, as the routes hold them."""
+    opened, found = crypto.open_text, []
+    monkeypatch.setattr(crypto, "open_text", lambda *args: found.append(opened(*args)) or found[-1])
+    return found
+
+
+def _stall(until):
+    """Holds up the text, not the headers, until the event is set."""
+    async def on_send(message):
+        if message.get("body"):
+            await until.wait()
+
+    return on_send
+
+
+async def test_a_prompt_is_opened_only_when_the_one_before_was_sent(db, opening):
+    session = db(_row(), _row())
+    reads_on = asyncio.Event()
+    first = Call(_stall(reads_on))
+    await asyncio.wait_for(first.sending.wait(), 5)
+    second = Call()
+    await asyncio.sleep(0.1)
+    assert len(session.queries) == 3  # the second was looked up, not read
+    assert second.sent == []
+    reads_on.set()
+    await asyncio.wait_for(asyncio.gather(first.task, second.task), 5)
+    assert (first.status, first.whole, second.status, second.whole) == (200, True, 200, True)
+    assert not opening.locked()
+
+
+@pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
+async def test_a_reader_that_stalls_is_cut_off(db, opening, texts, monkeypatch, caplog, spec_version):
+    from routers import raw_prompts as routes
+
+    monkeypatch.setattr(routes, "SEND_SECONDS", 0.3)
+    db(_row(), _row())
+    first = Call(_stall(asyncio.Event()), spec_version)
+    await asyncio.wait_for(first.sending.wait(), 5)
+    second = Call()
+    await asyncio.wait_for(asyncio.gather(first.task, second.task), 5)
+    # A server closes the connection of an answer that ends without its last message.
+    assert (first.status, first.whole) == (200, False)
+    assert (second.status, second.whole) == (200, True)
+    assert not opening.locked()
+    assert texts == [b"", b""]  # let go, whatever else still refers to them
+    assert "Margaret" not in caplog.text
+
+
+async def test_the_limit_is_for_sending_only(db, opening, monkeypatch):
+    from routers import raw_prompts as routes
+
+    monkeypatch.setattr(routes, "SEND_SECONDS", 0.2)
+    await opening.acquire()
+    session = db(_row())
+    call = Call()
+    await _asked(session)
+    await asyncio.sleep(0.4)
+    opening.release()
+    await asyncio.wait_for(call.task, 5)
+    assert (call.status, call.whole) == (200, True)
+
+
+@pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
+async def test_a_caller_who_leaves_in_the_middle_frees_the_slot(db, opening, texts, spec_version):
+    db(_row())
+    left = asyncio.Event()
+    call = Call(_stall(left), spec_version)
+    await asyncio.wait_for(call.sending.wait(), 5)
+    assert opening.locked()
+    call.gone.set()
+    left.set()  # a server lets go of what it could not send
+    await asyncio.wait_for(call.task, 5)
+    assert not opening.locked()
+    assert texts == [b""]
+
+
+@pytest.mark.parametrize("fails_on", ["http.response.start", "http.response.body"])
+@pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
+async def test_an_error_while_sending_frees_the_slot(db, opening, fails_on, spec_version):
+    async def on_send(message):
+        if message["type"] == fails_on:
+            raise OSError("The connection is gone")
+
+    db(_row())
+    call = Call(on_send, spec_version)
+    with pytest.raises(OSError):
+        await asyncio.wait_for(call.task, 5)
+    assert not opening.locked()
+
+
+async def test_a_request_that_is_ended_frees_the_slot(db, opening):
+    db(_row())
+    call = Call(_stall(asyncio.Event()))
+    await asyncio.wait_for(call.sending.wait(), 5)
+    assert opening.locked()
+    call.task.cancel()
+    await asyncio.wait([call.task], timeout=5)
+    assert call.task.cancelled()
+    assert not opening.locked()
+
+
+async def test_an_answer_that_never_starts_frees_the_slot(db, opening, monkeypatch):
+    from routers import raw_prompts as routes
+
+    async def fail(*args):
+        raise RuntimeError("never started")
+
+    monkeypatch.setattr(routes.StreamingResponse, "__call__", fail)
+    db(_row())
+    with pytest.raises(RuntimeError, match="never started"):
+        await asyncio.wait_for(Call().task, 5)
+    assert not opening.locked()
+
+
+@pytest.mark.parametrize("rows, status", [
+    ((_row(sealed=("", "")), None), 404),
+    ((_row(sealed=("", "")), _row(sealed=("", ""), store_on=False)), 409),
+    ((_row(sealed=("AAAA", "0" * 16)),), 409),
+], ids=["gone", "store off", "unreadable"])
+async def test_a_refusal_frees_the_slot(db, opening, rows, status):
+    session = db(*rows)
+    call = Call()
+    await asyncio.wait_for(call.task, 5)
+    assert (call.status, len(session.queries)) == (status, 2)
+    assert not opening.locked()
 
 
 # The text goes out as it was stored, without being read as JSON in between
@@ -442,7 +604,7 @@ def test_opening_a_large_prompt_takes_little_more_memory_than_its_text(db):
     row = _row({"messages": ["\x01" * 5_000_000 + "🙂 [NaN]"], "template_values": None})
     tracemalloc.start()
     try:
-        response = routes._open(ORG, row)
+        response = routes._open(ORG, row, AsyncExitStack())
         size, peak = int(response.headers["content-length"]), tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()

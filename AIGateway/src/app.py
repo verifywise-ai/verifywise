@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from config import settings
 from middlewares.invalid_unicode import InvalidUnicodeMiddleware
+from middlewares.send_limit import SendLimitMiddleware
 from middlewares.tenant import TenantMiddleware
 from routers.completions import router as completions_router
 from routers.models import router as models_router
@@ -216,6 +217,9 @@ app.add_middleware(
 # Tenant middleware — extracts org/user/role from headers for CRUD routes
 # Skips /v1/* (virtual key auth) and /health
 app.add_middleware(TenantMiddleware)
+
+# Added after TenantMiddleware, so that it goes around it.
+app.add_middleware(SendLimitMiddleware)
 
 # Observability — push OTLP metrics/logs to the central stack (no-op if disabled)
 from observability import setup_observability  # noqa: E402

@@ -13,7 +13,7 @@ through the general proxy, which does neither.
 
 import asyncio
 import json
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import AsyncIterator, Literal, Optional
 from uuid import UUID
 
@@ -22,6 +22,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from crud import raw_prompts
+from middlewares.send_limit import limit_sending
 from services import raw_prompt_crypto
 from services.raw_prompt_text import find_constants, json_pieces
 from utils.auth import get_org_id, require_admin, require_internal_job
@@ -41,8 +42,12 @@ REFUSALS = {
     "unreadable": (409, "The original does not open with the keys of the AI Gateway"),
 }
 
-# A prompt can unpack to 400 MB, so one at a time.
+# A prompt can unpack to 400 MB, so one at a time, until its text has been sent.
 _opening = asyncio.Semaphore(1)
+# The backend is one hop away and reads the whole answer at once: 400 MB in 30
+# seconds is 14 MB/s. It gives a call 60 seconds, so a prompt that waits behind
+# a reader that has stalled is still opened in time.
+SEND_SECONDS = 30
 
 
 class OpenRequest(BaseModel):
@@ -103,6 +108,13 @@ async def _caller_leaves(request: Request) -> AsyncIterator[asyncio.Task]:
         await asyncio.wait([listening])
 
 
+async def _until_sent() -> AsyncIterator[AsyncExitStack]:
+    """What a route enters here is left once its answer has been sent, or the
+    request has ended in any other way."""
+    async with AsyncExitStack() as held:
+        yield held
+
+
 async def _find(org_id: int, ref: UUID, log_id: Optional[int], with_content: bool = False) -> dict:
     """The prompt's row, or the refusal for one that is not there or not to be opened."""
     row = await raw_prompts.get_prompt(org_id, ref, with_content)
@@ -114,10 +126,12 @@ async def _find(org_id: int, ref: UUID, log_id: Optional[int], with_content: boo
     return row
 
 
-def _open(org_id: int, row: dict) -> StreamingResponse:
+def _open(org_id: int, row: dict, held: AsyncExitStack) -> StreamingResponse:
     """The answer for one prompt, or RawPromptUnreadable. Runs in a thread."""
     # pop: the encrypted text is let go as soon as it is decoded.
     encoded = raw_prompt_crypto.open_text(org_id, row["ref"], row.pop("content"), row["key_fingerprint"])
+    # Emptied, since what is left of an ended request can refer to it for long.
+    held.callback(encoded.clear)
     answer = {
         "id": row["id"],
         "ref": str(row["ref"]),
@@ -151,7 +165,12 @@ def _open(org_id: int, row: dict) -> StreamingResponse:
 
 
 @router.post("/{ref}/open", dependencies=[Depends(require_internal_job)])
-async def open_original(request: Request, ref: str, payload: Optional[OpenRequest] = None):
+async def open_original(
+    request: Request,
+    ref: str,
+    payload: Optional[OpenRequest] = None,
+    held: AsyncExitStack = Depends(_until_sent),
+):
     org_id = get_org_id(request)
     log_id = payload.log_id if payload else None
     try:
@@ -161,12 +180,15 @@ async def open_original(request: Request, ref: str, payload: Optional[OpenReques
         raise _refusal("not_stored") from None
     # A refusal does not wait for the prompt that is being opened.
     await _find(org_id, prompt_ref, log_id)
-    async with _caller_leaves(request) as gone, _opening:
+    async with _caller_leaves(request) as gone:
+        await held.enter_async_context(_opening)
         if gone.done():
             return Response(status_code=499, headers=NO_STORE)  # nobody reads it
         # Again, since the prompt or the switch can have changed while it waited.
         row = await _find(org_id, prompt_ref, log_id, with_content=True)
         try:
-            return await asyncio.to_thread(_open, org_id, row)
+            answer = await asyncio.to_thread(_open, org_id, row, held)
         except raw_prompt_crypto.RawPromptUnreadable:
             raise _refusal("unreadable") from None
+    limit_sending(request, SEND_SECONDS)
+    return answer
