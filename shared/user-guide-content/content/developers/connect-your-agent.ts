@@ -21,7 +21,8 @@ export const connectYourAgentContent: ArticleContent = {
     { type: 'paragraph', text: 'Run any Bash command in your agent. The hook calls the gateway, the gateway returns a decision, and the call runs only if it is allowed.' },
     { type: 'heading', id: 'step-5', level: 2, text: '5. See it in Activity' },
     { type: 'paragraph', text: 'Open Enforce > Agent controls > Activity. The call appears with its decision, latency and the agent key that made it.' },
-    { type: 'callout', variant: 'tip', title: 'Fail-open by default', text: 'If the gateway is unreachable, the hook lets the call run so your workflow is never blocked by an outage. Set VW_FAIL_MODE=closed to block instead. A rejected agent key (revoked, expired or invalid) always blocks the call.' },
+    { type: 'callout', variant: 'tip', title: 'Fail-open by default', text: 'If the gateway is unreachable, the hook lets the call run so your workflow is never blocked by an outage. Set VW_FAIL_MODE=closed to block instead. A rejected agent key (revoked, expired or invalid) and a call that cannot be read always block the call.' },
+    { type: 'callout', variant: 'info', title: 'Keep the script up to date', text: 'A copy of the script does not update itself. If you copied it to another place, replace that copy when you upgrade VerifyWise. Older copies let calls they could not read or send run when VW_FAIL_MODE is open.' },
     { type: 'article-links', title: 'Next steps', items: [
       { collectionId: 'developers', articleId: 'connect-any-agent', title: 'Connect any agent', description: 'The generic contract for agents other than Claude Code and Cursor.' },
       { collectionId: 'developers', articleId: 'connect-python-agents', title: 'Connect Python agents', description: 'One-line setup for LangChain, CrewAI and Microsoft Agent Framework agents.' },

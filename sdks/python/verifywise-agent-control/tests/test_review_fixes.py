@@ -132,7 +132,36 @@ def test_a_key_rejected_while_waiting_for_approval_refuses(gateway, make_client,
     assert decision.approval_id == "42"
 
 
-@pytest.mark.parametrize("failure", ["500", "502", "timeout", "unreachable"])
+@pytest.mark.parametrize("status_code", [400, 413, 422])
+@pytest.mark.parametrize("mode", ["open", "closed"])
+def test_a_call_the_gateway_cannot_read_is_refused_whatever_the_fail_mode(
+    gateway, make_client, caplog, status_code, mode
+):
+    caplog.set_level(logging.DEBUG, logger="verifywise_agent_control")
+    gateway.post(HOOK).respond(status_code, json={"detail": "Joanna Doe"})
+
+    decision = make_client(fail_mode=mode).check("x", {"text": "Joanna Doe"})
+
+    assert not decision.allowed
+    assert decision.status == "call_rejected"
+    assert decision.reason == f"the gateway could not read the tool call (HTTP {status_code})"
+    assert not decision.fail_mode_applied
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
+    assert "Joanna" not in caplog.text
+
+
+@pytest.mark.parametrize("status_code", [400, 413, 422])
+async def test_a_call_the_gateway_cannot_read_is_refused_on_the_async_client(
+    gateway, make_async_client, status_code
+):
+    gateway.post(HOOK).respond(status_code)
+
+    decision = await make_async_client(fail_mode="open").check("x", {})
+
+    assert not decision.allowed and decision.status == "call_rejected"
+
+
+@pytest.mark.parametrize("failure", ["404", "429", "500", "502", "timeout", "unreachable"])
 def test_other_failures_still_follow_the_fail_mode(gateway, make_client, failure):
     route = gateway.post(HOOK)
     if failure == "timeout":

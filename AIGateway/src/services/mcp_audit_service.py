@@ -55,9 +55,11 @@ async def log_tool_call(
     matched_rule_id: Optional[int] = None,
     matched_rule_name: Optional[str] = None,
     agent_run_id: Optional[str] = None,
+    raise_errors: bool = False,
 ) -> Optional[int]:
     """Insert an MCP audit log entry. Fire-and-forget with error catch.
-    Returns the new row's id, or None when the insert failed.
+    Returns the new row's id, or None when the insert failed. With raise_errors
+    the error is the caller's to handle and to log.
 
     matched_rule_id / matched_rule_name record which guardrail or require_approval
     rule produced a block / approval decision (decision provenance), so the
@@ -108,6 +110,8 @@ async def log_tool_call(
             await db.commit()
             return row_id
     except Exception as e:
+        if raise_errors:
+            raise
         logger.error(f"Failed to log MCP tool call: {error_name(e)}")
         return None
 

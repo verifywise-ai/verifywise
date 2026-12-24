@@ -6,8 +6,9 @@ waits for a human approval when one is required, and applies the fail modes.
 
 Neither method raises. In ``check``, a network failure, timeout, 5xx or
 unreadable reply becomes a Decision chosen by the fail mode; a rejected agent
-key (HTTP 401/403) and an error inside the SDK itself are always refused,
-whatever the fail mode, since neither is a gateway outage. ``report`` only logs.
+key (HTTP 401/403), a call the gateway cannot read (HTTP 400/413/422) and an
+error inside the SDK itself are always refused, whatever the fail mode, since
+none is a gateway outage. ``report`` only logs.
 """
 
 from __future__ import annotations
@@ -41,6 +42,8 @@ USER_AGENT = f"verifywise-agent-control/{__version__}"
 UNSENDABLE_REASON = "arguments could not be sent to VerifyWise for checking"
 KEY_REJECTED_REASON = "VerifyWise rejected the agent key (revoked, expired or invalid)"
 AUTH_FAILURES = (401, 403)
+# What the gateway or a proxy before it answers to a body it cannot take.
+CALL_FAILURES = (400, 413, 422)
 # The gateway's 403 detail when a result is reported under another agent key.
 RESULT_NOT_OWNED = "result does not belong to this agent key"
 _MAX_DEPTH = 64
@@ -321,6 +324,20 @@ class _ClientBase:
             allowed=False, status=d.AUTH_REJECTED, reason=KEY_REJECTED_REASON, approval_id=approval_id
         )
 
+    def _call_rejected(self, tool_name: str, status_code: int) -> Decision:
+        """HTTP 400/413/422: the call itself was not taken, and so not checked.
+        The model chose its arguments, so the fail mode does not apply."""
+        logger.error(
+            "VerifyWise could not read the call of tool '%s' (HTTP %s); refusing it",
+            log_safe(tool_name),
+            status_code,
+        )
+        return Decision(
+            allowed=False,
+            status=d.CALL_REJECTED,
+            reason=f"the gateway could not read the tool call (HTTP {status_code})",
+        )
+
     def _unsendable(self, tool_name: str, exc: UnsendableArguments) -> Decision:
         """Arguments that can't be sent exactly are never checked in a lossy form:
         the guardrails would scan something other than what runs. Refused
@@ -370,6 +387,8 @@ class _ClientBase:
     def _interpret(self, tool_name: str, response: httpx.Response) -> Decision | _Pending:
         if response.status_code in AUTH_FAILURES:
             return self._key_rejected(tool_name, response.status_code)
+        if response.status_code in CALL_FAILURES:
+            return self._call_rejected(tool_name, response.status_code)
         if response.status_code != 200:
             return self._fail(tool_name, f"HTTP {response.status_code}")
         try:

@@ -34,6 +34,7 @@ from services.mcp_approval_match import check_require_approval
 from services.guardrail_service import GuardrailScanError
 from services.mcp_guardrail_service import (
     FAILED_CHECK_REASON,
+    NO_CALL_REASON,
     PII_UNAVAILABLE_DETAIL,
     UNREADABLE_CALL_REASON,
     CallMasking,
@@ -220,11 +221,20 @@ async def _json_object(request: Request) -> dict:
     return body
 
 
-def _require_optional_strings(**fields) -> None:
-    """400 unless each field is either absent (None) or a string."""
-    for name, value in fields.items():
+def _misshapen(tool_name, arguments, session_id, tool_use_id) -> str | None:
+    """Why the fields of a call are not what a call has, or None."""
+    if not isinstance(tool_name, str) or not tool_name:
+        return "tool_name must be a non-empty string"
+    if not isinstance(arguments, dict):
+        return "arguments must be an object"
+    for name, value in (("session_id", session_id), ("tool_use_id", tool_use_id)):
         if value is not None and not isinstance(value, str):
-            raise HTTPException(status_code=400, detail=f"{name} must be a string")
+            return f"{name} must be a string"
+    return None
+
+
+class AuditRowMissing(Exception):
+    """No audit row could be written for a call that may run."""
 
 
 # Outcome event detail when the tool result could not be masked and so was not stored.
@@ -236,13 +246,15 @@ async def mcp_hook(request: Request):
     agent_key = await extract_agent_key(request)
     org_id = agent_key["organization_id"]
 
-    unreadable = None
+    # The agent can have caused whatever is wrong with the body, and a 400 would
+    # let the command run: it is a malformed call.
+    problem, body = None, {}
     try:
         body = await _json_object(request)
     except UnreadableBody:
-        # The agent chose the arguments that did this, and a 400 would let the
-        # command run.
-        unreadable, body = UNREADABLE_CALL_REASON, {"tool_name": UNKNOWN_TOOL}
+        problem = UNREADABLE_CALL_REASON
+    except HTTPException:
+        problem = NO_CALL_REASON
 
     tool_name = body.get("tool_name")
     arguments = body.get("arguments")
@@ -251,11 +263,15 @@ async def mcp_hook(request: Request):
     session_id = body.get("session_id")
     tool_use_id = body.get("tool_use_id")
 
-    if not isinstance(tool_name, str) or not tool_name or not isinstance(arguments, dict):
-        raise HTTPException(status_code=400, detail="tool_name (str) and arguments (object) are required")
-    _require_optional_strings(session_id=session_id, tool_use_id=tool_use_id)
+    problem = problem or _misshapen(tool_name, arguments, session_id, tool_use_id)
+    if problem:
+        # What has the right shape is still checked for a monitor-only key.
+        tool_name = tool_name if isinstance(tool_name, str) and tool_name else UNKNOWN_TOOL
+        arguments = arguments if isinstance(arguments, dict) else {}
+        session_id = session_id if isinstance(session_id, str) else None
+        tool_use_id = tool_use_id if isinstance(tool_use_id, str) else None
 
-    async def _audit(
+    async def _write_row(
         status: str,
         summary: str,
         decided_detail: str,
@@ -285,16 +301,28 @@ async def mcp_hook(request: Request):
             events=events,
             matched_rule_id=matched_rule_id,
             matched_rule_name=matched_rule_name,
+            raise_errors=True,
         )
 
-    async def _audit_safely(*args, with_arguments: bool = True, **fields):
-        """_audit for an answer that stands whatever happens to its row: once
-        more without the arguments when it fails, then only a line in the log."""
+    async def _audit_safely(*args, with_arguments: bool = True, **fields) -> bool:
+        """The audit row of an answer that stands whatever happens to it: once
+        more without the arguments when it fails, then only a line in the log.
+        Whether there is a row."""
         for with_them in (True, False) if with_arguments else (False,):
             try:
-                return await _audit(*args, with_arguments=with_them, **fields)
+                await _write_row(*args, with_arguments=with_them, **fields)
+                return True
             except Exception as e:
                 logger.error("MCP hook audit row failed: org=%s error=%s", org_id, error_name(e))
+        return False
+
+    async def _audit(status: str, summary: str, decided_detail: str, **fields):
+        """The audit row for an enforce key. Arguments that cannot be masked are
+        a failed check. Without a row only a deny stands: adapters can let the
+        command run on every other answer."""
+        await masking.stored_arguments()
+        if not await _audit_safely(status, summary, decided_detail, **fields) and decided_detail not in ("deny", "error"):
+            raise AuditRowMissing()
 
     start_time = time.time()
     received_at = datetime.now(timezone.utc).isoformat()
@@ -307,7 +335,7 @@ async def mcp_hook(request: Request):
     # Adapters run the command on any answer but a 200, so whatever fails from
     # here on is a deny.
     try:
-        malformed = unreadable or malformed_call(sent_name, arguments)
+        malformed = problem or malformed_call(sent_name, arguments)
         if monitor:
             return await _monitor_hook(agent_key, org_id, tool_name, arguments, _audit_safely, masking, malformed)
         return await _enforce_hook(agent_key, org_id, tool_name, arguments, _audit, masking, malformed)

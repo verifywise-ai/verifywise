@@ -17,6 +17,7 @@ APPROVAL_TIMEOUT = "approval_timeout"  # no decision within approval_wait; appro
 RATE_LIMITED = "rate_limited"  # gateway rate limit; general fail mode applied
 GATEWAY_ERROR = "gateway_error"  # unreachable / non-200 / bad reply / not configured; fail mode applied
 AUTH_REJECTED = "auth_rejected"  # gateway rejected the agent key (HTTP 401/403); always refused
+CALL_REJECTED = "call_rejected"  # gateway could not read the call (HTTP 400/413/422); always refused
 SDK_ERROR = "sdk_error"  # a bug inside the SDK; always refused (not a gateway outage)
 ARGUMENTS_UNSENDABLE = "arguments_unsendable"  # arguments not representable exactly as JSON; always refused
 ARGUMENTS_CHANGED = "arguments_changed"  # arguments changed between the check and the run; refused

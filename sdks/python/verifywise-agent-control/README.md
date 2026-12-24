@@ -54,6 +54,7 @@ If the gateway URL or key is missing, the SDK logs a warning and applies `VW_FAI
 | `rate_limited` | Applies `VW_FAIL_MODE`. A tool that runs has its result recorded on the gateway's `rate_limited` row |
 | Unreachable, timeout, HTTP 5xx or other non-200, unreadable reply | Applies `VW_FAIL_MODE` (default: run the tool). No result is recorded afterwards: the gateway has no record of the call to attach it to |
 | HTTP 401 or 403 (agent key revoked, expired or invalid) | Always refuses, whatever `VW_FAIL_MODE` says, and logs an `ERROR`. The refusal reads `VerifyWise rejected the agent key (revoked, expired or invalid)` |
+| HTTP 400, 413 or 422 (the gateway, or a proxy in front of it, could not take the call, for example because it is too large) | Always refuses, whatever `VW_FAIL_MODE` says, and logs an `ERROR`. The refusal reads `the gateway could not read the tool call (HTTP 413)` |
 | Arguments JSON can't represent exactly | Always refuses, without contacting the gateway, and logs an `ERROR` (see below) |
 | An error inside the SDK itself | Always refuses (as if `VW_FAIL_MODE=closed`) and logs an `ERROR` with the traceback. A bug in the SDK is not a gateway outage, so it never opens the gate |
 

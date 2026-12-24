@@ -2,8 +2,9 @@
 # VerifyWise tool gate — Claude Code PreToolUse/PostToolUse hook.
 # PreToolUse: reads the tool call as JSON on stdin, asks the AI Gateway to
 # adjudicate, and exits 0 (allow) or non-zero (deny). Fails open by default
-# so a gateway outage never halts your workflow.
-# A rejected agent key (HTTP 401/403) is always a deny.
+# so a gateway outage never halts your workflow. A call that jq or the gateway
+# cannot read is no outage: it is denied, whatever the fail mode, and so is a
+# call with a rejected agent key (HTTP 401/403).
 # PostToolUse: captures the tool result and forwards it to the gateway
 # best-effort; always exits 0 — result capture must never block.
 #
@@ -37,6 +38,12 @@ deny_rejected_key() {  # $1 = HTTP status. A revoked key is not an outage, so no
   esac
 }
 
+# For what the call itself causes: the agent chose it, so no fail mode applies.
+deny() {  # $1 = stderr message, never anything of the call
+  echo "Blocked by VerifyWise: $1" >&2
+  exit 2
+}
+
 [ -n "${VW_GATEWAY_URL:-}" ] || fail "VW_GATEWAY_URL not set"
 # A URL copied from the address bar ends in "/"; "//v1/..." would miss the route
 while [ "${VW_GATEWAY_URL%/}" != "$VW_GATEWAY_URL" ]; do VW_GATEWAY_URL="${VW_GATEWAY_URL%/}"; done
@@ -44,48 +51,72 @@ while [ "${VW_GATEWAY_URL%/}" != "$VW_GATEWAY_URL" ]; do VW_GATEWAY_URL="${VW_GA
 command -v jq   >/dev/null 2>&1 || fail "jq not found"
 command -v curl >/dev/null 2>&1 || fail "curl not found"
 
+# The call goes to jq and curl through standard input only. An argument may have
+# 128 KB on Linux, and a temporary file could stay behind. What jq says about an
+# error can quote the call, so it is dropped.
+UNREADABLE="the tool call could not be read, so it was not checked"
+
+send() {  # $1 = path, $2 = body, then more curl options; the exit code is curl's
+  local path="$1" body="$2"
+  shift 2
+  printf '%s' "$body" 2>/dev/null | curl -s --max-time "$TIMEOUT" "$@" \
+    -X POST "$VW_GATEWAY_URL$path" \
+    -H "Authorization: Bearer $VW_AGENT_KEY" \
+    -H "Content-Type: application/json" \
+    --data-binary @-
+  return "${PIPESTATUS[1]}"
+}
+
+# Exactly one JSON object, else an error.
+ONE='if length == 1 and (.[0] | type) == "object" then .[0] else error("not a call") end'
+TEXT='def text: if . == null or . == false then "" elif type == "string" then . else tojson end;'
+# Input that is no object is wrapped as the Python SDK does.
+ARGUMENTS='(if .tool_input != null then .tool_input else .arguments end)
+  | if . == null then {} elif type == "object" then . else {input: .} end'
+
 input="$(cat)"
-tool_name="$(printf '%s' "$input" | jq -r '.tool_name // .tool.name // "unknown"')"
-arguments="$(printf '%s' "$input" | jq -c '.tool_input // .arguments // {}')"
-session_id="$(printf '%s' "$input" | jq -r '.session_id // empty')"
-tool_use_id="$(printf '%s' "$input" | jq -r '.tool_use_id // empty')"
-hook_event="$(printf '%s' "$input" | jq -r '.hook_event_name // "PreToolUse"')"
+hook_event="$(printf '%s' "$input" 2>/dev/null \
+  | jq -rs "$TEXT $ONE | .hook_event_name // \"PreToolUse\" | text" 2>/dev/null)" || deny "$UNREADABLE"
 
 # PostToolUse: capture the tool result, best-effort. Never blocks — the tool
 # has already run, so any failure here must still exit 0.
 if [ "$hook_event" = "PostToolUse" ]; then
-  tool_response="$(printf '%s' "$input" | jq -c '.tool_response // {}')"
-  rpayload="$(jq -nc --arg t "$tool_name" --argjson r "$tool_response" \
-    --arg s "$session_id" --arg u "$tool_use_id" \
-    '{tool_name:$t, tool_response:$r, session_id:$s, tool_use_id:$u}')"
-  curl -s --max-time "$TIMEOUT" -o /dev/null \
-    -X POST "$VW_GATEWAY_URL/v1/mcp/hook/result" \
-    -H "Authorization: Bearer $VW_AGENT_KEY" \
-    -H "Content-Type: application/json" \
-    -d "$rpayload" 2>/dev/null || true
+  rpayload="$(printf '%s' "$input" 2>/dev/null | jq -cs "$TEXT $ONE"' | {
+    tool_name: (.tool_name // .tool.name // "unknown" | text), tool_response: (.tool_response // {}),
+    session_id: (.session_id | text), tool_use_id: (.tool_use_id | text)}' 2>/dev/null)" || exit 0
+  send /v1/mcp/hook/result "$rpayload" -o /dev/null 2>/dev/null || true
   exit 0
 fi
 
-payload="$(jq -nc --arg t "$tool_name" --argjson a "$arguments" \
-  --arg s "$session_id" --arg u "$tool_use_id" \
-  '{tool_name:$t, arguments:$a, session_id:$s, tool_use_id:$u}')"
+payload="$(printf '%s' "$input" 2>/dev/null | jq -cs "$TEXT $ONE"' | {
+  tool_name: (.tool_name // .tool.name // "unknown" | text), arguments: ('"$ARGUMENTS"'),
+  session_id: (.session_id | text), tool_use_id: (.tool_use_id | text)}' 2>/dev/null)" || deny "$UNREADABLE"
+# Past 256 levels some versions of jq write "<skipped: too deep>" and report no
+# error, so what it wrote is read again.
+printf '%s' "$payload" 2>/dev/null | jq -es "$ONE | true" >/dev/null 2>&1 || deny "$UNREADABLE"
 
 # Append the HTTP status on its own trailing line so we never write a
 # response file to a predictable /tmp path (symlink-attack surface).
-raw="$(curl -s -w '\n%{http_code}' --max-time "$TIMEOUT" \
-  -X POST "$VW_GATEWAY_URL/v1/mcp/hook" \
-  -H "Authorization: Bearer $VW_AGENT_KEY" \
-  -H "Content-Type: application/json" \
-  -d "$payload")" || fail "gateway unreachable"
+raw="$(send /v1/mcp/hook "$payload" -w '\n%{http_code}')"
+curl_code=$?
 
 http_code="${raw##*$'\n'}"   # last line
 resp="${raw%$'\n'*}"         # everything before it
 
 deny_rejected_key "$http_code"
+case "$http_code" in
+  # Can come before curl has sent everything, which it then reports as an error.
+  400|413|422) deny "the gateway could not read the tool call (HTTP $http_code), so it was not checked" ;;
+esac
+case "$curl_code" in
+  # curl could not read the body or had no memory for it.
+  26|27) deny "$UNREADABLE" ;;
+esac
+[ "$curl_code" -eq 0 ] || fail "gateway unreachable"
 [ "$http_code" = "200" ] || fail "gateway returned HTTP $http_code"
 [ -n "$resp" ] || fail "empty gateway response"
 
-decision="$(printf '%s' "$resp" | jq -r '.decision // "error"')"
+decision="$(printf '%s' "$resp" | jq -r '.decision // "error"' 2>/dev/null)"
 case "$decision" in
   allow) exit 0 ;;
   deny)
@@ -136,5 +167,5 @@ case "$decision" in
     echo "vw-tool-hook: approval timed out" >&2
     if [ "$APPROVAL_FAIL_MODE" = "open" ]; then exit 0; fi
     exit 2 ;;
-  *) fail "unexpected gateway response: $resp" ;;
+  *) fail "unexpected gateway response" ;;
 esac

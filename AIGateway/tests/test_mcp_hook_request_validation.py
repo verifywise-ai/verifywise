@@ -1,11 +1,13 @@
-"""Self-contained tests: /v1/mcp/hook and /v1/mcp/hook/result reject malformed
-request bodies with a 400 instead of failing later (a 500, or a non-string
-tool name reaching the policy checks and the audit log).
+"""Self-contained tests: malformed request bodies do not fail later (a 500, or a
+non-string tool name reaching the policy checks and the audit log).
+/v1/mcp/hook denies and audits them, since adapters run the command on a 400;
+/v1/mcp/hook/result answers 400.
 
 No live services: key auth, policy checks, rate limiting, the result store and
 the audit log are replaced with fakes on the hook router module.
 """
 
+import json
 import os
 import sys
 from unittest.mock import AsyncMock, MagicMock
@@ -71,20 +73,21 @@ VALID_HOOK = {"tool_name": "Bash", "arguments": {"command": "ls"}, "session_id":
         {"tool_use_id": ["u"]},
     ],
 )
-async def test_hook_rejects_malformed_fields_with_400(fakes, change):
-    with pytest.raises(HTTPException) as exc:
-        await hook_router.mcp_hook(_request({**VALID_HOOK, **change}))
+async def test_hook_denies_malformed_fields(fakes, change):
+    response = await hook_router.mcp_hook(_request({**VALID_HOOK, **change}))
 
-    assert exc.value.status_code == 400
+    assert response.status_code == 200
+    assert json.loads(response.body)["decision"] == "deny"
     fakes.scan.assert_not_awaited()
-    fakes.audit.assert_not_awaited()
+    fakes.audit.assert_awaited_once()
 
 
-async def test_hook_rejects_a_body_that_is_not_an_object(fakes):
-    with pytest.raises(HTTPException) as exc:
-        await hook_router.mcp_hook(_request(["Bash"]))
+async def test_hook_denies_a_body_that_is_not_an_object(fakes):
+    response = await hook_router.mcp_hook(_request(["Bash"]))
 
-    assert exc.value.status_code == 400
+    assert response.status_code == 200
+    assert json.loads(response.body)["decision"] == "deny"
+    fakes.audit.assert_awaited_once()
 
 
 @pytest.mark.parametrize("change", [{}, {"session_id": None, "tool_use_id": None}, {"arguments": None}])

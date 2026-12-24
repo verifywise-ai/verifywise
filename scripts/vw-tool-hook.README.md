@@ -63,6 +63,8 @@ events timeline, viewable in the Activity drawer.
 | Gateway rate-limits the call | `VW_FAIL_MODE=open` (default) runs; `closed` blocks |
 | Gateway rejects the agent key (HTTP 401/403: revoked, expired or invalid) | blocked (exit 2), whatever the fail modes are |
 | Gateway unreachable / timeout | `VW_FAIL_MODE=open` runs; `closed` blocks |
+| Gateway answers 429 or 5xx | `VW_FAIL_MODE=open` runs; `closed` blocks |
+| Call that `jq` or the gateway cannot read (HTTP 400, 413 or 422), whatever the fail mode | blocked (exit 2) |
 | PostToolUse result capture | best-effort; tool already ran, result POSTed to the gateway, never blocks |
 
 File-write tools (Write, Edit, MultiEdit, NotebookEdit) are gated on the content being written.
@@ -70,6 +72,15 @@ A guardrail or approval rule that matches that content blocks or pauses the writ
 deleting content (an `old_string`) and the file path are not scanned.
 
 Requires `curl` and `jq` on PATH.
+
+A call that cannot be read is no outage, so `VW_FAIL_MODE=open` does not let it run. Examples are
+input that is not valid JSON, arguments nested about 256 levels deep or more, and calls over 10 MB.
+
+## Updating
+
+A copy of this script does not update itself. If you copied it into another repository or your
+home directory, replace that copy with the current one: older versions let calls they could not
+read or send run when `VW_FAIL_MODE=open`, including file writes over 128 KB on Linux.
 
 ## Correlating tool calls and model calls into one run
 

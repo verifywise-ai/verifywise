@@ -6,7 +6,7 @@
 > provenance and the agent activity drawer (#4320, restored after the #4265 revert);
 > per-key monitor-only enforcement mode (migration `a0014`); per-key opt-in for tool lists on
 > native calls (migration `a0015`).
-> Last updated 2026-12-22 (MCP tool definition checks, gateway migration `a0027`).
+> Last updated 2026-12-24 (calls the hook cannot read, audit rows that cannot be written).
 
 Agent Control gates a coding agent's tool calls through the AI Gateway's guardrails,
 human-approval and audit machinery. It covers two entry paths that share one governance
@@ -28,7 +28,7 @@ what the AI *does* (tool calls).
 
 ```
 extract_agent_key (sk-mcp-*)                    -- shared with the proxy
-  → malformed_call                              -- tool name, argument names, numbers → deny
+  → malformed_call                              -- body, field types, tool name, argument names, numbers → deny
   → tool lists (only if apply_tool_lists_to_hook) -- key's allowed_tools / blocked_tools; violation → deny
   → scan_tool_input(field_aware=True)           -- guardrail scan; block/mask → deny
   → check_require_approval                      -- hook-only; match → create/reuse approval
@@ -48,6 +48,13 @@ with HTTP 200 and writes an `error` row without the arguments. If that row fails
 answer stays a deny and only the type of the error is logged. A monitor-only key's failed check is
 recorded as `would_block` and the call goes on. The proxy answers -32603 for either kind of key,
 audits `error` and does not forward the call.
+
+**When the audit row cannot be written**, the hook tries once more without the arguments. If that
+fails too, an enforce key's call may not run: `allow`, `approval_required` and `rate_limited`
+become a deny with the same reason, since adapters can run the command on each of them. A deny
+keeps its own reason, and a monitor-only key's call goes on. Each failed try logs a line with the
+type of the error, never its text. `log_tool_call` hands the error to the hook only (`raise_errors=True`); its other callers get
+None and a line in the log, so on the proxy a call can still run without a row.
 
 For a **monitor-only** key (see *Monitor-only mode* below) the flow is different: the tool
 lists (when opted in), the guardrail scan and `check_require_approval` all run (no early
@@ -224,6 +231,23 @@ for gateway-unreachable and rate_limited), `VW_TIMEOUT`, `VW_APPROVAL_WAIT`,
 `VW_APPROVAL_FAIL_MODE` (default closed). HTTP 401/403 (the agent key is rejected), on the
 hook call or while polling an approval, is always a deny, whatever the fail modes say.
 
+**The fail mode is for outages, not for calls.** It applies when the gateway is unreachable, times
+out, or answers 429, 5xx or anything else that is no decision. What the call itself causes is
+always a deny (exit 2), since the agent chooses its arguments: input that `jq` cannot read (half a
+surrogate pair, more levels than this version of `jq` takes, about 256) or that is not one JSON
+object, and an answer of 400, 413 (over 10 MB through VerifyWise) or 422. The script cannot know
+the mode of its key, so this holds for a monitor-only key too, and the gateway has no row of a call
+that was never sent. PostToolUse still never blocks.
+
+The body goes to `jq` and `curl` through standard input. It is never an argument (Linux allows
+128 KB for one, so larger writes used to go unchecked in open mode) and never a file. The script's
+messages quote neither the call nor the gateway's answer, except the reason of a deny. A
+`tool_input` that is no object is sent as `{"input": ...}`, as the Python SDK does.
+
+**Installed copies do not update themselves.** Whoever copied the script into a repository or a
+home directory, for Claude Code or for Cursor, has to replace it to get these denies; an older copy
+lets such calls run in open mode.
+
 ## Adapters: Python SDK (`sdks/python/verifywise-agent-control/`)
 
 An MIT-licensed Python package that calls the same two endpoints as the shell hook
@@ -254,7 +278,8 @@ Fail behaviour and integrity rules (`client.py`, `_core.py`):
 
 - `VW_FAIL_MODE` covers only gateway outages: unreachable, timeout, 5xx / other non-200,
   unreadable reply, `rate_limited`, missing config. Always refused regardless: HTTP 401/403
-  (`auth_rejected`, "VerifyWise rejected the agent key (revoked, expired or invalid)"), an
+  (`auth_rejected`, "VerifyWise rejected the agent key (revoked, expired or invalid)"), HTTP
+  400/413/422 (`call_rejected`, "the gateway could not read the tool call (HTTP ...)"), an
   exception inside the SDK (`sdk_error`), arguments JSON can't represent exactly
   (`arguments_unsendable`, "arguments could not be sent to VerifyWise for checking"; nothing
   is ever converted, so the guardrails scan exactly what runs) and arguments that changed
@@ -417,11 +442,18 @@ approval and the tool, because an approver would see something else than the too
 - an argument, at any depth, is `NaN`, `Infinity` or a number too large for 64 bit readers
   (`1e999`): it would be shown as null. The row has no arguments;
 - on the hook, the call cannot be read at all: nested deeper than the JSON parser goes (about
-  10,000 levels) or a number of more than 4,300 digits. The row's tool is `unknown`.
+  10,000 levels), a number of more than 4,300 digits, or a body that is empty, not JSON, not
+  UTF-8 or no object. The row's tool is `unknown`;
+- on the hook, a field has the wrong type: no `tool_name` or an empty one, `arguments` that are
+  no object, a `session_id` or `tool_use_id` that is no string. The reason names the field, never
+  its content. The row keeps the fields that are right; the tool is `unknown` when its name is not.
 
 The hook answers `deny` (HTTP 200) and the proxy -32003, both audited as `blocked`. A monitor-only
 key records `would_block` and the call goes on, except on the proxy for a malformed tool name,
-which no tool can have. The hook takes half a surrogate pair from the body itself:
+which no tool can have, and for `NaN`, `Infinity` or `1e999`, which cannot be sent on: that call
+ends as -32602 "Invalid params" with an `error` row. The hook answers no 400 for a call; a missing
+or bad agent key is a 401 before the body is read, and `/v1/mcp/hook/result` still answers 400,
+since its tool has already run. The hook takes half a surrogate pair from the body itself:
 `InvalidUnicodeMiddleware`, whose 400 would let adapters run the command, leaves its path out. On
 `/v1/mcp` it lets only a call with one in the tool name through, to be audited; one elsewhere gets
 the JSON-RPC parse error.
@@ -630,7 +662,7 @@ Six fields: `name`, `title`, `description`, `inputSchema`, `outputSchema`, `anno
 `_meta` and the order of tools are ignored. The hash is SHA-256 over JSON with sorted keys, no
 extra whitespace and non-ASCII characters as they are; a list of strings under a `required` key
 is sorted first, and a missing field equals a null one. It is computed from what the server sent.
-The stored copy replaces characters PostgreSQL cannot hold (NUL, lone surrogates) with U+FFFD and
+The stored copy leaves out NUL, has "?" for half of a surrogate pair (PostgreSQL holds neither) and
 NaN or infinity with null. Changing the hash rules would mark every tool as changed.
 
 Each distinct definition a tool has offered is a row in `ai_gateway_mcp_tool_definitions` with

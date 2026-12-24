@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from sqlalchemy import text
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -926,9 +926,73 @@ async def test_a_call_that_cannot_be_read_is_refused(http, arguments, mode):
         assert row["result_status"] == "would_block"
 
 
-@pytest.mark.parametrize("body", ["{", "[1]", '{"tool_name": 1}'])
-async def test_a_body_that_is_no_call_is_still_a_400(http, body):
-    assert (await http.client.post(HOOK, content=body)).status_code == 400
+NO_CALL = {
+    "empty": b"", "no JSON": b"{", "cut off": b'{"tool_name": "Bash", "arg', "no UTF-8": b'{"tool_name": "Bash\xff"}',
+    "list": b"[1]", "null": b"null", "text": b'"Joanna Doe"',
+}
+NOT_READ = "the call is not a JSON object"
+
+
+@pytest.mark.parametrize("body", NO_CALL.values(), ids=NO_CALL)
+@pytest.mark.parametrize("mode", ["enforce", "monitor"])
+async def test_a_body_that_is_no_call_is_refused(http, body, mode):
+    http.agent_key["enforcement_mode"] = mode
+    answer, row = await http.post(HOOK, body)
+    assert (row["tool_name"], row["arguments"], row["session_id"]) == ("unknown", {}, None)
+    if mode == "enforce":
+        assert answer == {"decision": "deny", "reason": NOT_READ, "detections": []}
+        assert (row["result_status"], row["result_summary"]) == ("blocked", f"Hook deny: {NOT_READ}")
+    else:
+        assert answer["decision"] == "allow" and answer["monitored"]["reason"] == NOT_READ
+        assert row["result_status"] == "would_block"
+    mcp_hook.extract_agent_key.assert_awaited_once()
+
+
+NAME = "tool_name must be a non-empty string"
+MISSHAPEN = {
+    "no name": ({}, NAME, "unknown"),
+    "name null": ({"tool_name": None}, NAME, "unknown"),
+    "name empty": ({"tool_name": ""}, NAME, "unknown"),
+    "name a number": ({"tool_name": 1}, NAME, "unknown"),
+    "name a list": ({"tool_name": ["Joanna Doe"]}, NAME, "unknown"),
+    "arguments a text": ({"tool_name": "Bash", "arguments": "Joanna Doe"}, "arguments must be an object", "Bash"),
+    "arguments a list": ({"tool_name": "Bash", "arguments": ["Joanna Doe"]}, "arguments must be an object", "Bash"),
+    "arguments false": ({"tool_name": "Bash", "arguments": False}, "arguments must be an object", "Bash"),
+    "session a number": ({"tool_name": "Bash", "session_id": 7}, "session_id must be a string", "Bash"),
+    "id an object": ({"tool_name": "Bash", "tool_use_id": {"a": "Joanna Doe"}}, "tool_use_id must be a string", "Bash"),
+}
+
+
+@pytest.mark.parametrize("sent, reason, tool", MISSHAPEN.values(), ids=MISSHAPEN)
+@pytest.mark.parametrize("mode", ["enforce", "monitor"])
+async def test_a_call_of_the_wrong_shape_is_refused(http, sent, reason, tool, mode):
+    http.agent_key["enforcement_mode"] = mode
+    answer, row = await http.post(HOOK, json.dumps(sent))
+    assert (row["tool_name"], row["arguments"], row["session_id"], row["tool_use_id"]) == (tool, {}, None, None)
+    assert "Joanna" not in str(answer) + str(dict(row))
+    if mode == "enforce":
+        assert answer == {"decision": "deny", "reason": reason, "detections": []}
+        assert (row["result_status"], row["result_summary"]) == ("blocked", f"Hook deny: {reason}")
+    else:
+        assert answer["decision"] == "allow" and answer["monitored"]["reason"] == reason
+        assert row["result_status"] == "would_block"
+
+
+async def test_the_rest_of_a_misshapen_call_is_kept(http):
+    """A monitor-only key learns what its rules say to it, too."""
+    http.agent_key["enforcement_mode"] = "monitor"
+    await http.rule("block", "secret")
+    answer, row = await http.post(HOOK, json.dumps(
+        {"tool_name": "Bash", "arguments": {"command": "secret"}, "session_id": "s", "tool_use_id": 7}
+    ))
+    assert [o["would"] for o in answer["monitored"]["outcomes"]] == ["deny", "deny"]
+    assert (row["arguments"], row["session_id"], row["tool_use_id"]) == ({"command": "secret"}, "s", None)
+
+
+@pytest.mark.parametrize("body", [b"", b"{", b"[1]", b"{}", b'{"tool_name": "Bash"}'])
+async def test_a_bad_key_is_still_a_401(http, monkeypatch, body):
+    monkeypatch.setattr(mcp_hook, "extract_agent_key", AsyncMock(side_effect=HTTPException(401, "Invalid agent key")))
+    assert (await http.client.post(HOOK, content=body)).status_code == 401
 
 
 # ─── A check that fails ──────────────────────────────────────────────────────
@@ -980,6 +1044,74 @@ async def test_an_error_in_the_log_as_well_is_still_answered(http, monkeypatch, 
     response = await http.client.post(HOOK, content='{"tool_name": "Bash", "arguments": {"command": "Joanna Doe"}}')
     assert response.status_code == 200 and response.json()["decision"] == decision
     assert "RuntimeError" in caplog.text and "Joanna" not in caplog.text
+
+
+def _log_that_fails(monkeypatch, fails):
+    """The real log, whose database refuses the writes that fails(parameters) picks."""
+    real, tried = mcp_audit_service.get_db, []
+
+    @asynccontextmanager
+    async def get_db():
+        async with real() as session:
+            async def execute(statement, parameters=None):
+                if "INSERT INTO ai_gateway_mcp_audit_logs" in str(statement):
+                    tried.append(parameters)
+                    if fails(parameters):
+                        raise RuntimeError("Joanna Doe")
+                return await session.execute(statement, parameters)
+
+            yield SimpleNamespace(execute=execute, commit=session.commit)
+
+    monkeypatch.setattr(mcp_audit_service, "get_db", get_db)
+    return tried
+
+
+@pytest.mark.parametrize("rule, decision, status", [
+    (None, "allow", "success"), ("block", "deny", "blocked"),
+    ("require_approval", "approval_required", "approval_required"),
+])
+@pytest.mark.parametrize("mode", ["enforce", "monitor"])
+async def test_a_row_the_database_refuses_is_written_without_the_arguments(
+    http, monkeypatch, caplog, rule, decision, status, mode
+):
+    http.agent_key["enforcement_mode"] = mode
+    if rule:
+        await http.rule("block", "Joanna", kind="content_filter" if rule == "block" else rule)
+    tried = _log_that_fails(monkeypatch, lambda parameters: "Joanna" in parameters["arguments"])
+    answer, row = await http.http_hook('{"command": "Joanna Doe"}')
+    if mode == "monitor":
+        decision, status = "allow", {"allow": "success", "deny": "would_block"}.get(decision, "would_need_approval")
+    assert (answer["decision"], row["result_status"], row["arguments"]) == (decision, status, {})
+    assert len(tried) == 2
+    assert "RuntimeError" in caplog.text and "Joanna" not in caplog.text
+
+
+@pytest.mark.parametrize("rule, enforced, reason", [
+    (None, "deny", FAILED), ("require_approval", "deny", FAILED), ("block", "deny", "content"),
+])
+@pytest.mark.parametrize("mode", ["enforce", "monitor"])
+async def test_a_call_that_cannot_be_logged_does_not_run(http, monkeypatch, caplog, rule, enforced, reason, mode):
+    http.agent_key["enforcement_mode"] = mode
+    if rule:
+        await http.rule("block", "Joanna", kind="content_filter" if rule == "block" else rule)
+    _log_that_fails(monkeypatch, lambda _parameters: True)
+    body = '{"tool_name": "Bash", "arguments": {"command": "Joanna Doe"}}'
+    answer = (await http.client.post(HOOK, content=body)).json()
+    if mode == "monitor":
+        assert answer["decision"] == "allow"
+    else:
+        assert answer["decision"] == enforced and reason in answer["reason"].lower()
+    assert "RuntimeError" in caplog.text and "Joanna" not in caplog.text
+
+
+async def test_a_rate_limited_call_that_cannot_be_logged_is_denied(http, monkeypatch):
+    """Adapters let a call run on rate_limited."""
+    monkeypatch.setattr(mcp_hook, "enforce_mcp_rate_limits", AsyncMock(side_effect=HTTPException(429, "limit")))
+    answer, row = await http.http_hook('{"command": "ls"}')
+    assert (answer["decision"], row["result_status"]) == ("rate_limited", "rate_limited")
+    _log_that_fails(monkeypatch, lambda _parameters: True)
+    answer = (await http.client.post(HOOK, content='{"tool_name": "Bash"}')).json()
+    assert answer == {"decision": "deny", "reason": FAILED}
 
 
 async def test_an_answer_that_cannot_be_built_is_a_deny(http, monkeypatch):

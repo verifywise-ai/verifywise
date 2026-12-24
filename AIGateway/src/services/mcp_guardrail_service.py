@@ -555,6 +555,7 @@ KEY_MATCH_REASON = "an argument name matches a mask rule"
 WOULD_MASK_REASON = "a mask rule matched the arguments, which an enforce key would mask"
 
 
+NO_CALL_REASON = "the call is not a JSON object"
 UNREADABLE_CALL_REASON = "the call is nested too deeply or holds a number with too many digits"
 # A check that failed for a reason nobody thought of (native hook).
 FAILED_CHECK_REASON = "internal error during adjudication"
