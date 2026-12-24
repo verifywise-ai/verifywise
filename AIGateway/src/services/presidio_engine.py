@@ -33,7 +33,8 @@ PII_SCAN_OVERLAP = 1_000
 # Longest text that is scanned: spaCy's own limit for one read. Pieces never
 # reach it, and all scans share one thread, so it is enforced here.
 PII_MAX_CHARS = 1_000_000
-# Longest the scan of a text of several pieces may take before it is refused.
+# Longest the PII scans of one request text (every rule, every template value)
+# may take before it is refused. A single short text is not cut short.
 # Checked between pieces, between recognizers and at the end: a step that has
 # started is not cut short, but its text is still refused.
 PII_SCAN_SECONDS = 30.0
@@ -42,7 +43,7 @@ PII_SCAN_SECONDS = 30.0
 PII_PATTERN_SECONDS = 10.0
 # The model sees only the first 100 marks of an unbroken run of 500 or more
 # punctuation marks. It holds no name, and the time to split it into words grows with its square.
-_PUNCTUATION_RUN = re.compile(r"([^\w\s]{100})[^\w\s]{400,}")
+_PUNCTUATION_RUN = re.compile(r"((?:[^\w\s]|_){100})(?:[^\w\s]|_){400,}")
 
 
 class PiiTextTooLong(Exception):
@@ -178,7 +179,8 @@ def _stop_at_deadline(recognizer) -> None:
 
 class _TimedPattern:
     """A compiled pattern that raises PiiTextTooLong when it runs too long.
-    Presidio would log it and go on, so the text would pass partly checked."""
+    Presidio would log it and go on, so the text would pass partly checked.
+    (Its own IBAN recognizer compiles its pattern itself and is not covered.)"""
 
     def __init__(self, compiled):
         self._compiled = compiled

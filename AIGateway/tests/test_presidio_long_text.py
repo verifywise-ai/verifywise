@@ -212,7 +212,7 @@ def test_a_scan_that_ends_late_is_refused(monkeypatch):
         pe.analyze_text(_place("jane@example.com", SIZE))
 
 
-@pytest.mark.parametrize("unit", ["::1 ", "10.0.0.1:8080 ", "=", ":", "#=", "[2001:db8::1]:443 "])
+@pytest.mark.parametrize("unit", ["::1 ", "10.0.0.1:8080 ", "=", ":", "#=", "_", "=_", "=" * 499 + "_", "[2001:db8::1]:443 "])
 def test_a_short_text_is_never_slow(unit):
     started = time.process_time()
     pe.analyze_text((unit * SIZE)[:SIZE])

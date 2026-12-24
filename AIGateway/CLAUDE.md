@@ -120,8 +120,9 @@ language model reads at most `PII_SCAN_CHARS` (20,000) characters at a time,
 because its memory grows with the text (`presidio_engine._nlp_artifacts`);
 Presidio's patterns still run on the whole text, so no pattern match is cut. Always scan
 through `analyze_text`, never the analyzer itself. A text over `PII_MAX_CHARS`
-(1,000,000), one of several pieces whose PII scan takes over `PII_SCAN_SECONDS`
-(30, for all rules and all template values together), or one a single pattern
+(1,000,000), one whose PII scans take over `PII_SCAN_SECONDS`
+(30, for all rules and all template values together; a single text of one piece
+is not cut short), or one a single pattern
 needs over `PII_PATTERN_SECONDS` (10) for raises `PiiTextTooLong` and is blocked
 whatever `pii_on_error` says (`Detection.too_long`). `presidio_fast_paths.py`
 replaces two of Presidio's steps that slowed down sharply with the number of
