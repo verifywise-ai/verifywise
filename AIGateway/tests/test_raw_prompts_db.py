@@ -1093,3 +1093,70 @@ async def test_no_prompt_text_is_found_anywhere_else(conn, copy, provider, tmp_p
     for row in rows:
         original = open_sealed(org, row["ref"], row["content"], row["key_fingerprint"])
         assert _found(json.dumps(original), KEPT) == set(KEPT)
+
+
+# ─── retention (crud/raw_prompts.py) ─────────────────────────────────────────
+
+
+@pytest.fixture
+async def purge(copy, monkeypatch):
+    """crud.raw_prompts' purge on the copy, without the locked copy."""
+    import crud.log_seals as log_seals
+    from crud.raw_prompts import purge_raw_prompts
+
+    monkeypatch.setattr(log_seals.settings, "log_export_enabled", False)
+    async with _get_db_on(copy) as get_db:
+        monkeypatch.setattr(log_seals, "get_db", get_db)
+        yield purge_raw_prompts
+
+
+async def _aged(conn, org, *days):
+    """One sealed batch of prompts stored that many days ago."""
+    now = await conn.fetchval("SELECT now()")
+    ids = [await _raw_prompt(conn, org, created_at=now - timedelta(days=d)) for d in days]
+    await _seal(conn, org)
+    return ids
+
+
+async def _ids(conn, org):
+    rows = await conn.fetch(
+        "SELECT id FROM ai_gateway_raw_prompts WHERE organization_id = $1 ORDER BY id", org
+    )
+    return [row["id"] for row in rows]
+
+
+async def test_retention_deletes_whole_old_seals_of_one_organization(conn, purge, verify):
+    org, other = await _org(conn), await _org(conn)
+    await _aged(conn, org, 40, 35)
+    mixed = await _aged(conn, org, 33, 2)
+    newer = await _aged(conn, org, 1)
+    theirs = await _aged(conn, other, 40, 35)
+
+    assert await purge(org, None, 10) == {"deleted": 0, "capped": False}
+    assert await purge(org, 30, 10) == {"deleted": 2, "capped": False}
+
+    # The second seal holds an old row beside a newer one, so both stay.
+    assert await _ids(conn, org) == mixed + newer
+    assert await _ids(conn, other) == theirs
+    out = await verify(org, "raw_prompt")
+    assert out["status"] == "intact", out
+
+
+async def test_retention_waits_for_the_locked_copy(conn, purge, monkeypatch):
+    import crud.log_seals as log_seals
+
+    monkeypatch.setattr(log_seals.settings, "log_export_enabled", True)
+    org = await _org(conn)
+    first = await _aged(conn, org, 40)
+    second = await _aged(conn, org, 39)
+
+    assert (await purge(org, 30, 10))["deleted"] == 0
+    assert await _ids(conn, org) == first + second
+
+    await conn.execute(
+        "INSERT INTO ai_gateway_log_exports (organization_id, log_type, exported_through) "
+        "VALUES ($1, 'raw_prompt', 1)",
+        org,
+    )
+    assert (await purge(org, 30, 10))["deleted"] == 1
+    assert await _ids(conn, org) == second

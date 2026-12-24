@@ -36,6 +36,7 @@ const RETENTION_LABELS: Record<RetentionKey, string> = {
   spend_log_retention_days: "spend log retention",
   auto_purge_enabled: "automatic deletion",
   mcp_audit_retention_days: "Agent Control log retention",
+  raw_prompt_retention_days: "original prompt retention",
 };
 
 function hasOwn(object: object, key: string): boolean {
@@ -61,6 +62,7 @@ function formatValue(
   }
   // An organization's own 0 keeps Agent Control logs indefinitely.
   if (key === "mcp_audit_retention_days" && value === 0) return "kept indefinitely";
+  if (key === "raw_prompt_retention_days" && value === null) return "indefinitely";
   return `${value} days`;
 }
 

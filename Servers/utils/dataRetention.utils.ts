@@ -12,6 +12,7 @@ export type RetentionRecordType =
   | "audit_records"
   | "ai_gateway_guardrail_logs"
   | "ai_gateway_spend_logs"
+  | "ai_gateway_raw_prompts"
   | "mrm_metrics"
   | "shadow_ai_events"
   | "shadow_ai_daily_rollups"
@@ -436,6 +437,21 @@ export async function getGatewayAutoPurgeOrgIds(): Promise<number[]> {
     { type: QueryTypes.SELECT },
   )) as { organization_id: number }[];
   return rows.map((r) => Number(r.organization_id));
+}
+
+/**
+ * Whether the organization set a period for original prompts, read from the
+ * gateway's settings table. to_jsonb gives null, not an error, while the
+ * gateway has not added the column.
+ */
+export async function hasRawPromptRetentionPeriod(organizationId: number): Promise<boolean> {
+  const rows = (await sequelize.query(
+    `SELECT to_jsonb(s)->>'raw_prompt_retention_days' AS days
+       FROM ai_gateway_guardrail_settings s
+      WHERE organization_id = :organizationId`,
+    { type: QueryTypes.SELECT, replacements: { organizationId } },
+  )) as { days: string | null }[];
+  return rows[0]?.days != null;
 }
 
 export type LatestRetentionRuns = Record<

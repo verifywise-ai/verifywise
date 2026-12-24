@@ -11,6 +11,7 @@ import {
   getAuditRetentionMonths,
   getGatewayAutoPurgeOrgIds,
   getOrgsWithAuditRetention,
+  hasRawPromptRetentionPeriod,
   pruneRetentionRunHistory,
   safeRecordRetentionRun,
 } from "../../../../utils/dataRetention.utils";
@@ -30,6 +31,7 @@ jest.mock("../../../../utils/dataRetention.utils", () => ({
   deleteAuditRowsBatch: jest.fn(),
   safeRecordRetentionRun: jest.fn(),
   getGatewayAutoPurgeOrgIds: jest.fn(),
+  hasRawPromptRetentionPeriod: jest.fn(),
   getOrgsWithAuditRetention: jest.fn(),
   pruneRetentionRunHistory: jest.fn(),
   auditTableExists: jest.fn(),
@@ -57,6 +59,7 @@ const mockExists = auditTableExists as jest.Mock;
 const mockRunHistory = pruneRetentionRunHistory as jest.Mock;
 const mockGateway = aiGatewayRequest as jest.Mock;
 const mockOptedIn = getGatewayAutoPurgeOrgIds as jest.Mock;
+const mockRawPeriod = hasRawPromptRetentionPeriod as jest.Mock;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -66,6 +69,7 @@ beforeEach(() => {
   mockTable.mockResolvedValue(0);
   mockGateway.mockResolvedValue({ results: [] });
   mockOptedIn.mockResolvedValue([]);
+  mockRawPeriod.mockResolvedValue(false);
   mockAllOrgs.mockResolvedValue([]);
   mockExists.mockResolvedValue(true);
   mockRunHistory.mockResolvedValue(0);
@@ -563,5 +567,92 @@ describe("runDataRetentionPruneAllOrgs", () => {
     await expect(runDataRetentionPruneAllOrgs()).resolves.toBeUndefined();
     expect(mockGateway).not.toHaveBeenCalled();
     expect(mockRecord).not.toHaveBeenCalled();
+  });
+});
+
+describe("AI Gateway retention of original prompts", () => {
+  const RAW = "ai_gateway_raw_prompts";
+  const answer = (fields: Record<string, unknown>) => ({
+    results: [{ organization_id: 5, guardrail_deleted: 1, spend_deleted: 2, ...fields }],
+  });
+  const rawRuns = () =>
+    mockRecord.mock.calls.map((call) => call[0]).filter((run) => run.recordType === RAW);
+
+  beforeEach(() => {
+    mockOptedIn.mockResolvedValue([5]);
+  });
+
+  it("sums the calls while capped and records one run", async () => {
+    mockGateway
+      .mockResolvedValueOnce(answer({ raw_prompt_deleted: 100_000, raw_prompt_capped: true }))
+      .mockResolvedValueOnce(answer({ raw_prompt_deleted: 40, raw_prompt_capped: false }));
+    await runDataRetentionPruneAllOrgs();
+    expect(mockGateway).toHaveBeenCalledTimes(2);
+    expect(rawRuns()).toEqual([
+      expect.objectContaining({ organizationId: 5, deletedCount: 100_040, status: "success" }),
+    ]);
+  });
+
+  it("records a failed purge of prompts without failing the other types", async () => {
+    mockGateway.mockResolvedValue(
+      answer({ raw_prompt_deleted: 0, raw_prompt_error: "connection lost" }),
+    );
+    await runDataRetentionPruneAllOrgs();
+    expect(rawRuns()).toEqual([
+      expect.objectContaining({ status: "failed", error: "connection lost" }),
+    ]);
+    for (const recordType of ["ai_gateway_guardrail_logs", "ai_gateway_spend_logs"]) {
+      expect(mockRecord).toHaveBeenCalledWith(
+        expect.objectContaining({ recordType, status: "success", error: undefined }),
+      );
+    }
+  });
+
+  it("records no run for prompts when the gateway sends no fields for them", async () => {
+    mockRawPeriod.mockResolvedValue(true);
+    mockGateway.mockResolvedValue(answer({}));
+    await expect(runDataRetentionPruneAllOrgs()).resolves.toBeUndefined();
+    expect(rawRuns()).toEqual([]);
+    expect(mockRecord).toHaveBeenCalledTimes(2);
+    for (const [run] of mockRecord.mock.calls) expect(run.status).toBe("success");
+  });
+
+  it("records a failed call for prompts only when the organization has a period", async () => {
+    mockOptedIn.mockResolvedValue([5, 6]);
+    mockRawPeriod.mockImplementation(async (organizationId: number) => organizationId === 6);
+    mockGateway.mockRejectedValue(new Error("gateway timeout"));
+    await runDataRetentionPruneAllOrgs();
+    expect(rawRuns()).toEqual([
+      expect.objectContaining({
+        organizationId: 6,
+        deletedCount: 0,
+        status: "failed",
+        error: "gateway timeout",
+      }),
+    ]);
+  });
+
+  it("records a refusal for prompts for the organizations that were not called", async () => {
+    mockOptedIn.mockResolvedValue([5, 6]);
+    mockRawPeriod.mockResolvedValue(true);
+    mockGateway.mockRejectedValue(
+      Object.assign(new Error("refused"), {
+        status: 401,
+        body: { detail: { code: "internal_key_rejected" } },
+      }),
+    );
+    await runDataRetentionPruneAllOrgs();
+    expect(rawRuns().map((run) => [run.organizationId, run.errorCode])).toEqual([
+      [5, "internal_key_rejected"],
+      [6, "internal_key_rejected"],
+    ]);
+  });
+
+  it("does not fail the job when the period cannot be read", async () => {
+    mockRawPeriod.mockRejectedValue(new Error("db down"));
+    mockGateway.mockRejectedValue(new Error("gateway timeout"));
+    await expect(runDataRetentionPruneAllOrgs()).resolves.toBeUndefined();
+    expect(rawRuns()).toEqual([]);
+    expect(mockRecord).toHaveBeenCalledTimes(2);
   });
 });

@@ -530,3 +530,34 @@ describe("isRetentionOnlyUpdate", () => {
     expect(isRetentionOnlyUpdate({ toString: 1 })).toBe(false);
   });
 });
+
+describe("original prompt retention in the ledger", () => {
+  const key = "raw_prompt_retention_days";
+
+  it.each([
+    [null, 30, "original prompt retention from indefinitely to 30 days"],
+    [30, null, "original prompt retention from 30 days to indefinitely"],
+  ])("describes a change from %s to %s", (before, after, text) => {
+    expect(describeRetentionChanges({ [key]: before }, { [key]: after }, { [key]: after })).toEqual(
+      [text],
+    );
+  });
+
+  it("says nothing for an unchanged indefinite period", () => {
+    expect(describeRetentionChanges({ [key]: null }, { [key]: null }, { [key]: null })).toEqual([]);
+  });
+
+  it("appends the change to the ledger and counts as a retention-only save", async () => {
+    gateway({ settings: { [key]: 90 } }, { settings: { [key]: null } });
+
+    await updateGuardrailSettings(createReq({ [key]: null }), createRes());
+
+    expect(m(appendToAuditLedger)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description:
+          "AI Gateway retention changed: original prompt retention from 90 days to indefinitely",
+      }),
+    );
+    expect(isRetentionOnlyUpdate({ [key]: 30 })).toBe(true);
+  });
+});
