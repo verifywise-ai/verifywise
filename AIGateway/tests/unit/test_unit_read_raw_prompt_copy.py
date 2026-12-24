@@ -126,6 +126,40 @@ def test_a_prompt_that_is_not_in_the_file_is_no_other_error(copied):
     done = _run(copied, uuid4(), RAW_PROMPT_ENCRYPTION_KEY=KEY)
     assert (done.returncode, done.stdout) == (1, "")
     assert "not found" in done.stderr
+    assert "verify_log_copy.py" in done.stderr
+
+
+def _without(line, *names, of="row"):
+    """The line without some fields of the row, or of the line around it."""
+    row = json.loads(line["text"])
+    where = row if of == "row" else line
+    for name in names:
+        del where[name]
+    return {**line, "text": json.dumps(row)} if of == "row" else line
+
+
+@pytest.mark.parametrize("change", [
+    lambda line: _without(line, "content"),
+    lambda line: _without(line, "key_fingerprint"),
+    lambda line: _without(line, "organization_id"),
+    lambda line: _without(line, "row_hash", of="line"),
+    lambda line: {"id": 5, "row_hash": "0" * 64, "txt": line["text"]},
+], ids=["content", "key_fingerprint", "organization_id", "row_hash", "text"])
+def test_a_line_with_the_reference_that_lacks_a_field_is_damaged(copied, monkeypatch, change):
+    good = _row(monkeypatch, 5, REF, KEY)
+    copied.write_text(json.dumps(change(_row(monkeypatch, 5, REF, KEY))) + "\n")
+    done = _run(copied, REF, RAW_PROMPT_ENCRYPTION_KEY=KEY)
+    assert (done.returncode, done.stdout) == (1, "")
+    assert "not found" in done.stderr
+    assert f"1 line in {json.dumps(str(copied))}" in done.stderr
+    assert "holds the reference" in done.stderr
+    _clean(done)
+
+    with copied.open("a") as f:
+        f.write(json.dumps(good) + "\n")
+    done = _run(copied, REF, RAW_PROMPT_ENCRYPTION_KEY=KEY)
+    assert (done.returncode, json.loads(done.stdout)["id"]) == (0, 5)
+    assert "1 line in" in done.stderr
 
 
 def test_a_key_given_as_an_argument_is_refused_and_not_repeated(copied):

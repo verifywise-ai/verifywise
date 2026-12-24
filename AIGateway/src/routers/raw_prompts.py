@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 from crud import raw_prompts
 from middlewares.send_limit import limit_sending
 from services import raw_prompt_crypto
-from services.raw_prompt_text import find_constants, json_pieces
+from services.raw_prompt_text import json_pieces
 from utils.auth import get_org_id, require_admin, require_internal_job
 from utils.dates import parse_when
 
@@ -144,19 +144,23 @@ def _open(org_id: int, row: dict, held: AsyncExitStack) -> StreamingResponse:
     # goes on where this one stops, without its opening brace.
     head = json.dumps(answer).encode()[:-1] + b","
     try:
-        if not (encoded.startswith(b'{"messages":') and encoded.endswith(b"}")):
+        # A quote inside a string is escaped, so this name is one of a field.
+        if not (
+            encoded.startswith(b'{"messages":')
+            and encoded.rfind(b',"template_values":') > 0
+            and encoded.endswith(b"}")
+        ):
             raise ValueError("This prompt is not in the form it was stored in")
-        constants = find_constants(encoded)
         # Goes through all of it before the first piece is sent, so that no
         # answer breaks off in the middle.
-        size = len(head) + sum(len(piece) for piece in json_pieces(encoded, constants, start=1))
+        size = len(head) + sum(len(piece) for piece in json_pieces(encoded, start=1))
     except ValueError:
         # from None: the cause's text could quote the prompt.
         raise raw_prompt_crypto.RawPromptUnreadable("This prompt is not in the form it was stored in") from None
 
     async def pieces() -> AsyncIterator[bytes]:
         yield head
-        for piece in json_pieces(encoded, constants, start=1):
+        for piece in json_pieces(encoded, start=1):
             yield piece
 
     return StreamingResponse(

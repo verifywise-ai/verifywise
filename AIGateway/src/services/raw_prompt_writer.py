@@ -25,6 +25,7 @@ import asyncio
 import base64
 import hashlib
 import logging
+import math
 import re
 import sys
 from collections import deque
@@ -151,7 +152,8 @@ def capture(
 def _own_copy(value: Any) -> tuple[Any, int]:
     """(value in lists and dicts of its own, the memory it takes). The strings
     are shared. The provider library edits the messages it is given in place,
-    which would otherwise change what a thread is still encoding."""
+    which would otherwise change what a thread is still encoding. NaN and
+    Infinity, which JSON does not have, become text."""
     root = [value]
     size = 0
     todo = [root]
@@ -166,6 +168,8 @@ def _own_copy(value: Any) -> tuple[Any, int]:
                 container[at] = item.copy()
                 todo.append(container[at])
             else:
+                if isinstance(item, float) and not math.isfinite(item):
+                    container[at] = item = "NaN" if item != item else "Infinity" if item > 0 else "-Infinity"
                 size += sys.getsizeof(item)
     return root[0], size
 
@@ -352,6 +356,7 @@ class _Writer:
             return None
         entry = _Entry(prompt.organization_id)
         columns = _columns(prompt, outcome)
+        # routers/raw_prompts.py relies on these two names and their order.
         payload, size = _own_copy({"messages": prompt.messages, "template_values": prompt.template_values})
         if size > MAX_WAITING_BYTES:
             files = sum(sys.getsizeof(item) for _, _, item, _ in _possible_files(payload))

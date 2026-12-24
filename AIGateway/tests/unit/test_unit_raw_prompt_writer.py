@@ -9,6 +9,7 @@ import asyncio
 import base64
 import copy
 import hashlib
+import json
 import logging
 import threading
 import time
@@ -780,3 +781,44 @@ async def test_a_writer_that_fails_to_stop_does_not_skip_the_rest(app_steps, mon
         pass
     assert order[-2:] == ["arguments", "log redaction"]
     assert f"Stopping the {name} failed: RuntimeError" in caplog.text and SECRET not in caplog.text
+
+
+# What a prompt is stored as
+
+def _text(db, prompt):
+    row = db.rows[(prompt.organization_id, prompt.ref)]
+    return crypto.open_text(prompt.organization_id, prompt.ref, row["content"], row["key_fingerprint"])
+
+
+async def test_the_text_has_the_messages_and_then_the_template_values(db):
+    # The route that opens originals adds to this text without parsing it.
+    for template_values in (None, {"who": "Ada"}):
+        prompt = _prompt(template_values=template_values)
+        await writer.store(prompt, outcome="allowed")
+        await _until(lambda: (1, prompt.ref) in db.rows)
+        text = _text(db, prompt)
+        assert text.startswith(b'{"messages":[')
+        assert list(json.loads(text)) == ["messages", "template_values"]
+
+
+async def test_numbers_json_does_not_know_are_stored_as_text(db):
+    nan, infinity = float("nan"), float("inf")
+    given = [{"role": "user", "content": "[NaN]", "n": [nan, infinity, -infinity, 0.5, {"NaN": nan}]}]
+    prompt = _prompt(messages=given, template_values={"most": infinity})
+    await writer.store(prompt, outcome="allowed")
+    await _until(lambda: (1, prompt.ref) in db.rows)
+    assert json.loads(_text(db, prompt), parse_constant=pytest.fail) == {
+        "messages": [{"role": "user", "content": "[NaN]", "n": ["NaN", "Infinity", "-Infinity", 0.5, {"NaN": "NaN"}]}],
+        "template_values": {"most": "Infinity"},
+    }
+    # Only the store's own copy: the provider is sent these.
+    assert given[0]["n"][0] is nan
+    assert given[0]["n"][1:4] == [infinity, -infinity, 0.5]
+    assert given[0]["n"][4]["NaN"] is nan
+
+
+async def test_a_prompt_with_such_a_number_left_in_it_is_counted(db, caplog):
+    prompt = _prompt(messages=[{"role": "user", "content": SECRET, "n": {float("nan"): 1}}])
+    await writer.store(prompt, outcome="allowed")
+    await _until(lambda: db.not_stored == {1: 1})
+    assert db.rows == {} and SECRET not in caplog.text

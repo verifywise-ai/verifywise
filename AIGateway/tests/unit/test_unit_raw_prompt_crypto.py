@@ -43,6 +43,12 @@ def test_a_payload_comes_back_as_it_was():
     assert crypto.open_sealed(7, REF, content, key_fingerprint) == PAYLOAD
 
 
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
+def test_a_number_json_does_not_know_is_refused(number):
+    with pytest.raises(ValueError):
+        crypto.encode({"messages": [number]})
+
+
 def test_a_lone_surrogate_does_not_lose_the_prompt():
     payload = {"messages": ["\ud83d"]}
     assert crypto.open_sealed(7, REF, *crypto.seal(7, REF, payload)) == payload

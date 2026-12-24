@@ -201,11 +201,11 @@ def test_a_text_of_10_mb_comes_back_whole(client, db):
     assert response.json()["messages"][0]["content"] == text
 
 
-def test_half_a_character_and_a_number_json_does_not_know_still_open(client, db):
-    db(_row({"messages": ["\ud83d", "🙂", float("nan"), float("-inf")], "template_values": None}))
+def test_half_a_character_still_opens(client, db):
+    db(_row({"messages": ["\ud83d", "🙂"], "template_values": None}))
     response = _open(client)
     assert response.status_code == 200
-    assert json.loads(response.content, parse_constant=pytest.fail)["messages"] == ["\ud83d", "🙂", "NaN", "-Infinity"]
+    assert response.json()["messages"] == ["\ud83d", "🙂"]
 
 
 def test_a_missing_original_was_not_stored(client, db):
@@ -253,6 +253,10 @@ def _sealed(data: bytes, org=ORG, key=PROMPT_KEY):
     return _b64(encrypt_bytes(key, data, crypto._context(org, REF))), crypto.fingerprint(key)
 
 
+def _stored(payload):
+    return _sealed(zlib.compress(json.dumps(payload, separators=(",", ":")).encode()))
+
+
 def _cut(sealed):
     return sealed[0][:-8], sealed[1]
 
@@ -265,7 +269,13 @@ def _cut(sealed):
     _sealed(zlib.compress(json.dumps([SECRET]).encode())),
     _sealed(zlib.compress(("[" * 200_000 + SECRET).encode())),
     _sealed(zlib.compress(json.dumps({"text": SECRET}).encode())),
-], ids=["other key", "other organization", "cut", "half compressed", "no object", "too deep", "no messages"])
+    _stored({"messages": MESSAGES}),
+    _stored({"messages": [SECRET + ',"template_values":']}),
+    _stored({"template_values": None, "messages": MESSAGES}),
+], ids=[
+    "other key", "other organization", "cut", "half compressed", "no object", "too deep", "no messages",
+    "no template values", "template values in a string", "other order",
+])
 def test_what_does_not_open_gives_nothing_away(client, db, caplog, sealed):
     caplog.set_level(logging.DEBUG)
     db(_row(sealed=sealed))
@@ -281,7 +291,7 @@ def test_what_unpacks_to_too_much_is_not_unpacked(client, db, monkeypatch):
     # Every prompt the writer takes fits: JSON makes at most 6 bytes of one.
     assert crypto.MAX_ENCODED_BYTES >= 6 * raw_prompt_writer.MAX_WAITING_BYTES
     monkeypatch.setattr(crypto, "MAX_ENCODED_BYTES", 1_000)
-    exact = json.dumps({"messages": ["x" * 983]}, separators=(",", ":")).encode()
+    exact = json.dumps({"messages": ["x" * 963], "template_values": 0}, separators=(",", ":")).encode()
     assert len(exact) == 1_000
     db(_row(sealed=_sealed(zlib.compress(exact))))
     assert _open(client).status_code == 200
@@ -573,20 +583,18 @@ def test_the_text_is_the_same_wherever_it_is_cut(client, db, monkeypatch, step):
 
     monkeypatch.setattr(crypto, "STEP", step)
     monkeypatch.setattr(raw_prompt_text, "STEP", step)
-    nan, infinity = float("nan"), float("inf")
     payload = {
         "messages": [
             "", "\\", '"', '\\"NaN', "[NaN, -Infinity]", "é日🙂\ud83d", "\ude00\x00\x01\n", "\ud7ff\ue000",
-            nan, [nan, infinity, -infinity], {"NaN": nan, "a\\": [-infinity]}, -1.5e-7, None, True, {},
+            {"NaN": "NaN", "a\\": ["-Infinity"]}, -1.5e-7, None, True, {},
         ],
-        "template_values": {"Infinity": infinity},
+        "template_values": {"Infinity": "Infinity"},
     }
     db(_row(payload))
     response = _open(client)
     assert int(response.headers["content-length"]) == len(response.content)
     answer = json.loads(response.content.decode("utf-8"), parse_constant=pytest.fail)
-    expected = json.loads(json.dumps(payload), parse_constant=str)
-    assert {name: answer[name] for name in payload} == expected
+    assert {name: answer[name] for name in payload} == payload
 
 
 @pytest.mark.parametrize("cut", range(1, 40))

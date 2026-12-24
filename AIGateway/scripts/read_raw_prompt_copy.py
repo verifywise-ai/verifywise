@@ -46,6 +46,9 @@ SHOWN = (
     "incomplete",
 )
 
+# What a row needs to be opened.
+NEEDED = ("organization_id", "key_fingerprint", "content")
+
 # How many files and directories one message names.
 MAX_PLACES = 20
 
@@ -150,18 +153,35 @@ def seal_files(path, unreadable):
     )
 
 
-def read_line(line):
-    """The row in a line, or None for a line that is something else, such as the
-    seal itself or a removed row. ValueError when the line is damaged."""
+def read_line(line, ref):
+    """The prompt's row in a line, or None for a line that is something else, such
+    as the seal itself, a removed row or a row of another log. ValueError when
+    the line is damaged, also when only a field is missing."""
     entry = json.loads(line.decode("utf-8"))
-    if not isinstance(entry, dict) or not isinstance(entry.get("text"), str) or "row_hash" not in entry:
+    if not isinstance(entry, dict) or entry.get("removed"):
         return None
-    return json.loads(entry["text"])
+    is_row = "row_hash" in entry
+    text = entry.get("text")
+    if not isinstance(text, str):
+        if is_row:
+            raise ValueError
+        return None
+    try:
+        row = json.loads(text)
+    except ValueError:
+        if is_row:
+            raise
+        return None
+    if not isinstance(row, dict) or row.get("ref") != ref:
+        return None
+    if not is_row or any(name not in row for name in NEEDED):
+        raise ValueError
+    return row
 
 
 def find_rows(path, ref, unreadable):
-    """Each prompt row with this reference. Rows of another log or of another
-    version are passed over, and what cannot be read is added to `unreadable`."""
+    """Each prompt row with this reference. What cannot be read is added to
+    `unreadable`."""
     wanted = ref.encode("ascii")
     for name in seal_files(path, unreadable):
         try:
@@ -170,11 +190,11 @@ def find_rows(path, ref, unreadable):
                     if not line.strip():
                         continue
                     try:
-                        row = read_line(line)
+                        row = read_line(line, ref)
                     except (ValueError, RecursionError):
                         unreadable.add_line(name, wanted in line)
                         continue
-                    if isinstance(row, dict) and row.get("ref") == ref and "content" in row:
+                    if row is not None:
                         yield row
         except OSError:
             unreadable.paths.append(name)
@@ -183,7 +203,9 @@ def find_rows(path, ref, unreadable):
 def open_first(rows, keys):
     """(row, prompt) of the first row that opens. When none does, the Problem
     that says most: a row that has a key and still does not open."""
-    problem = Problem("The prompt was not found in this copy")
+    problem = Problem(
+        "The prompt was not found in this copy. Check with verify_log_copy.py that the copy is complete and unchanged"
+    )
     for row in rows:
         try:
             return row, open_content(row, keys)
@@ -214,7 +236,7 @@ def open_content(row, keys):
         encoded = unpacking.decompress(packed, MAX_ENCODED_BYTES + 1)
         if len(encoded) > MAX_ENCODED_BYTES or not unpacking.eof:
             raise ValueError
-        payload = json.loads(encoded.decode("utf-8", "surrogatepass"), parse_constant=str)
+        payload = json.loads(encoded.decode("utf-8", "surrogatepass"))
         if not isinstance(payload, dict):
             raise ValueError
         return payload

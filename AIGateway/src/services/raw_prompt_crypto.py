@@ -123,9 +123,11 @@ def _context(organization_id: int, ref: UUID) -> bytes:
 
 
 def encode(payload: dict) -> bytes:
-    """The JSON text of one prompt, as it is compressed and encrypted."""
+    """The JSON text of one prompt, as it is compressed and encrypted.
+    ValueError for NaN and Infinity, which JSON does not have."""
+    text = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     # surrogatepass: half an emoji in a prompt must not lose the whole prompt.
-    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "surrogatepass")
+    return text.encode("utf-8", "surrogatepass")
 
 
 def seal(organization_id: int, ref: UUID, payload: dict) -> tuple[str, str]:
@@ -187,12 +189,11 @@ def open_text(organization_id: int, ref: UUID, content: str, key_fingerprint: st
 
 
 def open_sealed(organization_id: int, ref: UUID, content: str, key_fingerprint: str) -> dict:
-    """The payload seal() was given, or RawPromptUnreadable. NaN and Infinity,
-    which JSON does not have, come back as text. The gateway's route passes
-    open_text on instead, since objects take many times the memory."""
+    """The payload seal() was given, or RawPromptUnreadable. The gateway's route
+    passes open_text on instead, since objects take many times the memory."""
     encoded = open_text(organization_id, ref, content, key_fingerprint)
     try:
-        payload = json.loads(encoded.decode("utf-8", "surrogatepass"), parse_constant=str)
+        payload = json.loads(encoded.decode("utf-8", "surrogatepass"))
     except (ValueError, RecursionError):
         raise RawPromptUnreadable("This prompt is not in the form it was stored in") from None
     if not isinstance(payload, dict):
