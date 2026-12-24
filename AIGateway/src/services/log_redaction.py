@@ -48,6 +48,8 @@ from services.text_positions import (
     names_some_key,
     not_on,
     unique_names,
+    visible,
+    visible_pattern,
 )
 from services.worker_pool import Outcome, Worker, WorkerPool, serve, start_worker
 from utils.redaction import _WEAK_LABEL_VALUE as WEAK_LABEL_VALUE
@@ -646,13 +648,16 @@ def _redact(payload: tuple) -> Optional[str]:
     A tuple in place of the text holds names, see _redact_names.
 
     A text with escapes is checked as it was sent and as it reads: in
-    "Jane\\nMiller" or "jane\\u0040example.com" they hide the match. A NUL does
-    too, and no row can hold one: the text is read and returned without it."""
+    "Jane\\nMiller" or "jane\\u0040example.com" they hide the match. So do NUL and
+    the characters nobody sees: the text and the names are read, and the text is
+    returned, without them. Only the logged copy goes through here."""
     text, context, rules, settings = payload
     if isinstance(text, tuple):
-        text = tuple(name.replace("\x00", "") for name in text)
+        text = tuple(map(visible, text))
     else:
-        text = text.replace("\x00", "")
+        text = visible(text)
+    context = tuple(map(visible, context))
+    rules = _for_visible_text(rules)
     if _engine_entities is None:
         raise GuardrailScanError("PII engine not available", pii_unavailable=True)
     named = {e for r in rules if r["guardrail_type"] == "pii" for e in (r["config"].get("entities") or {})}
@@ -671,6 +676,22 @@ def _redact(payload: tuple) -> Optional[str]:
         if e.too_long:
             return _OUT_OF_TIME
         raise
+
+
+def _for_visible_text(rules: list[dict]) -> list[dict]:
+    """The rules, and for a pattern with a character nobody sees in it, such as
+    the joiner in a Persian word, the same rule without it."""
+    added = []
+    for rule in rules:
+        config = rule["config"]
+        pattern = config.get("pattern") if rule["guardrail_type"] == "content_filter" else None
+        if not isinstance(pattern, str) or visible(pattern) == pattern:
+            continue
+        is_keyword = config.get("type", "keyword") == "keyword"
+        without = visible(pattern) if is_keyword else visible_pattern(pattern)
+        if without:
+            added.append({**rule, "config": {**config, "pattern": without}})
+    return [*rules, *added] if added else rules
 
 
 def _redact_names(
@@ -960,7 +981,8 @@ def _is_id(value: str) -> bool:
 
 
 def _field_name(key: Any) -> tuple[str, ...]:
-    if not isinstance(key, str) or not key:
+    key = visible(key) if isinstance(key, str) else ""
+    if not key:
         return ()
     return (key if len(key) <= 2 * CONTEXT_CHARS else f"{key[:CONTEXT_CHARS]} {key[-CONTEXT_CHARS:]}",)
 

@@ -861,6 +861,45 @@ def test_an_escaped_nul_does_not_hide_a_match(jane, text, expected):
     assert _redact(expected) == expected
 
 
+HIDDEN = ["\u200b", "\u200d", "\u2060", "\ufeff", "\u00ad", "\u202e", "\u2066", "\ufe0f", "\U000e0101", "\U000e0041"]
+
+
+@pytest.mark.parametrize("hidden", HIDDEN, ids=ascii)
+@pytest.mark.parametrize("text", [
+    "Hi Ja~ne, bye", "~Jane~", "password=Mil~ler99x", "pass~word: two", "Fal~con", '{"a": "~Ja~ne~", "n": 1}',
+    '{"pass~word": "two words"}', '{"a": "{\\"b\\": \\"Ja~ne\\"}"}', "a\tb~\n\r\nJane", "~",
+])
+def test_an_invisible_character_changes_nothing(jane, text, hidden):
+    plain = _redact(text.replace("~", ""), [RULE])
+    assert _redact(text.replace("~", hidden), [RULE]) == plain
+    # As an escape, where only what is replaced goes with it.
+    escaped = _redact(text.replace("~", json.dumps(hidden)[1:-1]), [RULE])
+    assert escaped.replace(json.dumps(hidden)[1:-1], "") == plain
+
+
+@pytest.mark.parametrize("hidden", ["\x00", *HIDDEN], ids=ascii)
+def test_an_invisible_character_in_a_name_changes_nothing(without_model, hidden):
+    assert json.loads(_redact((f"Fal{hidden}con", f"a{hidden}"), [RULE])) == ["[REDACTED]", "a"]
+    assert _redact("two words", context=(f"pass{hidden}word",)) == "[redacted]"
+    assert lr._field_name(f"pass{hidden * 300}word") == ("password",)
+    assert lr._field_name(hidden) == ()
+
+
+def test_a_rule_that_holds_an_invisible_character_still_finds_its_word(without_model):
+    word = "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"  # Persian, with a joiner in it
+    for kind, pattern in (("keyword", word), ("regex", word), ("regex", "[y\u200c]x|" + word), ("regex", word.replace("\u200c", "\u200c?"))):
+        rule = {**RULE, "config": {"type": kind, "pattern": pattern}}
+        assert _redact(f"a {word} b", [rule]) == "a [REDACTED] b"
+    # One of nothing else, or not valid without it, does not stop the log.
+    for kind, pattern in (("keyword", "\u200c"), ("regex", "[\u200c]"), ("regex", "(?:\u200c)+a"), ("regex", "zx\u200c*? y")):
+        assert _redact("x y", [{**RULE, "config": {"type": kind, "pattern": pattern}}]) == "x y"
+
+
+@pytest.mark.parametrize("pattern", ["[\u200b-\u200f]", "[\u200b-\u200f\ufeff]+", "x\\\u200bb", "word|\u200b", "[a-\u200b]"])
+def test_a_rule_about_invisible_characters_finds_nothing_else(without_model, pattern):
+    assert "-" in _redact("a-b c", [{**RULE, "config": {"type": "regex", "pattern": pattern}}])
+
+
 def test_a_secret_behind_escapes_goes(without_model):
     assert _redact('{"h": "Bearer\\u0020abc123def456"}') == '{"h": "Bearer\\u0020[redacted]"}'
     assert _redact('{"password":12345, "n": 1}') == '{"password":"[redacted]", "n": 1}'
@@ -1443,6 +1482,20 @@ def test_a_nul_does_not_hide_a_name_from_the_engine(engine, text):
     assert _redact(f"\\u0000{text}\\u0000") == f"\\u0000{redacted}\\u0000"
     arguments = json.dumps({"body": f"\x00{text}\x00"})
     assert json.loads(_redact(arguments)) == {"body": f"\x00{redacted}\x00"}
+
+
+@needs_model
+@pytest.mark.parametrize("hidden", HIDDEN, ids=ascii)
+def test_an_invisible_character_does_not_hide_a_name_or_number_from_the_engine(engine, hidden):
+    for text in ("Write to Joanna ~Doe", "Write to Jo~anna Doe", "My name is ~Jane~ Miller~", "SSN 536~-90-4399", "call 212-555~-0123"):
+        plain = _redact(text.replace("~", ""))
+        assert "<" in plain
+        assert _redact(text.replace("~", hidden)) == plain
+        escaped = json.dumps(hidden)[1:-1]
+        assert _redact(text.replace("~", escaped)).replace(escaped, "") == plain
+        inner = json.dumps({"b": json.dumps({"c": text.replace("~", hidden)})})
+        assert json.loads(json.loads(_redact(inner))["b"])["c"].replace(hidden, "") == plain
+    assert "536" not in _redact("536904399", context=(f"s{hidden}sn",))
 
 
 @needs_model

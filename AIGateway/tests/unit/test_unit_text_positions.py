@@ -3,11 +3,14 @@
 import json
 import random
 import re
+import sys
+import unicodedata
 
 import pytest
 
 from services.text_positions import (
     MAX_ESCAPED, Json, Masked, Named, Reading, is_plain_key, looks_like_a_secret, names_a_secret, unique_names,
+    visible,
 )
 
 PLACEHOLDERS = re.compile(r"(?:<PERSON>|\[redacted\])+")
@@ -183,3 +186,32 @@ def test_the_names_of_secrets(key, named):
 ])
 def test_what_looks_like_a_secret(value, looks):
     assert looks_like_a_secret(value) is looks
+
+
+def test_every_format_character_is_hidden_and_no_visible_one():
+    kept = [c for c in map(chr, range(sys.maxunicode + 1)) if visible(c) == c]
+    hidden = set(map(chr, range(sys.maxunicode + 1))) - set(kept)
+    assert not [c for c in kept if unicodedata.category(c) == "Cf"]
+    assert {"\x00", *map(chr, range(0xFE00, 0xFE10)), *map(chr, range(0xE0100, 0xE01F0)), "\u180b", "\u034f"} <= hidden
+    # Besides those: characters that have no shape of their own, and unassigned ones among them.
+    others = {c for c in hidden if unicodedata.category(c) not in ("Cf", "Cn")} - {"\x00"}
+    assert all("VARIATION SELECTOR" in unicodedata.name(c) or c in "\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0" for c in others)
+    assert not hidden & set("\t\n\r\x0b\x0c \xa0\u2028\u3000")
+
+
+@pytest.mark.parametrize("depth", [1, 2, 3])
+@pytest.mark.parametrize("char", ["\u200b", "\ufeff", "\x00", "\U000e0101", "\U000e0041"])
+def test_an_escaped_hidden_character_is_not_read(depth, char):
+    text = f'a \\"{char}b\\{char}é\U0001f600'
+    plain = text.replace(char, "")
+    for _ in range(depth):
+        text, plain = json.dumps(text), json.dumps(plain)
+    masked = Masked(text, PLACEHOLDERS)
+    assert masked.reading.text == plain
+    assert masked.result() == text
+    assert masked.reading.origin(0, len(plain)) == (0, len(text))
+
+
+def test_hidden_escapes_take_no_long_time():
+    text = "\\" * 200_000 + "u200b" + "\\udb40" * 20_000
+    assert Masked(text, PLACEHOLDERS).result() == text
