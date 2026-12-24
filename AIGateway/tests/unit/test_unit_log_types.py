@@ -1,8 +1,8 @@
 """The sealed log types are listed once, in crud/log_types.py.
 
-The SQL in crud/log_seals.py and crud/log_export.py is written out, and two
-places outside the gateway package keep their own list; these tests fail when one of them
-does not follow the list.
+The SQL in crud/log_seals.py and crud/log_export.py is written out, and the
+standalone verifier and the backend keep their own lists; these tests fail when
+one of them does not follow the list.
 """
 
 import importlib.util

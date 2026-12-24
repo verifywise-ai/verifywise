@@ -33,7 +33,8 @@ def decrypt_bytes(key: bytes, data: bytes, context: Optional[bytes] = None) -> b
     """Open what encrypt_bytes returned.
 
     Raises cryptography.exceptions.InvalidTag when the key or context is not the
-    one it was encrypted with, or the data was changed.
+    one it was encrypted with, or the data was changed, and ValueError when the
+    key has the wrong length or the data is too short to hold anything.
     """
     cipher = _cipher(key)
     if len(data) < NONCE_SIZE + TAG_SIZE:

@@ -132,9 +132,9 @@ spec:
           capabilities:
             drop:
               - ALL
-        {{- /* The same numbers as in values.yaml: a release upgraded with
-        --reuse-values does not have aiGateway.resources, and must not lose
-        its requests and limits. */}}
+        {{- /* The same numbers as in values.yaml: a release made before
+        aiGateway.resources existed and upgraded with --reuse-values does not
+        have it, and must not lose its requests and limits. */}}
         {{- $resources := dict "requests" (dict "memory" "512Mi" "cpu" "500m") "limits" (dict "memory" "1Gi" "cpu" "1000m") }}
         resources:
           {{- mergeOverwrite $resources (deepCopy (.Values.aiGateway.resources | default dict)) | toYaml | nindent 10 }}

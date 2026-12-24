@@ -553,8 +553,9 @@ def mask_text_with_spans(
 
 def as_masking_rules(rules: list[dict], type_key: str = "guardrail_type") -> list[dict]:
     """The PII and content filter rules of rules, every one set to mask, for
-    masking stored text. type_key: the key that holds a rule's type. The given
-    rules are not changed: they may be cached."""
+    masking stored text. Pass active rules only: every rule returned is active.
+    type_key: the key that holds a rule's type. The given rules are not changed
+    (they may be cached), but nested config values are shared with them."""
     masking_rules = []
     for r in rules:
         rule_type = r.get(type_key)

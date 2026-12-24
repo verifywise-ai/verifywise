@@ -73,6 +73,10 @@ def decrypt(encrypted_text: str) -> str:
         key = _get_key()
         nonce = bytes.fromhex(iv_hex)
         tag = bytes.fromhex(tag_hex)
+        # Both writers (here and the Node backend) use these lengths; decrypt_bytes
+        # would split a value with others in the wrong place.
+        if len(nonce) != NONCE_SIZE or len(tag) != TAG_SIZE:
+            raise ValueError("Invalid encrypted format")
         ct = bytes.fromhex(data_hex)
         return decrypt_bytes(key, nonce + ct + tag).decode("utf-8")
 

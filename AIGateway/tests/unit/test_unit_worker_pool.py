@@ -81,12 +81,11 @@ async def test_returns_the_handlers_value(pool):
 
 
 @pytest.mark.parametrize("payload", ["raise", _Unloadable()], ids=["handler", "unpickling"])
-async def test_a_job_that_raises_is_reported_and_the_worker_stays(pool, caplog, payload):
+async def test_a_job_that_raises_is_reported_and_the_worker_stays(pool, payload):
     before = _pids(pool)
     assert await pool.run(1, payload, 5.0) == PoolResult(Outcome.FAILED)
     assert (await pool.run(1, "a", 5.0)).outcome is Outcome.DONE
     assert _pids(pool) == before
-    assert "secret text" not in caplog.text
 
 
 async def test_the_worker_logs_only_the_type_of_a_jobs_exception(capfd):
@@ -146,6 +145,22 @@ async def test_prepare_runs_before_the_worker_is_ready():
         assert (await prepared_pool.run(1, "x", 5.0)).value == "prepared"
     finally:
         await prepared_pool.shutdown()
+
+
+def _raise_in_prepare():
+    raise ValueError("secret text")
+
+
+def _failing_worker_main(conn):
+    serve(conn, _handle, _raise_in_prepare)
+
+
+def test_a_worker_that_cannot_get_ready_ends_and_logs_only_the_type(capfd):
+    with pytest.raises(EOFError):
+        start_worker(_failing_worker_main)
+    worker_log = capfd.readouterr().err
+    assert "Worker could not get ready: ValueError" in worker_log
+    assert "secret text" not in worker_log
 
 
 async def test_two_pools_do_not_share_workers_and_stop_separately():

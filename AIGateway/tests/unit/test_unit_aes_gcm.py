@@ -61,3 +61,10 @@ def test_changed_or_short_data_is_refused():
 def test_values_stored_before_still_open(monkeypatch):
     monkeypatch.setattr(settings, "encryption_key", STORED_BEFORE_KEY)
     assert decrypt(STORED_BEFORE) == "stored before"
+
+
+@pytest.mark.parametrize("lengths", [(16, 16), (12, 12), (0, 28)])
+def test_a_stored_value_with_other_part_lengths_is_refused(lengths):
+    nonce, tag = (b"\x01" * n for n in lengths)
+    with pytest.raises(ValueError, match="Invalid encrypted format"):
+        decrypt(f"{nonce.hex()}:{tag.hex()}:{b'text'.hex()}")

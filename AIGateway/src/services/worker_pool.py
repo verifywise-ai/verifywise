@@ -62,14 +62,19 @@ def serve(
 ) -> None:
     """A worker process's loop: receive a payload, send ``(ok, value)``.
 
-    ``prepare`` runs before the worker reports ready. A job that raises, or whose
+    ``prepare`` runs before the worker reports ready; when it raises, the worker
+    ends and the pool tries again. A job that raises, or whose
     payload or answer cannot be pickled or unpickled here, is answered with
     ``(False, None)`` and the loop goes on.
     """
     # Ctrl-C reaches the whole process group; the parent stops its workers.
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     if prepare is not None:
-        prepare()
+        try:
+            prepare()
+        except Exception as e:  # its message and traceback could hold data
+            logger.error("Worker could not get ready: %s", type(e).__name__)
+            return
     conn.send(_READY)
     while True:
         try:
@@ -218,7 +223,7 @@ class WorkerPool:
             try:
                 worker = await loop.run_in_executor(self.threads, self._start_registered)
             except Exception as e:
-                logger.error("Could not start a worker (%s): %s", self.label, e)
+                logger.error("Could not start a worker (%s): %s %s", self.label, type(e).__name__, e)
                 await asyncio.sleep(self.respawn_delay())
                 continue
             if worker is not None:
