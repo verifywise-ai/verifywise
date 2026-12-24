@@ -827,7 +827,7 @@ def test_a_scan_that_ran_out_of_time_says_so(without_model, monkeypatch):
     (12, True), (5551234567, False), (None, True), ((1,), False),
 ])
 def test_which_keys_are_plain(key, plain):
-    assert lr._is_plain_key(key) is plain
+    assert lr.is_plain_key(key) is plain
 
 
 def test_placeholder_for():

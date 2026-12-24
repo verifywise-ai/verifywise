@@ -23,14 +23,27 @@ import re
 import secrets
 import sys
 import time
-from bisect import bisect_left, bisect_right
+from bisect import bisect_right
 from collections import Counter, OrderedDict
 from dataclasses import dataclass, replace
 from functools import lru_cache, partial
-from typing import Any, Callable, Iterable, NamedTuple, Optional, Sequence
+from typing import Any, Callable, Optional
 
 from services import guardrail_service
 from services.guardrail_service import Detection, GuardrailScanError
+from services.text_positions import (
+    CONTEXT_CHARS,
+    LONG_NUMBER_DIGITS,
+    MAX_ESCAPED,
+    Masked,
+    Reading,
+    digits_in,
+    is_only_placeholders,
+    is_plain_key,
+    names_a_secret,
+    not_on,
+    unique_names,
+)
 from services.worker_pool import Outcome, Worker, WorkerPool, serve, start_worker
 from utils.redaction import SECRET_STEPS, redact_secrets
 
@@ -59,7 +72,6 @@ CACHE_ENTRY_BYTES = 300  # about what an entry takes besides its text
 
 LOG_EVERY_SECONDS = 60.0
 MAX_DEPTH = 50
-MAX_ESCAPED = 3  # JSON in a string in JSON: how often a text is read with its escapes undone
 KEYS_SECONDS = 1.0  # for the organization's own rules on the keys of one request
 BUILD_INLINE = 2000  # fields of objects with checked keys, put together on the event loop
 YIELD_EVERY = 500  # texts handled before the event loop gets a turn
@@ -214,299 +226,6 @@ def _outside(text: str, detections: list[Detection], spans: list[tuple[int, int]
     return kept
 
 
-class _Reading:
-    """A text as it reads after some replacements, or with its escapes undone,
-    and where each character came from: the one at i stands for
-    [starts[i], ends[i]) of the text the reading began with."""
-
-    def __init__(self, text: str, starts: Sequence[int], ends: Sequence[int]):
-        self.text, self.starts, self.ends = text, starts, ends
-
-    @classmethod
-    def of(cls, text: str) -> "_Reading":
-        return cls(text, range(len(text)), range(1, len(text) + 1))
-
-    def find(self, start: int, end: int) -> tuple[int, int]:
-        """Where a part of the text the reading began with is now."""
-        return bisect_left(self.starts, start), bisect_left(self.starts, end)
-
-    def cut(self, start: int, end: int) -> "_Reading":
-        return _Reading(self.text[start:end], self.starts[start:end], self.ends[start:end])
-
-    def origin(self, start: int, end: int) -> tuple[int, int]:
-        return self.starts[start], self.ends[end - 1]
-
-    def replaced(self, spans: list[tuple[int, int, str]]) -> "_Reading":
-        """With each (start, end, new text) in place. Spans are in order, not
-        empty and do not overlap."""
-        parts: list[str] = []
-        starts: list[int] = []
-        ends: list[int] = []
-        pos = 0
-        for start, end, new in [*spans, (len(self.text), len(self.text), "")]:
-            parts += self.text[pos:start], new
-            starts.extend(self.starts[pos:start])
-            ends.extend(self.ends[pos:start])
-            if new:
-                came_from = self.origin(start, end)
-                starts.extend([came_from[0]] * len(new))
-                ends.extend([came_from[1]] * len(new))
-            pos = end
-        return _Reading("".join(parts), starts, ends)
-
-    def unescaped(self, placeholders: Optional[re.Pattern] = None) -> Optional["_Reading"]:
-        """With the escapes undone, valid JSON or not; None when there are none."""
-        spans = [(m.start(), m.end(), _unescape(m)) for m in _escapes(self.text, placeholders)]
-        return self.replaced(spans) if spans else None
-
-
-_ESCAPE = re.compile(
-    r"\\(?:u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|([\"\\/bfnrt]))"
-)
-_ESCAPED = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
-
-
-def _unescape(match: re.Match) -> str:
-    high, low, code, letter = match.groups()
-    if high:
-        return chr(0x10000 + ((int(high, 16) - 0xD800) << 10) + int(low, 16) - 0xDC00)
-    if code:
-        char = chr(int(code, 16))
-        # Half a pair is no character, and the engine cannot read it.
-        return "\ufffd" if "\ud800" <= char <= "\udfff" else char
-    return _ESCAPED.get(letter, letter)
-
-
-def _escapes(text: str, placeholders: Optional[re.Pattern]) -> list[re.Match]:
-    if "\\" not in text:
-        return []
-    return _not_on(placeholders, text, _ESCAPE.finditer(text))
-
-
-def _not_on(placeholders: Optional[re.Pattern], text: str, matches: Iterable[re.Match]) -> list[re.Match]:
-    """The matches that do not start on a placeholder."""
-    taken = [m.span() for m in placeholders.finditer(text)] if placeholders else []
-    starts = [start for start, _ in taken]
-
-    def on_placeholder(match: re.Match) -> bool:
-        i = bisect_right(starts, match.start()) - 1
-        return i >= 0 and match.start() < taken[i][1]
-
-    return [m for m in matches if not on_placeholder(m)]
-
-
-# Looks like a credential to every pattern that asks for that.
-_PROBE = "Aa1Aa1Aa1Aa1Aa1Aa1"
-
-
-def _names_a_secret(key: str) -> bool:
-    """Whether what stands under this key is a secret, whatever it looks like."""
-    return not redact_secrets(f"{key[-_CONTEXT_CHARS:]}: {_PROBE}").endswith(_PROBE)
-
-
-def _is_only_placeholders(text: str, placeholders: re.Pattern) -> bool:
-    return placeholders.fullmatch(text.strip()) is not None
-
-
-class _Box(NamedTuple):
-    """A part of a JSON text that may change: what a string or a number holds."""
-
-    start: int
-    end: int
-    depth: int  # how many strings it lies in
-    number: bool = False
-    secret: bool = False  # a key above it says so: all of it goes
-    plain_key: bool = False  # only the organization's own rules change it
-
-    def written(self, new: str) -> str:
-        new = json.dumps(new, ensure_ascii=False)
-        if not self.number:
-            new = new[1:-1]
-        for _ in range(self.depth):
-            new = json.dumps(new, ensure_ascii=False)[1:-1]
-        return new
-
-
-_JSON_TOKEN = re.compile(r'"((?:[^"\\]+|\\.)*)"(\s*:)?|[{}\[\]]|-?\d[\d.eE+-]*', re.DOTALL)
-
-
-class _Json:
-    """Where the values and keys of a JSON text are, those of JSON inside its
-    strings too."""
-
-    def __init__(self, placeholders: re.Pattern) -> None:
-        self._placeholders = placeholders
-        self.boxes: list[_Box] = []  # in the order of the text
-        self.objects: list[list[_Box]] = []  # the keys of each object
-
-    @classmethod
-    def of(cls, text: str, placeholders: re.Pattern) -> Optional["_Json"]:
-        found = cls(placeholders)
-        return found if found._read(_Reading.of(text), 0) else None
-
-    def _read(self, reading: _Reading, depth: int) -> bool:
-        text = reading.text
-        if text.lstrip()[:1] not in ("{", "["):
-            return False
-        try:
-            json.loads(text, strict=False)
-        except (ValueError, RecursionError):
-            return False
-        open_objects: list[tuple[list[_Box], bool]] = [([], False)]  # keys, under a secret's key
-        named = False  # the key before this value names a secret
-        for token in _JSON_TOKEN.finditer(text):
-            keys, secret = open_objects[-1]
-            if token[0] in ("{", "["):
-                open_objects.append(([], secret or named))
-                self.objects.append(open_objects[-1][0])
-            elif token[0] in ("}", "]"):
-                open_objects.pop()
-            elif token[1] is None:
-                self.boxes.append(_Box(*reading.origin(*token.span()), depth, number=True, secret=secret or named))
-            else:
-                self._read_string(reading, token, depth, keys, secret, named)
-                named = token[2] is not None and _names_a_secret(self._unescaped(reading, token).text)
-                continue
-            named = False
-        return True
-
-    @staticmethod
-    def _unescaped(reading: _Reading, token: re.Match) -> _Reading:
-        inner = reading.cut(*token.span(1))
-        return inner.unescaped() or inner
-
-    def _read_string(
-        self, reading: _Reading, token: re.Match, depth: int, keys: list[_Box], under_secret: bool, named: bool
-    ) -> None:
-        start, end = token.span(1)
-        box = _Box(reading.starts[start], reading.starts[end], depth)
-        is_key = token[2] is not None
-        plain = is_key and _is_plain_key(token[1])
-        if under_secret or named and not is_key:
-            hidden = _is_only_placeholders(self._unescaped(reading, token).text, self._placeholders)
-            box = box._replace(secret=not plain and not hidden)
-        box = box._replace(plain_key=plain)
-        if is_key:
-            keys.append(box)
-        elif not box.secret and depth + 1 < MAX_ESCAPED and self._read(self._unescaped(reading, token), depth + 1):
-            return  # what is in it has boxes of its own
-        self.boxes.append(box)
-
-
-class _Masked:
-    """A text and what is replaced in it. Everything that is not replaced comes
-    back as it was sent, character for character."""
-
-    def __init__(self, text: str, placeholders: re.Pattern):
-        self._text = text
-        self._placeholders = placeholders
-        self._edits: list[tuple[int, int, Optional[_Box], str]] = []
-        self._json = _Json.of(text, placeholders)
-        self.is_json = self._json is not None
-        self.reading = _Reading.of(text)
-        if self._json:
-            secret = [box for box in self._json.boxes if box.secret and box.start < box.end]
-            self._place([(box.start, box.end, box, "[redacted]") for box in secret])
-
-    def unescape(self) -> bool:
-        reading = self.reading.unescaped(self._placeholders)
-        if reading is None:
-            return False
-        self.reading = reading
-        return True
-
-    def plain_keys(self) -> list[tuple[int, int]]:
-        """Where the plain keys are in the current reading."""
-        return [self.reading.find(b.start, b.end) for b in self._json.boxes if b.plain_key] if self._json else []
-
-    def replace(self, spans: list[tuple[int, int, str]], plain_keys: bool = False) -> None:
-        """Replace parts of the current reading; in order, not overlapping.
-        plain_keys: also what lies on a plain key of JSON."""
-        if spans:
-            self._place(self._in_boxes(spans, plain_keys) if self._json else [(s, e, None, new) for s, e, new in spans])
-
-    def _place(self, placed: list[tuple[int, int, Optional[_Box], str]]) -> None:
-        if not placed:
-            return
-        for start, end, box, new in placed:
-            self._edits.append((*self.reading.origin(start, end), box, new))
-        self.reading = self.reading.replaced([(start, end, new) for start, end, _, new in placed])
-
-    def _in_boxes(self, spans: list[tuple[int, int, str]], plain_keys: bool) -> list[tuple[int, int, _Box, str]]:
-        """The spans cut at the borders of the values, so that JSON stays JSON:
-        whole numbers, whole escapes, and never a quote or comma."""
-        text = self.reading.text
-        boxes = [(*self.reading.find(b.start, b.end), b) for b in self._json.boxes if plain_keys or not b.plain_key]
-        box_starts = [b[0] for b in boxes]
-        escapes = [m.span() for m in _escapes(text, self._placeholders)]
-        escape_starts = [e[0] for e in escapes]
-
-        def widened(start: int, end: int) -> tuple[int, int]:
-            i = bisect_right(escape_starts, start) - 1
-            if i >= 0 and start < escapes[i][1]:
-                start = escapes[i][0]
-            i = bisect_left(escape_starts, end) - 1
-            if i >= 0 and end < escapes[i][1]:
-                end = escapes[i][1]
-            return start, end
-
-        placed: list[tuple[int, int, _Box, str]] = []
-        for start, end, new in spans:
-            start, end = widened(start, end)
-            i = max(0, bisect_right(box_starts, start) - 1)
-            while i < len(boxes) and boxes[i][0] < end:
-                box_start, box_end, box = boxes[i]
-                i += 1
-                a, b = max(start, box_start), min(end, box_end)
-                if a >= b or ((a, b) != (start, end) and not any(c.isalnum() for c in text[a:b])):
-                    continue
-                if box.number:
-                    a, b = box_start, box_end
-                if placed and a < placed[-1][1]:
-                    first = placed[-1]
-                    placed[-1] = (first[0], max(b, first[1]), first[2], first[3])
-                else:
-                    placed.append((a, b, box, new))
-        return placed
-
-    def result(self) -> str:
-        if not self._edits:
-            return self._text
-        # A later replacement covers an earlier one completely or not at all.
-        order = sorted(range(len(self._edits)), key=lambda i: (self._edits[i][0], -self._edits[i][1], -i))
-        kept: list[tuple[int, int, str]] = []
-        for i in order:
-            start, end, box, new = self._edits[i]
-            if not kept or start >= kept[-1][1]:
-                kept.append((start, end, box.written(new) if box else new))
-        if self._json:
-            kept = sorted([*kept, *self._key_numbers(kept)], key=lambda edit: edit[:2])
-        parts, pos = [], 0
-        for start, end, new in kept:
-            parts += self._text[pos:start], new
-            pos = end
-        parts.append(self._text[pos:])
-        return "".join(parts)
-
-    def _key_numbers(self, edits: list[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
-        """What to add to keys that became the same in one object."""
-        starts = [edit[0] for edit in edits]
-        added = []
-        for keys in self._json.objects:
-            names: list[tuple[str, bool]] = []
-            for key in keys:
-                parts, pos = [], key.start
-                for start, end, new in edits[bisect_left(starts, key.start) : bisect_left(starts, key.end)]:
-                    parts += self._text[pos:start], new
-                    pos = end
-                names.append(("".join([*parts, self._text[pos : key.end]]), bool(parts)))
-            if any(changed for _, changed in names):
-                for key, (name, _), unique in zip(keys, names, _unique(names)):
-                    if unique != name:
-                        added.append((key.end, key.end, unique[len(name) :]))
-        return added
-
-
 _VALUE_STARTS_AFTER = re.compile(r"[\s\"'=:]")
 _VALUE_GOES_ON = re.compile(r"(?!@)[^\s\"',;&]{0,200}?\w")
 # A key with a value redact_secrets sees only the first word of, or nothing: one
@@ -523,8 +242,8 @@ _TO_SPACE = re.compile(r"\S*")
 def _labelled_spans(text: str, placeholders: re.Pattern) -> list[tuple[int, int]]:
     spans = []
     word_end = 0  # of the last value without quotes: labels in it have the same end
-    for label in _not_on(placeholders, text, _LABEL.finditer(text)):
-        if not _names_a_secret(label[1]):
+    for label in not_on(placeholders, text, _LABEL.finditer(text)):
+        if not names_a_secret(label[1]):
             continue
         start = label.end()
         if label[2]:
@@ -537,7 +256,7 @@ def _labelled_spans(text: str, placeholders: re.Pattern) -> list[tuple[int, int]
             word_end = value.end()
             if not any(c.isalnum() for c in value[0]):
                 continue
-        if value[0].strip() and not _is_only_placeholders(value[0], placeholders):
+        if value[0].strip() and not is_only_placeholders(value[0], placeholders):
             spans.append(value.span())
     return spans
 
@@ -546,7 +265,7 @@ def _secret_spans(text: str, placeholders: re.Pattern) -> list[tuple[int, int, s
     """What redact_secrets replaces, and all of a quoted value. A placeholder
     that is a whole value ("password=<PERSON>") stays. One inside a longer
     secret goes with it, so no end of the secret is left."""
-    whole = _Reading.of(text)
+    whole = Reading.of(text)
     found = _labelled_spans(text, placeholders)
 
     def search(start: int, end: int, hidden: list[tuple[int, int]]) -> None:
@@ -584,7 +303,7 @@ def _secret_spans(text: str, placeholders: re.Pattern) -> list[tuple[int, int, s
 
 
 def _mask(
-    masked: _Masked, context: tuple[str, ...], rules: list[dict], settings: dict, placeholders: re.Pattern, deadline: float
+    masked: Masked, context: tuple[str, ...], rules: list[dict], settings: dict, placeholders: re.Pattern, deadline: float
 ) -> None:
     """Check the text as it reads now."""
     masked.replace(_secret_spans(masked.reading.text, placeholders))
@@ -624,8 +343,8 @@ def _redact(payload: tuple) -> Optional[str]:
         "<ENTITY_TYPE>", "[REDACTED]", "[redacted]", NOT_REDACTED,
     )
     placeholders = _placeholders(frozenset({*_engine_entities, *STANDARD_LIMITS, *named}), formats)
-    if any(_names_a_secret(name) for name in context):
-        return text if _is_only_placeholders(text, placeholders) else "[redacted]"
+    if any(names_a_secret(name) for name in context):
+        return text if is_only_placeholders(text, placeholders) else "[redacted]"
     check = partial(
         _mask,
         context=context,
@@ -635,14 +354,14 @@ def _redact(payload: tuple) -> Optional[str]:
         deadline=time.monotonic() + TEXT_SECONDS - STOP_EARLY_SECONDS,
     )
     try:
-        return _check_all_readings(_Masked(text, placeholders), check)
+        return _check_all_readings(Masked(text, placeholders), check)
     except GuardrailScanError as e:
         if e.too_long:
             return _OUT_OF_TIME
         raise
 
 
-def _check_all_readings(masked: _Masked, check: Callable[[_Masked], None]) -> str:
+def _check_all_readings(masked: Masked, check: Callable[[Masked], None]) -> str:
     # In valid JSON only the undone escapes say what a value is.
     readings = int(masked.is_json and masked.unescape())
     check(masked)
@@ -827,16 +546,9 @@ _MEDIA_PARTS = frozenset({
 # What providers use for ids and function names. Names a person could be in go
 # through the scan instead.
 _IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,127}")
-_LONG_NUMBER_DIGITS = 7  # shorter ones are no phone, card or id number
-_PLAIN_KEY = re.compile(r"[A-Za-z0-9_.-]{1,64}")
-_CONTEXT_CHARS = 64  # of a field's name, from each end
 # Digits with nothing but separators between them, as in 212-555-0123. Ids are
 # full of single digits between letters, and those say nothing.
-_LONG_NUMBER_IN_ID = re.compile(r"\d(?:[_.-]?\d){%d}" % (_LONG_NUMBER_DIGITS - 1))
-
-
-def _digits(text: str) -> int:
-    return sum(c.isdigit() for c in text)
+_LONG_NUMBER_IN_ID = re.compile(r"\d(?:[_.-]?\d){%d}" % (LONG_NUMBER_DIGITS - 1))
 
 
 def _is_id(value: str) -> bool:
@@ -847,44 +559,15 @@ def _is_id(value: str) -> bool:
     )
 
 
-def _is_plain_key(key: Any) -> bool:
-    """A field name rather than data. Digits count wherever they are, so that
-    536-90-4399 is not one; nor is a name without a letter, such as 10.1.2.3."""
-    if not isinstance(key, str):
-        return key is None or isinstance(key, (bool, int, float)) and _digits(str(key)) < _LONG_NUMBER_DIGITS
-    return (
-        _PLAIN_KEY.fullmatch(key) is not None
-        and _digits(key) < _LONG_NUMBER_DIGITS
-        and (key.isdigit() or any(c.isalpha() for c in key))
-        and redact_secrets(key) == key
-    )
-
-
 def _field_name(key: Any) -> tuple[str, ...]:
     if not isinstance(key, str) or not key:
         return ()
-    return (key if len(key) <= 2 * _CONTEXT_CHARS else f"{key[:_CONTEXT_CHARS]} {key[-_CONTEXT_CHARS:]}",)
-
-
-def _unique(names: list[tuple[Any, bool]]) -> list[Any]:
-    """The names, numbered where one that was changed (True) is taken already."""
-    taken = {name for name, changed in names if not changed}
-    last: Counter = Counter()
-    unique = []
-    for name, changed in names:
-        new = name
-        if changed:
-            while new in taken:
-                last[name] = max(last[name], 1) + 1
-                new = f"{name} {last[name]}"
-            taken.add(new)
-        unique.append(new)
-    return unique
+    return (key if len(key) <= 2 * CONTEXT_CHARS else f"{key[:CONTEXT_CHARS]} {key[-CONTEXT_CHARS:]}",)
 
 
 def _with_unique_keys(fields: list[list]) -> dict:
     """The object of [key, value, key as sent] fields."""
-    keys = _unique([(key, type(key) is not type(sent) or key != sent) for key, _, sent in fields])
+    keys = unique_names([(key, type(key) is not type(sent) or key != sent) for key, _, sent in fields])
     return {key: value for key, (_, value, _) in zip(keys, fields)}
 
 
@@ -928,7 +611,7 @@ class _Copy:
     def _key_stays(self, key: Any) -> bool:
         """A plain key that none of the organization's own rules matches. One that
         could not be checked here goes to the worker like any other text."""
-        if not _is_plain_key(key):
+        if not is_plain_key(key):
             return False
         if not self._own_rules:
             return True
@@ -999,7 +682,7 @@ class _Copy:
             self.text(into, at, value, context)
         elif isinstance(value, (int, float)):
             written = str(value)
-            if _digits(written) < _LONG_NUMBER_DIGITS and not any(_names_a_secret(name) for name in context):
+            if digits_in(written) < LONG_NUMBER_DIGITS and not any(names_a_secret(name) for name in context):
                 into[at] = value
             else:
                 self.slots.append(_Slot(into, at, written, context, number=value))
