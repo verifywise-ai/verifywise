@@ -38,6 +38,7 @@ from services.proxy_service import (
     log_spend,
     run_guardrails,
     get_guardrail_config,
+    prompt_text_hidden,
 )
 from services.detached import finish_detached as _finish_detached, start_detached
 from services.detached import wait_for_stream_accounting  # noqa: F401 (app.py)
@@ -49,13 +50,15 @@ from services.cost_service import (
 )
 from services.llm_service import chat_completion, embedding, is_provider_timeout, stream_chat_completion
 from services.log_redaction import PendingRedaction
+from services.prompt_errors import PromptRoute, key_organization
 from services.prompt_log import NOTHING_LOGGED, PromptLog
 from utils.agent_run_id import extract_run_id
+from utils.error_text import error_for_log
 from utils.vertex import VertexRequestError, check_embedding_input, check_messages
 
 logger = logging.getLogger("uvicorn")
 
-router = APIRouter()
+router = APIRouter(route_class=PromptRoute)
 
 MAX_FALLBACK_DEPTH = 3
 
@@ -375,9 +378,11 @@ async def _extract_virtual_key(request: Request) -> dict:
     token = auth[7:].strip()
     lookup_cache.begin_request()
     try:
-        return await authenticate_virtual_key(token)
+        vk = await authenticate_virtual_key(token)
     except ValueError as e:
         raise HTTPException(status_code=401, detail=str(e))
+    key_organization.set(vk["organization_id"])
+    return vk
 
 
 # ─── Chat Completions ────────────────────────────────────────────────────────
@@ -590,6 +595,7 @@ async def _handle_completion(
                 total_tokens=usage.get("total_tokens", 0),
                 cost_usd=cost,
                 ttl_seconds=endpoint.get("cache_ttl_seconds", 14400),
+                prompt_kept=log.ref is not None,
             )
 
         return JSONResponse(content=result, headers={"x-vw-cache": "MISS" if _prompt_hash else "DISABLED"})
@@ -628,7 +634,8 @@ async def _handle_completion(
                     capture_response=capture_response,
                 )
 
-        logger.error(f"LLM provider error: {e}")
+        about = error_for_log(e, log.ref is not None, organization_id=org_id, endpoint_id=endpoint["id"])
+        logger.error(f"LLM provider error: {about}")
         if timed_out:
             raise HTTPException(status_code=504, detail="LLM provider timed out")
         raise HTTPException(status_code=502, detail="LLM provider request failed")
@@ -678,6 +685,9 @@ async def _handle_stream(
     """Streaming completion — returns SSE response."""
     started = False
 
+    def about(error: Exception) -> str:
+        return error_for_log(error, log.ref is not None, organization_id=org_id, endpoint_id=endpoint["id"])
+
     async def _account(
         completed: bool, failed: bool, billed: bool, acc: list[str], streamed_tool_calls: dict,
         total_prompt: int, total_completion: int, total_cost: float, final_model: str,
@@ -701,7 +711,7 @@ async def _handle_stream(
                 total_prompt = usage["prompt_tokens"]
                 total_completion = usage["completion_tokens"]
             except Exception as estimate_err:
-                logger.warning(f"Could not estimate the cost of a cut-off stream: {estimate_err}")
+                logger.warning(f"Could not estimate the cost of a cut-off stream: {about(estimate_err)}")
             if endpoint.get("api_base"):
                 total_cost = 0.0  # a custom server is never priced
             logger.info(
@@ -807,12 +817,12 @@ async def _handle_stream(
                     except Exception as parse_err:
                         # This side path only feeds the spend log and usage;
                         # a chunk it cannot read must never end the client's stream.
-                        logger.debug(f"Could not parse stream chunk for logging: {parse_err}")
+                        logger.debug(f"Could not parse stream chunk for logging: {about(parse_err)}")
             completed = True
 
         except Exception as e:
             failed = True
-            logger.error(f"Stream error: {e}")
+            logger.error(f"Stream error: {about(e)}")
             yield f"data: {json.dumps({'error': 'LLM provider stream failed'})}\n\n"
         finally:
             await _finish_detached(_account(
@@ -1032,7 +1042,10 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
             metadata=_spend_metadata(vk, failed_metadata),
             agent_run_id=agent_run_id,
         )
-        logger.error(f"Embedding error: {e}")
+        about = error_for_log(
+            e, await prompt_text_hidden(org_id), organization_id=org_id, endpoint_id=endpoint["id"],
+        )
+        logger.error(f"Embedding error: {about}")
         if timed_out:
             raise HTTPException(status_code=504, detail="Embedding request timed out")
         raise HTTPException(status_code=502, detail="Embedding request failed")

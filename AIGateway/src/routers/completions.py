@@ -15,6 +15,8 @@ from services.llm_service import (
     embedding,
     stream_chat_completion,
 )
+from services.prompt_errors import without_error_text
+from utils.error_text import ErrorWithoutText, error_type
 from utils.redaction import redact_secrets
 from utils.vertex import VertexConfigError
 
@@ -65,13 +67,10 @@ def _provider_error(failure: ProviderCallError, api_key: str) -> JSONResponse:
     """
     exc = failure.cause
     status = getattr(exc, "status_code", None)
-    # No traceback: the exception text can carry the key; log it redacted instead
-    logger.warning(
-        "Provider call failed: %s (%s): %s",
-        type(exc).__name__,
-        status,
-        redact_secrets(str(exc), api_key)[:ERROR_MESSAGE_LIMIT],
-    )
+    # Neither text nor traceback: they can hold the key, and quote the prompt of an
+    # organization that keeps it in the restricted store. Which one it is, is not
+    # known here.
+    logger.warning("Provider call failed: %s", error_type(exc))
     # LiteLLM's exceptions don't share one base class (most derive from the openai package's)
     if type(exc).__module__ == litellm.exceptions.__name__:
         message = redact_secrets(str(exc), api_key)[:ERROR_MESSAGE_LIMIT]
@@ -147,13 +146,13 @@ async def chat_completions(request: Request, body: CompletionRequest):
 
     if body.stream:
         return StreamingResponse(
-            stream_chat_completion(
+            without_error_text(None, stream_chat_completion(
                 model=body.model,
                 messages=body.messages,
                 api_key=api_key,
                 extra_params=body.extra_params,
                 **kwargs,
-            ),
+            )),
             media_type="text/event-stream",
         )
 
@@ -188,6 +187,9 @@ async def embeddings(request: Request, body: EmbeddingRequest):
         )
     except VertexConfigError as error:
         return _provider_error(ProviderCallError(error), api_key)
+    except Exception as error:
+        failed = ErrorWithoutText(error)  # as for a stream
+    raise failed  # outside the except block, which would make it the context
 
 
 @router.post("/v1/cost-estimate")

@@ -714,6 +714,8 @@ def _redact(payload: tuple) -> Optional[str]:
     text that holds any is checked with and without them, and what either finds
     goes. It is returned without them. Only the logged copy goes through here."""
     text, context, rules, settings = payload
+    # Only organizations with the store on have text redacted: the scan logs none.
+    settings = {**settings, "store_raw_prompts": True}
     context = tuple(reading for name in context for reading in both_readings(name))
     if _engine_entities is None:
         raise GuardrailScanError("PII engine not available", pii_unavailable=True)

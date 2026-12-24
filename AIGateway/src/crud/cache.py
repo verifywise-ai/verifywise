@@ -66,6 +66,7 @@ async def store_cached_response(
                      :prompt_tokens, :completion_tokens, :total_tokens, :cost_usd,
                      :ttl_seconds, :expires_at, 0, NOW())
                 ON CONFLICT (organization_id, endpoint_id, prompt_hash) DO UPDATE SET
+                    prompt_preview = EXCLUDED.prompt_preview,
                     response_body = EXCLUDED.response_body,
                     prompt_tokens = EXCLUDED.prompt_tokens,
                     completion_tokens = EXCLUDED.completion_tokens,

@@ -40,6 +40,7 @@ from services.proxy_service import (
     spend_params,
 )
 from services.spend_quota import active_quota_tiers, reconcile_org_quota
+from utils.error_text import error_for_log
 from utils.pg_text import error_name
 
 logger = logging.getLogger("uvicorn")
@@ -227,7 +228,10 @@ async def write(batch: list[Settlement]) -> None:
                 settlement.spend["organization_id"], settlement.estimated_cost, settlement.spend["cost_usd"],
             )
         except Exception as e:
-            logger.error(f"Failed to settle the budget of a call: {e}")
+            spend = settlement.spend
+            kept = bool((spend.get("metadata") or {}).get("raw_prompt_ref"))
+            about = error_for_log(e, kept, organization_id=spend["organization_id"])
+            logger.error(f"Failed to settle the budget of a call: {about}")
 
 
 async def _write_together(batch: list[Settlement]) -> None:

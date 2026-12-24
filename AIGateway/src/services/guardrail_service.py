@@ -16,6 +16,8 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Iterator
 
+from utils.error_text import error_for_log
+
 logger = logging.getLogger(__name__)
 
 SCAN_THREAD_PREFIX = "guardrail-scan"
@@ -138,6 +140,7 @@ def _iter_windowed(compiled: re.Pattern, text: str, deadline: float) -> Iterator
 
 def _run_regex_safe(
     compiled: re.Pattern, text: str, strict: bool = False, deadline: float | None = None,
+    hide_text: bool = False,
 ) -> list[TextMatch]:
     """Run regex with length guard against ReDoS. Zero-length matches are
     kept (a lookahead-only pattern matches that way); masking ignores them.
@@ -146,7 +149,8 @@ def _run_regex_safe(
     and a regex error returns no matches; ScanTimeout is raised at the deadline
     (REGEX_SCAN_SECONDS from now when not given). strict: the text is scanned in one
     run (the caller bounds its length, see
-    mcp_guardrail_service.mask_tool_arguments) and a regex error propagates."""
+    mcp_guardrail_service.mask_tool_arguments) and a regex error propagates.
+    hide_text: see _hides_text."""
     if deadline is None:
         deadline = time.monotonic() + REGEX_SCAN_SECONDS
     try:
@@ -157,8 +161,14 @@ def _run_regex_safe(
     except Exception as e:
         if strict:
             raise
-        logger.warning(f"Regex execution failed: {e}")
+        logger.warning(f"Regex execution failed: {error_for_log(e, hide_text)}")
         return []
+
+
+def _hides_text(settings: dict) -> bool:
+    """Whether a log line may not say what an error says, as it can quote the
+    text: the organization keeps its original prompts in the restricted store."""
+    return bool(settings.get("store_raw_prompts"))
 
 
 def _merge_spans(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -241,7 +251,7 @@ def _scan_pii(
         except PiiTextTooLong as e:
             # Refused whatever pii_on_error says: that setting is for a scanner
             # that fails, and here the caller chose the text.
-            logger.warning(f"PII scan refused: {e}")
+            logger.warning(f"PII scan refused: {error_for_log(e, _hides_text(settings))}")
             detections.append(
                 Detection(
                     guardrail_id=rule.get("id"),
@@ -257,7 +267,7 @@ def _scan_pii(
             )
             break
         except Exception as e:
-            logger.error(f"Presidio analysis failed: {e}")
+            logger.error(f"Presidio analysis failed: {error_for_log(e, _hides_text(settings))}")
             if settings.get("pii_on_error", "block") == "block":
                 detections.append(
                     Detection(
@@ -338,7 +348,9 @@ def _scan_content_filter(
                     )
                 continue
 
-            matches = _run_regex_safe(compiled, text, strict=strict, deadline=deadline)
+            matches = _run_regex_safe(
+                compiled, text, strict=strict, deadline=deadline, hide_text=_hides_text(settings),
+            )
             for m in matches:
                 detections.append(
                     Detection(
@@ -372,7 +384,7 @@ def _scan_content_filter(
             break
 
         except Exception as e:
-            logger.warning(f"Content filter rule '{rule_name}' failed: {e}")
+            logger.warning(f"Content filter rule '{rule_name}' failed: {error_for_log(e, _hides_text(settings))}")
             if settings.get("content_filter_on_error", "allow") == "block":
                 detections.append(
                     Detection(

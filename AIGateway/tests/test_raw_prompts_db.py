@@ -8,13 +8,19 @@ That needs a role that may create databases and nobody else connected to it.
 """
 
 import asyncio
+import base64
+import hashlib
 import importlib.util
+import json
 import os
+import socket
 import subprocess
 import sys
+import threading
 import uuid
 from contextlib import asynccontextmanager
 from datetime import timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -85,7 +91,7 @@ async def conn(copy):
 
 
 @asynccontextmanager
-async def _get_db_on(database):
+async def _get_db_on(database, **options):
     """A replacement for database.db.get_db that connects to the given database."""
     from sqlalchemy.engine import URL
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -100,6 +106,7 @@ async def _get_db_on(database):
             database=database,
         ),
         connect_args={"server_settings": {"search_path": "verifywise"}},
+        **options,
     )
     session = async_sessionmaker(engine, expire_on_commit=False)
 
@@ -657,3 +664,369 @@ async def test_a_lock_and_a_lost_connection_delay_only_their_organization(conn, 
     await _all_written(writer)
     assert await conn.fetchval("SELECT count(*) FROM ai_gateway_raw_prompts WHERE organization_id = $1", org) == 1
     assert (await _not_stored(conn, org))[0] == 0
+
+
+# ─── The other places a prompt reaches ───────────────────────────────────────
+
+async def test_the_error_of_a_failed_insert_does_not_hold_the_values(copy):
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+
+    import database.db as db
+
+    shown = []
+    for hidden in (True, False):
+        async with _get_db_on(copy, hide_parameters=hidden and db.engine.sync_engine.hide_parameters) as get_db:
+            with pytest.raises(DBAPIError) as failed:
+                async with get_db() as session:
+                    await session.execute(
+                        text("INSERT INTO ai_gateway_guardrail_logs (organization_id, guardrail_type, matched_text) "
+                             "VALUES (1, NULL, :matched)"), {"matched": "Joanna Doe"})
+        shown.append(str(failed.value).split("[SQL:")[1])
+    assert "Joanna" not in shown[0] and "Joanna" in shown[1]
+
+
+async def test_storing_over_a_cache_entry_replaces_its_preview(conn, copy, monkeypatch):
+    import crud.cache as cache
+    from services import cache_service
+
+    org = await _org(conn)
+    async with _get_db_on(copy) as get_db:
+        monkeypatch.setattr(cache, "get_db", get_db)
+        previews = []
+        for kept in (False, True, False):
+            await cache_service.store_in_cache(
+                organization_id=org, endpoint_id=await _endpoint(conn, org, "ok", "http://localhost:1/v1"),
+                prompt_hash="h" * 64, model="m", messages=[{"role": "user", "content": "for Joanna"}],
+                response_body="{}", prompt_tokens=1, completion_tokens=1, total_tokens=2, cost_usd=0.1,
+                ttl_seconds=60, prompt_kept=kept,
+            )
+            previews.append(await conn.fetchval("SELECT prompt_preview FROM ai_gateway_cache WHERE organization_id = $1", org))
+    assert previews == ["for Joanna", "", "for Joanna"]
+
+
+# The search: a gateway process on a copy of the database, a provider that quotes
+# the prompt when it refuses it, and everything the gateway then left behind.
+
+INTERNAL_KEY = "search-test-internal-key"
+PROMPT_KEY = base64.b64encode(bytes(range(32))).decode()
+# What must not be found, for the organization with the store on. The other one,
+# without it, is the control: the same search finds its values.
+KEPT = ("Margaret Holloway", "m.holloway77@example.org", "4111 1111 1111 1111", "sk-proj-Ab3dEf6hIj9kLm2nOp5qRs8t")
+OPEN = ("Jennifer Whitfield", "j.whitfield31@example.org", "5555 5555 5555 4444", "sk-proj-Zy8xWv5uTs2rQp9oNm6lKj3h")
+REFUSED, BROKEN = "refuse", "break"  # models of the provider
+GATEWAY = """
+import json, logging, sys
+import uvicorn
+
+class Line(logging.Formatter):
+    def format(self, record):
+        return "LOG " + json.dumps([record.name, record.levelname, super().format(record)])
+
+handler = logging.StreamHandler()
+handler.setFormatter(Line())
+logging.basicConfig(level=logging.DEBUG, handlers=[handler])
+logging.getLogger("sqlalchemy").setLevel(logging.DEBUG)  # it sets itself to WARNING
+from app import app
+for name in ("LiteLLM", "LiteLLM Proxy", "LiteLLM Router"):
+    logging.getLogger(name).handlers.clear()  # prints each line a second time, without its logger
+uvicorn.run(app, host="127.0.0.1", port=int(sys.argv[1]), log_config=None, log_level="debug")
+"""
+# Libraries that print the requests they send at DEBUG, by themselves. Nothing
+# in the gateway turns that on (see LIBRARY_LOGGERS in the test).
+LIBRARY_LOGGERS = ("openai", "LiteLLM")
+
+
+def _prompt(values, start="Write to"):
+    name, email, card, key = values
+    return f"{start} {name} at {email}, the card is {card} and the api key is {key}."
+
+
+class _Provider(BaseHTTPRequestHandler):
+    """An OpenAI-compatible server."""
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        prompt = json.dumps(body.get("messages") or body.get("input"))
+        if REFUSED in body["model"]:
+            return self._answer(400, {"error": {"message": f"cannot process {prompt}", "type": "invalid_request_error"}})
+        if self.path.endswith("/embeddings"):
+            return self._answer(200, {
+                "object": "list", "model": "m", "data": [{"object": "embedding", "index": 0, "embedding": [0.1]}],
+                "usage": {"prompt_tokens": 1, "total_tokens": 1}})
+        usage = {"prompt_tokens": 9, "completion_tokens": 1, "total_tokens": 10}
+        common = {"id": "c", "created": 1, "model": "m"}
+        if not body.get("stream"):
+            return self._answer(200, {
+                **common, "object": "chat.completion", "usage": usage, "choices": [
+                    {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "Hello"}}]})
+        chunk = {**common, "object": "chat.completion.chunk",
+                 "choices": [{"index": 0, "delta": {"role": "assistant", "content": "Hello"}, "finish_reason": None}]}
+        last = {"error": {"message": f"cannot go on with {prompt}"}} if BROKEN in body["model"] else {
+            **chunk, "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}], "usage": usage}
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        self.wfile.write(f"data: {json.dumps(chunk)}\n\ndata: {json.dumps(last)}\n\ndata: [DONE]\n\n".encode())
+
+    def _answer(self, status, body):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *_args):
+        pass
+
+
+@pytest.fixture
+def provider():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Provider)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/v1"
+    server.shutdown()
+    server.server_close()
+
+
+async def _endpoint(conn, org, slug, api_base, **values):
+    found = await conn.fetchval("SELECT id FROM ai_gateway_endpoints WHERE organization_id = $1 AND slug = $2", org, slug)
+    if found:
+        return found
+    from utils.encryption import encrypt
+
+    key = await conn.fetchval(
+        "INSERT INTO ai_gateway_api_keys (organization_id, key_name, provider, encrypted_key, api_base) "
+        "VALUES ($1, $2, 'custom', $3, $4) RETURNING id", org, slug, encrypt("provider-key"), api_base)
+    row = {"organization_id": org, "display_name": slug, "slug": slug, "provider": "custom", "model": slug,
+           "api_key_id": key, "cache_enabled": slug == "ok", **values}
+    return await conn.fetchval(
+        f"INSERT INTO ai_gateway_endpoints ({', '.join(row)}) "
+        f"VALUES ({', '.join(f'${i}' for i in range(1, len(row) + 1))}) RETURNING id", *row.values())
+
+
+async def _organization_with_traffic(conn, provider, stored):
+    """Its id and virtual key: endpoints for each answer of the provider, one with
+    a prompt template, and rules that only watch or block."""
+    org = await _org(conn)
+    await conn.execute(
+        "INSERT INTO ai_gateway_guardrail_settings (organization_id, store_raw_prompts, log_request_body, "
+        "log_response_body) VALUES ($1, $2, true, true)", org, stored)
+    for slug in ("ok", REFUSED, BROKEN):
+        await _endpoint(conn, org, slug, provider)
+    prompt = await conn.fetchval(
+        "INSERT INTO ai_gateway_prompts (organization_id, slug, name) VALUES ($1, 'p', 'p') RETURNING id", org)
+    await conn.execute(
+        "INSERT INTO ai_gateway_prompt_versions (prompt_id, organization_id, version, content, status) "
+        "VALUES ($1, $2, 1, $3, 'published')", prompt, org,
+        json.dumps([{"role": "system", "content": "The customer: {{who}}"}]))
+    await _endpoint(conn, org, "template", provider, prompt_id=prompt)
+    for kind, name, action, config in (
+        ("pii", "people", "allow", {"entities": {e: "allow" for e in ("PERSON", "EMAIL_ADDRESS", "CREDIT_CARD")}}),
+        ("content_filter", "keys", "allow", {"type": "regex", "pattern": "sk-proj-[A-Za-z0-9]+"}),
+        ("content_filter", "forbidden", "block", {"type": "regex", "pattern": "Forbidden: .+"}),
+    ):
+        await conn.execute(
+            "INSERT INTO ai_gateway_guardrails (organization_id, guardrail_type, name, action, scope, is_active, config) "
+            "VALUES ($1, $2, $3, $4, 'input', true, $5)", org, kind, name, action, json.dumps(config))
+    token = f"sk-vw-{uuid.uuid4().hex}"
+    await conn.execute(
+        "INSERT INTO ai_gateway_virtual_keys (organization_id, key_hash, key_prefix, name, is_active) "
+        "VALUES ($1, $2, 'sk-vw-', 'k', true)", org, hashlib.sha256(token.encode()).hexdigest())
+    return org, token
+
+
+@asynccontextmanager
+async def _gateway(database, output):
+    """A gateway process and a client for it; all it prints goes to output."""
+    import httpx
+
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    env = {
+        **os.environ, "DB_NAME": database, "PYTHONPATH": os.pathsep.join([str(SRC), os.getenv("PYTHONPATH", "")]),
+        "AI_GATEWAY_INTERNAL_KEY": INTERNAL_KEY, "RAW_PROMPT_ENCRYPTION_KEY": PROMPT_KEY,
+        # Nothing else may be reached: no Redis, no backend, no exporter.
+        "REDIS_URL": "redis://127.0.0.1:1/0", "EXPRESS_BACKEND_URL": "http://127.0.0.1:1",
+        "BACKEND_URL": "http://127.0.0.1:1", "OTEL_ENABLED": "false", "LOG_SEAL_ANCHOR_DATABASE_URL": "",
+    }
+    with open(output, "wb") as out:
+        process = subprocess.Popen(
+            [sys.executable, "-c", GATEWAY, str(port)], cwd=SRC, env=env, stdout=out, stderr=out)
+        try:
+            async with httpx.AsyncClient(
+                base_url=f"http://127.0.0.1:{port}", timeout=90,
+                limits=httpx.Limits(max_keepalive_connections=0),  # a cut-off answer ends its connection
+            ) as client:
+                async with asyncio.timeout(90):
+                    while True:
+                        assert process.poll() is None, "the gateway did not start"
+                        try:
+                            await client.get("/health")
+                            break
+                        except httpx.TransportError:
+                            await asyncio.sleep(0.2)
+                yield client
+            # A stop writes what still waits.
+            process.terminate()
+            await asyncio.to_thread(process.wait, 60)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+
+async def _send(client, call, body, org, token):
+    """The status of a call, 0 if it was cut off before one; a stream is read to its end."""
+    import httpx
+
+    if call == "/v1":
+        path, headers = "/v1/chat/completions", {"authorization": f"Bearer {token}"}
+        body = {"model": body.pop("endpoint_slug"), **body}
+        if "input" in body:
+            path = "/v1/embeddings"
+    else:
+        path = "/internal/chat" + ("/stream" if body.pop("stream", False) else "")
+        path = "/internal/embeddings" if "input" in body else path
+        headers = {"x-internal-key": INTERNAL_KEY, "x-organization-id": str(org), "x-user-id": "1", "x-role": "Admin"}
+    status = 0
+    try:
+        async with client.stream("POST", path, json=body, headers=headers) as response:
+            status = response.status_code
+            await response.aread()
+    except httpx.TransportError:
+        pass  # cut off: the provider failed after the answer had begun
+    return status
+
+
+async def _all_calls(client, org, token, values):
+    """Every kind of call once, each with all four values. The statuses."""
+    user = [{"role": "user", "content": _prompt(values)}]
+    forbidden = [{"role": "user", "content": _prompt(values, "Forbidden: write to")}]
+    statuses = {}
+    for call in ("/v1", "in-app"):
+        for name, body in {
+            "answered": {"endpoint_slug": "ok", "messages": user},
+            "from the cache": {"endpoint_slug": "ok", "messages": user},
+            "refused": {"endpoint_slug": REFUSED, "messages": user},
+            "blocked": {"endpoint_slug": "ok", "messages": forbidden},
+            "streamed": {"endpoint_slug": "ok", "messages": user, "stream": True},
+            "stream refused": {"endpoint_slug": REFUSED, "messages": user, "stream": True},
+            "stream broken": {"endpoint_slug": BROKEN, "messages": user, "stream": True},
+            "embedded": {"endpoint_slug": "ok", "input": _prompt(values)},
+            "embedding refused": {"endpoint_slug": REFUSED, "input": _prompt(values)},
+            "template": {"endpoint_slug": "template", "messages": user,
+                         "metadata": {"variables": {"who": _prompt(values)}}},
+        }.items():
+            statuses[call, name] = await _send(client, call, dict(body), org, token)
+    return statuses
+
+
+async def _tables(conn):
+    return [r["table_name"] for r in await conn.fetch(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'verifywise' "
+        "AND table_type = 'BASE TABLE' AND table_name LIKE 'ai\\_gateway\\_%' ORDER BY 1")]
+
+
+def _found(text, values):
+    """Which of the values are in a text, whatever their case; of the name and
+    the card also a part."""
+    name, email, card, key = values
+    parts = {name: [name, *name.split()], email: [email], key: [key],
+             card: [card, card.replace(" ", ""), card.replace(" ", "-")]}
+    return {value for value, forms in parts.items() if any(form.lower() in text.lower() for form in forms)}
+
+
+async def _search(conn, values):
+    """{(table, column): values found} in every column of every gateway table."""
+    found = {}
+    for table in await _tables(conn):
+        for row in await conn.fetch(f'SELECT to_jsonb(t)::text AS row FROM "{table}" t'):
+            for column, value in json.loads(row["row"]).items():
+                if values_in := _found(json.dumps(value, ensure_ascii=False), values):
+                    found.setdefault((table, column), set()).update(values_in)
+    return found
+
+
+SERVERS = Path(__file__).resolve().parents[2] / "Servers"
+SIEM_EVENTS = """
+const { buildEvent } = require("./services/siemExport/events");
+const rows = JSON.parse(require("fs").readFileSync(0, "utf8"));
+for (const [source, row] of rows)
+  console.log(buildEvent(source, row, { deployment: "test", includePrompts: true }));
+"""
+
+
+async def _siem_events(conn, org):
+    """What the SIEM export sends of an organization's rows, prompts included."""
+    rows = []
+    for source, table in (("gateway_call", "ai_gateway_spend_logs"), ("guardrail_decision", "ai_gateway_guardrail_logs")):
+        rows += [[source, json.loads(r["row"])] for r in await conn.fetch(
+            f"SELECT to_jsonb(t)::text AS row FROM {table} t WHERE organization_id = $1", org)]
+    done = await asyncio.to_thread(
+        subprocess.run, ["node", "-r", "ts-node/register/transpile-only", "-e", SIEM_EVENTS],
+        cwd=SERVERS, input=json.dumps(rows), capture_output=True, text=True)
+    assert done.returncode == 0, "building the SIEM events failed"
+    assert len(done.stdout.splitlines()) == len(rows)
+    return done.stdout
+
+
+async def test_no_prompt_text_is_found_anywhere_else(conn, copy, provider, tmp_path, monkeypatch):
+    from config import settings
+    from services.raw_prompt_crypto import open_sealed
+
+    org, token = await _organization_with_traffic(conn, provider, stored=True)
+    control, control_token = await _organization_with_traffic(conn, provider, stored=False)
+
+    # The search finds a value wherever it is planted.
+    planted = conn.transaction()
+    await planted.start()
+    await conn.execute(
+        "INSERT INTO ai_gateway_spend_logs (organization_id, model, provider, metadata, error_message) "
+        "VALUES ($1, 'm', 'p', $2, $3)", org, json.dumps({"a": [{"b": _prompt(KEPT)}]}), KEPT[2].replace(" ", ""))
+    assert await _search(conn, KEPT) == {
+        ("ai_gateway_spend_logs", "metadata"): set(KEPT), ("ai_gateway_spend_logs", "error_message"): {KEPT[2]},
+    }
+    await planted.rollback()
+
+    output = tmp_path / "gateway.log"
+    async with _gateway(copy, output) as client:
+        for who in ((org, token, KEPT), (control, control_token, OPEN)):
+            statuses = await _all_calls(client, *who)
+            for (call, name), status in statuses.items():
+                expected = {"refused": 502, "embedding refused": 502, "blocked": 400}.get(name, 200)
+                assert status == expected or (status == 0 and name.startswith("stream ")), (call, name, status)
+
+    # The tables: nothing of the one, and all of the other.
+    assert await _search(conn, KEPT) == {}
+    control_found = await _search(conn, OPEN)
+    for place in (("ai_gateway_spend_logs", "request_messages"), ("ai_gateway_guardrail_logs", "matched_text"),
+                  ("ai_gateway_cache", "prompt_preview")):
+        assert control_found[place] == set(OPEN), place
+
+    # The application log, with what uvicorn and the worker processes print.
+    lines = output.read_text(errors="replace").splitlines()
+    records = [json.loads(line[4:]) if line.startswith("LOG ") else ["", "", line] for line in lines]
+    ours = [r for r in records if not r[0].startswith(LIBRARY_LOGGERS)]
+    leaks = {(name, level) for name, level, said in ours if _found(said, KEPT)}
+    assert leaks == set()
+    assert {value for r in ours for value in _found(r[2], OPEN)} == set(OPEN)
+    # What the libraries print is at DEBUG only: no deployment logs that.
+    assert {level for name, level, said in records if name.startswith(LIBRARY_LOGGERS) and _found(said, KEPT)} <= {"DEBUG"}
+    assert {"sqlalchemy.engine.Engine", "httpcore.http11", "presidio-analyzer"} <= {r[0] for r in records}
+
+    # The SIEM events.
+    assert _found(await _siem_events(conn, org), KEPT) == set()
+    # The export masks keys itself, whatever the store.
+    assert _found(await _siem_events(conn, control), OPEN) == set(OPEN[:3])
+
+    # The original opens and holds all four, once per call. An embedding has none.
+    monkeypatch.setattr(settings, "raw_prompt_encryption_key", PROMPT_KEY)
+    rows = await conn.fetch("SELECT * FROM ai_gateway_raw_prompts")
+    assert {row["organization_id"] for row in rows} == {org}
+    assert len(rows) == sum(not name.startswith("embed") for _call, name in statuses)
+    for row in rows:
+        original = open_sealed(org, row["ref"], row["content"], row["key_fingerprint"])
+        assert _found(json.dumps(original), KEPT) == set(KEPT)

@@ -9,8 +9,10 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, field_validator
 
 from crud import prompts as crud
+from services.proxy_service import prompt_text_hidden
 from services.tenant_proxy import check_before_stream, tenant_stream_completion
 from utils.auth import get_org_id, get_role_id, get_user_id, require_admin, require_admin_or_editor
+from utils.error_text import error_for_log
 from utils.notifications import config_event, notify_config_change
 
 
@@ -421,7 +423,12 @@ async def test_prompt(request: Request, body: TestPromptRequest):
             yield f"data: {_json.dumps({'error': message})}\n\n"
             yield "data: [DONE]\n\n"
         except Exception as e:
-            logging.getLogger("uvicorn").error("prompt test stream failed: %s", e, exc_info=True)
+            hidden = await prompt_text_hidden(org_id)
+            logging.getLogger("uvicorn").error(
+                "prompt test stream failed: %s",
+                error_for_log(e, hidden, organization_id=org_id),
+                exc_info=not hidden,
+            )
             yield f"data: {_json.dumps({'error': 'Stream failed. Please try again.'})}\n\n"
             yield "data: [DONE]\n\n"
 

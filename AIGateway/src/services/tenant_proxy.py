@@ -52,6 +52,7 @@ from services.proxy_service import (
 )
 from services import budget_alerts, log_redaction, prompt_log, raw_prompt_writer
 from services.raw_prompt_writer import RawPrompt
+from utils.error_text import error_for_log
 from utils.pg_text import error_name, storable_json, storable_text
 from utils.vertex import VertexConfigError, VertexRequestError, check_embedding_input, check_messages
 
@@ -321,7 +322,9 @@ async def build_final_messages(
                 template = await _resolve_prompt_references(organization_id, template)
             used = _used_variables(template or [], metadata)
         except Exception as e:
-            logger.error(f"Failed to resolve prompt template: {e}")
+            kept = bool(config and config[1].get("store_raw_prompts"))
+            about = error_for_log(e, kept, organization_id=organization_id, endpoint_id=endpoint["id"])
+            logger.error(f"Failed to resolve prompt template: {about}")
             template = None
         if template:
             if template_values is not None:
@@ -483,15 +486,17 @@ async def _finalize_spend(
         logger.error(f"Failed to log spend: {error_name(e)}")
 
     if settle:
-        await _settle_budget(organization_id, estimated_cost, cost_usd)
+        await _settle_budget(organization_id, estimated_cost, cost_usd, prompt_kept=redacted_with is not None)
 
 
-async def _settle_budget(organization_id: int, estimated_cost: float, cost_usd: float) -> None:
+async def _settle_budget(
+    organization_id: int, estimated_cost: float, cost_usd: float, prompt_kept: bool = False,
+) -> None:
     """Replace the estimate held on the budget with the cost."""
     try:
         await reconcile_budget(organization_id, estimated_cost, cost_usd)
     except Exception as e:
-        logger.error(f"Failed to reconcile budget: {e}")
+        logger.error(f"Failed to reconcile budget: {error_for_log(e, prompt_kept, organization_id=organization_id)}")
 
     # Budget alert (non-blocking)
     budget_alerts.after_spend(organization_id)
@@ -567,6 +572,12 @@ class _CallLog:
         )
         return {**self._redacted({}, messages), "error_message": error_message}
 
+    def about(self, error: Exception, organization_id: int, endpoint_id: int) -> str:
+        """What the application log says of an error of this call."""
+        return error_for_log(
+            error, self.original is not None, organization_id=organization_id, endpoint_id=endpoint_id,
+        )
+
     def _redacted(self, metadata: dict, messages: list | str | None) -> dict:
         return {
             "metadata": {**metadata, "raw_prompt_ref": str(self.original.ref)},
@@ -593,7 +604,7 @@ async def _finalize_failed(
         return
     # No await between the two: both are under way whatever happens to this call.
     start_detached(_finalize_call(log.failed(error), *spend, settle=False))
-    await finish_detached(_settle_budget(organization_id, estimated_cost, 0))
+    await finish_detached(_settle_budget(organization_id, estimated_cost, 0, prompt_kept=True))
 
 
 def _is_reference(key: str) -> bool:
@@ -866,7 +877,8 @@ async def tenant_stream_completion(
                             streamed.append(delta)
                 except Exception as parse_err:
                     # Only feeds the spend log; never ends the caller's stream.
-                    logger.debug(f"Could not parse stream chunk for logging: {parse_err}")
+                    about = log.about(parse_err, organization_id, endpoint["id"])
+                    logger.debug(f"Could not parse stream chunk for logging: {about}")
             yield chunk
 
         settled = True
@@ -888,7 +900,8 @@ async def tenant_stream_completion(
                         endpoint["model"], final_messages, "".join(streamed),
                     )
                 except Exception as estimate_err:
-                    logger.warning(f"Could not estimate the cost of a cut-off stream: {estimate_err}")
+                    about = log.about(estimate_err, organization_id, endpoint["id"])
+                    logger.warning(f"Could not estimate the cost of a cut-off stream: {about}")
                 if endpoint.get("api_base"):
                     total_cost = 0.0  # a custom server is never priced
             await finish_detached(_finalize_call(
