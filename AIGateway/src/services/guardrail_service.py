@@ -223,6 +223,10 @@ def _scan_pii(
         entity_types = list(entities_config.keys()) if entities_config else None
 
         try:
+            # analyze_text checks the time only within a long text; many short
+            # ones (rules, template values) can add up to as much.
+            if time.monotonic() > deadline:
+                raise PiiTextTooLong("no time left for this rule or value")
             results = analyze_text(
                 text=text,
                 entities=entity_types,

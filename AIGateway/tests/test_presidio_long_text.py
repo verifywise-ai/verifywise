@@ -252,6 +252,31 @@ def test_template_values_share_one_time_limit_and_stop_at_it(monkeypatch, on_err
     assert len(calls) == 3 and len(set(calls)) == 1
 
 
+def _scans_until_blocked(monkeypatch, seconds_each, rules, text, within):
+    now, calls = [0.0], []
+    monkeypatch.setattr(gs.time, "monotonic", lambda: now[0])
+
+    def analyze(text, **_kwargs):
+        calls.append(text)
+        now[0] += seconds_each
+        return []
+
+    monkeypatch.setattr(pe, "analyze_text", analyze)
+    result = gs.scan_text(text, rules, {"pii_on_error": "allow"}, within=within)
+    assert result.blocked and result.block_reason == "pii: text too long to check"
+    return len(calls)
+
+
+def test_many_short_template_values_cannot_pass_the_time_limit(monkeypatch):
+    values = [(i, i + 1) for i in range(0, 200, 2)]
+    assert _scans_until_blocked(monkeypatch, 4, [PII_RULE], "a " * 100, values) == 8  # 32 seconds
+
+
+def test_many_rules_cannot_pass_the_time_limit(monkeypatch):
+    rules = [{**PII_RULE, "id": i} for i in range(50)]
+    assert _scans_until_blocked(monkeypatch, 4, rules, "short", None) == 8
+
+
 @pytest.mark.parametrize("failing_call", [2, 3])
 def test_a_template_too_long_to_check_in_context_blocks(monkeypatch, failing_call):
     # Call 1 scans the value, 2 the template without it, 3 the template with it.
