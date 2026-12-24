@@ -220,6 +220,13 @@ export async function getDataRetention(req: Request, res: Response): Promise<any
           ? Math.max(ownAgentDays, agentMinDays ?? 0)
           : (deploymentAgentDays ?? 0);
 
+    // Without a period nothing is due, and no later run would replace a
+    // failure: it is not shown.
+    const rawPromptCleanup = (): RetentionRow["lastCleanup"] => {
+      const run = lastCleanup("ai_gateway_raw_prompts");
+      return rawPromptDays === 0 && run?.status === "failed" ? null : run;
+    };
+
     /** A row whose settings could not be read: shown as unavailable. */
     const unavailableRow = (
       key: RetentionRecordKey,
@@ -296,7 +303,7 @@ export async function getDataRetention(req: Request, res: Response): Promise<any
             key: "ai_gateway_raw_prompts",
             period: daysPeriod(rawPromptDays),
             automaticDeletion: autoPurge && rawPromptDays > 0 ? "yes" : "no",
-            lastCleanup: lastCleanup("ai_gateway_raw_prompts"),
+            lastCleanup: rawPromptCleanup(),
             source: "app",
           },
       agentUnavailable

@@ -211,6 +211,18 @@ describe("dataRetention.ctrl", () => {
     it("is unavailable with a gateway that has no such setting", async () => {
       expect(await load({ log_retention_days: 30 })).toMatchObject({ unavailable: true });
     });
+
+    it.each([
+      ["a failed cleanup is not shown without a period", null, "failed", false],
+      ["a failed cleanup is shown with a period", 30, "failed", true],
+      ["a successful cleanup stays without a period", null, "success", true],
+    ])("%s", async (_case, days, status, shown) => {
+      m(retention.getLatestRetentionRuns).mockResolvedValue({
+        [KEY]: { ran_at: "2026-10-01T00:00:00.000Z", deleted_count: 0, status },
+      });
+      const found = await load({ raw_prompt_retention_days: days, auto_purge_enabled: true });
+      expect(found.lastCleanup?.status ?? null).toBe(shown ? status : null);
+    });
   });
 
   describe("agent_control_logs row", () => {

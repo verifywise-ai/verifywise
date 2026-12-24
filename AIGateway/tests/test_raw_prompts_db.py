@@ -1128,10 +1128,12 @@ async def _ids(conn, org):
 
 async def test_retention_deletes_whole_old_seals_of_one_organization(conn, purge, verify):
     org, other = await _org(conn), await _org(conn)
+    # The other organization's rows come first: their ids lie below the bound of
+    # this one's purge, and its seal numbers equal this one's.
+    theirs = await _aged(conn, other, 40, 35)
     await _aged(conn, org, 40, 35)
     mixed = await _aged(conn, org, 33, 2)
     newer = await _aged(conn, org, 1)
-    theirs = await _aged(conn, other, 40, 35)
 
     assert await purge(org, None, 10) == {"deleted": 0, "capped": False}
     assert await purge(org, 30, 10) == {"deleted": 2, "capped": False}
@@ -1191,4 +1193,26 @@ async def test_a_batch_of_prompts_is_limited_in_bytes(conn, purge, monkeypatch):
     assert await purge(org, 30, 1) == {"deleted": 2, "capped": True}
     assert await _ids(conn, org) == ids[2:]
     assert await purge(org, 30, 10) == {"deleted": 3, "capped": False}
+
+
+async def test_a_capped_purge_finishes_later_and_the_chain_goes_on(conn, purge, verify, monkeypatch):
+    import crud.raw_prompts as raw_prompts
+
+    monkeypatch.setattr(raw_prompts, "PURGE_BATCH_SIZE", 1)
+    org, other = await _org(conn), await _org(conn)
+    # The other organization has more seals, all of them earlier.
+    theirs = [i for d in (43, 42, 41) for i in await _aged(conn, other, d)]
+    await _aged(conn, org, 40, 39)
+    await _aged(conn, org, 38)
+
+    assert await purge(org, 30, 2) == {"deleted": 2, "capped": True}
+    assert await purge(org, 30, 2) == {"deleted": 1, "capped": False}
+    assert await _ids(conn, org) == []
+    assert await _ids(conn, other) == theirs
+    out = await verify(org, "raw_prompt")
+    assert out["status"] == "intact", out
+
+    await _aged(conn, org, 1)
+    out = await verify(org, "raw_prompt")
+    assert (out["status"], out["rows_checked"]) == ("intact", 1), out
 

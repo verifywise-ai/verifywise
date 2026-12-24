@@ -45,7 +45,7 @@ jest.mock("../../../../utils/aiGatewayInternal.utils", () => ({
 }));
 jest.mock("../../../../utils/logger/fileLogger", () => ({
   __esModule: true,
-  default: { info: jest.fn(), error: jest.fn() },
+  default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
 const mockMonths = getAuditRetentionMonths as jest.Mock;
@@ -615,6 +615,29 @@ describe("AI Gateway retention of original prompts", () => {
     expect(rawRuns()).toEqual([]);
     expect(mockRecord).toHaveBeenCalledTimes(2);
     for (const [run] of mockRecord.mock.calls) expect(run.status).toBe("success");
+  });
+
+  it("warns once when an organization with a period gets no answer for its prompts", async () => {
+    mockRawPeriod.mockResolvedValue(true);
+    mockGateway
+      .mockResolvedValueOnce(answer({ guardrail_capped: true }))
+      .mockResolvedValueOnce(answer({}));
+    await runDataRetentionPruneAllOrgs();
+    const warnings = (logger.warn as jest.Mock).mock.calls;
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0][0]).toContain("org 5");
+    expect(rawRuns()).toEqual([]);
+  });
+
+  it.each([
+    ["has no period", () => mockRawPeriod.mockResolvedValue(false)],
+    ["cannot be asked", () => mockRawPeriod.mockRejectedValue(new Error("db down"))],
+  ])("does not warn when the organization %s", async (_case, arrange) => {
+    arrange();
+    mockGateway.mockResolvedValue(answer({}));
+    await expect(runDataRetentionPruneAllOrgs()).resolves.toBeUndefined();
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(mockRecord).toHaveBeenCalledTimes(2);
   });
 
   it("records a failed call for prompts only when the organization has a period", async () => {

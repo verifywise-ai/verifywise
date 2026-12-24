@@ -327,6 +327,8 @@ async function purgeGatewayLogsForOrg(orgId: number): Promise<GatewayPurgeRefusa
   const spend: GatewayTypeTotal = { deleted: 0, capped: false };
   let rawPrompts: GatewayTypeTotal | null = null;
   let answered = false;
+  /** The gateway itself answered for this org, not only an error. */
+  let reported = false;
   let refused: GatewayPurgeRefusal | null = null;
 
   for (let call = 0; call < GATEWAY_PURGE_MAX_CALLS; call++) {
@@ -374,6 +376,7 @@ async function purgeGatewayLogsForOrg(orgId: number): Promise<GatewayPurgeRefusa
     // The org turned automatic deletion off since it was read: nothing to record.
     if (!result) break;
     answered = true;
+    reported = true;
     guardrail.deleted += result.guardrail_deleted ?? 0;
     guardrail.capped = Boolean(result.guardrail_capped);
     if (result.guardrail_error) guardrail.error ??= result.guardrail_error;
@@ -391,6 +394,13 @@ async function purgeGatewayLogsForOrg(orgId: number): Promise<GatewayPurgeRefusa
     if (!more(guardrail) && !more(spend) && !(rawPrompts && more(rawPrompts))) break;
   }
   if (!answered) return refused;
+  if (reported && !rawPrompts && (await hasRawPromptPeriod(orgId))) {
+    // An older gateway, or one that dropped the period: nothing was purged.
+    logger.warn(
+      `AI Gateway reported nothing about original prompts for org ${orgId}, ` +
+        "which has a retention period for them.",
+    );
+  }
 
   await recordGatewayRuns(orgId, guardrail, spend, rawPrompts);
   return refused;

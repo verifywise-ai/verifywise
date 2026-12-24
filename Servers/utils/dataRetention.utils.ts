@@ -8,16 +8,20 @@ export const AUDIT_RETENTION_MONTHS = [12, 24, 36, 60, 84, 120] as const;
 export const RETENTION_BATCH_SIZE = 10_000;
 export const RETENTION_MAX_BATCHES = 500;
 
-export type RetentionRecordType =
-  | "audit_records"
-  | "ai_gateway_guardrail_logs"
-  | "ai_gateway_spend_logs"
-  | "ai_gateway_raw_prompts"
-  | "mrm_metrics"
-  | "shadow_ai_events"
-  | "shadow_ai_daily_rollups"
-  | "shadow_ai_alert_history"
-  | "copilot_usage_occurrences";
+/** What a data_retention_runs row can be about; the table's CHECK holds the same list. */
+export const RETENTION_RECORD_TYPES = [
+  "audit_records",
+  "ai_gateway_guardrail_logs",
+  "ai_gateway_spend_logs",
+  "ai_gateway_raw_prompts",
+  "mrm_metrics",
+  "shadow_ai_events",
+  "shadow_ai_daily_rollups",
+  "shadow_ai_alert_history",
+  "copilot_usage_occurrences",
+] as const;
+
+export type RetentionRecordType = (typeof RETENTION_RECORD_TYPES)[number];
 
 export type RetentionRunStatus = "success" | "capped" | "failed";
 
