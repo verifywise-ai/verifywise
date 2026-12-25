@@ -176,7 +176,7 @@ export async function scheduleVendorReviewDateNotification() {
 1. For each organization, loads every action of every active `vendor_review_date_approaching` automation. An organization with none gets nothing: there is no reminder without an automation.
 2. For each automation, finds the vendors whose review date falls on today plus its `daysBefore` (a whole number ≥ 0, else 0). Days are UTC calendar days, as on the Home queue.
 3. A `Reviewed` vendor is dropped by the Home queue's rule (`VENDOR_REVIEW_OPEN_CONDITION` in `homeQueue/sources/vendorReviews.source.ts`): only once its review date has passed. A reminder date is never in the past, so the next cycle's reminder still goes out after a review is marked Reviewed.
-4. Queues every action of the automation, in order, with the vendor's template values (`{{vendor.review_date}}` is the UTC day, or "Not set").
+4. Queues every action of the automation, in order, with the vendor's template values (`{{vendor.review_date}}` is the UTC day, or "Not set"). `{{review_date}}`, `{{reviewer}}`, `{{days_until_review}}` and `{{last_review_date}}` are filled too, the last one with "Not recorded" since vendors keep no such date.
 5. Sends the reviewer (or the assignee when no reviewer is set) one in-app notice per vendor per run, however many automations match.
 6. A failing organization or automation is logged and skipped; the rest still run.
 
@@ -198,7 +198,7 @@ export async function scheduleReportNotification() {
 
 **Processing Logic:**
 1. Fetches active `scheduled_report` automations
-2. Skips, with a warning, an automation without a project or a list of report types, or whose project is gone or has no framework. An empty list of report types is not skipped: the email goes out without attachments
+2. Skips, with a warning, an automation without a list of report types, and a project-level one (the default) without a project or whose project is gone or has no framework. An organization-level one (`reportLevel: "organization"`) names no project: it is generated with organization scope, like a report schedule, narrowed to the saved `framework` when one is picked (1, the screen's unset default, means every framework). As for report schedules it is for Admins: create and update (REST and Advisor) refuse it from anyone else, and it is skipped unless its creator is an Admin. An update never changes the creator, so writing the settings or actions of an organization-level automation whose creator is not an Admin is refused too (create a new one); the on/off switch still works. In the email, `{{project.title}}` reads "All use cases" and the other `project.*` fields "Not applicable". An empty list of report types is not skipped: the email goes out without attachments
 3. Checks frequency (daily/weekly/monthly; daily when none is saved). Weekly runs on `dayOfWeek` (0 is Sunday; Monday when none is saved). Monthly runs on `dayOfMonth` (the 1st when none is saved), or on the last day of a shorter month. Days are server local time
 4. Generates reports using v2 reporting system
 5. Uploads reports as files
@@ -435,7 +435,7 @@ The webhook URL is a secret: anyone who has it can post to the channel. `utils/a
 - **Reading** (`getAutomationByIdQuery`, also used by the Advisor): params come back with `webhook_url: ""`, `webhook_url_set` and `webhook_url_hint` (`https://host/…`), never the URL.
 - **Sending**: the worker decrypts the URL, posts with no redirects and a 10 s timeout, and logs only the host. `automation_execution_logs.trigger_data` is stored without the URL, and the step's `result_data` keeps only the title.
 
-The action is linked to every trigger except `scheduled_report` (a Teams message cannot carry the report files). Create and update refuse, with a 400 on `actions`, any action the trigger does not offer in `automation_triggers_actions`, including a trigger change that would leave a saved action unoffered. The Advisor's `agent_create_automation` and `agent_update_automation` refuse a typed `webhook_url` before anything is stored for approval; the URL is entered on the Automations page.
+The action is linked to every trigger except `scheduled_report` (a Teams message cannot carry the report files). Create and update refuse, with a 400 on `actions`, any action the trigger does not offer in `automation_triggers_actions`, including a trigger change that would leave a saved action unoffered. The Advisor's `agent_create_automation` and `agent_update_automation` refuse a typed `webhook_url` before anything is stored for approval; the URL is entered on the Automations page. Both tools take the trigger's settings as `params` and refuse a scheduled report without `reportType`, `frequency` and a project (or organization level).
 
 ### PMM Notification Handler
 

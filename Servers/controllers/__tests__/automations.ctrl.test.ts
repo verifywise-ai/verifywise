@@ -18,6 +18,8 @@ jest.mock("../../utils/automationExecutionLog.utils", () => ({
 
 jest.mock("../../database/db", () => ({
   sequelize: {
+    // The saved params, read when a write changes actions alone.
+    query: jest.fn<any>().mockResolvedValue([]),
     transaction: jest.fn<any>().mockResolvedValue({
       commit: jest.fn<any>().mockResolvedValue(undefined),
       rollback: jest.fn<any>().mockResolvedValue(undefined),

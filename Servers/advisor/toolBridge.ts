@@ -106,7 +106,11 @@ function jsonSchemaToZod(schema: Record<string, unknown>): ZodTypeAny {
     const properties = schema.properties as Record<string, Record<string, unknown>> | undefined;
     const required = (schema.required as string[]) || [];
 
-    if (!properties || Object.keys(properties).length === 0) {
+    // No declared properties means free-form: z.object would strip every key.
+    if (!properties) {
+      return z.looseObject({});
+    }
+    if (Object.keys(properties).length === 0) {
       return z.object({});
     }
 
@@ -215,7 +219,11 @@ export function bridgeTools(
             logger.info(`[toolBridge] Refused "${name}": ${refusal}`);
             return { error: refusal };
           }
-          logger.info(`[toolBridge] Calling "${name}" with params: ${JSON.stringify(cleaned)}`);
+          // A webhook URL is a secret, and the tool refuses it only after this line.
+          const logged = JSON.stringify(cleaned, (key, value) =>
+            key === "webhook_url" && value ? "[redacted]" : value,
+          );
+          logger.info(`[toolBridge] Calling "${name}" with params: ${logged}`);
           const result = await fn(enrichedParams, tenant, userId);
           const resultSize = Array.isArray(result) ? result.length : typeof result;
           logger.info(

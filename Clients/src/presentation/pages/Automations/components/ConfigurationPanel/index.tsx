@@ -291,6 +291,10 @@ const ConfigurationPanel: React.FC<ConfigurationPanelProps> = ({
             ...user,
             _id: user.id, // Map id to _id for the component
           }));
+          // A saved address that is no member's is listed too, so it shows and can be removed.
+          const outsideRecipients = selectValue
+            .filter((v: string | number) => String(v).includes("@"))
+            .map((email: string) => ({ _id: email, name: email }));
 
           return (
             <CustomizableMultiSelect
@@ -304,7 +308,7 @@ const ConfigurationPanel: React.FC<ConfigurationPanelProps> = ({
               }
               value={selectValue}
               onChange={(e) => handleFieldChange(field.key, e.target.value)}
-              items={usersWithId}
+              items={[...usersWithId, ...outsideRecipients]}
               placeholder={usersLoading ? "Loading users..." : "Search and select users..."}
               sx={{ width: "100%" }}
               isHidden={false}
