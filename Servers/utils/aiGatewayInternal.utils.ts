@@ -23,6 +23,11 @@ export interface AiGatewayRequestOptions {
   timeoutMs?: number;
   /** Forwarded as x-request-id so logs thread across services. */
   requestId?: string;
+  /**
+   * For an answer that can hold a person's prompt: no error quotes any of it. An
+   * AiGatewayError then has the status and, as its body, at most `{ detail: { code } }`.
+   */
+  confidential?: boolean;
 }
 
 /** A non-2xx response from the gateway; carries its status and parsed body. */
@@ -34,6 +39,39 @@ export class AiGatewayError extends Error {
   ) {
     super(message);
     this.name = "AiGatewayError";
+  }
+}
+
+/** The code of a gateway refusal (`{ detail: { code } }`), when it is a plain word. */
+function refusalCode(text: string): string | undefined {
+  try {
+    const code = JSON.parse(text)?.detail?.code;
+    return typeof code === "string" && /^[a-z_]{1,64}$/.test(code) ? code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The parsed answer of a confidential call; its errors hold no part of the text. */
+async function readConfidential(response: Response, path: string): Promise<any> {
+  const text = await response.text();
+  if (!response.ok) {
+    const code = refusalCode(text);
+    throw new AiGatewayError(
+      response.status,
+      code && { detail: { code } },
+      `AIGateway ${path} returned ${response.status}`,
+    );
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Not passed on: the parser's message quotes the text.
+    throw new AiGatewayError(
+      response.status,
+      undefined,
+      `AIGateway ${path} returned ${response.status} without valid JSON`,
+    );
   }
 }
 
@@ -63,6 +101,7 @@ export async function aiGatewayRequest(
     body: options.body ? JSON.stringify(options.body) : undefined,
     signal: AbortSignal.timeout(options.timeoutMs ?? AI_GATEWAY_TIMEOUT_MS),
   });
+  if (options.confidential) return readConfidential(response, path);
   if (!response.ok) {
     const text = await response.text();
     let body: unknown = text;

@@ -11,6 +11,7 @@ import {
   getEffectivePermissions,
   invalidateRolePermissionsCache,
   roleHasPermission,
+  userHoldsPermissionNow,
 } from "../rolePermissions.utils";
 
 jest.mock("../../database/db", () => ({
@@ -124,5 +125,54 @@ describe("getEffectivePermissions", () => {
     mockGetRoleByName.mockResolvedValue(undefined);
     const permissions = await getEffectivePermissions(1, "Ghost");
     expect(permissions.size).toBe(0);
+  });
+});
+
+describe("userHoldsPermissionNow", () => {
+  const ask = (key = "gatewayRawPrompts.read") => userHoldsPermissionNow(5, 42, key as any);
+  const row = (name: string, organizationId: number | null, allowed: boolean | null) =>
+    mockQuery.mockResolvedValue([{ name, organization_id: organizationId, allowed }] as any);
+
+  it("reads the person's role in the organization every time, past both caches", async () => {
+    row("Investigators", 42, true);
+    expect(await ask()).toBe(true);
+    row("Investigators", 42, false);
+    expect(await ask()).toBe(false);
+    expect(mockGetRoleByName).not.toHaveBeenCalled();
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+    const [sql, options] = mockQuery.mock.calls[0] as [string, any];
+    expect(sql).toMatch(/m\.organization_id = :organizationId/);
+    expect(options.replacements).toEqual({
+      userId: 5,
+      organizationId: 42,
+      permissionKey: "gatewayRawPrompts.read",
+    });
+  });
+
+  it("denies a role without a row for the permission", async () => {
+    row("Investigators", 42, null);
+    expect(await ask()).toBe(false);
+  });
+
+  it("denies somebody who is no longer a member", async () => {
+    mockQuery.mockResolvedValue([] as any);
+    expect(await ask()).toBe(false);
+  });
+
+  it("answers a built-in role from the fixed matrix, whatever is stored", async () => {
+    row("Admin", null, true);
+    expect(await ask()).toBe(false);
+    row("Admin", null, null);
+    expect(await ask("risks.edit")).toBe(true);
+  });
+
+  it("throws when the check cannot be made", async () => {
+    mockQuery.mockRejectedValue(new Error("connection lost"));
+    await expect(ask()).rejects.toThrow("connection lost");
+  });
+
+  it("refuses an unknown permission", async () => {
+    await expect(ask("nope.admin")).rejects.toThrow();
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 });

@@ -373,6 +373,7 @@ export async function deleteAiGatewayDemoData(
     // goes back to its default: only an Admin switches the store off, and that
     // leaves an entry in the audit ledger. The new created_at (whole
     // milliseconds) no longer has the demo's marker.
+    // org-scope: demoRow starts with organization_id = $1.
     await run(
       `UPDATE ai_gateway_guardrail_settings s
        SET pii_on_error = DEFAULT, content_filter_on_error = DEFAULT,
@@ -388,6 +389,7 @@ export async function deleteAiGatewayDemoData(
        WHERE ${demoRow} AND ${storeOn}`,
       bind,
     );
+    // org-scope: demoRow starts with organization_id = $1.
     await run(
       `DELETE FROM ai_gateway_guardrail_settings s WHERE ${demoRow} AND NOT ${storeOn}`,
       bind,

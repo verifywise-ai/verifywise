@@ -1,7 +1,9 @@
 /**
- * The switch of the restricted prompt store against a real database and the AI
- * Gateway's own settings code: its router, middleware and save run in a Python
- * process next to this test, and the two settings controllers call it over HTTP.
+ * The restricted prompt store against a real database and the AI Gateway's own
+ * code: its settings and raw prompt routers and its middleware run in a Python
+ * process next to this test, and the backend calls it over HTTP. The switch goes
+ * through the two settings controllers; listing and reading originals through
+ * the real token check, permission middleware and routes.
  *
  * LOCAL ONLY, not in the CI integration allowlist: it needs the AI Gateway's
  * tables (alembic head, a0030 or later) and its Python environment. Run it
@@ -14,9 +16,11 @@
  */
 
 import { spawn, type ChildProcess } from "child_process";
-import { randomBytes } from "crypto";
+import { randomBytes, randomUUID } from "crypto";
+import express from "express";
 import { createServer, type AddressInfo } from "net";
 import { join } from "path";
+import request from "supertest";
 import { QueryTypes, type Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { updateGuardrailSettings } from "../../controllers/aiGatewaySettings.ctrl";
@@ -25,10 +29,31 @@ import {
   deleteAiGatewayDemoData,
   insertAiGatewayDemoData,
 } from "../../infrastructure.layer/driver/aiGatewayDemoData";
+import rawPromptsRoutes from "../../routes/v1/rawPrompts.route";
 import { isRawPromptStoreOn } from "../../services/rawPromptStore.service";
 import { updateFeatureSettingsQuery } from "../../utils/featureSettings.utils";
 import { verifyChain } from "../../utils/auditLedger.utils";
+import { i18nMiddleware } from "../../middleware/i18n.middleware";
+import { generateApiToken, generateToken } from "../../utils/jwt.utils";
+import { invalidateRoleMapCache } from "../../utils/roleMap";
+import { createApiTokenQuery, hashApiToken } from "../../utils/tokens.utils";
 import { createTestOrganization, createTestUser } from "./helpers";
+
+/** The commands of the auth context cache, in memory: no Redis is needed. */
+jest.mock("../../database/redis", () => {
+  const values = new Map<string, string>();
+  const client: any = {
+    status: "ready",
+    mget: async (...keys: string[]) => keys.map((key) => values.get(key) ?? null),
+    setex: async (key: string, _seconds: number, value: string) => {
+      values.set(key, value);
+      return "OK";
+    },
+    on: () => client,
+    duplicate: () => client,
+  };
+  return { __esModule: true, default: client, REDIS_URL: "redis://127.0.0.1:1" };
+});
 
 jest.setTimeout(120000);
 
@@ -36,17 +61,22 @@ const LABEL = '"Keep original prompts in a restricted store"';
 const READ = "gatewayRawPrompts.read";
 
 /**
- * The gateway's settings routes as app.py mounts them. Left out: the
- * notification to other Admins and the redaction worker, which come after the
- * save and need more of the gateway.
+ * The gateway's settings and raw prompt routes as app.py mounts them. Left out:
+ * the notification to other Admins and the redaction worker, which come after
+ * the save and need more of the gateway. /test/seal encrypts a prompt with the
+ * gateway's own code, for the rows this test puts into the store.
  */
 const GATEWAY = `
 import sys
+from uuid import UUID
 import uvicorn
-from fastapi import FastAPI
+from fastapi import Body, FastAPI
 import routers.guardrails_crud as settings_router
+import routers.raw_prompts as raw_prompts_router
 from middlewares.auth import include_internal_router
+from middlewares.send_limit import SendLimitMiddleware
 from middlewares.tenant import TenantMiddleware
+from services import raw_prompt_crypto
 
 async def nothing(*args, **kwargs):
     return None
@@ -55,7 +85,14 @@ settings_router.notify_config_change = nothing
 settings_router.log_redaction.ensure_started = nothing
 app = FastAPI()
 app.add_middleware(TenantMiddleware)
+app.add_middleware(SendLimitMiddleware)
 include_internal_router(app, settings_router.router)
+include_internal_router(app, raw_prompts_router.router)
+
+@app.post("/test/seal")
+async def seal(org: int = Body(), ref: UUID = Body(), payload: dict = Body()):
+    return raw_prompt_crypto.seal(org, ref, payload)
+
 uvicorn.run(app, host="127.0.0.1", port=int(sys.argv[1]), log_level="warning")
 `;
 
@@ -388,4 +425,218 @@ it("deletes the demo's settings while the store is off", async () => {
   expect(
     await select(`SELECT 1 FROM ai_gateway_guardrail_settings WHERE organization_id = ${org}`),
   ).toEqual([]);
+});
+
+describe("listing and reading originals", () => {
+  const ROUTE = "/api/v1/ai-gateway/raw-prompts";
+  const TEXT = "the patient in bed 12 is called Rosalind";
+  const app = express();
+  app.use(express.json());
+  app.use(i18nMiddleware);
+  app.use(ROUTE, rawPromptsRoutes);
+
+  let role: number;
+  let person: number;
+  let session: string;
+
+  const tokenOf = (id: number, roleName: string) => ({
+    id,
+    email: `reader-${org}@example.com`,
+    organizationId: org,
+    roleName,
+  });
+  const list = (token = session, query = "") =>
+    request(app).get(`${ROUTE}${query}`).set("Authorization", `Bearer ${token}`);
+  const read = (ref: string, token = session) =>
+    request(app).post(`${ROUTE}/${ref}/read`).set("Authorization", `Bearer ${token}`).send({});
+
+  /** Puts a prompt into the store of an organization, encrypted by the gateway. */
+  async function keep(organizationId: number, endpointId: number | null = null) {
+    const ref = randomUUID();
+    const answer = await fetch(`${process.env.AI_GATEWAY_URL}/test/seal`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        org: organizationId,
+        ref,
+        payload: { messages: [{ role: "user", content: TEXT }], template_values: null },
+      }),
+    });
+    const [content, fingerprint] = (await answer.json()) as [string, string];
+    const [{ id }] = await select<{ id: string }>(
+      `INSERT INTO ai_gateway_raw_prompts (organization_id, ref, source, endpoint_id, model, user_id,
+         guardrail_outcome, key_fingerprint, content, requested_at)
+       VALUES (:organizationId, :ref, 'app', :endpointId, 'gpt-4o', :person, 'blocked', :fingerprint,
+         :content, '2026-12-24T09:15:00Z') RETURNING id`,
+      { organizationId, ref, endpointId, person, fingerprint, content },
+    );
+    return { id: Number(id), ref };
+  }
+
+  const readings = () =>
+    select(
+      `SELECT user_id, event_type, entity_id, description FROM audit_ledger
+        WHERE organization_id = :org AND entity_type = 'ai_gateway_raw_prompt' ORDER BY id`,
+      { org },
+    );
+
+  beforeEach(async () => {
+    const name = `Investigators ${org}`;
+    role = await customRole(org, name, true);
+    invalidateRoleMapCache();
+    person = await createTestUser(org, role, `reader-${org}@example.com`, "x");
+    session = generateToken(tokenOf(person, name))!;
+    expect((await store(true)).status).toBe(200);
+  });
+
+  it("reads with one entry each time, and the same way with an API token", async () => {
+    const { id, ref } = await keep(org);
+    const apiToken = generateApiToken(tokenOf(person, `Investigators ${org}`), 1)!;
+    await sequelize.transaction(async (t) =>
+      createApiTokenQuery(
+        {
+          name: "reader",
+          token: await hashApiToken(apiToken),
+          expires_at: new Date(Date.now() + 3600_000),
+          created_by: person,
+        },
+        org,
+        t,
+      ),
+    );
+
+    for (const token of [session, apiToken]) {
+      const listed = await list(token, "?outcome=blocked&limit=5");
+      expect(listed.status).toBe(200);
+      expect(listed.body.data).toMatchObject({
+        rows: [{ id, ref, source: "app", model: "gpt-4o", user_id: person, endpoint_name: null }],
+        next_before_id: null,
+      });
+      expect(JSON.stringify(listed.body)).not.toContain("Rosalind");
+    }
+    expect(await readings()).toEqual([]);
+
+    for (const token of [session, session, apiToken]) {
+      const answer = await read(ref, token);
+      expect(answer.status).toBe(200);
+      expect(answer.headers["cache-control"]).toBe("no-store");
+      expect(answer.body.data).toMatchObject({
+        id,
+        ref,
+        guardrail_outcome: "blocked",
+        messages: [{ role: "user", content: TEXT }],
+      });
+    }
+    const entry = {
+      user_id: person,
+      event_type: "Read",
+      entity_id: id,
+      description: `Read original prompt ${ref}, requested at 2026-12-24T09:15:00.000Z, endpoint since deleted`,
+    };
+    expect(await readings()).toEqual([entry, entry, entry]);
+    expect((await verifyChain(org)).status).toBe("intact");
+    const [{ held }] = await select(
+      `SELECT count(*)::int AS held FROM audit_ledger l WHERE l::text LIKE '%Rosalind%'`,
+    );
+    expect(held).toBe(0);
+  });
+
+  it("keeps organizations apart", async () => {
+    const elsewhere = await keep(await createTestOrganization());
+    expect((await list()).body.data.rows).toEqual([]);
+    const answer = await read(elsewhere.ref);
+    expect(answer.status).toBe(404);
+    expect(answer.body.data.code).toBe("not_stored");
+    expect(await readings()).toEqual([]);
+  });
+
+  /** Straight in the database, so that this process still has the old state in its caches. */
+  it.each([
+    [
+      "the permission is taken from the role",
+      () => sequelize.query(`UPDATE role_permissions SET allowed = false WHERE role_id = ${role}`),
+    ],
+    [
+      "the person gets another role",
+      async () => {
+        const other = await customRole(org, `Others ${org}`, false);
+        await sequelize.query(
+          `UPDATE organization_members SET role_id = ${other} WHERE user_id = ${person}`,
+        );
+      },
+    ],
+    [
+      "the person becomes an Admin",
+      () =>
+        sequelize.query(`UPDATE organization_members SET role_id = 1 WHERE user_id = ${person}`),
+    ],
+  ])("refuses at once when %s", async (_name, change) => {
+    const { ref } = await keep(org);
+    expect((await read(ref)).status).toBe(200);
+    await change();
+    expect((await read(ref)).status).toBe(403);
+    expect((await list()).status).toBe(403);
+    expect(await readings()).toHaveLength(1);
+  });
+
+  it("refuses an Admin", async () => {
+    const { ref } = await keep(org);
+    const boss = await createTestUser(org, 1, `boss-${org}@example.com`, "x");
+    const token = generateToken(tokenOf(boss, "Admin"))!;
+    expect((await list(token)).status).toBe(403);
+    expect((await read(ref, token)).status).toBe(403);
+  });
+
+  it("passes the gateway's refusals on without an entry", async () => {
+    const { ref } = await keep(org);
+    const other = await keep(org);
+    // The text of another prompt: it opens only under its own reference.
+    await sequelize.query(
+      `UPDATE ai_gateway_raw_prompts SET content =
+         (SELECT content FROM ai_gateway_raw_prompts WHERE ref = '${ref}')
+        WHERE ref = '${other.ref}'`,
+    );
+    const unreadable = await read(other.ref);
+    expect(unreadable.status).toBe(409);
+    expect(unreadable.body.data.code).toBe("unreadable");
+
+    await store(false);
+    const off = await read(ref);
+    expect(off.status).toBe(409);
+    expect(off.body.data.code).toBe("store_off");
+    expect(await readings()).toEqual([]);
+  });
+
+  it("answers no prompt without an entry when the ledger is switched off", async () => {
+    const { ref } = await keep(org);
+    await sequelize.query(
+      `INSERT INTO feature_settings (organization_id, audit_ledger_enabled) VALUES (${org}, false)`,
+    );
+    // The setting is cached for 30 seconds. Until then the entry is still written.
+    expect((await read(ref)).status).toBe(200);
+    expect(await readings()).toHaveLength(1);
+
+    const now = Date.now;
+    const later = jest.spyOn(Date, "now").mockImplementation(() => now() + 31_000);
+    try {
+      const answer = await read(ref);
+      expect(answer.status).toBe(409);
+      expect(answer.body.data.code).toBe("audit_ledger_off");
+    } finally {
+      later.mockRestore();
+    }
+    expect(await readings()).toHaveLength(1);
+  });
+
+  it("is refused by the gateway when it comes through the general proxy", async () => {
+    const { ref } = await keep(org);
+    const headers = {
+      "x-internal-key": process.env.AI_GATEWAY_INTERNAL_KEY!,
+      "x-organization-id": String(org),
+      "x-verifywise-proxy": "1",
+    };
+    const url = `${process.env.AI_GATEWAY_URL}/internal/raw-prompts`;
+    expect((await fetch(url, { headers })).status).toBe(403);
+    expect((await fetch(`${url}/${ref}/open`, { method: "POST", headers })).status).toBe(403);
+  });
 });

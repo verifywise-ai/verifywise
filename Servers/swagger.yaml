@@ -8066,6 +8066,8 @@ tags:
   -
     name: 'v1: V1/Ai Detection Repositories'
   -
+    name: 'v1: V1/Ai Gateway/Raw Prompts'
+  -
     name: 'v1: V1/Auth'
   -
     name: 'v1: V1/Change Notices'
@@ -34008,6 +34010,141 @@ paths:
       tags:
         - 'v1: V1/Auth'
       operationId: getAuthSession
+      security:
+        -
+          bearerAuth: []
+  /v1/ai-gateway/raw-prompts:
+    get:
+      summary: 'List the original AI Gateway prompts that are kept'
+      description: 'Newest first, without their text. Needs the gatewayRawPrompts.read permission, which only a custom role can hold. Every answer has Cache-Control: no-store.'
+      parameters:
+        -
+          name: endpoint_id
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        -
+          name: outcome
+          in: query
+          schema:
+            type: string
+            enum:
+              - allowed
+              - blocked
+          description: 'What the guardrails decided'
+        -
+          name: from
+          in: query
+          schema:
+            type: string
+          description: 'ISO date or date and time'
+        -
+          name: to
+          in: query
+          schema:
+            type: string
+          description: 'ISO date (the whole day) or date and time'
+        -
+          name: before_id
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+          description: 'next_before_id of the page before'
+        -
+          name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {rows: {type: array, items: {type: object, properties: {id: {type: integer}, ref: {type: string, format: uuid}, requested_at: {type: string, format: date-time}, source: {type: string, enum: [api, app]}, model: {type: string, nullable: true}, agent_run_id: {type: string, nullable: true}, guardrail_outcome: {type: string, enum: [allowed, blocked]}, incomplete: {type: boolean, description: 'Part of the prompt was not kept'}, endpoint_id: {type: integer, nullable: true}, endpoint_name: {type: string, nullable: true, description: 'Null once the endpoint is deleted'}, virtual_key_id: {type: integer, nullable: true}, virtual_key_name: {type: string, nullable: true}, user_id: {type: integer, nullable: true}, user_name: {type: string, nullable: true}}}}, next_before_id: {type: integer, nullable: true, description: 'Null on the last page'}}}
+        '400':
+          description: 'data is { message, code } with code invalid_filter'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - the role does not hold gatewayRawPrompts.read'
+        '500':
+          description: 'Internal server error'
+        '502':
+          description: 'error is { message, code } with code ai_gateway_unavailable or ai_gateway_error'
+        '503':
+          description: 'error is { message, code } with code permission_check_failed'
+        '504':
+          description: 'error is { message, code } with code ai_gateway_timeout'
+      tags:
+        - 'v1: V1/Ai Gateway/Raw Prompts'
+      operationId: listRawPrompts
+      security:
+        -
+          bearerAuth: []
+  '/v1/ai-gateway/raw-prompts/{ref}/read':
+    post:
+      summary: 'Read one original AI Gateway prompt'
+      description: 'Every reading is recorded in the audit ledger before the prompt is answered; without that entry there is no prompt. Needs the gatewayRawPrompts.read permission. Every answer has Cache-Control: no-store. Can take up to 60 seconds for a very large prompt.'
+      parameters:
+        -
+          name: ref
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                logId:
+                  type: integer
+                  minimum: 1
+                  maximum: 2147483647
+                  description: 'Id of the call in the request log. With it a missing original is told apart: never stored, or removed by retention'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {id: {type: integer}, ref: {type: string, format: uuid}, requested_at: {type: string, format: date-time}, endpoint_name: {type: string, nullable: true, description: 'Null once the endpoint is deleted'}, incomplete: {type: boolean, description: 'Part of the prompt was not kept'}, guardrail_outcome: {type: string, enum: [allowed, blocked]}, messages: {type: array, items: {type: object}}, template_values: {type: object, nullable: true}}}
+        '400':
+          description: 'data is { message, code } with code invalid_reference or invalid_log_id'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - the role does not hold gatewayRawPrompts.read'
+        '404':
+          description: 'data is { message, code } with code not_stored or removed_by_retention'
+        '409':
+          description: 'data is { message, code } with code audit_ledger_off, store_off or unreadable'
+        '500':
+          description: 'Internal server error'
+        '502':
+          description: 'error is { message, code } with code ai_gateway_unavailable or ai_gateway_error'
+        '503':
+          description: 'error is { message, code } with code audit_ledger_unavailable or permission_check_failed'
+        '504':
+          description: 'error is { message, code } with code ai_gateway_timeout'
+      tags:
+        - 'v1: V1/Ai Gateway/Raw Prompts'
+      operationId: readRawPrompt
       security:
         -
           bearerAuth: []

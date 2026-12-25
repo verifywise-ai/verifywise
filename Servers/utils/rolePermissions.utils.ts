@@ -215,6 +215,39 @@ export async function roleInfoHasPermission(
 }
 
 /**
+ * Whether the person's role in the organization holds `permissionKey`, as stored
+ * at this moment. authorize() answers from the role in the token and from caches;
+ * this is for content that somebody must not see for another minute after losing
+ * the permission, the role or the membership. Throws when it cannot be read.
+ */
+export async function userHoldsPermissionNow(
+  userId: number,
+  organizationId: number,
+  permissionKey: PermissionKey,
+): Promise<boolean> {
+  assertValidPermissionKey(permissionKey);
+  const [role] = await sequelize.query<{
+    name: string;
+    organization_id: number | null;
+    allowed: boolean | null;
+  }>(
+    `SELECT r.name, r.organization_id, p.allowed
+       FROM organization_members m
+       JOIN roles r ON r.id = m.role_id
+        AND (r.organization_id IS NULL OR r.organization_id = m.organization_id)
+       LEFT JOIN role_permissions p ON p.role_id = r.id
+        AND p.organization_id = m.organization_id AND p.permission_key = :permissionKey
+      WHERE m.organization_id = :organizationId AND m.user_id = :userId`,
+    { replacements: { userId, organizationId, permissionKey }, type: QueryTypes.SELECT },
+  );
+  if (!role) return false;
+  if (role.organization_id === null) {
+    return BUILTIN_ROLE_PERMISSIONS[role.name]?.has(permissionKey) ?? false;
+  }
+  return role.allowed === true;
+}
+
+/**
  * All effective permissions for a role (built-in or custom) — used by the
  * GET endpoints that feed the admin UI and the client's permission context.
  */
