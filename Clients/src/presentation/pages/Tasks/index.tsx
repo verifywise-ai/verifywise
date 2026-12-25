@@ -476,7 +476,9 @@ const Tasks: React.FC = () => {
       }
     } catch (error) {
       // Global error toast handled by the mutation hook / axios interceptor.
+      // Rethrown so the form stays open and keeps the user's edits.
       console.error("Error updating task:", error);
+      throw error;
     }
   };
 

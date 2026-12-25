@@ -299,7 +299,8 @@ cannot change who is assigned: that answers 403, unless the `assignees` list
 names the same users as now (compared as a set of ids, for clients that send the
 full list on every save). The edit form sends only the fields the user changed
 (`CreateTask/getChangedTaskValues.ts`), so an untouched due date, priority or
-assignee list never fails an assignee's save. The controller resolves `task.edit` with
+assignee list never fails an assignee's save. It locks the fields the user may not
+change, does not require them, and stays open when a save fails. The controller resolves `task.edit` with
 `requestHasPermission`, which covers custom roles, and `updateTaskByIdQuery`
 applies the rules. A user who is neither creator, assignee nor admin cannot see
 the task and gets 404.
