@@ -561,13 +561,6 @@
   },
   {
     "file": "utils/refreshToken.utils.ts",
-    "fingerprint": "4585d9fc84b8b37b",
-    "count": 1,
-    "table": "refresh_tokens",
-    "sample": "UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = :userId AND revoked_at IS NULL"
-  },
-  {
-    "file": "utils/refreshToken.utils.ts",
     "fingerprint": "4800ab308d6ffb7d",
     "count": 1,
     "table": "refresh_tokens",
@@ -803,13 +796,6 @@
     "count": 1,
     "table": "nist_ai_rmf_subcategories",
     "sample": "SELECT pf.project_id FROM nist_ai_rmf_subcategories r ${joinProjectFramework}"
-  },
-  {
-    "file": "utils/user.utils.ts",
-    "fingerprint": "398a0a44adf77ab8",
-    "count": 1,
-    "table": "assessments",
-    "sample": "SELECT id FROM assessments WHERE project_id = :project_id"
   },
   {
     "file": "utils/userPreference.utils.ts",

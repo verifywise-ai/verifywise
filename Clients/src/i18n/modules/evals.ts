@@ -670,9 +670,11 @@ export const de: Record<string, string> = {
   'You have {count} completed experiments. Click "Generate report" above to create a PDF or CSV report with AI-powered summaries.':
     'Sie haben {count} abgeschlossene Experimente. Klicken Sie oben auf "Bericht erstellen", um einen PDF- oder CSV-Bericht mit KI-gestützten Zusammenfassungen zu erstellen.',
   "Failed to rename the audit": "Das Audit konnte nicht umbenannt werden",
-  "The endpoint URL changed, so the saved API key will not be used. Enter the key again if the new server needs one.": "Die Endpunkt-URL wurde geändert, daher wird der gespeicherte API-Schlüssel nicht verwendet. Geben Sie den Schlüssel erneut ein, falls der neue Server einen benötigt.",
+  "The endpoint URL changed, so the saved API key will not be used. Enter the key again if the new server needs one.":
+    "Die Endpunkt-URL wurde geändert, daher wird der gespeicherte API-Schlüssel nicht verwendet. Geben Sie den Schlüssel erneut ein, falls der neue Server einen benötigt.",
   "The saved API key will be removed.": "Der gespeicherte API-Schlüssel wird entfernt.",
-  "An API key is saved. Leave the key field empty to keep it.": "Ein API-Schlüssel ist gespeichert. Lassen Sie das Schlüsselfeld leer, um ihn zu behalten.",
+  "An API key is saved. Leave the key field empty to keep it.":
+    "Ein API-Schlüssel ist gespeichert. Lassen Sie das Schlüsselfeld leer, um ihn zu behalten.",
   "Remove saved key": "Gespeicherten Schlüssel entfernen",
 };
 
@@ -1345,9 +1347,11 @@ export const fr: Record<string, string> = {
   'You have {count} completed experiments. Click "Generate report" above to create a PDF or CSV report with AI-powered summaries.':
     'Vous avez {count} expériences terminées. Cliquez sur "Générer un rapport" ci-dessus pour créer un rapport PDF ou CSV avec des résumés générés par l\'IA.',
   "Failed to rename the audit": "Impossible de renommer l'audit",
-  "The endpoint URL changed, so the saved API key will not be used. Enter the key again if the new server needs one.": "L'URL du point de terminaison a changé, la clé API enregistrée ne sera donc pas utilisée. Saisissez à nouveau la clé si le nouveau serveur en a besoin.",
+  "The endpoint URL changed, so the saved API key will not be used. Enter the key again if the new server needs one.":
+    "L'URL du point de terminaison a changé, la clé API enregistrée ne sera donc pas utilisée. Saisissez à nouveau la clé si le nouveau serveur en a besoin.",
   "The saved API key will be removed.": "La clé API enregistrée sera supprimée.",
-  "An API key is saved. Leave the key field empty to keep it.": "Une clé API est enregistrée. Laissez le champ vide pour la conserver.",
+  "An API key is saved. Leave the key field empty to keep it.":
+    "Une clé API est enregistrée. Laissez le champ vide pour la conserver.",
   "Remove saved key": "Supprimer la clé enregistrée",
 };
 
@@ -2020,8 +2024,10 @@ export const es: Record<string, string> = {
   'You have {count} completed experiments. Click "Generate report" above to create a PDF or CSV report with AI-powered summaries.':
     "Tiene {count} experimentos completados. Haga clic en «Generar informe» arriba para crear un informe PDF o CSV con resúmenes generados por IA.",
   "Failed to rename the audit": "No se pudo cambiar el nombre de la auditoría",
-  "The endpoint URL changed, so the saved API key will not be used. Enter the key again if the new server needs one.": "La URL del endpoint ha cambiado, así que no se usará la clave API guardada. Vuelva a introducirla si el nuevo servidor la necesita.",
+  "The endpoint URL changed, so the saved API key will not be used. Enter the key again if the new server needs one.":
+    "La URL del endpoint ha cambiado, así que no se usará la clave API guardada. Vuelva a introducirla si el nuevo servidor la necesita.",
   "The saved API key will be removed.": "Se eliminará la clave API guardada.",
-  "An API key is saved. Leave the key field empty to keep it.": "Hay una clave API guardada. Deje el campo vacío para conservarla.",
+  "An API key is saved. Leave the key field empty to keep it.":
+    "Hay una clave API guardada. Deje el campo vacío para conservarla.",
   "Remove saved key": "Eliminar la clave guardada",
 };
