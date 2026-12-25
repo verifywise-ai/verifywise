@@ -158,6 +158,64 @@ async function updateApprovalRecord(
      WHERE id = :id AND organization_id = :organizationId`,
     { replacements, type: QueryTypes.UPDATE },
   );
+
+  if (["completed", "rejected", "failed"].includes(updates.state as string)) {
+    await closeApprovalRequestCopy(organizationId, id);
+  }
+}
+
+/** Takes the action out of pending; false when another decision got there first. */
+async function claimPendingAction(
+  id: string,
+  organizationId: number,
+  state: "executing" | "rejected",
+): Promise<boolean> {
+  const rows = await sequelize.query(
+    `UPDATE ai_action_approvals SET state = :claim, updated_at = NOW()
+     WHERE id = :id AND organization_id = :organizationId AND state = 'pending_approval'
+     RETURNING id`,
+    { replacements: { id, organizationId, claim: state }, type: QueryTypes.SELECT },
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Closes the approval queue's copy of a decided action, so it does not stay
+ * pending there. Non-fatal: the decision itself is already stored.
+ */
+export async function closeApprovalRequestCopy(
+  organizationId: number,
+  aiApprovalId: string,
+): Promise<void> {
+  try {
+    await sequelize.query(
+      `WITH closed AS (
+         UPDATE approval_requests ar
+            SET status = CASE WHEN a.state = 'completed' THEN 'Approved' ELSE 'Rejected' END,
+                updated_at = NOW()
+           FROM ai_action_approvals a
+          WHERE a.id = :aiApprovalId AND a.organization_id = :organizationId
+            AND a.state IN ('completed', 'rejected', 'failed')
+            AND ar.id = a.approval_request_id AND ar.organization_id = :organizationId
+            AND ar.status = 'Pending'
+          RETURNING ar.id, ar.status
+       )
+       UPDATE approval_request_steps s
+          SET status = CASE WHEN closed.status = 'Approved' THEN 'Completed' ELSE 'Rejected' END,
+              date_completed = NOW()
+         FROM closed
+        WHERE s.request_id = closed.id AND s.organization_id = :organizationId
+          AND s.status = 'Pending'`,
+      { replacements: { organizationId, aiApprovalId } },
+    );
+  } catch (error) {
+    logStructured(
+      "error",
+      `failed to close the approval request of action ${aiApprovalId}: ${error}`,
+      "closeApprovalRequestCopy",
+      fileName,
+    );
+  }
 }
 
 /**
@@ -602,6 +660,10 @@ async function approveActionImpl(
       ? JSON.parse(record.state_history)
       : record.state_history || [];
 
+  if (!(await claimPendingAction(id, organizationId, "executing"))) {
+    return { success: false, error: "Approval already decided" };
+  }
+
   // A workflow gate has no executor by design: the write is performed by the
   // workflow step itself when the run resumes. The resume IS the execution.
   if (record.tool_name === WORKFLOW_GATE_TOOL) {
@@ -944,6 +1006,10 @@ async function rejectActionImpl(
     typeof record.state_history === "string"
       ? JSON.parse(record.state_history)
       : record.state_history || [];
+
+  if (!(await claimPendingAction(id, organizationId, "rejected"))) {
+    return { success: false, error: "Approval already decided" };
+  }
 
   stateHistory.push({
     state: "rejected",

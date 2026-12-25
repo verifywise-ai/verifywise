@@ -22,6 +22,10 @@ import { logStructured } from "./logger/fileLogger";
 import { withLegacyHighRiskRole } from "./highRiskRoles.utils";
 import { executeAiAction } from "../advisor/aiActions";
 import { applyPolicyApprovalDecision } from "./policyApprovalDecision.utils";
+import { roleHasPermission } from "./rolePermissions.utils";
+import { resolveConfirmation } from "../advisor/confirmation/confirmationStore";
+import { logStateHistory } from "../services/aiAuditTrail.service";
+import type { StateHistoryEntry } from "../advisor/approval/types";
 
 /**
  * Notification info to be sent after transaction commits
@@ -605,7 +609,9 @@ export const getApprovalRequestByIdQuery = async (
       ? await sequelize.query(
           `SELECT arsa.*, u.name, u.surname, u.email
            FROM approval_request_step_approvals arsa
-           LEFT JOIN users u ON arsa.approver_id = u.id
+           LEFT JOIN users u ON arsa.approver_id = u.id AND EXISTS (
+             SELECT 1 FROM organization_members om
+              WHERE om.user_id = u.id AND om.organization_id = :organizationId)
            WHERE arsa.organization_id = :organizationId
              AND arsa.request_step_id IN (:stepIds)`,
           {
@@ -634,6 +640,73 @@ export const getApprovalRequestByIdQuery = async (
   request.steps = steps;
 
   return request;
+};
+
+/**
+ * Who may read a request (from getApprovalRequestByIdQuery): its requester, an
+ * approver or the escalation user of any step, and approval admins.
+ */
+export const canReadApprovalRequest = async (
+  request: any,
+  { userId, role }: { userId: number; role: string },
+  organizationId: number,
+): Promise<boolean> =>
+  Number(request.requested_by) === userId ||
+  request.steps.some(
+    (step: any) =>
+      // The person the overdue step is escalated to is sent a link to it.
+      step.getDataValue("escalation_user_id") === userId ||
+      step.getDataValue("approvals").some((a: any) => a.approver_id === userId),
+  ) ||
+  (await roleHasPermission(organizationId, role, "approvalRequest.admin"));
+
+/**
+ * A request that copies an advisor AI action into the queue
+ * (entity_data.ai_approval_id): refusing the copy refuses the action, so the
+ * chat card cannot run it afterwards. Returns false when the action already ran.
+ */
+const rejectLinkedAiAction = async (
+  entityData: { ai_approval_id?: string } | null | undefined,
+  userId: number | null,
+  organizationId: number,
+  transaction: Transaction,
+): Promise<boolean> => {
+  const id = entityData?.ai_approval_id;
+  if (!id) return true;
+
+  // Locks the row the chat card claims, so only one of the two decides.
+  const [action] = (await sequelize.query(
+    `SELECT state, tool_name, state_history FROM ai_action_approvals
+      WHERE organization_id = :organizationId AND id = :id
+      FOR UPDATE`,
+    { replacements: { organizationId, id }, type: QueryTypes.SELECT, transaction },
+  )) as { state: string; tool_name: string; state_history: StateHistoryEntry[] | null }[];
+  if (!action) return true;
+  if (action.state !== "pending_approval") {
+    return action.state !== "executing" && action.state !== "completed";
+  }
+
+  const history: StateHistoryEntry[] = [
+    ...(action.state_history ?? []),
+    {
+      state: "rejected",
+      timestamp: new Date().toISOString(),
+      actor: userId ? `user:${userId}` : "system",
+      reason: "rejected in the approval queue",
+    },
+  ];
+  await sequelize.query(
+    `UPDATE ai_action_approvals
+        SET state = 'rejected', state_history = :history, updated_at = NOW()
+      WHERE organization_id = :organizationId AND id = :id`,
+    { replacements: { organizationId, id, history: JSON.stringify(history) }, transaction },
+  );
+  transaction.afterCommit(() => {
+    // Not awaited: the database already refuses the action.
+    resolveConfirmation(organizationId, id, "rejected", userId ?? 0).catch(() => {});
+    logStateHistory(organizationId, id, history, action.tool_name).catch(() => {});
+  });
+  return true;
 };
 
 /**
@@ -735,6 +808,16 @@ export const processApprovalQuery = async (
   // Only a pending request may be acted on.
   if ((request as any).status !== ApprovalRequestStatus.PENDING) {
     throw new ValidationException("Request is no longer pending");
+  }
+
+  // A queue copy of an advisor action holds nothing to run; the action's card does.
+  if (
+    approvalResult === ApprovalResult.APPROVED &&
+    (request as any).entity_type === EntityType.AI_ACTION &&
+    (request as any).entity_data?.ai_approval_id
+  ) {
+    const message = "This AI action is approved on its own card, not in the approval queue";
+    throw new ValidationException(message, undefined, undefined, { i18nKey: message });
   }
 
   const currentStep = (request as any).current_step;
@@ -948,6 +1031,19 @@ export const processApprovalQuery = async (
         transaction,
       },
     );
+
+    if (
+      (request as any).entity_type === EntityType.AI_ACTION &&
+      !(await rejectLinkedAiAction(
+        (request as any).entity_data,
+        userId,
+        organizationId,
+        transaction,
+      ))
+    ) {
+      const message = "This AI action has already run";
+      throw new ValidationException(message, undefined, undefined, { i18nKey: message });
+    }
 
     // ===== FILE STATUS UPDATE AFTER REJECTION =====
     const entityId = (request as any).entity_id;
@@ -1194,7 +1290,7 @@ export const withdrawApprovalRequestQuery = async (
     `UPDATE approval_requests
      SET status = :status, updated_at = NOW()
      WHERE organization_id = :organizationId AND id = :requestId AND status = :pending
-     RETURNING entity_type, entity_id`,
+     RETURNING entity_type, entity_id, entity_data`,
     {
       replacements: {
         organizationId,
@@ -1205,8 +1301,17 @@ export const withdrawApprovalRequestQuery = async (
       type: QueryTypes.SELECT,
       transaction,
     },
-  )) as { entity_type: string; entity_id: number | null }[];
+  )) as { entity_type: string; entity_id: number | null; entity_data: any }[];
   const withdrawn = rows[0];
+  // An action that already ran stays run; withdrawing only clears the copy.
+  if (withdrawn?.entity_type === EntityType.AI_ACTION) {
+    await rejectLinkedAiAction(
+      withdrawn.entity_data,
+      options.changedBy ?? null,
+      organizationId,
+      transaction,
+    );
+  }
   if (
     (options.releaseUseCase ?? true) &&
     withdrawn?.entity_type === "use_case" &&

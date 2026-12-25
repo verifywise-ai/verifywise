@@ -78,6 +78,7 @@ describe("workflow gate resolution", () => {
     afterResume?: Array<{ state: string; awaiting_approval_id: string | null }>;
   }) {
     mockQuery.mockImplementation(async (sql: string) => {
+      if (String(sql).includes("state = :claim")) return [{ id: "appr-1" }];
       const s = String(sql);
       if (s.includes("SELECT * FROM ai_action_approvals")) return [gateRecord()];
       if (s.includes("SELECT id FROM ai_workflow_runs")) return opts.beforeResume;
@@ -182,6 +183,7 @@ describe("workflow gate resolution", () => {
     // there forever: the entry guard (state !== 'pending_approval') blocks
     // every retry. approveAction must catch this and land on 'failed'.
     mockQuery.mockImplementation(async (sql: string) => {
+      if (String(sql).includes("state = :claim")) return [{ id: "appr-1" }];
       if (String(sql).includes("SELECT * FROM ai_action_approvals")) return [gateRecord()];
       if (String(sql).includes("FROM ai_workflow_runs")) return [{ id: 77 }];
       return [];
@@ -204,6 +206,7 @@ describe("workflow gate resolution", () => {
 
   it("rejecting a gate cancels the run", async () => {
     mockQuery.mockImplementation(async (sql: string) => {
+      if (String(sql).includes("state = :claim")) return [{ id: "appr-1" }];
       if (String(sql).includes("SELECT * FROM ai_action_approvals")) return [gateRecord()];
       if (String(sql).includes("FROM ai_workflow_runs")) return [{ id: 77 }];
       return [];

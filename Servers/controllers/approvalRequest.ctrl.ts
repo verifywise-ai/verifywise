@@ -32,7 +32,9 @@ import {
   withdrawApprovalRequestQuery,
   tryAutoApproveRequestQuery,
   ApprovalOverride,
+  canReadApprovalRequest,
 } from "../utils/approvalRequest.utils";
+import { assertCanRequestApproval } from "../utils/approvalRequestAccess.utils";
 import { POLICY_REQUEST_ELSEWHERE_MESSAGE } from "../constants/policyApproval";
 import { roleHasPermission } from "../utils/rolePermissions.utils";
 import { TransientApprovalError } from "../advisor/approval/approvalGateway";
@@ -159,10 +161,19 @@ export async function createApprovalRequest(req: Request, res: Response): Promis
     // Get workflow and steps
     const workflow = await getApprovalWorkflowByIdQuery(workflow_id, organizationId, transaction);
 
-    if (!workflow) {
+    // A deleted workflow is only marked inactive.
+    if (!workflow || workflow.is_active === false) {
       await transaction.rollback();
       return res.status(404).json(STATUS_CODE[404](req.t!("Workflow not found")));
     }
+
+    await assertCanRequestApproval(
+      workflow,
+      entity_type,
+      entity_id,
+      { userId, role: req.role! },
+      organizationId,
+    );
 
     const workflowSteps = await getWorkflowStepsQuery(workflow_id, organizationId, transaction);
 
@@ -273,6 +284,9 @@ export async function createApprovalRequest(req: Request, res: Response): Promis
       "approvalRequest.ctrl.ts",
     );
 
+    if (error instanceof ForbiddenException) {
+      return res.status(403).json(STATUS_CODE[403](translateError(req, error)));
+    }
     if (error instanceof ValidationException) {
       return res.status(400).json(STATUS_CODE[400](translateError(req, error)));
     }
@@ -365,7 +379,7 @@ export async function getPendingApprovals(req: Request, res: Response): Promise<
 /**
  * Get approval request by ID with timeline
  * @route GET /api/approval-requests/:id
- * @access All authenticated users (must be requestor or approver)
+ * @access Requester, approver or escalation user of a step, or approvalRequest.admin
  */
 export async function getApprovalRequestById(req: Request, res: Response): Promise<any> {
   logStructured(
@@ -388,7 +402,11 @@ export async function getApprovalRequestById(req: Request, res: Response): Promi
 
     const request = await getApprovalRequestByIdQuery(requestId, organizationId);
 
-    if (!request) {
+    // The same 404 for a request the caller may not read, so ids are not disclosed.
+    if (
+      !request ||
+      !(await canReadApprovalRequest(request, { userId, role: req.role! }, organizationId))
+    ) {
       return res.status(404).json(STATUS_CODE[404](req.t!("Request not found")));
     }
 

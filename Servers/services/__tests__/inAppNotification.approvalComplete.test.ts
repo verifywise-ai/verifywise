@@ -32,6 +32,7 @@ import {
   notifyApprovalAutoApproved,
   notifyApprovalComplete,
   notifyApprovalRequested,
+  notifyApprovalStepOverdueEscalation,
 } from "../inAppNotification.service";
 import { EMAIL_TEMPLATES } from "../../constants/emailTemplates";
 import { NotificationEntityType } from "../../domain.layer/interfaces/i.notification";
@@ -239,6 +240,29 @@ describe("notifyApprovalRequested", () => {
       }),
       2,
     );
+  });
+});
+
+describe("approval notices and membership", () => {
+  it("sends neither an approval request nor an escalation to a non-member", async () => {
+    mockQuery.mockResolvedValue([]);
+    await notifyApprovalRequested(
+      2,
+      9,
+      { id: 7, name: "r", workflowName: "w", stepNumber: 1, totalSteps: 1 },
+      "Ada L",
+      "https://app.test",
+    );
+    await notifyApprovalStepOverdueEscalation(
+      2,
+      9,
+      { id: 7, name: "r", stepName: "s", stepNumber: 1, dueAt: new Date() },
+      "https://app.test",
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockSendTemplate).not.toHaveBeenCalled();
   });
 });
 

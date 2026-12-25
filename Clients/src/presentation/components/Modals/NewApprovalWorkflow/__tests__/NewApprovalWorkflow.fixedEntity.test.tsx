@@ -143,4 +143,25 @@ describe("NewApprovalWorkflow edit", () => {
       expect(screen.getByPlaceholderText("Enter workflow title")).toHaveValue("Legal sign-off"),
     );
   });
+
+  it("does not send an approver who is no longer in the organization", async () => {
+    const onSuccess = vi.fn();
+    const data = initialData();
+    data.steps[0].approver_ids = [2, 99];
+    renderWithProviders(
+      <CreateNewApprovalWorkflow
+        isOpen
+        setIsOpen={vi.fn()}
+        isEdit
+        initialData={data}
+        onSuccess={onSuccess}
+      />,
+    );
+    // The listed approver shows once the users have loaded.
+    await screen.findByText("Ana Lee");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Update" }));
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(onSuccess.mock.calls[0][0].steps[0].approver_ids).toEqual([2]);
+  });
 });

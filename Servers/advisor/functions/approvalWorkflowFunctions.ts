@@ -11,7 +11,11 @@ import {
   createApprovalRequestQuery,
   processApprovalQuery,
   withdrawApprovalRequestQuery,
+  canReadApprovalRequest,
 } from "../../utils/approvalRequest.utils";
+import { assertCanRequestApproval } from "../../utils/approvalRequestAccess.utils";
+import { getUserRoleInOrganization } from "../../utils/userPermission.utils";
+import { roleHasPermission } from "../../utils/rolePermissions.utils";
 import {
   ApprovalRequestStatus,
   ApprovalResult,
@@ -77,20 +81,28 @@ const getApprovalWorkflowDetail = async (
   }
 };
 
+/** Whether the person in the chat may see other people's requests. */
+const isApprovalAdmin = async (userId: number, organizationId: number): Promise<boolean> => {
+  const role = (await getUserRoleInOrganization(organizationId, userId))?.name ?? "";
+  return roleHasPermission(organizationId, role, "approvalRequest.admin");
+};
+
 const fetchPendingApprovals = async (
-  params: { user_id?: number; limit?: number },
+  params: { user_id?: number; limit?: number; _userId?: number },
   organizationId: number,
 ): Promise<any[]> => {
   try {
-    if (params.user_id) {
-      let results = await getPendingApprovalsQuery(params.user_id, organizationId);
+    const self = params._userId ?? 0;
+    const target = (await isApprovalAdmin(self, organizationId)) ? params.user_id : self;
+    if (target !== undefined) {
+      let results = await getPendingApprovalsQuery(target, organizationId);
       if (params.limit && params.limit > 0) {
         results = results.slice(0, params.limit);
       }
       return results;
     }
 
-    // If no user_id, return all pending requests for the org
+    // An approval admin who names no user gets all pending requests of the org
     const [results] = await sequelize.query(
       `SELECT id, request_name, workflow_id, entity_id, entity_type, status,
               requested_by, current_step, created_at, updated_at
@@ -112,12 +124,12 @@ const fetchPendingApprovals = async (
 };
 
 const fetchMyApprovalRequests = async (
-  params: { status?: string; limit?: number },
+  params: { status?: string; limit?: number; _userId?: number },
   organizationId: number,
 ): Promise<any[]> => {
   try {
     let statusFilter = "";
-    const replacements: any = { organizationId };
+    const replacements: any = { organizationId, userId: params._userId ?? 0 };
 
     if (params.status) {
       statusFilter = "AND status = :status";
@@ -128,7 +140,7 @@ const fetchMyApprovalRequests = async (
       `SELECT id, request_name, workflow_id, entity_id, entity_type, status,
               requested_by, current_step, created_at, updated_at
        FROM approval_requests
-       WHERE organization_id = :organizationId ${statusFilter}
+       WHERE organization_id = :organizationId AND requested_by = :userId ${statusFilter}
        ORDER BY created_at DESC
        ${params.limit ? "LIMIT :limit" : ""}`,
       {
@@ -145,13 +157,15 @@ const fetchMyApprovalRequests = async (
 };
 
 const getApprovalRequestDetail = async (
-  params: { request_id: number },
+  params: { request_id: number; _userId?: number },
   organizationId: number,
 ): Promise<any> => {
   try {
     const request = await getApprovalRequestByIdQuery(params.request_id, organizationId);
 
-    if (!request) {
+    const userId = params._userId ?? 0;
+    const role = (await getUserRoleInOrganization(organizationId, userId))?.name ?? "";
+    if (!request || !(await canReadApprovalRequest(request, { userId, role }, organizationId))) {
       return { error: `Approval request #${params.request_id} not found` };
     }
 
@@ -261,7 +275,7 @@ const getApprovalAnalytics = async (
 };
 
 const getApprovalExecutiveSummary = async (
-  _params: Record<string, unknown>,
+  params: { _userId?: number },
   organizationId: number,
 ): Promise<any> => {
   try {
@@ -322,7 +336,10 @@ const getApprovalExecutiveSummary = async (
       withdrawnCount: summary.withdrawn_count || 0,
       approvalRate,
       activeWorkflows: (workflowCount as any[])[0]?.count || 0,
-      oldestPendingRequest: (oldestPending as any[])[0] || null,
+      // Names one request, so only for those who may read any of them.
+      oldestPendingRequest: (await isApprovalAdmin(params._userId ?? 0, organizationId))
+        ? (oldestPending as any[])[0] || null
+        : null,
       recentActivity: (recentActivity as any[])[0] || {},
     };
   } catch (error) {
@@ -356,9 +373,20 @@ const agentCreateApprovalRequest = createWriteToolFn({
         transaction,
       );
 
-      if (!workflow) {
+      if (!workflow || workflow.is_active === false) {
         throw new Error(`Workflow #${params.workflow_id} not found`);
       }
+
+      // The person who asked, not the admin who approved the tool call.
+      const userId = Number(params._requesterId ?? params._userId) || 0;
+      const role = (await getUserRoleInOrganization(organizationId, userId))?.name ?? "";
+      await assertCanRequestApproval(
+        workflow,
+        params.entity_type as string | undefined,
+        params.entity_id as number | undefined,
+        { userId, role },
+        organizationId,
+      );
 
       const steps = await getWorkflowStepsQuery(
         params.workflow_id as number,

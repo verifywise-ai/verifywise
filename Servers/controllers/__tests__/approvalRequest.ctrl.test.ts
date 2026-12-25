@@ -9,6 +9,11 @@ jest.mock("../../utils/approvalRequest.utils", () => ({
   processApprovalQuery: jest.fn(),
   withdrawApprovalRequestQuery: jest.fn(),
   tryAutoApproveRequestQuery: jest.fn<any>().mockResolvedValue({ autoApproved: false }),
+  canReadApprovalRequest: jest.fn<any>().mockResolvedValue(true),
+}));
+
+jest.mock("../../utils/approvalRequestAccess.utils", () => ({
+  assertCanRequestApproval: jest.fn<any>().mockResolvedValue(undefined),
 }));
 
 jest.mock("../../utils/approvalWorkflow.utils", () => ({
