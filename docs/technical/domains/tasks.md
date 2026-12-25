@@ -381,6 +381,12 @@ get_task_executive_summary()
 // High-level overview of task landscape
 ```
 
+The task write tools (`agent_create_task`, `agent_update_task`,
+`agent_assign_task`, `agent_update_task_status`, `agent_set_task_priority`,
+`agent_delete_task`, `agent_restore_task`) each file an approval request; none
+runs until an Admin approves it (unless the organization's own approval rules
+say otherwise).
+
 ## Status Transitions
 
 ```

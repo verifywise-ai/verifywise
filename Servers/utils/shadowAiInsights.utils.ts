@@ -236,6 +236,8 @@ export async function getUserActivityQuery(
     limit?: number;
     sort?: string;
     department?: string;
+    /** One person, whatever the letter case. */
+    email?: string;
   },
 ): Promise<{ users: ShadowAiUserActivity[]; total: number }> {
   const page = options?.page || 1;
@@ -250,6 +252,11 @@ export async function getUserActivityQuery(
   if (options?.department) {
     whereClause += " AND e.department = :department";
     replacements.department = options.department;
+  }
+
+  if (options?.email) {
+    whereClause += " AND LOWER(e.user_email) = LOWER(:email)";
+    replacements.email = options.email;
   }
 
   // ORDER BY needs a deterministic tiebreaker so pagination doesn't shift

@@ -1,6 +1,8 @@
 import { getAllUsersQuery, getUserByIdQuery } from "../../utils/user.utils";
 import { projectVisibilitySql } from "../../utils/projectVisibility.utils";
-import { actingProjectViewer } from "./useCaseScope";
+import { actingProjectViewer, type ToolParams } from "./useCaseScope";
+import { actingRequesterId } from "./actingRequester";
+import { userHasPermission } from "../../utils/userPermission.utils";
 import { getAllRolesForOrganizationQuery } from "../../utils/role.utils";
 import { getOrganizationByIdQuery } from "../../utils/organization.utils";
 import { pendingInvitationToReplace, userInviteRefusal } from "../../utils/inviteRole.utils";
@@ -9,6 +11,7 @@ import { createInvitationQuery } from "../../utils/invitation.utils";
 import { sendInviteEmail } from "../../utils/inviteEmail.utils";
 import { INVITATION_LIFETIME_MS } from "../../utils/jwt.utils";
 import { isValidEmail } from "../../services/email/types";
+import { isExtensionEnabledForOrganization } from "../../middleware/requireExtensionEnabled.middleware";
 
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { sequelize } from "../../database/db";
@@ -249,10 +252,15 @@ const getOrganizationDetail = async (_params: {}, organizationId: number): Promi
 };
 
 const fetchInvitations = async (
-  params: { status?: string; limit?: number },
+  params: ToolParams<{ status?: string; limit?: number }>,
   organizationId: number,
 ): Promise<any> => {
   try {
+    // As GET /api/invitations.
+    if (!(await userHasPermission(organizationId, actingRequesterId(params), "invitation.super"))) {
+      return { message: "Your role does not allow viewing invitations" };
+    }
+
     const conditions: string[] = ["organization_id = :organization_id"];
     const replacements: Record<string, any> = { organization_id: organizationId };
 
@@ -335,14 +343,26 @@ const fetchAutoDrivers = async (
   }
 };
 
-const fetchSlackWebhooks = async (_params: {}, organizationId: number): Promise<any> => {
+// The gates of /api/slackWebhooks: the extension is enabled and the requester may manage it.
+const slackRefusal = async (params: object, organizationId: number): Promise<string | null> => {
+  if (!(await isExtensionEnabledForOrganization("slack", organizationId))) {
+    return "The Slack extension is not enabled";
+  }
+  const requester = actingRequesterId(params as Record<string, unknown>);
+  return (await userHasPermission(organizationId, requester, "extension.admin"))
+    ? null
+    : "Your role does not allow managing Slack";
+};
+
+const fetchSlackWebhooks = async (params: {}, organizationId: number): Promise<any> => {
   try {
-    // Query directly since the util uses userId, not organizationId
+    const refusal = await slackRefusal(params, organizationId);
+    if (refusal) return { success: false, message: refusal };
+
     const rows = (await sequelize.query(
       `SELECT sw.id, sw.channel, sw.team_name, sw.team_id, sw.is_active, sw.routing_type, sw.created_at
        FROM slack_webhooks sw
-       INNER JOIN organization_members om
-         ON om.user_id = sw.user_id AND om.organization_id = :organization_id
+       WHERE sw.organization_id = :organization_id
        ORDER BY sw.created_at DESC`,
       {
         replacements: { organization_id: organizationId },
@@ -493,14 +513,16 @@ const agentSendSlackTestMessage = createWriteToolFn({
   toolName: "agent_send_slack_test_message",
   warningLevel: "info",
   descriptionFn: (params) => `Send test message to Slack webhook #${params.webhook_id}`,
+  precheckFn: slackRefusal,
   executeFn: async (params, organizationId) => {
+    const refusal = await slackRefusal(params, organizationId);
+    if (refusal) return { success: false, message: refusal };
+
     // Get webhook details
     const webhooks = (await sequelize.query(
       `SELECT sw.id, sw.url, sw.url_iv, sw.channel
        FROM slack_webhooks sw
-       INNER JOIN organization_members om
-         ON om.user_id = sw.user_id AND om.organization_id = :organization_id
-       WHERE sw.id = :webhook_id`,
+       WHERE sw.id = :webhook_id AND sw.organization_id = :organization_id`,
       {
         replacements: { webhook_id: params.webhook_id, organization_id: organizationId },
         type: QueryTypes.SELECT,

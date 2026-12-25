@@ -95,7 +95,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "get_nist_status_breakdown",
       description:
-        "Get a breakdown of NIST AI RMF subcategory statuses for a project. Returns the count of subcategories in each status (Not started, Draft, In progress, In review, Implemented).",
+        "Get a breakdown of NIST AI RMF subcategory statuses for a project. Returns the count of subcategories in each status (Not started, Draft, In progress, Awaiting review, Awaiting approval, Implemented, Needs rework, Audited).",
       parameters: {
         type: "object",
         properties: {
@@ -140,7 +140,16 @@ export const toolsDefinition: any[] = [
           },
           status: {
             type: "string",
-            enum: ["Not started", "Draft", "In progress", "In review", "Implemented"],
+            enum: [
+              "Not started",
+              "Draft",
+              "In progress",
+              "Awaiting review",
+              "Awaiting approval",
+              "Implemented",
+              "Needs rework",
+              "Audited",
+            ],
             description: "The new status for the subcategory.",
           },
           notes: {
