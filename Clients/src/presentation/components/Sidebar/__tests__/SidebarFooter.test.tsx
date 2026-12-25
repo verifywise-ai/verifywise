@@ -5,8 +5,9 @@ let activeModule: AppModule = "main";
 vi.mock("../../../../application/hooks/useActiveModule", () => ({
   useActiveModule: () => ({ activeModule, setActiveModule: vi.fn() }),
 }));
+const getUserByIdMock = vi.fn().mockResolvedValue({ data: null });
 vi.mock("../../../../application/repository/user.repository", () => ({
-  getUserById: vi.fn().mockResolvedValue({ data: null }),
+  getUserById: (args: unknown) => getUserByIdMock(args),
 }));
 vi.mock("../../UserGuide/UserGuideSidebarContext", () => ({
   useUserGuideSidebarContext: () => ({ open: vi.fn(), openTab: vi.fn() }),
@@ -29,8 +30,11 @@ async function load(style: "phase1" | "classic") {
   else window.localStorage.removeItem("vw-ui-style");
   const { renderWithProviders } = await import("../../../../test/renderWithProviders");
   const { default: SidebarFooter } = await import("../SidebarFooter");
-  return () =>
-    renderWithProviders(<SidebarFooter collapsed={false} delayedCollapsed={false} isAdmin />);
+  return (options?: Parameters<typeof renderWithProviders>[1]) =>
+    renderWithProviders(
+      <SidebarFooter collapsed={false} delayedCollapsed={false} isAdmin />,
+      options,
+    );
 }
 
 beforeEach(() => {
@@ -71,4 +75,27 @@ describe("SidebarFooter: Management popup", () => {
       expect(navigateMock).toHaveBeenCalledWith("/super-admin/settings");
     },
   );
+});
+
+describe("SidebarFooter: role label", () => {
+  it.each([
+    ["a custom role with id 5", 5, "Risk analyst", false, "Risk analyst"],
+    ["a custom role with a later id", 12, "Risk analyst", false, "Risk analyst"],
+    ["a super admin with a custom role", 5, "Risk analyst", true, "Risk analyst (Super Admin)"],
+    ["a super admin with an organization role", 1, "Admin", true, "Admin (Super Admin)"],
+    ["a super admin without a role", null, "SuperAdmin", true, "Super Admin"],
+  ])("names %s", async (_case, roleId, roleName, isSuperAdmin, label) => {
+    getUserByIdMock.mockResolvedValueOnce({
+      data: { id: 7, name: "Ada", surname: "Byron", email: "ada@example.com", role_id: roleId },
+    });
+    const render = await load("phase1");
+    render({
+      preloadedAuth: {
+        session: { id: 7, roleName, isSuperAdmin, organizationId: 1 } as never,
+        isSuperAdmin,
+      },
+    });
+    await screen.findByText("Ada Byron");
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
 });

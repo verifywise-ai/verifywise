@@ -185,6 +185,18 @@ describe("LifecycleItemField approvals with model.edit (Editor)", () => {
     expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
   });
 
+  it("keeps the decision of a deleted account without a remove button", () => {
+    renderField(
+      makeItem("approval", {
+        approvals: [
+          { id: 3, user_id: null, status: "approved", name: null, surname: null, email: null },
+        ],
+      } as any),
+    );
+    expect(screen.getByText("Former user")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove approver" })).not.toBeInTheDocument();
+  });
+
   it("keeps text fields editable", () => {
     renderField(makeItem("text", { value_text: "Fraud scoring" }));
     expect(screen.getByRole("textbox")).toHaveValue("Fraud scoring");

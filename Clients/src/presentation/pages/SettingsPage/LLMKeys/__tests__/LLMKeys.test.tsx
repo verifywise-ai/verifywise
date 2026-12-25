@@ -244,6 +244,12 @@ describe("LLMKeys", () => {
     const deleteBtn = buttons.find((btn) => btn.querySelector("svg.lucide-trash"));
     await user.click(deleteBtn!);
     expect(screen.getByText("Delete API key")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Features that used this key, including the advisor, may switch to another saved key or stop working.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/will lose access/)).not.toBeInTheDocument();
 
     await user.click(screen.getByText("Delete"));
     await waitFor(() => {

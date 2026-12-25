@@ -33,9 +33,9 @@ const evalStatus = (
   if (!t) return { status: "no_threshold", breached: false };
   let breached = false;
   if (t.op === "gt") breached = value > (t.value_num ?? 0);
-  else if (t.op === "gte") breached = value >= (t.value_num ?? 0);
+  else if (t.op === "gte") breached = value < (t.value_num ?? 0); // floor
   else if (t.op === "lt") breached = value < (t.value_num ?? 0);
-  else if (t.op === "lte") breached = value <= (t.value_num ?? 0);
+  else if (t.op === "lte") breached = value > (t.value_num ?? 0); // ceiling
   else if (t.op === "outside") breached = value < (t.value_lo ?? 0) || value > (t.value_hi ?? 0);
   if (!breached) return { status: "ok", breached: false };
   return { status: t.severity === "warn" ? "warn" : "breach", breached: true };

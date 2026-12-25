@@ -46,7 +46,7 @@ export interface EntityGraphData {
     risk_name: string;
     risk_level: string;
     model_id: number | null;
-    project_id?: number;
+    project_ids?: number[];
     vendor_id?: number;
     source: "model" | "project" | "vendor";
     created_at?: string;
@@ -189,7 +189,7 @@ export async function fetchEntityGraphData(
     risk_name: string;
     current_risk_level: string | null;
     risk_level_autocalculated?: string | null;
-    project_id: number;
+    projects?: number[];
     risk_owner?: string;
     ai_lifecycle_phase?: string;
     risk_category?: string[];
@@ -206,6 +206,7 @@ export async function fetchEntityGraphData(
     risk_id: number;
     risk_description: string;
     risk_severity: string;
+    risk_level?: string | null;
     vendor_id: number;
     impact?: string;
     impact_description?: string;
@@ -229,7 +230,7 @@ export async function fetchEntityGraphData(
       risk_name: r.risk_name,
       risk_level: getEffectiveRiskLevel(r),
       model_id: null,
-      project_id: r.project_id,
+      project_ids: r.projects,
       source: "project" as const,
       risk_owner: r.risk_owner,
       ai_lifecycle_phase: r.ai_lifecycle_phase,
@@ -246,7 +247,7 @@ export async function fetchEntityGraphData(
     ...vendorRisks.map((r) => ({
       id: r.risk_id + 200000, // Offset to avoid ID collision
       risk_name: r.risk_description?.substring(0, 50) || "Vendor Risk",
-      risk_level: r.risk_severity,
+      risk_level: r.risk_level || r.risk_severity,
       model_id: null,
       vendor_id: r.vendor_id,
       source: "vendor" as const,

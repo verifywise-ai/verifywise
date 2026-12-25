@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import routers.proxy as proxy_router  # noqa: E402
 import services.llm_service as llm_service  # noqa: E402
+import services.tenant_proxy as tenant_proxy  # noqa: E402
 from config import Settings  # noqa: E402
 
 VK = {"id": 1, "organization_id": 7}
@@ -310,6 +311,82 @@ async def test_fallback_that_also_times_out_is_a_504(monkeypatch, spend):
             estimated_cost=0.0, start_time=time.time(),
         )
     assert excinfo.value.status_code == 504
+
+
+@pytest.mark.parametrize("key_rule", [
+    {"allowed_endpoint_ids": [3]},
+    {"allowed_models": ["gpt-*"]},
+    {"blocked_models": ["claude-*"]},
+    {"allowed_providers": ["openai"]},
+    {"blocked_providers": ["anthropic"]},
+])
+async def test_a_fallback_the_key_may_not_use_is_not_called(monkeypatch, spend, key_rule):
+    calls = []
+
+    async def completion(model=None, **_kwargs):
+        calls.append(model)
+        raise _timed_out()
+
+    async def resolve(_org_id, _endpoint_id):
+        return {"id": 4, "slug": "backup", "provider": "anthropic", "model": "claude-3", "decrypted_key": "k2"}
+
+    monkeypatch.setattr(proxy_router, "chat_completion", completion)
+    monkeypatch.setattr(proxy_router, "resolve_endpoint_by_id", resolve)
+    with pytest.raises(HTTPException) as excinfo:
+        await proxy_router._handle_completion(
+            org_id=7, vk={**VK, **key_rule}, endpoint={**ENDPOINT, "fallback_endpoint_id": 4},
+            messages=[], kwargs={}, estimated_cost=0.0, start_time=time.time(),
+        )
+    assert excinfo.value.status_code == 504  # the first endpoint's own error
+    assert calls == ["gpt-4o"]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_a_playground_fallback_closed_to_the_role_is_not_called(monkeypatch, stream):
+    calls = []
+
+    async def resolve(_org_id, slug, _role_id):
+        if slug != "assist":
+            raise HTTPException(status_code=403, detail=f"Your role does not have access to endpoint: {slug}")
+        return {**ENDPOINT, "fallback_endpoint_id": 4}
+
+    async def resolve_by_id(_org_id, _endpoint_id):
+        return {**ENDPOINT, "id": 4, "slug": "admins-only", "allowed_role_ids": [1]}
+
+    async def guardrails(_org_id, messages, *_args, **_kwargs):
+        return messages
+
+    async def prompt(_org_id, _endpoint, messages, metadata):
+        return messages, metadata or {}
+
+    async def allow(*_args, **_kwargs):
+        return True
+
+    async def down(model=None, **_kwargs):
+        calls.append(model)
+        raise _timed_out()
+
+    async def down_stream(**kwargs):
+        await down(**kwargs)
+        yield  # pragma: no cover
+
+    for name, fake in (
+        ("resolve_endpoint", resolve), ("resolve_endpoint_by_id", resolve_by_id),
+        ("run_guardrails", guardrails), ("build_final_messages", prompt), ("check_org_budget", allow),
+        ("_finalize_spend", allow), ("chat_completion", down), ("stream_chat_completion", down_stream),
+    ):
+        monkeypatch.setattr(tenant_proxy, name, fake)
+
+    async def call():
+        if not stream:
+            return await tenant_proxy.tenant_chat_completion(7, "assist", [], user_id=1, role_id=3)
+        async for _ in tenant_proxy.tenant_stream_completion(7, "assist", [], user_id=1, role_id=3):
+            pass
+
+    with pytest.raises(HTTPException) as excinfo:
+        await call()
+    assert excinfo.value.status_code == 502  # the first endpoint's own error
+    assert calls == ["gpt-4o"]
 
 
 async def test_embedding_timeout_is_a_504(monkeypatch, spend):

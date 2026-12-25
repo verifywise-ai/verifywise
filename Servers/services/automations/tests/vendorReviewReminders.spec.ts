@@ -150,6 +150,27 @@ describe("vendor review reminder sweep", () => {
     });
   });
 
+  it("fills the short field names a saved reminder uses", async () => {
+    answer(
+      {
+        1: [
+          action(
+            10,
+            "send_email",
+            7,
+            "{{review_date}}|{{days_until_review}}|{{last_review_date}}|{{reviewer}}",
+          ),
+        ],
+      },
+      { 1: { "2026-11-30": [3] } },
+    );
+    vendorsOf.mockResolvedValue([vendor(3)]);
+
+    await sendVendorReviewDateNotification();
+
+    expect(enqueue.mock.calls[0][1].subject).toBe("November 30, 2026|7|Not recorded|Rae Viewer");
+  });
+
   it("fills in the reviewer's name, looked up within the organization", async () => {
     answer(
       { 1: [action(10, "send_email", 7, "Reviewer {{vendor.reviewer}}")] },

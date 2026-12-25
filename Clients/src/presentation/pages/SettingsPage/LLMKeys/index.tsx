@@ -1174,11 +1174,17 @@ const LLMKeys = () => {
         <ConfirmationModal
           title="Delete API key"
           body={
-            <Typography fontSize={13}>
-              Are you sure you want to delete the API key "
-              {keyToDelete.name === "Custom" ? "Custom endpoint" : keyToDelete.name}"? This action
-              cannot be undone and any advisor using this key will lose access.
-            </Typography>
+            <>
+              <Typography fontSize={13}>
+                Are you sure you want to delete the API key "
+                {keyToDelete.name === "Custom" ? "Custom endpoint" : keyToDelete.name}"? This action
+                cannot be undone.
+              </Typography>
+              <Typography fontSize={13} sx={{ mt: "8px" }}>
+                Features that used this key, including the advisor, may switch to another saved key
+                or stop working.
+              </Typography>
+            </>
           }
           cancelText="Cancel"
           proceedText={isLoading ? "Deleting..." : "Delete"}

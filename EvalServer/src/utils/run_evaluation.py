@@ -26,6 +26,7 @@ sys.path.insert(0, str((evaluation_module_path / "src").resolve()))
 from crud import evaluation_logs as crud
 from crud.deepeval_scorers import list_scorers, touch_scorer_updated_at
 from deepeval_engine.gatekeeper import evaluate_gate
+from utils import dataset_paths
 from utils.dataset_paths import resolve_dataset_path
 from utils.run_custom_scorer import run_custom_scorer, ScorerResult
 from utils.safe_outbound_url import checked_endpoint, openai_base_url
@@ -482,7 +483,7 @@ async def run_evaluation(
         builtin_value = dataset_config.get("useBuiltin")
         if not prompts and isinstance(builtin_value, str):
             name = builtin_value.strip().lower()
-            datasets_dir = evaluation_module_path / "data" / "datasets"
+            datasets_dir = dataset_paths._safe_evalmodule_data_root()
             preset_map = {
                 "chatbot": datasets_dir / "chatbot" / "chatbot_basic.json",
                 "rag": datasets_dir / "rag" / "rag_product_docs.json",
@@ -1280,7 +1281,9 @@ async def run_evaluation(
                         print(f"\n🎯 Running Scorer: {scorer_name}")
                         print(f"   ID: {scorer_id}")
                         print(f"   Metric Key: {metric_key}")
-                        print(f"   Judge Model: {scorer_config.get('judgeModel', 'NOT CONFIGURED')}")
+                        judge = scorer_config.get('judgeModel', 'NOT CONFIGURED')
+                        # Name only: the config of a self-hosted judge holds its API key
+                        print(f"   Judge Model: {judge.get('name') if isinstance(judge, dict) else judge}")
                         print(f"   Messages: {len(scorer_config.get('messages', []))} template(s)")
                         print(f"   Choice Scores: {scorer_config.get('choiceScores', [])}")
                         print(f"   Threshold: {scorer.get('defaultThreshold', 0.5)}")

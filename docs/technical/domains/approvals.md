@@ -24,7 +24,7 @@ approval_workflows
 ├── workflow_title (VARCHAR(255))
 ├── entity_type (VARCHAR(50), values from EntityType enum)
 ├── description (TEXT)
-├── created_by (FK → users)
+├── created_by (FK → users, NULL once the account is deleted)
 ├── is_active (BOOLEAN, default: true)
 ├── created_at (TIMESTAMP)
 └── updated_at (TIMESTAMP)
@@ -69,7 +69,7 @@ approval_requests
 ├── entity_type (VARCHAR(50), values from EntityType enum)
 ├── entity_data (JSONB) -- Snapshot at request time
 ├── status (ENUM)
-├── requested_by (FK → users)
+├── requested_by (FK → users, NULL once the account is deleted)
 ├── current_step (INTEGER)
 ├── created_at (TIMESTAMP)
 └── updated_at (TIMESTAMP)
@@ -96,7 +96,7 @@ approval_request_steps
 approval_request_step_approvals
 ├── id (PK, SERIAL)
 ├── request_step_id (FK → approval_request_steps)
-├── approver_id (FK → users)
+├── approver_id (FK → users, NULL once the account is deleted)
 ├── approval_result (ENUM)
 ├── comments (TEXT)
 ├── approved_at (TIMESTAMP)
@@ -178,14 +178,44 @@ The `entity_type` columns are `VARCHAR(50)` with no CHECK constraint (dropped in
 
 | Method | Endpoint                               | Access    | Description              |
 | ------ | -------------------------------------- | --------- | ------------------------ |
-| POST   | `/approval-requests`                   | Auth      | Create request           |
+| POST   | `/approval-requests`                   | Edit right on the record | Create request |
 | GET    | `/approval-requests/my-requests`       | Auth      | User's requests          |
 | GET    | `/approval-requests/pending-approvals` | Auth      | Awaiting user's approval |
 | GET    | `/approval-requests/all`               | Admin     | All requests             |
-| GET    | `/approval-requests/:id`               | Auth      | Request details          |
+| GET    | `/approval-requests/:id`               | Involved  | Request details          |
 | POST   | `/approval-requests/:id/approve`       | Approver  | Approve step             |
 | POST   | `/approval-requests/:id/reject`        | Approver  | Reject request           |
 | POST   | `/approval-requests/:id/withdraw`      | Requestor | Withdraw request         |
+
+Step approvers must be members of the organization. Workflow create and update
+answer `400` otherwise; the check sits in the one insert that writes steps, so
+the advisor's workflow tool follows it too.
+
+`GET /approval-requests/:id` is for the requester, an approver or the escalation
+user of any step, and roles with `approvalRequest.admin`; anyone else gets the
+same `404` as for a missing request (`canReadApprovalRequest`, also used by the
+advisor's detail tool). An approver row of someone who is not a member is shown
+without name and email.
+
+The advisor's lists follow the same idea: `fetch_my_approval_requests` returns
+the asker's own requests; `fetch_pending_approvals` returns what awaits the
+asker, and only for `approvalRequest.admin` another user's or the whole
+organization's; the executive summary names the oldest pending request only to
+`approvalRequest.admin`.
+
+`POST /approval-requests` and `agent_create_approval_request` (checked as the
+person who asked for the tool call) share `assertCanRequestApproval`
+(`utils/approvalRequestAccess.utils.ts`):
+
+| Refused because | Response |
+| --- | --- |
+| Workflow missing, deleted or of another organization | 404 |
+| Workflow's entity type differs from `entity_type` | 400 |
+| The use case or file has its own `approval_workflow_id` and another one is named | 400 |
+| `entity_id` is given and is not a positive whole number | 400 |
+| No edit permission for that record type, no access to the record, or the record is not in the organization | 403 |
+
+A file upload with `approval_workflow_id` refuses a deleted workflow with `400`.
 
 `pending-approvals` lists a request only while the user is an approver on its
 current step **and** their own vote is still `Pending`. Once they approve a step
@@ -229,6 +259,23 @@ any-approver step. The AI Advisor never overrides. There is no UI for it yet.
 The AI Advisor's approve/reject tools call the same function, so the same
 rules apply to them. They act as the user who confirmed the action and fail
 with an explicit error if no user id reaches them.
+
+### AI actions copied into the queue
+
+An advisor action waiting on its chat card can also have a copy in the queue
+(`entity_data.ai_approval_id`, filed when the organization has an `ai_action`
+workflow). The two stay in step:
+
+- Rejecting or withdrawing the copy rejects the action, so the card can no
+  longer run it. If the action already ran, a reject answers `409`.
+- Approving the copy answers `409`: it holds nothing to run, so the action is
+  approved on its own card.
+- Deciding on the card, or letting it time out, closes the copy as `Approved`
+  (the action ran) or `Rejected`.
+- The card takes the action out of `pending_approval` in one conditional update,
+  so of two simultaneous decisions only one counts.
+- Migration `20261225094000` closes `Pending` copies of actions that already
+  have an outcome.
 
 Withdraw is checked in `withdrawRequest`:
 
@@ -348,6 +395,8 @@ POST /approval-workflows
 Approvers are told it is their turn — they never have to discover the request by opening
 **Approval requests** themselves. Every notification below is in-app plus email; a failed email is
 logged and never blocks the in-app notification.
+Only members of the organization are told: a workflow that still lists someone who left sends them
+neither the request nor an overdue escalation.
 
 | Moment                                    | Who is notified                                  | Sent by                                                                           |
 | ----------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------- |
@@ -487,6 +536,10 @@ The requester is notified after the commit. Up to v2.6.8 the third UPDATE
 wrote `status` and `date_responded`, which are not columns of
 `approval_request_step_approvals`, so the rejection failed and a deleted file
 left its request `Pending`. It now writes `approval_result` and `approved_at`.
+
+## Deleted accounts
+
+Deleting an account keeps the workflows it created, the requests it made and the votes it cast; the user reference becomes NULL, and the request timeline shows "Former user". Its undecided votes are removed, as an approver who is gone cannot cast them. A pending request without a requester can still be approved, rejected or overridden, and no requester notification is sent. A pending AI action request is rejected instead, because the action runs as its requester. A workflow gate the person started stays pending, as it does not act for them and its run waits for the decision.
 
 ## Framework Auto-Creation
 

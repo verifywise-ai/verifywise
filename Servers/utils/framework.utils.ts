@@ -294,7 +294,17 @@ export const addFrameworkToProjectQuery = async (
   };
 };
 
+// file_entity_links.framework_type of the frameworks whose evidence files are deleted by source.
+const EVIDENCE_LINK_TYPE: Record<number, string> = {
+  1: "eu_ai_act",
+  2: "iso_42001",
+  3: "iso_27001",
+  4: "nist_ai_rmf",
+  29: "eu_ai_act",
+};
+
 const deleteFrameworkEvidenceFiles = async (
+  frameworkId: number,
   projectId: number,
   source: string[],
   organizationId: number,
@@ -302,24 +312,46 @@ const deleteFrameworkEvidenceFiles = async (
 ): Promise<void> => {
   if (source.length === 0) return;
 
+  // A file also linked to something of another kind stays. NIST uploads share ISO 27001's
+  // "Main clauses group" label, so such a file goes only when ISO 27001 links it.
+  const ids = (
+    await sequelize.query<{ id: number }>(
+      `SELECT f.id FROM files f
+        WHERE f.organization_id = :organizationId AND f.project_id = :project_id
+          AND f.source IN (:source)
+          AND NOT EXISTS (SELECT 1 FROM file_entity_links l
+                           WHERE l.organization_id = :organizationId AND l.file_id = f.id
+                             AND l.framework_type <> :linkType)
+          AND (f.source <> 'Main clauses group'
+               OR EXISTS (SELECT 1 FROM file_entity_links l
+                           WHERE l.organization_id = :organizationId AND l.file_id = f.id
+                             AND l.framework_type = :linkType))`,
+      {
+        replacements: {
+          project_id: projectId,
+          source,
+          organizationId,
+          linkType: EVIDENCE_LINK_TYPE[frameworkId] ?? "",
+        },
+        transaction,
+        type: QueryTypes.SELECT,
+      },
+    )
+  ).map((row) => row.id);
+  if (ids.length === 0) return;
+
   // First clean up any virtual folder mappings for these files
   await sequelize.query(
     `DELETE FROM file_folder_mappings
-     WHERE organization_id = :organizationId AND file_id IN (
-       SELECT id FROM files
-       WHERE organization_id = :organizationId AND project_id = :project_id AND source IN (:source)
-     )`,
-    {
-      replacements: { project_id: projectId, source, organizationId },
-      transaction,
-    },
+     WHERE organization_id = :organizationId AND file_id IN (:ids)`,
+    { replacements: { ids, organizationId }, transaction },
   );
 
   const deletedFiles = (await sequelize.query(
-    `DELETE FROM files WHERE organization_id = :organizationId AND project_id = :project_id AND source IN (:source)
+    `DELETE FROM files WHERE organization_id = :organizationId AND id IN (:ids)
      RETURNING storage_provider, storage_key`,
     {
-      replacements: { project_id: projectId, source, organizationId },
+      replacements: { ids, organizationId },
       transaction,
       type: QueryTypes.SELECT,
     },
@@ -361,6 +393,7 @@ export const deleteFrameworkFromProjectQuery = async (
     return false;
   }
   await deleteFrameworkEvidenceFiles(
+    frameworkId,
     projectId,
     frameworkFilesDeletionSource,
     organizationId,

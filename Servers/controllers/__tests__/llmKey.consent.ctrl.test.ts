@@ -18,6 +18,7 @@ jest.mock("../../utils/logger/fileLogger", () => ({
 jest.mock("../../utils/logger/dbLogger", () => ({ logEvent: jest.fn() }));
 jest.mock("../../utils/llmKey.utils", () => ({
   updateLLMKeyByIdQuery: jest.fn(),
+  getLLMKeyWithKeyByIdQuery: jest.fn(async () => ({ id: 3, name: "OpenRouter" })),
   isValidLLMProvider: jest.fn(() => true),
   getLLMProviderUrl: jest.fn((name: string) => `https://${name.toLowerCase()}.example.com`),
 }));
@@ -65,7 +66,7 @@ describe("updateLLMKey vulnerability consent", () => {
     });
 
     const r = res();
-    await updateLLMKey(req({ name: "Anthropic" }), r);
+    await updateLLMKey(req({ name: "Anthropic", key: "k" }), r);
 
     expect(order).toEqual(["reset", "update"]);
     expect(mockReset).toHaveBeenCalledWith(
@@ -79,7 +80,10 @@ describe("updateLLMKey vulnerability consent", () => {
   });
 
   it("passes a Custom endpoint URL so an endpoint change resets consent", async () => {
-    await updateLLMKey(req({ name: "Custom", url: "https://other.example.com/v1" }), res());
+    await updateLLMKey(
+      req({ name: "Custom", url: "https://other.example.com/v1", key: "k" }),
+      res(),
+    );
     expect(mockReset).toHaveBeenCalledWith(
       3,
       7,
@@ -96,7 +100,7 @@ describe("updateLLMKey vulnerability consent", () => {
   it("rolls back without updating the key when the consent reset fails", async () => {
     mockReset.mockRejectedValue(new Error("db down"));
     const r = res();
-    await updateLLMKey(req({ name: "Anthropic" }), r);
+    await updateLLMKey(req({ name: "Anthropic", key: "k" }), r);
     expect(mockUpdate).not.toHaveBeenCalled();
     expect(transaction.rollback).toHaveBeenCalled();
     expect(r.status).toHaveBeenCalledWith(500);

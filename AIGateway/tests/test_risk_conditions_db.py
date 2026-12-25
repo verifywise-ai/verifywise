@@ -499,3 +499,20 @@ async def test_another_organization_cannot_accept_or_dismiss(sql):
         dismiss = await client.post(f"/suggestions/{suggestion['id']}/dismiss", json={"dismiss_reason": "x"})
 
     assert (accept.status_code, dismiss.status_code) == (404, 404)
+
+
+async def test_an_explicit_null_takes_a_saved_severity_back(sql):
+    from types import SimpleNamespace
+
+    from routers.risk import UpsertRiskSettingBody, upsert_risk_setting_route
+
+    org = await _org(sql)
+    request = SimpleNamespace(state=SimpleNamespace(organization_id=org, user_id=1, role="Admin"))
+
+    async def put(**body):
+        saved = await upsert_risk_setting_route("pii_exposure", UpsertRiskSettingBody(**body), request)
+        return saved["setting"]["severity_override"]
+
+    assert await put(severity_override="critical") == "critical"
+    assert await put(is_enabled=False) == "critical"  # not sent: kept
+    assert await put(severity_override=None) is None

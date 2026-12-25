@@ -26,6 +26,9 @@ import { mapReportTypeToFileSource } from "../../controllers/reporting.ctrl";
 import { buildReportingReplacements } from "../../utils/automation/reporting.automation.utils";
 import { logAutomationExecution } from "../../utils/automationExecutionLog.utils";
 import { generateReport } from "../reporting";
+import { reportScopeErrors } from "../reporting/reportAuthorization";
+import { getUserRoleInOrganization } from "../../utils/userPermission.utils";
+import type { ReportGenerationRequest } from "../../domain.layer/interfaces/i.reportGeneration";
 import { processPMMHourlyCheck } from "../postMarketMonitoring/pmmScheduler";
 import {
   runDailyRollup,
@@ -144,9 +147,10 @@ function actionResultData(name: string, data: Record<string, any>) {
 async function generateAndUploadReport(
   reportType: string,
   userId: number,
-  projectId: number,
-  frameworkId: number,
-  projectFrameworkId: number,
+  target: Pick<
+    ReportGenerationRequest,
+    "projectId" | "frameworkId" | "projectFrameworkId" | "scope" | "frameworkIds"
+  >,
   organizationId: number,
   organizationName: string,
 ) {
@@ -154,9 +158,7 @@ async function generateAndUploadReport(
     // Use the new v2 reporting system
     const result = await generateReport(
       {
-        projectId,
-        frameworkId,
-        projectFrameworkId,
+        ...target,
         reportType,
         format: "docx",
         branding: {
@@ -186,7 +188,7 @@ async function generateAndUploadReport(
     const uploadedFile = await uploadFile(
       docFile,
       userId,
-      projectId,
+      target.projectId || null,
       mapReportTypeToFileSource(reportType),
       organizationId,
     );
@@ -205,7 +207,21 @@ async function generateAndUploadReport(
   }
 }
 
-async function sendReportNotification() {
+/** An organization-level report covers every use case, as a report schedule's does. */
+function organizationReportTarget(framework: unknown) {
+  const id = Number(framework);
+  return {
+    projectId: 0,
+    frameworkId: 0,
+    projectFrameworkId: 0,
+    scope: "organization" as const,
+    // 1 (EU AI Act) is the screen's unset default, not an organization framework.
+    frameworkIds: id > 1 ? [`native:${id}`] : undefined,
+  };
+}
+
+// Exported for tests.
+export async function sendReportNotification() {
   const organizations = await getAllOrganizationsQuery();
   for (let org of organizations) {
     const organizationId = org.id!;
@@ -236,6 +252,8 @@ async function sendReportNotification() {
           automation_id: number;
           automation_params: {
             projectId: string;
+            reportLevel?: string;
+            framework?: number;
             reportType: string[];
             frequency: string;
             hour?: number;
@@ -256,15 +274,35 @@ async function sendReportNotification() {
         const frequency = params.frequency || "daily";
 
         // Rows with empty params exist (the on/off switch used to erase them).
-        if (!parseInt(params.projectId) || !Array.isArray(params.reportType)) {
+        const isOrganizationReport = params.reportLevel === "organization";
+        if (
+          !Array.isArray(params.reportType) ||
+          (!isOrganizationReport && !parseInt(params.projectId))
+        ) {
           logger.warn(
             `Scheduled report automation ${automation.automation_id} has no project or report type. Skipping.`,
           );
           continue;
         }
 
-        const projectDetails = (await sequelize.query(
-          `SELECT
+        let project = null;
+        let full_name = "Unknown";
+        if (isOrganizationReport) {
+          // As for report schedules, the whole organization is for Admins only.
+          const creator = await getUserRoleInOrganization(organizationId, automation.user_id);
+          const role = creator?.name ?? null;
+          if (
+            reportScopeErrors({ role, scope: "organization", projectId: null, isMember: false })
+              .length
+          ) {
+            logger.warn(
+              `Scheduled report automation ${automation.automation_id}: its creator is not an Admin. Skipping.`,
+            );
+            continue;
+          }
+        } else {
+          const projectDetails = (await sequelize.query(
+            `SELECT
             p.project_title AS project_title,
             p.owner AS owner,
             p.external_owner_name AS external_owner_name,
@@ -273,26 +311,28 @@ async function sendReportNotification() {
           FROM projects AS p
           INNER JOIN projects_frameworks AS pf ON p.id = pf.project_id AND pf.organization_id = :organizationId
           WHERE p.organization_id = :organizationId AND p.id = :projectId;`,
-          {
-            replacements: { organizationId, projectId: parseInt(params.projectId) },
-          },
-        )) as [
-          {
-            project_title: string;
-            owner: number | null;
-            external_owner_name: string | null;
-            framework_id: number;
-            project_framework_id: number;
-          }[],
-          number,
-        ];
-        if (!projectDetails[0][0]) {
-          logger.warn(
-            `Scheduled report automation ${automation.automation_id}: project ${params.projectId} is gone or has no framework. Skipping.`,
-          );
-          continue;
+            {
+              replacements: { organizationId, projectId: parseInt(params.projectId) },
+            },
+          )) as [
+            {
+              project_title: string;
+              owner: number | null;
+              external_owner_name: string | null;
+              framework_id: number;
+              project_framework_id: number;
+            }[],
+            number,
+          ];
+          if (!projectDetails[0][0]) {
+            logger.warn(
+              `Scheduled report automation ${automation.automation_id}: project ${params.projectId} is gone or has no framework. Skipping.`,
+            );
+            continue;
+          }
+          project = projectDetails[0][0];
+          full_name = await resolveProjectOwnerName(project, "Unknown");
         }
-        const full_name = await resolveProjectOwnerName(projectDetails[0][0], "Unknown");
         const organization_name = org.name;
 
         if (frequency === "daily") {
@@ -301,7 +341,7 @@ async function sendReportNotification() {
             {
               automation,
               organizationId,
-              projectDetails: projectDetails[0][0],
+              projectDetails: project,
               full_name,
               organization_name,
             },
@@ -336,7 +376,7 @@ async function sendReportNotification() {
         await sendReportNotificationEmail({
           automation,
           organizationId,
-          projectDetails: projectDetails[0][0],
+          projectDetails: project,
           full_name,
           organization_name,
         });
@@ -365,14 +405,21 @@ export async function sendReportNotificationEmail(jobData: any) {
     contentType: string;
   }[] = [];
 
+  const target =
+    automation_params.reportLevel === "organization"
+      ? organizationReportTarget(automation_params.framework)
+      : {
+          projectId: parseInt(automation_params.projectId),
+          frameworkId: projectDetails.framework_id,
+          projectFrameworkId: projectDetails.project_framework_id,
+        };
+
   for (let reportType of automation_params.reportType) {
     // Use the new v2 reporting system
     const report = await generateAndUploadReport(
       reportType,
       automation.user_id,
-      parseInt(automation_params.projectId),
-      projectDetails.framework_id,
-      projectDetails.project_framework_id,
+      target,
       organizationId,
       organization_name,
     );

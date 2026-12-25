@@ -105,12 +105,13 @@ export const getModelValidatorIdQuery = async (
   transaction?: Transaction,
 ): Promise<number | null> => {
   const rows = (await sequelize.query(
-    `SELECT user_id FROM mrm_model_roles
-      WHERE organization_id = :organizationId
-        AND model_inventory_id = :modelInventoryId
-        AND role = :role
-        AND user_id IS NOT NULL
-      ORDER BY id ASC
+    `SELECT r.user_id FROM mrm_model_roles r
+       JOIN organization_members om
+         ON om.user_id = r.user_id AND om.organization_id = :organizationId
+      WHERE r.organization_id = :organizationId
+        AND r.model_inventory_id = :modelInventoryId
+        AND r.role = :role
+      ORDER BY r.id ASC
       LIMIT 1`,
     {
       replacements: {

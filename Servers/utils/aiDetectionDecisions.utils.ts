@@ -134,7 +134,9 @@ async function lockRepositoryDecisions(
 }
 
 /**
- * Whether the scan is its repository's latest completed scan.
+ * Whether the scan is its repository's latest completed scan. Scans of other
+ * pull requests do not count: their code is not merged. A scan of a given
+ * commit counts only among such scans: that commit may not be merged either.
  *
  * @returns The repository key and whether the scan is the latest, or null
  *          when the scan is unknown or has no repository
@@ -154,6 +156,8 @@ export async function getScanDecisionScopeQuery(
         WHERE s2.organization_id = s.organization_id
           AND LOWER(s2.repository_owner || '/' || s2.repository_name) = ${REPOSITORY_KEY_SQL}
           AND s2.status = 'completed'
+          AND (s2.pr_number IS NULL OR s2.pr_number = s.pr_number)
+          AND (s2.head_commit_sha IS NULL OR s2.pr_number IS NOT NULL OR s.head_commit_sha IS NOT NULL)
         ORDER BY s2.completed_at DESC NULLS LAST, s2.id DESC
         LIMIT 1
       )) IS TRUE AS is_latest_scan

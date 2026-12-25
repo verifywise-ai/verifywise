@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import {
   validateCreateSyslogConfig,
   validateStartGovernance,
+  validateUpdateSettings,
   validateUpdateSyslogConfig,
 } from "../shadowAi.validator";
 
@@ -84,5 +85,26 @@ describe("validateStartGovernance risk_assessment", () => {
     expect(await status({ description: 123 })).toBe(400);
     expect(await status({ description: "x".repeat(5001) })).toBe(400);
     expect(await status(["High"])).toBe(400);
+  });
+});
+
+describe("settings validators", () => {
+  const fields = [
+    "retention_events_days",
+    "retention_daily_rollups_days",
+    "retention_alert_history_days",
+  ];
+
+  it("accepts 0, which keeps the data indefinitely", async () => {
+    for (const field of fields) {
+      expect((await run(validateUpdateSettings, { [field]: 0 })).status).toBeUndefined();
+    }
+  });
+
+  it("rejects a negative or too long period with 400", async () => {
+    for (const field of fields) {
+      expect((await run(validateUpdateSettings, { [field]: -1 })).status).toBe(400);
+      expect((await run(validateUpdateSettings, { [field]: 3651 })).status).toBe(400);
+    }
   });
 });

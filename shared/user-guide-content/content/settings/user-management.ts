@@ -130,7 +130,7 @@ export const userManagementContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Password section lets you update your account password.',
+      text: 'The Password section lets you update your account password. Changing it signs you out on your other devices and browsers, and disconnects the MCP clients you connected.',
     },
     {
       type: 'ordered-list',

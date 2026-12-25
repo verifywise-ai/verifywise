@@ -99,7 +99,7 @@ export const promptsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Draft', text: 'A saved version that is not yet active. Drafts can be loaded into the editor and tested.' },
-        { bold: 'Published', text: 'The active version used by bound endpoints. Only one version can be published at a time.' },
+        { bold: 'Published', text: 'The active version used by bound endpoints, unless a version carries the endpoint\'s label. Only one version can be published at a time.' },
       ],
     },
     {
@@ -110,7 +110,7 @@ export const promptsContent: ArticleContent = {
       type: 'callout',
       variant: 'tip',
       title: 'Publishing',
-      text: 'When you publish a version, all other versions are automatically set back to draft. The published version is immediately used for Playground requests on endpoints bound to this prompt.',
+      text: 'When you publish a version, all other versions are automatically set back to draft. The published version is immediately used for Playground requests on endpoints bound to this prompt, unless a version carries the endpoint\'s label ("production" by default). That labelled version wins, and publishing does not move labels: move or remove the label to make the new version take effect.',
     },
     {
       type: 'heading',
@@ -145,7 +145,7 @@ export const promptsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Once you\'ve published a version, you can bind the prompt to an endpoint. The gateway then resolves the published messages and prepends them to Playground requests on that endpoint.',
+      text: 'Once you\'ve published a version, you can bind the prompt to an endpoint. The gateway then prepends the messages of the version carrying the endpoint\'s label, or else of the published version, to Playground requests on that endpoint.',
     },
     {
       type: 'paragraph',
@@ -155,7 +155,7 @@ export const promptsContent: ArticleContent = {
       type: 'ordered-list',
       items: [
         { text: 'If the endpoint has a **prompt_id**, use the version that carries the endpoint\'s label ("production" unless you pick another), or the published version if no version has that label, and prepend its messages (with variables substituted from request metadata).' },
-        { text: 'If no published version exists or resolution fails, fall back to the endpoint\'s **system prompt** field.' },
+        { text: 'If there is neither a labelled nor a published version, or resolution fails, fall back to the endpoint\'s **system prompt** field.' },
         { text: 'If neither is set, use the request messages as-is.' },
       ],
     },
@@ -177,7 +177,7 @@ export const promptsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'All users can view prompts, edit them and save new draft versions. Creating, publishing and deleting prompts requires the **Admin** role.',
+      text: 'All users can view prompts. **Admins** and **Editors** can rename them, save new draft versions, set labels and manage test datasets. Creating, publishing and deleting prompts requires the **Admin** role.',
     },
     {
       type: 'article-links',

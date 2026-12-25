@@ -107,6 +107,16 @@ def _get_custom_recognizers():
 
     recognizers = []
 
+    class TcknRecognizer(PatternRecognizer):
+        def validate_result(self, pattern_text):
+            digits = [int(c) for c in pattern_text]
+            valid = (
+                digits[9] == (sum(digits[0:9:2]) * 7 - sum(digits[1:8:2])) % 10
+                and digits[10] == sum(digits[:10]) % 10
+            )
+            # None keeps the pattern score; False would drop the number.
+            return True if valid else None
+
     # IBAN (International Bank Account Number)
     recognizers.append(
         PatternRecognizer(
@@ -125,7 +135,7 @@ def _get_custom_recognizers():
 
     # Turkish TCKN (11-digit national ID)
     recognizers.append(
-        PatternRecognizer(
+        TcknRecognizer(
             supported_entity="TR_TCKN",
             name="turkish_tckn_recognizer",
             patterns=[

@@ -55,6 +55,9 @@ export interface ScorerConfig {
   // Self-hosted fields
   endpointUrl?: string;
   apiKey?: string;
+  /** The server holds a key for this scorer; an empty field keeps it */
+  hasSavedApiKey?: boolean;
+  removeSavedApiKey?: boolean;
   // Variables schema
   inputSchema: string;
 }
@@ -491,6 +494,24 @@ export default function CreateScorerModal({
               onEndpointUrlChange={handleEndpointUrlChange}
               onApiKeyChange={handleApiKeyChange}
             />
+          )}
+          {config.provider === "self-hosted" && initialConfig?.hasSavedApiKey && (
+            <Stack direction="row" alignItems="center" gap={1} sx={{ mt: "4px" }}>
+              <Typography sx={{ fontSize: 11, color: palette.text.tertiary }}>
+                {config.endpointUrl !== initialConfig.endpointUrl
+                  ? "The endpoint URL changed, so the saved API key will not be used. Enter the key again if the new server needs one."
+                  : config.removeSavedApiKey && !config.apiKey
+                    ? "The saved API key will be removed."
+                    : "An API key is saved. Leave the key field empty to keep it."}
+              </Typography>
+              {config.endpointUrl === initialConfig.endpointUrl && !config.removeSavedApiKey && (
+                <CustomizableButton
+                  variant="text"
+                  text="Remove saved key"
+                  onClick={() => setConfig((prev) => ({ ...prev, removeSavedApiKey: true }))}
+                />
+              )}
+            </Stack>
           )}
           {/* Save stays disabled until a model is chosen; say why */}
           {!loadingProviders && config.provider && !config.model.trim() && (

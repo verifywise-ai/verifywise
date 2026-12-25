@@ -282,7 +282,11 @@ export async function recordPortfolioSnapshot(
 
   const today = new Date().toISOString().split("T")[0];
 
-  // Upsert: replace today's snapshot if it already exists
+  // Upsert: replace today's snapshot if it already exists. The organization row
+  // and the use case rows have their own partial unique index.
+  const conflictTarget = projectId
+    ? "(organization_id, project_id, snapshot_date) WHERE project_id IS NOT NULL"
+    : "(organization_id, snapshot_date) WHERE project_id IS NULL";
   await sequelize.query(
     `INSERT INTO risk_portfolio_snapshots
       (organization_id, project_id, total_ale, total_residual_ale,
@@ -290,8 +294,7 @@ export async function recordPortfolioSnapshot(
     VALUES
       (:organizationId, :projectId, :totalAle, :totalResidualAle,
        :totalMitigationCost, :riskCount, :snapshotDate, NOW())
-    ON CONFLICT (organization_id, snapshot_date)
-      WHERE project_id IS NOT DISTINCT FROM :projectId
+    ON CONFLICT ${conflictTarget}
     DO UPDATE SET
       total_ale = EXCLUDED.total_ale,
       total_residual_ale = EXCLUDED.total_residual_ale,

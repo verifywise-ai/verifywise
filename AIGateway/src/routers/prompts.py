@@ -10,7 +10,7 @@ from pydantic import BaseModel, field_validator
 
 from crud import prompts as crud
 from services.tenant_proxy import check_before_stream, tenant_stream_completion
-from utils.auth import get_org_id, get_role_id, get_user_id, require_admin
+from utils.auth import get_org_id, get_role_id, get_user_id, require_admin, require_admin_or_editor
 from utils.notifications import config_event, notify_config_change
 
 
@@ -170,6 +170,7 @@ async def get_prompt(request: Request, prompt_id: int):
 @router.patch("/{prompt_id}")
 async def update_prompt(request: Request, prompt_id: int, body: UpdatePromptRequest):
     """Update a prompt's name or description."""
+    require_admin_or_editor(request)
     org_id = get_org_id(request)
     prompt = await crud.update_prompt(org_id, prompt_id, body.model_dump(exclude_none=True))
     if not prompt:
@@ -200,6 +201,7 @@ async def delete_prompt(request: Request, prompt_id: int):
 @router.post("/{prompt_id}/versions", status_code=201)
 async def create_version(request: Request, prompt_id: int, body: CreateVersionRequest):
     """Create a new draft version for a prompt."""
+    require_admin_or_editor(request)
     org_id = get_org_id(request)
     user_id = get_user_id(request)
 
@@ -276,6 +278,7 @@ async def assign_label(
     body: AssignLabelRequest,
 ):
     """Assign (or update) a label on a prompt version."""
+    require_admin_or_editor(request)
     org_id = get_org_id(request)
     user_id = get_user_id(request)
 
@@ -300,6 +303,7 @@ async def assign_label(
 @router.delete("/{prompt_id}/labels/{label}")
 async def remove_label(request: Request, prompt_id: int, label: str):
     """Remove a label from a prompt."""
+    require_admin_or_editor(request)
     org_id = get_org_id(request)
 
     deleted = await crud.remove_label(org_id, prompt_id, label)
@@ -323,6 +327,7 @@ async def create_test_dataset(
     body: CreateTestDatasetRequest,
 ):
     """Create a new test dataset for a prompt."""
+    require_admin_or_editor(request)
     org_id = get_org_id(request)
     user_id = get_user_id(request)
 
@@ -347,6 +352,7 @@ async def update_test_dataset(
     body: UpdateTestDatasetRequest,
 ):
     """Update a test dataset's name or test cases."""
+    require_admin_or_editor(request)
     org_id = get_org_id(request)
 
     dataset = await crud.update_test_dataset(
@@ -367,6 +373,7 @@ async def delete_test_dataset(
     dataset_id: int,
 ):
     """Delete a test dataset."""
+    require_admin_or_editor(request)
     org_id = get_org_id(request)
 
     deleted = await crud.delete_test_dataset(org_id, prompt_id, dataset_id)

@@ -912,7 +912,8 @@ function ChecklistFieldRenderer({
 
 interface ApprovalRecord {
   id: number;
-  user_id: number;
+  // Null once the account is deleted; the decision stays.
+  user_id: number | null;
   status: "pending" | "approved" | "rejected";
   decided_at: string | null;
   name: string;
@@ -950,6 +951,7 @@ function ApprovalFieldRenderer({
   // Helper to get user display name
   const getApproverDisplayName = (approval: ApprovalRecord): string => {
     const fullName = `${approval.name || ""} ${approval.surname || ""}`.trim();
+    if (!approval.user_id) return "Former user";
     return fullName || approval.email || `User #${approval.user_id}`;
   };
 
@@ -1037,7 +1039,7 @@ function ApprovalFieldRenderer({
     <Stack sx={{ gap: "12px" }}>
       {currentApprovals.map((approval) => (
         <Stack
-          key={approval.user_id}
+          key={approval.user_id ?? `former-${approval.id}`}
           data-testid={`approver-row-${approval.user_id}`}
           direction="row"
           alignItems="center"
@@ -1081,7 +1083,7 @@ function ApprovalFieldRenderer({
                 color="primary"
                 size="small"
                 ariaLabel="Approve"
-                onClick={() => handleStatusChange(approval.user_id, "approved")}
+                onClick={() => handleStatusChange(approval.user_id!, "approved")}
               >
                 <Check size={16} />
               </CustomizableButton>
@@ -1091,19 +1093,19 @@ function ApprovalFieldRenderer({
                 color="error"
                 size="small"
                 ariaLabel="Reject"
-                onClick={() => handleStatusChange(approval.user_id, "rejected")}
+                onClick={() => handleStatusChange(approval.user_id!, "rejected")}
               >
                 <X size={16} />
               </CustomizableButton>
             </>
           )}
-          {!readOnly && (
+          {!readOnly && approval.user_id && (
             <CustomizableButton
               iconOnly
               variant="text"
               size="small"
               ariaLabel="Remove approver"
-              onClick={() => removeApprover(approval.user_id)}
+              onClick={() => removeApprover(approval.user_id!)}
               sx={{ "color": VW_COLORS.textAccent, "&:hover": { color: VW_COLORS.error } }}
             >
               <Trash2 size={14} />

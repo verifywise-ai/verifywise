@@ -99,6 +99,8 @@ Hidden rows are not changed, and task links remain on them. A re-run copies noth
 
 ### ISO 42001 / ISO 27001
 
+Removing a framework deletes the use case's evidence files of that framework, but keeps a file that is also linked to something of another kind. NIST AI RMF uploads share ISO 27001's "Main clauses group" label, so removing ISO 27001 deletes a file of that group only when ISO 27001 links it.
+
 ```
 Clauses (4-10)
 └── SubClauses
@@ -541,6 +543,10 @@ Calls `frameworkDeletionMap[frameworkId]` and deletes all of that project's impl
 ### Evidence suggestions after adding
 
 After the add commits, `framework.ctrl.ts` calls `startEvidenceSuggestionsOnAdd`. It does nothing unless the organization turned on **Suggest evidence when a framework is added** (`use_case_org_settings.suggest_evidence_on_add`, off by default, Admins change it in Settings, Organization, under the use case defaults), because a run spends the organization's LLM key: up to 300 model calls (`MAX_MODEL_CALLS_PER_RUN` = 50 files x 6 calls, `services/frameworkEvidenceSuggestions/limits.ts`). When on, for EU AI Act and the bundled use case frameworks, it marks a run as running before the response and queues a background job that matches the use case's already analyzed files against the new framework's requirements and stores suggestions for a person to accept or dismiss. When off, no run row, job or model call is made; the banner shows **Analyze and match**, which works on demand either way. Accepting links the file as evidence and never changes a status. A failure to read the setting, start the run or queue the job is logged and does not fail the add. Tables, job, endpoints (`/api/v1/framework-evidence-suggestions`) and UI: [evidence.md, Framework evidence suggestions](./evidence.md#framework-evidence-suggestions).
+
+### Advisor save tools
+
+The Advisor tools that save EU AI Act controls and answers, ISO 42001 and ISO 27001 clauses and annexes and NIST AI RMF subcategories check the requester, both before the approval request is filed and when it runs: status and implementation fields need `framework.edit`, auditor feedback needs `framework.audit`, and an EU AI Act answer's status is open to every role. EU AI Act saves are also refused while the use case has a pending approval request. The status lists the tools offer are the values of the column types.
 
 ## Bundled frameworks (ids 5–28, 30 and 31)
 

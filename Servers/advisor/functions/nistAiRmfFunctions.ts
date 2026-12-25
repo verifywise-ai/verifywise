@@ -7,6 +7,7 @@ import {
   updateSubcategoryQuery,
 } from "../../utils/nistAiRmfCorrect.utils";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
+import { frameworkSaveRefusal } from "./frameworkSaveRefusal";
 import { sequelize } from "../../database/db";
 import logger from "../../utils/logger/fileLogger";
 
@@ -299,7 +300,11 @@ const agentUpdateNistSubcategory = createWriteToolFn({
   warningLevel: "warning",
   descriptionFn: (params) =>
     `Update NIST AI RMF subcategory #${params.subcategory_id} in project #${params.project_id}${params.status ? ` — status: ${params.status}` : ""}`,
+  precheckFn: frameworkSaveRefusal,
   executeFn: async (params, organizationId) => {
+    const refusal = await frameworkSaveRefusal(params, organizationId);
+    if (refusal) return { success: false, message: refusal };
+
     const transaction = await sequelize.transaction();
     try {
       const subcategoryId = params.subcategory_id as number;

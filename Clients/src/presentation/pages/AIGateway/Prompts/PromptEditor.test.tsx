@@ -467,6 +467,9 @@ describe("AIGateway - PromptEditor", () => {
     await waitFor(() => {
       expect(screen.getByText("Error: Connection refused")).toBeInTheDocument();
     });
+    // The user's bubble, the error bubble and the scroll anchor: no empty bubble.
+    const thread = screen.getByText("Error: Connection refused").parentElement!.parentElement!;
+    expect(thread.children).toHaveLength(3);
   });
 
   it("switches to the Compare and Test set tabs", async () => {

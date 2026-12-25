@@ -30,7 +30,6 @@ export const DATASET_VALIDATION_LIMITS = {
   KNOWN_BIASES: { MIN: 0, MAX: 2000 },
   BIAS_MITIGATION: { MIN: 0, MAX: 2000 },
   FUNCTION: { MIN: 0, MAX: 500 },
-  PII_TYPES: { MAX_ITEMS: 50 },
   MODELS: { MAX_ITEMS: 100 },
   PROJECTS: { MAX_ITEMS: 100 },
 } as const;
@@ -201,32 +200,16 @@ export const validateContainsPii = (value: unknown): ValidationResult => {
 };
 
 /**
- * Validates pii_types field (string or array of strings)
+ * Validates pii_types field (the column is TEXT and the API documents a string)
  */
 export const validatePiiTypes = (value: unknown): ValidationResult => {
-  if (value === undefined || value === null || value === "") {
+  if (value === undefined || value === null || typeof value === "string") {
     return { isValid: true }; // Optional field
-  }
-
-  // Accept both string and array formats
-  if (typeof value === "string") {
-    return { isValid: true }; // String format is valid
-  }
-
-  if (Array.isArray(value)) {
-    if (value.length > DATASET_VALIDATION_LIMITS.PII_TYPES.MAX_ITEMS) {
-      return {
-        isValid: false,
-        message: `PII types array cannot exceed ${DATASET_VALIDATION_LIMITS.PII_TYPES.MAX_ITEMS} items`,
-        code: "TOO_MANY_PII_TYPES",
-      };
-    }
-    return { isValid: true };
   }
 
   return {
     isValid: false,
-    message: "PII types must be a string or array",
+    message: "PII types must be a string",
     code: "INVALID_PII_TYPES_TYPE",
   };
 };

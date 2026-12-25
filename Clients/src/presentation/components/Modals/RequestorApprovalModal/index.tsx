@@ -519,8 +519,8 @@ const RequestorApprovalModal: FC<IRequestorApprovalProps> = ({
                 ? ApprovalStepStatus.Completed
                 : ApprovalStepStatus.Pending,
             approvers: (step.approvals ?? []).map((a: any) => ({
-              id: a.approver_id,
-              name: `${a.name ?? ""} ${a.surname ?? ""}`.trim(),
+              id: a.approver_id ?? -a.id,
+              name: `${a.name ?? ""} ${a.surname ?? ""}`.trim() || t("Former user"),
               result: (a.approval_result?.toLowerCase() ??
                 "pending") as ITimelineApprover["result"],
               comment: a.comments || undefined,

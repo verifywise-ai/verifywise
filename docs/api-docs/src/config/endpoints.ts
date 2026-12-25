@@ -1633,6 +1633,7 @@ export const aiTrustIndexEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 403, description: "Access denied (needs vendor.edit)" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Ai Trust Index",
@@ -1644,6 +1645,7 @@ export const aiTrustIndexEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 403, description: "Access denied (needs vendor.edit)" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Ai Trust Index",
@@ -1655,6 +1657,7 @@ export const aiTrustIndexEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 403, description: "Access denied (needs vendor.edit)" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Ai Trust Index",
@@ -1705,6 +1708,7 @@ export const approvalWorkflowEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 201, description: "Created successfully" },
+      { status: 400, description: "Step approvers must be members of this organization" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - insufficient role" },
       { status: 500, description: "Internal server error" },
@@ -1737,6 +1741,7 @@ export const approvalWorkflowEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "Step approvers must be members of this organization" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - insufficient role" },
       { status: 500, description: "Internal server error" },
@@ -1767,8 +1772,10 @@ export const approvalWorkflowEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 201, description: "Created successfully" },
-      { status: 400, description: "Validation error, or an entity_type that cannot be requested here (policy, ai_action)" },
+      { status: 400, description: "Validation error, or an entity_type that cannot be requested here (policy, ai_action); entity_id is not a positive integer, the workflow entity type does not match entity_type, or the record has its own approval workflow and another one was named" },
       { status: 401, description: "Unauthorized" },
+      { status: 403, description: "No edit right on the record, or the record is not in the organization" },
+      { status: 404, description: "Workflow not found or deleted" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Approval Workflows",
@@ -1815,6 +1822,7 @@ export const approvalWorkflowEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/approval-requests/{id}',
     summary: "Get Approval Request By Id",
+    description: "Readable by the requester, a step approver or escalation user, and by roles with approvalRequest.admin.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
@@ -1822,6 +1830,7 @@ export const approvalWorkflowEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
+      { status: 404, description: "Request not found, or the caller may not read it" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Approval Workflows",
@@ -1837,6 +1846,7 @@ export const approvalWorkflowEndpoints: Endpoint[] = [
     responses: [
       { status: 201, description: "Created successfully" },
       { status: 401, description: "Unauthorized" },
+      { status: 409, description: "The request copies an AI action, which is approved on its own card" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Approval Workflows",
@@ -1852,6 +1862,7 @@ export const approvalWorkflowEndpoints: Endpoint[] = [
     responses: [
       { status: 201, description: "Created successfully" },
       { status: 401, description: "Unauthorized" },
+      { status: 409, description: "The AI action has already run" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Approval Workflows",
@@ -2159,7 +2170,7 @@ export const automationEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 201, description: "Created successfully" },
-      { status: 400, description: "Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)" },
+      { status: 400, description: "Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`); Organization-level report automations require the Admin role" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -2249,7 +2260,7 @@ export const automationEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 200, description: "Success" },
-      { status: 400, description: "Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)" },
+      { status: 400, description: "Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`); Organization-level report automations require the Admin role, and the automation must have been created by an Admin" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -2440,6 +2451,7 @@ export const changeHistoryEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/task-change-history/{id}',
     summary: "Get Task Change History By Id",
+    description: "Returns an empty history for a task the caller cannot see (not its creator, an assignee or an Admin). After a task is permanently deleted, only an Admin still gets its history.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
@@ -4834,6 +4846,7 @@ export const fileEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 201, description: "Created successfully" },
+      { status: 400, description: "Invalid file or approval workflow ID, or the workflow was deleted" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - insufficient role" },
       { status: 500, description: "Internal server error" },
@@ -5434,6 +5447,7 @@ export const friaEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 201, description: "Created successfully" },
+      { status: 400, description: "The linked risk was not found in this organization, or the caller cannot see it" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - insufficient role" },
       { status: 500, description: "Internal server error" },
@@ -5452,6 +5466,7 @@ export const friaEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "The linked risk was not found in this organization, or the caller cannot see it" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - insufficient role" },
       { status: 500, description: "Internal server error" },
@@ -5503,6 +5518,7 @@ export const friaEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 201, description: "Created successfully" },
+      { status: 400, description: "The model was not found in this organization" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - insufficient role" },
       { status: 500, description: "Internal server error" },
@@ -7979,6 +7995,7 @@ export const mrmEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Mrm",
@@ -7990,6 +8007,7 @@ export const mrmEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Mrm",
@@ -8023,6 +8041,7 @@ export const mrmEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Mrm",
@@ -8034,6 +8053,7 @@ export const mrmEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Mrm",
@@ -8056,6 +8076,7 @@ export const mrmEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Mrm",
@@ -8119,6 +8140,7 @@ export const mrmEndpoints: Endpoint[] = [
     method: 'POST',
     path: '/mrm/models/{modelId}/thresholds',
     summary: "Create Threshold",
+    description: "op: gte is a floor (breach below value_num), lte a ceiling (breach above it), gt breaches above value_num and lt below it.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -8130,6 +8152,7 @@ export const mrmEndpoints: Endpoint[] = [
     method: 'PATCH',
     path: '/mrm/thresholds/{id}',
     summary: "Update Threshold",
+    description: "op: gte is a floor (breach below value_num), lte a ceiling (breach above it), gt breaches above value_num and lt below it.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -9148,6 +9171,7 @@ export const postMarketMonitoringEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 201, description: "Created successfully" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -9163,6 +9187,7 @@ export const postMarketMonitoringEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -9394,6 +9419,7 @@ export const postMarketMonitoringEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 201, description: "Created successfully" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -9876,6 +9902,7 @@ export const readinessEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 403, description: "Access denied (needs framework.edit)" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Readiness",
@@ -9887,6 +9914,7 @@ export const readinessEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 403, description: "Access denied (needs framework.edit)" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Readiness",
@@ -10228,6 +10256,7 @@ export const reportingtemplatesEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "supported_scopes must be a list of 'project' and 'organization'" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Reporting/Templates",
@@ -10251,6 +10280,7 @@ export const reportingtemplatesEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "supported_scopes must be a list of 'project' and 'organization'" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Reporting/Templates",
@@ -11263,6 +11293,8 @@ export const ssoConfigEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "Invalid configuration, or the client secret must be entered again because the tenant ID, client ID or cloud environment changed" },
+      { status: 403, description: "OIDC: a mapped or default role has permissions the caller does not have. AzureAD: setting the tenant ID, client ID or cloud environment needs every Admin permission" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "SSO Config",
@@ -11599,6 +11631,7 @@ export const superAdminEndpoints: Endpoint[] = [
       { status: 400, description: "Unknown role, or no fields to update" },
       { status: 403, description: "A pure super admin, who has no organization role" },
       { status: 404, description: "No such user, or not a member of organizationId" },
+      { status: 409, description: "Another user already has this email address" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Super Admin",
@@ -12432,21 +12465,6 @@ export const userEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Check result" },
-      { status: 500, description: "Internal server error" },
-    ],
-    tag: "Users",
-  },
-  {
-    method: 'GET',
-    path: '/users/{id}/calculate-progress',
-    summary: "Calculate user project progress",
-    description: "Computes completion metrics across all projects the user is a member of. Calculates subcontrol completion (status=\"Done\") and assessment question completion (has answer) per project and as aggregated totals.",
-    requiresAuth: true,
-    parameters: [
-      { name: 'id', in: 'path', type: 'integer', required: true, description: "User ID to calculate progress for" },
-    ],
-    responses: [
-      { status: 200, description: "Progress calculated" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Users",
@@ -15511,7 +15529,7 @@ export const v1V1reportTemplatesEndpoints: Endpoint[] = [
     },
     responses: [
       { status: 201, description: "Created: the template with latestVersion" },
-      { status: 400, description: "Validation error (missing name or category, bad default_scope, invalid parameters_config)" },
+      { status: 400, description: "Validation error (missing name or category, bad default_scope, invalid parameters_config); supported_scopes must be a list of 'project' and 'organization'" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "The role lacks reportTemplate.edit" },
       { status: 409, description: "A template with this name already exists" },
@@ -15542,7 +15560,7 @@ export const v1V1reportTemplatesEndpoints: Endpoint[] = [
     },
     responses: [
       { status: 200, description: "Updated: the template with latestVersion (null when only metadata changed)" },
-      { status: 400, description: "No updatable fields supplied, or invalid parameters_config" },
+      { status: 400, description: "No updatable fields supplied, or invalid parameters_config; supported_scopes must be a list of 'project' and 'organization'" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "The role lacks reportTemplate.edit" },
       { status: 404, description: "Template not found in the organization, or a system template" },

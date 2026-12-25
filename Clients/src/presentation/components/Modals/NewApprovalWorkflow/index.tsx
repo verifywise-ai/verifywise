@@ -144,10 +144,17 @@ const CreateNewApprovalWorkflow: FC<ICreateApprovalWorkflowProps> = ({
     });
   };
 
+  // The select hides a stored approver who left the organization, and the server
+  // refuses one, so they are not kept.
+  const listedApprovers = (ids: number[] = []) =>
+    users.length ? ids.filter((id) => users.some((u) => u._id === id)) : ids;
+
   const validateSteps = (): boolean => {
     const newStepErrors = workflowSteps.map((step) => ({
       step_name: !step.step_name?.trim() ? "Step name is required." : undefined,
-      approver: !step.approver_ids?.length ? "At least one approver is required." : undefined,
+      approver: !listedApprovers(step.approver_ids).length
+        ? "At least one approver is required."
+        : undefined,
       conditions:
         step.requires_all_approvers === undefined || step.requires_all_approvers === null
           ? "Conditions are required."
@@ -179,11 +186,13 @@ const CreateNewApprovalWorkflow: FC<ICreateApprovalWorkflowProps> = ({
         (step) =>
           new ApprovalWorkflowStepModel({
             step_name: step.step_name?.trim() || "",
-            approver_ids: step.approver_ids || [],
+            approver_ids: listedApprovers(step.approver_ids),
             requires_all_approvers: step.requires_all_approvers ?? false,
             description: step.description?.trim() || "",
             sla_hours: step.sla_hours ?? null,
-            escalation_user_id: step.escalation_user_id ?? null,
+            escalation_user_id: step.escalation_user_id
+              ? (listedApprovers([step.escalation_user_id])[0] ?? null)
+              : null,
           }),
       ),
     };

@@ -170,7 +170,6 @@ export default function ProjectScorers({ projectId, orgId }: ProjectScorersProps
         topP: nested?.top_p ?? saved?.topP ?? 1,
       };
       const endpointUrl = typeof judgeModel === "object" ? judgeModel?.endpointUrl : undefined;
-      const apiKey = typeof judgeModel === "object" ? judgeModel?.apiKey : undefined;
 
       setEditInitialConfig({
         name: scorer.name || "",
@@ -197,7 +196,8 @@ export default function ProjectScorers({ projectId, orgId }: ProjectScorersProps
         ],
         passThreshold: scorer.defaultThreshold ?? 0.5,
         endpointUrl: endpointUrl || "",
-        apiKey: apiKey || "",
+        apiKey: "",
+        hasSavedApiKey: scorer.hasApiKey,
         inputSchema:
           scorerConfig.inputSchema ||
           `{
@@ -295,7 +295,7 @@ export default function ProjectScorers({ projectId, orgId }: ProjectScorersProps
             ...(config.provider === "self-hosted" && config.endpointUrl
               ? { endpointUrl: config.endpointUrl }
               : {}),
-            ...(config.provider === "self-hosted" && config.apiKey
+            ...(config.provider === "self-hosted" && (config.apiKey || config.removeSavedApiKey)
               ? { apiKey: config.apiKey }
               : {}),
           },

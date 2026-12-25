@@ -189,17 +189,13 @@ export const toolsDefinition: any[] = [
     function: {
       name: "agent_start_shadow_ai_governance",
       description:
-        "Initiate a governance review process for a Shadow AI tool. This places the tool under formal review and optionally records governance notes. Requires user confirmation before executing.",
+        "Initiate a governance review process for a Shadow AI tool. This places the tool under formal review. Requires user confirmation before executing.",
       parameters: {
         type: "object",
         properties: {
           tool_id: {
             type: "number",
             description: "The ID of the Shadow AI tool to begin governance review for.",
-          },
-          governance_notes: {
-            type: "string",
-            description: "Optional notes to record for the governance review process.",
           },
         },
         required: ["tool_id"],

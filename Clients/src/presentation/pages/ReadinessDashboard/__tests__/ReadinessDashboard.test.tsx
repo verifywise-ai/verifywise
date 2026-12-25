@@ -80,7 +80,7 @@ describe("ReadinessDashboard", () => {
     mockHistory.mockReturnValue({ data: [], isLoading: false });
     mockTriggerCalculate.mockReturnValue(defaultTriggerCalculate);
     mockTriggerCalculateFramework.mockReturnValue({ mutate: vi.fn(), isPending: false });
-    mockCan.mockReturnValue(false);
+    mockCan.mockImplementation((key: string) => key === "framework.edit");
   });
 
   it("renders the page title and description", () => {
@@ -314,5 +314,12 @@ describe("ReadinessDashboard", () => {
         visibility: undefined,
       });
     });
+  });
+
+  it("does not offer to calculate without framework.edit", () => {
+    mockCan.mockReturnValue(false);
+    renderWithProviders(<ReadinessDashboard />);
+
+    expect(screen.getByRole("button", { name: /Calculate readiness/ })).toBeDisabled();
   });
 });

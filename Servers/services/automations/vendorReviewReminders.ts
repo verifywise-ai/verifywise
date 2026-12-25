@@ -130,11 +130,12 @@ export async function sendVendorReviewDateNotification(): Promise<void> {
         for (const actions of byAutomation(rows)) {
           const automationId = actions[0].automation_id;
           try {
+            const days = daysBefore(actions[0].automation_params);
             const due = await sequelize.query<{ id: number }>(VENDORS_DUE_ON_SQL, {
               replacements: {
                 organizationId,
                 today,
-                reviewDate: addDays(today, daysBefore(actions[0].automation_params)),
+                reviewDate: addDays(today, days),
               },
               type: QueryTypes.SELECT,
             });
@@ -145,7 +146,16 @@ export async function sendVendorReviewDateNotification(): Promise<void> {
               const vendor = loaded.get(id);
               if (!vendor) continue;
               try {
-                const replacements = buildVendorReplacements(vendor);
+                const fields = buildVendorReplacements(vendor);
+                const replacements = {
+                  ...fields,
+                  // The names the editor's default reminder text uses.
+                  review_date: fields["vendor.review_date"],
+                  reviewer: fields["vendor.reviewer"],
+                  days_until_review: days,
+                  // Vendors keep no date of their last review.
+                  last_review_date: "Not recorded",
+                };
                 for (const action of actions) {
                   const params = action.params ?? {};
                   await enqueueAutomationAction(action.action_key, {

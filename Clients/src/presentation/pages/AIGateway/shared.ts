@@ -602,7 +602,9 @@ export async function streamPromptTest(
 
   if (!response.ok) {
     const err = await response.text();
-    return { content: `Error: ${err}`, tokens: 0, cost: 0, latency: Date.now() - startTime };
+    const content = `Error: ${err}`;
+    opts.onDelta(content);
+    return { content, tokens: 0, cost: 0, latency: Date.now() - startTime };
   }
 
   const reader = response.body?.getReader();

@@ -1,6 +1,6 @@
 # AIGateway — LLM Gateway Service
 
-> **Last Updated:** 2026-12-24
+> **Last Updated:** 2026-12-25
 
 ---
 
@@ -125,7 +125,8 @@ through `analyze_text`, never the analyzer itself. A text over `PII_MAX_CHARS`
 is not cut short; masking in a process of its own passes its own limit,
 `mask_text(pii_seconds=...)`), or one a single pattern
 needs over `PII_PATTERN_SECONDS` (10) for raises `PiiTextTooLong` and is blocked
-whatever `pii_on_error` says (`Detection.too_long`). `presidio_fast_paths.py`
+whatever `pii_on_error` says (`Detection.too_long`). A `TR_TCKN` number with valid check digits scores 1.0,
+any other 11-digit number 0.6. `presidio_fast_paths.py`
 replaces two of Presidio's steps that slowed down sharply with the number of
 matches; its tests compare them with the installed version's own. Presidio uses its default
 NLP config with the model swapped to `en_core_web_md`
@@ -182,13 +183,15 @@ A streamed `/v1/chat/completions` call writes its spend row and settles the budg
 
 Endpoint models are stored as `<provider>/<model>` with the prefix once. LiteLLM lists many models with the prefix already, so the endpoint form and `utils/endpoint_model.normalize_endpoint_model` (applied on create and update) never add it twice.
 
+**Fallbacks:** a `/v1` fallback must pass the virtual key's endpoint, model and provider rules, a Playground fallback must be open to the caller's role. A refused fallback is not called and the first endpoint's error is returned.
+
 ---
 
 ## Prompts
 
 `POST /internal/prompts/test` (the prompt editor's test chat, compare and test datasets) goes through `tenant_stream_completion` with `use_endpoint_prompt=False`: role access, the rate limit, guardrails, budget, spend log and fallback apply as in the Playground, but the endpoint's own prompt template and system prompt are not added. A refusal arrives as an SSE `error` event.
 
-A prompt label is written only when the version belongs to the prompt and the prompt to the organization (`crud.prompts.assign_label`, one statement); otherwise the route answers 404. `tests/test_prompt_ownership_db.py` runs only with `PROMPTS_TEST_DB_NAME`.
+A prompt label is written only when the version belongs to the prompt and the prompt to the organization (`crud.prompts.assign_label`, one statement); otherwise the route answers 404. Changing a prompt (rename, versions, labels, test datasets) needs Admin or Editor; create, delete and publish need Admin. In the Playground an endpoint's attached prompt replaces its system prompt: the version with the endpoint's label, else the published one. `tests/test_prompt_ownership_db.py` runs only with `PROMPTS_TEST_DB_NAME`.
 
 ---
 

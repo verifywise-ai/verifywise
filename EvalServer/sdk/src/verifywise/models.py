@@ -73,7 +73,8 @@ class EvalResults:
         config = exp.config or {}
 
         metrics_out: List[MetricResult] = []
-        all_passed = True
+        # A run that scored nothing has not passed anything
+        all_passed = bool(avg_scores)
 
         for metric_name, score_val in avg_scores.items():
             score = float(score_val)

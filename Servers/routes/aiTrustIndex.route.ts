@@ -17,9 +17,9 @@ const router = express.Router();
 router.get("/apps", authenticateJWT, getApps);
 router.get("/apps/:slug", authenticateJWT, getApp);
 router.get("/tracked", authenticateJWT, getTracked);
-router.post("/tracked/bulk", authenticateJWT, trackAppsBulk);
-router.post("/tracked", authenticateJWT, trackApp);
-router.delete("/tracked/:slug", authenticateJWT, untrackApp);
+router.post("/tracked/bulk", authenticateJWT, authorize("vendor.edit"), trackAppsBulk);
+router.post("/tracked", authenticateJWT, authorize("vendor.edit"), trackApp);
+router.delete("/tracked/:slug", authenticateJWT, authorize("vendor.edit"), untrackApp);
 router.get("/settings", authenticateJWT, authorize("aiTrustIndex.admin"), getSettings);
 router.put("/settings", authenticateJWT, authorize("aiTrustIndex.admin"), updateSettings);
 

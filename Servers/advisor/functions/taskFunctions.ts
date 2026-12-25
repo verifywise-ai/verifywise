@@ -569,7 +569,7 @@ const agentUpdateTask = createWriteToolFn({
 
 const agentAssignTask = createWriteToolFn({
   toolName: "agent_assign_task",
-  warningLevel: "info",
+  warningLevel: "warning",
   descriptionFn: (params) => `Assign task #${params.task_id} to user #${params.assigned_to}`,
   executeFn: async (params, organizationId) => {
     const taskId = params.task_id as number;
@@ -631,7 +631,7 @@ const agentUpdateTaskStatus = createWriteToolFn({
 
 const agentSetTaskPriority = createWriteToolFn({
   toolName: "agent_set_task_priority",
-  warningLevel: "info",
+  warningLevel: "warning",
   descriptionFn: (params) => `Set priority of task #${params.task_id} to "${params.priority}"`,
   executeFn: async (params, organizationId) => {
     const taskId = params.task_id as number;
@@ -678,7 +678,7 @@ const agentDeleteTask = createWriteToolFn({
 
 const agentRestoreTask = createWriteToolFn({
   toolName: "agent_restore_task",
-  warningLevel: "info",
+  warningLevel: "warning",
   descriptionFn: (params) => `Restore archived task #${params.task_id} back to Open status`,
   executeFn: async (params, organizationId) => {
     const taskId = params.task_id as number;

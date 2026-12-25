@@ -14,9 +14,10 @@ import {
 import { updateProjectUpdatedByIdQuery } from "../../utils/project.utils";
 import { sanitizeUserHtml } from "../../utils/sanitization.utils";
 import { hasPendingApprovalQuery } from "../../utils/approvalRequest.utils";
-import { useCaseOfEuSubcontrol } from "../../utils/useCaseOfChild.utils";
+import { useCaseOfEuAnswer, useCaseOfEuSubcontrol } from "../../utils/useCaseOfChild.utils";
 import { userHasPermission } from "../../utils/userPermission.utils";
 import { actingRequesterId } from "./actingRequester";
+import { FRAMEWORK_EDIT_REFUSAL } from "./frameworkSaveRefusal";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { sequelize } from "../../database/db";
 import type { Request } from "express";
@@ -163,7 +164,7 @@ const euControlRefusal = async (
   organizationId: number,
 ): Promise<string | null> => {
   if (!(await userHasPermission(organizationId, actingRequesterId(params), "framework.edit"))) {
-    return "Your role does not allow changing framework controls";
+    return FRAMEWORK_EDIT_REFUSAL;
   }
   const projectId = await useCaseOfEuSubcontrol(
     Number(params.subcontrol_id) || 0,
@@ -231,12 +232,37 @@ const agentSaveEuAiActControl = createWriteToolFn({
   },
 });
 
+/** The refusals of PATCH /eu-ai-act/saveAnswer: the status is open to every role. */
+const euAnswerRefusal = async (
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<string | null> => {
+  if (
+    params.answer !== undefined &&
+    !(await userHasPermission(organizationId, actingRequesterId(params), "framework.edit"))
+  ) {
+    return FRAMEWORK_EDIT_REFUSAL;
+  }
+  const projectId = await useCaseOfEuAnswer(
+    Number(params.question_id) || 0,
+    organizationId,
+    {} as Request,
+  );
+  return projectId && (await hasPendingApprovalQuery(projectId, "use_case", organizationId))
+    ? "This use case has a pending approval request. Assessments cannot be modified until the approval process is complete."
+    : null;
+};
+
 const agentSaveEuAiActAssessmentAnswer = createWriteToolFn({
   toolName: "agent_save_eu_ai_act_assessment_answer",
   warningLevel: "warning",
   descriptionFn: (params) =>
     `Update EU AI Act assessment answer #${params.question_id} in project #${params.project_id}`,
+  precheckFn: euAnswerRefusal,
   executeFn: async (params, organizationId) => {
+    const refusal = await euAnswerRefusal(params, organizationId);
+    if (refusal) return { success: false, message: refusal };
+
     const transaction = await sequelize.transaction();
     try {
       const answerId = params.question_id as number;

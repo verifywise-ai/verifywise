@@ -141,6 +141,7 @@ interface ScanProgressEntry {
   createdAt: number;
   startedAt?: Date;
   errorMessage?: string;
+  organizationId: number;
 }
 
 /**
@@ -1141,8 +1142,9 @@ export async function startScan(
       repository_id: repositoryId,
       triggered_by_type: triggeredByType,
       scan_mode: scanMode,
-      base_commit_sha: scanMode === "incremental" ? incrementalOptions?.base_commit_sha : null,
-      head_commit_sha: scanMode === "incremental" ? incrementalOptions?.head_commit_sha : null,
+      // Kept when there is no baseline too: the full scan then reads the head commit.
+      base_commit_sha: incrementalOptions?.base_commit_sha ?? null,
+      head_commit_sha: incrementalOptions?.head_commit_sha ?? null,
       baseline_scan_id: baselineScanId,
       trigger_type: webhookFields?.trigger_type || "manual",
       pr_number: webhookFields?.pr_number || null,
@@ -1187,6 +1189,7 @@ export async function startScan(
       findingsCount: 0,
       abortController: new AbortController(),
       createdAt: Date.now(),
+      organizationId: ctx.organizationId,
     });
 
     // Start async scanning process (non-blocking)
@@ -1317,69 +1320,102 @@ async function crossReferenceFindings(scanId: number, organizationId: number): P
  */
 interface ChangedFile {
   path: string;
-  status: "A" | "M" | "D" | "R";
+  status: "A" | "M" | "D" | "T";
+}
+
+/** Run git in the cloned repository and return its output. */
+function runGit(args: string[], repoPath: string, signal?: AbortSignal): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const proc = spawn("git", args, { cwd: repoPath, signal, timeout: CLONE_TIMEOUT_MS });
+    let stdout = "";
+    let stderr = "";
+    proc.stdout.on("data", (data) => {
+      stdout += data.toString();
+    });
+    proc.stderr.on("data", (data) => {
+      stderr += data.toString();
+    });
+    proc.on("close", (code) => {
+      if (code !== 0) reject(new Error(`git ${args.join(" ")} failed: ${stderr}`));
+      else resolve(stdout);
+    });
+    proc.on("error", reject);
+  });
+}
+
+/**
+ * Check out the commit to scan in the shallow clone and return the full SHAs of
+ * the head and, when asked for, the base commit. Short SHAs are resolved here.
+ *
+ * @throws {ValidationException} If a commit is not in the repository
+ */
+async function checkoutScanCommits(
+  repoPath: string,
+  headSha: string,
+  baseSha: string | null,
+  signal?: AbortSignal,
+): Promise<{ head: string; base: string | null }> {
+  // History of every branch, without file contents: needed for short SHAs and the merge base
+  await runGit(
+    [
+      "fetch",
+      "--filter=blob:none",
+      "--depth=2147483647",
+      "origin",
+      "+refs/heads/*:refs/remotes/origin/*",
+    ],
+    repoPath,
+    signal,
+  );
+
+  const resolveCommit = async (sha: string): Promise<string> => {
+    // A commit on no branch (a pull request from a fork) is fetched by its full SHA
+    if (sha.length === 40) {
+      await runGit(["fetch", "--filter=blob:none", "origin", sha], repoPath, signal).catch(
+        () => "",
+      );
+    }
+    const full = await runGit(["rev-parse", "--verify", `${sha}^{commit}`], repoPath, signal)
+      .then((out) => out.trim())
+      .catch(() => "");
+    if (!full) {
+      throw new ValidationException(
+        `Commit ${sha} was not found in the repository, or matches more than one commit. Use the full 40-character SHA of a pushed commit.`,
+      );
+    }
+    return full;
+  };
+
+  const base = baseSha ? await resolveCommit(baseSha) : null;
+  const head = await resolveCommit(headSha);
+  await runGit(["checkout", "--detach", head], repoPath, signal);
+  return { head, base };
 }
 
 /**
  * Get the list of changed files between two commits using git diff.
  *
- * @param repoPath - Path to the cloned repository
- * @param baseSha - Base commit SHA
- * @param headSha - Head commit SHA
+ * @param range - `base head`, or `base...head` for what a pull request changes
  * @returns Array of changed files with their status
  */
 async function getChangedFiles(
   repoPath: string,
-  baseSha: string,
-  headSha: string,
+  range: string[],
+  signal?: AbortSignal,
 ): Promise<ChangedFile[]> {
-  // Fetch the base commit (shallow clone only has HEAD)
-  await new Promise<void>((resolve, reject) => {
-    const fetchProc = spawn("git", ["fetch", "--depth=1", "origin", baseSha], { cwd: repoPath });
-    let stderr = "";
-    fetchProc.stderr.on("data", (data) => {
-      stderr += data.toString();
-    });
-    fetchProc.on("close", (code) => {
-      if (code !== 0) reject(new Error(`git fetch failed: ${stderr}`));
-      else resolve();
-    });
-    fetchProc.on("error", reject);
-  });
+  // --no-renames: a rename is the old path deleted and the new one added
+  const stdout = await runGit(
+    ["-c", "core.quotePath=false", "diff", "--no-renames", "--name-status", ...range],
+    repoPath,
+    signal,
+  );
 
-  // Get the diff between base and head
-  return new Promise<ChangedFile[]>((resolve, reject) => {
-    const diffProc = spawn("git", ["diff", "--name-status", baseSha, headSha], { cwd: repoPath });
-    let stdout = "";
-    let stderr = "";
-    diffProc.stdout.on("data", (data) => {
-      stdout += data.toString();
-    });
-    diffProc.stderr.on("data", (data) => {
-      stderr += data.toString();
-    });
-    diffProc.on("close", (code) => {
-      if (code !== 0) {
-        reject(new Error(`git diff failed: ${stderr}`));
-        return;
-      }
-
-      const files: ChangedFile[] = [];
-      for (const line of stdout.trim().split("\n")) {
-        if (!line) continue;
-        const parts = line.split("\t");
-        const statusChar = parts[0].charAt(0).toUpperCase();
-        // For renames (R100), the new path is parts[2]
-        const filePath = statusChar === "R" ? parts[2] : parts[1];
-        if (filePath) {
-          const status = (statusChar === "R" ? "R" : statusChar) as ChangedFile["status"];
-          files.push({ path: filePath, status });
-        }
-      }
-      resolve(files);
-    });
-    diffProc.on("error", reject);
-  });
+  const files: ChangedFile[] = [];
+  for (const line of stdout.trim().split("\n")) {
+    const [status, filePath] = line.split("\t");
+    if (filePath) files.push({ path: filePath, status: status.charAt(0) as ChangedFile["status"] });
+  }
+  return files;
 }
 
 /**
@@ -1522,6 +1558,8 @@ async function executeIncrementalScan(
     progressState.progress = Math.round(5 + (i / filesToScan.length) * 70);
 
     try {
+      // A committed symlink could point outside the clone
+      if ((await fs.promises.lstat(file.fullPath)).isSymbolicLink()) continue;
       const content = await readFileContent(file.fullPath);
       const fileType = shouldScanFile(file.path);
       if (!fileType) continue;
@@ -1750,55 +1788,78 @@ async function executeScan(
       await updateGitHubTokenLastUsed(ctx.organizationId);
     }
 
-    // Check if this is an incremental scan
+    // Scans of given commits (incremental and pull request scans) read the head commit
     const scanRecord = await getScanByIdQuery(scanId, ctx.organizationId);
-    if (
-      scanRecord?.scan_mode === "incremental" &&
-      scanRecord.base_commit_sha &&
-      scanRecord.head_commit_sha &&
-      scanRecord.baseline_scan_id
-    ) {
+    if (scanRecord?.head_commit_sha) {
+      const incremental =
+        scanRecord.scan_mode === "incremental" && scanRecord.baseline_scan_id != null;
+      let commits: { head: string; base: string | null };
       try {
-        const changedFiles = await getChangedFiles(
+        commits = await checkoutScanCommits(
           clonedRepoPath,
-          scanRecord.base_commit_sha,
           scanRecord.head_commit_sha,
+          incremental ? (scanRecord.base_commit_sha ?? null) : null,
+          signal,
         );
+      } catch (error) {
+        if (signal?.aborted) throw new BusinessLogicException("Scan was cancelled");
+        if (error instanceof ValidationException) throw error;
+        logger.error(`Could not check out the commits of scan ${scanId}:`, error);
+        throw new ExternalServiceException("Failed to fetch the commits to scan", "Git");
+      }
 
-        if (changedFiles.length <= 500) {
-          // Run incremental scan and return early
-          await executeIncrementalScan(
-            scanId,
-            `${owner}/${repo}`,
+      if (incremental && commits.base) {
+        try {
+          const changedFiles = await getChangedFiles(
             clonedRepoPath,
-            changedFiles,
-            scanRecord.baseline_scan_id,
-            ctx,
+            // A pull request changes what differs from the merge base, not from the base tip
+            scanRecord.pr_number
+              ? [`${commits.base}...${commits.head}`]
+              : [commits.base, commits.head],
             signal,
-            progressState,
           );
-          return;
-        }
 
-        // Too many changed files — fall back to full scan
-        logger.warn(
-          `Incremental scan for ${owner}/${repo}: ${changedFiles.length} changed files exceeds limit, falling back to full scan`,
-        );
-        await sequelize.query(
-          `UPDATE ai_detection_scans SET scan_mode = 'full', changed_files_count = :count WHERE id = :scanId AND organization_id = :orgId`,
-          { replacements: { count: changedFiles.length, scanId, orgId: ctx.organizationId } },
-        );
-      } catch (diffError) {
-        if (diffError instanceof BusinessLogicException) throw diffError;
-        // git diff failed — fall back to full scan
-        logger.warn(
-          `Incremental scan git diff failed for ${owner}/${repo}, falling back to full scan:`,
-          diffError,
-        );
-        await sequelize.query(
-          `UPDATE ai_detection_scans SET scan_mode = 'full' WHERE id = :scanId AND organization_id = :orgId`,
-          { replacements: { scanId, orgId: ctx.organizationId } },
-        );
+          // Only a full scan reads model files
+          const changesModels = changedFiles.some(
+            (f) => f.status !== "D" && isModelFileExtension(path.extname(f.path).toLowerCase()),
+          );
+
+          if (changedFiles.length <= 500 && !changesModels) {
+            // Run incremental scan and return early
+            await executeIncrementalScan(
+              scanId,
+              `${owner}/${repo}`,
+              clonedRepoPath,
+              changedFiles,
+              scanRecord.baseline_scan_id!,
+              ctx,
+              signal,
+              progressState,
+            );
+            return;
+          }
+
+          // Too many changed files, or a model file among them: fall back to full scan
+          logger.warn(
+            `Incremental scan for ${owner}/${repo}: ${changesModels ? "a model file changed" : `${changedFiles.length} changed files exceeds limit`}, falling back to full scan`,
+          );
+          await sequelize.query(
+            `UPDATE ai_detection_scans SET scan_mode = 'full', changed_files_count = :count WHERE id = :scanId AND organization_id = :orgId`,
+            { replacements: { count: changedFiles.length, scanId, orgId: ctx.organizationId } },
+          );
+        } catch (diffError) {
+          if (diffError instanceof BusinessLogicException) throw diffError;
+          if (signal?.aborted) throw new BusinessLogicException("Scan was cancelled");
+          // git diff failed (no common history) — full scan of the head commit
+          logger.warn(
+            `Incremental scan git diff failed for ${owner}/${repo}, falling back to full scan:`,
+            diffError,
+          );
+          await sequelize.query(
+            `UPDATE ai_detection_scans SET scan_mode = 'full' WHERE id = :scanId AND organization_id = :orgId`,
+            { replacements: { scanId, orgId: ctx.organizationId } },
+          );
+        }
       }
     }
 
@@ -1924,6 +1985,11 @@ async function executeScan(
         organizationId: ctx.organizationId,
         scanId,
         signal,
+        // Another process cancels by changing the row only
+        isCancelled: async () => {
+          const row = await getScanByIdQuery(scanId, ctx.organizationId);
+          return !row || row.status === "cancelled";
+        },
       });
       vulnerabilityFindings = outcome.findings;
       vulnerabilityCheckStatus = outcome.status;
@@ -2296,7 +2362,7 @@ export async function getScanStatus(
 ): Promise<IScanStatusResponse> {
   // Check in-memory progress first
   const progressState = scanProgressMap.get(scanId);
-  if (progressState) {
+  if (progressState?.organizationId === ctx.organizationId) {
     return {
       id: scanId,
       status: progressState.status,

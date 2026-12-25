@@ -91,6 +91,11 @@ export interface IShadowAiModelPattern {
 
 // ─── Rules ───────────────────────────────────────────────────────────
 
+/** The roles that may change Shadow AI data, over REST and through the advisor. */
+export function isShadowAiWriteRole(role: string): boolean {
+  return role === "Admin" || role === "SuperAdmin" || role === "Editor";
+}
+
 export const SHADOW_AI_TRIGGER_TYPES = [
   "new_tool_detected",
   "usage_threshold_exceeded",

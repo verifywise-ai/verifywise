@@ -236,14 +236,15 @@ const AutomationsPage: React.FC = () => {
 
                   // Convert 'to' array of emails back to user IDs for the multi-select component
                   if (parsedParams.to && Array.isArray(parsedParams.to)) {
-                    // Map email addresses back to user IDs
+                    // Map email addresses back to user IDs. An address with no user
+                    // (not a member) stays as it is, or the next save would drop it.
                     const userIds = parsedParams.to
                       .map((email: unknown) => {
                         if (typeof email !== "string") return null;
                         const user = users.find(
                           (u: { id: string | number; email: string }) => u.email === email,
                         );
-                        return user ? user.id : null;
+                        return user ? user.id : email;
                       })
                       .filter((id: unknown): id is string | number => id !== null);
 
@@ -874,7 +875,6 @@ Review Details:
 • Contact Person: {{vendor.contact}}
 • Scheduled Review Date: {{review_date}}
 • Days Until Review: {{days_until_review}}
-• Last Review Date: {{last_review_date}}
 • Assigned Reviewer: {{reviewer}}
 
 Please complete the review by the scheduled date.

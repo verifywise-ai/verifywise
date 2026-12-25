@@ -30,6 +30,7 @@ async def upsert_risk_setting(
     is_enabled: bool = True,
     threshold: Optional[Any] = None,
     severity_override: Optional[str] = None,
+    set_severity: bool = False,
 ) -> dict:
     threshold_json = json.dumps(threshold) if threshold is not None else None
 
@@ -44,7 +45,8 @@ async def upsert_risk_setting(
                 ON CONFLICT (organization_id, condition_id) DO UPDATE SET
                     is_enabled       = EXCLUDED.is_enabled,
                     threshold        = COALESCE(EXCLUDED.threshold, ai_gateway_risk_settings.threshold),
-                    severity_override = COALESCE(EXCLUDED.severity_override, ai_gateway_risk_settings.severity_override),
+                    severity_override = CASE WHEN CAST(:set_severity AS boolean)
+                        THEN EXCLUDED.severity_override ELSE ai_gateway_risk_settings.severity_override END,
                     updated_at       = NOW()
                 RETURNING *
                 """
@@ -55,6 +57,7 @@ async def upsert_risk_setting(
                 "is_enabled": is_enabled,
                 "threshold": threshold_json,
                 "severity_override": severity_override,
+                "set_severity": set_severity,
             },
         )
         await db.commit()

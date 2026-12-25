@@ -616,6 +616,27 @@ export const getTaskByIdQuery = async (
   return null;
 };
 
+// Whether the user may see the task at all. A deleted task counts, so its
+// creator and assignees can still read its history.
+export const isTaskVisibleQuery = async (
+  taskId: number,
+  viewer: GetTasksOptions,
+  organizationId: number,
+): Promise<boolean> => {
+  // Admins need no row: history outlives a permanently deleted task.
+  if (viewer.role === "Admin" || viewer.role === "SuperAdmin") return true;
+  const baseQueryParts: string[] = [`SELECT t.id`, `FROM tasks t`];
+  const whereConditions: string[] = ["t.id = :taskId"];
+  const replacements: QueryReplacements = { taskId };
+  addVisibilityLogic(baseQueryParts, whereConditions, replacements, viewer, organizationId);
+  baseQueryParts.push("WHERE " + whereConditions.join(" AND "));
+  const rows = await sequelize.query(baseQueryParts.join("\n"), {
+    replacements,
+    type: QueryTypes.SELECT,
+  });
+  return rows.length > 0;
+};
+
 // How a user relates to a task: creator, assignee (task_assignees) or admin.
 // Shared by the task update rules and the custom field write gate.
 const getTaskInvolvement = async (

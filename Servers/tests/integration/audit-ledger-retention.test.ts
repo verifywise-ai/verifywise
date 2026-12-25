@@ -333,6 +333,14 @@ describe("audit ledger prune and checkpoint-aware verification", () => {
     expect(await verifyChain(orgId)).toMatchObject({ status: "intact", totalEntries: 12 });
   });
 
+  it("says partial only when entries past the limit were left unchecked", async () => {
+    await appendCurrent(6);
+    const limit = (maxEntries: number) => verifyChain(orgId, { batchSize: 2, maxEntries });
+
+    expect(await limit(4)).toMatchObject({ status: "partial", totalEntries: 4 });
+    expect(await limit(6)).toMatchObject({ status: "intact", totalEntries: 6 });
+  });
+
   it("keeps the newest row when every row is old, and a following append still verifies", async () => {
     const old = await seedOld(6);
     const cutoff = await twelveMonthCutoff();

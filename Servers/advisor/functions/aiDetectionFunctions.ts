@@ -6,9 +6,12 @@ import {
   getFindingsSummaryQuery,
   getGovernanceSummaryQuery,
   getAIDetectionStatsQuery,
-  createScanQuery,
 } from "../../utils/aiDetection.utils";
-import { cancelScan, updateFindingGovernanceStatus } from "../../services/aiDetection.service";
+import {
+  cancelScan,
+  startScan,
+  updateFindingGovernanceStatus,
+} from "../../services/aiDetection.service";
 import { getUserRoleInOrganization } from "../../utils/userPermission.utils";
 import { roleInfoHasPermission } from "../../utils/rolePermissions.utils";
 import { actingRequesterId } from "./actingRequester";
@@ -84,34 +87,34 @@ const getAiDetectionSecurityFindings = async (
   try {
     const limit = params.limit || 50;
     const replacements: Record<string, unknown> = { organizationId, limit };
-    const conditions: string[] = ["s.organization_id = :organizationId", "s.status = 'completed'"];
+    const conditions: string[] = [];
 
     if (params.scan_id) {
-      conditions.push("msf.scan_id = :scanId");
+      conditions.push("AND f.scan_id = :scanId");
       replacements.scanId = params.scan_id;
     }
 
     if (params.severity) {
-      conditions.push("msf.severity = :severity");
+      conditions.push("AND f.severity = :severity");
       replacements.severity = params.severity;
     }
 
-    const whereClause = "WHERE " + conditions.join(" AND ");
-
     const [rows] = await sequelize.query(
-      `SELECT msf.*
-       FROM ai_detection_model_security_findings msf
-       JOIN ai_detection_scans s ON msf.scan_id = s.id
-       ${whereClause}
+      `SELECT f.*
+       FROM ai_detection_findings f
+       JOIN ai_detection_scans s ON f.scan_id = s.id
+       WHERE f.organization_id = :organizationId AND s.organization_id = :organizationId
+         AND s.status = 'completed' AND f.finding_type = 'model_security'
+         ${conditions.join(" ")}
        ORDER BY
-         CASE msf.severity
+         CASE f.severity
            WHEN 'critical' THEN 1
            WHEN 'high' THEN 2
            WHEN 'medium' THEN 3
            WHEN 'low' THEN 4
            WHEN 'info' THEN 5
          END,
-         msf.name ASC
+         f.name ASC
        LIMIT :limit`,
       { replacements },
     );
@@ -249,48 +252,40 @@ const getAiDetectionComplianceMapping = async (
 const agentStartAiDetectionScan = createWriteToolFn({
   toolName: "agent_start_ai_detection_scan",
   warningLevel: "warning",
-  descriptionFn: (params) =>
-    `Start ${params.scan_type || "full"} AI Detection scan for repository #${params.repository_id}`,
+  descriptionFn: (params) => `Start AI Detection scan for repository #${params.repository_id}`,
+  // As POST /ai-detection/repositories/:id/scan, for the requester: aiDetectionRepository.edit.
   executeFn: async (params, organizationId) => {
-    const repositoryId = params.repository_id as number;
-    const scanType = (params.scan_type as string) || "full";
+    const userId = actingRequesterId(params);
+    const role = await getUserRoleInOrganization(organizationId, userId);
+    if (
+      !userId ||
+      !role ||
+      !(await roleInfoHasPermission(organizationId, role, "aiDetectionRepository.edit"))
+    ) {
+      return {
+        success: false,
+        message: "Scan not started: your role does not allow starting AI detection scans.",
+      };
+    }
 
-    // Look up the repository
+    const repositoryId = params.repository_id as number;
     const repo = await getRepositoryByIdQuery(repositoryId, organizationId);
     if (!repo) {
       throw new Error(`Repository with ID ${repositoryId} not found`);
     }
 
-    const transaction = await sequelize.transaction();
-    try {
-      const scan = await createScanQuery(
-        {
-          repository_url: repo.repository_url,
-          repository_owner: repo.repository_owner,
-          repository_name: repo.repository_name,
-          status: "pending",
-          triggered_by: actingRequesterId(params) ?? 0,
-          repository_id: repositoryId,
-          triggered_by_type: "manual",
-          scan_mode: scanType as "full" | "incremental",
-          trigger_type: "manual",
-        },
-        organizationId,
-        transaction,
-      );
-
-      await transaction.commit();
-      return {
-        id: scan.id,
-        repository: `${repo.repository_owner}/${repo.repository_name}`,
-        status: "pending",
-        scan_mode: scanType,
-        message: "Scan started successfully",
-      };
-    } catch (error) {
-      await transaction.rollback();
-      throw error;
-    }
+    const scan = await startScan(
+      repo.repository_url,
+      { userId, role: role.name, organizationId },
+      { repositoryId, triggeredByType: "manual" },
+    );
+    return {
+      id: scan.id,
+      repository: `${repo.repository_owner}/${repo.repository_name}`,
+      status: scan.status,
+      scan_mode: scan.scan_mode,
+      message: "Scan started successfully",
+    };
   },
 });
 

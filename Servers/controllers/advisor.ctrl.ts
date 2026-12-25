@@ -975,7 +975,7 @@ export async function deleteMyMemory(req: Request, res: Response) {
     let removed = 0;
     if (sessionId) {
       // Per-session clear is finer-grained: drop just one conversation.
-      await clearAgentSession(organizationId, agentName ?? "advisor", sessionId);
+      await clearAgentSession(organizationId, agentName ?? "advisor", userId, sessionId);
       // clearSession doesn't return a count in the existing helper, so we
       // surface a sentinel value. The caller can re-fetch the summary.
       removed = -1;

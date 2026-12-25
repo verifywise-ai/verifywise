@@ -79,40 +79,6 @@ components:
           type: string
           description: Error detail message
 
-    ProgressResponse:
-      type: object
-      properties:
-        assessmentsMetadata:
-          type: array
-          items:
-            type: object
-            properties:
-              projectId:
-                type: integer
-              totalAssessments:
-                type: integer
-              doneAssessments:
-                type: integer
-        controlsMetadata:
-          type: array
-          items:
-            type: object
-            properties:
-              projectId:
-                type: integer
-              totalSubControls:
-                type: integer
-              doneSubControls:
-                type: integer
-        allTotalAssessments:
-          type: integer
-        allDoneAssessments:
-          type: integer
-        allTotalSubControls:
-          type: integer
-        allDoneSubControls:
-          type: integer
-
 paths:
   # ─────────────────────────────────────────────────────────
   # POST /api/users/login
@@ -672,44 +638,6 @@ paths:
                     example: "User not found"
         "500":
           description: Internal server error
-
-  # ─────────────────────────────────────────────────────────
-  # GET /api/users/{id}/calculate-progress
-  # ─────────────────────────────────────────────────────────
-  /api/users/{id}/calculate-progress:
-    get:
-      summary: Calculate user project progress
-      description: |
-        Computes completion metrics across all projects the user is a member of.
-        Calculates subcontrol completion (status="Done") and assessment question
-        completion (has answer) per project and as aggregated totals.
-      tags: [Users - Analytics]
-      security:
-        - bearerAuth: []
-      parameters:
-        - in: path
-          name: id
-          required: true
-          schema:
-            type: integer
-          description: User ID to calculate progress for
-      responses:
-        "200":
-          description: Progress calculated
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProgressResponse"
-        "500":
-          description: Internal server error
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  message:
-                    type: string
-                    example: "Internal server error"
 
   # ─────────────────────────────────────────────────────────
   # POST /api/users/{id}/profile-photo

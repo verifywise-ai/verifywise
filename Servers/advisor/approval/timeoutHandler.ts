@@ -9,6 +9,7 @@ import { sequelize } from "../../database/db";
 import { QueryTypes } from "sequelize";
 import { logStructured } from "../../utils/logger/fileLogger";
 import type { StateHistoryEntry } from "./types";
+import { closeApprovalRequestCopy } from "./approvalGateway";
 
 const fileName = "timeoutHandler.ts";
 const DEFAULT_TTL_MINUTES = 10;
@@ -19,7 +20,7 @@ let intervalId: ReturnType<typeof setInterval> | null = null;
 /**
  * Expire pending approvals that have been waiting longer than the TTL.
  */
-async function expirePendingApprovals(): Promise<number> {
+export async function expirePendingApprovals(): Promise<number> {
   const functionName = "expirePendingApprovals";
 
   try {
@@ -65,6 +66,7 @@ async function expirePendingApprovals(): Promise<number> {
           type: QueryTypes.UPDATE,
         },
       );
+      await closeApprovalRequestCopy(record.organization_id, record.id);
     }
 
     logStructured(

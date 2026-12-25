@@ -3,6 +3,7 @@
 # PreToolUse: reads the tool call as JSON on stdin, asks the AI Gateway to
 # adjudicate, and exits 0 (allow) or non-zero (deny). Fails open by default
 # so a gateway outage never halts your workflow.
+# A rejected agent key (HTTP 401/403) is always a deny.
 # PostToolUse: captures the tool result and forwards it to the gateway
 # best-effort; always exits 0 — result capture must never block.
 #
@@ -26,6 +27,14 @@ fail() {  # $1 = stderr message
   echo "vw-tool-hook: $1" >&2
   if [ "$FAIL_MODE" = "closed" ]; then exit 2; fi
   exit 0   # fail-open
+}
+
+deny_rejected_key() {  # $1 = HTTP status. A revoked key is not an outage, so no fail mode applies.
+  case "$1" in
+    401 | 403)
+      echo "Blocked by VerifyWise: the gateway rejected the agent key (HTTP $1)" >&2
+      exit 2 ;;
+  esac
 }
 
 [ -n "${VW_GATEWAY_URL:-}" ] || fail "VW_GATEWAY_URL not set"
@@ -72,6 +81,7 @@ raw="$(curl -s -w '\n%{http_code}' --max-time "$TIMEOUT" \
 http_code="${raw##*$'\n'}"   # last line
 resp="${raw%$'\n'*}"         # everything before it
 
+deny_rejected_key "$http_code"
 [ "$http_code" = "200" ] || fail "gateway returned HTTP $http_code"
 [ -n "$resp" ] || fail "empty gateway response"
 
@@ -104,6 +114,7 @@ case "$decision" in
         "$VW_GATEWAY_URL$poll_endpoint")" || { sleep 2; continue; }
       pcode="${praw##*$'\n'}"
       pbody="${praw%$'\n'*}"
+      deny_rejected_key "$pcode"
       [ "$pcode" = "200" ] || { sleep 2; continue; }
       pstatus="$(printf '%s' "$pbody" | jq -r '.status // "pending"')"
       case "$pstatus" in

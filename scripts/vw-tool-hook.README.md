@@ -61,6 +61,7 @@ events timeline, viewable in the Activity drawer.
 | Call matches a require-approval rule | hook blocks up to `VW_APPROVAL_WAIT`; approved runs, denied blocks |
 | Approval not decided in time | `VW_APPROVAL_FAIL_MODE=closed` (default) blocks; `open` runs |
 | Gateway rate-limits the call | `VW_FAIL_MODE=open` (default) runs; `closed` blocks |
+| Gateway rejects the agent key (HTTP 401/403: revoked, expired or invalid) | blocked (exit 2), whatever the fail modes are |
 | Gateway unreachable / timeout | `VW_FAIL_MODE=open` runs; `closed` blocks |
 | PostToolUse result capture | best-effort; tool already ran, result POSTed to the gateway, never blocks |
 

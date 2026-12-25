@@ -842,3 +842,27 @@ def test_built_in_dataset_record_path_resolves_to_the_repository_file() -> None:
     resolved = resolve_dataset_path("demo/knowledge_base_golden_set.json", 1)
     assert resolved.is_file()
     assert resolved.parent.parent.name == "datasets"
+
+
+@pytest.mark.asyncio
+async def test_builtin_preset_is_read_from_the_datasets_folder_of_the_deployment(
+    builtin_chatbot_config: Dict[str, Any],
+    mock_db_session: AsyncMock,
+    patched_dependencies: MagicMock,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Docker image holds the built-in datasets in /app/datasets, not in a checkout."""
+    from utils import dataset_paths
+    from utils.run_evaluation import run_evaluation
+
+    (tmp_path / "chatbot").mkdir()
+    (tmp_path / "chatbot" / "chatbot_basic.json").write_text('[{"prompt": "from the image"}]')
+    monkeypatch.setattr(dataset_paths, "_safe_evalmodule_data_root", lambda: tmp_path)
+
+    result = await run_evaluation(
+        db=mock_db_session, experiment_id="exp-img", config=builtin_chatbot_config, organization_id=1
+    )
+
+    assert "error" not in result
+    assert [c.kwargs.get("prompt") for c in patched_dependencies.call_args_list] == ["from the image"]

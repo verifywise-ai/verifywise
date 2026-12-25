@@ -296,14 +296,15 @@ export const uploadFile = async (req: Request, res: Response): Promise<any> => {
     // If approval workflow is specified, validate it exists and is for files
     if (approvalWorkflowId) {
       const [workflow] = (await sequelize.query(
-        `SELECT id, workflow_title, entity_type FROM approval_workflows WHERE organization_id = :orgId AND id = :workflowId`,
+        `SELECT id, workflow_title, entity_type, is_active FROM approval_workflows WHERE organization_id = :orgId AND id = :workflowId`,
         {
           replacements: { orgId, workflowId: approvalWorkflowId },
           type: "SELECT" as any,
         },
       )) as any[];
 
-      if (!workflow) {
+      // A deleted workflow is only marked inactive.
+      if (!workflow || workflow.is_active === false) {
         return res.status(400).json(STATUS_CODE[400](req.t!("Invalid approval workflow ID")));
       }
 

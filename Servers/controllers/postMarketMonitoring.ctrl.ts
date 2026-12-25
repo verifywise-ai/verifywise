@@ -55,6 +55,8 @@ import {
   generateAndUploadPMMReport,
 } from "../services/postMarketMonitoring/pmmPdfGenerator";
 import { logFailure, logProcessing, logSuccess } from "../utils/logger/logHelper";
+import { filterOrganizationMemberIds } from "../utils/task.utils";
+import { ValidationException } from "../domain.layer/exceptions/custom.exception";
 
 const FILE_NAME = "postMarketMonitoring.ctrl.ts";
 
@@ -230,6 +232,9 @@ export async function updateConfig(req: Request, res: Response): Promise<any> {
       userId: req.userId!,
       organizationId: req.organizationId!,
     });
+    if (error instanceof ValidationException) {
+      return res.status(400).json(STATUS_CODE[400]({ message: translateError(req, error) }));
+    }
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
   }
 }
@@ -1324,6 +1329,13 @@ export async function reassignStakeholder(req: Request, res: Response): Promise<
     const cycle = await getCycleByIdQuery(cycleId, req.organizationId!);
     if (!cycle) {
       return res.status(404).json(STATUS_CODE[404]({ message: req.t!("Cycle not found") }));
+    }
+
+    const members = await filterOrganizationMemberIds([stakeholder_id], req.organizationId!);
+    if (members.length === 0) {
+      return res
+        .status(400)
+        .json(STATUS_CODE[400]({ message: req.t!("User must be a member of this organization") }));
     }
 
     await sequelize.query(

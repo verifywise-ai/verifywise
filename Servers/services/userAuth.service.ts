@@ -1165,15 +1165,18 @@ export type ChangePasswordForUserResult =
 /**
  * Authenticated password change: verifies the current password and hashes the
  * new one on the model (updatePassword throws ValidationException /
- * BusinessLogicException on refusal), then persists the hash in the same
- * transaction. Rolled back on any thrown error.
+ * BusinessLogicException on refusal), then persists the hash and closes the
+ * user's other sessions in the same transaction. The session of
+ * currentRefreshToken stays signed in; without a live token of this user, every
+ * session is closed. Rolled back on any thrown error.
  */
 export async function changePasswordForUser(params: {
   id: number;
   currentPassword: string;
   newPassword: string;
+  currentRefreshToken?: string;
 }): Promise<ChangePasswordForUserResult> {
-  const { id, currentPassword, newPassword } = params;
+  const { id, currentPassword, newPassword, currentRefreshToken } = params;
   const transaction = await sequelize.transaction();
 
   try {
@@ -1197,6 +1200,10 @@ export async function changePasswordForUser(params: {
       user.password_hash,
       transaction,
     )) as UserModel;
+
+    const current = currentRefreshToken ? await findRefreshToken(currentRefreshToken) : null;
+    const keep = current && current.user_id === user.id && !current.revoked_at;
+    await revokeAllUserTokens(user.id!, transaction, keep ? current.family_id : null);
 
     await transaction.commit();
     return { status: "changed", user: updatedUser };

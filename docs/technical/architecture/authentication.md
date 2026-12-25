@@ -381,6 +381,8 @@ The client decides which controls to show from the same keys, through one hook: 
 
 **Settings writes that needed only a login (2026-11-29):** `automation.edit` (new key, Admin and Editor) on `POST /automations`, `PUT /automations/:id` and `DELETE /automations/:id`; existing custom roles holding any `*.edit` key or `organization.admin` were granted it by migration `20261129120000`. `organization.admin` on every AI trust center write (overview, resources, subprocessors, logo) and on the MRM ingestion token routes (list, create, rotate, revoke). `useCase.edit` on `PUT /ceMarking/:projectId`, on top of use case access. `apiKeys.admin` (or any super admin) now also on `GET /tokens`. The client hides or disables the matching controls (`useCan`) and does not fetch the token lists without the key.
 
+**Two more writes that needed only a login:** `vendor.edit` on tracking and untracking AI Trust Index apps (`POST /ai-trust-index/tracked`, `/tracked/bulk`, `DELETE /tracked/:slug`) and `framework.edit` on `POST /readiness/calculate[/:frameworkType]`.
+
 **`aiTrustIndex.admin`** (`GET` and `PUT /ai-trust-index/settings`, the AI Trust Index settings page and its sidebar entries) replaced an Admin/SuperAdmin role-name check on the write; the read needed only a login, so any member could see the recipient list. SuperAdmin is dropped on purpose (`legacyRoles` builds the built-in matrix). Custom roles could never pass that check, so no grant migration was needed; an Admin grants the key to a custom role. A pure super admin has no organization and so no settings to change.
 
 **MRM writes (2026-11-29)** needed only a login. Every `/api/mrm` write now needs a permission: `model.edit` for tiers, validations, findings, model roles, thresholds, metric keys and revalidation requests and sweep; the new `mrm.signoff` key (Admin, Reviewer, Editor) for validation sign-off; `organization.admin` for ingestion tokens (list included). `PUT /mrm/settings` takes either `model.edit` or `organization.admin` (`authorizeAny`), and the handler then needs `model.edit` for alert fields and `organization.admin` for retention. Existing custom roles holding `organization.admin`, any `*.edit` key, a contributor key or `incident.approve` were granted `mrm.signoff` by migration `20261129130000`. The MRM screens hide or disable their write controls with `useCan`.
@@ -431,42 +433,18 @@ router.get("/", authenticateJWT, getAllVendors);
 
 ### Password Requirements
 
+A new password needs at least 8 characters with a lowercase letter, an uppercase
+letter and a digit. A special character is not required.
+
 ```typescript
 // File: Servers/domain.layer/validations/password.valid.ts
 
-interface PasswordValidation {
-  minLength: 8;
-  maxLength: 20;
-  requireLowercase: true;
-  requireUppercase: true;
-  requireDigit: true;
-  requireSpecial: false;  // Optional but tracked
+passwordValidation(password: string): {
+  isValid: boolean;        // lowercase, uppercase, digit and at least 8 characters
+  hasSpecialChar: boolean; // reported, not required
+  isMinLength: boolean;    // at least 8
+  isMaxLength: boolean;    // at most 128, not part of isValid
 }
-
-export const validatePassword = (password: string): ValidationResult => {
-  const errors: string[] = [];
-
-  if (password.length < 8) {
-    errors.push("Password must be at least 8 characters");
-  }
-  if (password.length > 20) {
-    errors.push("Password must be at most 20 characters");
-  }
-  if (!/[a-z]/.test(password)) {
-    errors.push("Password must contain a lowercase letter");
-  }
-  if (!/[A-Z]/.test(password)) {
-    errors.push("Password must contain an uppercase letter");
-  }
-  if (!/\d/.test(password)) {
-    errors.push("Password must contain a digit");
-  }
-
-  return {
-    isValid: errors.length === 0,
-    errors
-  };
-};
 ```
 
 ### Password Hashing
@@ -475,23 +453,28 @@ export const validatePassword = (password: string): ValidationResult => {
 // File: Servers/domain.layer/models/user/user.model.ts
 
 // During user creation
-const password_hash = await bcrypt.hash(password, 10);  // 10 rounds
+user.password_hash = await bcrypt.hash(password, 10);  // 10 rounds
 
 // Password comparison (constant-time)
 async comparePassword(password: string): Promise<boolean> {
   return bcrypt.compare(password, this.password_hash);
 }
 
-// Password update
-async updatePassword(newPassword: string): Promise<void> {
-  this.password_hash = await bcrypt.hash(newPassword, 10);
-  await this.save();
-}
+// Password update: validates the new password, checks the current one when it
+// is given, refuses demo users, then sets password_hash. The caller saves it.
+async updatePassword(newPassword: string, currentPassword?: string): Promise<void>
 ```
 
 ### Changing a password
 
 `PATCH /api/users/chng-pass/:id` (own account only) requires the current password. A missing or wrong one, or an account that has no password (SSO), answers 400 `Current password is incorrect`. Only the reset link flow sets a password without the old one.
+
+A change closes the user's other sessions and MCP client connections in the same
+transaction (`changePasswordForUser`, `revokeAllUserTokens`). The session that
+sent the request stays signed in: it is recognized by its `refresh_token`
+cookie. A request without a live refresh token of this user closes every
+session. An access token already issued keeps working until it expires (one
+hour at most).
 
 ## Two-factor Authentication (TOTP)
 
@@ -624,6 +607,21 @@ stored secret is never sent to another issuer or client. Every save runs
 discovery against the issuer and is refused when discovery fails or the
 discovery document's `issuer` differs from the entered URL (one trailing slash
 ignored).
+
+For `AzureAD`, a save that sends the mask keeps the stored secret only when
+`tenant_id`, `client_id` and `cloud_environment` are unchanged.
+
+With Microsoft sign-in the role comes from the app role in the tenant's token,
+which can name any built-in role. So setting the first `AzureAD` configuration,
+or changing its `tenant_id`, `client_id` or `cloud_environment`, needs every
+Admin permission (403 otherwise). Replacing the secret of the same tenant and
+app does not.
+
+A caller can map a group, or set `default_role`, only to a built-in role whose
+permissions they all hold; an Admin holds them all. Anything else answers 403.
+What is already stored stays for the same `issuer_url`, `client_id` and
+`groups_claim`. `default_role` defaults to `Editor`, so a custom role that does
+not hold the Editor permissions has to choose a lower one on the first save.
 
 The issuer URL must be `https:`; loopback `http:` is accepted only with
 `OUTBOUND_ALLOW_LOOPBACK=true` (tests and local development). Discovery, token,
@@ -917,6 +915,10 @@ organization, or an organization with its first user, with an email that
 already has an account adds that account (no password needed; it keeps its
 own name and password), and a pure super admin is refused. The console's email
 check shows such an address as an existing account instead of blocking it.
+A super admin who changes a user's email address saves it trimmed. An invalid
+address is refused with 400, and one that another account has (ignoring case and
+surrounding spaces) with 409 (`updateUserDetails`, also the MCP `update_user`
+tool).
 The console also keeps an Admin in every organization: removing a user from an
 organization, demoting them, or deleting their account is refused with 409
 when they are the last Admin of that organization (or of any of theirs), the
@@ -1002,14 +1004,11 @@ UI `Clients/src/presentation/pages/SettingsPage/McpConnect/McpCallLog.tsx`.
 
 ### Request Reset (Sends Email)
 
-```typescript
-// Route: POST /api/users/forgot-password
-
-// 1. Validate email exists
-// 2. Generate reset token (short-lived JWT)
-// 3. Send email with reset link
-// 4. Link contains token: /reset-password?token=xxx
-```
+`POST /api/mail/reset-password` (`routes/vwmailer.route.ts`, no sign-in,
+`passwordResetEmailLimiter`), body `{ to, name, email }`. The answer is the same
+whether or not an account has the address. For an existing account,
+`issuePasswordResetLink` makes a single-use link valid for one hour,
+`${FRONTEND_URL}/set-new-password?token=...`, and it is emailed.
 
 ### Super-admin reset link
 
@@ -1049,45 +1048,20 @@ password").
 
 ### Complete Reset
 
-```typescript
-// File: Servers/controllers/user.ctrl.ts
-// Route: POST /api/users/reset-password
+`POST /api/users/reset-password`, body `{ email, newPassword }`, with the link's
+token as `Authorization: Bearer`. `resetPassword.middleware.ts` checks the
+token's signature, its `expire` claim and that its email is the one sent.
+`resetPasswordWithToken` (`services/userAuth.service.ts`) then does the rest in
+one transaction:
 
-export const resetPassword = async (req: Request, res: Response) => {
-  const { email, newPassword } = req.body;
-  const transaction = await sequelize.transaction();
+1. `user.updatePassword(newPassword)` validates and hashes the new password.
+2. The link is consumed (401 when it was already used) and every other reset
+   link for the address is cancelled.
+3. The hash is saved.
+4. Every session and MCP client connection of the user is closed
+   (`revokeAllUserTokens`).
 
-  try {
-    // 1. Token validated by resetPassword middleware
-    // 2. Validate new password strength
-    const validation = validatePassword(newPassword);
-    if (!validation.isValid) {
-      return res.status(400).json({ errors: validation.errors });
-    }
-
-    // 3. Get user and update password
-    const user = await getUserByEmailQuery(email);
-    if (!user) {
-      return res.status(404).json({ message: "User not found" });
-    }
-
-    await user.updatePassword(newPassword);
-    await transaction.commit();
-
-    // 4. Log event for audit
-    await logEvent({
-      userId: user.id!,
-      action: "password_reset",
-      details: { email },
-    });
-
-    return res.status(200).json({ message: "Password reset successful" });
-  } catch (error) {
-    await transaction.rollback();
-    return res.status(500).json({ message: "Password reset failed" });
-  }
-};
-```
+It answers 202 with the user.
 
 ## Rate Limiting
 

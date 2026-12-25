@@ -9,6 +9,10 @@ jest.mock("../../../database/db", () => ({
 jest.mock("../../approval/approvalGateway", () => ({
   submitForApproval: jest.fn(),
 }));
+jest.mock("../../../utils/userPermission.utils", () => ({
+  getUserRoleInOrganization: jest.fn(async () => ({ name: "Editor" })),
+  userHasPermission: jest.fn(),
+}));
 
 import { createRuleQuery } from "../../../utils/shadowAiRules.utils";
 import { submitForApproval } from "../../approval/approvalGateway";

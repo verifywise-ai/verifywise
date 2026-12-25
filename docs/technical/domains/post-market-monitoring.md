@@ -1,6 +1,6 @@
 # Post-Market Monitoring Domain
 
-> **Last Updated:** 2026-11-28
+> **Last Updated:** 2026-12-25
 
 ## Overview
 
@@ -110,6 +110,8 @@ post_market_monitoring_reports
 | frequency_unit | days/weeks/months | days |
 | start_date | When to start cycles | Now |
 
+Due date of a scheduled cycle: the first cycle is due one period after `start_date`. Later cycles, and a first cycle with no `start_date` or whose first period is already over, are due one period after they open, so a new cycle is never born overdue.
+
 Create and update reject out-of-range values with 400 (`services/postMarketMonitoring/pmmConfigValidation.ts`): `frequency_value` a whole number ≥ 1, `frequency_unit` days/weeks/months, `reminder_days` and `escalation_days` whole numbers ≥ 0, `notification_hour` a whole number 0-23, `is_active` a boolean. Fields left out of a create take the defaults below (`??`, so 0 is kept: a 0 hour means midnight, not 9).
 
 ### Notification Settings
@@ -199,6 +201,7 @@ The scheduler queues the first three. The controller queues the last two through
 - **Completed:** to the cycle's assigned stakeholder, whoever submitted it; skipped and logged when the cycle has no stakeholder email. Links to the use case's report archive. The PDF is not attached.
 - Queueing failures are logged and never fail the request: the answers and the submission are already saved.
 - Every lookup (escalation contact, question texts, organization, flagging user) is scoped to the cycle's organization, and the job carries `organizationId`.
+- The escalation contact and a reassigned stakeholder must be members of the organization (400 otherwise; an unchanged stored contact does not block other edits). Cycle and configuration reads return a name and email only for members, so no email goes to anyone else.
 
 ### Scheduler
 

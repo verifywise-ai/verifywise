@@ -209,3 +209,46 @@ async def test_a_caller_who_leaves_still_settles_the_spend(gateway):
     # Settled before the close returns, not whenever the generator is collected.
     assert [json.loads(r["metadata"])["client_aborted"] for r in gateway.spend] == [True]
     await detached.wait_for_stream_accounting()
+
+
+# ─── Who may write ───────────────────────────────────────────────────────────
+
+WRITES = [
+    lambda r: router.update_prompt(r, 9, router.UpdatePromptRequest(name="n")),
+    lambda r: router.create_version(r, 9, router.CreateVersionRequest(content=[{"role": "user", "content": "x"}])),
+    lambda r: router.assign_label(r, 9, "production", router.AssignLabelRequest(version_id=4)),
+    lambda r: router.remove_label(r, 9, "production"),
+    lambda r: router.create_test_dataset(r, 9, router.CreateTestDatasetRequest(name="set")),
+    lambda r: router.update_test_dataset(r, 9, 1, router.UpdateTestDatasetRequest(name="set")),
+    lambda r: router.delete_test_dataset(r, 9, 1),
+]
+
+
+@pytest.fixture
+def writes(monkeypatch):
+    made = []
+
+    async def write(*args, **kwargs):
+        made.append((args, kwargs))
+        return {"id": 1}
+
+    for name in ("update_prompt", "create_version", "assign_label", "remove_label", "get_prompt_by_id",
+                 "create_test_dataset", "update_test_dataset", "delete_test_dataset"):
+        monkeypatch.setattr(router.crud, name, write)
+    return made
+
+
+@pytest.mark.parametrize("write", WRITES)
+@pytest.mark.parametrize("role", ["Reviewer", "Auditor", ""])
+async def test_only_admins_and_editors_write_prompts(writes, write, role):
+    with pytest.raises(HTTPException) as refused:
+        await write(_request(role))
+    assert refused.value.status_code == 403
+    assert writes == []
+
+
+@pytest.mark.parametrize("write", WRITES)
+@pytest.mark.parametrize("role", ["Admin", "Editor"])
+async def test_admins_and_editors_write_prompts(writes, write, role):
+    await write(_request(role))
+    assert writes

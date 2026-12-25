@@ -179,6 +179,8 @@ const getApproversForStep = async (
      INNER JOIN approval_requests ar
        ON aws.workflow_id = ar.workflow_id AND ar.organization_id = aws.organization_id
      INNER JOIN users u ON asa.approver_id = u.id
+     INNER JOIN organization_members om
+       ON om.user_id = u.id AND om.organization_id = asa.organization_id
      WHERE asa.organization_id = :organizationId
        AND ar.id = :requestId
        AND aws.step_number = :stepNumber`,
@@ -206,7 +208,7 @@ const getApprovalContext = async (
        (SELECT COUNT(*) FROM approval_workflow_steps WHERE organization_id = ar.organization_id AND workflow_id = ar.workflow_id) as total_steps,
        ar.request_name as use_case_name
      FROM approval_requests ar
-     INNER JOIN users u ON ar.requested_by = u.id
+     LEFT JOIN users u ON ar.requested_by = u.id
      INNER JOIN approval_workflows aw ON ar.workflow_id = aw.id AND aw.organization_id = ar.organization_id
      WHERE ar.organization_id = :organizationId AND ar.id = :requestId`,
     {

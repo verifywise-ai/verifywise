@@ -1329,6 +1329,10 @@ export const de: Record<string, string> = {
   "Whoever created, last edited, last renamed or submitted a skill version cannot approve it.":
     "Wer eine Skill-Version erstellt, zuletzt bearbeitet, zuletzt umbenannt oder eingereicht hat, kann sie nicht genehmigen.",
   "Could not load this setting.": "Diese Einstellung konnte nicht geladen werden.",
+  "No tampering in the oldest {count} entries. Newer entries were not checked.":
+    "Keine Manipulation in den ältesten {count} Einträgen. Neuere Einträge wurden nicht geprüft.",
+  "Features that used this key, including the advisor, may switch to another saved key or stop working.":
+    "Funktionen, die diesen Schlüssel verwendet haben, einschließlich des Advisors, wechseln möglicherweise zu einem anderen gespeicherten Schlüssel oder funktionieren nicht mehr.",
 };
 
 export const fr: Record<string, string> = {
@@ -2648,6 +2652,10 @@ export const fr: Record<string, string> = {
   "Whoever created, last edited, last renamed or submitted a skill version cannot approve it.":
     "La personne qui a créé, modifié en dernier, renommé en dernier ou soumis une version de compétence ne peut pas l'approuver.",
   "Could not load this setting.": "Impossible de charger ce paramètre.",
+  "No tampering in the oldest {count} entries. Newer entries were not checked.":
+    "Aucune altération dans les {count} entrées les plus anciennes. Les entrées plus récentes n'ont pas été vérifiées.",
+  "Features that used this key, including the advisor, may switch to another saved key or stop working.":
+    "Les fonctionnalités qui utilisaient cette clé, y compris le conseiller, peuvent passer à une autre clé enregistrée ou cesser de fonctionner.",
 };
 
 export const es: Record<string, string> = {
@@ -3961,4 +3969,8 @@ export const es: Record<string, string> = {
   "Whoever created, last edited, last renamed or submitted a skill version cannot approve it.":
     "Quien creó, editó por última vez, renombró por última vez o envió una versión de una habilidad no puede aprobarla.",
   "Could not load this setting.": "No se pudo cargar esta configuración.",
+  "No tampering in the oldest {count} entries. Newer entries were not checked.":
+    "No hay manipulación en las {count} entradas más antiguas. Las entradas más recientes no se comprobaron.",
+  "Features that used this key, including the advisor, may switch to another saved key or stop working.":
+    "Las funciones que usaban esta clave, incluido el asesor, pueden pasar a otra clave guardada o dejar de funcionar.",
 };

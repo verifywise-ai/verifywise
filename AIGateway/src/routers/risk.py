@@ -131,6 +131,8 @@ async def upsert_risk_setting_route(
         is_enabled=body.is_enabled,
         threshold=body.threshold,
         severity_override=body.severity_override,
+        # A null that was sent takes the override back; a field left out keeps it.
+        set_severity="severity_override" in body.model_fields_set,
     )
     return {"setting": setting}
 

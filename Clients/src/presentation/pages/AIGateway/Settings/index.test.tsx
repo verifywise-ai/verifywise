@@ -1519,3 +1519,122 @@ describe("AIGateway - Settings", () => {
     });
   });
 });
+
+describe("AIGateway - Settings - risk detection", () => {
+  const setting = {
+    condition_id: "cost_anomaly",
+    label: "Cost anomaly",
+    is_enabled: true,
+    default_threshold: { multiplier: 2 },
+    default_severity: "medium",
+    threshold: { multiplier: 2 },
+    severity_override: null,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authState.role = "Admin";
+    mockParams = { tab: "risks" };
+    mockGet.mockImplementation((url: string) => {
+      if (url.includes("/ai-gateway/risk/settings"))
+        return Promise.resolve({ data: { settings: [setting] } });
+      if (url.includes("/ai-gateway/risk/suggestions"))
+        return Promise.resolve({ data: { suggestions: [] } });
+      return Promise.resolve({ data: { data: [] } });
+    });
+    mockPut.mockResolvedValue({ data: {} });
+  });
+
+  it("does not report a clean run when a condition could not be checked", async () => {
+    mockPost.mockResolvedValue({
+      data: { results: [{ error: "Evaluation failed" }], new_suggestions_count: 0 },
+    });
+    renderWithProviders(<AIGatewaySettingsPage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Run detection now/ }));
+
+    expect(
+      await screen.findByText("Some risk conditions could not be checked"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No new risks detected")).not.toBeInTheDocument();
+  });
+
+  it("takes a decimal threshold and saves it as a number", async () => {
+    renderWithProviders(<AIGatewaySettingsPage />);
+    const box = await screen.findByDisplayValue("2");
+
+    fireEvent.change(box, { target: { value: "2." } });
+    expect(box).toHaveValue("2.");
+    fireEvent.change(box, { target: { value: "2.5" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+
+    await waitFor(() =>
+      expect(mockPut).toHaveBeenCalledWith("/ai-gateway/risk/settings/cost_anomaly", {
+        is_enabled: true,
+        threshold: { multiplier: 2.5 },
+        severity_override: null,
+      }),
+    );
+  });
+
+  it("reads a decimal comma as a decimal point", async () => {
+    renderWithProviders(<AIGatewaySettingsPage />);
+    fireEvent.change(await screen.findByDisplayValue("2"), { target: { value: "1,5" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+
+    await waitFor(() =>
+      expect(mockPut).toHaveBeenCalledWith("/ai-gateway/risk/settings/cost_anomaly", {
+        is_enabled: true,
+        threshold: { multiplier: 1.5 },
+        severity_override: null,
+      }),
+    );
+  });
+
+  it.each(["1,000", "abc", ""])("does not save %j as some other number", async (value) => {
+    renderWithProviders(<AIGatewaySettingsPage />);
+    const box = await screen.findByDisplayValue("2");
+    fireEvent.change(box, { target: { value } });
+
+    expect(box).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Enter a number of at least 0")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Save settings/ })).toBeDisabled();
+  });
+
+  it("still saves when a stored threshold is not a number", async () => {
+    mockGet.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: url.includes("/ai-gateway/risk/settings")
+          ? { settings: [{ ...setting, threshold: { multiplier: null } }] }
+          : { suggestions: [], data: [] },
+      }),
+    );
+    renderWithProviders(<AIGatewaySettingsPage />);
+    await screen.findByDisplayValue("2");
+    fireEvent.click(screen.getByRole("switch"));
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+
+    await waitFor(() => expect(mockPut).toHaveBeenCalled());
+  });
+
+  it("leaves a stored threshold without a box as it is", async () => {
+    mockGet.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: url.includes("/ai-gateway/risk/settings")
+          ? { settings: [{ ...setting, threshold: { multiplier: 2, old_key: null } }] }
+          : { suggestions: [], data: [] },
+      }),
+    );
+    renderWithProviders(<AIGatewaySettingsPage />);
+    fireEvent.change(await screen.findByDisplayValue("2"), { target: { value: "4" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+
+    await waitFor(() =>
+      expect(mockPut).toHaveBeenCalledWith("/ai-gateway/risk/settings/cost_anomaly", {
+        is_enabled: true,
+        threshold: { multiplier: 4, old_key: null },
+        severity_override: null,
+      }),
+    );
+  });
+});

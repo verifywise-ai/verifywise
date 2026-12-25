@@ -81,14 +81,22 @@ async function saveMessageImpl(
          WHERE organization_id = :organizationId
            AND agent_name = :agentName
            AND session_id = :sessionId
+           AND user_id = :userId
          ORDER BY created_at DESC
          LIMIT :windowSize
        )
        AND organization_id = :organizationId
        AND agent_name = :agentName
-       AND session_id = :sessionId`,
+       AND session_id = :sessionId
+       AND user_id = :userId`,
       {
-        replacements: { organizationId, agentName, sessionId, windowSize: DEFAULT_MESSAGE_WINDOW },
+        replacements: {
+          organizationId,
+          agentName,
+          userId,
+          sessionId,
+          windowSize: DEFAULT_MESSAGE_WINDOW,
+        },
         type: QueryTypes.DELETE,
       },
     );
@@ -98,7 +106,8 @@ async function saveMessageImpl(
 }
 
 /**
- * Read recent messages for a session.
+ * Read one user's recent messages of a session. A session id comes from the
+ * client, so it only ever names the caller's own messages.
  *
  * Thin Langfuse-instrumented wrapper: a span is recorded around the DB
  * read (no-op when Langfuse is unconfigured).
@@ -106,15 +115,16 @@ async function saveMessageImpl(
 export async function getMessages(
   organizationId: number,
   agentName: string,
+  userId: number,
   sessionId: string,
   limit: number = DEFAULT_MESSAGE_WINDOW,
 ): Promise<
   Array<{ role: string; content: string; created_at: string; metadata: Record<string, unknown> }>
 > {
-  const trace = startTrace(0, sessionId, { fn: "getMessages", agentName }, organizationId);
+  const trace = startTrace(userId, sessionId, { fn: "getMessages", agentName }, organizationId);
   const span = startSpan(trace, "memory:read", { agentName });
   try {
-    const rows = await getMessagesImpl(organizationId, agentName, sessionId, limit);
+    const rows = await getMessagesImpl(organizationId, agentName, userId, sessionId, limit);
     endSpan(span, { output: { count: rows.length }, status: "success" });
     return rows;
   } catch (error) {
@@ -127,6 +137,7 @@ export async function getMessages(
 async function getMessagesImpl(
   organizationId: number,
   agentName: string,
+  userId: number,
   sessionId: string,
   limit: number = DEFAULT_MESSAGE_WINDOW,
 ): Promise<
@@ -138,9 +149,13 @@ async function getMessagesImpl(
      WHERE organization_id = :organizationId
        AND agent_name = :agentName
        AND session_id = :sessionId
+       AND user_id = :userId
      ORDER BY created_at ASC
      LIMIT :limit`,
-    { replacements: { organizationId, agentName, sessionId, limit }, type: QueryTypes.SELECT },
+    {
+      replacements: { organizationId, agentName, userId, sessionId, limit },
+      type: QueryTypes.SELECT,
+    },
   )) as any[];
 
   return rows;
@@ -149,14 +164,16 @@ async function getMessagesImpl(
 export async function clearSession(
   organizationId: number,
   agentName: string,
+  userId: number,
   sessionId: string,
 ): Promise<void> {
   await sequelize.query(
     `DELETE FROM agent_message_history
      WHERE organization_id = :organizationId
        AND agent_name = :agentName
-       AND session_id = :sessionId`,
-    { replacements: { organizationId, agentName, sessionId }, type: QueryTypes.DELETE },
+       AND session_id = :sessionId
+       AND user_id = :userId`,
+    { replacements: { organizationId, agentName, userId, sessionId }, type: QueryTypes.DELETE },
   );
 }
 

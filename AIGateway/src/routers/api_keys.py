@@ -472,6 +472,13 @@ async def update_key(key_id: int, request: Request):
         body.pop("api_base", None)
         if "api_key" in body and not (body["api_key"] or "").strip():
             raise HTTPException(status_code=400, detail="api_key cannot be empty")
+        # "google" is the older name of gemini
+        stored_provider = "gemini" if row_provider == "google" else row_provider
+        if body.get("provider", stored_provider) != stored_provider and "api_key" not in body:
+            # A new provider must not inherit the stored key: it would be sent to that provider
+            raise HTTPException(
+                status_code=400, detail="Enter the API key again when you change the provider."
+            )
     updated = await update_api_key(org_id, key_id, body)
 
     if not updated:

@@ -80,10 +80,11 @@ describe("evaluateThreshold — the 5 operator shapes", () => {
     expect(evaluateThreshold(MrmThresholdOp.GT, 0.24, t)).toBe(false);
   });
 
-  it("gte: breach at or above value_num", () => {
+  it("gte is a floor: breach only below value_num", () => {
     const t = threshold({ op: MrmThresholdOp.GTE, value_num: 0.25 });
-    expect(evaluateThreshold(MrmThresholdOp.GTE, 0.25, t)).toBe(true); // boundary IS a breach
-    expect(evaluateThreshold(MrmThresholdOp.GTE, 0.2499, t)).toBe(false);
+    expect(evaluateThreshold(MrmThresholdOp.GTE, 0.2499, t)).toBe(true);
+    expect(evaluateThreshold(MrmThresholdOp.GTE, 0.25, t)).toBe(false); // on the floor passes
+    expect(evaluateThreshold(MrmThresholdOp.GTE, 0.26, t)).toBe(false);
   });
 
   it("lt: breach strictly below value_num", () => {
@@ -92,10 +93,11 @@ describe("evaluateThreshold — the 5 operator shapes", () => {
     expect(evaluateThreshold(MrmThresholdOp.LT, 0.7, t)).toBe(false); // boundary NOT a breach
   });
 
-  it("lte: breach at or below value_num", () => {
+  it("lte is a ceiling: breach only above value_num", () => {
     const t = threshold({ op: MrmThresholdOp.LTE, value_num: 0.7 });
-    expect(evaluateThreshold(MrmThresholdOp.LTE, 0.7, t)).toBe(true); // boundary IS a breach
-    expect(evaluateThreshold(MrmThresholdOp.LTE, 0.71, t)).toBe(false);
+    expect(evaluateThreshold(MrmThresholdOp.LTE, 0.71, t)).toBe(true);
+    expect(evaluateThreshold(MrmThresholdOp.LTE, 0.7, t)).toBe(false); // on the ceiling passes
+    expect(evaluateThreshold(MrmThresholdOp.LTE, 0.69, t)).toBe(false);
   });
 
   it("outside: breach when strictly below lo OR strictly above hi", () => {

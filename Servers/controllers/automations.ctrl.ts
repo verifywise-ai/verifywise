@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { AutomationActionParamsException } from "../utils/automation/teamsActionParams.utils";
+import { orgReportAutomationRefusal } from "../utils/automation/reporting.automation.utils";
 import {
   createAutomationQuery,
   deleteAutomationByIdQuery,
@@ -125,6 +126,12 @@ export const createAutomation = async (req: Request, res: Response) => {
 
   const transaction = await sequelize.transaction();
   try {
+    const refusal = await orgReportAutomationRefusal(req.role!, req.organizationId!, { params });
+    if (refusal) {
+      await transaction.rollback();
+      return res.status(400).json(paramsValidationError(req.t!(refusal)));
+    }
+
     const automation = await createAutomationQuery(
       { name, trigger_id: triggerId, params },
       actions,
@@ -162,6 +169,12 @@ export const updateAutomation = async (req: Request, res: Response) => {
   const transaction = await sequelize.transaction();
   try {
     const actions = req.body.actions as Partial<ITenantAutomationAction>[];
+    const write = { id, params, actions };
+    const refusal = await orgReportAutomationRefusal(req.role!, req.organizationId!, write);
+    if (refusal) {
+      await transaction.rollback();
+      return res.status(400).json(paramsValidationError(req.t!(refusal)));
+    }
 
     const automation = await updateAutomationByIdQuery(
       id,

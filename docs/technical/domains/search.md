@@ -67,7 +67,7 @@ interface SearchResult {
 | projects | projects | project_title, goal, description | `/overview?projectId={id}` |
 | tasks | tasks | title, description | `/tasks?taskId={id}` |
 | vendors | vendors | vendor_name, vendor_provides, website | `/vendors?vendorId={id}` |
-| vendor_risks | vendor_risks | risk_description, impact_description | `/vendors?tab=risks&riskId={id}` |
+| vendor_risks | vendorrisks (deleted ones excluded) | risk_description, impact_description, action_plan | `/vendors?tab=risks&riskId={id}` |
 | model_inventories | model_inventories | provider, model, version | `/model-inventory?modelId={id}` |
 | evidence_hub | evidence_hub | evidence_name, evidence_type | `/model-inventory/evidence-hub?evidenceId={id}` |
 | project_risks | risks | risk_name, risk_description | `/risk-management?riskId={id}` |
@@ -103,7 +103,7 @@ WHERE id IN (
 )
 ```
 
-Applies to: `vendors`, `vendor_risks`
+Applies to: `vendor_risks` (`vendors` are found by everyone in the organization)
 
 The query is a plain `SELECT *` on one table (no joins). Until 2026-11 it was
 `SELECT DISTINCT *`, which Postgres refuses on a table with a `json` column, so
@@ -115,7 +115,7 @@ entity skipped.
 An entity can set `alwaysWhere`, a fixed SQL condition on its own columns
 (never user input) that every result must meet. `incident_management` uses
 `archived IS NOT TRUE`, so archived incidents are not found, as on the
-incidents page's default view.
+incidents page's default view. `vendor_risks` uses `is_deleted IS NOT TRUE`.
 
 ### Organization Filtering
 

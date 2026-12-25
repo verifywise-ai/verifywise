@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { getEntityChangeHistory } from "../utils/changeHistory.base.utils";
+import { isTaskVisibleQuery } from "../utils/task.utils";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper";
 
@@ -25,7 +26,15 @@ export async function getTaskChangeHistoryById(req: Request, res: Response): Pro
   });
 
   try {
-    const result = await getEntityChangeHistory("task", taskId, req.organizationId!, limit, offset);
+    // A task the viewer cannot see answers like a missing one: no history.
+    const visible = await isTaskVisibleQuery(
+      taskId,
+      { userId: req.userId!, role: req.role! },
+      req.organizationId!,
+    );
+    const result = visible
+      ? await getEntityChangeHistory("task", taskId, req.organizationId!, limit, offset)
+      : { data: [], hasMore: false, total: 0 };
 
     await logSuccess({
       eventType: "Read",

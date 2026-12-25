@@ -364,6 +364,8 @@ router.use(requireExtensionEnabled("mlflow"));
 | No enablement row, or `enabled = false` | 403 "Extension '`<key>`' is not enabled for this organization" |
 | Lookup error | 500 with the translated generic "Internal server error". The cause is logged with the extension key and organization (`logStructuredError`: the structured log line plus the stack in the tenant log) and is not sent to the client. |
 
+The advisor's Slack tools (`fetch_slack_webhooks`, `agent_send_slack_test_message`) apply the same two gates as the Slack routes, through `isExtensionEnabledForOrganization` and the requester's `extension.admin` permission.
+
 The key → id lookup is cached in process. The catalog only changes through
 migrations.
 

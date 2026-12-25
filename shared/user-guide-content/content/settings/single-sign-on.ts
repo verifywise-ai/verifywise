@@ -74,7 +74,7 @@ export const singleSignOnContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Select **Save configuration**, then **Enable SSO**. With Microsoft sign-in, the role comes from the app role in the person\'s token (Admin, Reviewer, Editor or Auditor). VerifyWise applies it at every sign-in. Without an app role, the person gets Editor.',
+      text: 'Select **Save configuration**, then **Enable SSO**. With Microsoft sign-in, the role comes from the app role in the person\'s token (Admin, Reviewer, Editor or Auditor). VerifyWise applies it at every sign-in. Without an app role, the person gets Editor. Because of this, only a person who has every Admin permission can set or change the tenant id, client id or cloud environment.',
     },
     {
       type: 'heading',
@@ -133,6 +133,7 @@ export const singleSignOnContent: ArticleContent = {
         { bold: 'Applied at every sign-in', text: 'When a person joins or leaves a group at your provider, their role changes the next time they sign in.' },
         { bold: 'No mapped group', text: 'A person already in the organization keeps their current role, including a role an Admin set in VerifyWise. A new person gets the default role.' },
         { bold: 'The last Admin keeps the Admin role', text: 'Role mapping never takes the Admin role away from the organization\'s last Admin. A wrong mapping can\'t lock every Admin out of these settings.' },
+        { bold: 'Only roles you could hold yourself', text: 'You can map a group, or set the default role, only to a role whose permissions you all have. An Admin can choose any role. A mapping that is already saved can be kept by anyone who can edit these settings, as long as the issuer URL, client ID and groups claim stay the same.' },
       ],
     },
     {

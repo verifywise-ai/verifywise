@@ -720,6 +720,7 @@ describe("isEvalsEditWrite", () => {
     ["PUT", "/scorers/s1"],
     ["DELETE", "/scorers/s1"],
     ["DELETE", "/datasets/user"],
+    ["PUT", "/datasets/user"],
     ["POST", "/models"],
     ["PUT", "/models/m1"],
     ["DELETE", "/models/m1"],

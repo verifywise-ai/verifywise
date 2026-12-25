@@ -235,7 +235,7 @@ const GUARDED_ROUTES: GuardedRoute[] = [
   {
     name: "POST /api/pmm/projects/:projectId/start-cycle",
     call: (api, id) => api.post(`/api/pmm/projects/${id}/start-cycle`),
-    success: 500,
+    success: 201,
     prepare: addPmmConfig,
   },
   {

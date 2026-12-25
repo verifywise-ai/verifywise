@@ -52,7 +52,7 @@ import {
   lockShadowAiSettings,
   updateSettingsQuery,
 } from "../utils/shadowAiConfig.utils";
-import { ShadowAiToolStatus } from "../domain.layer/interfaces/i.shadowAi";
+import { isShadowAiWriteRole, ShadowAiToolStatus } from "../domain.layer/interfaces/i.shadowAi";
 
 import { translateError } from "../utils/i18n.utils";
 import { normalizeIp } from "../services/shadowAiSyslog/ip";
@@ -78,10 +78,6 @@ import { requestHasPermission } from "../utils/rolePermissions.utils";
 const FILE_NAME = "shadowAi.ctrl.ts";
 
 // ─── Helpers ────────────────────────────────────────────────────────────
-
-function isWriteRole(role: string): boolean {
-  return role === "Admin" || role === "SuperAdmin" || role === "Editor";
-}
 
 function parsePeriod(period?: string): number {
   if (!period) return 30;
@@ -569,7 +565,7 @@ export async function updateToolStatus(req: Request, res: Response) {
   });
 
   try {
-    if (!isWriteRole(req.role!)) {
+    if (!isShadowAiWriteRole(req.role!)) {
       return res.status(403).json(STATUS_CODE[403](req.t!("Insufficient permissions")));
     }
 
@@ -633,7 +629,7 @@ export async function startGovernance(req: Request, res: Response) {
   });
 
   try {
-    if (!isWriteRole(req.role!)) {
+    if (!isShadowAiWriteRole(req.role!)) {
       return res.status(403).json(STATUS_CODE[403](req.t!("Insufficient permissions")));
     }
 
@@ -868,7 +864,7 @@ export async function createRule(req: Request, res: Response) {
   });
 
   try {
-    if (!isWriteRole(req.role!)) {
+    if (!isShadowAiWriteRole(req.role!)) {
       return res.status(403).json(STATUS_CODE[403](req.t!("Insufficient permissions")));
     }
 
@@ -939,7 +935,7 @@ export async function updateRule(req: Request, res: Response) {
   });
 
   try {
-    if (!isWriteRole(req.role!)) {
+    if (!isShadowAiWriteRole(req.role!)) {
       return res.status(403).json(STATUS_CODE[403](req.t!("Insufficient permissions")));
     }
 
@@ -996,7 +992,7 @@ export async function deleteRule(req: Request, res: Response) {
   });
 
   try {
-    if (!isWriteRole(req.role!)) {
+    if (!isShadowAiWriteRole(req.role!)) {
       return res.status(403).json(STATUS_CODE[403](req.t!("Insufficient permissions")));
     }
 

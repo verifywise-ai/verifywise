@@ -945,7 +945,9 @@ export const notifyApprovalRequested = async (
    */
   entity?: { type: string; id: number },
 ): Promise<void> => {
-  const approver = await getUserById(approverId);
+  // A workflow can still list someone who has left the organization.
+  const approver = await getOrganizationMemberById(approverId, organizationId);
+  if (!approver) return;
 
   const linked = approvalLinkedEntity(entity?.type, entity?.id);
   const actionUrl =
@@ -971,7 +973,7 @@ export const notifyApprovalRequested = async (
       template: EMAIL_TEMPLATES.APPROVAL_REQUESTED,
       subject: `Approval requested: ${useCase.name}`,
       variables: {
-        approver_name: approver ? `${approver.name}` : "Approver",
+        approver_name: approver.name,
         requester_name: requesterName,
         use_case_name: useCase.name,
         workflow_name: useCase.workflowName,
@@ -1176,7 +1178,8 @@ export const notifyApprovalStepOverdueEscalation = async (
   },
   baseUrl: string,
 ): Promise<void> => {
-  const escalationUser = await getUserById(escalationUserId);
+  const escalationUser = await getOrganizationMemberById(escalationUserId, organizationId);
+  if (!escalationUser) return;
   // The in-app row is in the recipient's language, dates included; the email
   // body stays English.
   const lang = await getUserLanguage(escalationUserId);
@@ -1220,7 +1223,7 @@ export const notifyApprovalStepOverdueEscalation = async (
       subjectKey: "Overdue approval escalated: {name}",
       subjectVars: { name: request.name },
       variables: {
-        escalation_user_name: escalationUser ? `${escalationUser.name}` : "there",
+        escalation_user_name: escalationUser.name,
         request_name: request.name,
         step_name: request.stepName,
         step_number: String(request.stepNumber),

@@ -1,5 +1,6 @@
 import express from "express";
 import authenticateJWT from "../middleware/auth.middleware";
+import authorize from "../middleware/accessControl.middleware";
 import {
   calculateAll,
   calculateForFramework,
@@ -14,10 +15,15 @@ import {
 const router = express.Router();
 
 // POST trigger readiness calculation for all frameworks
-router.post("/calculate", authenticateJWT, calculateAll);
+router.post("/calculate", authenticateJWT, authorize("framework.edit"), calculateAll);
 
 // POST trigger readiness calculation for a specific framework
-router.post("/calculate/:frameworkType", authenticateJWT, calculateForFramework);
+router.post(
+  "/calculate/:frameworkType",
+  authenticateJWT,
+  authorize("framework.edit"),
+  calculateForFramework,
+);
 
 // GET all framework readiness scores
 router.get("/scores", authenticateJWT, getScores);

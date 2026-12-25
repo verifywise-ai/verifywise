@@ -21,7 +21,7 @@ export const connectYourAgentContent: ArticleContent = {
     { type: 'paragraph', text: 'Run any Bash command in your agent. The hook calls the gateway, the gateway returns a decision, and the call runs only if it is allowed.' },
     { type: 'heading', id: 'step-5', level: 2, text: '5. See it in Activity' },
     { type: 'paragraph', text: 'Open Enforce > Agent controls > Activity. The call appears with its decision, latency and the agent key that made it.' },
-    { type: 'callout', variant: 'tip', title: 'Fail-open by default', text: 'If the gateway is unreachable, the hook lets the call run so your workflow is never blocked by an outage. Set VW_FAIL_MODE=closed to block instead.' },
+    { type: 'callout', variant: 'tip', title: 'Fail-open by default', text: 'If the gateway is unreachable, the hook lets the call run so your workflow is never blocked by an outage. Set VW_FAIL_MODE=closed to block instead. A rejected agent key (revoked, expired or invalid) always blocks the call.' },
     { type: 'article-links', title: 'Next steps', items: [
       { collectionId: 'developers', articleId: 'connect-any-agent', title: 'Connect any agent', description: 'The generic contract for agents other than Claude Code and Cursor.' },
       { collectionId: 'developers', articleId: 'connect-python-agents', title: 'Connect Python agents', description: 'One-line setup for LangChain, CrewAI and Microsoft Agent Framework agents.' },

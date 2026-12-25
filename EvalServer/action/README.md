@@ -59,7 +59,7 @@ jobs:
 
 | Output | Description |
 |--------|-------------|
-| `passed` | `true` if all metrics passed, `false` otherwise |
+| `passed` | `true` if all metrics passed, `false` otherwise (also when no metric was scored, which fails the step even with `fail_on_threshold: "false"`) |
 | `results_file` | Path to the JSON results file |
 | `summary_file` | Path to the markdown summary file |
 

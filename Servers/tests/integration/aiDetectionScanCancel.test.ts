@@ -53,7 +53,8 @@ describe("cancelling an AI detection scan", () => {
           fs.writeFileSync(path.join(args[args.length - 1], "app.py"), "import openai\n");
           fs.writeFileSync(path.join(args[args.length - 1], "util.py"), "x = 1\n");
         }
-        if (args[0] === "diff") {
+        if (args[0] === "rev-parse") proc.stdout.emit("data", args[2].split("^")[0]);
+        if (args.includes("diff")) {
           await whileDiffing?.();
           proc.stdout.emit("data", "M\tapp.py\n");
         }
