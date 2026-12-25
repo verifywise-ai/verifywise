@@ -27,7 +27,7 @@ import {
 } from "../utils/retentionAudit.utils";
 import { logFailure, logProcessing, logSuccess } from "../utils/logger/logHelper";
 import logger from "../utils/logger/fileLogger";
-import { translateError } from "../utils/i18n.utils";
+import { translateError, translateRequest } from "../utils/i18n.utils";
 import { GATEWAY_DEFAULTS } from "../utils/aiGatewayRetention.constants";
 
 const FILE_NAME = "aiGatewaySettings.ctrl.ts";
@@ -185,6 +185,7 @@ export async function updateGuardrailSettings(req: Request, res: Response): Prom
     });
 
   let updated: any;
+  let switchIgnored = false;
   try {
     if (hasOwn(body, STORE_KEY)) {
       const { [STORE_KEY]: on, ...others } = body;
@@ -192,10 +193,12 @@ export async function updateGuardrailSettings(req: Request, res: Response): Prom
         // The gateway's own answer; it must not get to decide what a value means.
         return res.status(400).json({ detail: `${STORE_KEY} must be a boolean` });
       }
-      updated = await saveWithRawPromptStore(
+      const result = await saveWithRawPromptStore(
         { organizationId: req.organizationId!, userId: req.userId!, role: req.role, on },
         (withSwitch) => save(withSwitch ? body : others),
       );
+      updated = result.saved;
+      switchIgnored = result.ignored;
     } else {
       updated = await save(body);
     }
@@ -253,6 +256,19 @@ export async function updateGuardrailSettings(req: Request, res: Response): Prom
       description: `AI Gateway retention changed: ${changes.join("; ")}`,
       functionName: fn,
       fileName: FILE_NAME,
+    });
+  }
+
+  if (switchIgnored) {
+    // After the entry above: an older gateway saves the settings it does know.
+    return res.status(502).json({
+      detail: {
+        message: translateRequest(
+          req,
+          "The AI Gateway did not save the change. Update the AI Gateway and try again",
+        ),
+        code: "raw_prompt_store_not_saved",
+      },
     });
   }
 

@@ -1,5 +1,6 @@
 {
   "An automation can have one Teams message action": "Une automatisation peut avoir une seule action « Envoyer un message Teams »",
+  "The AI Gateway did not save the change. Update the AI Gateway and try again": "L'AI Gateway n'a pas enregistré la modification. Mettez à jour l'AI Gateway et réessayez",
   "The change could not be recorded in the audit ledger, so nothing was saved. Try again": "La modification n'a pas pu être enregistrée dans le journal d'audit, rien n'a donc été enregistré. Réessayez",
   "The organization's audit ledger is off. Every read of an original prompt is recorded in it, so turn it on first": "Le journal d'audit de l'organisation est désactivé. Chaque lecture d'un prompt original y est enregistrée, activez-le donc d'abord",
   "This action cannot be used with this trigger": "Cette action ne peut pas être utilisée avec ce déclencheur",

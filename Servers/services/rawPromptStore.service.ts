@@ -11,6 +11,7 @@ import { QueryTypes, type Transaction } from "sequelize";
 import { sequelize } from "../database/db";
 import { ROLE_PERMISSIONS } from "../config/rolePermissions.config";
 import { CustomException } from "../domain.layer/exceptions/custom.exception";
+import { AiGatewayError } from "../utils/aiGatewayInternal.utils";
 import { appendToAuditLedger } from "../utils/auditLedger.utils";
 import { logFailure } from "../utils/logger/logHelper";
 import logger from "../utils/logger/fileLogger";
@@ -57,13 +58,21 @@ async function savedState(organizationId: number, transaction?: Transaction): Pr
  *
  * A changed value needs the Admin role and is written to the ledger first.
  * Throws a CustomException when nothing was saved, and the error of `save` when
- * that fails; the ledger then says so, unless the change was saved all the same.
+ * that fails; a second entry then says what is known, unless the change was
+ * saved all the same.
+ *
+ * `ignored` is true when the gateway saved the request without the switch.
  */
 export async function saveWithRawPromptStore<
   T extends { settings?: { store_raw_prompts?: unknown } },
->(change: RawPromptStoreChange, save: (withSwitch: boolean) => Promise<T>): Promise<T> {
+>(
+  change: RawPromptStoreChange,
+  save: (withSwitch: boolean) => Promise<T>,
+): Promise<{ saved: T; ignored: boolean }> {
   const { organizationId, on } = change;
-  if ((await savedState(organizationId)) === on) return save(false);
+  if ((await savedState(organizationId)) === on) {
+    return { saved: await save(false), ignored: false };
+  }
   if (change.role !== "Admin") {
     throw refusal(
       403,
@@ -90,7 +99,9 @@ export async function saveWithRawPromptStore<
         "Another change of the restricted prompt store is being saved. Try again in a moment",
       );
     }
-    if ((await savedState(organizationId, lock)) === on) return await save(false);
+    if ((await savedState(organizationId, lock)) === on) {
+      return { saved: await save(false), ignored: false };
+    }
 
     await recordSwitch(change);
     let saved: T;
@@ -99,20 +110,40 @@ export async function saveWithRawPromptStore<
     } catch (error) {
       // A save that timed out may have been carried out.
       const state = await isRawPromptStoreOn(organizationId, lock).catch(() => undefined);
-      if (state !== on) await recordFailedSwitch(change, error as Error);
+      if (state !== on) {
+        await recordFailedSwitch(change, error as Error, isKnownToHaveFailed(error, state));
+      }
       throw error;
     }
-    if (saved?.settings?.store_raw_prompts !== on) {
-      // A gateway from before the store ignores the setting.
-      await recordFailedSwitch(change, new Error("The AI Gateway did not save the setting"));
+    // A gateway from before the store does not know the setting.
+    const ignored = saved?.settings?.store_raw_prompts !== on;
+    if (ignored) {
+      await recordFailedSwitch(change, new Error("The AI Gateway did not save the setting"), true);
     }
-    return saved;
+    return { saved, ignored };
   } finally {
     // It wrote nothing, so a lost connection changes nothing about the answer.
     await lock.commit().catch((error) => {
       logger.warn(`Releasing the raw prompt store lock failed: ${(error as Error)?.message}`);
     });
   }
+}
+
+/**
+ * Whether a save that ended in `error` is over and changed nothing, given that
+ * the value read afterwards is not the requested one (undefined: unreadable).
+ * Without the gateway's own answer the save may still be running, and be
+ * committed after that read.
+ */
+function isKnownToHaveFailed(error: unknown, state: boolean | undefined): boolean {
+  if (!(error instanceof AiGatewayError)) return false;
+  const { body, status } = error;
+  // The gateway's refusals, all of them given before it saves.
+  if (typeof body === "object" && body !== null && "detail" in body) return true;
+  // Without a detail these come from a server in between.
+  if ([502, 503, 504].includes(status)) return false;
+  // Its error may have come after the save.
+  return state !== undefined;
 }
 
 /** The switch's entry, as part of `transaction`. Answers false when the ledger is off. */
@@ -192,10 +223,17 @@ async function recordSwitch(change: RawPromptStoreChange): Promise<void> {
   }
 }
 
-/** The entry after a save that failed. A missing one is logged and never thrown. */
-async function recordFailedSwitch(change: RawPromptStoreChange, saveError: Error): Promise<void> {
+/**
+ * The entry after a save that failed, or whose end is not known. A missing one
+ * is logged and never thrown.
+ */
+async function recordFailedSwitch(
+  change: RawPromptStoreChange,
+  saveError: Error,
+  known: boolean,
+): Promise<void> {
   const { organizationId, userId, on } = change;
-  const description = `Switching ${on ? "on" : "off"} ${STORE_LABEL} failed`;
+  const description = `Switching ${on ? "on" : "off"} ${STORE_LABEL} ${known ? "failed" : "could not be confirmed"}`;
   try {
     const written = await sequelize.transaction((t) => appendSwitchEntry(change, description, t));
     if (!written) throw new Error("the audit ledger is off");

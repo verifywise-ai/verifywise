@@ -1,8 +1,9 @@
 """Saving the raw prompt store's switch and retention period."""
 
+import asyncio
 import base64
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import HTTPException
@@ -11,7 +12,7 @@ import crud.guardrails as guardrails_crud
 import routers.guardrails_crud as router
 from config import settings
 from conftest import FakeResult, FakeSession, make_get_db
-from services import lookup_cache, proxy_service
+from services import cache_previews, lookup_cache, proxy_service
 
 GOOD_KEY = base64.b64encode(bytes(range(32))).decode()
 
@@ -65,6 +66,7 @@ class _Db(FakeSession):
 def _setup(monkeypatch):
     monkeypatch.setattr(lookup_cache, "invalidate", AsyncMock())
     monkeypatch.setattr(router, "notify_config_change", AsyncMock())
+    monkeypatch.setattr(cache_previews, "start", Mock())
     monkeypatch.setattr(settings, "raw_prompt_encryption_key", GOOD_KEY)
     monkeypatch.setattr(settings, "encryption_key", "another key")
 
@@ -134,17 +136,15 @@ async def test_switching_on_needs_the_audit_ledger(monkeypatch):
     assert (db.commits, db.rollbacks) == (0, 1)
 
 
-async def test_switching_on_clears_the_cached_previews_of_the_organization_before_the_commit(monkeypatch):
+async def test_switching_on_starts_the_clearing_after_the_commit(monkeypatch):
     db = _database(monkeypatch)
+    monkeypatch.setattr(cache_previews, "start", lambda org_id: started.append((org_id, db.commits)))
+    started = []
 
     await _save({"store_raw_prompts": True})
 
-    clear = db.position("UPDATE ai_gateway_cache")
-    assert clear is not None
-    sql, params = db.queries[clear]
-    assert "WHERE organization_id = :org_id" in sql
-    assert params == {"org_id": 7}
-    assert db.commits == 1
+    assert started == [(7, 1)]
+    assert db.position("ai_gateway_cache") is None
 
 
 @pytest.mark.parametrize(
@@ -156,10 +156,101 @@ async def test_switching_on_clears_the_cached_previews_of_the_organization_befor
         (False, {"log_retention_days": 14}),
     ],
 )
-async def test_no_other_save_touches_the_cache(monkeypatch, stored, body):
-    db = _database(monkeypatch, stored={"store_raw_prompts": stored})
+async def test_no_other_save_starts_the_clearing(monkeypatch, stored, body):
+    _database(monkeypatch, stored={"store_raw_prompts": stored})
     await _save(body)
-    assert db.position("ai_gateway_cache") is None
+    cache_previews.start.assert_not_called()
+
+
+async def test_a_refused_switch_does_not_start_the_clearing(monkeypatch):
+    _database(monkeypatch, ledger_on=False)
+    await _refused({"store_raw_prompts": True})
+    cache_previews.start.assert_not_called()
+
+
+@pytest.mark.parametrize("on", [True, False])
+async def test_a_switch_that_takes_too_long_in_all_is_given_up(monkeypatch, on):
+    # Each statement stays within its own limit, or a connection is not free.
+    db = _database(monkeypatch, stored={"store_raw_prompts": not on})
+    monkeypatch.setattr(guardrails_crud, "SWITCH_SECONDS", 0.02)
+    execute = db.execute
+
+    async def slow(statement, params=None):
+        await asyncio.sleep(0.015)
+        return await execute(statement, params)
+
+    monkeypatch.setattr(db, "execute", slow)
+    error = await _refused({"store_raw_prompts": on})
+    assert (error.status_code, error.detail["code"]) == (503, "raw_prompt_store_busy")
+    assert db.commits == 0
+
+
+async def test_the_commit_of_a_switch_is_not_given_up(monkeypatch):
+    # Whether it went through would not be known.
+    db = _database(monkeypatch)
+    monkeypatch.setattr(guardrails_crud, "SWITCH_SECONDS", 0.05)
+    commit = db.commit
+
+    async def slow():
+        await asyncio.sleep(0.1)
+        await commit()
+
+    monkeypatch.setattr(db, "commit", slow)
+    out = await _save({"store_raw_prompts": True})
+    assert out["settings"]["store_raw_prompts"] is True
+
+
+# ─── services/cache_previews.py ──────────────────────────────────────────────
+
+@pytest.fixture
+def clearing(monkeypatch):
+    """The real task, with short pauses. Its batches and what is left are given."""
+    monkeypatch.undo()
+    monkeypatch.setattr(cache_previews, "PAUSE_SECONDS", 0)
+    batches = AsyncMock(return_value=(None, 0))
+    left = AsyncMock(return_value=False)
+    monkeypatch.setattr(cache_previews, "clear_prompt_previews", batches)
+    monkeypatch.setattr(cache_previews, "has_prompt_previews", left)
+    return SimpleNamespace(batches=batches, left=left)
+
+
+async def _finished():
+    async with asyncio.timeout(5):
+        await asyncio.gather(*cache_previews._tasks)
+
+
+async def test_the_clearing_ends_after_a_pass_that_finds_none(clearing):
+    clearing.batches.side_effect = [(1000, 1000), (1400, 400), (None, 0)]
+    cache_previews.start(7)
+    await _finished()
+    size = cache_previews.BATCH_SIZE
+    assert [call.args for call in clearing.batches.await_args_list] == [(7, 0, size), (7, 1000, size), (7, 0, size)]
+
+
+async def test_the_clearing_gives_up_on_entries_that_stay_locked(clearing, caplog):
+    clearing.left.return_value = True
+    cache_previews.start(7)
+    await _finished()
+    assert clearing.batches.await_count == cache_previews.MAX_PASSES
+    assert "organization 7" in caplog.text
+
+
+async def test_a_failed_pass_is_logged_by_its_type_and_tried_again(clearing, caplog):
+    clearing.batches.side_effect = [RuntimeError("my card is"), (3, 3), (None, 0)]
+    cache_previews.start(7)
+    await _finished()
+    assert clearing.batches.await_count == 3
+    assert "RuntimeError" in caplog.text and "my card is" not in caplog.text
+
+
+async def test_a_shutdown_ends_the_clearing(clearing, monkeypatch):
+    monkeypatch.setattr(cache_previews, "PAUSE_SECONDS", 60)
+    cache_previews.start(7)
+    await asyncio.sleep(0)
+    (task,) = cache_previews._tasks  # kept, or it could be collected while it runs
+    async with asyncio.timeout(5):
+        await cache_previews.stop()
+    assert task.cancelled() and not cache_previews._tasks
 
 
 async def test_switching_off_needs_neither(monkeypatch):

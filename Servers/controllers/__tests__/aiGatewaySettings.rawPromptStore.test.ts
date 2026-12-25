@@ -290,27 +290,72 @@ describe("a save that fails", () => {
     expect(entries()).toHaveLength(2);
   });
 
-  it("leaves a second entry after a timeout", async () => {
-    failSave(new Error("The operation was aborted due to timeout"));
-    const answer = await put({ store_raw_prompts: true });
+  const timeout = () => new Error("The operation was aborted due to timeout");
+  const proxyPage = (status: number) => new AiGatewayError(status, "<html>Bad gateway</html>", "");
+
+  it.each([
+    [true, "Switching on"],
+    [false, "Switching off"],
+  ])("without an answer leaves open whether it switched to %s", async (on, words) => {
+    db.saved = !on;
+    failSave(timeout());
+    const answer = await put({ store_raw_prompts: on });
     expect(answer.status).toBe(502);
-    expect(entries()).toEqual([`Switched on ${LABEL}`, `Switching on ${LABEL} failed`]);
+    expect(entries()[1]).toBe(`${words} ${LABEL} could not be confirmed`);
+    expect(entries()).toHaveLength(2);
   });
+
+  it("without an answer can be committed later, and the next switch is recorded as usual", async () => {
+    failSave(timeout());
+    await put({ store_raw_prompts: true });
+    db.saved = true; // the gateway's commit, after the value was read again
+    m(aiGatewayRequest).mockImplementation(async (_m: string, _p: string, options: any) => {
+      db.saved = options.body.store_raw_prompts;
+      return { settings: { store_raw_prompts: db.saved }, previous_retention: {} };
+    });
+    expect((await put({ store_raw_prompts: false })).status).toBe(200);
+    expect(entries()).toEqual([
+      `Switched on ${LABEL}`,
+      `Switching on ${LABEL} could not be confirmed`,
+      `Switched off ${LABEL}`,
+    ]);
+  });
+
+  it.each([
+    ["the gateway's own refusal", new AiGatewayError(503, refusal, ""), false, "failed"],
+    ["the gateway's own refusal", new AiGatewayError(503, refusal, ""), true, "failed"],
+    [
+      "an error of the gateway",
+      new AiGatewayError(500, "Internal Server Error", ""),
+      false,
+      "failed",
+    ],
+    [
+      "an error of the gateway",
+      new AiGatewayError(500, "Internal Server Error", ""),
+      true,
+      "could not be confirmed",
+    ],
+    ["a server in between", proxyPage(502), false, "could not be confirmed"],
+    ["a server in between", proxyPage(504), false, "could not be confirmed"],
+    ["nobody", timeout(), true, "could not be confirmed"],
+  ])(
+    "answered by %s (%s), value unreadable: %s, is recorded as %s",
+    async (_by, error, unreadable, words) => {
+      m(aiGatewayRequest).mockImplementation(async () => {
+        db.readFails = unreadable;
+        throw error;
+      });
+      await put({ store_raw_prompts: true });
+      expect(entries()).toEqual([`Switched on ${LABEL}`, `Switching on ${LABEL} ${words}`]);
+    },
+  );
 
   it("leaves no second entry when the gateway saved it all the same", async () => {
     failSave(new Error("The operation was aborted due to timeout"), true);
     const answer = await put({ store_raw_prompts: true });
     expect(answer.status).toBe(502);
     expect(entries()).toEqual([`Switched on ${LABEL}`]);
-  });
-
-  it("leaves a second entry when the state cannot be read afterwards", async () => {
-    m(aiGatewayRequest).mockImplementation(async () => {
-      db.readFails = true;
-      throw new Error("timeout");
-    });
-    await put({ store_raw_prompts: true });
-    expect(entries()[1]).toBe(`Switching on ${LABEL} failed`);
   });
 
   it.each([
@@ -330,11 +375,35 @@ describe("a save that fails", () => {
     );
   });
 
-  it("is also one the gateway answers without having saved the switch", async () => {
-    // An older gateway ignores a setting it does not know.
+  it("is also one an older gateway answers, which does not know the setting", async () => {
+    m(aiGatewayRequest).mockResolvedValue({
+      settings: { log_retention_days: 30 },
+      previous_retention: { log_retention_days: 90 },
+    });
+
+    const answer = await put({ store_raw_prompts: true, log_retention_days: 30 });
+
+    expect(answer).toEqual({
+      status: 502,
+      body: {
+        detail: {
+          message: "The AI Gateway did not save the change. Update the AI Gateway and try again",
+          code: "raw_prompt_store_not_saved",
+        },
+      },
+    });
+    // The other field was saved, and has its own entry.
+    expect(entries()).toEqual([
+      `Switched on ${LABEL}`,
+      `Switching on ${LABEL} failed`,
+      "AI Gateway retention changed: guardrail log retention from 90 days to 30 days",
+    ]);
+  });
+
+  it("is no reason to refuse other fields sent with the unchanged value", async () => {
     m(aiGatewayRequest).mockResolvedValue({ settings: {}, previous_retention: {} });
-    await put({ store_raw_prompts: true });
-    expect(entries()[1]).toBe(`Switching on ${LABEL} failed`);
+    expect((await put({ store_raw_prompts: false, log_request_body: true })).status).toBe(200);
+    expect(entries()).toEqual([]);
   });
 });
 

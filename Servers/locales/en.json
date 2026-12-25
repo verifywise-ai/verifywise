@@ -1,5 +1,6 @@
 {
   "An automation can have one Teams message action": "An automation can have one Teams message action",
+  "The AI Gateway did not save the change. Update the AI Gateway and try again": "The AI Gateway did not save the change. Update the AI Gateway and try again",
   "The change could not be recorded in the audit ledger, so nothing was saved. Try again": "The change could not be recorded in the audit ledger, so nothing was saved. Try again",
   "The organization's audit ledger is off. Every read of an original prompt is recorded in it, so turn it on first": "The organization's audit ledger is off. Every read of an original prompt is recorded in it, so turn it on first",
   "This action cannot be used with this trigger": "This action cannot be used with this trigger",

@@ -44,7 +44,7 @@ from routers.mcp_proxy import router as mcp_proxy_router
 from routers.mcp_hook import router as mcp_hook_router
 from routers.tenant_chat import router as tenant_chat_router
 from middlewares.auth import include_internal_router
-from services import budget_alerts, library_logs, log_redaction, raw_prompt_crypto, raw_prompt_writer, spend_writer
+from services import budget_alerts, cache_previews, library_logs, log_redaction, raw_prompt_crypto, raw_prompt_writer, spend_writer
 from services.guardrail_service import preload_pii_engine, shutdown_scan_executor
 from services.mcp_argument_worker import shutdown_argument_workers
 from database.db import get_db
@@ -154,6 +154,7 @@ async def lifespan(_app: FastAPI):
     key_check.cancel()
     library_hold.cancel()
     redaction_start.cancel()
+    await cache_previews.stop()
     # Spend rows and budget releases of streams whose client disconnected run
     # in tasks of their own; give them a moment before the loop closes.
     # The rows that wait for their redaction get what is left of its time, and a

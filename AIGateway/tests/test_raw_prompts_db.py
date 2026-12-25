@@ -435,9 +435,10 @@ async def save(copy, monkeypatch):
     """crud.guardrails' settings save on the copy, with a usable key."""
     import base64
 
+    import crud.cache as cache
     import crud.guardrails as guardrails
     from config import settings
-    from services import lookup_cache
+    from services import cache_previews, lookup_cache
 
     async def no_cache():
         return None
@@ -446,7 +447,10 @@ async def save(copy, monkeypatch):
     monkeypatch.setattr(settings, "raw_prompt_encryption_key", base64.b64encode(bytes(range(32))).decode())
     async with _get_db_on(copy) as get_db:
         monkeypatch.setattr(guardrails, "get_db", get_db)
+        monkeypatch.setattr(cache, "get_db", get_db)
+        monkeypatch.setattr(cache_previews, "PAUSE_SECONDS", 0.2)
         yield guardrails.upsert_guardrail_settings_with_previous
+        await cache_previews.stop()
 
 
 async def _stored(conn, org):
@@ -538,41 +542,164 @@ async def test_the_switch_waits_for_a_change_of_the_ledger_and_sees_it(copy, con
         await ledger_change.close()
 
 
-async def test_switching_on_clears_the_cached_previews_of_that_organization_only(copy, conn, save, monkeypatch):
+async def _cached(conn, number):
+    """An organization with that many cached answers. Its id and their endpoint."""
+    org = await _org(conn)
+    endpoint = await _endpoint(conn, org, "ok", "http://127.0.0.1")
+    await conn.execute(
+        "INSERT INTO ai_gateway_cache (organization_id, endpoint_id, prompt_hash, model, prompt_preview, "
+        "response_body, expires_at) SELECT $1, $2, 'h' || i, 'm', 'my card is', '{\"answer\": 1}', "
+        "now() + interval '1 hour' FROM generate_series(1, $3) i", org, endpoint, number)
+    return org, endpoint
+
+
+async def _previews(conn, org):
+    """How many cached answers of the organization have a preview, and how many there are."""
+    return tuple(await conn.fetchrow(
+        "SELECT count(*) FILTER (WHERE prompt_preview <> ''), count(*) FILTER (WHERE response_body <> '') "
+        "FROM ai_gateway_cache WHERE organization_id = $1", org))
+
+
+async def _cleared():
+    from services import cache_previews
+
+    async with asyncio.timeout(20):
+        await asyncio.gather(*cache_previews._tasks)
+
+
+async def _store_answer(org, endpoint, prompt_hash="h1"):
+    """As a request that read the store as off."""
     import crud.cache as cache
+
+    await cache.store_cached_response(
+        organization_id=org, endpoint_id=endpoint, prompt_hash=prompt_hash, model="m",
+        prompt_preview="my card is", response_body="{}", prompt_tokens=1, completion_tokens=1,
+        total_tokens=2, cost_usd=0.1, ttl_seconds=3600,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+    )
+
+
+async def test_switching_on_clears_the_previews_of_that_organization_also_a_locked_one(copy, conn, save):
+    (org, endpoint), (other, _) = await _cached(conn, 2500), await _cached(conn, 2500)
+    reader = await _connect(copy)
+    try:
+        async with reader.transaction():
+            await reader.execute(
+                "SELECT 1 FROM ai_gateway_cache WHERE organization_id = $1 AND prompt_hash = 'h700' FOR UPDATE", org)
+            async with asyncio.timeout(5):  # the switch does not wait for it
+                await save(org, {"store_raw_prompts": True})
+            async with asyncio.timeout(10):
+                while (await _previews(conn, org))[0] > 1:
+                    await asyncio.sleep(0.02)
+            assert await _previews(conn, org) == (1, 2500)
+        await _cleared()
+    finally:
+        await reader.close()
+    assert await _previews(conn, org) == (0, 2500)
+    assert await _previews(conn, other) == (2500, 2500)
+
+
+async def test_a_hit_does_not_wait_for_the_whole_clearing(conn, save, monkeypatch):
+    import crud.cache as cache
+    from services import cache_previews
+
+    org, endpoint = await _cached(conn, 2500)
+    first, go_on = asyncio.Event(), asyncio.Event()
+    clear = cache_previews.clear_prompt_previews
+
+    async def one_batch_then_wait(*args):
+        done = await clear(*args)
+        first.set()
+        await go_on.wait()
+        return done
+
+    monkeypatch.setattr(cache_previews, "clear_prompt_previews", one_batch_then_wait)
+    await save(org, {"store_raw_prompts": True})
+    async with asyncio.timeout(5):
+        await first.wait()
+        for prompt_hash in ("h1", "h2500"):  # of the first batch, and of one still to come
+            hit = await cache.get_cached_response(org, endpoint, prompt_hash)
+            await cache.increment_hit_count(hit["id"])
+    assert await _previews(conn, org) == (1500, 2500)
+    go_on.set()
+    await _cleared()
+    assert await _previews(conn, org) == (0, 2500)
+
+
+async def test_an_answer_stored_while_the_store_is_on_gets_no_preview(conn, save, monkeypatch):
+    """The request still thinks it is off. A new entry, and one that is there already."""
+    from services import cache_previews
+
+    monkeypatch.setattr(cache_previews, "start", lambda org_id: None)
+    (org, endpoint), (other, others) = await _cached(conn, 1), await _cached(conn, 1)
+    await save(org, {"store_raw_prompts": True})
+    for prompt_hash in ("h1", "new"):
+        await _store_answer(org, endpoint, prompt_hash)
+        await _store_answer(other, others, prompt_hash)
+    assert await _previews(conn, org) == (0, 2)
+    assert await _previews(conn, other) == (2, 2)
+
+
+async def test_an_insert_that_began_before_the_switch_is_cleared_after_it(copy, conn, save, monkeypatch):
+    from services import cache_previews
+
+    monkeypatch.setattr(cache_previews, "PAUSE_SECONDS", 1)
+    org, endpoint = await _cached(conn, 1)
+    # Nothing to find for the first pass.
+    await conn.execute("UPDATE ai_gateway_cache SET prompt_preview = '' WHERE organization_id = $1", org)
+    blocker = await _connect(copy)
+    try:
+        transaction = blocker.transaction()
+        await transaction.start()
+        await blocker.execute("SELECT 1 FROM ai_gateway_cache WHERE organization_id = $1 FOR UPDATE", org)
+        storing = asyncio.create_task(_store_answer(org, endpoint))
+        async with asyncio.timeout(10):
+            while not await conn.fetchval(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+            ):
+                await asyncio.sleep(0.02)
+        await save(org, {"store_raw_prompts": True})
+        await asyncio.sleep(0.4)  # the first pass
+        assert not storing.done()
+        await transaction.commit()
+        await storing
+    finally:
+        await blocker.close()
+    await _cleared()
+    assert await _previews(conn, org) == (0, 1)
+
+
+@pytest.mark.parametrize("on, held", [(True, "the ledger lock"), (True, "the settings row"), (False, "the settings row")])
+async def test_a_switch_gives_up_when_it_has_to_wait_too_long(copy, conn, save, monkeypatch, on, held):
+    import crud.guardrails as guardrails
     from fastapi import HTTPException
 
-    org, other = await _org(conn), await _org(conn)
-    endpoints = {owner: await _endpoint(conn, owner, "ok", "http://127.0.0.1") for owner in (org, other)}
-    async with _get_db_on(copy) as get_db:
-        monkeypatch.setattr(cache, "get_db", get_db)
-        for owner in (org, other):
-            for prompt_hash in ("a", "b"):
-                await cache.store_cached_response(
-                    organization_id=owner, endpoint_id=endpoints[owner], prompt_hash=prompt_hash, model="m",
-                    prompt_preview="my card is", response_body='{"answer": 1}', prompt_tokens=1,
-                    completion_tokens=1, total_tokens=2, cost_usd=0.1, ttl_seconds=3600,
-                    expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-                )
-
-        async def previews(owner):
-            rows = await conn.fetch(
-                "SELECT prompt_preview FROM ai_gateway_cache WHERE organization_id = $1", owner
-            )
-            return [row["prompt_preview"] for row in rows]
-
-        # A switch that is refused clears nothing.
-        await _ledger(conn, org, False)
-        with pytest.raises(HTTPException):
-            await save(org, {"store_raw_prompts": True})
-        assert await previews(org) == ["my card is"] * 2
-
-        await _ledger(conn, org, True)
-        await save(org, {"store_raw_prompts": True})
-        assert await previews(org) == ["", ""]
-        assert await previews(other) == ["my card is"] * 2
-        answer = await cache.get_cached_response(org, endpoints[org], "a")
-        assert answer["response_body"] == '{"answer": 1}'
+    assert guardrails.SWITCH_LOCK_SECONDS == guardrails.SWITCH_STATEMENT_SECONDS == 5
+    assert guardrails.SWITCH_SECONDS <= 15
+    org = await _org(conn)
+    await save(org, {"store_raw_prompts": not on})
+    other_change = await _connect(copy)
+    try:
+        transaction = other_change.transaction()
+        await transaction.start()
+        if held == "the ledger lock":
+            await other_change.execute(LEDGER_LOCK.format(org))
+        else:
+            await other_change.execute(
+                "UPDATE ai_gateway_guardrail_settings SET updated_at = now() WHERE organization_id = $1", org)
+        with pytest.raises(HTTPException) as exc:
+            async with asyncio.timeout(8):
+                await save(org, {"store_raw_prompts": on, "log_retention_days": 14})
+        await transaction.commit()
+    finally:
+        await other_change.close()
+    assert (exc.value.status_code, exc.value.detail["code"]) == (503, "raw_prompt_store_busy")
+    await asyncio.sleep(0.3)
+    row = await conn.fetchrow(
+        "SELECT store_raw_prompts, log_retention_days FROM ai_gateway_guardrail_settings WHERE organization_id = $1", org)
+    assert tuple(row) == (not on, 90)
+    # The limits ended with that transaction.
+    await save(org, {"store_raw_prompts": on})
 
 
 # ─── writing (services/raw_prompt_writer.py) ─────────────────────────────────

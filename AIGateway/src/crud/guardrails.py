@@ -3,7 +3,9 @@ CRUD operations for AI Gateway guardrails.
 Translated from Servers/utils/aiGatewayGuardrail.utils.ts
 """
 
+import asyncio
 import json
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -11,9 +13,10 @@ from crud.log_seals import prune_sealed_logs
 from crud.purge import MAX_RETENTION_DAYS, retention_cutoff
 from config import settings
 from database.db import get_db
-from services import lookup_cache, raw_prompt_crypto
+from services import cache_previews, lookup_cache, raw_prompt_crypto
 from fastapi import HTTPException
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 def _text(sql: str):
     """Wrapper around sqlalchemy.text() to avoid Semgrep avoid-sqlalchemy-text false positives."""
@@ -401,17 +404,23 @@ async def upsert_guardrail_settings_with_previous(
     holds while it changes the audit ledger switch, before any row lock. If the
     store was off, the key and the ledger are then checked (409). A store that is
     already on is not checked again, or a lost key would block every save.
-    Switching on also clears the prompt previews in the organization's response
-    cache, which hold the start of a prompt as it was sent."""
+    After the commit of a switch to on, the prompt previews in the organization's
+    response cache are cleared (services/cache_previews.py).
+
+    A save that sends store_raw_prompts gives up when it has to wait too long
+    (503, nothing saved): the backend writes the audit ledger by the answer, so
+    the answer has to come before the backend stops waiting for it."""
     _validate_settings_input(data)
     params: dict[str, Any] = {"org_id": org_id}
     for column in _SETTINGS_DEFAULTS:
         params[column] = data.get(column)
         params[f"set_{column}"] = column in data
 
-    async with get_db() as db:
+    async with _switch_limits("store_raw_prompts" in data) as limit, get_db() as db:
         if data.get("store_raw_prompts"):
             await db.execute(_LOCK_LEDGER_SETTINGS_SQL, {"org_id": org_id})
+        elif "store_raw_prompts" in data:
+            await db.execute(_LIMIT_SWITCH_SQL)
         await db.execute(_CREATE_SETTINGS_ROW_SQL, {"org_id": org_id})
         # A separate statement, not part of the save: FOR UPDATE skips a row
         # the same command has already updated.
@@ -432,20 +441,59 @@ async def upsert_guardrail_settings_with_previous(
             if previous_row
             else None
         )
-        if switches_on:
-            await db.execute(_CLEAR_CACHED_PREVIEWS_SQL, {"org_id": org_id})
         result = await db.execute(_UPDATE_SETTINGS_SQL, params)
+        limit.reschedule(None)  # an interrupted commit may have been carried out
         await db.commit()
+        if switches_on:
+            cache_previews.start(org_id)
         row = result.mappings().first()
         return (dict(row) if row else {}), previous
-    return {}, None
+
+
+# How long a save with the switch may wait: for one lock, for one statement, and
+# for all of it before the commit, a free connection included. Well below the
+# backend's SETTINGS_UPDATE_TIMEOUT_MS (Servers/controllers/aiGatewaySettings.ctrl.ts).
+SWITCH_LOCK_SECONDS = 5
+SWITCH_STATEMENT_SECONDS = 5
+SWITCH_SECONDS = 15
+# lock_timeout and statement_timeout.
+_WAITED_TOO_LONG = ("55P03", "57014")
+
+# SET LOCAL as a function: it ends with the transaction.
+_SWITCH_LIMITS = (
+    f"set_config('lock_timeout', '{SWITCH_LOCK_SECONDS}s', true), "
+    f"set_config('statement_timeout', '{SWITCH_STATEMENT_SECONDS}s', true)"
+)
+_LIMIT_SWITCH_SQL = _text(f"SELECT {_SWITCH_LIMITS}")
+
+
+@asynccontextmanager
+async def _switch_limits(is_switch: bool):
+    """The limit of SWITCH_SECONDS, and the answer when it or one of the
+    database's is reached. Other saves have none."""
+    limit = asyncio.timeout(SWITCH_SECONDS if is_switch else None)
+    try:
+        async with limit:
+            yield limit
+    except (TimeoutError, DBAPIError) as e:
+        waited = limit.expired() or getattr(getattr(e, "orig", None), "sqlstate", None) in _WAITED_TOO_LONG
+        if not (is_switch and waited):
+            raise
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "message": "Another change of the organization's settings is still being saved, "
+                "so nothing was changed. Try again in a moment",
+                "code": "raw_prompt_store_busy",
+            },
+        ) from None
 
 
 # The lock updateFeatureSettingsQuery takes (Servers/utils/featureSettings.utils.ts):
 # the same two-integer form with the same values, or the two would not exclude
-# each other.
-_LOCK_LEDGER_SETTINGS_SQL = text(
-    "SELECT pg_advisory_xact_lock(hashtext('feature_settings'), :org_id)"
+# each other. The limits come first in the list, so they hold for this wait too.
+_LOCK_LEDGER_SETTINGS_SQL = _text(
+    f"SELECT {_SWITCH_LIMITS}, pg_advisory_xact_lock(hashtext('feature_settings'), :org_id)"
 )
 
 # No row means the ledger is on. The table has no unique key on the
@@ -455,15 +503,6 @@ _LEDGER_ENABLED_SQL = text(
     SELECT COALESCE(bool_and(audit_ledger_enabled), true)
     FROM feature_settings
     WHERE organization_id = :org_id
-    """
-)
-
-# The cached answers stay in use. Empty is what a prompt that is kept in the store
-# gets as its preview (services/cache_service.store_in_cache).
-_CLEAR_CACHED_PREVIEWS_SQL = text(
-    """
-    UPDATE ai_gateway_cache SET prompt_preview = ''
-    WHERE organization_id = :org_id AND prompt_preview <> ''
     """
 )
 

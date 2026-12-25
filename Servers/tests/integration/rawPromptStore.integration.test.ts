@@ -220,6 +220,47 @@ it("passes the gateway's refusal on and records it", async () => {
   expect(await isRawPromptStoreOn(org)).toBe(false);
 });
 
+it("leaves open what became of a save that is committed after the backend stopped waiting", async () => {
+  const change = await sequelize.transaction();
+  const timeout = jest.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new Error("timeout")), 1000);
+    return controller.signal;
+  });
+  try {
+    await updateFeatureSettingsQuery(org, { lifecycle_enabled: true }, change);
+    expect((await store(true)).status).toBe(502);
+    expect(await isRawPromptStoreOn(org)).toBe(false);
+  } finally {
+    timeout.mockRestore();
+    await change.commit();
+  }
+  for (let i = 0; i < 100 && !(await isRawPromptStoreOn(org)); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  expect(await isRawPromptStoreOn(org)).toBe(true);
+  expect(await entries()).toEqual([
+    `Switched on ${LABEL}`,
+    `Switching on ${LABEL} could not be confirmed`,
+  ]);
+});
+
+it("records a switch the gateway gave up", async () => {
+  const change = await sequelize.transaction();
+  try {
+    await updateFeatureSettingsQuery(org, { lifecycle_enabled: true }, change);
+    const answer = await store(true);
+    expect(answer).toMatchObject({
+      status: 503,
+      body: { detail: { code: "raw_prompt_store_busy" } },
+    });
+  } finally {
+    await change.commit();
+  }
+  expect(await isRawPromptStoreOn(org)).toBe(false);
+  expect(await entries()).toEqual([`Switched on ${LABEL}`, `Switching on ${LABEL} failed`]);
+});
+
 it("keeps the ledger on while the store is on", async () => {
   await store(true);
   const answer = await ledger(false, { lifecycle_enabled: false });
