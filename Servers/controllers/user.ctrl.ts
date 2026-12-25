@@ -11,7 +11,6 @@
  * - User CRUD operations with transaction support
  * - Multi-tenant organization isolation
  * - Role-based access control integration
- * - Progress tracking and analytics
  *
  * Security Features:
  * - Bcrypt password hashing with automatic salt generation
@@ -50,7 +49,6 @@ import { UserLanguage } from "../domain.layer/interfaces/i.userPreferences";
 import {
   acceptInvitationAsExistingUserService,
   anyUserExists,
-  calculateUserProgress,
   deleteUserProfilePhotoForUser,
   getUserByIdForRequest,
   getUserPreferences,
@@ -1648,46 +1646,6 @@ async function checkUserExists(req: Request, res: Response): Promise<Response> {
   }
 }
 
-async function calculateProgress(req: Request, res: Response): Promise<Response> {
-  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
-  logStructured(
-    "processing",
-    `calculating progress for user ID ${id}`,
-    "calculateProgress",
-    "user.ctrl.ts",
-  );
-  logger.debug(`📊 Starting progress calculation for user ID ${id}`);
-
-  try {
-    const progress = await calculateUserProgress(id, req.organizationId!);
-
-    logStructured(
-      "successful",
-      `progress calculated for user ID ${id}`,
-      "calculateProgress",
-      "user.ctrl.ts",
-    );
-
-    return res.status(200).json({
-      assessmentsMetadata: progress.assessmentsMetadata,
-      controlsMetadata: progress.controlsMetadata,
-      allTotalAssessments: progress.allTotalAssessments,
-      allDoneAssessments: progress.allDoneAssessments,
-      allTotalSubControls: progress.allTotalSubControls,
-      allDoneSubControls: progress.allDoneSubControls,
-    });
-  } catch (error) {
-    logStructured(
-      "error",
-      `failed to calculate progress for user ID ${id}`,
-      "calculateProgress",
-      "user.ctrl.ts",
-    );
-    logger.error("❌ Error in calculateProgress:", error);
-    return res.status(500).json(STATUS_CODE[500](req.t!("Internal server error")));
-  }
-}
-
 async function ChangePassword(req: Request, res: Response) {
   const { id, currentPassword, newPassword } = req.body;
 
@@ -1700,7 +1658,12 @@ async function ChangePassword(req: Request, res: Response) {
   logger.debug(`🔐 Password change requested for user ID ${id}`);
 
   try {
-    const result = await changePasswordForUser({ id, currentPassword, newPassword });
+    const result = await changePasswordForUser({
+      id,
+      currentPassword,
+      newPassword,
+      currentRefreshToken: req.cookies?.refresh_token,
+    });
 
     if (result.status === "user_not_found") {
       logStructured("error", `user not found: ID ${id}`, "ChangePassword", "user.ctrl.ts");
@@ -2245,7 +2208,6 @@ export {
   updateUserById,
   deleteUserById,
   checkUserExists,
-  calculateProgress,
   ChangePassword,
   refreshAccessToken,
   logoutUser,

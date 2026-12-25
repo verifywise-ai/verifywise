@@ -3,10 +3,9 @@ export const ROLES = {
   2: "Reviewer",
   3: "Editor",
   4: "Auditor",
-  5: "Super Admin",
 };
 
-/** Assignable role options (excludes Super Admin) for dropdowns */
+/** Assignable role options for dropdowns */
 export const ROLE_OPTIONS = [
   { value: 1, label: "Admin" },
   { value: 2, label: "Reviewer" },

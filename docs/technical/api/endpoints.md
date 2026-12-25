@@ -52,7 +52,6 @@ Tokens are obtained via `/api/users/login` and refreshed via `/api/users/refresh
 | GET | `/` | Get all users in org | JWT |
 | GET | `/:id` | Get user by ID | JWT |
 | GET | `/:id/profile-photo` | Get profile photo | JWT |
-| GET | `/:id/calculate-progress` | Get user progress | JWT |
 | GET | `/check/exists` | Check if users exist | JWT |
 | POST | `/:id/profile-photo` | Upload profile photo | JWT |
 | PATCH | `/:id` | Update user | JWT |

@@ -168,7 +168,7 @@ const SidebarFooter: FC<SidebarFooterProps> = ({
   const { openTab: openHelperTab } = useUserGuideSidebarContext();
   const managementItems =
     activeModule === "super-admin" ? SUPER_ADMIN_MANAGEMENT_ITEMS : MANAGEMENT_ITEMS;
-  const { userId, isSuperAdmin } = useAuth();
+  const { userId, userRoleName, isSuperAdmin } = useAuth();
   const { users } = useUsers();
   const photoRefreshCounter = useSelector(selectPhotoRefreshCounter);
   const [selfUser, setSelfUser] = useState<User | null>(null);
@@ -213,7 +213,10 @@ const SidebarFooter: FC<SidebarFooterProps> = ({
   const user: User =
     selfUser || (users ? users.find((u: User) => u.id === userId) : null) || DEFAULT_USER;
 
-  const baseRoleName = ROLES[user.roleId as keyof typeof ROLES];
+  // A custom role is not in ROLES: its name is the one the session carries.
+  const baseRoleName =
+    ROLES[user.roleId as keyof typeof ROLES] ??
+    (userRoleName === "SuperAdmin" ? undefined : userRoleName);
   // Pure SuperAdmin (no base role) → just "Super Admin".
   // Elected SuperAdmin (has base role) → "Admin (Super Admin)".
   // Everyone else → their base role.

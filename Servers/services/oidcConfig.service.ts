@@ -17,7 +17,7 @@ type ValidationResult =
 const stripSlash = (s: string) => (s.endsWith("/") ? s.slice(0, -1) : s);
 
 // An issuer that fails normalization counts as different from the stored one.
-function sameIssuer(a: string, b: string): boolean {
+export function sameIssuer(a: string, b: string): boolean {
   try {
     return stripSlash(normalizeIssuerUrl(a)) === stripSlash(normalizeIssuerUrl(b));
   } catch {

@@ -26,13 +26,6 @@ import {
   checkUserExistsQuery,
   createNewUserQuery,
   deleteUserProfilePhotoQuery,
-  getAssessmentsForProject,
-  getControlCategoriesForProject,
-  getControlForControlCategory,
-  getQuestionsForSubTopic,
-  getSubControlForControl,
-  getSubTopicsForTopic,
-  getTopicsForAssessment,
   getUserByEmailQuery,
   getUserByIdQuery,
   getUserProfilePhotoQuery,
@@ -846,102 +839,4 @@ export async function deleteUserProfilePhotoForUser(params: {
     await transaction.rollback();
     throw error;
   }
-}
-
-export interface UserProgress {
-  assessmentsMetadata: Array<{
-    projectId: number | undefined;
-    totalAssessments: number;
-    doneAssessments: number;
-  }>;
-  controlsMetadata: Array<{
-    projectId: number | undefined;
-    totalSubControls: number;
-    doneSubControls: number;
-  }>;
-  allTotalAssessments: number;
-  allDoneAssessments: number;
-  allTotalSubControls: number;
-  allDoneSubControls: number;
-}
-
-/**
- * Progress analytics for a user's projects: walks each project through its
- * control categories → controls → subcontrols (done when the subcontrol's
- * status is "Done") and its assessments → topics → subtopics → questions
- * (done when the question has an answer), per project and in total.
- */
-export async function calculateUserProgress(
-  userId: number,
-  organizationId: number,
-): Promise<UserProgress> {
-  const userProjects = await getUserProjects(userId, organizationId);
-
-  let assessmentsMetadata: UserProgress["assessmentsMetadata"] = [];
-  let allTotalAssessments = 0;
-  let allDoneAssessments = 0;
-
-  let controlsMetadata: UserProgress["controlsMetadata"] = [];
-  let allTotalSubControls = 0;
-  let allDoneSubControls = 0;
-
-  for (const userProject of userProjects) {
-    let totalSubControls = 0;
-    let doneSubControls = 0;
-    const controlcategories = await getControlCategoriesForProject(userProject.id!);
-    for (const controlcategory of controlcategories) {
-      const controls = await getControlForControlCategory(controlcategory.id!);
-      for (const control of controls) {
-        const subControls = await getSubControlForControl(control.id!);
-        for (const subControl of subControls) {
-          totalSubControls++;
-          if (subControl.status === "Done") {
-            doneSubControls++;
-          }
-        }
-      }
-    }
-    allTotalSubControls += totalSubControls;
-    allDoneSubControls += doneSubControls;
-    controlsMetadata.push({
-      projectId: userProject.id,
-      totalSubControls,
-      doneSubControls,
-    });
-
-    let totalAssessments = 0;
-    let doneAssessments = 0;
-    const assessments = await getAssessmentsForProject(userProject.id!);
-    for (const assessment of assessments) {
-      const topics = await getTopicsForAssessment(assessment.id!);
-      for (const topic of topics) {
-        const subTopics = await getSubTopicsForTopic(topic.id!);
-        for (const subTopic of subTopics) {
-          const questions = await getQuestionsForSubTopic(subTopic.id!);
-          for (const question of questions) {
-            totalAssessments++;
-            if (question.answer) {
-              doneAssessments++;
-            }
-          }
-        }
-      }
-    }
-    allTotalAssessments += totalAssessments;
-    allDoneAssessments += doneAssessments;
-    assessmentsMetadata.push({
-      projectId: userProject.id,
-      totalAssessments,
-      doneAssessments,
-    });
-  }
-
-  return {
-    assessmentsMetadata,
-    controlsMetadata,
-    allTotalAssessments,
-    allDoneAssessments,
-    allTotalSubControls,
-    allDoneSubControls,
-  };
 }

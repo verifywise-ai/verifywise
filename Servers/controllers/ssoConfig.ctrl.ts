@@ -20,7 +20,12 @@ import {
   getSsoLoginMode,
   oidcProvider,
 } from "../services/ssoLoginOptions.service";
-import { validateOidcConfigInput } from "../services/oidcConfig.service";
+import { sameIssuer, validateOidcConfigInput } from "../services/oidcConfig.service";
+import { BUILTIN_ROLE_PERMISSIONS } from "../config/rolePermissions.config";
+import {
+  invalidateRolePermissionsCache,
+  requestEffectivePermissions,
+} from "../utils/rolePermissions.utils";
 import { decryptSecret } from "../utils/secretEncryption.utils";
 import { UnsafeOutboundUrlError } from "../utils/safeOutboundUrl";
 import logger, { logStructured } from "../utils/logger/fileLogger";
@@ -40,13 +45,16 @@ const unsupportedProvider = (req: Request, res: Response) =>
   res.status(400).json(STATUS_CODE[400](req.t!("Unsupported SSO provider")));
 
 /**
- * The stored OpenID Connect settings with the secret decrypted, for the
- * masked re-save check; undefined when none exist or the secret cannot be read.
+ * The stored settings with the secret decrypted, for the masked re-save check;
+ * undefined when none exist or the secret cannot be read.
  */
-async function getExistingOidcConfig(organizationId: number): Promise<OidcConfigData | undefined> {
-  const row = await getSSOConfigQuery(organizationId, "OIDC");
+async function getExistingConfig<T extends SSOConfigData>(
+  organizationId: number,
+  provider: SSOProvider,
+): Promise<T | undefined> {
+  const row = await getSSOConfigQuery(organizationId, provider);
   if (!row) return undefined;
-  const stored = row.config_data as unknown as OidcConfigData;
+  const stored = row.config_data as unknown as T;
   try {
     return { ...stored, client_secret: decryptSecret(stored.client_secret) };
   } catch {
@@ -54,11 +62,72 @@ async function getExistingOidcConfig(organizationId: number): Promise<OidcConfig
   }
 }
 
+/** Whether one of the built-in roles holds a permission the caller lacks. */
+async function holdsLessThan(req: Request, roles: string[]): Promise<boolean> {
+  // From the database, not the cache: a permission just revoked must not count as held.
+  invalidateRolePermissionsCache();
+  const held = await requestEffectivePermissions(req);
+  return roles.some((role) => [...BUILTIN_ROLE_PERMISSIONS[role]].some((key) => !held.has(key)));
+}
+
+/**
+ * Whether the settings map users to a role holding a permission the caller
+ * lacks. Mappings already stored for the same provider and groups claim stay.
+ */
+async function mapsToUnheldRole(
+  req: Request,
+  organizationId: number,
+  config: OidcConfigData,
+): Promise<boolean> {
+  const row = await getSSOConfigQuery(organizationId, "OIDC");
+  const stored = row?.config_data as unknown as OidcConfigData | undefined;
+  const kept =
+    stored &&
+    stored.client_id === config.client_id &&
+    sameIssuer(stored.issuer_url, config.issuer_url) &&
+    (stored.groups_claim ?? "groups") === config.groups_claim
+      ? stored
+      : undefined;
+  const added = (config.role_mappings ?? [])
+    .filter((m) => !kept?.role_mappings?.some((k) => k.group === m.group && k.role === m.role))
+    .map((m) => m.role);
+  // The role of a new account whose groups match no mapping.
+  if (!kept || config.default_role !== (kept.default_role ?? "Editor")) {
+    added.push(config.default_role!);
+  }
+  return holdsLessThan(req, added);
+}
+
+/**
+ * Whether the settings name another Entra ID tenant, application or cloud than
+ * the stored ones. Its app roles can give any user any built-in role.
+ */
+async function changesAzureApp(
+  organizationId: number,
+  config: AzureADConfigData,
+): Promise<boolean> {
+  const row = await getSSOConfigQuery(organizationId, "AzureAD");
+  const stored = row?.config_data as unknown as AzureADConfigData | undefined;
+  return (
+    !stored ||
+    config.tenant_id !== stored.tenant_id ||
+    config.client_id !== stored.client_id ||
+    (config.cloud_environment ?? "AzurePublic") !== (stored.cloud_environment ?? "AzurePublic")
+  );
+}
+
 async function saveOidcConfig(req: Request, res: Response, organizationId: number) {
-  const existing = await getExistingOidcConfig(organizationId);
+  const existing = await getExistingConfig<OidcConfigData>(organizationId, "OIDC");
   const validated = validateOidcConfigInput(req.body, existing);
   if (!validated.ok) {
     return res.status(400).json(STATUS_CODE[400](req.t!(validated.message, validated.vars)));
+  }
+  if (await mapsToUnheldRole(req, organizationId, validated.config)) {
+    return res
+      .status(403)
+      .json(
+        STATUS_CODE[403](req.t!("You cannot map to a role that has permissions you do not have")),
+      );
   }
   try {
     const issuer_url = normalizeIssuerUrl(validated.config.issuer_url);
@@ -140,6 +209,38 @@ export const saveSSOConfig = async (req: Request, res: Response) => {
       return res
         .status(400)
         .json(STATUS_CODE[400](req.t!("client_id, client_secret, and tenant_id are required")));
+    }
+    if (String(body.client_secret).trim() === MASKED_SECRET) {
+      const stored = await getExistingConfig<AzureADConfigData>(organizationId, "AzureAD");
+      if (!stored?.client_secret || stored.client_secret === MASKED_SECRET) {
+        return res
+          .status(400)
+          .json(STATUS_CODE[400](req.t!("client_id, client_secret, and tenant_id are required")));
+      }
+      // Never send the stored secret to another tenant, application or cloud.
+      if (await changesAzureApp(organizationId, body)) {
+        return res
+          .status(400)
+          .json(
+            STATUS_CODE[400](
+              req.t!(
+                "Enter the client secret again when you change the tenant ID, client ID or cloud environment",
+              ),
+            ),
+          );
+      }
+      body.client_secret = stored.client_secret;
+    }
+    if ((await changesAzureApp(organizationId, body)) && (await holdsLessThan(req, ["Admin"]))) {
+      return res
+        .status(403)
+        .json(
+          STATUS_CODE[403](
+            req.t!(
+              "Only a user with every Admin permission can set the tenant ID, client ID or cloud environment",
+            ),
+          ),
+        );
     }
     const saved = await saveSSOConfigQuery(organizationId, provider, body);
     return res.status(201).json(

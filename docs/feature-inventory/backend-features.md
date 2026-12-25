@@ -1742,7 +1742,6 @@ The backend mounts **116 route modules** (including 7 extension routers). Each s
 | PATCH | `/:id` | JWT | `updateUserById` |
 | DELETE | `/:id` | JWT, authorize(['Admin', 'SuperAdmin']) | `deleteUserById` |
 | GET | `/check/exists` | JWT | `checkUserExists` |
-| GET | `/:id/calculate-progress` | JWT | `calculateProgress` |
 | POST | `/:id/profile-photo` | JWT | `uploadUserProfilePhoto` |
 | GET | `/:id/profile-photo` | JWT | `getUserProfilePhoto` |
 | DELETE | `/:id/profile-photo` | JWT | `deleteUserProfilePhoto` |

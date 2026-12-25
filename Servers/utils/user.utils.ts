@@ -23,16 +23,9 @@ import { withLegacyHighRiskRole } from "./highRiskRoles.utils";
 import { QueryTypes, Transaction } from "sequelize";
 import { ProjectModel } from "../domain.layer/models/project/project.model";
 import { VendorModel } from "../domain.layer/models/vendor/vendor.model";
-import { ControlModel } from "../domain.layer/models/control/control.model";
-import { SubcontrolModel } from "../domain.layer/models/subcontrol/subcontrol.model";
 import { RiskModel } from "../domain.layer/models/risks/risk.model";
 import { VendorRiskModel } from "../domain.layer/models/vendorRisk/vendorRisk.model";
 import { FileModel } from "../domain.layer/models/file/file.model";
-import { ControlCategoryModel } from "../domain.layer/models/controlCategory/controlCategory.model";
-import { AssessmentModel } from "../domain.layer/models/assessment/assessment.model";
-import { TopicModel } from "../domain.layer/models/topic/topic.model";
-import { SubtopicModel } from "../domain.layer/models/subtopic/subtopic.model";
-import { QuestionModel } from "../domain.layer/models/question/question.model";
 import { deleteFileById } from "./fileUpload.utils";
 import { resolveFileContent } from "../services/storage";
 import { reassignAgentOwnersOfDeletedUsersQuery } from "./agentDiscovery.utils";
@@ -764,81 +757,6 @@ export const getUserProjects = async (userId: number, organizationId: number) =>
     },
   );
   result.forEach((project) => withLegacyHighRiskRole(project));
-  return result;
-};
-
-export const getControlCategoriesForProject = async (id: number) => {
-  const result = await sequelize.query(
-    "SELECT id FROM controlcategories WHERE project_id = :project_id",
-    {
-      replacements: { project_id: id },
-      mapToModel: true,
-      model: ControlCategoryModel,
-    },
-  );
-  return result;
-};
-
-export const getControlForControlCategory = async (id: number) => {
-  const result = await sequelize.query(
-    "SELECT id FROM controls WHERE control_category_id = :control_category_id",
-    {
-      replacements: { control_category_id: id },
-      mapToModel: true,
-      model: ControlModel,
-    },
-  );
-  return result;
-};
-
-export const getSubControlForControl = async (id: number) => {
-  const result = await sequelize.query("SELECT * FROM subcontrols WHERE control_id = :control_id", {
-    replacements: { control_id: id },
-    mapToModel: true,
-    model: SubcontrolModel,
-  });
-  return result;
-};
-
-export const getAssessmentsForProject = async (id: number) => {
-  const result = await sequelize.query(
-    "SELECT id FROM assessments WHERE project_id = :project_id",
-    {
-      replacements: { project_id: id },
-      mapToModel: true,
-      model: AssessmentModel,
-    },
-  );
-  return result;
-};
-
-export const getTopicsForAssessment = async (id: number) => {
-  const result = await sequelize.query(
-    "SELECT id FROM topics WHERE assessment_id = :assessment_id",
-    {
-      replacements: { assessment_id: id },
-      mapToModel: true,
-      model: TopicModel,
-    },
-  );
-  return result;
-};
-
-export const getSubTopicsForTopic = async (id: number) => {
-  const result = await sequelize.query("SELECT id FROM subtopics WHERE topic_id = :topic_id", {
-    replacements: { topic_id: id },
-    mapToModel: true,
-    model: SubtopicModel,
-  });
-  return result;
-};
-
-export const getQuestionsForSubTopic = async (id: number) => {
-  const result = await sequelize.query("SELECT * FROM questions WHERE subtopic_id = :subtopic_id", {
-    replacements: { subtopic_id: id },
-    mapToModel: true,
-    model: QuestionModel,
-  });
   return result;
 };
 

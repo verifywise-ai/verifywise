@@ -13,6 +13,7 @@ jest.mock("../../utils/secretEncryption.utils", () => ({
 }));
 jest.mock("../../services/oidcConfig.service", () => ({
   validateOidcConfigInput: jest.fn(),
+  sameIssuer: jest.fn(() => true),
 }));
 jest.mock("../../services/oidc.service", () => ({
   ...(jest.requireActual("../../services/oidc.service") as object),
@@ -39,6 +40,12 @@ jest.mock("../../utils/statusCode.utils", () => ({
     404: (data: any) => ({ message: "Not Found", data }),
     500: (data: any) => ({ message: "Internal Server Error", data }),
   },
+}));
+
+// The caller holds every permission; the role rule is tested against the database.
+jest.mock("../../utils/rolePermissions.utils", () => ({
+  invalidateRolePermissionsCache: jest.fn(),
+  requestEffectivePermissions: jest.fn(async () => ({ has: () => true })),
 }));
 
 import {
