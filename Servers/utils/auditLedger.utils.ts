@@ -292,6 +292,7 @@ async function walkChain(
   options?: VerifyChainOptions,
 ): Promise<VerifyChainResult> {
   const batchSize = options?.batchSize || 1000;
+  // Caps the CPU one request can use.
   const maxEntries = options?.maxEntries || 100000;
   const checkpoint = await getLatestLedgerCheckpoint(organizationId, transaction);
   const prunedThroughId = checkpoint ? checkpoint.pruned_through_id : 0;
@@ -342,6 +343,10 @@ async function walkChain(
     );
 
     if (rows.length === 0) break;
+    // Checked here, so "partial" means that rows really were left unchecked.
+    if (totalEntries >= maxEntries) {
+      return { status: "partial", totalEntries, prunedThrough };
+    }
 
     for (const row of rows) {
       totalEntries++;
@@ -377,11 +382,6 @@ async function walkChain(
       }
 
       prevHash = rowEntryHash;
-    }
-
-    // Cap the number of entries verified to prevent unbounded CPU usage
-    if (totalEntries >= maxEntries) {
-      return { status: "partial", totalEntries, prunedThrough };
     }
 
     afterId = rows[rows.length - 1].id;

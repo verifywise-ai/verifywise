@@ -458,6 +458,7 @@ describe("legacy writes", () => {
     jest.clearAllMocks();
     mockCreate.mockResolvedValue({ id: 1 });
     mockUpdate.mockResolvedValue({ id: 3 });
+    mockStored.mockResolvedValue({ id: 3, name: "Anthropic" });
   });
 
   it("createLLMKey saves without calling the provider", async () => {
@@ -467,13 +468,40 @@ describe("legacy writes", () => {
     expect(mockVerify).not.toHaveBeenCalled();
   });
 
-  it("updateLLMKey saves a URL-only change on a Custom key to that URL", async () => {
-    mockStored.mockResolvedValue({ id: 4, name: "Custom", url: "https://old.example.com/v1" });
+  const custom = { id: 4, name: "Custom", url: "https://old.example.com/v1" };
+
+  it("updateLLMKey saves a URL change on a Custom key sent with the key, dropping the stored headers", async () => {
+    mockStored.mockResolvedValue(custom);
     const r = res();
-    await updateLLMKey(req({ url: "https://new.example.com/v1" }, { id: "4" }), r);
+    await updateLLMKey(req({ url: "https://new.example.com/v1", key: "sk-new" }, { id: "4" }), r);
     expect(r.status).toHaveBeenCalledWith(200);
-    expect(mockUpdate.mock.calls[0][1]).toEqual({ url: "https://new.example.com/v1" });
+    expect(mockUpdate.mock.calls[0][1]).toEqual({
+      key: "sk-new",
+      url: "https://new.example.com/v1",
+      custom_headers: null,
+    });
     expect(mockVerify).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a new Custom URL", { url: "https://new.example.com/v1" }],
+    ["a new provider", { name: "OpenAI" }],
+  ])("updateLLMKey asks for the key again for %s", async (_case, body) => {
+    mockStored.mockResolvedValue(custom);
+    const r = res();
+    await updateLLMKey(req(body, { id: "4" }), r);
+    expect(r.status).toHaveBeenCalledWith(400);
+    expect(sent(r).data).toBe(
+      "Enter the API key again when you change the provider or the endpoint.",
+    );
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it("updateLLMKey does not ask for the key when the destination stays the same", async () => {
+    mockStored.mockResolvedValue(custom);
+    const r = res();
+    await updateLLMKey(req({ name: "Custom", url: custom.url, model: "m" }, { id: "4" }), r);
+    expect(r.status).toHaveBeenCalledWith(200);
   });
 
   it("updateLLMKey saves without calling the provider", async () => {
@@ -481,7 +509,6 @@ describe("legacy writes", () => {
     await updateLLMKey(req(anthropicBody, { id: "3" }), r);
     expect(r.status).toHaveBeenCalledWith(200);
     expect(mockVerify).not.toHaveBeenCalled();
-    expect(mockStored).not.toHaveBeenCalled();
   });
 
   // The legacy surface is frozen: it keeps the four original providers and

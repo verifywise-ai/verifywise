@@ -160,6 +160,16 @@ describe("AuditLedger", () => {
     expect(screen.getByText(/All entries verified/)).toBeInTheDocument();
   });
 
+  it("says which entries were not checked when the check stopped early", () => {
+    mockHookState = {
+      ...defaultHookState,
+      verifyResult: { status: "partial", totalEntries: 100000 },
+    };
+    renderWithProviders(<AuditLedger />);
+    expect(screen.getByText(/Newer entries were not checked/)).toBeInTheDocument();
+    expect(screen.queryByText(/All entries verified/)).not.toBeInTheDocument();
+  });
+
   it("shows an empty ledger banner when verifyResult status is empty", () => {
     mockHookState = {
       ...defaultHookState,

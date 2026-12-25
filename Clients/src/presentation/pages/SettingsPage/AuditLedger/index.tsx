@@ -168,14 +168,21 @@ export default function AuditLedger() {
         bg: theme.palette.background.alt,
       };
     }
-    if (verifyResult.status === "intact" || verifyResult.status === "partial") {
-      const suffix =
-        verifyResult.status === "partial"
-          ? ` (verified ${verifyResult.totalEntries.toLocaleString()} entries)`
-          : ` (${verifyResult.totalEntries.toLocaleString()} entries)`;
+    if (verifyResult.status === "partial") {
+      return {
+        icon: <ShieldQuestion size={18} strokeWidth={1.5} />,
+        label: fill(
+          t("No tampering in the oldest {count} entries. Newer entries were not checked."),
+          { count: verifyResult.totalEntries.toLocaleString() },
+        ),
+        color: theme.palette.status.warning.text,
+        bg: theme.palette.status.warning.bg,
+      };
+    }
+    if (verifyResult.status === "intact") {
       return {
         icon: <ShieldCheck size={18} strokeWidth={1.5} />,
-        label: `All entries verified — no tampering detected${suffix}`,
+        label: `All entries verified — no tampering detected (${verifyResult.totalEntries.toLocaleString()} entries)`,
         color: theme.palette.status.success.text,
         bg: theme.palette.status.success.bg,
       };
@@ -196,7 +203,7 @@ export default function AuditLedger() {
       color: theme.palette.status.error.text,
       bg: theme.palette.status.error.bg,
     };
-  }, [verifyResult, theme]);
+  }, [verifyResult, theme, t]);
 
   return (
     <Stack sx={{ gap: "16px" }}>

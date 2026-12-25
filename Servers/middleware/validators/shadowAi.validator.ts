@@ -118,8 +118,8 @@ export const validateUpdateSyslogConfig = [
 
 export const validateUpdateSettings = [
   body("rate_limit_max_events_per_hour").optional({ nullable: true }).isInt({ min: 0 }),
-  body("retention_events_days").optional({ nullable: true }).isInt({ min: 1, max: 3650 }),
-  body("retention_daily_rollups_days").optional({ nullable: true }).isInt({ min: 1, max: 3650 }),
-  body("retention_alert_history_days").optional({ nullable: true }).isInt({ min: 1, max: 3650 }),
+  body("retention_events_days").optional({ nullable: true }).isInt({ min: 0, max: 3650 }),
+  body("retention_daily_rollups_days").optional({ nullable: true }).isInt({ min: 0, max: 3650 }),
+  body("retention_alert_history_days").optional({ nullable: true }).isInt({ min: 0, max: 3650 }),
   handleValidationErrors,
 ];
