@@ -8,7 +8,31 @@ import {
 import { cleanupDatabase, createTestOrganization } from "./helpers";
 import { createTestModelInventory } from "../factories/test-entities.factory";
 
+// EvalServer's Alembic migrations own these tables, and CI runs only the backend's.
+const EVAL_TABLES: Record<string, string> = {
+  llm_evals_projects: "name text, created_by text",
+  llm_evals_experiments: `project_id text, name text, status text, config jsonb, results jsonb,
+    error_message text, started_at timestamptz, model_inventory_id int, created_by text,
+    completed_at timestamptz, created_at timestamptz DEFAULT now()`,
+  llm_evals_bias_audits: `preset_id text, preset_name text, mode text, status text, config jsonb,
+    results jsonb, error text, model_inventory_id int, created_by text,
+    completed_at timestamptz, created_at timestamptz DEFAULT now()`,
+};
+const createdTables: string[] = [];
+
+beforeAll(async () => {
+  for (const [table, columns] of Object.entries(EVAL_TABLES)) {
+    const [rows] = await sequelize.query(`SELECT to_regclass('verifywise.${table}') AS reg`);
+    if ((rows as Array<{ reg: string | null }>)[0].reg) continue;
+    await sequelize.query(
+      `CREATE TABLE verifywise.${table} (id text PRIMARY KEY, organization_id int, ${columns})`,
+    );
+    createdTables.push(table);
+  }
+});
+
 afterAll(async () => {
+  for (const table of createdTables) await sequelize.query(`DROP TABLE verifywise.${table}`);
   await cleanupDatabase();
   await sequelize.close();
 });

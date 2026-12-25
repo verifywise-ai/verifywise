@@ -190,7 +190,9 @@ const CreateNewApprovalWorkflow: FC<ICreateApprovalWorkflowProps> = ({
             requires_all_approvers: step.requires_all_approvers ?? false,
             description: step.description?.trim() || "",
             sla_hours: step.sla_hours ?? null,
-            escalation_user_id: listedApprovers([step.escalation_user_id ?? 0])[0] ?? null,
+            escalation_user_id: step.escalation_user_id
+              ? (listedApprovers([step.escalation_user_id])[0] ?? null)
+              : null,
           }),
       ),
     };

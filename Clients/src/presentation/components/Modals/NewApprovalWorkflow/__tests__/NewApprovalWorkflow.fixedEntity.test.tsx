@@ -5,6 +5,7 @@ vi.mock("../../../../../application/repository/user.repository", () => ({
   getAllUsers: vi.fn().mockResolvedValue({ data: [{ id: 2, name: "Ana", surname: "Lee" }] }),
 }));
 
+import { getAllUsers } from "../../../../../application/repository/user.repository";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import CreateNewApprovalWorkflow from "../index";
 import { ApprovalWorkflowStepModel } from "../../../../../domain/models/Common/approvalWorkflow/approvalWorkflowStepModel";
@@ -164,6 +165,27 @@ describe("NewApprovalWorkflow edit", () => {
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
     expect(onSuccess.mock.calls[0][0].steps[0].approver_ids).toEqual([2]);
+    expect(onSuccess.mock.calls[0][0].steps[0].escalation_user_id).toBeNull();
+  });
+
+  it("sends no escalation user when the user list did not load and none is set", async () => {
+    vi.mocked(getAllUsers).mockRejectedValueOnce(new Error("network"));
+    const onSuccess = vi.fn();
+    renderWithProviders(
+      <CreateNewApprovalWorkflow
+        isOpen
+        setIsOpen={vi.fn()}
+        isEdit
+        initialData={initialData()}
+        onSuccess={onSuccess}
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText("Enter workflow title")).toHaveValue("Model risk review"),
+    );
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Update" }));
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
     expect(onSuccess.mock.calls[0][0].steps[0].escalation_user_id).toBeNull();
   });
 });

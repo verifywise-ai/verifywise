@@ -1977,5 +1977,6 @@
   "Only a user with every Admin permission can set the tenant ID, client ID or cloud environment": "Only a user with every Admin permission can set the tenant ID, client ID or cloud environment",
   "Organization-level report automations require the Admin role": "Organization-level report automations require the Admin role",
   "This automation was created by a user who is not an Admin, so its organization-level report would never be sent. Create a new automation instead": "This automation was created by a user who is not an Admin, so its organization-level report would never be sent. Create a new automation instead",
-  "supported_scopes must be a list of 'project' and 'organization'": "supported_scopes must be a list of 'project' and 'organization'"
+  "supported_scopes must be a list of 'project' and 'organization'": "supported_scopes must be a list of 'project' and 'organization'",
+  "Failed to fetch the commits to scan": "Failed to fetch the commits to scan"
 }

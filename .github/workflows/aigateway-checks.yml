@@ -13,12 +13,14 @@ on:
     paths:
       - 'AIGateway/**'
       - 'Servers/services/logExport/types.ts' # its log types are tested with the gateway's
+      - 'scripts/vw-tool-hook.sh' # run by tests/test_tool_hook_script.py
       - '.github/workflows/aigateway-checks.yml'
   push:
     branches: ['master', 'develop']
     paths:
       - 'AIGateway/**'
       - 'Servers/services/logExport/types.ts' # its log types are tested with the gateway's
+      - 'scripts/vw-tool-hook.sh' # run by tests/test_tool_hook_script.py
       - '.github/workflows/aigateway-checks.yml'
 
 jobs:

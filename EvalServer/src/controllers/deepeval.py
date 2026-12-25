@@ -590,7 +590,7 @@ def _judge_target(config: Dict[str, Any]) -> tuple:
     judge = config.get("judgeModel")
     judge = judge if isinstance(judge, dict) else {}
     return (
-        (judge.get("provider") or config.get("provider") or "openai").lower(),
+        str(judge.get("provider") or config.get("provider") or "openai").lower(),
         judge.get("endpointUrl") or config.get("endpointUrl"),
         judge.get("apiKey") or config.get("apiKey"),
     )

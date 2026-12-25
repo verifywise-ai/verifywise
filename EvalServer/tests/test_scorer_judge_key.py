@@ -121,3 +121,13 @@ async def test_a_config_that_is_not_an_object_is_still_listed_and_saved(store, c
     assert json.loads(_body(listed))["scorers"][0]["config"] == config
     await controller.update_deepeval_scorer_controller("s1", organization_id=1, payload={"config": config})
     assert store["written"] == config
+
+
+@pytest.mark.asyncio
+async def test_a_scorer_saved_with_a_malformed_provider_does_not_break_the_list(store: Dict[str, Any]) -> None:
+    store["config"] = {"provider": 1, "apiKey": SECRET}
+
+    response = await controller.list_deepeval_scorers_controller(organization_id=1)
+
+    assert response.status_code == 200
+    assert SECRET not in response.body.decode()

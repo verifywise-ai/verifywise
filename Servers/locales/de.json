@@ -1977,5 +1977,6 @@
   "Only a user with every Admin permission can set the tenant ID, client ID or cloud environment": "Nur Benutzer mit allen Administratorberechtigungen können die Mandanten-ID, die Client-ID oder die Cloud-Umgebung festlegen",
   "Organization-level report automations require the Admin role": "Automatisierungen für Berichte auf Organisationsebene erfordern die Admin-Rolle",
   "This automation was created by a user who is not an Admin, so its organization-level report would never be sent. Create a new automation instead": "Diese Automatisierung wurde von einem Benutzer ohne Admin-Rolle erstellt, daher würde ihr Bericht auf Organisationsebene nie gesendet. Erstellen Sie stattdessen eine neue Automatisierung",
-  "supported_scopes must be a list of 'project' and 'organization'": "supported_scopes muss eine Liste aus 'project' und 'organization' sein"
+  "supported_scopes must be a list of 'project' and 'organization'": "supported_scopes muss eine Liste aus 'project' und 'organization' sein",
+  "Failed to fetch the commits to scan": "Die zu scannenden Commits konnten nicht abgerufen werden"
 }

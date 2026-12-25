@@ -343,6 +343,28 @@ describe("approval requests and workflows", () => {
           orgId,
         ),
       ).rejects.toThrow(/cannot request approval/);
+
+      await sequelize.query(
+        `INSERT INTO projects_members (organization_id, project_id, user_id, is_demo)
+         VALUES (:orgId, :project, :editor, false)`,
+        { replacements: { orgId, project, editor } },
+      );
+      const { id: requestId } = (await run(
+        {
+          workflow_id: id,
+          entity_type: "use_case",
+          entity_id: project,
+          _userId: admin,
+          _requesterId: editor,
+        },
+        orgId,
+      )) as { id: number };
+      // The request belongs to the person who asked, not to the admin who approved the call.
+      expect(
+        await select("SELECT requested_by FROM approval_requests WHERE id = :requestId", {
+          requestId,
+        }),
+      ).toEqual([{ requested_by: editor }]);
     });
   });
 

@@ -401,7 +401,7 @@ const agentCreateApprovalRequest = createWriteToolFn({
           entity_id: params.entity_id as number,
           entity_type: params.entity_type as string,
           status: "Pending",
-          requested_by: (params._userId as number) || 0,
+          requested_by: userId,
         },
         steps,
         organizationId,

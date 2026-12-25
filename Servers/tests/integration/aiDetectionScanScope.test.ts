@@ -249,6 +249,27 @@ describe("AI detection scan scope", () => {
     expect(await isLatest(other.id)).toBe(false);
   });
 
+  it("keeps a scan of a given commit out of the repository's own scans", async () => {
+    const { url } = await newRepo();
+    const main = await fullScan(url);
+    const given = await incremental(url, origin.start, origin.head);
+    const previous = async (id: number) =>
+      (await getPreviousCompletedScanQuery((await scanUtils.getScanByIdQuery(id, orgId))!, orgId))
+        ?.id;
+    const isLatest = async (id: number) =>
+      (await getScanDecisionScopeQuery(id, orgId))?.is_latest_scan;
+
+    expect(await isLatest(main.id)).toBe(true);
+    expect(await isLatest(given.id)).toBe(true);
+    // Scans of given commits still follow each other.
+    const again = await incremental(url, origin.start, origin.head);
+    expect(await previous(again.id)).toBe(given.id);
+    expect(await isLatest(given.id)).toBe(false);
+
+    const next = await fullScan(url);
+    expect(await previous(next.id)).toBe(main.id);
+  });
+
   it("resolves a short base commit", async () => {
     const { url } = await newRepo();
     await fullScan(url);
