@@ -21,13 +21,6 @@
     "sample": "SELECT id, email, role_id, status, invited_by, created_at, expires_at FROM invitations WHERE ${conditions.join(\" AND \")}"
   },
   {
-    "file": "advisor/functions/aiDetectionFunctions.ts",
-    "fingerprint": "4da74dc78d24333f",
-    "count": 1,
-    "table": "ai_detection_scans",
-    "sample": "SELECT msf.* FROM ai_detection_model_security_findings msf JOIN ai_detection_scans s ON msf.scan_id = s.id ${whereClause"
-  },
-  {
     "file": "advisor/functions/auditLedgerFunctions.ts",
     "fingerprint": "3ff8d29bef96a883",
     "count": 1,

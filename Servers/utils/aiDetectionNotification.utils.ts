@@ -36,10 +36,11 @@ const PATHS_SQL = `CASE WHEN finding_type IN (:pathTrackedTypes) AND jsonb_typeo
 /**
  * The most recent completed scan of the same repository before `scan`, or
  * null when `scan` is the first. Any scan mode counts: the question is what
- * the repository looked like last time.
+ * the repository looked like last time. A pull request is not the repository
+ * until merged, so only a later scan of the same pull request sees its scans.
  */
 export async function getPreviousCompletedScanQuery(
-  scan: Pick<IScan, "id" | "repository_owner" | "repository_name" | "completed_at">,
+  scan: Pick<IScan, "id" | "repository_owner" | "repository_name" | "completed_at" | "pr_number">,
   organizationId: number,
 ): Promise<IScan | null> {
   const rows = await sequelize.query<IScan>(
@@ -49,6 +50,7 @@ export async function getPreviousCompletedScanQuery(
         AND repository_name = :repo
         AND status = 'completed'
         AND id <> :scanId
+        AND (pr_number IS NULL OR pr_number = CAST(:prNumber AS integer))
         AND (CAST(:completedAt AS timestamptz) IS NULL OR completed_at <= CAST(:completedAt AS timestamptz))
       ORDER BY completed_at DESC, id DESC
       LIMIT 1`,
@@ -59,6 +61,7 @@ export async function getPreviousCompletedScanQuery(
         repo: scan.repository_name,
         scanId: scan.id,
         completedAt: scan.completed_at ?? null,
+        prNumber: scan.pr_number ?? null,
       },
       type: QueryTypes.SELECT,
     },
