@@ -42,13 +42,6 @@
     "sample": "SELECT projects.id, projects.uc_id, projects.project_title, projects.status, projects.ai_risk_classification, projects.o"
   },
   {
-    "file": "advisor/functions/shareLinkFunctions.ts",
-    "fingerprint": "ece63546a1ff75cb",
-    "count": 1,
-    "table": "share_links",
-    "sample": "SELECT id, resource_type, resource_id, token, permissions, expires_at, is_active, created_at FROM share_links WHERE ${co"
-  },
-  {
     "file": "advisor/functions/userFunctions.ts",
     "fingerprint": "402f258621140689",
     "count": 1,

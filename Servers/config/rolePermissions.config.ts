@@ -250,7 +250,7 @@ export const ROLE_PERMISSIONS = {
   "vendor.edit": {
     module: "Vendors",
     description:
-      "Create, update and delete vendors and vendor risks; start vendor research and accept or dismiss its findings",
+      "Create, update and delete vendors and vendor risks; start vendor research and accept or dismiss its findings; track AI Trust Index apps",
     legacyRoles: EDITOR,
   },
   "model.edit": {
@@ -419,7 +419,8 @@ export const ROLE_PERMISSIONS = {
   },
   "framework.edit": {
     module: "Frameworks",
-    description: "Edit framework controls and answers, and add or remove frameworks",
+    description:
+      "Edit framework controls and answers, add or remove frameworks, and calculate readiness",
     legacyRoles: EDITOR,
   },
   "framework.audit": {

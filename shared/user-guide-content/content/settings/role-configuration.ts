@@ -304,7 +304,7 @@ export const roleConfigurationContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The two framework permissions are checked by what a save changes. "Edit framework controls and answers, and add or remove frameworks" covers implementation details, status, owners, due dates, evidence files and linked risks. "Record audit results on framework controls" covers auditor feedback. A role with only the second can still save auditor feedback from the same panel. The status of an EU AI Act assessment question stays open to every role, as the assessment tracker offers it to everyone.',
+      text: 'The two framework permissions are checked by what a save changes. "Edit framework controls and answers, add or remove frameworks, and calculate readiness" covers implementation details, status, owners, due dates, evidence files, linked risks and recalculating readiness scores. "Record audit results on framework controls" covers auditor feedback. A role with only the second can still save auditor feedback from the same panel. The status of an EU AI Act assessment question stays open to every role, as the assessment tracker offers it to everyone.',
     },
     {
       type: 'paragraph',

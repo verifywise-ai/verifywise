@@ -73,7 +73,7 @@ export const shareLinksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'In the app, turn the switch off to stop the link working, or click **Refresh link** to replace it with a new one. Through the API you can list a resource\'s share links, see when they expire and revoke them. Expired links automatically stop working.',
+      text: 'In the app, turn the switch off to stop the link working, or click **Refresh link** to replace it with a new one. The **Share view** panel also lists the existing links of the model list, where you can turn off or revoke your own links, and an Admin any link. Through the API you can list a resource\'s share links, see when they expire and revoke them. Expired links automatically stop working.',
     },
     {
       type: 'heading',

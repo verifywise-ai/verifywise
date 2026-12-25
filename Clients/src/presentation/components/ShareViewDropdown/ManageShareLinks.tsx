@@ -9,6 +9,7 @@ import {
 } from "../../../application/hooks/useShare";
 import { brand, text, background, palette as vwPalette, radiusPx } from "../../themes/palette";
 import useFormattedDate from "../../../application/hooks/useFormattedDate";
+import { useAuth } from "../../../application/hooks/useAuth";
 
 /**
  * Props for the ManageShareLinks component
@@ -22,6 +23,8 @@ export interface ManageShareLinksProps {
   onCopyLink?: (link: string) => void;
   /** Callback when a link is opened */
   onOpenLink?: (link: string) => void;
+  /** Callback when a link is switched or revoked (null = revoked) */
+  onLinkChanged?: (id: number, isEnabled: boolean | null) => void;
 }
 
 interface ShareLink {
@@ -30,6 +33,7 @@ interface ShareLink {
   shareable_url?: string;
   is_enabled: boolean;
   created_at: string;
+  created_by?: number;
   settings?: {
     shareAllFields: boolean;
     allowDataExport: boolean;
@@ -47,8 +51,10 @@ const ManageShareLinks: React.FC<ManageShareLinksProps> = ({
   resourceId,
   onCopyLink,
   onOpenLink,
+  onLinkChanged,
 }) => {
   const formatDate = useFormattedDate();
+  const { userId } = useAuth();
   const [copySuccess, setCopySuccess] = useState<number | null>(null);
 
   const { data: shareLinks = [], isLoading, refetch } = useShareLinks(resourceType, resourceId);
@@ -61,6 +67,7 @@ const ManageShareLinks: React.FC<ManageShareLinksProps> = ({
         id,
         is_enabled: !currentEnabled,
       });
+      onLinkChanged?.(id, !currentEnabled);
     } catch (error) {
       console.error("Failed to toggle share link:", error);
     }
@@ -90,6 +97,7 @@ const ManageShareLinks: React.FC<ManageShareLinksProps> = ({
     ) {
       try {
         await deleteMutation.mutateAsync(id);
+        onLinkChanged?.(id, null);
       } catch (error) {
         console.error("Failed to delete share link:", error);
       }
@@ -211,6 +219,11 @@ const ManageShareLinks: React.FC<ManageShareLinksProps> = ({
               <Toggle
                 checked={shareLink.is_enabled}
                 onChange={() => handleToggleEnabled(shareLink.id, shareLink.is_enabled)}
+                // No address: not yours to change. Only the creator turns a link back on.
+                disabled={
+                  !shareLink.shareable_url ||
+                  (!shareLink.is_enabled && shareLink.created_by !== userId)
+                }
               />
             </Box>
 
@@ -262,6 +275,7 @@ const ManageShareLinks: React.FC<ManageShareLinksProps> = ({
                 <IconButton
                   size="small"
                   onClick={() => handleDeleteLink(shareLink.id)}
+                  disabled={!shareLink.shareable_url}
                   sx={{
                     "p": 0.5,
                     "color": vwPalette.riskMark.critical,

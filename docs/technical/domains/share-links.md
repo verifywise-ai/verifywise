@@ -59,7 +59,7 @@ CREATE INDEX share_links_created_by_idx ON share_links(created_by);
 | `vendor` | vendors | Vendor records |
 | `project` | projects | Project records |
 | `policy` | policy_manager | Policy documents |
-| `risk` | projectrisks | Risk records |
+| `risk` | risks (deleted ones excluded) | Risk records |
 
 ## API Endpoints
 
@@ -199,9 +199,21 @@ creator who lost access can still turn their link off. DELETE: the creator,
 or `organization.admin` for any link in the organization. The client disables
 Share view without `model.edit`.
 
+The advisor's tools (`advisor/functions/shareLinkFunctions.ts`) follow the same
+rules for the requester: creating takes `canShareResource`
+(`utils/shareLinkAccess.utils.ts`, shared with `POST /shares`), turning a link
+off takes its creator or `organization.admin`, and the address is listed only
+to those two. The create tool returns no token, because its result is stored in
+the approval record that other members can read.
+
 The list (`GET /api/shares/:resourceType/:resourceId`) returns every link of the
 resource with its `created_by`, but `share_token` and `shareable_url` only to
 the link's creator or `organization.admin`: the token is the access.
+
+A link that is off can be turned on again only by its creator. A link whose
+creator was removed (`created_by` empty) can only be revoked. Migration
+`20261225093000` turned stored `risk` links off; their creators can turn them
+on again, which runs the permission check above.
 
 ## Resource ID Semantics
 
@@ -225,6 +237,9 @@ the link's creator or `organization.admin`: the token is the access.
   updated_at: Date;
 }
 ```
+
+**Risk Resources:** the same as below, with `name` from `risk_name` and
+`description` from `risk_description`.
 
 **Other Resources:**
 ```typescript
@@ -331,7 +346,7 @@ Features:
 - Open in new tab
 - Configure settings (shareAllFields, allowDataExport)
 - Refresh/regenerate link
-- Manage multiple links
+- Manage multiple links (`ManageShareLinks`, listed also while the switch is off)
 
 ### SharedView Page
 

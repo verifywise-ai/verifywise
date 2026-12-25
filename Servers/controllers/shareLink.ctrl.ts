@@ -25,12 +25,9 @@ import { requestHasPermission } from "../utils/rolePermissions.utils";
 import {
   pickSharedFields,
   isDisableOnlyUpdate,
-  sharePermissionFor,
   withApproverName,
+  canShareResource,
 } from "../utils/shareLinkAccess.utils";
-import { getProjectAccessQuery } from "../utils/project.utils";
-import { seesAllProjects } from "../utils/projectVisibility.utils";
-import { isRiskVisibleQuery, riskViewer } from "../utils/riskVisibility.utils";
 import { frontendBaseUrl } from "../utils/frontendUrl.utils";
 /**
  * The share link's warnings as translated messages. Each key is a literal so
@@ -54,34 +51,6 @@ const shareLinkWarningMessages = (
         return req.t!("Data export is on: anyone with this link can download what it shows.");
     }
   });
-
-/**
- * Whether the caller may create or change a link to this resource: the edit
- * permission of its type and, for a use case or a risk, the caller's access
- * to that record (a link to the whole list: a role that sees every use case).
- */
-const canShareResource = async (
-  req: Request,
-  resourceType: string,
-  resourceId: number,
-): Promise<boolean> => {
-  const permission = sharePermissionFor(resourceType);
-  if (!permission || !(await requestHasPermission(req, permission))) return false;
-  // Models, vendors and policies are visible to the whole organization.
-  // Use cases and risks follow their visibility rules: a list link needs a
-  // role that sees every use case, a single record the caller's access.
-  if (resourceType !== "project" && resourceType !== "risk") return true;
-  if (isTableViewLink(resourceId)) return seesAllProjects(req.role);
-  if (resourceType === "risk") {
-    return isRiskVisibleQuery(resourceId, req.organizationId!, riskViewer(req));
-  }
-  const access = await getProjectAccessQuery(
-    resourceId,
-    { userId: req.userId!, role: req.role! },
-    req.organizationId!,
-  );
-  return access === "allowed";
-};
 
 /**
  * Create a new share link
@@ -832,14 +801,14 @@ export const getSharedDataByToken = async (req: Request, res: Response) => {
       },
       risk: {
         tableView: `
-          SELECT * FROM projectrisks
-          WHERE organization_id = $1
+          SELECT * FROM risks
+          WHERE organization_id = $1 AND is_deleted = false
           ORDER BY id DESC
           LIMIT 100;
         `,
         singleRecord: `
-          SELECT * FROM projectrisks
-          WHERE id = $1 AND organization_id = $2
+          SELECT * FROM risks
+          WHERE id = $1 AND organization_id = $2 AND is_deleted = false
           LIMIT 1;
         `,
       },
@@ -970,9 +939,16 @@ export const getSharedDataByToken = async (req: Request, res: Response) => {
               created_at: record.created_at,
               updated_at: record.last_updated_at,
             };
+          case "risk":
+            return {
+              id: record.id,
+              name: record.risk_name,
+              description: record.risk_description,
+              created_at: record.created_at,
+              updated_at: record.updated_at,
+            };
           case "vendor":
           case "project":
-          case "risk":
           default:
             // Generic fallback for other resource types
             return {
