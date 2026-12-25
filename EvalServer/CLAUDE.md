@@ -1,6 +1,6 @@
 # EvalServer — Python LLM Evaluation Service
 
-> **Last Updated:** 2026-12-24
+> **Last Updated:** 2026-12-25
 
 ---
 
@@ -10,7 +10,9 @@ Uses `search_path` for queries (unqualified `llm_evals_*` table names). Alembic 
 
 **Per-organization settings:** `llm_evals_org_settings` (one row per org). `arena_enabled` NULL means never set; the effective value is then "org has Arena comparisons", and the first read that finds it on saves `true`. Every `/deepeval/arena/*` route returns 403 while it is off (`controllers/org_settings.py`). `PUT /deepeval/settings/arena` needs `x-can-manage-org-settings: true`, which only the Node proxy sets, from the caller's `organization.admin` permission.
 
-**Dataset paths:** a dataset path that comes from a client is opened only through `resolve_dataset_path(path, organization_id)` (`src/utils/dataset_paths.py`): built-in datasets and the caller's own uploads (`data/uploads/{organization_id}/...`, or the organization's old tenant hash folder). Anything else raises `ValueError`.
+**Dataset paths:** a dataset path that comes from a client is opened only through `resolve_dataset_path(path, organization_id)` (`src/utils/dataset_paths.py`): built-in datasets and the caller's own uploads (`data/uploads/{organization_id}/...`, or the organization's old tenant hash folder). Anything else raises `ValueError`. An edited dataset is saved with `PUT /deepeval/datasets/user` (`evals.edit` in the Node proxy), never delete then upload.
+
+**Secrets and links:** scorer responses never carry a judge API key (`hasApiKey` says one is saved; an update without `apiKey` keeps it only for the same provider and endpoint URL, `""` removes it). A client-supplied `model_inventory_id` is checked with `crud/model_links.py`. `tests/test_sql_on_postgres.py` runs only with `EVAL_TEST_DATABASE_URL` set to a throwaway migrated database.
 
 ---
 

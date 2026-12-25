@@ -1965,5 +1965,17 @@
   "This version is not in review": "This version is not in review",
   "Tools must be a list of names": "Tools must be a list of names",
   "You do not have permission to do this with the skill": "You do not have permission to do this with the skill",
-  "Your organization requires a second person to approve skills. You created, last edited, last renamed or submitted this version.": "Your organization requires a second person to approve skills. You created, last edited, last renamed or submitted this version."
+  "Your organization requires a second person to approve skills. You created, last edited, last renamed or submitted this version.": "Your organization requires a second person to approve skills. You created, last edited, last renamed or submitted this version.",
+  "Step approvers must be members of this organization": "Step approvers must be members of this organization",
+  "The selected approval workflow does not match the record type": "The selected approval workflow does not match the record type",
+  "You cannot request approval for this record": "You cannot request approval for this record",
+  "This AI action has already run": "This AI action has already run",
+  "This record has its own approval workflow. Use that workflow": "This record has its own approval workflow. Use that workflow",
+  "This AI action is approved on its own card, not in the approval queue": "This AI action is approved on its own card, not in the approval queue",
+  "Enter the client secret again when you change the tenant ID, client ID or cloud environment": "Enter the client secret again when you change the tenant ID, client ID or cloud environment",
+  "You cannot map to a role that has permissions you do not have": "You cannot map to a role that has permissions you do not have",
+  "Only a user with every Admin permission can set the tenant ID, client ID or cloud environment": "Only a user with every Admin permission can set the tenant ID, client ID or cloud environment",
+  "Organization-level report automations require the Admin role": "Organization-level report automations require the Admin role",
+  "This automation was created by a user who is not an Admin, so its organization-level report would never be sent. Create a new automation instead": "This automation was created by a user who is not an Admin, so its organization-level report would never be sent. Create a new automation instead",
+  "supported_scopes must be a list of 'project' and 'organization'": "supported_scopes must be a list of 'project' and 'organization'"
 }

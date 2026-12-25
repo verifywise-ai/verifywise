@@ -1,6 +1,6 @@
 # Servers — Backend Development Guide
 
-> **Last Updated:** 2026-12-19
+> **Last Updated:** 2026-12-25
 
 ---
 
@@ -41,6 +41,7 @@ All tables live in the `verifywise` PostgreSQL schema. The `public` schema only 
 - **Application SQL (controllers, utils, services):** Use **unqualified** table names (e.g., `SELECT * FROM projects`). Resolved via `search_path = verifywise` set in Sequelize `afterConnect` hook.
 - **NEVER** use `public.tablename` or `verifywise.tablename` in application code.
 - **Migration DDL:** Use explicit `verifywise.` prefix for CREATE TABLE, ALTER TABLE, etc. This is the opposite of application code — migrations need the explicit schema because `search_path` may not be set during migration execution.
+- **Foreign keys:** A column that records something for the organization references `users` with `ON DELETE SET NULL` and is read with `LEFT JOIN users`; every table with `organization_id` references `organizations` with `ON DELETE CASCADE` (`docs/technical/architecture/multi-tenancy.md`, Deleting accounts and organizations).
 
 ### Consolidated Migrations
 

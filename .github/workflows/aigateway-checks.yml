@@ -153,6 +153,8 @@ jobs:
             tests/test_llm_service_api_base.py \
             tests/test_vertex_config.py \
             tests/test_api_key_vertex_router.py \
+            tests/test_tckn_rule.py \
+            tests/test_tool_hook_script.py \
             tests/test_endpoint_vertex_provider.py \
             tests/test_llm_service_vertex.py \
             tests/test_vertex_storage_links.py \

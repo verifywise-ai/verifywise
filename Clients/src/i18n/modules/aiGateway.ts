@@ -962,6 +962,7 @@ export const de: Record<string, string> = {
   "guardrail decision": "Guardrail-Entscheidungen",
   "Agent Control action": "Agent-Control-Aktionen",
   "Agent Control final state": "Agent-Control-Endzustände",
+  "Some risk conditions could not be checked": "Einige Risikobedingungen konnten nicht geprüft werden",
 };
 
 export const fr: Record<string, string> = {
@@ -1932,6 +1933,7 @@ export const fr: Record<string, string> = {
   "guardrail decision": "décisions des garde-fous",
   "Agent Control action": "actions Agent Control",
   "Agent Control final state": "états finaux Agent Control",
+  "Some risk conditions could not be checked": "Certaines conditions de risque n'ont pas pu être vérifiées",
 };
 
 export const es: Record<string, string> = {
@@ -2898,4 +2900,5 @@ export const es: Record<string, string> = {
   "guardrail decision": "decisiones de guardrails",
   "Agent Control action": "acciones de Agent Control",
   "Agent Control final state": "estados finales de Agent Control",
+  "Some risk conditions could not be checked": "No se pudieron comprobar algunas condiciones de riesgo",
 };

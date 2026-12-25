@@ -578,39 +578,6 @@ components:
         data:
           type: string
           description: 'Error detail message'
-    ProgressResponse:
-      type: object
-      properties:
-        assessmentsMetadata:
-          type: array
-          items:
-            type: object
-            properties:
-              projectId:
-                type: integer
-              totalAssessments:
-                type: integer
-              doneAssessments:
-                type: integer
-        controlsMetadata:
-          type: array
-          items:
-            type: object
-            properties:
-              projectId:
-                type: integer
-              totalSubControls:
-                type: integer
-              doneSubControls:
-                type: integer
-        allTotalAssessments:
-          type: integer
-        allDoneAssessments:
-          type: integer
-        allTotalSubControls:
-          type: integer
-        allDoneSubControls:
-          type: integer
     Vendor:
       type: object
       properties:
@@ -956,6 +923,7 @@ components:
           description: 'ISO 8601 upload timestamp'
         uploaded_by:
           type: integer
+          nullable: true
           description: 'User ID who uploaded the file'
       required:
         - id
@@ -2080,6 +2048,7 @@ components:
           type: string
         uploaded_by:
           type: integer
+          nullable: true
         upload_date:
           type: string
     EvidenceCreateRequest:
@@ -2739,15 +2708,18 @@ components:
           description: 'GitHub repository URL'
           example: 'https://github.com/owner/repo'
         scan_mode:
-          $ref: '#/components/schemas/ScanMode'
+          allOf:
+            -
+              $ref: '#/components/schemas/ScanMode'
+          description: 'An incremental scan reads the whole head commit when the repository has no completed full scan of its default branch, when more than 500 files changed, when a model file was added or changed, or when the two commits share no history.'
         base_commit_sha:
           type: string
           pattern: '^[0-9a-fA-F]{7,40}$'
-          description: 'Required for incremental scans'
+          description: 'Required for incremental scans. A short SHA must match one commit on a branch; a commit on no branch needs its full SHA. A commit that cannot be resolved fails the scan.'
         head_commit_sha:
           type: string
           pattern: '^[0-9a-fA-F]{7,40}$'
-          description: 'Required for incremental scans'
+          description: 'Required for incremental scans. A short SHA must match one commit on a branch; a commit on no branch needs its full SHA. A commit that cannot be resolved fails the scan.'
     ScanStatusResponse:
       type: object
       properties:
@@ -5464,10 +5436,13 @@ components:
           format: date-time
         uploaded_by:
           type: integer
+          nullable: true
         uploader_name:
           type: string
+          nullable: true
         uploader_surname:
           type: string
+          nullable: true
         review_status:
           type: string
         approval_workflow_id:
@@ -5965,10 +5940,19 @@ components:
           type: integer
         retention_events_days:
           type: integer
+          minimum: 0
+          maximum: 3650
+          description: '0 keeps the data indefinitely'
         retention_daily_rollups_days:
           type: integer
+          minimum: 0
+          maximum: 3650
+          description: '0 keeps the data indefinitely'
         retention_alert_history_days:
           type: integer
+          minimum: 0
+          maximum: 3650
+          description: '0 keeps the data indefinitely'
     PMMConfig:
       type: object
       properties:
@@ -8891,39 +8875,6 @@ paths:
                 properties:
                   message: {type: string, example: 'Internal server error'}
       operationId: checkUserExists
-  '/users/{id}/calculate-progress':
-    get:
-      summary: 'Calculate user project progress'
-      description: "Computes completion metrics across all projects the user is a member of.\nCalculates subcontrol completion (status=\"Done\") and assessment question\ncompletion (has answer) per project and as aggregated totals.\n"
-      tags:
-        - Users
-      security:
-        -
-          bearerAuth: []
-      parameters:
-        -
-          in: path
-          name: id
-          required: true
-          schema:
-            type: integer
-          description: 'User ID to calculate progress for'
-      responses:
-        '200':
-          description: 'Progress calculated'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ProgressResponse'
-        '500':
-          description: 'Internal server error'
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  message: {type: string, example: 'Internal server error'}
-      operationId: calculateProgress
   '/users/{id}/profile-photo':
     post:
       summary: 'Upload profile photo'
@@ -15979,6 +15930,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'User must be a member of this organization'
         '500':
           description: 'Internal server error'
       tags:
@@ -15993,6 +15946,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'User must be a member of this organization'
         '500':
           description: 'Internal server error'
       tags:
@@ -16035,6 +15990,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'User must be a member of this organization'
         '500':
           description: 'Internal server error'
       tags:
@@ -16049,6 +16006,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'User must be a member of this organization'
         '500':
           description: 'Internal server error'
       tags:
@@ -16076,6 +16035,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'User must be a member of this organization'
         '500':
           description: 'Internal server error'
       tags:
@@ -16156,6 +16117,7 @@ paths:
   '/mrm/models/{modelId}/thresholds':
     post:
       summary: 'Create Threshold'
+      description: 'op: gte is a floor (breach below value_num), lte a ceiling (breach above it), gt breaches above value_num and lt below it.'
       responses:
         '200':
           description: Success
@@ -16170,6 +16132,7 @@ paths:
   '/mrm/thresholds/{id}':
     patch:
       summary: 'Update Threshold'
+      description: 'op: gte is a floor (breach below value_num), lte a ceiling (breach above it), gt breaches above value_num and lt below it.'
       responses:
         '200':
           description: Success
@@ -16805,6 +16768,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'supported_scopes must be a list of ''project'' and ''organization'''
         '500':
           description: 'Internal server error'
       tags:
@@ -16833,6 +16798,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'supported_scopes must be a list of ''project'' and ''organization'''
         '500':
           description: 'Internal server error'
       tags:
@@ -18372,6 +18339,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'Invalid file or approval workflow ID, or the workflow was deleted'
         '401':
           description: Unauthorized
         '403':
@@ -18638,7 +18607,7 @@ paths:
         '201':
           description: 'Created successfully'
         '400':
-          description: 'Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)'
+          description: 'Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`); Organization-level report automations require the Admin role'
         '401':
           description: Unauthorized
         '500':
@@ -18777,7 +18746,7 @@ paths:
         '200':
           description: Success
         '400':
-          description: 'Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)'
+          description: 'Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`); Organization-level report automations require the Admin role, and the automation must have been created by an Admin'
         '401':
           description: Unauthorized
         '500':
@@ -19518,6 +19487,8 @@ paths:
       responses:
         '200':
           description: Success
+        '403':
+          description: 'Access denied (needs framework.edit)'
         '500':
           description: 'Internal server error'
       tags:
@@ -19532,6 +19503,8 @@ paths:
       responses:
         '200':
           description: Success
+        '403':
+          description: 'Access denied (needs framework.edit)'
         '500':
           description: 'Internal server error'
       tags:
@@ -21523,6 +21496,7 @@ paths:
       tags:
         - 'Change History'
       summary: 'Get Task Change History By Id'
+      description: 'Returns an empty history for a task the caller cannot see (not its creator, an assignee or an Admin). After a task is permanently deleted, only an Admin still gets its history.'
       operationId: getTaskChangeHistoryById
       security:
         -
@@ -21643,6 +21617,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'Step approvers must be members of this organization'
         '401':
           description: Unauthorized
         '403':
@@ -21696,6 +21672,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'Step approvers must be members of this organization'
         '401':
           description: Unauthorized
         '403':
@@ -21745,9 +21723,13 @@ paths:
         '201':
           description: 'Created successfully'
         '400':
-          description: 'Validation error, or an entity_type that cannot be requested here (policy, ai_action)'
+          description: 'Validation error, or an entity_type that cannot be requested here (policy, ai_action); entity_id is not a positive integer, the workflow entity type does not match entity_type, or the record has its own approval workflow and another one was named'
         '401':
           description: Unauthorized
+        '403':
+          description: 'No edit right on the record, or the record is not in the organization'
+        '404':
+          description: 'Workflow not found or deleted'
         '500':
           description: 'Internal server error'
   /approval-requests/my-requests:
@@ -21806,6 +21788,7 @@ paths:
       tags:
         - 'Approval Workflows'
       summary: 'Get Approval Request By Id'
+      description: 'Readable by the requester, a step approver or escalation user, and by roles with approvalRequest.admin.'
       operationId: getApprovalRequestById
       security:
         -
@@ -21822,6 +21805,8 @@ paths:
           description: Success
         '401':
           description: Unauthorized
+        '404':
+          description: 'Request not found, or the caller may not read it'
         '500':
           description: 'Internal server error'
   '/approval-requests/{id}/approve':
@@ -21850,6 +21835,8 @@ paths:
           description: 'Created successfully'
         '401':
           description: Unauthorized
+        '409':
+          description: 'The request copies an AI action, which is approved on its own card'
         '500':
           description: 'Internal server error'
   '/approval-requests/{id}/reject':
@@ -21878,6 +21865,8 @@ paths:
           description: 'Created successfully'
         '401':
           description: Unauthorized
+        '409':
+          description: 'The AI action has already run'
         '500':
           description: 'Internal server error'
   '/approval-requests/{id}/withdraw':
@@ -22872,6 +22861,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'User must be a member of this organization'
         '401':
           description: Unauthorized
         '500':
@@ -22900,6 +22891,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'User must be a member of this organization'
         '401':
           description: Unauthorized
         '500':
@@ -23278,6 +23271,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'User must be a member of this organization'
         '401':
           description: Unauthorized
         '500':
@@ -26075,6 +26070,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'The linked risk was not found in this organization, or the caller cannot see it'
         '401':
           description: Unauthorized
         '403':
@@ -26112,6 +26109,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'The linked risk was not found in this organization, or the caller cannot see it'
         '401':
           description: Unauthorized
         '403':
@@ -26203,6 +26202,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'The model was not found in this organization'
         '401':
           description: Unauthorized
         '403':
@@ -27500,6 +27501,8 @@ paths:
           description: 'A pure super admin, who has no organization role'
         '404':
           description: 'No such user, or not a member of organizationId'
+        '409':
+          description: 'Another user already has this email address'
         '500':
           description: 'Internal server error'
       tags:
@@ -27741,6 +27744,10 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'Invalid configuration, or the client secret must be entered again because the tenant ID, client ID or cloud environment changed'
+        '403':
+          description: 'OIDC: a mapped or default role has permissions the caller does not have. AzureAD: setting the tenant ID, client ID or cloud environment needs every Admin permission'
         '500':
           description: 'Internal server error'
       tags:
@@ -27827,6 +27834,8 @@ paths:
       responses:
         '200':
           description: Success
+        '403':
+          description: 'Access denied (needs vendor.edit)'
         '500':
           description: 'Internal server error'
       tags:
@@ -27841,6 +27850,8 @@ paths:
       responses:
         '200':
           description: Success
+        '403':
+          description: 'Access denied (needs vendor.edit)'
         '500':
           description: 'Internal server error'
       tags:
@@ -27855,6 +27866,8 @@ paths:
       responses:
         '200':
           description: Success
+        '403':
+          description: 'Access denied (needs vendor.edit)'
         '500':
           description: 'Internal server error'
       tags:
@@ -29945,7 +29958,7 @@ paths:
         '201':
           description: 'Created: the template with latestVersion'
         '400':
-          description: 'Validation error (missing name or category, bad default_scope, invalid parameters_config)'
+          description: 'Validation error (missing name or category, bad default_scope, invalid parameters_config); supported_scopes must be a list of ''project'' and ''organization'''
         '401':
           description: Unauthorized
         '403':
@@ -30011,7 +30024,7 @@ paths:
         '200':
           description: 'Updated: the template with latestVersion (null when only metadata changed)'
         '400':
-          description: 'No updatable fields supplied, or invalid parameters_config'
+          description: 'No updatable fields supplied, or invalid parameters_config; supported_scopes must be a list of ''project'' and ''organization'''
         '401':
           description: Unauthorized
         '403':
