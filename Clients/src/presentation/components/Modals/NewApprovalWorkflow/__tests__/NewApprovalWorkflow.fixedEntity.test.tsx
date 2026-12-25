@@ -144,10 +144,11 @@ describe("NewApprovalWorkflow edit", () => {
     );
   });
 
-  it("does not send an approver who is no longer in the organization", async () => {
+  it("does not send an approver or escalation user who is no longer in the organization", async () => {
     const onSuccess = vi.fn();
     const data = initialData();
     data.steps[0].approver_ids = [2, 99];
+    data.steps[0].escalation_user_id = 99;
     renderWithProviders(
       <CreateNewApprovalWorkflow
         isOpen
@@ -163,5 +164,6 @@ describe("NewApprovalWorkflow edit", () => {
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
     expect(onSuccess.mock.calls[0][0].steps[0].approver_ids).toEqual([2]);
+    expect(onSuccess.mock.calls[0][0].steps[0].escalation_user_id).toBeNull();
   });
 });
