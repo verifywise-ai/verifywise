@@ -28,6 +28,7 @@ import {
   type ScoreDistributionTable,
 } from "../../../application/repository/deepEval.repository";
 import EditableText from "../../components/EditableText";
+import Alert from "../../components/Alert";
 import useFormattedDate from "../../../application/hooks/useFormattedDate";
 
 interface BiasAuditDetailProps {
@@ -504,7 +505,10 @@ export default function BiasAuditDetail({ auditId, onBack }: BiasAuditDetailProp
     }
   };
 
+  const [renameFailed, setRenameFailed] = useState(false);
+
   const handleSaveName = async (next: string) => {
+    setRenameFailed(false);
     try {
       await updateBiasAuditName(auditId, next);
       setAudit((prev) =>
@@ -512,6 +516,7 @@ export default function BiasAuditDetail({ auditId, onBack }: BiasAuditDetailProp
       );
     } catch (err) {
       console.error("Failed to update audit name:", err);
+      setRenameFailed(true);
     }
   };
 
@@ -543,6 +548,15 @@ export default function BiasAuditDetail({ auditId, onBack }: BiasAuditDetailProp
 
   return (
     <Box sx={{ p: 3 }}>
+      {renameFailed && (
+        <Alert
+          variant="error"
+          body="Failed to rename the audit"
+          isToast
+          onClick={() => setRenameFailed(false)}
+        />
+      )}
+
       {/* Header */}
       <Stack direction="row" alignItems="center" spacing={2} mb={3}>
         <Box

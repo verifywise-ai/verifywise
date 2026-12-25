@@ -248,12 +248,13 @@ describe("Test DeepEval Repository – Projects", () => {
 describe("Test DeepEval Repository – Datasets", () => {
   it("uploadDataset delegates with all arguments", () => {
     const file = new File([""], "data.csv");
-    uploadDataset(file, "agent", "multi-turn", "org1");
+    uploadDataset(file, "agent", "multi-turn", "org1", "data/uploads/1/data.json");
     expect(mockDatasetsService.uploadDataset).toHaveBeenCalledWith(
       file,
       "agent",
       "multi-turn",
       "org1",
+      "data/uploads/1/data.json",
     );
   });
 

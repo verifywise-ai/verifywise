@@ -10,6 +10,8 @@ export interface DeepEvalScorer {
   type: ScorerType;
   metricKey: string;
   config: Record<string, any>;
+  /** A judge API key is saved; the key itself is never returned */
+  hasApiKey?: boolean;
   enabled: boolean;
   defaultThreshold?: number | null;
   weight?: number | null;

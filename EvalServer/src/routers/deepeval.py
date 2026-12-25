@@ -124,6 +124,25 @@ async def upload_dataset(
         user_id=user_id,
     )
 
+@router.put("/datasets/user")
+async def replace_user_dataset_endpoint(
+    request: Request,
+    dataset: UploadFile = File(...),
+    replace_path: str = Form(),
+    dataset_type: str = Form("chatbot"),
+    turn_type: str = Form("single-turn"),
+    org_id: str = Form(""),
+):
+    """Replace the content of one of the organization's uploaded datasets."""
+    return await upload_deepeval_dataset_controller(
+        dataset=dataset,
+        organization_id=_get_organization_id(request),
+        org_id=org_id,
+        dataset_type=dataset_type,
+        turn_type=turn_type,
+        replace_path=replace_path,
+    )
+
 @router.get("/datasets/list")
 async def list_datasets():
     """

@@ -495,7 +495,7 @@ Manage custom LLM-as-judge scoring functions.
 
 #### `client.scorers.list(org_id=None) -> List[Scorer]`
 
-List saved scorers.
+List saved scorers. The API key of a self-hosted judge is never returned; `hasApiKey` in the response says whether one is saved, and an update that leaves `apiKey` out keeps it while the provider and endpoint URL stay the same.
 
 #### `client.scorers.create(name, provider, model, prompt_template, *, config=None) -> Scorer`
 

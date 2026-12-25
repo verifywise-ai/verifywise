@@ -90,6 +90,7 @@ export const EVALS_EDIT_WRITES: ReadonlyArray<readonly [string, string]> = [
   ["PUT", "scorers/*"],
   ["DELETE", "scorers/*"],
   ["DELETE", "datasets/user"],
+  ["PUT", "datasets/user"],
   ["POST", "models"],
   ["PUT", "models/*"],
   ["DELETE", "models/*"],

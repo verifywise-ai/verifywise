@@ -8,7 +8,7 @@ Shared-schema multi-tenancy: Uses organization_id for tenant isolation.
 
 import sys
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Dict, Any, Optional
 from fastapi import HTTPException, UploadFile
 from fastapi.responses import JSONResponse
@@ -19,7 +19,11 @@ if eval_module_path not in sys.path:
     sys.path.insert(0, eval_module_path)
 
 from database.db import get_db
-from crud.deepeval_datasets import create_user_dataset, list_user_datasets
+from crud.deepeval_datasets import (
+    create_user_dataset,
+    list_user_datasets,
+    replace_user_dataset,
+)
 from crud.deepeval_scorers import (
     list_scorers,
     create_scorer,
@@ -34,6 +38,7 @@ from utils.dataset_paths import (
 )
 from utils.run_custom_scorer import run_custom_scorer
 from utils.scenario_rows import is_scenario_row
+from utils.secret_config import strip_secrets
 
 METRICS = [
     {
@@ -219,6 +224,7 @@ async def upload_deepeval_dataset_controller(
     dataset_type: str = "chatbot",
     turn_type: str = "single-turn",
     user_id: Optional[str] = None,
+    replace_path: Optional[str] = None,
 ) -> JSONResponse:
     """
     Upload a custom dataset JSON file for DeepEval and return a server-relative path
@@ -276,6 +282,16 @@ async def upload_deepeval_dataset_controller(
         uploads_dir = uploads_root / str(organization_id)
         uploads_dir.mkdir(parents=True, exist_ok=True)
 
+        # An edit replaces one of the organization's own uploads, never a built-in
+        old_file = None
+        if replace_path:
+            try:
+                if PurePosixPath(replace_path).parts[:2] != ("data", "uploads"):
+                    raise ValueError(replace_path)
+                old_file = resolve_dataset_path(replace_path, organization_id)
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Invalid dataset path: access denied")
+
         # Use only the original filename, no timestamp prefix
         original_name = dataset.filename.replace("/", "_").replace("\\", "_")
         if original_name.lower().endswith(".json"):
@@ -316,35 +332,42 @@ async def upload_deepeval_dataset_controller(
         # If file exists, add a suffix to both filename and display name
         counter = 1
         final_dataset_name = dataset_name
-        while full_path.exists():
+        while full_path.exists() and full_path.resolve() != old_file:
             filename = f"{original_name}_{counter}.json"
             final_dataset_name = f"{dataset_name} ({counter + 1})"
             full_path = uploads_dir / filename
             counter += 1
 
-        # Save pretty JSON back to disk to ensure UTF-8 and normalized formatting
-        with open(full_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-
         # Return path relative to EvaluationModule for runner consumption
         relative_path = str(Path("data") / "uploads" / str(organization_id) / filename)
-        # Also persist metadata in DB for Datasets tab with clean name and prompt count
+        values = dict(
+            organization_id=organization_id,
+            name=final_dataset_name,
+            path=relative_path,
+            size=len(content_bytes),
+            prompt_count=prompt_count,
+            dataset_type=dataset_type,
+            turn_type=turn_type,
+        )
+        # The file takes its name only once the row is committed, so a failed write
+        # leaves no orphan file and an edited dataset keeps its old content
+        temp_path = full_path.with_name(f"{filename}.tmp")
         try:
+            # Save pretty JSON back to disk to ensure UTF-8 and normalized formatting
+            with open(temp_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
             async with get_db() as db:
-                await create_user_dataset(
-                    organization_id=organization_id,
-                    db=db,
-                    name=final_dataset_name,
-                    path=relative_path,
-                    size=len(content_bytes),
-                    prompt_count=prompt_count,
-                    dataset_type=dataset_type,
-                    turn_type=turn_type,
-                    created_by=user_id,
-                )
+                if replace_path:
+                    if not await replace_user_dataset(db=db, old_path=replace_path, **values):
+                        raise HTTPException(status_code=404, detail="Dataset not found")
+                else:
+                    await create_user_dataset(db=db, created_by=user_id, **values)
                 await db.commit()
-        except Exception:
-            pass
+            temp_path.replace(full_path)
+        finally:
+            temp_path.unlink(missing_ok=True)
+        if old_file and old_file != full_path.resolve():
+            old_file.unlink(missing_ok=True)
 
         return JSONResponse(
             status_code=201,
@@ -361,10 +384,9 @@ async def upload_deepeval_dataset_controller(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Failed to upload dataset: {str(e)}"
-        )
+        # A database error quotes the SQL and its values
+        print(f"Failed to upload dataset: {type(e).__name__}")
+        raise HTTPException(status_code=500, detail="Failed to upload dataset")
 
 
 def _get_evaluation_module_path() -> Path:
@@ -561,6 +583,40 @@ async def delete_user_datasets_controller(organization_id: int, paths: list[str]
 
 # ==================== SCORERS ====================
 
+def _judge_target(config: Dict[str, Any]) -> tuple:
+    """(provider, endpoint URL, API key) of a scorer's judge, merged as the runner merges them."""
+    # The API does not check the type of a saved config
+    config = config if isinstance(config, dict) else {}
+    judge = config.get("judgeModel")
+    judge = judge if isinstance(judge, dict) else {}
+    return (
+        (judge.get("provider") or config.get("provider") or "openai").lower(),
+        judge.get("endpointUrl") or config.get("endpointUrl"),
+        judge.get("apiKey") or config.get("apiKey"),
+    )
+
+
+def _public_scorer(scorer: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The scorer as the API returns it: no judge key, only whether one is saved."""
+    if not scorer:
+        return scorer
+    config = scorer.get("config") or {}
+    return {**scorer, "config": strip_secrets(config), "hasApiKey": bool(_judge_target(config)[2])}
+
+
+def _keep_saved_judge_key(stored: Dict[str, Any], new: Dict[str, Any]) -> None:
+    """
+    The browser never gets the key back, so a config saved without one keeps the stored
+    key, but only for the same provider and URL. An empty "apiKey" removes it.
+    """
+    judge = new.get("judgeModel")
+    target = judge if isinstance(judge, dict) else new
+    provider, url, key = _judge_target(stored)
+    if "apiKey" in target or "apiKey" in new:
+        return
+    if key and _judge_target(new)[:2] == (provider, url):
+        target["apiKey"] = key
+
 async def list_deepeval_scorers_controller(
     organization_id: int,
     org_id: Optional[str] = None,
@@ -571,7 +627,7 @@ async def list_deepeval_scorers_controller(
     try:
         async with get_db() as db:
             items = await list_scorers(organization_id=organization_id, db=db)
-            return JSONResponse(status_code=200, content={"scorers": items})
+            return JSONResponse(status_code=200, content={"scorers": [_public_scorer(s) for s in items]})
     except Exception as e:
         error_str = str(e).lower()
         # If the table doesn't exist yet, return empty list instead of 500 error
@@ -645,11 +701,12 @@ async def create_deepeval_scorer_controller(
         if not created:
             raise HTTPException(status_code=500, detail="Failed to create scorer")
 
-        return JSONResponse(status_code=201, content=created)
+        return JSONResponse(status_code=201, content=_public_scorer(created))
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to create scorer: {e}")
+        print(f"Failed to create scorer: {type(e).__name__}")
+        raise HTTPException(status_code=500, detail="Failed to create scorer")
 
 
 async def update_deepeval_scorer_controller(
@@ -662,7 +719,12 @@ async def update_deepeval_scorer_controller(
     Update an existing scorer definition.
     """
     try:
+        config = payload.get("config")
         async with get_db() as db:
+            if isinstance(config, dict):
+                stored = await get_scorer_by_id(scorer_id=scorer_id, organization_id=organization_id, db=db)
+                if stored:
+                    _keep_saved_judge_key(stored.get("config") or {}, config)
             updated = await update_scorer(
                 scorer_id=scorer_id,
                 organization_id=organization_id,
@@ -670,7 +732,7 @@ async def update_deepeval_scorer_controller(
                 description=payload.get("description"),
                 scorer_type=payload.get("type"),
                 metric_key=payload.get("metricKey"),
-                config=payload.get("config"),
+                config=config,
                 enabled=payload.get("enabled"),
                 default_threshold=payload.get("defaultThreshold"),
                 weight=payload.get("weight"),
@@ -681,11 +743,13 @@ async def update_deepeval_scorer_controller(
         if not updated:
             raise HTTPException(status_code=404, detail="Scorer not found")
 
-        return JSONResponse(status_code=200, content=updated)
+        return JSONResponse(status_code=200, content=_public_scorer(updated))
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to update scorer: {e}")
+        # A database error quotes its parameters, which include the config and its key
+        print(f"Failed to update scorer {scorer_id}: {type(e).__name__}")
+        raise HTTPException(status_code=500, detail="Failed to update scorer")
 
 
 async def delete_deepeval_scorer_controller(
@@ -973,7 +1037,7 @@ async def get_latest_scorer_controller(
     try:
         async with get_db() as db:
             scorer = await get_latest_scorer(organization_id=organization_id, db=db)
-            return JSONResponse(status_code=200, content={"scorer": scorer})
+            return JSONResponse(status_code=200, content={"scorer": _public_scorer(scorer)})
     except Exception as e:
         error_str = str(e).lower()
         if "does not exist" in error_str or "undefined" in error_str or "relation" in error_str:
