@@ -352,17 +352,40 @@ it("does not read off when the database role may not read the setting", async ()
   });
 });
 
-it("keeps the settings row when demo data is deleted while the store is on", async () => {
-  const rows = () =>
-    select(`SELECT 1 FROM ai_gateway_guardrail_settings WHERE organization_id = ${org}`);
+it("resets only the demo's settings when demo data is deleted while the store is on", async () => {
+  const table = "ai_gateway_guardrail_settings";
+  const settings = async () =>
+    (await select<any>(`SELECT * FROM ${table} WHERE organization_id = ${org}`))[0];
   await sequelize.transaction((t) => insertAiGatewayDemoData(org, admin, t));
-  expect(await rows()).toHaveLength(1);
-  expect((await store(true)).status).toBe(200);
+  expect(await settings()).toMatchObject({ log_request_body: true, log_response_body: true });
+  // Not the demo's: the switch, and settings the demo leaves alone.
+  const own = { spend_log_retention_days: 30, raw_prompt_retention_days: 7 };
+  expect((await store(true, own)).status).toBe(200);
+  const written = await entries();
 
   await sequelize.transaction((t) => deleteAiGatewayDemoData(org, t));
-  expect(await isRawPromptStoreOn(org)).toBe(true);
 
-  await store(false);
+  expect(await settings()).toMatchObject({
+    ...own,
+    store_raw_prompts: true,
+    log_request_body: false,
+    log_response_body: false,
+    log_retention_days: 90,
+    pii_on_error: "block",
+    cache_global_enabled: true,
+  });
+  expect(await entries()).toEqual(written);
+
+  // The row is the organization's now, also with the demo's values in it.
+  await store(false, { log_request_body: true, log_response_body: true });
   await sequelize.transaction((t) => deleteAiGatewayDemoData(org, t));
-  expect(await rows()).toHaveLength(0);
+  expect(await settings()).toMatchObject({ ...own, log_request_body: true });
+});
+
+it("deletes the demo's settings while the store is off", async () => {
+  await sequelize.transaction((t) => insertAiGatewayDemoData(org, admin, t));
+  await sequelize.transaction((t) => deleteAiGatewayDemoData(org, t));
+  expect(
+    await select(`SELECT 1 FROM ai_gateway_guardrail_settings WHERE organization_id = ${org}`),
+  ).toEqual([]);
 });

@@ -34,6 +34,10 @@ const db = {
   saved: false,
   readFails: false,
   lockFree: true,
+  /** No connection for the lock. */
+  beginFails: false,
+  /** Opened for the lock. */
+  connections: 0,
   /** Value found by the second read, once the lock is held. */
   savedUnderLock: undefined as boolean | undefined,
   holders: [] as { id: number; name: string }[],
@@ -55,8 +59,12 @@ jest.mock("../../database/db", () => {
   return {
     sequelize: {
       transaction: async (work?: (t: unknown) => Promise<unknown>) => {
+        if (!work) {
+          db.connections++;
+          if (db.beginFails) throw new Error("no connection");
+          return begin();
+        }
         const t = begin();
-        if (!work) return t;
         try {
           const result = await work(t);
           await t.commit();
@@ -125,6 +133,8 @@ beforeEach(() => {
     saved: false,
     readFails: false,
     lockFree: true,
+    beginFails: false,
+    connections: 0,
     savedUnderLock: undefined,
     holders: [],
     holdersFail: false,
@@ -264,6 +274,66 @@ describe("nothing is saved", () => {
     expect(answer.body.detail.code).toBe("raw_prompt_store_busy");
     expect(entries()).toEqual([]);
     expect(sentBodies()).toEqual([]);
+  });
+});
+
+describe("switches at the same time", () => {
+  const busy = { status: 409, body: { detail: { code: "raw_prompt_store_busy" } } };
+  /** Two switches the gateway has not answered yet. */
+  async function twoRunning() {
+    const answers: ((saved: boolean) => void)[] = [];
+    m(aiGatewayRequest).mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          answers.push((saved) =>
+            saved
+              ? resolve({ settings: { store_raw_prompts: true }, previous_retention: {} })
+              : reject(new Error("timeout")),
+          );
+        }),
+    );
+    const running = [put({ store_raw_prompts: true }), put({ store_raw_prompts: true })];
+    while (answers.length < 2) await new Promise((resolve) => setImmediate(resolve));
+    return { answers, running };
+  }
+
+  it("are two at most, and a third takes no connection", async () => {
+    const { answers, running } = await twoRunning();
+    expect(await put({ store_raw_prompts: true })).toMatchObject(busy);
+    expect(db.connections).toBe(2);
+
+    // Saves that change nothing about the switch are not counted.
+    m(aiGatewayRequest).mockResolvedValue({ settings: {}, previous_retention: {} });
+    expect((await put({ store_raw_prompts: false, log_request_body: true })).status).toBe(200);
+
+    answers.forEach((answer) => answer(true));
+    expect((await Promise.all(running)).map((answer) => answer.status)).toEqual([200, 200]);
+  });
+
+  it("make room again however they end", async () => {
+    const both = () =>
+      Promise.all([put({ store_raw_prompts: true }), put({ store_raw_prompts: true })]);
+
+    const { answers, running } = await twoRunning();
+    answers.forEach((answer) => answer(false));
+    expect((await Promise.all(running)).map((answer) => answer.status)).toEqual([502, 502]);
+
+    db.beginFails = true;
+    for (const answer of await both()) expect(answer).not.toMatchObject(busy);
+    db.beginFails = false;
+
+    db.lockFree = false;
+    await both();
+    db.lockFree = true;
+
+    m(appendToAuditLedger).mockResolvedValue(false);
+    for (const answer of await both()) expect(answer).not.toMatchObject(busy);
+
+    m(appendToAuditLedger).mockResolvedValue(true);
+    const next = await twoRunning();
+    expect(await put({ store_raw_prompts: true })).toMatchObject(busy);
+    next.answers.forEach((answer) => answer(true));
+    expect((await Promise.all(next.running)).map((answer) => answer.status)).toEqual([200, 200]);
   });
 });
 

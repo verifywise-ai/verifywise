@@ -32,9 +32,24 @@ export interface RawPromptStoreChange {
   on: boolean;
 }
 
+/**
+ * Switches one backend process carries out at a time, for all organizations.
+ * Each keeps a database connection until the gateway has answered.
+ */
+const MAX_SWITCHES = 2;
+let switches = 0;
+
 /** A change that was refused before anything was saved. */
 function refusal(statusCode: number, code: string, message: string, cause?: unknown) {
   return new CustomException(message, { statusCode, code, cause: cause as Error });
+}
+
+function busy() {
+  return refusal(
+    409,
+    "raw_prompt_store_busy",
+    "Another change of the restricted prompt store is being saved. Try again in a moment",
+  );
 }
 
 async function savedState(organizationId: number, transaction?: Transaction): Promise<boolean> {
@@ -81,6 +96,20 @@ export async function saveWithRawPromptStore<
     );
   }
 
+  if (switches >= MAX_SWITCHES) throw busy();
+  switches++;
+  try {
+    return await switchStore(change, save);
+  } finally {
+    switches--;
+  }
+}
+
+async function switchStore<T extends { settings?: { store_raw_prompts?: unknown } }>(
+  change: RawPromptStoreChange,
+  save: (withSwitch: boolean) => Promise<T>,
+): Promise<{ saved: T; ignored: boolean }> {
+  const { organizationId, on } = change;
   // One change at a time per organization, from the entry to the end of the
   // save, or the last entry could differ from the last save. Held on its own
   // connection, because the entry has to be committed before the save. Not
@@ -93,11 +122,7 @@ export async function saveWithRawPromptStore<
       { replacements: { organizationId }, type: QueryTypes.SELECT, transaction: lock },
     );
     if (!locked) {
-      throw refusal(
-        409,
-        "raw_prompt_store_busy",
-        "Another change of the restricted prompt store is being saved. Try again in a moment",
-      );
+      throw busy();
     }
     if ((await savedState(organizationId, lock)) === on) {
       return { saved: await save(false), ignored: false };
