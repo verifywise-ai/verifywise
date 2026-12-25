@@ -581,7 +581,7 @@ async def _handle_completion(
         # Fallback — don't cache fallback responses against original endpoint
         if endpoint.get("fallback_endpoint_id") and _depth < MAX_FALLBACK_DEPTH:
             fallback = await resolve_endpoint_by_id(org_id, endpoint["fallback_endpoint_id"])
-            if fallback:
+            if fallback and _key_may_use(vk, fallback):
                 logger.info(f"Falling back to {fallback['slug']} (depth {_depth + 1})")
                 return await _handle_completion(
                     org_id, vk, fallback, messages, kwargs, 0, time.time(), _depth + 1,
@@ -604,6 +604,19 @@ async def _handle_completion(
                 agent_run_id=agent_run_id, stored_request=stored_request,
             )
         raise
+
+
+def _key_may_use(vk: dict, endpoint: dict) -> bool:
+    """The key's endpoint, model and provider rules, for a fallback endpoint."""
+    allowed = vk.get("allowed_endpoint_ids") or []
+    if allowed and endpoint["id"] not in allowed:
+        return False
+    try:
+        enforce_model_provider_acls(vk, endpoint)
+    except ValueError as e:
+        logger.info(f"Fallback {endpoint['slug']} not used: {e}")
+        return False
+    return True
 
 
 def _streamed_text(content: list[str], tool_calls: dict[int, dict]) -> str:

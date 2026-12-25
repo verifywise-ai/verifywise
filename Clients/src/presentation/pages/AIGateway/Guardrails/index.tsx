@@ -228,7 +228,7 @@ const GUARDRAIL_CATALOG: CatalogItem[] = [
     config: { entities: { TR_TCKN: "block" }, score_thresholds: { ALL: 0.8 }, language: "en" },
     compliance: ["KVKK"],
     method: "Presidio NLP",
-    detects: ["TC: 12345678901"],
+    detects: ["TC: 10000000146"],
   },
 
   // ── Content Safety ─────────────────────────────────────────────────

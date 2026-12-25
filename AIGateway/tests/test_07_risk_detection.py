@@ -6,9 +6,9 @@ import pytest
 
 def test_get_risk_settings(api):
     """Get risk settings — should return all 8 conditions with defaults."""
-    res = api.get("/risk-settings")
+    res = api.get("/risk/settings")
     assert res.status_code == 200
-    settings = res.json()["data"]
+    settings = res.json()["settings"]
     assert len(settings) == 8
     condition_ids = [s["condition_id"] for s in settings]
     assert "pii_exposure" in condition_ids
@@ -23,7 +23,7 @@ def test_get_risk_settings(api):
 
 def test_update_risk_setting(api):
     """Update a condition threshold."""
-    res = api.put("/risk-settings/pii_exposure", json={
+    res = api.put("/risk/settings/pii_exposure", json={
         "is_enabled": True,
         "threshold": {"count": 50, "period_days": 14},
     })
@@ -32,11 +32,11 @@ def test_update_risk_setting(api):
 
 def test_toggle_risk_condition(api):
     """Disable and re-enable a condition."""
-    res = api.put("/risk-settings/provider_concentration", json={
+    res = api.put("/risk/settings/provider_concentration", json={
         "is_enabled": False,
     })
     assert res.status_code == 200
-    res = api.put("/risk-settings/provider_concentration", json={
+    res = api.put("/risk/settings/provider_concentration", json={
         "is_enabled": True,
     })
     assert res.status_code == 200
@@ -44,22 +44,21 @@ def test_toggle_risk_condition(api):
 
 def test_run_manual_detection(api):
     """Run manual risk detection — should return count."""
-    res = api.post("/risk-suggestions/detect")
+    res = api.post("/risk/detect")
     assert res.status_code == 200
-    data = res.json()["data"]
-    assert "new_suggestions" in data
+    assert "new_suggestions" in res.json()
 
 
 def test_get_risk_suggestions(api):
     """Get risk suggestions — should return a list."""
-    res = api.get("/risk-suggestions")
+    res = api.get("/risk/suggestions")
     assert res.status_code == 200
-    assert isinstance(res.json()["data"], list)
+    assert isinstance(res.json()["suggestions"], list)
 
 
 def test_get_risk_suggestions_filtered(api):
     """Get risk suggestions filtered by status."""
-    res = api.get("/risk-suggestions?status=pending")
+    res = api.get("/risk/suggestions?status=pending")
     assert res.status_code == 200
-    for s in res.json()["data"]:
+    for s in res.json()["suggestions"]:
         assert s["status"] == "pending"

@@ -211,7 +211,8 @@ Two Claude Code hooks point at the same script:
 
 Env: `VW_GATEWAY_URL`, `VW_AGENT_KEY` (sk-mcp-*), `VW_FAIL_MODE` (open|closed, default open —
 for gateway-unreachable and rate_limited), `VW_TIMEOUT`, `VW_APPROVAL_WAIT`,
-`VW_APPROVAL_FAIL_MODE` (default closed).
+`VW_APPROVAL_FAIL_MODE` (default closed). HTTP 401/403 (the agent key is rejected), on the
+hook call or while polling an approval, is always a deny, whatever the fail modes say.
 
 ## Adapters: Python SDK (`sdks/python/verifywise-agent-control/`)
 

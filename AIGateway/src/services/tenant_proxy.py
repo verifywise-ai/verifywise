@@ -62,6 +62,11 @@ def _provider_error_detail(endpoint: dict, error: Exception) -> str:
 
 # ─── Endpoint Resolution ─────────────────────────────────────────────────────
 
+def _role_may_use(role_id: Optional[int], endpoint) -> bool:
+    """An empty or NULL allowed_role_ids is open to every role."""
+    return not endpoint.get("allowed_role_ids") or role_id in endpoint["allowed_role_ids"]
+
+
 async def resolve_endpoint(
     organization_id: int,
     endpoint_slug: str,
@@ -93,14 +98,11 @@ async def resolve_endpoint(
     if not row["key_is_active"]:
         raise HTTPException(status_code=400, detail=f"API key is inactive for endpoint: {endpoint_slug}")
 
-    # Role-based access
-    allowed_roles = row["allowed_role_ids"]
-    if allowed_roles and len(allowed_roles) > 0:
-        if not role_id or role_id not in allowed_roles:
-            raise HTTPException(
-                status_code=403,
-                detail=f"Your role does not have access to endpoint: {endpoint_slug}",
-            )
+    if not _role_may_use(role_id, row):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Your role does not have access to endpoint: {endpoint_slug}",
+        )
 
     try:
         return {**dict(row), **provider_access(row)}
@@ -197,13 +199,13 @@ async def _resolve_prompt_by_label(
         # Try label first
         result = await db.execute(
             text("""
-                SELECT pv.id, pv.version, pv.content, pv.model_override
+                SELECT pv.id, pv.version, pv.content, pv.model AS model_override
                 FROM ai_gateway_prompt_labels pl
                 JOIN ai_gateway_prompt_versions pv
-                    ON pv.prompt_id = pl.prompt_id AND pv.version = pl.version
+                    ON pv.prompt_id = pl.prompt_id AND pv.id = pl.version_id
                 WHERE pl.prompt_id = :prompt_id
                   AND pl.organization_id = :org_id
-                  AND pl.label = :label
+                  AND pl.label_name = :label
             """),
             {"prompt_id": prompt_id, "org_id": organization_id, "label": label},
         )
@@ -217,11 +219,11 @@ async def _resolve_prompt_by_label(
         # Fallback to published version
         result = await db.execute(
             text("""
-                SELECT id, version, content, model_override
+                SELECT id, version, content, model AS model_override
                 FROM ai_gateway_prompt_versions
                 WHERE prompt_id = :prompt_id
                   AND organization_id = :org_id
-                  AND is_published = true
+                  AND status = 'published'
                 ORDER BY version DESC LIMIT 1
             """),
             {"prompt_id": prompt_id, "org_id": organization_id},
@@ -255,7 +257,7 @@ async def _resolve_prompt_references(
                         SELECT pv.content
                         FROM ai_gateway_prompts p
                         JOIN ai_gateway_prompt_versions pv
-                            ON pv.prompt_id = p.id AND pv.is_published = true
+                            ON pv.prompt_id = p.id AND pv.status = 'published'
                         WHERE p.organization_id = :org_id AND p.slug = :slug
                         ORDER BY pv.version DESC LIMIT 1
                     """),
@@ -555,7 +557,7 @@ async def tenant_chat_completion(
             fallback = await resolve_endpoint_by_id(
                 organization_id, endpoint["fallback_endpoint_id"]
             )
-            if fallback:
+            if fallback and _role_may_use(role_id, fallback):
                 logger.info(
                     f"Falling back from {endpoint_slug} to {fallback['slug']} "
                     f"(depth {_fallback_depth + 1}/{MAX_FALLBACK_DEPTH})"
@@ -732,7 +734,7 @@ async def tenant_stream_completion(
             fallback = await resolve_endpoint_by_id(
                 organization_id, endpoint["fallback_endpoint_id"]
             )
-            if fallback:
+            if fallback and _role_may_use(role_id, fallback):
                 logger.info(
                     f"Stream falling back from {endpoint_slug} to {fallback['slug']} "
                     f"(depth {_fallback_depth + 1}/{MAX_FALLBACK_DEPTH})"

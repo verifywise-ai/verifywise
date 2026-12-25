@@ -166,6 +166,14 @@ const SEVERITY_COLORS: Record<string, string> = {
   low: vwPalette.riskMark.low,
 };
 
+/** Typed text as a number, or NaN ("1,000" can mean one or a thousand). Stored values pass as they are. */
+function thresholdNumber(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const typed = value.trim();
+  const number = Number(/^\d+,\d{1,2}$/.test(typed) ? typed.replace(",", ".") : typed);
+  return typed !== "" && number >= 0 && Number.isFinite(number) ? number : NaN;
+}
+
 /** Metadata for each risk condition — description + human-readable threshold labels */
 const CONDITION_META: Record<
   string,
@@ -580,18 +588,30 @@ export default function AIGatewaySettingsPage() {
     setRiskSettings((prev) =>
       prev.map((s) =>
         s.condition_id === conditionId
-          ? { ...s, threshold: { ...s.threshold, [key]: Number(value) || 0 } }
+          ? // Kept as typed until saved, so a decimal point survives.
+            { ...s, threshold: { ...s.threshold, [key]: value } }
           : s,
       ),
     );
     setRiskSettingsDirty(true);
   };
 
+  const hasBadThreshold = riskSettings.some((s) =>
+    Object.values(s.threshold).some((value) => Number.isNaN(thresholdNumber(value))),
+  );
+
   const handleSaveRiskSettings = async () => {
     setRiskSettingsSaving(true);
+    const toSave = riskSettings.map((s) => ({
+      ...s,
+      threshold: Object.fromEntries(
+        Object.entries(s.threshold).map(([key, value]) => [key, thresholdNumber(value)]),
+      ),
+    }));
+    setRiskSettings(toSave);
     try {
       await Promise.all(
-        riskSettings.map((s) =>
+        toSave.map((s) =>
           apiServices.put(`/ai-gateway/risk/settings/${s.condition_id}`, {
             is_enabled: s.is_enabled,
             threshold: s.threshold,
@@ -613,10 +633,13 @@ export default function AIGatewaySettingsPage() {
     try {
       const res = await apiServices.post<Record<string, any>>("/ai-gateway/risk/detect");
       const count = res?.data?.new_suggestions_count ?? res?.data?.data?.new_suggestions ?? 0;
+      const failed = res?.data?.results?.some((r: { error?: string }) => r.error);
       setDetectResult(
-        count > 0
-          ? `${count} new suggestion${count > 1 ? "s" : ""} found`
-          : "No new risks detected",
+        failed
+          ? "Some risk conditions could not be checked"
+          : count > 0
+            ? `${count} new suggestion${count > 1 ? "s" : ""} found`
+            : "No new risks detected",
       );
       await loadRiskData();
       setTimeout(() => setDetectResult(""), 5000);
@@ -1279,7 +1302,12 @@ export default function AIGatewaySettingsPage() {
                         <CustomizableButton
                           text={riskSettingsSaving ? "Saving..." : "Save settings"}
                           onClick={handleSaveRiskSettings}
-                          isDisabled={riskSettingsSaving || !riskSettingsDirty || !canManageRisks}
+                          isDisabled={
+                            riskSettingsSaving ||
+                            !riskSettingsDirty ||
+                            !canManageRisks ||
+                            hasBadThreshold
+                          }
                         />
                       </Stack>
                     </Stack>
@@ -1338,6 +1366,17 @@ export default function AIGatewaySettingsPage() {
                                         )}
                                         onChange={(e) =>
                                           handleThresholdChange(s.condition_id, key, e.target.value)
+                                        }
+                                        error={
+                                          Number.isNaN(
+                                            thresholdNumber(
+                                              s.threshold[key] ?? s.default_threshold[key],
+                                            ),
+                                          )
+                                            ? fill(t("Enter a number of at least {min}"), {
+                                                min: 0,
+                                              })
+                                            : undefined
                                         }
                                         sx={{ minWidth: "unset", width: "100%" }}
                                       />

@@ -35,7 +35,7 @@ export const guardrailsContent: ArticleContent = {
         { entity: 'Credit card', example: '4111-1111-1111-1111', coverage: 'Visa, Mastercard, Amex' },
         { entity: 'Person name', example: 'John Smith', coverage: 'English names (NLP-based)' },
         { entity: 'IBAN', example: 'DE89370400440532013000', coverage: 'All countries' },
-        { entity: 'Turkish TCKN', example: '10000000146', coverage: '11-digit number not starting with 0 (no checksum). Detection currently scores below the rule threshold, so TCKN rules do not trigger.' },
+        { entity: 'Turkish TCKN', example: '10000000146', coverage: '11-digit number not starting with 0. A number with valid check digits gets the full score. One that fails the check is caught only by rules with a threshold of 0.6 or lower.' },
         { entity: 'EU phone', example: '+33 1 42 68 53 00', coverage: 'FR, DE, UK, TR and more' },
         { entity: 'US SSN', example: '536-22-1234', coverage: 'Standard format (well-known sample numbers such as 123-45-6789 are ignored)' },
         { entity: 'IP address', example: '192.168.1.1', coverage: 'IPv4 and IPv6' },

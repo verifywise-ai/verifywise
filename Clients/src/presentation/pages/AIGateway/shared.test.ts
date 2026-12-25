@@ -686,11 +686,13 @@ describe("AIGateway shared utilities", () => {
         text: async () => "Bad request",
       }) as any;
 
+      const onDelta = vi.fn();
       const result = await streamPromptTest({
         endpointSlug: "e",
         messages: [],
-        onDelta: vi.fn(),
+        onDelta,
       });
+      expect(onDelta).toHaveBeenCalledWith("Error: Bad request");
       expect(result.content).toBe("Error: Bad request");
       expect(result.tokens).toBe(0);
       expect(result.cost).toBe(0);

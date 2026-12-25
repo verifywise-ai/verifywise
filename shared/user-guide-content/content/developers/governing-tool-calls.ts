@@ -49,6 +49,7 @@ export const governingToolCallsContent: ArticleContent = {
     { type: 'heading', id: 'failures', level: 2, text: 'Failures and fail-modes' },
     { type: 'bullet-list', items: [
       { bold: 'Gateway unreachable', text: 'With VW_FAIL_MODE=open (the default) the call runs anyway, so an outage never blocks your agent. Set it to closed to block instead.' },
+      { bold: 'Agent key rejected', text: 'A revoked, expired or invalid key (HTTP 401 or 403) always blocks the call, whatever VW_FAIL_MODE says.' },
       { bold: 'Approval timed out', text: 'Controlled by VW_APPROVAL_FAIL_MODE (default closed, which blocks). Set it to open to allow on timeout.' },
       { bold: 'Rate limited', text: 'Follows VW_FAIL_MODE. The call is an infra outcome, not a policy block.' },
     ]},
