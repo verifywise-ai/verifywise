@@ -24,7 +24,7 @@ approval_workflows
 ├── workflow_title (VARCHAR(255))
 ├── entity_type (VARCHAR(50), values from EntityType enum)
 ├── description (TEXT)
-├── created_by (FK → users)
+├── created_by (FK → users, NULL once the account is deleted)
 ├── is_active (BOOLEAN, default: true)
 ├── created_at (TIMESTAMP)
 └── updated_at (TIMESTAMP)
@@ -69,7 +69,7 @@ approval_requests
 ├── entity_type (VARCHAR(50), values from EntityType enum)
 ├── entity_data (JSONB) -- Snapshot at request time
 ├── status (ENUM)
-├── requested_by (FK → users)
+├── requested_by (FK → users, NULL once the account is deleted)
 ├── current_step (INTEGER)
 ├── created_at (TIMESTAMP)
 └── updated_at (TIMESTAMP)
@@ -96,7 +96,7 @@ approval_request_steps
 approval_request_step_approvals
 ├── id (PK, SERIAL)
 ├── request_step_id (FK → approval_request_steps)
-├── approver_id (FK → users)
+├── approver_id (FK → users, NULL once the account is deleted)
 ├── approval_result (ENUM)
 ├── comments (TEXT)
 ├── approved_at (TIMESTAMP)
@@ -487,6 +487,10 @@ The requester is notified after the commit. Up to v2.6.8 the third UPDATE
 wrote `status` and `date_responded`, which are not columns of
 `approval_request_step_approvals`, so the rejection failed and a deleted file
 left its request `Pending`. It now writes `approval_result` and `approved_at`.
+
+## Deleted accounts
+
+Deleting an account keeps the workflows it created, the requests it made and the votes it cast; the user reference becomes NULL, and the request timeline shows "Former user". Its undecided votes are removed, as an approver who is gone cannot cast them. A pending request without a requester can still be approved, rejected or overridden, and no requester notification is sent. A pending AI action request is rejected instead, because the action runs as its requester. A workflow gate the person started stays pending, as it does not act for them and its run waits for the decision.
 
 ## Framework Auto-Creation
 

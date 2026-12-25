@@ -206,7 +206,7 @@ const getApprovalContext = async (
        (SELECT COUNT(*) FROM approval_workflow_steps WHERE organization_id = ar.organization_id AND workflow_id = ar.workflow_id) as total_steps,
        ar.request_name as use_case_name
      FROM approval_requests ar
-     INNER JOIN users u ON ar.requested_by = u.id
+     LEFT JOIN users u ON ar.requested_by = u.id
      INNER JOIN approval_workflows aw ON ar.workflow_id = aw.id AND aw.organization_id = ar.organization_id
      WHERE ar.organization_id = :organizationId AND ar.id = :requestId`,
     {

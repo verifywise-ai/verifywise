@@ -605,7 +605,7 @@ export const getApprovalRequestByIdQuery = async (
       ? await sequelize.query(
           `SELECT arsa.*, u.name, u.surname, u.email
            FROM approval_request_step_approvals arsa
-           JOIN users u ON arsa.approver_id = u.id
+           LEFT JOIN users u ON arsa.approver_id = u.id
            WHERE arsa.organization_id = :organizationId
              AND arsa.request_step_id IN (:stepIds)`,
           {

@@ -549,7 +549,10 @@ export async function approveRequest(req: Request, res: Response): Promise<any> 
                 { type: notificationInfo.entityType, id: notificationInfo.entityId },
               );
             }
-          } else if (notificationInfo.type === "requester_approved") {
+          } else if (
+            notificationInfo.type === "requester_approved" &&
+            notificationInfo.requesterId
+          ) {
             // Notify requester that request is fully approved
             const [totalSteps] = await sequelize.query<{ count: string }>(
               `SELECT COUNT(*) as count FROM approval_request_steps WHERE organization_id = :organizationId AND request_id = :requestId`,
@@ -569,7 +572,7 @@ export async function approveRequest(req: Request, res: Response): Promise<any> 
 
             await notifyApprovalComplete(
               organizationId,
-              notificationInfo.requesterId!,
+              notificationInfo.requesterId,
               {
                 id: requestId,
                 name: notificationInfo.requestName,
@@ -681,7 +684,7 @@ export async function rejectRequest(req: Request, res: Response): Promise<any> {
     );
 
     // Send rejection notification to requester (async, don't block response)
-    if (notificationInfo && notificationInfo.type === "requester_rejected") {
+    if (notificationInfo?.type === "requester_rejected" && notificationInfo.requesterId) {
       (async () => {
         try {
           const baseUrl = frontendBaseUrl();

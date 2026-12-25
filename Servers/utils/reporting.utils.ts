@@ -114,7 +114,7 @@ export const getGeneratedReportsQuery = async (
       u.surname AS uploader_surname
     FROM files report
     JOIN projects p ON report.project_id = p.id AND p.organization_id = :organizationId
-    JOIN users u ON report.uploaded_by = u.id`,
+    LEFT JOIN users u ON report.uploaded_by = u.id`,
   ];
 
   const whereConditions = [
