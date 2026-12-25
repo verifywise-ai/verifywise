@@ -82,9 +82,9 @@ export interface ThresholdEvaluation {
  * Is a threshold a breach for `value`? Deterministic, side-effect-free.
  *
  *   gt      → value >  value_num
- *   gte     → value >= value_num
+ *   gte     → value <  value_num   (a floor: the value must be at least value_num)
  *   lt      → value <  value_num
- *   lte     → value <= value_num
+ *   lte     → value >  value_num   (a ceiling: the value must be at most value_num)
  *   outside → value <  value_lo  OR  value > value_hi   (breach when OUTSIDE the band)
  *
  * The DB CHECK constraint already guarantees value_num (scalar ops) or a valid
@@ -101,11 +101,11 @@ export function evaluateThreshold(
     case MrmThresholdOp.GT:
       return t.value_num !== null && value > t.value_num;
     case MrmThresholdOp.GTE:
-      return t.value_num !== null && value >= t.value_num;
+      return t.value_num !== null && value < t.value_num;
     case MrmThresholdOp.LT:
       return t.value_num !== null && value < t.value_num;
     case MrmThresholdOp.LTE:
-      return t.value_num !== null && value <= t.value_num;
+      return t.value_num !== null && value > t.value_num;
     case MrmThresholdOp.OUTSIDE:
       return (
         t.value_lo !== null && t.value_hi !== null && (value < t.value_lo || value > t.value_hi)
@@ -548,11 +548,12 @@ export const getBreachNotificationRecipientsQuery = async (
   modelInventoryId: number,
 ): Promise<number[]> => {
   const rows = (await sequelize.query(
-    `SELECT DISTINCT user_id FROM mrm_model_roles
-      WHERE organization_id = :organizationId
-        AND model_inventory_id = :modelInventoryId
-        AND user_id IS NOT NULL
-        AND role IN ('owner', 'validator', 'approver')`,
+    `SELECT DISTINCT r.user_id FROM mrm_model_roles r
+       JOIN organization_members om
+         ON om.user_id = r.user_id AND om.organization_id = :organizationId
+      WHERE r.organization_id = :organizationId
+        AND r.model_inventory_id = :modelInventoryId
+        AND r.role IN ('owner', 'validator', 'approver')`,
     {
       replacements: { organizationId, modelInventoryId },
       type: QueryTypes.SELECT,

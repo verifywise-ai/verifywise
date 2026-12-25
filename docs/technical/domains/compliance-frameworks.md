@@ -99,6 +99,8 @@ Hidden rows are not changed, and task links remain on them. A re-run copies noth
 
 ### ISO 42001 / ISO 27001
 
+Removing a framework deletes the use case's evidence files of that framework, but keeps a file that is also linked to something of another kind. NIST AI RMF uploads share ISO 27001's "Main clauses group" label, so removing ISO 27001 deletes a file of that group only when ISO 27001 links it.
+
 ```
 Clauses (4-10)
 └── SubClauses

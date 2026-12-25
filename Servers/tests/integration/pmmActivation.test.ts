@@ -325,9 +325,14 @@ describe("post-market monitoring activation", () => {
     );
     const otherProject = await createTestProject(owner.orgId, owner.userId);
     const foreignContact = await createPMMConfigQuery(
-      { project_id: otherProject, escalation_contact_id: attacker.userId },
+      { project_id: otherProject },
       owner.userId,
       owner.orgId,
+    );
+    // A contact stored before writes checked membership.
+    await sequelize.query(
+      `UPDATE post_market_monitoring_configs SET escalation_contact_id = :userId WHERE id = :id`,
+      { replacements: { userId: attacker.userId, id: foreignContact.id } },
     );
 
     expect((await getPMMEscalationContactQuery(ours.id!, owner.orgId))?.id).toBe(owner.userId);

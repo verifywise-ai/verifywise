@@ -96,7 +96,7 @@ export const postMarketMonitoringContent: ArticleContent = {
         { key: 'default', label: 'Default', width: '25%' },
       ],
       rows: [
-        { setting: 'Frequency', description: 'How many days the stakeholder has to complete a cycle. The due date is the start date plus this number of days, or the cycle\'s creation date plus this number when no start date is set. A new cycle opens at the next notification time after the previous one is submitted. The unit is always days.', default: '30 days' },
+        { setting: 'Frequency', description: 'How many days the stakeholder has to complete a cycle. The first cycle\'s due date is the start date plus this number of days. Later cycles, and a first cycle with no start date or a period that is already over, are due this many days after they open. A new cycle opens at the next notification time after the previous one is submitted. The unit is always days.', default: '30 days' },
         { setting: 'Start date', description: 'The earliest date the first cycle can open. If left blank, the first cycle opens at the next notification time.', default: 'None' },
         { setting: 'Notification time', description: 'Hour of the day (00:00 through 23:00), in the server\'s time zone, when new cycles open.', default: '09:00' },
         { setting: 'Reminder after', description: 'How many days before the due date to send a reminder email to the stakeholder.', default: '3 days' },
@@ -283,7 +283,7 @@ export const postMarketMonitoringContent: ArticleContent = {
       items: [
         { text: 'Is there already an active cycle? If yes, skip.' },
         { text: 'Has the start date passed (or is there no start date set)? If yes, create a new cycle.' },
-        { text: 'The due date is calculated by adding the frequency value to the start date (or current date if no start date).' },
+        { text: 'The first cycle\'s due date is the start date plus the frequency. Later cycles, and a first cycle with no start date or a period that is already over, count from the current date.' },
         { text: 'The cycle gets assigned to the first team member of the use case, or to the use case owner if it has no team members.' },
       ],
     },

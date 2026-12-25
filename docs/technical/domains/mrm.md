@@ -79,12 +79,19 @@ threshold breaches, a breaching one wins regardless of specificity (SR 11-7 fail
 loose specific threshold can never mask a catch-all breach). `no_threshold` is a first-class
 recorded status. Client-supplied verdicts are never trusted.
 
+`op` follows the shape picked on screen: `gte` is a floor (breach below `value_num`), `lte` a
+ceiling (breach above it), `gt` breaches above and `lt` below. A value equal to the limit passes.
+
 **Revalidation** (`utils/mrmRevalidation.utils.ts`) — one `triggerRevalidation` util that 4
 sources call (breach / material-change / tier-increase / scheduled). One open validation per
 model; a second trigger **annotates** the open task (no duplicate) and every firing writes an
 event. Race-safe: a **SAVEPOINT** around the create means a concurrent-trigger unique
 violation re-resolves to the annotate path (without it the aborted transaction loses the audit
 event). Scheduled sweep = BullMQ daily job (`services/automations/actions/mrmRevalidationSweep.ts`).
+
+**People** — a role holder, validator or finding owner must be a member of the organization (400
+otherwise; checked for a new person only, so a stored one who has left does not block other
+edits). Alerts, auto-findings and revalidation tasks use members only.
 
 **Periodic review scheduling.** Sign-off (`signoffValidationQuery` in `utils/mrm.utils.ts`)
 reads the model's `mrm_tier` in the same transaction and writes `mrm_validations.next_due` with

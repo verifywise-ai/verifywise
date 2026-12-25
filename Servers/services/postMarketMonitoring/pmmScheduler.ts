@@ -143,12 +143,16 @@ async function createNewCycle(
     const latestCycleNumber = await getLatestCycleNumberQuery(config.id!, organizationId);
     const nextCycleNumber = latestCycleNumber + 1;
 
-    // Calculate due date
-    const dueDate = calculateNextDueDate(
-      config.frequency_value,
-      config.frequency_unit,
-      config.start_date,
+    // The first cycle counts from the start date, unless that would leave it already overdue.
+    const { frequency_value, frequency_unit, start_date } = config;
+    let dueDate = calculateNextDueDate(
+      frequency_value,
+      frequency_unit,
+      latestCycleNumber === 0 ? start_date : undefined,
     );
+    if (dueDate <= new Date()) {
+      dueDate = calculateNextDueDate(frequency_value, frequency_unit);
+    }
 
     // Get stakeholder
     const stakeholder = await getAssignedStakeholderQuery(config.project_id, organizationId);

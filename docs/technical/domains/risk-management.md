@@ -365,6 +365,10 @@ Score = (4 × 1) + (4 × 3) = 4 + 12 = 16
 Result: High risk
 ```
 
+### Portfolio snapshots
+
+`recordPortfolioSnapshot` keeps one row per day for the organization (`project_id` NULL) and one per use case, updating it on later changes that day. Two partial unique indexes on `risk_portfolio_snapshots` enforce this.
+
 ## Risk-Control Linking
 
 The real control links are the junction tables below. `controls_mapping` on the risk row is a free-text legacy field that the risk form does not set. The risk table's Controls column does not show it: its "View controls" link opens the linked controls, so the column is not sortable, and the risk register export has no controls column.

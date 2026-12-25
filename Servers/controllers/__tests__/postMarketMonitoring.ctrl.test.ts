@@ -1239,7 +1239,7 @@ describe("postMarketMonitoring.ctrl", () => {
 
     it("should return 200 on success", async () => {
       mockGetCycleById.mockResolvedValue({ id: 1 });
-      mockSequelizeQuery.mockResolvedValue([[]]);
+      mockSequelizeQuery.mockResolvedValueOnce([{ user_id: 2 }]).mockResolvedValue([[]]);
       const req = createReq({ params: { cycleId: "1" }, body: { stakeholder_id: 2 } });
       const res = createRes();
       await reassignStakeholder(req, res);

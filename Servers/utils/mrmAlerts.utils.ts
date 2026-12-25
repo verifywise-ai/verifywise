@@ -28,9 +28,11 @@ import { frontendBaseUrl } from "./frontendUrl.utils";
 /** Org-wide extra alert recipients (mrm_alert_recipients), sorted by user id. */
 export const getAlertExtraRecipientsQuery = async (organizationId: number): Promise<number[]> => {
   const rows = (await sequelize.query(
-    `SELECT user_id FROM mrm_alert_recipients
-      WHERE organization_id = :organizationId
-      ORDER BY user_id ASC`,
+    `SELECT r.user_id FROM mrm_alert_recipients r
+       JOIN organization_members om
+         ON om.user_id = r.user_id AND om.organization_id = :organizationId
+      WHERE r.organization_id = :organizationId
+      ORDER BY r.user_id ASC`,
     { replacements: { organizationId }, type: QueryTypes.SELECT },
   )) as { user_id: number }[];
   return rows.map((r) => r.user_id);
@@ -108,12 +110,13 @@ const getModelOwnerUserIdQuery = async (
   transaction?: Transaction,
 ): Promise<number | null> => {
   const rows = (await sequelize.query(
-    `SELECT user_id FROM mrm_model_roles
-      WHERE organization_id = :organizationId
-        AND model_inventory_id = :modelInventoryId
-        AND role = 'owner'
-        AND user_id IS NOT NULL
-      ORDER BY id ASC
+    `SELECT r.user_id FROM mrm_model_roles r
+       JOIN organization_members om
+         ON om.user_id = r.user_id AND om.organization_id = :organizationId
+      WHERE r.organization_id = :organizationId
+        AND r.model_inventory_id = :modelInventoryId
+        AND r.role = 'owner'
+      ORDER BY r.id ASC
       LIMIT 1`,
     {
       replacements: { organizationId, modelInventoryId },
