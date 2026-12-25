@@ -400,7 +400,9 @@ async def upsert_guardrail_settings_with_previous(
     A save that sends store_raw_prompts as true first takes the lock the backend
     holds while it changes the audit ledger switch, before any row lock. If the
     store was off, the key and the ledger are then checked (409). A store that is
-    already on is not checked again, or a lost key would block every save."""
+    already on is not checked again, or a lost key would block every save.
+    Switching on also clears the prompt previews in the organization's response
+    cache, which hold the start of a prompt as it was sent."""
     _validate_settings_input(data)
     params: dict[str, Any] = {"org_id": org_id}
     for column in _SETTINGS_DEFAULTS:
@@ -417,7 +419,10 @@ async def upsert_guardrail_settings_with_previous(
         previous_row = previous_result.mappings().first()
         try:
             _validate_changed_text_settings(data, dict(previous_row) if previous_row else {})
-            if data.get("store_raw_prompts") and not (previous_row and previous_row["store_raw_prompts"]):
+            switches_on = data.get("store_raw_prompts") and not (
+                previous_row and previous_row["store_raw_prompts"]
+            )
+            if switches_on:
                 await _check_store_can_be_switched_on(db, org_id)
         except HTTPException:
             await db.rollback()
@@ -427,6 +432,8 @@ async def upsert_guardrail_settings_with_previous(
             if previous_row
             else None
         )
+        if switches_on:
+            await db.execute(_CLEAR_CACHED_PREVIEWS_SQL, {"org_id": org_id})
         result = await db.execute(_UPDATE_SETTINGS_SQL, params)
         await db.commit()
         row = result.mappings().first()
@@ -448,6 +455,15 @@ _LEDGER_ENABLED_SQL = text(
     SELECT COALESCE(bool_and(audit_ledger_enabled), true)
     FROM feature_settings
     WHERE organization_id = :org_id
+    """
+)
+
+# The cached answers stay in use. Empty is what a prompt that is kept in the store
+# gets as its preview (services/cache_service.store_in_cache).
+_CLEAR_CACHED_PREVIEWS_SQL = text(
+    """
+    UPDATE ai_gateway_cache SET prompt_preview = ''
+    WHERE organization_id = :org_id AND prompt_preview <> ''
     """
 )
 

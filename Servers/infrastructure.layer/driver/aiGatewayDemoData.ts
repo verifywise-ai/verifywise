@@ -362,13 +362,16 @@ export async function deleteAiGatewayDemoData(
     if (hasCache) {
       bind.push(s.cache_global_enabled, s.cache_default_ttl_seconds, s.cache_max_entries_per_org);
     }
+    // Kept while the raw prompt store is on: only an Admin switches that off, and
+    // it leaves an entry in the audit ledger. to_jsonb: the column may not exist yet.
     await run(
-      `DELETE FROM ai_gateway_guardrail_settings
+      `DELETE FROM ai_gateway_guardrail_settings s
        WHERE organization_id = $1 AND ${marker("created_at")}
          AND pii_on_error = $2 AND content_filter_on_error = $3
          AND pii_replacement_format = $4 AND content_filter_replacement = $5
          AND log_retention_days = $6 AND log_request_body = $7 AND log_response_body = $8
-         ${cacheColumns}`,
+         ${cacheColumns}
+         AND (to_jsonb(s)->>'store_raw_prompts') IS DISTINCT FROM 'true'`,
       bind,
     );
   }

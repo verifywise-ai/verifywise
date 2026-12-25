@@ -134,6 +134,34 @@ async def test_switching_on_needs_the_audit_ledger(monkeypatch):
     assert (db.commits, db.rollbacks) == (0, 1)
 
 
+async def test_switching_on_clears_the_cached_previews_of_the_organization_before_the_commit(monkeypatch):
+    db = _database(monkeypatch)
+
+    await _save({"store_raw_prompts": True})
+
+    clear = db.position("UPDATE ai_gateway_cache")
+    assert clear is not None
+    sql, params = db.queries[clear]
+    assert "WHERE organization_id = :org_id" in sql
+    assert params == {"org_id": 7}
+    assert db.commits == 1
+
+
+@pytest.mark.parametrize(
+    "stored, body",
+    [
+        (True, {"store_raw_prompts": True}),
+        (True, {"store_raw_prompts": False}),
+        (False, {"store_raw_prompts": False}),
+        (False, {"log_retention_days": 14}),
+    ],
+)
+async def test_no_other_save_touches_the_cache(monkeypatch, stored, body):
+    db = _database(monkeypatch, stored={"store_raw_prompts": stored})
+    await _save(body)
+    assert db.position("ai_gateway_cache") is None
+
+
 async def test_switching_off_needs_neither(monkeypatch):
     db = _database(monkeypatch, stored={"store_raw_prompts": True}, ledger_on=False)
     monkeypatch.setattr(settings, "raw_prompt_encryption_key", "")

@@ -123,6 +123,32 @@ async function lockCustomRole(
 }
 
 /**
+ * The organization's custom roles that hold the permission, as stored. Waits
+ * for changes of its roles under way, and holds off new ones until the
+ * transaction ends, so none is missed in between.
+ */
+export async function getCustomRolesHoldingQuery(
+  organizationId: number,
+  permissionKey: PermissionKey,
+  transaction: Transaction,
+): Promise<{ id: number; name: string }[]> {
+  assertValidPermissionKey(permissionKey);
+  await sequelize.query(
+    `SELECT id FROM roles WHERE organization_id = :organizationId ORDER BY id FOR SHARE`,
+    { replacements: { organizationId }, type: QueryTypes.SELECT, transaction },
+  );
+  // A statement of its own: it sees what the changes waited for have saved.
+  return sequelize.query<{ id: number; name: string }>(
+    `SELECT r.id, r.name FROM roles r
+       JOIN role_permissions p ON p.role_id = r.id AND p.organization_id = r.organization_id
+      WHERE r.organization_id = :organizationId
+        AND p.permission_key = :permissionKey AND p.allowed
+      ORDER BY r.id`,
+    { replacements: { organizationId, permissionKey }, type: QueryTypes.SELECT, transaction },
+  );
+}
+
+/**
  * Load (and cache) the effective permission set for a CUSTOM role. Callers
  * must only pass org-scoped roles; built-ins resolve via BUILTIN_ROLE_PERMISSIONS.
  * Exported for callers that already hold the role row (read from the

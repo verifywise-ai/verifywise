@@ -538,6 +538,43 @@ async def test_the_switch_waits_for_a_change_of_the_ledger_and_sees_it(copy, con
         await ledger_change.close()
 
 
+async def test_switching_on_clears_the_cached_previews_of_that_organization_only(copy, conn, save, monkeypatch):
+    import crud.cache as cache
+    from fastapi import HTTPException
+
+    org, other = await _org(conn), await _org(conn)
+    endpoints = {owner: await _endpoint(conn, owner, "ok", "http://127.0.0.1") for owner in (org, other)}
+    async with _get_db_on(copy) as get_db:
+        monkeypatch.setattr(cache, "get_db", get_db)
+        for owner in (org, other):
+            for prompt_hash in ("a", "b"):
+                await cache.store_cached_response(
+                    organization_id=owner, endpoint_id=endpoints[owner], prompt_hash=prompt_hash, model="m",
+                    prompt_preview="my card is", response_body='{"answer": 1}', prompt_tokens=1,
+                    completion_tokens=1, total_tokens=2, cost_usd=0.1, ttl_seconds=3600,
+                    expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+                )
+
+        async def previews(owner):
+            rows = await conn.fetch(
+                "SELECT prompt_preview FROM ai_gateway_cache WHERE organization_id = $1", owner
+            )
+            return [row["prompt_preview"] for row in rows]
+
+        # A switch that is refused clears nothing.
+        await _ledger(conn, org, False)
+        with pytest.raises(HTTPException):
+            await save(org, {"store_raw_prompts": True})
+        assert await previews(org) == ["my card is"] * 2
+
+        await _ledger(conn, org, True)
+        await save(org, {"store_raw_prompts": True})
+        assert await previews(org) == ["", ""]
+        assert await previews(other) == ["my card is"] * 2
+        answer = await cache.get_cached_response(org, endpoints[org], "a")
+        assert answer["response_body"] == '{"answer": 1}'
+
+
 # ─── writing (services/raw_prompt_writer.py) ─────────────────────────────────
 
 @pytest.fixture
