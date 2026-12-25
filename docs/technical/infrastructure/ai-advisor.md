@@ -209,6 +209,14 @@ use Chat Completions.
 | `search_policy_templates` | Search templates by category, tag, keyword |
 | `get_template_recommendations` | Suggestions based on coverage gaps |
 
+### What a tool call can see
+
+A tool acts for the chatting user (or, for an approved write, the user who asked), never for a user the model names.
+
+- **Conversation memory** (`agent_message_history`): a session id comes from the client, so reads, clearing (`DELETE /advisor/memory?sessionId=`) and the 50-message window all match the user as well as the session id.
+- **Entity graph** notes, saved views and gap rules are private to their user, per organization. The write tools use the services of the `/api/entity-graph` routes, so they are validated the same way. A note or a set of gap rules is unique per user (and entity) in each organization. A note on a risk needs the graph node id (`risk-<n>`); for other entity types a bare id is accepted.
+- **Change history**: the risk and task history tools answer an empty history for a risk or task the user cannot see (`riskVisibility.utils.ts`; a task: creator, assignee or Admin), as `GET /api/task-change-history/:id` and the risk history route do. An Admin still reads the history of a permanently deleted task. Vendor, model, policy and incident history is organization-wide, as on the REST routes.
+
 ## System Prompt
 
 The advisor uses a detailed system prompt that:

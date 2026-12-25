@@ -78,7 +78,7 @@ function calculateConnectionCounts(data: EntityGraphData): Map<string, number> {
       if (m.projects?.includes(uc.id)) add(ucId);
     });
     risks.forEach((r) => {
-      if (r.project_id === uc.id) add(ucId);
+      if (r.project_ids?.includes(uc.id)) add(ucId);
     });
   });
 
@@ -161,7 +161,9 @@ export function generateNodesAndEdges(
   // USE CASES
   if (visibleEntities.includes("useCases")) {
     regularUseCases.forEach((uc, i) => {
-      const hasRisk = risks.some((r) => r.project_id === uc.id && hasHighRisk(r.risk_level));
+      const hasRisk = risks.some(
+        (r) => r.project_ids?.includes(uc.id) && hasHighRisk(r.risk_level),
+      );
       if (showProblemsOnly && !hasRisk) return;
       if (!matchesSearch(searchQuery, uc.uc_id || uc.project_title, uc.project_title)) return;
 
@@ -334,20 +336,19 @@ export function generateNodesAndEdges(
             ),
           );
         }
-        if (
-          r.project_id &&
-          visibleEntities.includes("useCases") &&
-          createdNodeIds.has(`useCase-${r.project_id}`)
-        ) {
-          edges.push(
-            createEdge(
-              `risk-${r.id}-useCase-${r.project_id}`,
-              id,
-              `useCase-${r.project_id}`,
-              "affects",
-              entityColors.risk,
-            ),
-          );
+        if (visibleEntities.includes("useCases")) {
+          r.project_ids?.forEach((pid) => {
+            if (!createdNodeIds.has(`useCase-${pid}`)) return;
+            edges.push(
+              createEdge(
+                `risk-${r.id}-useCase-${pid}`,
+                id,
+                `useCase-${pid}`,
+                "affects",
+                entityColors.risk,
+              ),
+            );
+          });
         }
         if (
           r.vendor_id &&

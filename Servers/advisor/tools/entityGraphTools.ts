@@ -4,15 +4,10 @@ export const toolsDefinition: any[] = [
     function: {
       name: "fetch_entity_annotations",
       description:
-        "Retrieve annotations from the entity graph for a specific user. Use this tool to search for annotations on entities like models, risks, controls, vendors, and use cases. Returns an array of annotation objects with entity type, entity ID, and content.",
+        "Retrieve the current user's own private annotations from the entity graph. Use this tool to search for annotations on entities like models, risks, controls, vendors, and use cases. Returns an array of annotation objects with entity type, entity ID, and content.",
       parameters: {
         type: "object",
         properties: {
-          user_id: {
-            type: "number",
-            description:
-              "Filter annotations by user ID. If not provided, returns annotations for all users in the tenant.",
-          },
           entity_type: {
             type: "string",
             description:
@@ -33,7 +28,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "get_entity_annotation",
       description:
-        "Get the annotation for a specific entity in the entity graph. Use this to retrieve the note or comment attached to a particular entity (e.g., a specific model or risk). Returns the annotation object or null if none exists.",
+        "Get the current user's own annotation for a specific entity in the entity graph. Use this to retrieve the note or comment attached to a particular entity (e.g., a specific model or risk). Returns the annotation object or null if none exists.",
       parameters: {
         type: "object",
         properties: {
@@ -44,7 +39,8 @@ export const toolsDefinition: any[] = [
           },
           entity_id: {
             type: "string",
-            description: "The ID of the entity to retrieve the annotation for.",
+            description:
+              "The graph node id of the entity, e.g. 'model-5'. A risk node is 'risk-<n>': n is a model risk's id, a use case risk's id + 100000, or a vendor risk's id + 200000.",
           },
         },
         required: ["entity_type", "entity_id"],
@@ -56,15 +52,10 @@ export const toolsDefinition: any[] = [
     function: {
       name: "fetch_entity_graph_views",
       description:
-        "Retrieve saved entity graph views for a user. Views store layout configurations, filters, and visual preferences for the entity graph. Returns an array of view objects with name and config.",
+        "Retrieve the current user's own saved entity graph views. Views store layout configurations, filters, and visual preferences for the entity graph. Returns an array of view objects with name and config.",
       parameters: {
         type: "object",
         properties: {
-          user_id: {
-            type: "number",
-            description:
-              "Filter views by user ID. If not provided, returns views for all users in the tenant.",
-          },
           limit: {
             type: "number",
             description: "Maximum number of views to return.",
@@ -79,15 +70,10 @@ export const toolsDefinition: any[] = [
     function: {
       name: "get_gap_rules",
       description:
-        "Get the gap detection rules configured for a user. Gap rules define what constitutes a compliance gap in the entity graph (e.g., a model without a risk assessment, a risk without a control). Returns the user's custom rules or null if none are configured.",
+        "Get the current user's gap detection rules. Gap rules define what constitutes a compliance gap in the entity graph (e.g., a model without a risk assessment, a risk without a control). Returns the user's custom rules or null if none are configured.",
       parameters: {
         type: "object",
-        properties: {
-          user_id: {
-            type: "number",
-            description: "The user ID to retrieve gap rules for.",
-          },
-        },
+        properties: {},
         required: [],
       },
     },
@@ -121,7 +107,8 @@ export const toolsDefinition: any[] = [
           },
           entity_id: {
             type: "string",
-            description: "The ID of the entity to annotate.",
+            description:
+              "The graph node id of the entity, e.g. 'model-5'. A risk node is 'risk-<n>': n is a model risk's id, a use case risk's id + 100000, or a vendor risk's id + 200000.",
           },
           content: {
             type: "string",
@@ -165,8 +152,13 @@ export const toolsDefinition: any[] = [
           },
           config: {
             type: "object",
-            description:
-              "The view configuration object containing layout, filters, zoom level, and other visual preferences.",
+            description: "The view's filters.",
+            properties: {
+              visibleEntities: { type: "array", items: { type: "string" } },
+              visibleRelationships: { type: "array", items: { type: "string" } },
+              showProblemsOnly: { type: "boolean" },
+              showGapsOnly: { type: "boolean" },
+            },
           },
         },
         required: ["name", "config"],
@@ -183,9 +175,21 @@ export const toolsDefinition: any[] = [
         type: "object",
         properties: {
           rules: {
-            type: "object",
-            description:
-              "The gap rules configuration object. Should be an array of rule objects, each with entityType, requirement, severity, and enabled fields.",
+            type: "array",
+            description: "The gap rules.",
+            items: {
+              type: "object",
+              properties: {
+                entityType: {
+                  type: "string",
+                  description: "model, risk, control, vendor or useCase",
+                },
+                requirement: { type: "string", description: "e.g. has_risk, has_control" },
+                severity: { type: "string", description: "critical, warning or info" },
+                enabled: { type: "boolean" },
+              },
+              required: ["entityType", "requirement", "severity", "enabled"],
+            },
           },
         },
         required: ["rules"],

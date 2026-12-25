@@ -171,6 +171,7 @@ async function selectMessages(params: AiSdkAdvisorParams): Promise<ModelMessage[
       const prior = await getAgentMessages(
         params.tenant,
         params.agentName || "advisor",
+        params.userId!,
         params.sessionId!,
         20,
       );
