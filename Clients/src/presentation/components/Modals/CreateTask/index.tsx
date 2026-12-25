@@ -18,6 +18,8 @@ import { useFormValidation } from "../../../../application/hooks/useFormValidati
 import dayjs, { Dayjs } from "dayjs";
 import { datePickerStyle } from "../../Forms/ProjectForm/style";
 import useUsers from "../../../../application/hooks/useUsers";
+import { useAuth } from "../../../../application/hooks/useAuth";
+import { useCan } from "../../../../application/hooks/useCan";
 import { useModalKeyHandling } from "../../../../application/hooks/useModalKeyHandling";
 import { checkStringValidation } from "../../../../application/validations/stringValidation";
 import { TaskPriority, TaskStatus } from "../../../../domain/enums/task.enum";
@@ -56,6 +58,18 @@ const CreateTask: FC<ICreateTaskProps> = ({
 }) => {
   const theme = useTheme();
   const { users } = useUsers();
+  const { userId, userRoleName } = useAuth();
+  const hasTaskEdit = useCan("task.edit");
+  // The rules of PUT /tasks/:id (updateTaskByIdQuery): due date and priority
+  // belong to the creator and admins, assignees also to task.edit holders. The
+  // server's admin rule is the role itself, so no permission key covers it.
+  const isOwnerOrAdmin =
+    mode !== "edit" ||
+    userRoleName === "Admin" ||
+    userRoleName === "SuperAdmin" ||
+    (userId != null && Number(initialData?.creator_id) === Number(userId));
+  const canEditSchedule = isOwnerOrAdmin;
+  const canEditAssignees = isOwnerOrAdmin || hasTaskEdit;
   const [values, setValues] = useState<ICreateTaskFormValues>(initialState);
   const validators = useMemo(
     () => ({
@@ -69,8 +83,10 @@ const CreateTask: FC<ICreateTaskProps> = ({
       },
       priority: (v: unknown) => (!v ? "Priority is required." : ""),
       status: (v: unknown) => (!v ? "Status is required." : ""),
-      due_date: (v: unknown) => (!v ? "Due date is required." : ""),
+      // A field the user cannot change must not block saving the others.
+      due_date: (v: unknown) => (canEditSchedule && !v ? "Due date is required." : ""),
       assignees: (v: unknown) => {
+        if (!canEditAssignees) return "";
         const assignees = v as ICreateTaskFormValues["assignees"];
         if (!assignees || assignees.length === 0) {
           return "At least one assignee is required.";
@@ -82,7 +98,7 @@ const CreateTask: FC<ICreateTaskProps> = ({
         return "";
       },
     }),
-    [],
+    [canEditSchedule, canEditAssignees],
   );
   const { errors, validateAll, validateField, clearFieldError, resetErrors } =
     useFormValidation<ICreateTaskFormValues>(validators);
@@ -347,6 +363,11 @@ const CreateTask: FC<ICreateTaskProps> = ({
 
   const formContent = (
     <Stack spacing={6}>
+      {!canEditSchedule && (
+        <Typography variant="caption" color={theme.palette.text.tertiary}>
+          The task creator or an admin can change the locked fields.
+        </Typography>
+      )}
       {/* Row 1: Task title | Assignees */}
       <Stack direction="row" spacing={6} sx={{ width: "748px" }}>
         <Field
@@ -365,7 +386,8 @@ const CreateTask: FC<ICreateTaskProps> = ({
           multiple
           id="assignees-input"
           label="Assignees"
-          isRequired
+          isRequired={canEditAssignees}
+          disabled={!canEditAssignees}
           placeholder="Select assignees"
           error={errors.assignees}
           value={values.assignees}
@@ -447,7 +469,7 @@ const CreateTask: FC<ICreateTaskProps> = ({
             fontSize={"13px"}
             sx={{ margin: 0, height: "22px" }}
           >
-            Priority *
+            {canEditSchedule ? "Priority *" : "Priority"}
           </Typography>
           <CustomSelect
             currentValue={values.priority}
@@ -461,7 +483,7 @@ const CreateTask: FC<ICreateTaskProps> = ({
                 color: PRIORITY_COLOR_MAP[priority as TaskPriority],
               };
             })}
-            disabled={isSubmitting}
+            disabled={!canEditSchedule || isSubmitting}
             size="medium"
             sx={{
               width: "350px",
@@ -493,7 +515,8 @@ const CreateTask: FC<ICreateTaskProps> = ({
             width: "350px",
             backgroundColor: theme.palette.background.main,
           }}
-          isRequired
+          isRequired={canEditSchedule}
+          disabled={!canEditSchedule}
           error={errors.due_date}
         />
       </Stack>

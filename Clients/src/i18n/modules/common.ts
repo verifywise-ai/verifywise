@@ -1338,6 +1338,8 @@ export const de: Record<string, string> = {
   "Select approval status": "Genehmigungsstatus auswählen",
   "Select approver": "Genehmiger auswählen",
   "Select approvers": "Genehmiger auswählen",
+  "The task creator or an admin can change the locked fields.":
+    "Die gesperrten Felder können vom Ersteller der Aufgabe oder einem Administrator geändert werden.",
   "Select assignees": "Zugewiesene auswählen",
   "Select auth type": "Authentifizierungstyp auswählen",
   "Select business criticality": "Geschäftskritikalität auswählen",
@@ -6192,6 +6194,8 @@ export const fr: Record<string, string> = {
   "Select approval status": "Sélectionner le statut d'approbation",
   "Select approver": "Sélectionner l'approbateur",
   "Select approvers": "Sélectionner les approbateurs",
+  "The task creator or an admin can change the locked fields.":
+    "Les champs verrouillés peuvent être modifiés par le créateur de la tâche ou un administrateur.",
   "Select assignees": "Sélectionner les assignés",
   "Select auth type": "Sélectionner le type d'authentification",
   "Select business criticality": "Sélectionner la criticité métier",
@@ -11043,6 +11047,8 @@ export const es: Record<string, string> = {
   "Select approval status": "Selecciona el estado de aprobación",
   "Select approver": "Selecciona un aprobador",
   "Select approvers": "Selecciona aprobadores",
+  "The task creator or an admin can change the locked fields.":
+    "Los campos bloqueados puede cambiarlos el creador de la tarea o un administrador.",
   "Select assignees": "Selecciona asignados",
   "Select auth type": "Selecciona el tipo de autenticación",
   "Select business criticality": "Selecciona la criticidad para el negocio",

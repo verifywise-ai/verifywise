@@ -3,7 +3,7 @@
  * every field when creating.
  */
 import { vi } from "vitest";
-import { act, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 
 const { mocks, capture } = vi.hoisted(() => {
   const mocks = {
@@ -12,6 +12,8 @@ const { mocks, capture } = vi.hoisted(() => {
       { id: 3, name: "Ben", surname: "B", email: "b@test.com" },
     ] as any[],
     props: {} as Record<string, any>,
+    auth: { userId: 9, userRoleName: "Editor" },
+    hasTaskEdit: true,
   };
   // A stand-in input that records its latest props under its id.
   const capture = (name: string) => ({
@@ -49,6 +51,8 @@ vi.mock("../../../CustomFieldsSection/RequiredCustomFieldsGate", () => ({
 vi.mock("../../../../../application/hooks/useUsers", () => ({
   default: () => ({ users: mocks.users }),
 }));
+vi.mock("../../../../../application/hooks/useAuth", () => ({ useAuth: () => mocks.auth }));
+vi.mock("../../../../../application/hooks/useCan", () => ({ useCan: () => mocks.hasTaskEdit }));
 vi.mock("../../../../../application/hooks/useModalKeyHandling", () => ({
   useModalKeyHandling: () => {},
 }));
@@ -121,6 +125,8 @@ const edits: Array<[string, () => unknown, Record<string, unknown>]> = [
 describe("CreateTask save", () => {
   beforeEach(() => {
     mocks.props = {};
+    mocks.auth = { userId: 9, userRoleName: "Editor" };
+    mocks.hasTaskEdit = true;
   });
 
   it.each(edits)("sends only the %s when only that was edited", async (_name, edit, expected) => {
@@ -154,5 +160,66 @@ describe("CreateTask save", () => {
       categories: ["a"],
       entity_links: [link],
     });
+  });
+
+  const lockedState = () => ({
+    dueDate: mocks.props.datepicker.disabled,
+    priority: mocks.props.priority.disabled,
+    assignees: mocks.props["assignees-input"].disabled,
+  });
+  const LOCKED_HINT = "The task creator or an admin can change the locked fields.";
+
+  it.each([
+    ["the creator without task.edit", 9, "Auditor", false, false, false],
+    ["an admin", 2, "Admin", true, false, false],
+    ["an assigned task.edit holder", 2, "Editor", true, true, false],
+    ["an assigned Auditor", 2, "Auditor", false, true, true],
+  ])("locks what %s cannot change", (_who, userId, userRoleName, can, schedule, assignees) => {
+    mocks.auth = { userId, userRoleName };
+    mocks.hasTaskEdit = can;
+    open("edit");
+    expect(lockedState()).toEqual({ dueDate: schedule, priority: schedule, assignees });
+    expect(Boolean(screen.queryByText(LOCKED_HINT))).toBe(schedule);
+  });
+
+  it("locks nothing when creating", () => {
+    mocks.auth = { userId: 2, userRoleName: "Editor" };
+    open("create");
+    expect(lockedState()).toEqual({ dueDate: false, priority: false, assignees: false });
+  });
+
+  it("lets an assigned Auditor save a task without due date or listed assignees", async () => {
+    mocks.auth = { userId: 2, userRoleName: "Auditor" };
+    mocks.hasTaskEdit = false;
+    const onSuccess = open("edit", { ...task, due_date: null, assignees: [99] });
+    await act(async () => mocks.props.title.onChange({ target: { value: "New" } }));
+    expect(await save(onSuccess)).toEqual({ title: "New", entity_links: [link] });
+  });
+
+  it("still requires a due date from the creator", async () => {
+    const onSuccess = open("edit", { ...task, due_date: null });
+    await act(async () => mocks.props.modal.onSubmit());
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(mocks.props.datepicker.error).toBe("Due date is required.");
+  });
+
+  it("stays open with the edits when the save fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const setIsOpen = vi.fn();
+    const onSuccess = vi.fn().mockRejectedValue(new Error("refused"));
+    renderWithProviders(
+      <CreateTask
+        isOpen
+        setIsOpen={setIsOpen}
+        onSuccess={onSuccess}
+        initialData={task}
+        mode="edit"
+      />,
+    );
+    await act(async () => mocks.props.title.onChange({ target: { value: "New" } }));
+    await save(onSuccess);
+    expect(setIsOpen).not.toHaveBeenCalled();
+    expect(mocks.props.title.value).toBe("New");
+    vi.restoreAllMocks();
   });
 });
