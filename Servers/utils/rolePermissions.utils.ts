@@ -11,8 +11,8 @@
  *     authenticate but cannot do anything until an Admin grants permissions.
  *
  * Custom-role permission sets are cached in-memory with a TTL and coalesced
- * loads (same strategy as roleMap.ts); role.ctrl/rolePermissions.ctrl call
- * invalidateRolePermissionsCache() after mutations.
+ * loads (same strategy as roleMap.ts). The writes below drop a role's cached
+ * set once their change is committed. Other processes keep theirs up to the TTL.
  */
 
 import { sequelize } from "../database/db";
@@ -43,6 +43,12 @@ interface CachedSet {
 
 /** Keyed `${orgId}:${roleId}`. */
 const cache = new Map<string, CachedSet>();
+/**
+ * Counts the drops. A lookup that began before a drop may have read the rows
+ * from before the change, so its result is not cached. One counter for all
+ * roles: a drop is rare and costs the other roles one more lookup at most.
+ */
+let cacheGeneration = 0;
 let inflight: Promise<void> | null = null;
 
 function cacheKey(orgId: number, roleId: number): string {
@@ -133,9 +139,12 @@ export async function loadCustomRolePermissions(
 
   if (inflight) await inflight;
 
+  const generation = cacheGeneration;
   const rows = await getRolePermissionsQuery(organizationId, role.id);
   const permissions = new Set(rows.filter((r) => r.allowed).map((r) => r.permission_key));
-  cache.set(key, { permissions, expiresAt: Date.now() + ROLE_PERMISSIONS_TTL_MS });
+  if (generation === cacheGeneration) {
+    cache.set(key, { permissions, expiresAt: Date.now() + ROLE_PERMISSIONS_TTL_MS });
+  }
   return permissions;
 }
 
@@ -269,7 +278,7 @@ export async function replaceRolePermissionsQuery(
   // Read back rather than taken from the request: Postgres also stores true for
   // values such as "yes".
   const after = await heldCustomRoleOnlyPermissions(organizationId, roleId, transaction);
-  invalidateRolePermissionsCache(organizationId, roleId);
+  invalidateRolePermissionsCacheAfterCommit(organizationId, roleId, transaction);
   return {
     organizationId,
     roleId,
@@ -296,17 +305,31 @@ export async function deleteRolePermissionsForRoleQuery(
     `DELETE FROM role_permissions WHERE organization_id = :organizationId AND role_id = :roleId`,
     { replacements: { organizationId, roleId }, type: QueryTypes.DELETE, transaction },
   );
-  invalidateRolePermissionsCache(organizationId, roleId);
+  invalidateRolePermissionsCacheAfterCommit(organizationId, roleId, transaction);
   return { organizationId, roleId, roleName, granted: [], removed };
 }
 
 /** Invalidate one role's cached set, or the whole cache when args are omitted. */
 export function invalidateRolePermissionsCache(organizationId?: number, roleId?: number): void {
+  cacheGeneration++;
   if (organizationId == null || roleId == null) {
     cache.clear();
     return;
   }
   cache.delete(cacheKey(organizationId, roleId));
+}
+
+/**
+ * Invalidate one role's cached set once the transaction commits. Any earlier,
+ * a lookup before the commit would cache the old rows again. A rollback leaves
+ * the cached set, which is still right.
+ */
+function invalidateRolePermissionsCacheAfterCommit(
+  organizationId: number,
+  roleId: number,
+  transaction: Transaction,
+): void {
+  transaction.afterCommit(() => invalidateRolePermissionsCache(organizationId, roleId));
 }
 
 /** Catalog metadata for the admin UI (key, module, description). */

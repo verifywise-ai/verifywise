@@ -21,6 +21,11 @@ let steps: string[];
 let mockLedger: "on" | "off" | "failing";
 /** Runs once the role row is locked, as a save that got there first would. */
 let whileWaitingForLock: (() => void) | null;
+/** Runs while the ledger entry is written: after the role's rows, before the commit. */
+let beforeCommit: (() => Promise<void>) | null;
+/** Holds back the next permission lookup, once it has read its rows. */
+let lookupHeldBy: Promise<void> | null;
+let afterCommitHooks: Array<() => unknown>;
 
 const copy = (tables: Tables): Tables => JSON.parse(JSON.stringify(tables));
 
@@ -28,7 +33,11 @@ const mockTransaction = {
   commit: jest.fn(async () => {
     steps.push("commit");
     committed = copy(working);
+    for (const hook of afterCommitHooks) await hook();
   }),
+  afterCommit: (hook: () => unknown) => {
+    afterCommitHooks.push(hook);
+  },
   rollback: jest.fn(async () => {
     steps.push("rollback");
     working = copy(committed);
@@ -51,13 +60,24 @@ const mockQuery = jest.fn(async (sql: string, options: any = {}): Promise<any> =
     if (id === undefined) return [{ id: 1, name: "Admin", organization_id: null }, ...tables.roles];
     return tables.roles.filter((r) => r.id === id);
   }
-  if (/SELECT.* FROM role_permissions/s.test(sql)) return tables.rows.map((row) => ({ ...row }));
+  if (/SELECT.* FROM role_permissions/s.test(sql)) {
+    const found = tables.rows.map((row) => ({ ...row }));
+    if (!inTransaction && lookupHeldBy) {
+      const held = lookupHeldBy;
+      lookupHeldBy = null;
+      await held;
+    }
+    return found;
+  }
   if (!inTransaction) throw new Error(`write outside the transaction: ${sql}`);
   if (/DELETE FROM role_permissions/.test(sql)) {
     working.rows = [];
     return [];
   }
   if (/INSERT INTO role_permissions/.test(sql)) {
+    if (working.rows.some((r) => r.permission_key === permissionKey)) {
+      throw new Error("duplicate key value violates unique constraint");
+    }
     // Postgres reads "yes", "t" and "on" as true.
     working.rows.push({
       permission_key: permissionKey,
@@ -84,6 +104,7 @@ const mockAppend = jest.fn(async (entry: any, transaction?: unknown): Promise<bo
   expect(transaction).toBe(mockTransaction);
   // An append that was not awaited would still be pending at the commit.
   await new Promise((resolve) => setImmediate(resolve));
+  await beforeCommit?.();
   if (mockLedger === "failing") throw new Error("ledger down");
   if (mockLedger === "off") return false;
   working.entries.push(entry);
@@ -107,6 +128,7 @@ import { replaceRolePermissions } from "../rolePermissions.ctrl";
 import { deleteRoleById } from "../role.ctrl";
 import {
   invalidateRolePermissionsCache,
+  loadCustomRolePermissions,
   setRolePermissionQuery,
 } from "../../utils/rolePermissions.utils";
 
@@ -149,6 +171,9 @@ beforeEach(() => {
   steps = [];
   mockLedger = "on";
   whileWaitingForLock = null;
+  beforeCommit = null;
+  lookupHeldBy = null;
+  afterCommitHooks = [];
   start();
 });
 
@@ -271,6 +296,69 @@ describe("deleting a role", () => {
     start({ permission_key: "risks.edit", allowed: true });
     expect(await call(deleteRoleById)).toBe(202);
     expect(mockAppend).not.toHaveBeenCalled();
+  });
+});
+
+describe("permission lookups while a role changes", () => {
+  /** What a request made now is told about the role. */
+  const lookup = async () =>
+    (await loadCustomRolePermissions(1, { id: 9, name: ROLE.name, organizationId: 1 })).has(KEY);
+  const remove = () => save({ permission_key: KEY, allowed: false });
+  const deleteRole = () => call(deleteRoleById);
+
+  it.each([
+    ["a removal", remove],
+    ["a deletion", deleteRole],
+  ])("one between the write and the commit of %s does not outlive it", async (_label, change) => {
+    start({ permission_key: KEY, allowed: true });
+    let meanwhile: boolean | undefined;
+    beforeCommit = async () => {
+      meanwhile = await lookup();
+    };
+    expect(await change()).toBe(202);
+    expect(meanwhile).toBe(true);
+    expect(await lookup()).toBe(false);
+  });
+
+  it.each([
+    ["a removal", remove],
+    ["a deletion", deleteRole],
+  ])(
+    "one that starts before the commit of %s and ends after it is not kept",
+    async (_l, change) => {
+      start({ permission_key: KEY, allowed: true });
+      let release = () => {};
+      lookupHeldBy = new Promise((resolve) => (release = resolve));
+      const slow = lookup();
+      expect(await change()).toBe(202);
+      release();
+      expect(await slow).toBe(true);
+      expect(await lookup()).toBe(false);
+    },
+  );
+
+  it("see a grant once it is committed", async () => {
+    beforeCommit = async () => {
+      expect(await lookup()).toBe(false);
+    };
+    expect(await save({ permission_key: KEY, allowed: true })).toBe(202);
+    expect(await lookup()).toBe(true);
+  });
+
+  it("are right after a grant is rolled back", async () => {
+    mockLedger = "failing";
+    beforeCommit = async () => {
+      expect(await lookup()).toBe(false);
+    };
+    expect(await save({ permission_key: KEY, allowed: true })).toBe(500);
+    expect(await lookup()).toBe(false);
+  });
+
+  it("are right after a removal is rolled back", async () => {
+    start({ permission_key: KEY, allowed: true });
+    const twice = { permission_key: "risks.edit", allowed: true };
+    expect(await save(twice, twice)).toBe(500);
+    expect(await lookup()).toBe(true);
   });
 });
 
