@@ -133,12 +133,22 @@ export async function isAuditLedgerEnabled(organizationId: number): Promise<bool
  *
  * Answers whether an entry was written: false when the organization turned its
  * ledger off. A caller that must not act without a record has to check it.
+ *
+ * With `transaction` the entry belongs to the caller's transaction and is kept
+ * or undone with it. It is written in a savepoint, so a failed append throws
+ * and leaves the transaction usable. The ledger's setting is then read from the
+ * database, not from the 30 second cache, and a setting that cannot be read
+ * throws too: false always means off. The ledger stays locked for the
+ * organization until the caller's transaction ends, so append last.
  */
-export async function appendToAuditLedger(entry: AuditLedgerEntry): Promise<boolean> {
+export async function appendToAuditLedger(
+  entry: AuditLedgerEntry,
+  transaction?: Transaction,
+): Promise<boolean> {
   const organizationId = entry.organizationId;
 
   // Skip if audit ledger is disabled for this organization
-  if (!(await isAuditLedgerEnabled(organizationId))) return false;
+  if (!transaction && !(await isAuditLedgerEnabled(organizationId))) return false;
 
   // Redact before hashing, so the chain covers the stored text. Custom
   // field and retention audits append descriptions directly, not through
@@ -147,9 +157,21 @@ export async function appendToAuditLedger(entry: AuditLedgerEntry): Promise<bool
   // ledger readers (list, advisor tools) redact them on the way out.
   const description = entry.description ? redactSensitiveInfo(entry.description) : null;
 
-  const txn: Transaction = await sequelize.transaction();
+  // With a parent this is a savepoint: its commit does nothing, its rollback
+  // undoes the append alone.
+  const txn: Transaction = await (transaction
+    ? sequelize.transaction({ transaction })
+    : sequelize.transaction());
 
   try {
+    if (transaction) {
+      const settings = await getFeatureSettingsQuery(organizationId, txn);
+      if (settings.audit_ledger_enabled === false) {
+        await txn.commit();
+        return false;
+      }
+    }
+
     // Step 0: Serialize appends per-org. Released when the txn ends.
     await sequelize.query(`SELECT pg_advisory_xact_lock(:ns, :organizationId)`, {
       replacements: { ns: AUDIT_LEDGER_LOCK_NS, organizationId },

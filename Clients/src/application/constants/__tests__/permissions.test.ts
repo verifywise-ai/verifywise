@@ -182,6 +182,7 @@ const USE_CAN_KEYS: UiPermissionKey[] = [
   "mrm.signoff",
   "agentSkill.write",
   "agentSkill.audit",
+  "gatewayRawPrompts.read",
 ];
 
 describe("BUILTIN_UI_PERMISSIONS", () => {
@@ -217,6 +218,16 @@ describe("BUILTIN_UI_PERMISSIONS", () => {
       ...USE_CAN_KEYS,
     ]);
     expect(UI_KEYS.filter((key) => !used.has(key))).toEqual([]);
+  });
+
+  it("gives no built-in role the reading of original prompts, loaded or not", () => {
+    expect(BUILTIN_UI_PERMISSIONS["gatewayRawPrompts.read"]).toEqual([]);
+    for (const role of BUILTIN_ROLES) {
+      expect(canWithPermissions("gatewayRawPrompts.read", undefined, role)).toBe(false);
+    }
+    expect(
+      canWithPermissions("gatewayRawPrompts.read", ["gatewayRawPrompts.read"], "Risk team"),
+    ).toBe(true);
   });
 
   it("recognises its own keys only", () => {

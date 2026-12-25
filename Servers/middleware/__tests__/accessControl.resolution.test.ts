@@ -99,3 +99,26 @@ describe("authorize(key) keeps every route's old role-name list (real resolution
     expect(await allowed("riskLinks.edit", shape)).toBe(false);
   });
 });
+
+describe("gatewayRawPrompts.read, which no built-in role holds", () => {
+  beforeEach(() => {
+    mockCustomRows = [{ permission_key: "gatewayRawPrompts.read", allowed: true }];
+    invalidateRolePermissionsCache();
+  });
+
+  it.each(SHAPES)("refuses $label", async (shape) => {
+    expect(await allowed("gatewayRawPrompts.read", shape)).toBe(false);
+  });
+
+  it("admits a custom role that was granted it, in its own organization only", async () => {
+    const shape = { label: "custom", role: CUSTOM.name, organizationId: 42 };
+    expect(await allowed("gatewayRawPrompts.read", shape)).toBe(true);
+    expect(await allowed("gatewayRawPrompts.read", { ...shape, organizationId: 43 })).toBe(false);
+  });
+
+  it("refuses a custom role without it", async () => {
+    mockCustomRows = [{ permission_key: "gatewayRawPrompts.read", allowed: false }];
+    const shape = { label: "custom", role: CUSTOM.name, organizationId: 42 };
+    expect(await allowed("gatewayRawPrompts.read", shape)).toBe(false);
+  });
+});

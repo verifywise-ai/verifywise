@@ -45,6 +45,7 @@ import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper
 import { invalidateRoleMapCache } from "../utils/roleMap";
 import { BUILTIN_ROLE_NAMES } from "../config/rolePermissions.config";
 import { deleteRolePermissionsForRoleQuery } from "../utils/rolePermissions.utils";
+import { recordCustomRoleOnlyChange } from "../utils/rolePermissionAudit.utils";
 
 /**
  * Retrieves all roles from the system
@@ -522,10 +523,26 @@ export async function deleteRoleById(req: Request, res: Response): Promise<any> 
     }
 
     // Remove the role's permission matrix rows inside the same transaction.
-    await deleteRolePermissionsForRoleQuery(existingRole.organization_id!, roleId, transaction);
+    const change = await deleteRolePermissionsForRoleQuery(
+      existingRole.organization_id!,
+      roleId,
+      transaction,
+    );
     const deletedRole = await deleteRoleByIdQuery(roleId, transaction);
 
     if (deletedRole) {
+      if (change) {
+        await recordCustomRoleOnlyChange(
+          change,
+          {
+            userId: req.userId!,
+            eventType: "Delete",
+            functionName: "deleteRoleById",
+            fileName: "role.ctrl.ts",
+          },
+          transaction,
+        );
+      }
       await transaction.commit();
       invalidateRoleMapCache();
 

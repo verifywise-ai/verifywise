@@ -16,10 +16,11 @@
  */
 
 import { sequelize } from "../database/db";
-import { QueryTypes } from "sequelize";
+import { QueryTypes, type Transaction } from "sequelize";
 import {
   ALL_PERMISSION_KEYS,
   BUILTIN_ROLE_PERMISSIONS,
+  CUSTOM_ROLE_ONLY_PERMISSIONS,
   ROLE_PERMISSIONS,
   type PermissionKey,
 } from "../config/rolePermissions.config";
@@ -57,6 +58,7 @@ function assertValidPermissionKey(key: string): asserts key is PermissionKey {
 export async function getRolePermissionsQuery(
   organizationId: number,
   roleId: number,
+  transaction?: Transaction,
 ): Promise<PermissionRow[]> {
   const rows = await sequelize.query(
     `SELECT permission_key, allowed FROM role_permissions
@@ -64,9 +66,54 @@ export async function getRolePermissionsQuery(
     {
       replacements: { organizationId, roleId },
       type: QueryTypes.SELECT,
+      ...(transaction ? { transaction } : {}),
     },
   );
   return rows as PermissionRow[];
+}
+
+/**
+ * What a write did to the permissions in CUSTOM_ROLE_ONLY_PERMISSIONS. The
+ * caller passes it to recordCustomRoleOnlyChange before it commits.
+ */
+export interface CustomRoleOnlyChange {
+  organizationId: number;
+  roleId: number;
+  /** The role's name in this transaction. */
+  roleName: string;
+  granted: PermissionKey[];
+  removed: PermissionKey[];
+}
+
+/** The custom-role-only permissions the role holds, as stored. */
+async function heldCustomRoleOnlyPermissions(
+  organizationId: number,
+  roleId: number,
+  transaction: Transaction,
+): Promise<PermissionKey[]> {
+  const rows = await getRolePermissionsQuery(organizationId, roleId, transaction);
+  const held = new Set(rows.filter((r) => r.allowed).map((r) => r.permission_key));
+  return [...CUSTOM_ROLE_ONLY_PERMISSIONS].filter((key) => held.has(key));
+}
+
+/**
+ * Lock the role until the transaction ends and answer its name, or null when
+ * the organization has no such role any more. Changes to one role's
+ * permissions, its name or its existence then happen one after the other, so
+ * each compares with what the one before it left.
+ */
+async function lockCustomRole(
+  organizationId: number,
+  roleId: number,
+  transaction: Transaction,
+): Promise<string | null> {
+  const rows = await sequelize.query<{ name: string }>(
+    `SELECT name FROM roles
+      WHERE id = :roleId AND organization_id = :organizationId
+      FOR NO KEY UPDATE`,
+    { replacements: { organizationId, roleId }, type: QueryTypes.SELECT, transaction },
+  );
+  return rows[0]?.name ?? null;
 }
 
 /**
@@ -149,7 +196,10 @@ export async function getEffectivePermissions(
   return loadCustomRolePermissions(organizationId, role);
 }
 
-/** Grant or revoke one permission for a custom role (upsert). */
+/**
+ * Grant or revoke one permission for a custom role (upsert). It leaves no
+ * audit ledger entry, so it refuses the permissions that need one.
+ */
 export async function setRolePermissionQuery(
   organizationId: number,
   roleId: number,
@@ -157,6 +207,13 @@ export async function setRolePermissionQuery(
   allowed: boolean,
 ): Promise<void> {
   assertValidPermissionKey(permissionKey);
+  if (CUSTOM_ROLE_ONLY_PERMISSIONS.has(permissionKey)) {
+    throw new ValidationException(
+      `"${permissionKey}" can only change together with an audit ledger entry`,
+      "permission_key",
+      permissionKey,
+    );
+  }
   await sequelize.query(
     `INSERT INTO role_permissions (organization_id, role_id, permission_key, allowed)
       VALUES (:organizationId, :roleId, :permissionKey, :allowed)
@@ -170,21 +227,27 @@ export async function setRolePermissionQuery(
   invalidateRolePermissionsCache(organizationId, roleId);
 }
 
-/** Replace the whole matrix for a custom role in one transaction. */
+/**
+ * Replace the whole matrix for a custom role in the caller's transaction.
+ * Answers what that did to the custom-role-only permissions, or null when the
+ * organization has no such role any more (nothing is written then).
+ */
 export async function replaceRolePermissionsQuery(
   organizationId: number,
   roleId: number,
   permissions: Array<{ permission_key: string; allowed: boolean }>,
-  transaction?: unknown,
-): Promise<void> {
+  transaction: Transaction,
+): Promise<CustomRoleOnlyChange | null> {
   for (const p of permissions) assertValidPermissionKey(p.permission_key);
-  const t = transaction as import("sequelize").Transaction | undefined;
+  const roleName = await lockCustomRole(organizationId, roleId, transaction);
+  if (roleName === null) return null;
+  const before = await heldCustomRoleOnlyPermissions(organizationId, roleId, transaction);
   await sequelize.query(
     `DELETE FROM role_permissions WHERE organization_id = :organizationId AND role_id = :roleId`,
     {
       replacements: { organizationId, roleId },
       type: QueryTypes.DELETE,
-      transaction: t,
+      transaction,
     },
   );
   for (const p of permissions) {
@@ -199,25 +262,42 @@ export async function replaceRolePermissionsQuery(
           allowed: p.allowed,
         },
         type: QueryTypes.INSERT,
-        transaction: t,
+        transaction,
       },
     );
   }
+  // Read back rather than taken from the request: Postgres also stores true for
+  // values such as "yes".
+  const after = await heldCustomRoleOnlyPermissions(organizationId, roleId, transaction);
   invalidateRolePermissionsCache(organizationId, roleId);
+  return {
+    organizationId,
+    roleId,
+    roleName,
+    granted: after.filter((key) => !before.includes(key)),
+    removed: before.filter((key) => !after.includes(key)),
+  };
 }
 
-/** Drop all permission rows for a role being deleted. */
+/**
+ * Drop all permission rows for a role being deleted, in the caller's
+ * transaction. Answers which custom-role-only permissions the role lost, or
+ * null when the organization has no such role any more.
+ */
 export async function deleteRolePermissionsForRoleQuery(
   organizationId: number,
   roleId: number,
-  transaction?: unknown,
-): Promise<void> {
-  const t = transaction as import("sequelize").Transaction | undefined;
+  transaction: Transaction,
+): Promise<CustomRoleOnlyChange | null> {
+  const roleName = await lockCustomRole(organizationId, roleId, transaction);
+  if (roleName === null) return null;
+  const removed = await heldCustomRoleOnlyPermissions(organizationId, roleId, transaction);
   await sequelize.query(
     `DELETE FROM role_permissions WHERE organization_id = :organizationId AND role_id = :roleId`,
-    { replacements: { organizationId, roleId }, type: QueryTypes.DELETE, transaction: t },
+    { replacements: { organizationId, roleId }, type: QueryTypes.DELETE, transaction },
   );
   invalidateRolePermissionsCache(organizationId, roleId);
+  return { organizationId, roleId, roleName, granted: [], removed };
 }
 
 /** Invalidate one role's cached set, or the whole cache when args are omitted. */
