@@ -20,10 +20,15 @@ def test_any_other_name_fits_once_converted(name):
     stored.encode("utf-8")
 
 
-@pytest.mark.parametrize("char", ["\u200b", "\n", "\x1b", "\u202e", "\u00a0"])
+@pytest.mark.parametrize("char", ["\u200b", "\n", "\x1b", "\u202e", "\u00a0", "\u3164", "\u115f", "\uffa0", "\u2800", "\u034f", "\ufe0f", "\U000e0100"])
 def test_a_character_that_cannot_be_seen_shows(char):
     shown = approval_tool_name(f"Bash{char}")
     assert shown.startswith("Bash\ufffd... (") and shown.isprintable()
+
+
+@pytest.mark.parametrize("name", ["Bash ", " Bash"])
+def test_a_space_at_either_end_shows(name):
+    assert approval_tool_name(name).startswith(f"{name}... (")
 
 
 def test_names_that_differ_only_where_they_are_cut_stay_apart():

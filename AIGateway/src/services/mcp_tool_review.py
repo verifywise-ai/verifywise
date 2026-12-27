@@ -26,6 +26,7 @@ from services.mcp_tool_definitions import (
     matches_legacy,
     short_hash,
 )
+from utils.agent_run_id import shown_tool_name
 from utils.pg_text import storable_text, storable_value
 
 TOOL_NEW = "tool_new"
@@ -157,6 +158,7 @@ def log_entry(
 ) -> dict:
     """An Agent Control log row. Names fields and hashes, never definition text."""
     offered = short_hash(offered_hash)
+    tool_name = str(shown_tool_name(tool_name))  # as in the rows of its calls
     if status == TOOL_APPROVED:
         summary = f"First approval by {actor_name}: {tool_name} ({offered})"
     elif status == TOOL_NEW:
@@ -187,10 +189,11 @@ def log_entry(
 def removal_log_entry(tool: dict, server_name: str) -> dict:
     """The Agent Control log row for a tool the server stopped listing. ``tool``
     is a row of ``deactivate_missing_tools``."""
+    tool_name = str(shown_tool_name(tool["tool_name"]))
     return {
-        "tool_name": tool["tool_name"],
+        "tool_name": tool_name,
         "status": TOOL_REMOVED,
-        "summary": f"Tool no longer offered by {server_name}: {tool['tool_name']}",
+        "summary": f"Tool no longer offered by {server_name}: {tool_name}",
         "metadata": {"tool_id": tool["id"], "state": tool["review_state"]},
     }
 
@@ -209,6 +212,7 @@ def decision_log_entry(
     ``approved_hash`` is the one approved until now, None when there is none or it
     was accepted at the upgrade without a hash."""
     verb = "approved" if approve else "rejected"
+    tool_name = str(shown_tool_name(tool_name))
     return {
         "tool_name": tool_name,
         "status": TOOL_APPROVED if approve else TOOL_REJECTED,

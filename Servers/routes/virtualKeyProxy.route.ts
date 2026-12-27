@@ -68,7 +68,10 @@ function virtualKeyProxyRoutes() {
       // arrives. rawBody leaves a Buffer, sent as is. fixRequestBody covers a
       // parsed object, in case a JSON parser ever runs first.
       proxyReq: (proxyReq, req) => {
-        limitConnectTime(proxyReq);
+        // Other calls may wait for a slow lookup or a lost packet
+        if (/^\/v1\/mcp\/hook(?:[/?]|$)/i.test((req as Request).originalUrl ?? "")) {
+          limitConnectTime(proxyReq);
+        }
         const body = (req as Request).body;
         if (Buffer.isBuffer(body)) {
           // The body is now a complete, decompressed buffer: the client's

@@ -214,12 +214,14 @@ describe("/v1 virtual key proxy errors", () => {
     expect(answerTo(failed("ETIMEDOUT", "connect"))).toBe(503);
   });
 
+  const hookCall = { originalUrl: "/v1/mcp/hook", body: {} };
+
   it("gives up on a gateway host that does not answer before the hook does", async () => {
     virtualKeyProxyRoutes();
     const socket = Object.assign(new EventEmitter(), { connecting: true });
     const destroyed = new Promise<Error>((resolve) => {
       const proxyReq = { socket, setHeader: jest.fn(), destroy: resolve };
-      proxyOptions[0].on.proxyReq(proxyReq, { body: {} }, {});
+      proxyOptions[0].on.proxyReq(proxyReq, hookCall, {});
     });
     const started = Date.now();
     const err = await destroyed;
@@ -238,7 +240,7 @@ describe("/v1 virtual key proxy errors", () => {
       await new Promise<void>((resolve) => process.nextTick(resolve)); // now it is connecting
       virtualKeyProxyRoutes();
       const destroy = jest.fn();
-      proxyOptions[0].on.proxyReq({ socket, setHeader: jest.fn(), destroy }, { body: {} }, {});
+      proxyOptions[0].on.proxyReq({ socket, setHeader: jest.fn(), destroy }, hookCall, {});
       const until = Date.now() + 2100; // nothing else runs, the connection is made meanwhile
       while (Date.now() < until);
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -250,6 +252,21 @@ describe("/v1 virtual key proxy errors", () => {
     }
   });
 
+  it("lets a model call wait longer for its connection", () => {
+    jest.useFakeTimers();
+    try {
+      virtualKeyProxyRoutes();
+      const destroy = jest.fn();
+      const socket = Object.assign(new EventEmitter(), { connecting: true });
+      const req = { originalUrl: "/v1/chat/completions", body: {} };
+      proxyOptions[0].on.proxyReq({ socket, setHeader: jest.fn(), destroy }, req, {});
+      jest.advanceTimersByTime(10_000);
+      expect(destroy).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("leaves a request alone once it has its connection", () => {
     jest.useFakeTimers();
     try {
@@ -258,11 +275,7 @@ describe("/v1 virtual key proxy errors", () => {
       const socket = Object.assign(new EventEmitter(), { connecting: true });
       const reused = Object.assign(new EventEmitter(), { connecting: false });
       for (const used of [socket, reused]) {
-        proxyOptions[0].on.proxyReq(
-          { socket: used, setHeader: jest.fn(), destroy },
-          { body: {} },
-          {},
-        );
+        proxyOptions[0].on.proxyReq({ socket: used, setHeader: jest.fn(), destroy }, hookCall, {});
       }
       socket.emit("connect");
       jest.advanceTimersByTime(120_000); // a long answer

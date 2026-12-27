@@ -17,6 +17,7 @@ import pytest
 import crud.mcp_tool_definitions as defs
 import services.mcp_proxy_service as svc
 import services.mcp_tool_review as review_rules
+from utils.agent_run_id import shown_tool_name
 from services.mcp_tool_definitions import COMPARED_FIELDS, canonical_definition, definition_hash
 
 ORG, SERVER, ADMIN = 1, 5, 7
@@ -751,3 +752,16 @@ async def test_pruning_spares_approved_offered_and_rejected_definitions():
     assert "o.decision IS DISTINCT FROM 'rejected'" in numbered
     assert "ORDER BY o.first_offered_at DESC" in numbered
     assert "others.position > :kept" in sql
+
+
+def test_the_log_rows_of_a_definition_show_the_name_as_the_rows_of_its_calls_do():
+    name = "read_file\u200b"
+    shown = str(shown_tool_name(name))
+    common = dict(tool_id=1, tool_name=name, approved_hash=None, offered_hash="a" * 64)
+    rows = [
+        review_rules.log_entry(review_rules.TOOL_NEW, state="new", fields=[], **common),
+        review_rules.decision_log_entry(approve=True, actor_id=1, actor_name="Ann", **common),
+        review_rules.removal_log_entry({"id": 1, "tool_name": name, "review_state": "new"}, "files"),
+    ]
+    for row in rows:
+        assert row["tool_name"] == shown and shown in row["summary"] and name not in row["summary"]

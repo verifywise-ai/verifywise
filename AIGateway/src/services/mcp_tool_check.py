@@ -20,6 +20,7 @@ import crud.mcp_tool_definitions as tool_definitions
 from database.db import engine, get_db
 from services.mcp_proxy_service import run_discovery
 from services.mcp_tool_definitions import block_reason, is_example_host
+from utils.agent_run_id import shown_tool_name
 from utils.notifications import notify_tool_definitions
 
 logger = logging.getLogger(__name__)
@@ -155,7 +156,7 @@ async def announce(
     one that leaves out the Admin who ran the discovery may have reached nobody,
     and must not silence the regular check. The marks are committed before the
     notice goes out and stay if sending fails."""
-    names = [tool["tool_name"] for tool in review["to_announce"]]
+    names = [str(shown_tool_name(tool["tool_name"])) for tool in review["to_announce"]]
     if not names:
         return False
 

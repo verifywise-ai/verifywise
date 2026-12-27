@@ -134,6 +134,16 @@ export interface RateLimitConfig {
   onStoreError?: "allow" | "reject";
 }
 
+/**
+ * Counts an agent's tool checks and approval polls apart from the other /v1
+ * calls of the same address. A 429 stops the agent's tool calls, so model
+ * traffic from the same office or cluster must not use up their count.
+ */
+const virtualKeyProxyKey = (req: Request): string => {
+  const address = ipKeyGenerator(req.ip ?? "");
+  return /^\/mcp\/(?:hook|approvals)(?:\/|$)/i.test(req.path) ? `agent:${address}` : address;
+};
+
 /** IP plus the resolved public intake form id (see intakePublicForm.middleware). */
 const intakeVisitorKey: Options["keyGenerator"] = (req, res) => {
   const formId = (res.locals?.intakeForm as { form?: { id?: number } } | undefined)?.form?.id;
@@ -264,6 +274,7 @@ const unnamedRateLimitConfigs = (relaxed: boolean): Record<string, RateLimitConf
     windowMinutes: 1,
     maxRequests: relaxed ? 100000 : 3000,
     message: "Too many requests from this IP, please slow down and retry",
+    keyGenerator: virtualKeyProxyKey,
     // The gateway's own per-key limits still apply when this one cannot count.
     onStoreError: "allow",
   },

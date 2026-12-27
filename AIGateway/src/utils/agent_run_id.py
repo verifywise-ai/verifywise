@@ -37,6 +37,10 @@ def storable_run_id(value: Optional[str]) -> Optional[str]:
 
 MAX_TOOL_NAME_LENGTH = 255  # ai_gateway_mcp_audit_logs.tool_name is VARCHAR(255)
 _CONVERTED_NAME = re.compile(r"\.\.\. \([0-9a-f]{64}\)\Z")
+# Characters that show nothing although str.isprintable() accepts them
+_BLANK = re.compile(
+    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
+)
 
 
 def approval_tool_name(name: str) -> str:
@@ -44,12 +48,12 @@ def approval_tool_name(name: str) -> str:
 
     A printable name that fits its column is used as it is. Any other becomes its
     start and the SHA-256 of the whole name: cut alone, two tools could share an
-    approval, and with an invisible character a name reads like another tool's.
+    approval, and with a character or space that does not show a name reads like another tool's.
     A name that already looks converted is converted too, for the same reason, so
     a name must be converted once only: use shown_tool_name for that of a call.
     """
-    stored = "".join(c if c.isprintable() else "\ufffd" for c in storable_text(name))
-    if stored == name and len(name) <= MAX_TOOL_NAME_LENGTH and not _CONVERTED_NAME.search(name):
+    stored = "".join(c if c.isprintable() else "\ufffd" for c in _BLANK.sub("\ufffd", storable_text(name)))
+    if stored == name == name.strip() and len(name) <= MAX_TOOL_NAME_LENGTH and not _CONVERTED_NAME.search(name):
         return name
     digest = hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()
     return f"{stored[:180]}... ({digest})"
