@@ -19,6 +19,7 @@ import routers.mcp_tool_check as check_router
 import services.mcp_proxy_service as proxy
 import services.mcp_tool_check as check
 import utils.notifications as notifications
+from utils.agent_run_id import approval_tool_name
 from test_unit_mcp_tool_review_store import ADMIN, FETCHED, ORG, SERVER, FakeStore, _tool
 
 pytestmark = pytest.mark.asyncio
@@ -566,3 +567,30 @@ async def test_only_a_notice_to_all_admins_starts_the_quiet_period(start):
     statements = [str(call.args[0]) for call in db.execute.await_args_list]
     assert "announced_at = NOW()" in statements[0]
     assert ["last_tool_notice_at = NOW()" in sql for sql in statements[1:]] == ([True] if start else [])
+
+
+async def test_a_name_with_a_hidden_character_is_looked_up_as_it_is_and_shown_converted(monkeypatch):
+    name = "read_file\u200b"
+    seen = {}
+
+    @asynccontextmanager
+    async def fake_db():
+        yield SimpleNamespace(commit=AsyncMock())
+
+    async def mark(_db, _org, _server, names, **_kwargs):
+        seen["marked"] = names
+        return [{"tool_name": name, "review_state": "new", "hold_on_change": None}]
+
+    async def notify(_org, _user, payload):
+        seen["shown"] = [tool["name"] for tool in payload["tools"]]
+
+    monkeypatch.setattr(check, "get_db", fake_db)
+    monkeypatch.setattr(check, "notify_tool_definitions", notify)
+    monkeypatch.setattr(check.tool_definitions, "lock_server", AsyncMock(return_value={"on_tool_change": "flag"}))
+    monkeypatch.setattr(check.tool_definitions, "notice_is_recent", AsyncMock(return_value=False))
+    monkeypatch.setattr(check.tool_definitions, "mark_announced", mark)
+
+    review = {"to_announce": [{"tool_name": name, "state": "new", "held": False}]}
+    assert await check.announce(1, {"id": 2, "name": "files"}, review, exclude_user_id=None) is True
+    assert seen["marked"] == [name]
+    assert seen["shown"] == [approval_tool_name(name)]

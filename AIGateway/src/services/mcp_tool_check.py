@@ -156,7 +156,7 @@ async def announce(
     one that leaves out the Admin who ran the discovery may have reached nobody,
     and must not silence the regular check. The marks are committed before the
     notice goes out and stay if sending fails."""
-    names = [str(shown_tool_name(tool["tool_name"])) for tool in review["to_announce"]]
+    names = [tool["tool_name"] for tool in review["to_announce"]]
     if not names:
         return False
 
@@ -178,7 +178,7 @@ async def announce(
 
     tools = [
         {
-            "name": tool["tool_name"],
+            "name": str(shown_tool_name(tool["tool_name"])),
             "state": tool["review_state"],
             "held": block_reason(
                 tool["review_state"], tool["hold_on_change"], locked["on_tool_change"]
