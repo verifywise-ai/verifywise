@@ -29,6 +29,7 @@ import { callerCanDecideAnyRisk } from "../../../utils/riskApproval.utils";
 import { notifyNewRiskApprover } from "../../../services/riskApproverNotification.service";
 import { riskViewerForUserQuery } from "../../../utils/riskVisibility.utils";
 import { enqueueRiskLinkRecompute } from "../../../services/automations/automationProducer";
+import { recordEntityCreation } from "../../../utils/changeHistory.base.utils";
 import { createNewTaskQuery } from "../../../utils/task.utils";
 import { normalizeCurrentRiskLevel } from "../../../utils/riskLevel.utils";
 import { sendInAppNotification } from "../../../services/inAppNotification.service";
@@ -203,7 +204,7 @@ export async function executeCreateRisk(
   dueDate.setDate(dueDate.getDate() + deadlineDays);
 
   try {
-    await createNewTaskQuery(
+    const reviewTask = await createNewTaskQuery(
       {
         title: `Review: ${input.risk_name}`,
         description:
@@ -218,6 +219,14 @@ export async function executeCreateRisk(
       ctx.organizationId,
       ctx.transaction,
       [{ user_id: riskOwner }],
+    );
+    await recordEntityCreation(
+      "task",
+      reviewTask.id!,
+      ctx.requesterId,
+      ctx.organizationId,
+      reviewTask.dataValues,
+      ctx.transaction,
     );
   } catch (taskError) {
     // Task creation is a side effect — log but don't fail the risk creation.

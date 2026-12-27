@@ -9,12 +9,14 @@ import "../../functions/taskFunctions";
 import { writeToolExecutors } from "../../confirmation/createWriteTool";
 
 const mockQuery = sequelize.query as unknown as jest.Mock<any>;
+const mockTransaction = sequelize.transaction as unknown as jest.Mock<any>;
 const execute = writeToolExecutors.get("agent_update_task_status")!;
 
 describe("agent_update_task_status", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockQuery.mockResolvedValue([{ id: 7 }]);
+    mockTransaction.mockImplementation(async (work: any) => work({ afterCommit: jest.fn() }));
   });
 
   it.each([["Deleted"], [["Deleted"]]])(
@@ -29,6 +31,8 @@ describe("agent_update_task_status", () => {
 
   it("still changes to another status", async () => {
     await execute({ task_id: 7, status: "Completed" }, 4);
-    expect(mockQuery).toHaveBeenCalledTimes(1);
+    const updates = mockQuery.mock.calls.filter(([sql]) => String(sql).startsWith("UPDATE tasks"));
+    expect(updates).toHaveLength(1);
+    expect(updates[0][1]).toMatchObject({ replacements: { id: 7, status: "Completed" } });
   });
 });

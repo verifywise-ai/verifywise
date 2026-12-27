@@ -1,0 +1,284 @@
+jest.setTimeout(60000);
+
+import { QueryTypes, Transaction } from "sequelize";
+import { sequelize } from "../../database/db";
+import { cleanupDatabase, createTestOrganization, createTestUser, seedFrameworks } from "./helpers";
+import { createTestTask } from "../factories";
+import { writeToolExecutors } from "../../advisor/confirmation/createWriteTool";
+// Importing the module registers its write tools with the executor map.
+import "../../advisor/functions/taskFunctions";
+import { executeCreateTask } from "../../advisor/aiActions/createTask/execute";
+import { executeUpdateTask } from "../../advisor/aiActions/updateTask/execute";
+import { executeDeleteTask } from "../../advisor/aiActions/deleteTask/execute";
+import { executeCreateRisk } from "../../advisor/aiActions/createRisk/execute";
+import type { AiActionExecuteContext } from "../../advisor/aiActions/types";
+
+/** Writes that used to leave no change history: each one names who asked for it. */
+
+const ADMIN_ROLE = 1;
+
+interface HistoryRow {
+  action: string;
+  field_name: string;
+  old_value: string | null;
+  new_value: string | null;
+  changed_by_user_id: number | null;
+  changed_by_system: boolean;
+}
+
+const historyOf = (table: string, fk: string, id: number) =>
+  sequelize.query<HistoryRow>(
+    `SELECT action, field_name, old_value, new_value, changed_by_user_id, changed_by_system
+       FROM ${table} WHERE ${fk} = :id ORDER BY id`,
+    { replacements: { id }, type: QueryTypes.SELECT },
+  );
+
+let seeded = 0;
+/** One organization with two Admins: the one who asks and the one who approves. */
+const seed = async () => {
+  seeded += 1;
+  const tag = `history-${Date.now()}-${seeded}`;
+  const orgId = await createTestOrganization(tag);
+  const requester = await createTestUser(orgId, ADMIN_ROLE, `${tag}-req@test.com`, "Pw1!x");
+  const approver = await createTestUser(orgId, ADMIN_ROLE, `${tag}-app@test.com`, "Pw1!x");
+  return { orgId, requester, approver };
+};
+
+let orgId: number;
+let requester: number;
+let approver: number;
+
+/** Runs an Advisor write tool as the approval gateway does once approved. */
+const run = (name: string, params: Record<string, unknown>): Promise<any> =>
+  writeToolExecutors.get(name)!(params, orgId);
+
+/** The context an approved AI action executes with. */
+const approved = <T>(inputParams: T, transaction: Transaction): AiActionExecuteContext<T> => ({
+  requesterId: requester,
+  organizationId: orgId,
+  transaction,
+  inputParams,
+  approvalRequestId: 1,
+});
+
+// The hooks sit in a describe because a file-level afterAll would run after
+// the shared test setup has closed the database connection.
+describe("change history gaps", () => {
+  beforeAll(async () => {
+    await cleanupDatabase();
+    await seedFrameworks();
+    ({ orgId, requester, approver } = await seed());
+  });
+
+  afterAll(async () => {
+    await cleanupDatabase();
+  });
+
+  describe("tasks changed by the Advisor", () => {
+    const tasks = (id: number) => historyOf("task_change_history", "task_id", id);
+    let asked: { _userId: number; _requesterId: number };
+
+    beforeAll(() => {
+      asked = { _userId: approver, _requesterId: requester };
+    });
+
+    const newTask = async (): Promise<number> =>
+      (await run("agent_create_task", { title: "Review", priority: "High", ...asked })).id;
+
+    const approvedTask = async (): Promise<number> => {
+      const { entityId } = await sequelize.transaction((transaction) =>
+        executeCreateTask(
+          approved(
+            {
+              title: "Approved",
+              priority: "High",
+              status: "Open",
+              due_date: "2027-03-01",
+              assignees: [approver],
+              categories: ["audit"],
+            },
+            transaction,
+          ),
+        ),
+      );
+      return entityId;
+    };
+
+    it("records an Advisor task from creation to restore under the person who asked", async () => {
+      const id = await newTask();
+      await run("agent_update_task", { task_id: id, title: "Review again", ...asked });
+      await run("agent_update_task_status", { task_id: id, status: "In Progress", ...asked });
+      await run("agent_set_task_priority", { task_id: id, priority: "Low", ...asked });
+      await run("agent_delete_task", { task_id: id, ...asked });
+      await run("agent_restore_task", { task_id: id, ...asked });
+
+      const rows = await tasks(id);
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ action: "created", field_name: "Title", new_value: "Review" }),
+          expect.objectContaining({
+            action: "updated",
+            field_name: "Title",
+            old_value: "Review",
+            new_value: "Review again",
+          }),
+          expect.objectContaining({
+            action: "updated",
+            field_name: "Status",
+            old_value: "Open",
+            new_value: "In Progress",
+          }),
+          expect.objectContaining({
+            action: "updated",
+            field_name: "Priority",
+            old_value: "High",
+            new_value: "Low",
+          }),
+          expect.objectContaining({ action: "deleted", field_name: "Task" }),
+          expect.objectContaining({
+            action: "updated",
+            field_name: "Task",
+            old_value: "Deleted",
+            new_value: "Active",
+          }),
+        ]),
+      );
+      expect(rows.every((r) => r.changed_by_user_id === requester && !r.changed_by_system)).toBe(
+        true,
+      );
+    });
+
+    it("writes no row when the value is unchanged", async () => {
+      const id = await newTask();
+      const values = { task_id: id, category: "audit", due_date: "2027-03-01", ...asked };
+      await run("agent_update_task", values);
+      const before = await tasks(id);
+      expect(before.map((r) => r.field_name)).toEqual(
+        expect.arrayContaining(["Categories", "Due date"]),
+      );
+
+      await run("agent_set_task_priority", { task_id: id, priority: "High", ...asked });
+      await run("agent_update_task", values);
+      expect(await tasks(id)).toEqual(before);
+    });
+
+    it("records a change with no acting user as the system's", async () => {
+      const id = await newTask();
+      await run("agent_set_task_priority", { task_id: id, priority: "Low" });
+      await run("agent_delete_task", { task_id: id });
+      expect((await tasks(id)).slice(-2)).toEqual([
+        expect.objectContaining({
+          action: "updated",
+          field_name: "Priority",
+          changed_by_user_id: null,
+          changed_by_system: true,
+        }),
+        expect.objectContaining({
+          action: "deleted",
+          changed_by_user_id: null,
+          changed_by_system: true,
+        }),
+      ]);
+    });
+
+    it("writes no row for a task of another organization", async () => {
+      const other = await seed();
+      const otherOrgTask = await createTestTask(other.orgId, { creator_id: other.requester });
+      await expect(run("agent_delete_task", { task_id: otherOrgTask, ...asked })).rejects.toThrow(
+        "not found",
+      );
+      await expect(
+        run("agent_update_task", { task_id: otherOrgTask, title: "Taken", ...asked }),
+      ).rejects.toThrow("not found");
+      expect(await tasks(otherOrgTask)).toEqual([]);
+    });
+
+    it("records approved create, update and delete actions under the requester", async () => {
+      const id = await approvedTask();
+      // The unchanged priority and due date must not show as changes.
+      await sequelize.transaction((transaction) =>
+        executeUpdateTask(
+          approved(
+            { task_id: id, title: "Renamed", priority: "High", due_date: "2027-03-01" },
+            transaction,
+          ),
+        ),
+      );
+      await sequelize.transaction((transaction) =>
+        executeDeleteTask(approved({ task_id: id }, transaction)),
+      );
+
+      const rows = await tasks(id);
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            action: "created",
+            field_name: "Title",
+            new_value: "Approved",
+          }),
+        ]),
+      );
+      expect(rows.filter((r) => r.action !== "created")).toEqual([
+        expect.objectContaining({
+          action: "updated",
+          field_name: "Title",
+          old_value: "Approved",
+          new_value: "Renamed",
+        }),
+        expect.objectContaining({ action: "deleted", field_name: "Task" }),
+      ]);
+      expect(rows.every((r) => r.changed_by_user_id === requester)).toBe(true);
+    });
+
+    it("records one deletion when an already deleted task is deleted again", async () => {
+      const id = await approvedTask();
+      for (let i = 0; i < 2; i += 1) {
+        await expect(
+          sequelize.transaction((transaction) =>
+            executeDeleteTask(approved({ task_id: id }, transaction)),
+          ),
+        ).resolves.toEqual({ entityId: id });
+      }
+      expect((await tasks(id)).filter((r) => r.action === "deleted")).toHaveLength(1);
+    });
+
+    it("leaves no history when the approval's transaction rolls back", async () => {
+      const id = await approvedTask();
+      const transaction = await sequelize.transaction();
+      try {
+        await executeDeleteTask(approved({ task_id: id }, transaction));
+      } finally {
+        await transaction.rollback();
+      }
+      const rows = await tasks(id);
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.filter((r) => r.action === "deleted")).toEqual([]);
+    });
+
+    it("records the review task that an approved risk creates", async () => {
+      await sequelize.transaction((transaction) =>
+        executeCreateRisk(
+          approved(
+            {
+              risk_name: "Biased ranking",
+              risk_description: "Ranks some groups lower",
+              ai_lifecycle_phase: "Deployment & integration",
+              risk_category: ["Data privacy risk"],
+              impact: "Unfair outcomes",
+            },
+            transaction,
+          ),
+        ),
+      );
+      const [reviewTask] = await sequelize.query<{ id: number }>(
+        `SELECT id FROM tasks WHERE organization_id = :orgId AND title = 'Review: Biased ranking'`,
+        { replacements: { orgId }, type: QueryTypes.SELECT },
+      );
+      expect((await tasks(reviewTask.id))[0]).toMatchObject({
+        action: "created",
+        field_name: "Title",
+        changed_by_user_id: requester,
+      });
+    });
+  });
+});

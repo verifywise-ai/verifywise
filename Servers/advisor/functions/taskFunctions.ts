@@ -428,6 +428,14 @@ const getTaskExecutiveSummary = async (
 
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { filterOrganizationMemberIds } from "../../utils/task.utils";
+import {
+  recordEntityCreation,
+  recordEntityDeletion,
+  recordEntityRestoration,
+  recordUpdateChanges,
+  writtenValues,
+} from "../../utils/changeHistory.base.utils";
+import { actingRequesterId } from "./actingRequester";
 
 /** Refuses an assignee who is not a member of the organization. */
 const assertAssigneeInOrganization = async (
@@ -440,6 +448,48 @@ const assertAssigneeInOrganization = async (
   }
   return memberId;
 };
+
+/**
+ * Updates a task that is not deleted and records what changed. `values` maps
+ * each column to set to its new value; the names go into the SQL as they are,
+ * so they must be literals, never input.
+ */
+const updateTaskWithHistory = (
+  taskId: number,
+  values: Record<string, unknown>,
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<Record<string, unknown>> =>
+  sequelize.transaction(async (transaction) => {
+    const target = { organizationId, id: taskId, deletedStatus: TaskStatus.DELETED };
+    // Locked, so a concurrent change cannot land between this read and the update.
+    const [before] = await sequelize.query<Record<string, unknown>>(
+      `SELECT * FROM tasks WHERE organization_id = :organizationId AND id = :id AND status != :deletedStatus FOR UPDATE`,
+      { replacements: target, type: QueryTypes.SELECT, transaction },
+    );
+    if (!before) {
+      throw new Error(`Task #${taskId} not found`);
+    }
+
+    const setClause = Object.keys(values)
+      .map((column) => `${column} = :${column}`)
+      .join(", ");
+    const [updated] = await sequelize.query<Record<string, unknown>>(
+      `UPDATE tasks SET ${setClause} WHERE organization_id = :organizationId AND id = :id AND status != :deletedStatus RETURNING *`,
+      { replacements: { ...values, ...target }, type: QueryTypes.SELECT, transaction },
+    );
+
+    await recordUpdateChanges(
+      "task",
+      taskId,
+      before,
+      writtenValues(updated, values),
+      actingRequesterId(params),
+      organizationId,
+      transaction,
+    );
+    return updated;
+  });
 
 const agentCreateTask = createWriteToolFn({
   toolName: "agent_create_task",
@@ -501,6 +551,17 @@ const agentCreateTask = createWriteToolFn({
         );
       }
 
+      const actor = actingRequesterId(params);
+      await recordEntityCreation(
+        "task",
+        (created as any).id,
+        actor ?? null,
+        organizationId,
+        created,
+        transaction,
+        actor === undefined,
+      );
+
       return created;
     });
 
@@ -519,51 +580,20 @@ const agentUpdateTask = createWriteToolFn({
   },
   executeFn: async (params, organizationId) => {
     const taskId = params.task_id as number;
-    const updateFields: string[] = [];
-    const replacements: Record<string, unknown> = { organizationId, id: taskId };
+    const values: Record<string, unknown> = {};
 
-    if (params.title !== undefined) {
-      updateFields.push("title = :title");
-      replacements.title = params.title;
-    }
-    if (params.description !== undefined) {
-      updateFields.push("description = :description");
-      replacements.description = params.description;
-    }
-    if (params.status !== undefined) {
-      updateFields.push("status = :status");
-      replacements.status = params.status;
-    }
-    if (params.priority !== undefined) {
-      updateFields.push("priority = :priority");
-      replacements.priority = params.priority;
-    }
-    if (params.category !== undefined) {
-      updateFields.push("categories = :categories");
-      replacements.categories = JSON.stringify([params.category]);
-    }
-    if (params.due_date !== undefined) {
-      updateFields.push("due_date = :due_date");
-      replacements.due_date = params.due_date;
-    }
+    if (params.title !== undefined) values.title = params.title;
+    if (params.description !== undefined) values.description = params.description;
+    if (params.status !== undefined) values.status = params.status;
+    if (params.priority !== undefined) values.priority = params.priority;
+    if (params.category !== undefined) values.categories = JSON.stringify([params.category]);
+    if (params.due_date !== undefined) values.due_date = params.due_date;
 
-    if (updateFields.length === 0) {
+    if (Object.keys(values).length === 0) {
       throw new Error("No valid fields provided for update");
     }
 
-    const [result] = await sequelize.query(
-      `UPDATE tasks SET ${updateFields.join(", ")} WHERE organization_id = :organizationId AND id = :id AND status != :deletedStatus RETURNING *`,
-      {
-        replacements: { ...replacements, deletedStatus: TaskStatus.DELETED },
-        type: QueryTypes.SELECT,
-      },
-    );
-
-    if (!result) {
-      throw new Error(`Task #${taskId} not found`);
-    }
-
-    return result;
+    return updateTaskWithHistory(taskId, values, params, organizationId);
   },
 });
 
@@ -613,19 +643,7 @@ const agentUpdateTaskStatus = createWriteToolFn({
       throw new Error("Only task creator or admin can delete tasks");
     }
 
-    const [result] = await sequelize.query(
-      `UPDATE tasks SET status = :status WHERE organization_id = :organizationId AND id = :id AND status != :deletedStatus RETURNING *`,
-      {
-        replacements: { organizationId, id: taskId, status, deletedStatus: TaskStatus.DELETED },
-        type: QueryTypes.SELECT,
-      },
-    );
-
-    if (!result) {
-      throw new Error(`Task #${taskId} not found`);
-    }
-
-    return result;
+    return updateTaskWithHistory(taskId, { status }, params, organizationId);
   },
 });
 
@@ -637,19 +655,7 @@ const agentSetTaskPriority = createWriteToolFn({
     const taskId = params.task_id as number;
     const priority = params.priority as string;
 
-    const [result] = await sequelize.query(
-      `UPDATE tasks SET priority = :priority WHERE organization_id = :organizationId AND id = :id AND status != :deletedStatus RETURNING *`,
-      {
-        replacements: { organizationId, id: taskId, priority, deletedStatus: TaskStatus.DELETED },
-        type: QueryTypes.SELECT,
-      },
-    );
-
-    if (!result) {
-      throw new Error(`Task #${taskId} not found`);
-    }
-
-    return result;
+    return updateTaskWithHistory(taskId, { priority }, params, organizationId);
   },
 });
 
@@ -660,19 +666,32 @@ const agentDeleteTask = createWriteToolFn({
   executeFn: async (params, organizationId) => {
     const taskId = params.task_id as number;
 
-    const [result] = await sequelize.query(
-      `UPDATE tasks SET status = :deletedStatus WHERE organization_id = :organizationId AND id = :id AND status != :deletedStatus RETURNING *`,
-      {
-        replacements: { organizationId, id: taskId, deletedStatus: TaskStatus.DELETED },
-        type: QueryTypes.SELECT,
-      },
-    );
+    return sequelize.transaction(async (transaction) => {
+      const [result] = await sequelize.query(
+        `UPDATE tasks SET status = :deletedStatus WHERE organization_id = :organizationId AND id = :id AND status != :deletedStatus RETURNING *`,
+        {
+          replacements: { organizationId, id: taskId, deletedStatus: TaskStatus.DELETED },
+          type: QueryTypes.SELECT,
+          transaction,
+        },
+      );
 
-    if (!result) {
-      throw new Error(`Task #${taskId} not found or already deleted`);
-    }
+      if (!result) {
+        throw new Error(`Task #${taskId} not found or already deleted`);
+      }
 
-    return { task_id: taskId, deleted: true };
+      const actor = actingRequesterId(params);
+      await recordEntityDeletion(
+        "task",
+        taskId,
+        actor ?? null,
+        organizationId,
+        transaction,
+        actor === undefined,
+      );
+
+      return { task_id: taskId, deleted: true };
+    });
   },
 });
 
@@ -683,24 +702,37 @@ const agentRestoreTask = createWriteToolFn({
   executeFn: async (params, organizationId) => {
     const taskId = params.task_id as number;
 
-    const [result] = await sequelize.query(
-      `UPDATE tasks SET status = :openStatus WHERE organization_id = :organizationId AND id = :id AND status = :deletedStatus RETURNING *`,
-      {
-        replacements: {
-          organizationId,
-          id: taskId,
-          openStatus: TaskStatus.OPEN,
-          deletedStatus: TaskStatus.DELETED,
+    return sequelize.transaction(async (transaction) => {
+      const [result] = await sequelize.query(
+        `UPDATE tasks SET status = :openStatus WHERE organization_id = :organizationId AND id = :id AND status = :deletedStatus RETURNING *`,
+        {
+          replacements: {
+            organizationId,
+            id: taskId,
+            openStatus: TaskStatus.OPEN,
+            deletedStatus: TaskStatus.DELETED,
+          },
+          type: QueryTypes.SELECT,
+          transaction,
         },
-        type: QueryTypes.SELECT,
-      },
-    );
+      );
 
-    if (!result) {
-      throw new Error(`Task #${taskId} not found or is not archived`);
-    }
+      if (!result) {
+        throw new Error(`Task #${taskId} not found or is not archived`);
+      }
 
-    return result;
+      const actor = actingRequesterId(params);
+      await recordEntityRestoration(
+        "task",
+        taskId,
+        actor ?? null,
+        organizationId,
+        transaction,
+        actor === undefined,
+      );
+
+      return result;
+    });
   },
 });
 
