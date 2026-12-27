@@ -195,6 +195,14 @@ def test_the_agent_that_makes_the_call_is_sent(gateway, run):
     }
 
 
+def test_a_shell_call_of_claude_desktop_is_sent_under_its_own_name(gateway, run):
+    call = _call(json.dumps(ORDINARY)).replace('"Bash"', '"mcp__workspace__bash"', 1)
+    assert run(call) == (ALLOW, "")
+    assert json.loads(gateway.asked[0][1]) == {
+        "tool_name": "mcp__workspace__bash", "arguments": ORDINARY, "session_id": "s1", "tool_use_id": "u1",
+    }
+
+
 def test_a_nul_stays_in_the_call(gateway, run):
     assert run(_call(r'{"command": "l\u0000s"}'))[0] == ALLOW
     assert json.loads(gateway.asked[0][1])["arguments"] == {"command": "l\0s"}

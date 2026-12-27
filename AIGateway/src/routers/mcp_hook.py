@@ -243,6 +243,9 @@ class AuditRowMissing(Exception):
 # Outcome event detail when the tool result could not be masked and so was not stored.
 RESULT_NOT_STORED_DETAIL = "Result not stored: it could not be masked"
 
+# The shell tool of Claude Code, and its name in the tasks and chats of Claude Desktop.
+SHELL_TOOLS = ("Bash", "mcp__workspace__bash")
+
 @router.post("/v1/mcp/hook")
 async def mcp_hook(request: Request):
     """Adjudicate a native tool call. Never forwards or executes it."""
@@ -649,7 +652,7 @@ async def mcp_hook_result(request: Request):
     reported_error = isinstance(tool_response, dict) and tool_response.get("error") is not None
     if reported_error:
         outcome = {"type": "failed", "at": now}
-    elif tool_name == "Bash" and isinstance(tool_response, dict) and tool_response.get("interrupted"):
+    elif tool_name in SHELL_TOOLS and isinstance(tool_response, dict) and tool_response.get("interrupted"):
         outcome = {"type": "interrupted", "at": now}
     elif tool_name in AGENT_TOOLS and isinstance(tool_response, dict) and tool_response.get("status") == "async_launched":
         # It works in the background: this is no answer, and none will follow.
