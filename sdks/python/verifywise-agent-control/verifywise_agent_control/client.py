@@ -605,11 +605,14 @@ class _ClientBase:
 
 def _made(new: Callable[[], Any]) -> Any:
     """A new HTTP client. Wrong proxy settings raise no httpx error here: the fail
-    mode could let the tool run on one."""
+    mode could let the tool run on one. Only the type of the error is kept, as its
+    text can quote the password of a proxy and the traceback is logged."""
     try:
         return new()
     except Exception as exc:
-        raise RuntimeError("could not make an HTTP client") from exc
+        problem = type(exc).__name__
+    # Raised out here, so that the traceback does not include that error either.
+    raise RuntimeError(f"could not make an HTTP client ({problem}); check the proxy settings")
 
 
 class _HttpClients:

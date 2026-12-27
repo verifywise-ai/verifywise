@@ -312,6 +312,17 @@ async def test_wrong_proxy_settings_never_let_a_tool_run_on_the_async_client(mon
         assert not (await client.check("x", {})).allowed
 
 
+@pytest.mark.parametrize("kind", ["sync", "async"])
+async def test_the_password_of_a_proxy_is_not_logged(monkeypatch, caplog, kind):
+    settings = {"gateway_url": GATEWAY, "agent_key": KEY}
+    client = AgentControlClient(**settings) if kind == "sync" else AsyncAgentControlClient(**settings)
+    monkeypatch.setattr("verifywise_agent_control.client.IDLE_SECONDS", 0)  # the next call needs a new one
+    monkeypatch.setenv("HTTPS_PROXY", f"http://user:{MARK}#x@proxy:8080")  # "#" ends the address early
+    decision = client.check("x", {})
+    assert not (decision if kind == "sync" else await decision).allowed
+    assert "check the proxy settings" in caplog.text and MARK not in caplog.text
+
+
 def test_closing_lets_a_call_under_way_finish_and_refuses_later_ones():
     with _server(delay=0.5) as (url, connections), ThreadPoolExecutor(1) as pool:
         client = AgentControlClient(gateway_url=url, agent_key=KEY, fail_mode="open")
