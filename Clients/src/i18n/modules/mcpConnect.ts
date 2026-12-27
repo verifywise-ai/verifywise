@@ -3,8 +3,6 @@
 // so the tab's text is kept once instead of in settings and superAdmin.
 
 export const de: Record<string, string> = {
-  "{count} day": "{count} Tag",
-  "{count} days": "{count} Tage",
   "Connect from Claude or ChatGPT": "Aus Claude oder ChatGPT verbinden",
   "All outcomes": "Alle Ergebnisse",
   "Call log": "Aufrufprotokoll",
@@ -94,8 +92,6 @@ export const de: Record<string, string> = {
 };
 
 export const fr: Record<string, string> = {
-  "{count} day": "{count} jour",
-  "{count} days": "{count} jours",
   "Connect from Claude or ChatGPT": "Se connecter depuis Claude ou ChatGPT",
   "All outcomes": "Tous les résultats",
   "Call log": "Journal des appels",
@@ -184,8 +180,6 @@ export const fr: Record<string, string> = {
 };
 
 export const es: Record<string, string> = {
-  "{count} day": "{count} día",
-  "{count} days": "{count} días",
   "Connect from Claude or ChatGPT": "Conectar desde Claude o ChatGPT",
   "All outcomes": "Todos los resultados",
   "Call log": "Registro de llamadas",

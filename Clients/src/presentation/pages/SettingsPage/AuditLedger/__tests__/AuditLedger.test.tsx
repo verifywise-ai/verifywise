@@ -58,6 +58,7 @@ vi.mock("../../../../utils/browserDownload.utils", () => ({
 }));
 
 import AuditLedger from "../index";
+import palette from "../../../../themes/palette";
 
 const buildEntry = (overrides: Partial<AuditLedgerEntry> = {}): AuditLedgerEntry => ({
   id: 1,
@@ -430,10 +431,9 @@ describe("AuditLedger", () => {
       renderWithProviders(<AuditLedger />);
       expect(await screen.findByText(REASON)).toBeInTheDocument();
       expect(toggle()).toBeDisabled();
-      expect(screen.getByRole("link", { name: "Open guardrail settings" })).toHaveAttribute(
-        "href",
-        "/ai-gateway/settings/guardrails",
-      );
+      const link = screen.getByRole("link", { name: "Open guardrail settings" });
+      expect(link).toHaveAttribute("href", "/ai-gateway/settings/guardrails");
+      expect(link).toHaveStyle({ color: palette.brand.primary });
     });
 
     it("leaves the switch usable when the store cannot be read", async () => {

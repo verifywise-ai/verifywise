@@ -17,6 +17,11 @@ export function fill(template: string, values: Record<string, string | number>):
   );
 }
 
+/** "1 day", "30 days": a period to fill into a sentence. */
+export function daysLabel(t: (text: string) => string, days: number): string {
+  return fill(t(days === 1 ? "{count} day" : "{count} days"), { count: days });
+}
+
 /**
  * Like `fill`, for a sentence whose values are elements, such as a command
  * set in code type inside the text. The template is still translated whole

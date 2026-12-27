@@ -4497,8 +4497,10 @@ export const de: Record<string, string> = {
   "No records are old enough to delete yet. From now on, records older than {period} will be deleted permanently. Deleted records cannot be restored.":
     "Es sind noch keine Datensätze alt genug zum Löschen. Ab jetzt werden Datensätze, die älter als {period} sind, dauerhaft gelöscht. Gelöschte Datensätze können nicht wiederhergestellt werden.",
   "Export CSV first": "Zuerst CSV exportieren",
-  "Guardrail logs older than {guardrailDays} days and spend logs older than {spendDays} days will be deleted permanently every day. Deleted logs cannot be restored.":
-    "Guardrail-Protokolle, die älter als {guardrailDays} Tage sind, und Kostenprotokolle, die älter als {spendDays} Tage sind, werden täglich dauerhaft gelöscht. Gelöschte Protokolle können nicht wiederhergestellt werden.",
+  "{count} day": "{count} Tag",
+  "{count} days": "{count} Tage",
+  "Guardrail logs older than {guardrailPeriod} and spend logs older than {spendPeriod} will be deleted permanently every day. Deleted logs cannot be restored.":
+    "Guardrail-Protokolle, die älter als {guardrailPeriod} sind, und Kostenprotokolle, die älter als {spendPeriod} sind, werden täglich dauerhaft gelöscht. Gelöschte Protokolle können nicht wiederhergestellt werden.",
   "No evidence": "Keine Nachweise",
   "Adequate evidence": "Ausreichende Nachweise",
   "Low-quality evidence": "Nachweise von geringer Qualität",
@@ -9351,8 +9353,10 @@ export const fr: Record<string, string> = {
   "No records are old enough to delete yet. From now on, records older than {period} will be deleted permanently. Deleted records cannot be restored.":
     "Aucun enregistrement n'est encore assez ancien pour être supprimé. Désormais, les enregistrements de plus de {period} seront supprimés définitivement. Les enregistrements supprimés ne peuvent pas être restaurés.",
   "Export CSV first": "Exporter d'abord en CSV",
-  "Guardrail logs older than {guardrailDays} days and spend logs older than {spendDays} days will be deleted permanently every day. Deleted logs cannot be restored.":
-    "Les journaux des garde-fous de plus de {guardrailDays} jours et les journaux de dépenses de plus de {spendDays} jours seront supprimés définitivement chaque jour. Les journaux supprimés ne peuvent pas être restaurés.",
+  "{count} day": "{count} jour",
+  "{count} days": "{count} jours",
+  "Guardrail logs older than {guardrailPeriod} and spend logs older than {spendPeriod} will be deleted permanently every day. Deleted logs cannot be restored.":
+    "Les journaux des garde-fous de plus de {guardrailPeriod} et les journaux de dépenses de plus de {spendPeriod} seront supprimés définitivement chaque jour. Les journaux supprimés ne peuvent pas être restaurés.",
   "No evidence": "Aucune preuve",
   "Adequate evidence": "Preuves suffisantes",
   "Low-quality evidence": "Preuves de faible qualité",
@@ -14201,8 +14205,10 @@ export const es: Record<string, string> = {
   "No records are old enough to delete yet. From now on, records older than {period} will be deleted permanently. Deleted records cannot be restored.":
     "Ningún registro es lo bastante antiguo para eliminarse todavía. A partir de ahora, los registros con más de {period} se eliminarán de forma permanente. Los registros eliminados no se pueden restaurar.",
   "Export CSV first": "Exportar CSV primero",
-  "Guardrail logs older than {guardrailDays} days and spend logs older than {spendDays} days will be deleted permanently every day. Deleted logs cannot be restored.":
-    "Los registros de guardrails con más de {guardrailDays} días y los registros de gasto con más de {spendDays} días se eliminarán de forma permanente cada día. Los registros eliminados no se pueden restaurar.",
+  "{count} day": "{count} día",
+  "{count} days": "{count} días",
+  "Guardrail logs older than {guardrailPeriod} and spend logs older than {spendPeriod} will be deleted permanently every day. Deleted logs cannot be restored.":
+    "Los registros de guardrails con más de {guardrailPeriod} y los registros de gasto con más de {spendPeriod} se eliminarán de forma permanente cada día. Los registros eliminados no se pueden restaurar.",
   "No evidence": "Sin evidencia",
   "Adequate evidence": "Evidencia suficiente",
   "Low-quality evidence": "Evidencia de baja calidad",

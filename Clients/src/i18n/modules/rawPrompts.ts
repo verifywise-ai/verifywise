@@ -28,7 +28,7 @@ export const de: Record<string, string> = {
     "Prompts werden nicht gespeichert: RAW_PROMPT_ENCRYPTION_KEY im AI Gateway hat nicht 32 Byte in Base64",
   "Prompts are not being stored: RAW_PROMPT_ENCRYPTION_KEY on the AI Gateway must differ from ENCRYPTION_KEY":
     "Prompts werden nicht gespeichert: RAW_PROMPT_ENCRYPTION_KEY im AI Gateway muss sich von ENCRYPTION_KEY unterscheiden",
-  "Off: turn on the audit ledger first": "Aus: Aktivieren Sie zuerst das Audit-Ledger",
+  "Off: turn on the audit ledger first": "Aus: Aktivieren Sie zuerst das Prüfjournal",
   "{count} prompt could not be stored. Last: {time}":
     "{count} Prompt konnte nicht gespeichert werden. Zuletzt: {time}",
   "{count} prompts could not be stored. Last: {time}":
@@ -38,7 +38,7 @@ export const de: Record<string, string> = {
     "Prüfen Sie diese Punkte, bevor Sie den Speicher einschalten.",
   "Switch on": "Einschalten",
   "Originals are encrypted. Only a custom role with the permission “Read original AI Gateway prompts” can read them, and each read is recorded in the audit ledger.":
-    "Die Originale sind verschlüsselt. Nur eine benutzerdefinierte Rolle mit der Berechtigung „Read original AI Gateway prompts“ kann sie lesen, und jeder Lesezugriff wird im Audit-Ledger erfasst.",
+    "Die Originale sind verschlüsselt. Nur eine benutzerdefinierte Rolle mit der Berechtigung „Read original AI Gateway prompts“ kann sie lesen, und jeder Lesezugriff wird im Prüfjournal erfasst.",
   "Prompts in the normal logs are redacted automatically, which can miss things. Logs already written stay as they are, but prompt previews in the response cache are cleared.":
     "Prompts in den normalen Protokollen werden automatisch geschwärzt, wobei etwas übersehen werden kann. Bereits geschriebene Protokolle bleiben unverändert, die Prompt-Vorschauen im Antwort-Cache werden jedoch gelöscht.",
   "Model responses are logged as returned, without redaction.":
@@ -48,16 +48,16 @@ export const de: Record<string, string> = {
   "The store grows quickly with agents, which send the whole conversation on every call.":
     "Mit Agenten wächst der Speicher schnell, da sie bei jedem Aufruf die gesamte Unterhaltung senden.",
   "The audit ledger cannot be turned off while the store is on.":
-    "Solange der Speicher eingeschaltet ist, lässt sich das Audit-Ledger nicht deaktivieren.",
+    "Solange der Speicher eingeschaltet ist, lässt sich das Prüfjournal nicht deaktivieren.",
   "Only an Admin can switch the store of original prompts on or off.":
     "Nur ein Admin kann den Speicher der originalen Prompts ein- oder ausschalten.",
-  "Turn on the audit ledger first.": "Aktivieren Sie zuerst das Audit-Ledger.",
+  "Turn on the audit ledger first.": "Aktivieren Sie zuerst das Prüfjournal.",
   "The AI Gateway cannot use RAW_PROMPT_ENCRYPTION_KEY, so nothing was changed.":
     "Das AI Gateway kann RAW_PROMPT_ENCRYPTION_KEY nicht verwenden, daher wurde nichts geändert.",
   "The store is busy with another change. Try again.":
     "Der Speicher ist mit einer anderen Änderung beschäftigt. Versuchen Sie es erneut.",
   "The change could not be recorded in the audit ledger, so nothing was changed.":
-    "Die Änderung konnte nicht im Audit-Ledger erfasst werden, daher wurde nichts geändert.",
+    "Die Änderung konnte nicht im Prüfjournal erfasst werden, daher wurde nichts geändert.",
   "The saved setting could not be read, so nothing was changed. Try again.":
     "Die gespeicherte Einstellung konnte nicht gelesen werden, daher wurde nichts geändert. Versuchen Sie es erneut.",
   "The AI Gateway did not save the switch. Update the AI Gateway, then try again.":
@@ -67,19 +67,20 @@ export const de: Record<string, string> = {
   "When enabled, request prompts and model responses are stored in the spend logs. Disabled by default for privacy. In-app chat keeps only the last 3 messages and cuts long text to 2,048 characters. API calls are not cut.":
     "Wenn aktiviert, werden Anfrage-Prompts und Modellantworten in den Ausgabenprotokollen gespeichert. Aus Datenschutzgründen standardmäßig deaktiviert. Der Chat in der App behält nur die letzten 3 Nachrichten und kürzt lange Texte auf 2.048 Zeichen. API-Aufrufe werden nicht gekürzt.",
   "The audit ledger cannot be turned off while original AI Gateway prompts are kept. Switch that store off first.":
-    "Das Audit-Ledger lässt sich nicht deaktivieren, solange originale Prompts des AI Gateway aufbewahrt werden. Schalten Sie zuerst diesen Speicher aus.",
+    "Das Prüfjournal lässt sich nicht deaktivieren, solange originale Prompts des AI Gateway aufbewahrt werden. Schalten Sie zuerst diesen Speicher aus.",
   "Open guardrail settings": "Guardrail-Einstellungen öffnen",
+  "Delete automatically": "Automatisch löschen",
   "This setting applies to guardrail logs, spend logs and original prompts.":
     "Diese Einstellung gilt für Guardrail-Protokolle, Ausgabenprotokolle und originale Prompts.",
-  "Original prompts older than {days} days are deleted too.":
-    "Originale Prompts, die älter als {days} Tage sind, werden ebenfalls gelöscht.",
-  "Original prompts older than {days} days will be deleted permanently every day. Deleted prompts cannot be restored.":
-    "Originale Prompts, die älter als {days} Tage sind, werden täglich endgültig gelöscht. Gelöschte Prompts können nicht wiederhergestellt werden.",
+  "Original prompts older than {period} are deleted too.":
+    "Originale Prompts, die älter als {period} sind, werden ebenfalls gelöscht.",
+  "Original prompts older than {period} will be deleted permanently every day. Deleted prompts cannot be restored.":
+    "Originale Prompts, die älter als {period} sind, werden täglich endgültig gelöscht. Gelöschte Prompts können nicht wiederhergestellt werden.",
   "Leave empty to keep indefinitely. From {min} to {max} days.":
     "Leer lassen, um sie unbegrenzt aufzubewahren. {min} bis {max} Tage.",
   "Prompt (redacted)": "Prompt (geschwärzt)",
   "View original prompt": "Originalen Prompt anzeigen",
-  "This is recorded in the audit ledger": "Dies wird im Audit-Ledger erfasst",
+  "This is recorded in the audit ledger": "Dies wird im Prüfjournal erfasst",
   "Original prompt": "Originaler Prompt",
   "Opening the prompt.": "Prompt wird geöffnet.",
   "The prompt was not opened.": "Der Prompt wurde nicht geöffnet.",
@@ -99,7 +100,7 @@ export const de: Record<string, string> = {
   "Deleted virtual key": "Gelöschter virtueller Schlüssel",
   "Unknown user": "Unbekannter Benutzer",
   "Opening a prompt is recorded in the audit ledger.":
-    "Das Öffnen eines Prompts wird im Audit-Ledger erfasst.",
+    "Das Öffnen eines Prompts wird im Prüfjournal erfasst.",
   "No original prompts are stored.": "Es sind keine originalen Prompts gespeichert.",
   "No prompts match these filters.": "Keine Prompts entsprechen diesen Filtern.",
   "The original prompts could not be read.": "Die originalen Prompts konnten nicht gelesen werden.",
@@ -115,9 +116,9 @@ export const de: Record<string, string> = {
   "You do not have permission to read original prompts.":
     "Sie haben keine Berechtigung, originale Prompts zu lesen.",
   "The audit ledger is off. Every read of an original prompt is recorded in it, so an Admin has to turn it on first.":
-    "Das Audit-Ledger ist ausgeschaltet. Jeder Lesezugriff auf einen originalen Prompt wird darin erfasst, daher muss ein Admin es zuerst aktivieren.",
+    "Das Prüfjournal ist ausgeschaltet. Jeder Lesezugriff auf einen originalen Prompt wird darin erfasst, daher muss ein Admin es zuerst aktivieren.",
   "The read could not be recorded in the audit ledger, so the original is not shown. Try again.":
-    "Der Lesezugriff konnte nicht im Audit-Ledger erfasst werden, daher wird das Original nicht angezeigt. Versuchen Sie es erneut.",
+    "Der Lesezugriff konnte nicht im Prüfjournal erfasst werden, daher wird das Original nicht angezeigt. Versuchen Sie es erneut.",
   "Your permission could not be checked. Try again.":
     "Ihre Berechtigung konnte nicht geprüft werden. Versuchen Sie es erneut.",
   "The AI Gateway cannot be reached. Try again.":
@@ -202,12 +203,13 @@ export const fr: Record<string, string> = {
   "The audit ledger cannot be turned off while original AI Gateway prompts are kept. Switch that store off first.":
     "Le registre d'audit ne peut pas être désactivé tant que les prompts originaux de l'AI Gateway sont conservés. Désactivez d'abord ce stockage.",
   "Open guardrail settings": "Ouvrir les réglages des garde-fous",
+  "Delete automatically": "Supprimer automatiquement",
   "This setting applies to guardrail logs, spend logs and original prompts.":
     "Ce réglage s'applique aux journaux des garde-fous, aux journaux de dépenses et aux prompts originaux.",
-  "Original prompts older than {days} days are deleted too.":
-    "Les prompts originaux de plus de {days} jours sont également supprimés.",
-  "Original prompts older than {days} days will be deleted permanently every day. Deleted prompts cannot be restored.":
-    "Les prompts originaux de plus de {days} jours seront supprimés définitivement chaque jour. Les prompts supprimés ne peuvent pas être restaurés.",
+  "Original prompts older than {period} are deleted too.":
+    "Les prompts originaux de plus de {period} sont également supprimés.",
+  "Original prompts older than {period} will be deleted permanently every day. Deleted prompts cannot be restored.":
+    "Les prompts originaux de plus de {period} seront supprimés définitivement chaque jour. Les prompts supprimés ne peuvent pas être restaurés.",
   "Leave empty to keep indefinitely. From {min} to {max} days.":
     "Laissez vide pour conserver indéfiniment. De {min} à {max} jours.",
   "Prompt (redacted)": "Prompt (caviardé)",
@@ -334,12 +336,13 @@ export const es: Record<string, string> = {
   "The audit ledger cannot be turned off while original AI Gateway prompts are kept. Switch that store off first.":
     "El libro de auditoría no se puede desactivar mientras se conserven los prompts originales del AI Gateway. Primero desactive ese almacén.",
   "Open guardrail settings": "Abrir los ajustes de las barreras de protección",
+  "Delete automatically": "Eliminar automáticamente",
   "This setting applies to guardrail logs, spend logs and original prompts.":
     "Este ajuste se aplica a los registros de las barreras de protección, los registros de gasto y los prompts originales.",
-  "Original prompts older than {days} days are deleted too.":
-    "Los prompts originales de más de {days} días también se eliminan.",
-  "Original prompts older than {days} days will be deleted permanently every day. Deleted prompts cannot be restored.":
-    "Los prompts originales de más de {days} días se eliminarán de forma permanente cada día. Los prompts eliminados no se pueden recuperar.",
+  "Original prompts older than {period} are deleted too.":
+    "Los prompts originales de más de {period} también se eliminan.",
+  "Original prompts older than {period} will be deleted permanently every day. Deleted prompts cannot be restored.":
+    "Los prompts originales de más de {period} se eliminarán de forma permanente cada día. Los prompts eliminados no se pueden recuperar.",
   "Leave empty to keep indefinitely. From {min} to {max} days.":
     "Déjelo vacío para conservarlos indefinidamente. De {min} a {max} días.",
   "Prompt (redacted)": "Prompt (censurado)",

@@ -1,4 +1,4 @@
-import { fill } from "../../../../i18n/fill";
+import { daysLabel, fill } from "../../../../i18n/fill";
 import {
   RETENTION_POLICY_LABELS,
   type RetentionPolicy,
@@ -51,10 +51,6 @@ export function monthsLabel(t: Translate, months: number): string {
     return fill(t(years === 1 ? "{count} year" : "{count} years"), { count: years });
   }
   return fill(t(months === 1 ? "{count} month" : "{count} months"), { count: months });
-}
-
-export function daysLabel(t: Translate, days: number): string {
-  return fill(t(days === 1 ? "{count} day" : "{count} days"), { count: days });
 }
 
 export function periodLabel(t: Translate, period: RetentionPeriod): string {

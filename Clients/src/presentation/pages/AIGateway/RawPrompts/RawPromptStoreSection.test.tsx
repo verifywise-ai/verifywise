@@ -27,6 +27,7 @@ import { apiServices } from "../../../../infrastructure/api/networkServices";
 import CustomException from "../../../../infrastructure/exceptions/customException";
 import { modulesForPath } from "../../../../i18n/routeModules";
 import { LANGS } from "../../../../test/i18nHelpers";
+import palette from "../../../themes/palette";
 import RawPromptStoreSection, { SWITCH_ERRORS } from "./RawPromptStoreSection";
 
 const mockGet = apiServices.get as unknown as ReturnType<typeof vi.fn>;
@@ -81,6 +82,14 @@ describe("RawPromptStoreSection", () => {
       "/ai-gateway/raw-prompts/status",
       expect.objectContaining({ suppressGlobalErrorToast: true }),
     );
+  });
+
+  it("links to the retention period in the colour of the page's other links", async () => {
+    answer({});
+    renderWithProviders(<RawPromptStoreSection />);
+    const link = await screen.findByRole("link", { name: "Set how long originals are kept" });
+    expect(link).toHaveAttribute("href", "/settings/data-retention");
+    expect(link).toHaveStyle({ color: palette.brand.primary });
   });
 
   it("shows nothing and asks nothing for another role", () => {

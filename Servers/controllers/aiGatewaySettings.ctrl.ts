@@ -51,11 +51,15 @@ function hasOwn(object: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(object, key);
 }
 
+function daysLabel(days: unknown): string {
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
 /** The deployment default, with its days when known (0 or less keeps indefinitely). */
 function deploymentDefaultLabel(days: number | null): string {
   if (days === null) return "the deployment default";
   return days > 0
-    ? `the deployment default (${days} days)`
+    ? `the deployment default (${daysLabel(days)})`
     : "the deployment default (kept indefinitely)";
 }
 
@@ -71,7 +75,7 @@ function formatValue(
   // An organization's own 0 keeps Agent Control logs indefinitely.
   if (key === "mcp_audit_retention_days" && value === 0) return "kept indefinitely";
   if (key === "raw_prompt_retention_days" && value === null) return "indefinitely";
-  return `${value} days`;
+  return daysLabel(value);
 }
 
 /**

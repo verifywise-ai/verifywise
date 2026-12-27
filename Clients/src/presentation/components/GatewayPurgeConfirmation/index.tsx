@@ -1,6 +1,6 @@
 import { Stack, Typography } from "@mui/material";
 import { useTranslation } from "../../../application/hooks/useTranslation";
-import { fill } from "../../../i18n/fill";
+import { daysLabel, fill } from "../../../i18n/fill";
 
 /** Retention periods the AI Gateway accepts for guardrail logs, spend logs and original prompts, in days. */
 export const MIN_GATEWAY_RETENTION_DAYS = 1;
@@ -48,15 +48,18 @@ export function GatewayPurgeWarning({
       <Typography sx={{ fontSize: 13 }}>
         {fill(
           t(
-            "Guardrail logs older than {guardrailDays} days and spend logs older than {spendDays} days will be deleted permanently every day. Deleted logs cannot be restored.",
+            "Guardrail logs older than {guardrailPeriod} and spend logs older than {spendPeriod} will be deleted permanently every day. Deleted logs cannot be restored.",
           ),
-          { guardrailDays, spendDays },
+          {
+            guardrailPeriod: daysLabel(t, guardrailDays),
+            spendPeriod: daysLabel(t, spendDays),
+          },
         )}
       </Typography>
       {rawPromptDays ? (
         <Typography sx={{ fontSize: 13 }}>
-          {fill(t("Original prompts older than {days} days are deleted too."), {
-            days: rawPromptDays,
+          {fill(t("Original prompts older than {period} are deleted too."), {
+            period: daysLabel(t, rawPromptDays),
           })}
         </Typography>
       ) : null}

@@ -23,7 +23,7 @@ import {
   RETENTION_POLICY_OPTIONS,
   type RetentionPolicy,
 } from "../../../../domain/enums/retention.enum";
-import { fill } from "../../../../i18n/fill";
+import { daysLabel, fill } from "../../../../i18n/fill";
 import { getGatewayErrorDetail } from "../../../../application/utils/apiErrorReason";
 import {
   CopilotRetentionWarning,
@@ -451,9 +451,9 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
           <Typography sx={{ fontSize: 13 }}>
             {fill(
               t(
-                "Original prompts older than {days} days will be deleted permanently every day. Deleted prompts cannot be restored.",
+                "Original prompts older than {period} will be deleted permanently every day. Deleted prompts cannot be restored.",
               ),
-              { days: pendingRaw.days ?? 0 },
+              { period: daysLabel(t, pendingRaw.days ?? 0) },
             )}
           </Typography>
         )

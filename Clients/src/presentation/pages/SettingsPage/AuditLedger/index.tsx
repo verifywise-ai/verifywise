@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
+  Link,
   Typography,
   Table,
   TableBody,
@@ -16,7 +17,7 @@ import {
   useTheme,
   type SelectChangeEvent,
 } from "@mui/material";
-import { Link } from "react-router";
+import { Link as RouterLink } from "react-router";
 import {
   ShieldCheck,
   ShieldAlert,
@@ -246,7 +247,13 @@ export default function AuditLedger() {
           {t(
             "The audit ledger cannot be turned off while original AI Gateway prompts are kept. Switch that store off first.",
           )}{" "}
-          <Link to="/ai-gateway/settings/guardrails">{t("Open guardrail settings")}</Link>
+          <Link
+            component={RouterLink}
+            to="/ai-gateway/settings/guardrails"
+            sx={{ color: vwPalette.brand.primary }}
+          >
+            {t("Open guardrail settings")}
+          </Link>
         </Typography>
       )}
 

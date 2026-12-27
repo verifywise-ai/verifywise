@@ -6,8 +6,8 @@
  * the settings again, because a save that timed out may still have been made.
  */
 import { useState } from "react";
-import { Box, Stack, Typography } from "@mui/material";
-import { Link } from "react-router";
+import { Box, Link, Stack, Typography } from "@mui/material";
+import { Link as RouterLink } from "react-router";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import StandardModal from "../../../components/Modals/StandardModal";
 import Toggle from "../../../components/Inputs/Toggle";
@@ -186,7 +186,13 @@ function StoreCard() {
           </Typography>
         )}
         <Typography sx={textSx}>
-          <Link to="/settings/data-retention">{t("Set how long originals are kept")}</Link>
+          <Link
+            component={RouterLink}
+            to="/settings/data-retention"
+            sx={{ color: palette.brand.primary }}
+          >
+            {t("Set how long originals are kept")}
+          </Link>
         </Typography>
       </Stack>
       <StandardModal

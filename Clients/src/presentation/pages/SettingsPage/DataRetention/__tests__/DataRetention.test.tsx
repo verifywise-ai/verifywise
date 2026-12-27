@@ -754,6 +754,17 @@ describe("Original prompt retention", () => {
     );
   });
 
+  it("says 1 day, not 1 days", async () => {
+    await edit({ ai_gateway_guardrail_logs: { automaticDeletion: "yes" } });
+    fireEvent.change(days(), { target: { value: "1" } });
+    save();
+    expect(
+      await screen.findByText(
+        "Original prompts older than 1 day will be deleted permanently every day. Deleted prompts cannot be restored.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("confirms turning automatic deletion on, naming every period", async () => {
     await edit({ ai_gateway_raw_prompts: { period: { unit: "days", value: 45 } } });
     fireEvent.click(screen.getByRole("switch", { name: "Delete automatically" }));
@@ -783,9 +794,15 @@ describe("Original prompt retention", () => {
       ),
     );
     const { title, description } = ROW_TITLES.ai_gateway_raw_prompts;
+    const texts = [
+      title,
+      description as string,
+      "Delete automatically",
+      "Original prompts older than {period} will be deleted permanently every day. Deleted prompts cannot be restored.",
+    ];
     for (const lang of LANGS) {
       const dictionary = Object.assign({}, ...modules.map((module) => module[lang]));
-      expect([title, description as string].filter((text) => !dictionary[text])).toEqual([]);
+      expect(texts.filter((text) => !dictionary[text])).toEqual([]);
     }
   });
 });

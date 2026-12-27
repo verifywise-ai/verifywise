@@ -470,6 +470,13 @@ describe("describeRetentionChanges", () => {
     ).toEqual(["Agent Control log retention from 60 days to the deployment default (30 days)"]);
   });
 
+  it("says 1 day for a deployment default of one day", () => {
+    const key = "mcp_audit_retention_days";
+    expect(describeRetentionChanges({ [key]: 60 }, { [key]: null }, { [key]: null }, 1)).toEqual([
+      "Agent Control log retention from 60 days to the deployment default (1 day)",
+    ]);
+  });
+
   it("describes a deployment default of 0 or less as kept indefinitely", () => {
     expect(
       describeRetentionChanges(
@@ -537,6 +544,7 @@ describe("original prompt retention in the ledger", () => {
   it.each([
     [null, 30, "original prompt retention from indefinitely to 30 days"],
     [30, null, "original prompt retention from 30 days to indefinitely"],
+    [2, 1, "original prompt retention from 2 days to 1 day"],
   ])("describes a change from %s to %s", (before, after, text) => {
     expect(describeRetentionChanges({ [key]: before }, { [key]: after }, { [key]: after })).toEqual(
       [text],
