@@ -4500,7 +4500,7 @@ export const de: Record<string, string> = {
   "{count} day": "{count} Tag",
   "{count} days": "{count} Tage",
   "Guardrail logs older than {guardrailPeriod} and spend logs older than {spendPeriod} will be deleted permanently every day. Deleted logs cannot be restored.":
-    "Guardrail-Protokolle, die älter als {guardrailPeriod} sind, und Kostenprotokolle, die älter als {spendPeriod} sind, werden täglich dauerhaft gelöscht. Gelöschte Protokolle können nicht wiederhergestellt werden.",
+    "Guardrail-Protokolle, die älter als {guardrailPeriod} sind, und Ausgabenprotokolle, die älter als {spendPeriod} sind, werden täglich dauerhaft gelöscht. Gelöschte Protokolle können nicht wiederhergestellt werden.",
   "No evidence": "Keine Nachweise",
   "Adequate evidence": "Ausreichende Nachweise",
   "Low-quality evidence": "Nachweise von geringer Qualität",
@@ -14208,7 +14208,7 @@ export const es: Record<string, string> = {
   "{count} day": "{count} día",
   "{count} days": "{count} días",
   "Guardrail logs older than {guardrailPeriod} and spend logs older than {spendPeriod} will be deleted permanently every day. Deleted logs cannot be restored.":
-    "Los registros de guardrails con más de {guardrailPeriod} y los registros de gasto con más de {spendPeriod} se eliminarán de forma permanente cada día. Los registros eliminados no se pueden restaurar.",
+    "Los registros de las barreras de protección con más de {guardrailPeriod} y los registros de gasto con más de {spendPeriod} se eliminarán de forma permanente cada día. Los registros eliminados no se pueden restaurar.",
   "No evidence": "Sin evidencia",
   "Adequate evidence": "Evidencia suficiente",
   "Low-quality evidence": "Evidencia de baja calidad",

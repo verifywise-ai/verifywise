@@ -52,6 +52,8 @@ export interface OriginalPromptRow {
 export interface OriginalPromptPage {
   rows: OriginalPromptRow[];
   next_before_id: number | null;
+  /** Every endpoint of the organization, to filter by: on the first page only. */
+  endpoints?: { id: number; name: string }[];
 }
 
 /** The server's own names for the filters. */

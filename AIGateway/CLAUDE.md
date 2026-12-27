@@ -181,7 +181,7 @@ Per organization, off by default (`ai_gateway_guardrail_settings.store_raw_promp
 
 **Application log.** Provider errors of a call with an original are logged by type only. When the key is set, or an organization has the store on at startup (or either cannot be told), `services/library_logs.py` holds LiteLLM and openai at INFO or above and strips the text from LiteLLM lines. Never log a prompt, a key or encrypted content.
 
-**Reading.** `routers/raw_prompts.py`: `GET /raw-prompts/status` (Admin), `GET /raw-prompts` (rows without text) and `POST /raw-prompts/{ref}/open`, the last two for the backend only (`require_internal_job`). The backend routes `/api/v1/ai-gateway/raw-prompts` check `gatewayRawPrompts.read` against the database and write a ledger entry before they return a text (`Servers/services/rawPrompts.service.ts`). One prompt is opened at a time per process. With the store off, opening answers 409 `store_off`.
+**Reading.** `routers/raw_prompts.py`: `GET /raw-prompts/status` (Admin), `GET /raw-prompts` (rows without text; the first page also names every endpoint, to filter by) and `POST /raw-prompts/{ref}/open`, the last two for the backend only (`require_internal_job`). The backend routes `/api/v1/ai-gateway/raw-prompts` check `gatewayRawPrompts.read` against the database and write a ledger entry before they return a text (`Servers/services/rawPrompts.service.ts`). One prompt is opened at a time per process. With the store off, opening answers 409 `store_off`.
 
 **Encryption.** AES-256-GCM, random nonce, organization id and reference authenticated; each row holds its key's fingerprint. Rows are sealed, so they are never encrypted again: old keys stay in `RAW_PROMPT_PREVIOUS_KEYS`.
 

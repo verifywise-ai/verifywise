@@ -78,8 +78,9 @@ async def list_originals(
     before_id: Optional[int] = Query(None, ge=1, le=MAX_BIGINT),
     limit: int = Query(25, ge=1, le=100),
 ):
+    org_id = get_org_id(request)
     rows, next_before_id = await raw_prompts.list_raw_prompts(
-        get_org_id(request),
+        org_id,
         limit=limit,
         before_id=before_id,
         endpoint_id=endpoint_id,
@@ -87,7 +88,10 @@ async def list_originals(
         since=parse_when(since, "from") if since else None,
         until=parse_when(until, "to", end_of_day=True) if until else None,
     )
-    return {"rows": rows, "next_before_id": next_before_id}
+    answer = {"rows": rows, "next_before_id": next_before_id}
+    if before_id is None:  # the first page also has the choices of the endpoint filter
+        answer["endpoints"] = await raw_prompts.list_endpoint_names(org_id)
+    return answer
 
 
 @asynccontextmanager

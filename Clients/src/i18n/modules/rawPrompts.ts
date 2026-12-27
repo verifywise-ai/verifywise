@@ -86,6 +86,7 @@ export const de: Record<string, string> = {
   "The prompt was not opened.": "Der Prompt wurde nicht geöffnet.",
   "Endpoint: {endpoint}. Requested {time}.": "Endpunkt: {endpoint}. Angefragt: {time}.",
   "Endpoint deleted": "Endpunkt gelöscht",
+  "Endpoint deleted. Requested {time}.": "Endpunkt gelöscht. Angefragt: {time}.",
   "Files were left out of the stored copy because the request was too large:":
     "Dateien wurden in der gespeicherten Kopie weggelassen, weil die Anfrage zu groß war:",
   "{type}, {size} bytes": "{type}, {size} Byte",
@@ -163,7 +164,7 @@ export const fr: Record<string, string> = {
     "Les prompts ne sont pas enregistrés : RAW_PROMPT_ENCRYPTION_KEY sur l'AI Gateway ne fait pas 32 octets en base64",
   "Prompts are not being stored: RAW_PROMPT_ENCRYPTION_KEY on the AI Gateway must differ from ENCRYPTION_KEY":
     "Les prompts ne sont pas enregistrés : RAW_PROMPT_ENCRYPTION_KEY sur l'AI Gateway doit différer d'ENCRYPTION_KEY",
-  "Off: turn on the audit ledger first": "Désactivé : activez d'abord le registre d'audit",
+  "Off: turn on the audit ledger first": "Désactivé : activez d'abord le journal d'audit",
   "{count} prompt could not be stored. Last: {time}":
     "{count} prompt n'a pas pu être enregistré. Dernier : {time}",
   "{count} prompts could not be stored. Last: {time}":
@@ -172,7 +173,7 @@ export const fr: Record<string, string> = {
   "Check these before you switch the store on.": "Vérifiez ces points avant d'activer le stockage.",
   "Switch on": "Activer",
   "Originals are encrypted. Only a custom role with the permission “Read original AI Gateway prompts” can read them, and each read is recorded in the audit ledger.":
-    "Les originaux sont chiffrés. Seul un rôle personnalisé disposant de l'autorisation « Read original AI Gateway prompts » peut les lire, et chaque lecture est inscrite au registre d'audit.",
+    "Les originaux sont chiffrés. Seul un rôle personnalisé disposant de l'autorisation « Read original AI Gateway prompts » peut les lire, et chaque lecture est inscrite au journal d'audit.",
   "Prompts in the normal logs are redacted automatically, which can miss things. Logs already written stay as they are, but prompt previews in the response cache are cleared.":
     "Les prompts des journaux normaux sont caviardés automatiquement, mais des éléments peuvent échapper à la détection. Les journaux déjà écrits restent tels quels, mais les aperçus de prompts du cache des réponses sont effacés.",
   "Model responses are logged as returned, without redaction.":
@@ -182,16 +183,16 @@ export const fr: Record<string, string> = {
   "The store grows quickly with agents, which send the whole conversation on every call.":
     "Le stockage grossit vite avec les agents, qui envoient toute la conversation à chaque appel.",
   "The audit ledger cannot be turned off while the store is on.":
-    "Le registre d'audit ne peut pas être désactivé tant que le stockage est activé.",
+    "Le journal d'audit ne peut pas être désactivé tant que le stockage est activé.",
   "Only an Admin can switch the store of original prompts on or off.":
     "Seul un administrateur peut activer ou désactiver le stockage des prompts originaux.",
-  "Turn on the audit ledger first.": "Activez d'abord le registre d'audit.",
+  "Turn on the audit ledger first.": "Activez d'abord le journal d'audit.",
   "The AI Gateway cannot use RAW_PROMPT_ENCRYPTION_KEY, so nothing was changed.":
     "L'AI Gateway ne peut pas utiliser RAW_PROMPT_ENCRYPTION_KEY : rien n'a été modifié.",
   "The store is busy with another change. Try again.":
     "Le stockage traite une autre modification. Réessayez.",
   "The change could not be recorded in the audit ledger, so nothing was changed.":
-    "La modification n'a pas pu être inscrite au registre d'audit : rien n'a été modifié.",
+    "La modification n'a pas pu être inscrite au journal d'audit : rien n'a été modifié.",
   "The saved setting could not be read, so nothing was changed. Try again.":
     "Le réglage enregistré n'a pas pu être lu : rien n'a été modifié. Réessayez.",
   "The AI Gateway did not save the switch. Update the AI Gateway, then try again.":
@@ -201,7 +202,7 @@ export const fr: Record<string, string> = {
   "When enabled, request prompts and model responses are stored in the spend logs. Disabled by default for privacy. In-app chat keeps only the last 3 messages and cuts long text to 2,048 characters. API calls are not cut.":
     "Lorsque cette option est activée, les prompts des requêtes et les réponses des modèles sont enregistrés dans les journaux de dépenses. Désactivée par défaut pour des raisons de confidentialité. Le chat de l'application ne garde que les 3 derniers messages et coupe les textes longs à 2 048 caractères. Les appels d'API ne sont pas coupés.",
   "The audit ledger cannot be turned off while original AI Gateway prompts are kept. Switch that store off first.":
-    "Le registre d'audit ne peut pas être désactivé tant que les prompts originaux de l'AI Gateway sont conservés. Désactivez d'abord ce stockage.",
+    "Le journal d'audit ne peut pas être désactivé tant que les prompts originaux de l'AI Gateway sont conservés. Désactivez d'abord ce stockage.",
   "Open guardrail settings": "Ouvrir les réglages des garde-fous",
   "Delete automatically": "Supprimer automatiquement",
   "This setting applies to guardrail logs, spend logs and original prompts.":
@@ -214,12 +215,13 @@ export const fr: Record<string, string> = {
     "Laissez vide pour conserver indéfiniment. De {min} à {max} jours.",
   "Prompt (redacted)": "Prompt (caviardé)",
   "View original prompt": "Voir le prompt original",
-  "This is recorded in the audit ledger": "Cette action est inscrite au registre d'audit",
+  "This is recorded in the audit ledger": "Cette action est inscrite au journal d'audit",
   "Original prompt": "Prompt original",
   "Opening the prompt.": "Ouverture du prompt.",
   "The prompt was not opened.": "Le prompt n'a pas été ouvert.",
   "Endpoint: {endpoint}. Requested {time}.": "Point de terminaison : {endpoint}. Demandé : {time}.",
   "Endpoint deleted": "Point de terminaison supprimé",
+  "Endpoint deleted. Requested {time}.": "Point de terminaison supprimé. Demandé : {time}.",
   "Files were left out of the stored copy because the request was too large:":
     "Des fichiers ont été omis de la copie enregistrée, car la requête était trop volumineuse :",
   "{type}, {size} bytes": "{type}, {size} octets",
@@ -234,7 +236,7 @@ export const fr: Record<string, string> = {
   "Deleted virtual key": "Clé virtuelle supprimée",
   "Unknown user": "Utilisateur inconnu",
   "Opening a prompt is recorded in the audit ledger.":
-    "L'ouverture d'un prompt est inscrite au registre d'audit.",
+    "L'ouverture d'un prompt est inscrite au journal d'audit.",
   "No original prompts are stored.": "Aucun prompt original n'est enregistré.",
   "No prompts match these filters.": "Aucun prompt ne correspond à ces filtres.",
   "The original prompts could not be read.": "Impossible de lire les prompts originaux.",
@@ -249,9 +251,9 @@ export const fr: Record<string, string> = {
   "You do not have permission to read original prompts.":
     "Vous n'avez pas l'autorisation de lire les prompts originaux.",
   "The audit ledger is off. Every read of an original prompt is recorded in it, so an Admin has to turn it on first.":
-    "Le registre d'audit est désactivé. Chaque lecture d'un prompt original y est inscrite : un administrateur doit d'abord l'activer.",
+    "Le journal d'audit est désactivé. Chaque lecture d'un prompt original y est inscrite : un administrateur doit d'abord l'activer.",
   "The read could not be recorded in the audit ledger, so the original is not shown. Try again.":
-    "La lecture n'a pas pu être inscrite au registre d'audit : l'original n'est pas affiché. Réessayez.",
+    "La lecture n'a pas pu être inscrite au journal d'audit : l'original n'est pas affiché. Réessayez.",
   "Your permission could not be checked. Try again.":
     "Impossible de vérifier votre autorisation. Réessayez.",
   "The AI Gateway cannot be reached. Try again.": "L'AI Gateway est injoignable. Réessayez.",
@@ -296,7 +298,7 @@ export const es: Record<string, string> = {
     "Los prompts no se están guardando: RAW_PROMPT_ENCRYPTION_KEY en el AI Gateway no tiene 32 bytes en base64",
   "Prompts are not being stored: RAW_PROMPT_ENCRYPTION_KEY on the AI Gateway must differ from ENCRYPTION_KEY":
     "Los prompts no se están guardando: RAW_PROMPT_ENCRYPTION_KEY en el AI Gateway debe ser distinta de ENCRYPTION_KEY",
-  "Off: turn on the audit ledger first": "Desactivado: primero active el libro de auditoría",
+  "Off: turn on the audit ledger first": "Desactivado: primero active el registro de auditoría",
   "{count} prompt could not be stored. Last: {time}":
     "No se pudo guardar {count} prompt. Último: {time}",
   "{count} prompts could not be stored. Last: {time}":
@@ -305,7 +307,7 @@ export const es: Record<string, string> = {
   "Check these before you switch the store on.": "Revise estos puntos antes de activar el almacén.",
   "Switch on": "Activar",
   "Originals are encrypted. Only a custom role with the permission “Read original AI Gateway prompts” can read them, and each read is recorded in the audit ledger.":
-    "Los originales están cifrados. Solo un rol personalizado con el permiso «Read original AI Gateway prompts» puede leerlos, y cada lectura queda anotada en el libro de auditoría.",
+    "Los originales están cifrados. Solo un rol personalizado con el permiso «Read original AI Gateway prompts» puede leerlos, y cada lectura queda anotada en el registro de auditoría.",
   "Prompts in the normal logs are redacted automatically, which can miss things. Logs already written stay as they are, but prompt previews in the response cache are cleared.":
     "Los prompts de los registros normales se censuran automáticamente, y algo puede pasarse por alto. Los registros ya escritos no cambian, pero se borran las vistas previas de prompts de la caché de respuestas.",
   "Model responses are logged as returned, without redaction.":
@@ -315,16 +317,16 @@ export const es: Record<string, string> = {
   "The store grows quickly with agents, which send the whole conversation on every call.":
     "El almacén crece rápido con los agentes, que envían toda la conversación en cada llamada.",
   "The audit ledger cannot be turned off while the store is on.":
-    "El libro de auditoría no se puede desactivar mientras el almacén está activado.",
+    "El registro de auditoría no se puede desactivar mientras el almacén está activado.",
   "Only an Admin can switch the store of original prompts on or off.":
     "Solo un administrador puede activar o desactivar el almacén de prompts originales.",
-  "Turn on the audit ledger first.": "Primero active el libro de auditoría.",
+  "Turn on the audit ledger first.": "Primero active el registro de auditoría.",
   "The AI Gateway cannot use RAW_PROMPT_ENCRYPTION_KEY, so nothing was changed.":
     "El AI Gateway no puede usar RAW_PROMPT_ENCRYPTION_KEY, así que no se cambió nada.",
   "The store is busy with another change. Try again.":
     "El almacén está ocupado con otro cambio. Inténtelo de nuevo.",
   "The change could not be recorded in the audit ledger, so nothing was changed.":
-    "No se pudo anotar el cambio en el libro de auditoría, así que no se cambió nada.",
+    "No se pudo anotar el cambio en el registro de auditoría, así que no se cambió nada.",
   "The saved setting could not be read, so nothing was changed. Try again.":
     "No se pudo leer el ajuste guardado, así que no se cambió nada. Inténtelo de nuevo.",
   "The AI Gateway did not save the switch. Update the AI Gateway, then try again.":
@@ -334,7 +336,7 @@ export const es: Record<string, string> = {
   "When enabled, request prompts and model responses are stored in the spend logs. Disabled by default for privacy. In-app chat keeps only the last 3 messages and cuts long text to 2,048 characters. API calls are not cut.":
     "Cuando está activado, los prompts de las solicitudes y las respuestas de los modelos se guardan en los registros de gasto. Desactivado de forma predeterminada por privacidad. El chat de la aplicación conserva solo los 3 últimos mensajes y recorta los textos largos a 2048 caracteres. Las llamadas a la API no se recortan.",
   "The audit ledger cannot be turned off while original AI Gateway prompts are kept. Switch that store off first.":
-    "El libro de auditoría no se puede desactivar mientras se conserven los prompts originales del AI Gateway. Primero desactive ese almacén.",
+    "El registro de auditoría no se puede desactivar mientras se conserven los prompts originales del AI Gateway. Primero desactive ese almacén.",
   "Open guardrail settings": "Abrir los ajustes de las barreras de protección",
   "Delete automatically": "Eliminar automáticamente",
   "This setting applies to guardrail logs, spend logs and original prompts.":
@@ -347,12 +349,13 @@ export const es: Record<string, string> = {
     "Déjelo vacío para conservarlos indefinidamente. De {min} a {max} días.",
   "Prompt (redacted)": "Prompt (censurado)",
   "View original prompt": "Ver el prompt original",
-  "This is recorded in the audit ledger": "Esto queda anotado en el libro de auditoría",
+  "This is recorded in the audit ledger": "Esto queda anotado en el registro de auditoría",
   "Original prompt": "Prompt original",
   "Opening the prompt.": "Abriendo el prompt.",
   "The prompt was not opened.": "No se abrió el prompt.",
   "Endpoint: {endpoint}. Requested {time}.": "Endpoint: {endpoint}. Solicitado: {time}.",
   "Endpoint deleted": "Endpoint eliminado",
+  "Endpoint deleted. Requested {time}.": "Endpoint eliminado. Solicitado: {time}.",
   "Files were left out of the stored copy because the request was too large:":
     "Se omitieron archivos de la copia guardada porque la solicitud era demasiado grande:",
   "{type}, {size} bytes": "{type}, {size} bytes",
@@ -367,7 +370,7 @@ export const es: Record<string, string> = {
   "Deleted virtual key": "Clave virtual eliminada",
   "Unknown user": "Usuario desconocido",
   "Opening a prompt is recorded in the audit ledger.":
-    "La apertura de un prompt queda anotada en el libro de auditoría.",
+    "La apertura de un prompt queda anotada en el registro de auditoría.",
   "No original prompts are stored.": "No hay prompts originales guardados.",
   "No prompts match these filters.": "Ningún prompt coincide con estos filtros.",
   "The original prompts could not be read.": "No se pudieron leer los prompts originales.",
@@ -382,9 +385,9 @@ export const es: Record<string, string> = {
   "You do not have permission to read original prompts.":
     "No tiene permiso para leer los prompts originales.",
   "The audit ledger is off. Every read of an original prompt is recorded in it, so an Admin has to turn it on first.":
-    "El libro de auditoría está desactivado. Cada lectura de un prompt original se anota en él, así que un administrador debe activarlo primero.",
+    "El registro de auditoría está desactivado. Cada lectura de un prompt original se anota en él, así que un administrador debe activarlo primero.",
   "The read could not be recorded in the audit ledger, so the original is not shown. Try again.":
-    "No se pudo anotar la lectura en el libro de auditoría, así que no se muestra el original. Inténtelo de nuevo.",
+    "No se pudo anotar la lectura en el registro de auditoría, así que no se muestra el original. Inténtelo de nuevo.",
   "Your permission could not be checked. Try again.":
     "No se pudo comprobar su permiso. Inténtelo de nuevo.",
   "The AI Gateway cannot be reached. Try again.":

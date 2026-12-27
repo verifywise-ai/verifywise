@@ -160,7 +160,11 @@ async function askGateway(
 export async function listPrompts(
   reader: RawPromptReader,
   query: Record<string, unknown>,
-): Promise<{ rows: RawPromptRow[]; next_before_id: number | null }> {
+): Promise<{
+  rows: RawPromptRow[];
+  next_before_id: number | null;
+  endpoints?: { id: number; name: string }[];
+}> {
   const filters = new URLSearchParams();
   for (const name of FILTERS) {
     const value = query[name];
@@ -179,6 +183,10 @@ export async function listPrompts(
       Object.fromEntries(ROW_FIELDS.map((field) => [field, row?.[field]])),
     ),
     next_before_id: answer.next_before_id ?? null,
+    // The choices of the endpoint filter, on the first page only.
+    ...(Array.isArray(answer.endpoints) && {
+      endpoints: answer.endpoints.map((e: any) => ({ id: e?.id, name: e?.name })),
+    }),
   };
 }
 

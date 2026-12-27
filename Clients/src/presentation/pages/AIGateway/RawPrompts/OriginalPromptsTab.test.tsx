@@ -62,13 +62,11 @@ describe("OriginalPromptsTab", () => {
           row(8, { guardrail_outcome: "blocked", endpoint_name: null }),
         ],
         next_before_id: 8,
+        endpoints: [{ id: 3, name: "support-faq" }],
       },
       "8": { rows: [row(7)], next_before_id: null },
     };
-    get.mockImplementation((url: string, params: any) => {
-      if (url === "/ai-gateway/endpoints") {
-        return Promise.resolve({ data: { endpoints: [{ id: 3, display_name: "support-faq" }] } });
-      }
+    get.mockImplementation((_url: string, params: any) => {
       return Promise.resolve({
         data: { message: "OK", data: pages[params.before_id ?? "first"] },
       });

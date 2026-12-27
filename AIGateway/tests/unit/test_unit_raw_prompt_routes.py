@@ -147,19 +147,23 @@ def test_the_list_is_limited_and_says_where_the_next_page_starts(client, db):
     response = client.get("/internal/raw-prompts", params={"limit": 2, "before_id": 10})
     assert [row["id"] for row in response.json()["rows"]] == [9, 8]
     assert response.json()["next_before_id"] == 8
+    assert "endpoints" not in response.json()  # on the first page only
     sql, params = session.queries[0]
     assert (params["org_id"], params["before_id"], params["limit"]) == (ORG, 10, 3)
     for column in ("content", "key_fingerprint"):
         assert column not in sql
 
-    db(rows[:2])
-    assert client.get("/internal/raw-prompts", params={"limit": 2}).json()["next_before_id"] is None
+    session = db(rows[:2], [{"id": 4, "name": "Support"}])
+    first = client.get("/internal/raw-prompts", params={"limit": 2}).json()
+    assert (first["next_before_id"], first["endpoints"]) == (None, [{"id": 4, "name": "Support"}])
+    assert session.queries[1][1] == {"org_id": ORG}
 
 
 def test_the_filters_reach_the_query_and_a_day_counts_to_its_end(client, db):
-    session = db([])
+    session = db([], [])
     params = {"endpoint_id": 4, "outcome": "blocked", "from": "2026-12-01", "to": "2026-12-02"}
-    assert client.get("/internal/raw-prompts", params=params).json() == {"rows": [], "next_before_id": None}
+    assert client.get("/internal/raw-prompts", params=params).json() == {
+        "rows": [], "next_before_id": None, "endpoints": []}
     sent = session.queries[0][1]
     assert (sent["endpoint_id"], sent["outcome"], sent["limit"]) == (4, "blocked", 26)
     assert sent["from"] == datetime(2026, 12, 1, tzinfo=timezone.utc)

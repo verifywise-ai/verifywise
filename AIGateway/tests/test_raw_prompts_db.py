@@ -1449,8 +1449,10 @@ async def test_the_list_names_only_what_belongs_to_the_organization(conn, reader
     second = await _raw_prompt(conn, org, **foreign, guardrail_outcome="blocked")
     theirs = await _raw_prompt(conn, other, **foreign)
 
-    rows = (await reader(org, "GET", "")).json()["rows"]
+    answer = (await reader(org, "GET", "")).json()
+    rows = answer["rows"]
 
+    assert answer["endpoints"] == [{"id": own["endpoint_id"], "name": "endpoint Ours"}]
     assert [row["id"] for row in rows] == [second, first]
     names = ("endpoint_name", "virtual_key_name", "user_name")
     assert [rows[1][name] for name in names] == ["endpoint Ours", "key Ours", "Ours Smith"]

@@ -4,9 +4,10 @@
  * text; a prompt is opened only by its button. The filters are in the URL.
  */
 import { Box, Stack, Typography } from "@mui/material";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import dayjs, { type Dayjs } from "dayjs";
 import { AlertTriangle, FileText, RotateCcw } from "lucide-react";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import Chip from "../../../components/Chip";
@@ -22,7 +23,6 @@ import {
   type OriginalPromptFilters,
   type OriginalPromptRow,
 } from "../../../../application/repository/rawPrompts.repository";
-import { apiServices } from "../../../../infrastructure/api/networkServices";
 import { fill } from "../../../../i18n/fill";
 import palette from "../../../themes/palette";
 import MCPTable from "../MCPTable";
@@ -34,7 +34,7 @@ const ANY = "all";
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const textSx = { fontSize: 13 };
 const subtleSx = { fontSize: 13, color: palette.text.tertiary };
-const filterSx = { width: 180 };
+const filterSx = { width: 220 };
 
 export default function OriginalPromptsTab() {
   const { t } = useTranslation();
@@ -83,21 +83,12 @@ export default function OriginalPromptsTab() {
   });
   const rows = prompts.data?.pages.flatMap((page) => page.rows) ?? [];
 
-  const endpoints = useQuery({
-    queryKey: ["original-prompts-endpoints"],
-    queryFn: async () => {
-      const response = await apiServices.get<{
-        endpoints: { id: number; display_name: string }[];
-      }>("/ai-gateway/endpoints", { suppressGlobalErrorToast: true });
-      return response.data.endpoints ?? [];
-    },
-    retry: false,
-  });
+  // Kept while the list of another filter loads.
+  const [endpoints, setEndpoints] = useState<{ id: number; name: string }[]>([]);
+  const listed = prompts.data?.pages[0].endpoints;
+  if (listed && listed !== endpoints) setEndpoints(listed);
 
-  const endpointItems = (endpoints.data ?? []).map((e) => ({
-    _id: String(e.id),
-    name: e.display_name,
-  }));
+  const endpointItems = endpoints.map((e) => ({ _id: String(e.id), name: e.name }));
   // The endpoint in the URL can be deleted, or not in the list for another reason.
   if (endpoint && !endpointItems.some((item) => item._id === endpoint)) {
     endpointItems.push({ _id: endpoint, name: fill(t("Endpoint {id}"), { id: endpoint }) });

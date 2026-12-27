@@ -51,7 +51,7 @@ function omittedFiles(value: unknown): { type: string; size: number }[] {
 }
 
 function PromptText({ prompt }: { prompt: OriginalPrompt }) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const { messages, template_values: values } = prompt;
   const omitted = prompt.incomplete ? omittedFiles([messages, values]) : [];
   return (
@@ -65,7 +65,7 @@ function PromptText({ prompt }: { prompt: OriginalPrompt }) {
             <Typography key={i} sx={textSx} translate="no" data-vw-no-translate="true">
               {fill(t("{type}, {size} bytes"), {
                 type: file.type,
-                size: file.size.toLocaleString("en-US"),
+                size: file.size.toLocaleString(lang),
               })}
             </Typography>
           ))}
@@ -140,11 +140,10 @@ function Viewer({ children }: { children: ReactNode }) {
     if (viewing?.status === "error") return t("The prompt was not opened.");
     if (viewing?.status !== "shown") return t("Opening the prompt.");
     const { endpoint_id: id, endpoint_name: name, requested_at: at } = viewing.prompt;
-    const endpoint = name ?? (id === null ? "—" : t("Endpoint deleted"));
-    return fill(t("Endpoint: {endpoint}. Requested {time}."), {
-      endpoint,
-      time: formatDate(at, { includeTime: true }),
-    });
+    const time = formatDate(at, { includeTime: true });
+    if (name === null && id !== null)
+      return fill(t("Endpoint deleted. Requested {time}."), { time });
+    return fill(t("Endpoint: {endpoint}. Requested {time}."), { endpoint: name ?? "—", time });
   };
 
   return (

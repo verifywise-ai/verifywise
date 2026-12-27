@@ -511,6 +511,7 @@ describe("listing and reading originals", () => {
       expect(listed.body.data).toMatchObject({
         rows: [{ id, ref, source: "app", model: "gpt-4o", user_id: person, endpoint_name: null }],
         next_before_id: null,
+        endpoints: expect.any(Array),
       });
       expect(JSON.stringify(listed.body)).not.toContain("Rosalind");
     }

@@ -442,10 +442,15 @@ describe("the list", () => {
     gatewayAnswers({
       rows: [{ ...ROW, messages: PROMPT.messages, content: TEXT }],
       next_before_id: null,
+      endpoints: [{ id: 3, name: "support-faq", system_prompt: TEXT }],
       note: TEXT,
     });
     const res = await list();
-    expect(res.body.data).toEqual({ rows: [ROW], next_before_id: null });
+    expect(res.body.data).toEqual({
+      rows: [ROW],
+      next_before_id: null,
+      endpoints: [{ id: 3, name: "support-faq" }],
+    });
   });
 
   it("passes the filters on and nothing else", async () => {

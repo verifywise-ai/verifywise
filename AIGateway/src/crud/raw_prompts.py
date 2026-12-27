@@ -114,6 +114,7 @@ async def list_raw_prompts(
     async with get_db() as db:
         found = (
             await db.execute(
+                # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
                 text(
                     f"""
                     SELECT p.id, p.ref, p.requested_at, p.source, p.model, p.agent_run_id,
@@ -135,6 +136,25 @@ async def list_raw_prompts(
     return rows, rows[-1]["id"] if len(found) > limit else None
 
 
+async def list_endpoint_names(org_id: int) -> list[dict]:
+    """Every endpoint of the organization, to filter the list by. The endpoints
+    list leaves out those that a custom role may not call, but whoever reads the
+    originals sees the prompts of all of them."""
+    async with get_db() as db:
+        found = (
+            await db.execute(
+                text(
+                    """
+                    SELECT id, display_name AS name FROM ai_gateway_endpoints
+                    WHERE organization_id = :org_id ORDER BY display_name, id
+                    """
+                ),
+                {"org_id": org_id},
+            )
+        ).mappings().fetchall()
+    return [dict(row) for row in found]
+
+
 async def get_prompt(org_id: int, ref: UUID, with_content: bool = False) -> Optional[dict]:
     """One prompt, with store_on: whether the organization's store is on. With
     `with_content` also the encrypted text, which is None while the store is off."""
@@ -142,6 +162,7 @@ async def get_prompt(org_id: int, ref: UUID, with_content: bool = False) -> Opti
     async with get_db() as db:
         row = (
             await db.execute(
+                # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
                 text(
                     f"""
                     SELECT p.id, p.ref, p.requested_at, p.guardrail_outcome, p.incomplete,

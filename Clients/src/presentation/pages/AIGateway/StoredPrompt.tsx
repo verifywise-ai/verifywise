@@ -52,7 +52,7 @@ const roleLabelColor: Record<string, string> = {
 
 /** The start of a text and, when there is more, how much is shown and a button for the next step. */
 function LimitedText({ text, sx }: { text: string; sx: typeof textSx | typeof jsonSx }) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const [limit, setLimit] = useState(TEXT_STEP);
   // Do not cut a character in two that takes two places in the string.
   const splitsPair = /[\uD800-\uDBFF]/.test(text.charAt(limit - 1));
@@ -64,8 +64,8 @@ function LimitedText({ text, sx }: { text: string; sx: typeof textSx | typeof js
         <Stack direction="row" sx={{ alignItems: "center", gap: "12px", mt: "8px" }}>
           <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
             {fill(t("First {shown} of {total} characters"), {
-              shown: shown.length.toLocaleString("en-US"),
-              total: text.length.toLocaleString("en-US"),
+              shown: shown.length.toLocaleString(lang),
+              total: text.length.toLocaleString(lang),
             })}
           </Typography>
           <CustomizableButton
@@ -86,13 +86,13 @@ function LimitedText({ text, sx }: { text: string; sx: typeof textSx | typeof js
  * browser from sending it to its translation service.
  */
 export function StoredPrompt({ messages }: { messages: unknown }) {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
 
   // A prompt can be megabytes long, and the pages around it re-render often.
   const view = useMemo(() => {
     const json = (value: unknown) => JSON.stringify(value, null, 2) ?? "";
     const readable = withoutFiles(messages, (type, size) =>
-      fill(t("{type}, {size} bytes, not shown"), { type, size: size.toLocaleString("en-US") }),
+      fill(t("{type}, {size} bytes, not shown"), { type, size: size.toLocaleString(lang) }),
     );
     if (!isMessageArray(readable)) return json(readable);
     return readable.map((message) => {
@@ -106,7 +106,7 @@ export function StoredPrompt({ messages }: { messages: unknown }) {
       if (hasRest) texts.push(json(rest));
       return { role, texts };
     });
-  }, [messages, t]);
+  }, [messages, t, lang]);
 
   return (
     <Box translate="no" data-vw-no-translate="true">
