@@ -16,11 +16,12 @@ from __future__ import annotations
 import functools
 import inspect
 from collections.abc import Callable
+from contextlib import nullcontext
 from typing import Any, TypeVar, overload
 
 from ._core import arun_governed, default_async_client, default_client, run_governed
 from .client import AgentControlClient, AsyncAgentControlClient
-from .session import current_session_id
+from .session import current_session_id, vw_agent
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -140,20 +141,26 @@ def _is_async(fn: Any) -> bool:
     return inspect.iscoroutinefunction(fn) or inspect.iscoroutinefunction(call)
 
 
-def _wrap(fn: Any, client: AgentControlClient | AsyncAgentControlClient | None, name: str | None) -> Any:
+def _wrap(
+    fn: Any,
+    client: AgentControlClient | AsyncAgentControlClient | None,
+    name: str | None,
+    calls_agent: str | None = None,
+) -> Any:
     # @governed above @classmethod / @staticmethod: govern the function inside
     # and wrap it the same way again, so the descriptor still binds as before.
     if isinstance(fn, classmethod):
-        return classmethod(_wrap_function(fn.__func__, client, name, bound_first=True))
+        return classmethod(_wrap_function(fn.__func__, client, name, calls_agent, bound_first=True))
     if isinstance(fn, staticmethod):
-        return staticmethod(_wrap_function(fn.__func__, client, name, bound_first=False))
-    return _wrap_function(fn, client, name, bound_first=False)
+        return staticmethod(_wrap_function(fn.__func__, client, name, calls_agent, bound_first=False))
+    return _wrap_function(fn, client, name, calls_agent, bound_first=False)
 
 
 def _wrap_function(
     fn: F,
     client: AgentControlClient | AsyncAgentControlClient | None,
     name: str | None,
+    calls_agent: str | None,
     *,
     bound_first: bool,
 ) -> F:
@@ -171,6 +178,10 @@ def _wrap_function(
         if client is not None and not isinstance(client, AsyncAgentControlClient):
             raise TypeError("an async function needs an AsyncAgentControlClient")
 
+        async def as_agent(args: tuple, kwargs: dict) -> Any:
+            with vw_agent(calls_agent) if calls_agent else nullcontext():
+                return await fn(*args, **kwargs)
+
         @functools.wraps(fn)
         async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
             return await arun_governed(
@@ -178,7 +189,8 @@ def _wrap_function(
                 tool_name=tool_name,
                 arguments=arguments(args, kwargs),
                 session_id=_run_id(args, kwargs),
-                execute=lambda: fn(*args, **kwargs),
+                called_agent=calls_agent,
+                execute=lambda: as_agent(args, kwargs),
             )
 
         return async_wrapper  # type: ignore[return-value]
@@ -188,12 +200,17 @@ def _wrap_function(
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kwargs: Any) -> Any:
+        def run() -> Any:
+            with vw_agent(calls_agent) if calls_agent else nullcontext():
+                return fn(*args, **kwargs)
+
         return run_governed(
             client or default_client(),
             tool_name=tool_name,
             arguments=arguments(args, kwargs),
             session_id=_run_id(args, kwargs),
-            execute=lambda: fn(*args, **kwargs),
+            called_agent=calls_agent,
+            execute=run,
         )
 
     return wrapper  # type: ignore[return-value]
@@ -209,6 +226,7 @@ def governed(
     *,
     client: AgentControlClient | AsyncAgentControlClient | None = None,
     name: str | None = None,
+    calls_agent: str | None = None,
 ) -> Callable[[F], F]: ...
 
 
@@ -217,6 +235,7 @@ def governed(
     *,
     client: AgentControlClient | AsyncAgentControlClient | None = None,
     name: str | None = None,
+    calls_agent: str | None = None,
 ) -> Any:
     """Check every call of the decorated function with VerifyWise Agent Control.
 
@@ -229,10 +248,13 @@ def governed(
         client: An ``AgentControlClient`` (regular functions) or
             ``AsyncAgentControlClient`` (async functions).
         name: The tool name reported to the gateway; defaults to the function name.
+        calls_agent: The name of the agent this function hands work to. The logs
+            then show the call as one to that agent, and what runs inside the
+            function as made by it.
     """
     if fn is not None:
-        return _wrap(fn, client, name)
-    return lambda f: _wrap(f, client, name)
+        return _wrap(fn, client, name, calls_agent)
+    return lambda f: _wrap(f, client, name, calls_agent)
 
 
 def govern_tool(
@@ -240,6 +262,7 @@ def govern_tool(
     *,
     client: AgentControlClient | AsyncAgentControlClient | None = None,
     name: str | None = None,
+    calls_agent: str | None = None,
 ) -> F:
     """Return a governed version of an existing function (``governed`` as a call)."""
-    return _wrap(fn, client, name)
+    return _wrap(fn, client, name, calls_agent)

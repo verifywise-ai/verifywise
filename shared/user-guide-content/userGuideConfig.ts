@@ -719,7 +719,7 @@ export const collections: Collection[] = [
         id: 'virtual-keys',
         title: 'Virtual keys',
         description: 'Generate API keys for developers to access the gateway with any OpenAI-compatible SDK.',
-        keywords: ['virtual key', 'api key', 'developer', 'sdk', 'openai', 'bearer', 'budget', 'rate limit', 'revoke'],
+        keywords: ['virtual key', 'api key', 'developer', 'sdk', 'openai', 'anthropic', 'claude code', 'messages api', 'bearer', 'budget', 'rate limit', 'revoke'],
       },
       {
         id: 'logs',

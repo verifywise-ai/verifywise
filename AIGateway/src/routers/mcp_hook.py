@@ -58,6 +58,7 @@ from services.mcp_monitor import (
     outcome_events,
 )
 from services.mcp_proxy_service import extract_agent_key, enforce_mcp_rate_limits, tool_acl_violation
+from utils.agent_path import AGENT_TOOLS, agent_answer, called_agent, hook_agent_path
 from utils.agent_run_id import UNKNOWN_TOOL, shown_tool_name
 from utils.mcp_arguments import hash_arguments
 from utils.pg_text import distinct_names, error_name, storable_text, text_as_sent
@@ -276,6 +277,9 @@ async def mcp_hook(request: Request):
         session_id = session_id if isinstance(session_id, str) else None
         tool_use_id = tool_use_id if isinstance(tool_use_id, str) else None
 
+    # For the log only. Fields that cannot be read are left out, never a deny.
+    agent_path = hook_agent_path(body)
+
     async def _write_row(
         status: str,
         summary: str,
@@ -291,17 +295,22 @@ async def mcp_hook(request: Request):
             *(extra_events or []),
             {"type": "decided", "at": datetime.now(timezone.utc).isoformat(), "detail": decided_detail},
         ]
+        stored = await masking.stored_arguments() if with_arguments else None
+        # From the masked copy: the name can be one of the arguments.
+        to_agent = called_agent(body, tool_name, stored)
         await log_tool_call(
             organization_id=org_id,
             agent_key_id=agent_key["id"],
             server_id=None,
             tool_name=tool_name,
-            arguments=await masking.stored_arguments() if with_arguments else None,
+            arguments=stored,
             result_status=status,
             result_summary=summary,
             is_error=is_error,
             latency_ms=int((time.time() - start_time) * 1000),
             session_id=session_id,
+            agent_run_path=agent_path,
+            metadata={"called_agent": to_agent} if to_agent else None,
             tool_use_id=tool_use_id,
             events=events,
             matched_rule_id=matched_rule_id,
@@ -601,7 +610,12 @@ async def mcp_hook_result(request: Request):
     # ensure_ascii=False so rules match non-ASCII text as written, not as
     # \uXXXX escapes. A NUL is the character here, which mask_result_text checks
     # and leaves out: no row can hold one.
-    serialized = text_as_sent(json.dumps(tool_response, ensure_ascii=False)) if tool_response is not None else "{}"
+    answer = agent_answer(tool_name, tool_response, MCP_RESULT_CAP_BYTES)
+    is_text = isinstance(answer, str) and not isinstance(tool_response, str)
+    if is_text:
+        serialized = text_as_sent(answer)
+    else:
+        serialized = text_as_sent(json.dumps(answer, ensure_ascii=False)) if answer is not None else "{}"
     was_cut = len(serialized) > MCP_RESULT_CAP_BYTES + RESULT_MASK_MARGIN_CHARS
     truncated = was_cut or len(storable_text(serialized).encode("utf-8")) > MCP_RESULT_CAP_BYTES
     # Only a window a little longer than MCP_RESULT_CAP_BYTES is masked, then
@@ -627,7 +641,7 @@ async def mcp_hook_result(request: Request):
     if not masking_failed:
         try:
             # Names that are the same without a NUL, or masked, are all kept.
-            stored = json.loads(masked, object_pairs_hook=distinct_names)
+            stored = masked if is_text else json.loads(masked, object_pairs_hook=distinct_names)
         except Exception:
             logger.warning("masked tool result is not JSON; storing as _raw")
             stored = {"_raw": masked}
@@ -640,6 +654,9 @@ async def mcp_hook_result(request: Request):
         outcome = {"type": "failed", "at": now}
     elif tool_name in SHELL_TOOLS and isinstance(tool_response, dict) and tool_response.get("interrupted"):
         outcome = {"type": "interrupted", "at": now}
+    elif tool_name in AGENT_TOOLS and isinstance(tool_response, dict) and tool_response.get("status") == "async_launched":
+        # It works in the background: this is no answer, and none will follow.
+        outcome = {"type": "started", "at": now}
     elif tool_name in ("Write", "Edit") and isinstance(tool_response, dict) and tool_response.get("success") is False:
         outcome = {"type": "failed", "at": now}
     else:

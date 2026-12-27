@@ -421,7 +421,8 @@ took) lands in `ai_gateway_mcp_audit_logs`. Run correlation joins them into one 
 - The **native hook** reuses its existing `session_id` as the `agent_run_id`, set at insert in
   `log_tool_call`. No new identifier is minted.
 - The **model proxy** reads a request header `x-vw-agent-run-id` (accepted aliases:
-  `x-session-id`, `helicone-session-id`, `x-litellm-session-id`; `utils/agent_run_id.py`) and
+  `x-session-id`, `helicone-session-id`, `x-litellm-session-id`, `x-claude-code-session-id`;
+  `utils/agent_run_id.py`) and
   persists it on the spend log.
 - The **MCP proxy** reads the same headers on `tools/call` and falls back to `Mcp-Session-Id`.
   Only `agent_run_id` changes; `session_id` stays the MCP session.
@@ -434,7 +435,7 @@ took) lands in `ai_gateway_mcp_audit_logs`. Run correlation joins them into one 
 
 **Storage.** `agent_run_id` (nullable `TEXT`) is added to both `ai_gateway_spend_logs` and
 `ai_gateway_mcp_audit_logs` in migration `a0008`. A reserved nullable `agent_run_path` column
-is added alongside it for future run-tree nesting — unused in v1; runs are flat and ordered by
+is added alongside it: which agent made the call (see *Agent-to-agent calls*). Runs are ordered by
 `created_at`.
 
 **Conversation capture.** The proxy persists `request_messages` / `response_text` on
@@ -458,6 +459,38 @@ correlated run. Zero regression.
 
 **UI.** A **Runs** page in Agent Control lists runs; clicking one opens a detail drawer that
 shows the conversation and the tool calls interleaved.
+
+### Agent-to-agent calls
+
+The log shows which agent made a call, and which agent it handed work to. This is logging only:
+the client states both, so **no rule, limit or permission may read them** (`utils/agent_path.py`).
+
+- `agent_run_path` holds the agents from the first to the one that made the call,
+  `planner/Explore:a4d2c8`: a name, then `:` and an id when there is one. `%`, `/` and `:` in a name
+  are percent-encoded. A name is cut at 100 characters and a path at 16 agents (the first, `...`, the
+  last 14). Null means the client did not say, which is also how the main agent of Claude Code looks.
+- `metadata.called_agent` marks a call that hands work to an agent, with that agent's name.
+
+| Source | Path | Called agent |
+|---|---|---|
+| `vw-tool-hook.sh` | `agent_type` and `agent_id` of the hook input: one step, the parent is not known | `subagent_type` of the `Agent` / `Task` tool |
+| Python SDK | `vw_agent("name")`, which nests | `@governed(calls_agent="name")`, which also opens a `vw_agent` block |
+| Other hook clients | `agent_path` in the body of `/v1/mcp/hook` | `called_agent` in the same body |
+| `/v1` model calls and `/v1/mcp` | header `x-vw-agent-path`, never forwarded; without it the `x-claude-code-agent-type` and `x-claude-code-agent-id` that Claude Code sends to a gateway | not supported |
+
+A field that cannot be read is left out; it never denies the call. `subagent_type` is read from the masked arguments, and left
+out when those could not be masked. Names that the client states are stored as sent, like the tool name and
+the session id. The message and the answer are the
+arguments and the result of the call, so guardrails, masking, size limits and access are those of any
+tool call. A sub-agent that works in the background gets the event `started` instead of `completed`,
+since its answer never reaches the hook. The run detail returns `agent_path`, `called_agent` and, for
+such a call, `answer`.
+
+An agent's answer is stored without the `prompt` that Claude Code repeats in it. When it is over the size
+limit, the start of its text is stored in place of cut JSON, and the run detail returns `answer_cut`. A path
+over 20,000 characters is cut in its middle before it is read.
+
+The Agent2Agent (A2A) protocol is not proxied, and there are no rules about which agent may call which.
 
 ## Per-agent rules and decision provenance
 

@@ -186,6 +186,15 @@ def test_what_is_missing_is_filled_in_as_before(gateway, run, call, sent):
     assert json.loads(gateway.asked[0][1]) == {**sent, "session_id": "", "tool_use_id": ""}
 
 
+def test_the_agent_that_makes_the_call_is_sent(gateway, run):
+    call = {"tool_name": "Bash", "tool_input": ORDINARY, "session_id": "s1", "tool_use_id": "u1"}
+    assert run(json.dumps({**call, "agent_id": "a1", "agent_type": "Explore"})) == (ALLOW, "")
+    assert json.loads(gateway.asked[0][1]) == {
+        "tool_name": "Bash", "arguments": ORDINARY, "session_id": "s1", "tool_use_id": "u1",
+        "agent_id": "a1", "agent_type": "Explore",
+    }
+
+
 def test_a_shell_call_of_claude_desktop_is_sent_under_its_own_name(gateway, run):
     call = _call(json.dumps(ORDINARY)).replace('"Bash"', '"mcp__workspace__bash"', 1)
     assert run(call) == (ALLOW, "")

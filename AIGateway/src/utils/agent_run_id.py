@@ -11,12 +11,14 @@ from utils.pg_text import storable_text
 
 # The first one present wins. The aliases are intentional: agents already
 # instrumented for Helicone or LangSmith, and Google ADK agents (whose LiteLlm
-# model sends the LiteLLM one), correlate without changes.
+# model sends the LiteLLM one), correlate without changes. Claude Code sends its
+# session id with every model call, the same one its hooks report.
 AGENT_RUN_ID_HEADERS = (
     "x-vw-agent-run-id",
     "x-session-id",
     "helicone-session-id",
     "x-litellm-session-id",
+    "x-claude-code-session-id",
 )
 
 

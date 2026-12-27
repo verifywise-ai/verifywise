@@ -10,7 +10,7 @@ export const virtualKeysContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Virtual keys are API keys you hand out to developers so they can send LLM requests through the gateway with any OpenAI-compatible SDK. No VerifyWise account required. Your guardrails, budgets and audit logs still apply to every request; the developer doesn\'t need to think about any of that.',
+      text: 'Virtual keys are API keys you hand out to developers so they can send LLM requests through the gateway with any OpenAI-compatible SDK, or with the Anthropic SDK for Claude models. No VerifyWise account required. Your guardrails, budgets and audit logs still apply to every request; the developer doesn\'t need to think about any of that.',
     },
     {
       type: 'paragraph',
@@ -69,6 +69,54 @@ response = client.chat.completions.create(
 print(response.choices[0].message.content)`,
     },
     {
+      type: 'heading',
+      id: 'anthropic-sdk-and-claude-code',
+      level: 2,
+      text: 'Anthropic SDK and Claude Code',
+    },
+    {
+      type: 'paragraph',
+      text: 'The gateway also accepts requests in Anthropic\'s own format, the Messages API, at `/v1/messages`. This works for endpoints with a Claude model that use an Anthropic or a Google Vertex AI key. Guardrails, budgets, rate limits, fallback endpoints and logs apply as they do to other requests. Leave `/v1` out of the address, because these clients add it.',
+    },
+    {
+      type: 'code',
+      language: 'python',
+      code: `from anthropic import Anthropic
+
+client = Anthropic(
+    base_url="https://your-verifywise-host",
+    api_key="sk-vw-your-virtual-key-here",
+)
+
+message = client.messages.create(
+    model="my-claude-endpoint",   # the endpoint slug in VerifyWise
+    max_tokens=1024,
+    messages=[{"role": "user", "content": "Summarize this document."}],
+)
+
+print(message.content[0].text)`,
+    },
+    {
+      type: 'paragraph',
+      text: 'To send Claude Code\'s model requests through the gateway, set these environment variables where it runs:',
+    },
+    {
+      type: 'code',
+      language: 'bash',
+      code: `export ANTHROPIC_BASE_URL="https://your-verifywise-host"
+export ANTHROPIC_AUTH_TOKEN="sk-vw-your-virtual-key-here"
+export ANTHROPIC_MODEL="my-claude-endpoint"`,
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'Model list', text: 'Set `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1` to have Claude Code offer your endpoints in its model list. It only lists endpoints with "claude" or "anthropic" in their slug.' },
+        { bold: 'Runs', text: 'The requests of one Claude Code session appear as one run in the log, together with its tool calls if you use the Agent Control hook. Set `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` to also see which sub-agent made a request.' },
+        { bold: 'What the guardrails read', text: 'The system prompt, the user\'s messages, tool results, search results and text documents. The model\'s own earlier answers, tool definitions, images and PDF files are not scanned.' },
+        { bold: 'Not supported', text: 'Token counting (`/v1/messages/count_tokens`), MCP servers that the provider calls, code execution, the advisor tool and files uploaded to the provider beforehand (send the content in the request instead). A request can be up to 10 MB.' },
+      ],
+    },
+    {
       type: 'callout',
       variant: 'info',
       title: 'Backend use only',
@@ -87,7 +135,7 @@ print(response.choices[0].message.content)`,
     {
       type: 'bullet-list',
       items: [
-        { bold: 'user', text: 'The standard OpenAI field for the end user your app acts for, such as an employee ID. It is stored as the `end_user` tag, cut to 256 characters.' },
+        { bold: 'user', text: 'The standard OpenAI field for the end user your app acts for, such as an employee ID. In Anthropic\'s format it is `metadata.user_id`, and other metadata is not read. It is stored as the `end_user` tag, cut to 256 characters.' },
         { bold: 'metadata', text: 'Up to 16 tags, such as `{"project": "chatbot"}`. Keys are 1 to 64 letters, digits, `_` or `-`, and can\'t be names the gateway uses itself (such as `cache_hit` or `end_user`); values are text or numbers, stored as text and cut to 512 characters. Tags that don\'t fit these rules, such as lists or nested objects, are left out; the request itself still goes through.' },
         { bold: 'Key tags', text: 'An Admin can also tag the key itself: fill in **Tags** when creating the key (for example `team=risk, project=chatbot`), or click the tag icon (**Edit tags**) on the key to change them later. Every request sent with the key from then on carries those tags, and they win over a request tag of the same name, so an app can\'t move its cost to another team. Tags can also be set through the API, in the `metadata` field of `PATCH /api/ai-gateway/virtual-keys/{id}`; values the form can\'t show, such as lists, objects or text containing a comma, are kept as they are when you save.' },
       ],
