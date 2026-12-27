@@ -40,6 +40,7 @@ vi.mock("../../../components/Skeletons", () => ({
 }));
 
 import { apiServices } from "../../../../infrastructure/api/networkServices";
+import { modulesForPath } from "../../../../i18n/routeModules";
 import MCPAgentKeysPage from "./index";
 import CustomException from "../../../../infrastructure/exceptions/customException";
 
@@ -646,6 +647,88 @@ describe("MCPAgentKeysPage", () => {
 
       expect(await screen.findByText("MCP proxy and native calls")).toBeInTheDocument();
       expect(screen.getByText("MCP proxy only")).toBeInTheDocument();
+    });
+  });
+
+  describe("blocking calls over the rate limit", () => {
+    const toggle = () => screen.getByRole("switch", { name: "Block calls over the rate limit" });
+    const openSettings = async (user: ReturnType<typeof userEvent.setup>) => {
+      await screen.findByText("Production agent key");
+      await user.click(screen.getByRole("button", { name: "Enforcement settings" }));
+    };
+
+    it("is on for a new key, and turning it off is sent", async () => {
+      (apiServices.get as any).mockResolvedValue({ data: { data: [] } });
+      (apiServices.post as any).mockResolvedValue({ data: { data: { id: 5, plain_key: "k" } } });
+      const user = userEvent.setup();
+      renderWithProviders(<MCPAgentKeysPage />);
+
+      await user.click(await screen.findByRole("button", { name: /Create agent key/i }));
+      expect(toggle()).toBeChecked();
+      await user.type(screen.getByLabelText(/^Name/), "Shell bot");
+      await user.click(toggle());
+      expect(toggle()).not.toBeChecked();
+      await user.click(screen.getByRole("button", { name: "Create key" }));
+
+      await waitFor(() => {
+        expect(apiServices.post).toHaveBeenCalledWith("/ai-gateway/mcp/agent-keys", {
+          name: "Shell bot",
+          enforcement_mode: "enforce",
+          block_over_rate_limit: false,
+        });
+      });
+    });
+
+    it.each([
+      ["on", true, true],
+      ["off", false, false],
+      ["off when the gateway does not return it", undefined, false],
+    ])("shows the stored value of an existing key: %s", async (_name, stored, shown) => {
+      (apiServices.get as any).mockResolvedValue({
+        data: { data: [{ ...mockKeys[0], block_over_rate_limit: stored }] },
+      });
+      (apiServices.patch as any).mockResolvedValue({ data: {} });
+      const user = userEvent.setup();
+      renderWithProviders(<MCPAgentKeysPage />);
+
+      await openSettings(user);
+      expect((toggle() as HTMLInputElement).checked).toBe(shown);
+
+      await user.click(toggle());
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => {
+        expect(apiServices.patch).toHaveBeenCalledWith("/ai-gateway/mcp/agent-keys/1", {
+          block_over_rate_limit: !shown,
+        });
+      });
+    });
+
+    it("sends nothing when an existing key is saved unchanged", async () => {
+      (apiServices.get as any).mockResolvedValue({
+        data: { data: [{ ...mockKeys[0], block_over_rate_limit: false }] },
+      });
+      const user = userEvent.setup();
+      renderWithProviders(<MCPAgentKeysPage />);
+
+      await openSettings(user);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(apiServices.patch).not.toHaveBeenCalled();
+    });
+
+    it.each(["de", "fr", "es"] as const)("has its text in %s on this page", async (lang) => {
+      const modules = import.meta.glob<Record<string, Record<string, string>>>(
+        "../../../../i18n/modules/*.ts",
+      );
+      const dict: Record<string, string> = {};
+      for (const name of modulesForPath("/ai-gateway/mcp/agent-keys")) {
+        Object.assign(dict, (await modules[`../../../../i18n/modules/${name}.ts`]())[lang]);
+      }
+      const keys = [
+        "Block calls over the rate limit",
+        "On: native tool calls (hooks and SDK) over the limit are blocked. Off, or in monitor only mode: the agent's fail mode decides, and by default the call runs. Calls through the MCP proxy are refused over the limit either way.",
+      ];
+      expect(keys.filter((key) => !dict[key])).toEqual([]);
     });
   });
 

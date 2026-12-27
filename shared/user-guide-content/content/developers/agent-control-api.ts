@@ -17,7 +17,7 @@ export const agentControlApiContent: ArticleContent = {
     ]},
     { type: 'heading', id: 'hook', level: 2, text: 'POST /v1/mcp/hook' },
     { type: 'paragraph', text: 'Ask for a decision on a native tool call. The gateway never runs the tool; it only returns a decision.' },
-    { type: 'paragraph', text: 'Checks run in this order: the agent key\'s allowed and blocked tool lists (only when the key\'s apply_tool_lists_to_hook setting is on), then the guardrail scan, then approval rules, then the rate limit. A tool the key\'s lists don\'t permit gets a deny with the reason "Tool \'<name>\' is not allowed for this agent key".' },
+    { type: 'paragraph', text: 'Checks run in this order: the agent key\'s allowed and blocked tool lists (only when the key\'s apply_tool_lists_to_hook setting is on), then the guardrail scan, then approval rules, then the rate limit. A tool the key\'s lists don\'t permit gets a deny with the reason "Tool \'<name>\' is not allowed for this agent key". A call over the rate limit gets a deny with the reason "rate limit exceeded" when the key\'s block_over_rate_limit setting is on, and rate_limited when it is off or the key is monitor only.' },
     { type: 'paragraph', text: 'Request body:' },
     { type: 'table', columns: [
       { key: 'field', label: 'Field', width: '30%' },
@@ -99,6 +99,7 @@ export const agentControlApiContent: ArticleContent = {
       { field: 'enforcement_mode_changed_by', desc: 'Id of the user who last changed the mode, or null (also when that user has since been deleted).' },
       { field: 'enforcement_mode_changed_by_name', desc: 'Name of that user, or null. Returned when listing keys.' },
       { field: 'apply_tool_lists_to_hook', desc: 'true or false (default false). When true, the key\'s allowed and blocked tool lists also apply to native tool calls through POST /v1/mcp/hook; when false they apply to the MCP proxy only. Accepted when creating or updating a key (Admin only); a value that is not a boolean is rejected with a 400.' },
+      { field: 'block_over_rate_limit', desc: 'true or false (default true for new keys, false for keys created before the update that added it). When true, a native tool call over the key\'s rate limit gets a deny; when false it gets rate_limited. It has no effect on a monitor only key or on the MCP proxy, which always refuses calls over the limit. Accepted when creating or updating a key (Admin only); a value that is not a boolean is rejected with a 400.' },
     ]},
     { type: 'heading', id: 'scanning', level: 2, text: 'What gets scanned' },
     { type: 'paragraph', text: 'For file-write tools, the gateway scans the content being written, not the file path or the text being removed. For other tools it scans the full arguments. This means writing sensitive data can be blocked, while deleting it is allowed.' },

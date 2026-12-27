@@ -68,6 +68,7 @@ export const mcpAgentKeysContent: ArticleContent = {
         { field: 'Blocked tools', required: 'No', description: 'Comma-separated list of MCP server tool names the agent can\'t call through the proxy (e.g., "delete_record, drop_table").' },
         { field: 'Also apply tool lists to native tool calls (hooks and SDK)', required: 'No', description: 'Off by default. When on, the allowed and blocked lists also apply to the agent\'s own tool calls checked by the hook script or the Python SDK (for example Bash, Edit or your Python functions). Leave it off for keys used by Claude Code or Cursor unless the lists name those tools.' },
         { field: 'Rate limit (requests per minute)', required: 'No', description: 'Maximum requests per minute. Leave empty for no limit.' },
+        { field: 'Block calls over the rate limit', required: 'No', description: 'On by default. When on, the agent\'s own tool calls (checked by the hook script or the Python SDK) are blocked once the key is over its rate limit. See Rate limiting below.' },
         { field: 'Expiry date', required: 'No', description: 'Date when the key stops working. Uses a date picker. Leave empty for no expiry.' },
         { field: 'Mode', required: 'No', description: 'Enforce (the default) or Monitor only. Choosing Monitor only asks you to confirm before the key is created.' },
       ],
@@ -84,7 +85,7 @@ export const mcpAgentKeysContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'To change the mode of an existing key, click the sliders icon on its row (Enforcement settings), pick a mode and click **Save**. The same window has the "Also apply tool lists to native tool calls" setting. Switching to Monitor only asks you to confirm; switching back to Enforce does not. Other admins get a notification whenever a key\'s mode changes.',
+      text: 'To change the mode of an existing key, click the sliders icon on its row (Enforcement settings), pick a mode and click **Save**. The same window has the "Also apply tool lists to native tool calls" and "Block calls over the rate limit" settings. Switching to Monitor only asks you to confirm; switching back to Enforce does not. Other admins get a notification whenever a key\'s mode changes.',
     },
     {
       type: 'callout',
@@ -332,7 +333,22 @@ curl -X POST https://your-verifywise-host/v1/mcp \\
     },
     {
       type: 'paragraph',
-      text: 'Each key can have a limit on tool calls per minute. When the limit is hit, the gateway returns HTTP 429. The agent should back off and retry.',
+      text: 'Each key can have a limit on tool calls per minute. A call through the MCP proxy that is over the limit is always refused with HTTP 429. The agent should back off and retry.',
+    },
+    {
+      type: 'paragraph',
+      text: 'For the agent\'s own tool calls, checked by the hook script or the Python SDK, the **Block calls over the rate limit** setting of the key decides:',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'On', text: 'A call over the limit is blocked with the reason "rate limit exceeded".' },
+        { bold: 'Off', text: 'The agent\'s `VW_FAIL_MODE` setting decides. By default the call runs.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'The setting is on for new keys. Keys created before the update that added it have it off, so they work as before. To turn it on, click the sliders icon on the key\'s row (Enforcement settings). Both kinds of call show in Activity as "rate limited". A call that a person approved runs even when the key is over its limit. The setting has no effect on a monitor only key, which behaves as if it were off.',
     },
     {
       type: 'paragraph',
@@ -346,7 +362,7 @@ curl -X POST https://your-verifywise-host/v1/mcp \\
     },
     {
       type: 'paragraph',
-      text: 'Creating, revoking and deleting agent keys, and changing their mode, requires the Admin role. All authenticated users can view the key list (but not the key values, which are only shown once at creation).',
+      text: 'Creating, revoking and deleting agent keys, and changing their mode or settings, requires the Admin role. All authenticated users can view the key list (but not the key values, which are only shown once at creation).',
     },
     {
       type: 'article-links',
