@@ -17,7 +17,7 @@ Regulated customers need two versions of a prompt. The everyday AI Gateway logs,
 ## Non-goals
 
 - Model responses. The store does not keep them, and the normal log keeps showing them as it does today when response logging is on. A response can repeat parts of a prompt, so the settings page says so.
-- Embedding inputs, and test runs in the prompt editor. They are not logged today, so there is no redacted version that would need an original.
+- Embedding inputs. They are not logged today, so there is no redacted version that would need an original.
 - Tool-call arguments in the Agent Control log. They are masked only when the organization has a masking rule for MCP tools, and the agent run view shows them next to the prompts. This stays as it is.
 - Tags and the end-user value a caller attaches to a `/v1` call. They are labels for spend reports, not part of the prompt, and stay readable.
 - A reason or a second person's approval for a read.
@@ -34,8 +34,8 @@ What would make this a failure: a log that is called redacted and shows the orig
 - A prompt that a guardrail blocks is stored nowhere. Only the matched text is.
 - Two paths write spend rows: `/v1` (`routers/proxy.py`) with the whole prompt, and in-app chat (`services/tenant_proxy.py`) with the last 3 messages cut to 2,048 characters. The settings page claims the cut for both.
 - In-app chat uses the request's `metadata` to fill the variables of a prompt template. The values used are scanned like a message and are not stored. The rest of the `metadata` is stored unredacted in the spend row, where only Admins see it. When an endpoint has a prompt but no template could be loaded, none of it is stored.
-- `/v1` chat and embeddings, and test runs in the prompt editor, write the provider's error text to the application log. Such a text can quote the prompt.
-- Test runs in the prompt editor go straight to the provider and write no log row.
+- `/v1` chat and embeddings write the provider's error text to the application log. Such a text can quote the prompt.
+- Test runs in the prompt editor use the in-app chat path. With the store on they keep an original and are logged redacted, like in-app chat.
 - Admins read stored prompts on the Logs page and in the agent run view. Neither read is recorded.
 - All encryption uses `ENCRYPTION_KEY`, which the backend, the worker, EvalServer and the gateway share.
 
