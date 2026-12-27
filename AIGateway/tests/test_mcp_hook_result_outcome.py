@@ -67,9 +67,15 @@ async def test_other_responses_are_completed(result_fakes, response):
     assert _outcome(result_fakes) == "completed"
 
 
-async def test_existing_claude_code_shapes_are_unchanged(result_fakes):
-    await _report("Bash", {"interrupted": True})
+@pytest.mark.parametrize("tool_name", ["Bash", "mcp__workspace__bash"])
+async def test_an_interrupted_command_is_recorded_as_interrupted(result_fakes, tool_name):
+    await _report(tool_name, {"interrupted": True})
     assert _outcome(result_fakes) == "interrupted"
 
+    await _report(tool_name, {"interrupted": False, "stdout": "ok"})
+    assert _outcome(result_fakes) == "completed"
+
+
+async def test_a_failed_file_write_is_recorded_as_failed(result_fakes):
     await _report("Edit", {"success": False})
     assert _outcome(result_fakes) == "failed"

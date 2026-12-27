@@ -55,6 +55,73 @@ events timeline, viewable in the Activity drawer.
    Result capture is best-effort: if the gateway is unreachable the tool still
    runs and the invocation simply shows "no result captured". It never blocks.
 
+## Claude Desktop, including Cowork
+
+An administrator can put the same script in front of the tool calls of Claude Desktop. The hook goes
+into the managed settings of Claude Code on the device, which cover tasks, chats and Code sessions
+that run on that device. Users cannot turn it off there.
+
+1. Put `vw-tool-hook.sh` on the device where users cannot change it, for example
+   `/usr/local/lib/verifywise/vw-tool-hook.sh`, and make it executable. `curl` and `jq` must be
+   installed.
+2. Add the hook to the managed settings. On macOS the file is
+   `/Library/Application Support/ClaudeCode/managed-settings.json`. If the device has managed
+   settings already, add the keys to them and leave `parentSettingsBehavior` as it is.
+
+   ```json
+   {
+     "parentSettingsBehavior": "merge",
+     "env": {
+       "VW_GATEWAY_URL": "https://your-verifywise-host",
+       "VW_AGENT_KEY": "sk-mcp-...",
+       "VW_FAIL_MODE": "closed",
+       "VW_TIMEOUT": "3",
+       "VW_APPROVAL_WAIT": "120",
+       "VW_APPROVAL_FAIL_MODE": "closed"
+     },
+     "hooks": {
+       "PreToolUse": [
+         { "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+           "hooks": [{ "type": "command", "command": "/usr/local/lib/verifywise/vw-tool-hook.sh",
+                       "timeout": 300, "onFailure": "block" }] }
+       ],
+       "PostToolUse": [
+         { "matcher": "Bash|Edit|Write",
+           "hooks": [{ "type": "command", "command": "/usr/local/lib/verifywise/vw-tool-hook.sh" }] }
+       ]
+     }
+   }
+   ```
+
+3. Check it on one device before you deploy it to others. Quit and reopen Claude Desktop, start a new
+   task and ask for a shell command that one of your guardrail rules blocks. The command must not run,
+   and the call must be in the audit log. Do the same in a Code session. Then set
+   `VW_APPROVAL_FAIL_MODE=open` in the user's own Claude Code settings, and check that a call nobody
+   approves is still blocked.
+
+Things to know:
+
+- **Tool name.** In tasks and chats the shell tool is called `mcp__workspace__bash`. Keep `Bash` in the
+  matcher, and leave out `if` conditions that name a shell command. Write tool names in VerifyWise,
+  for example in approval rules, as they appear in the audit log.
+- **All options.** Keep every `VW_` option in the managed `env`, also those that have their default
+  value. The script reads them from its environment, where a user could set one that is left out.
+- **What it covers.** The script runs as the user who is signed in. It checks what the agent does, and
+  is no protection from a user who changes their own device.
+- **The key.** Everyone who can read the managed settings can read the agent key in them. Use a
+  separate agent key for each device or group of devices, so that you can revoke it alone.
+- **`parentSettingsBehavior`.** Without `"merge"`, a device's first managed settings can replace the
+  policy that Claude Desktop supplies, its sandbox limits included.
+- **`onFailure`.** `"block"` stops the tool call when the script is missing or the hook times out. It
+  needs Claude Code 2.1.295 or later.
+- **Settings from a server.** Code sessions that get their managed settings from a server ignore most
+  keys on the device. Add the hook there too.
+- **Sessions in the cloud** do not read the settings of the device.
+- **Windows.** The script needs Git for Windows in its default location.
+
+The vendor's pages: [Deploy and restrict hooks](https://claude.com/docs/third-party/claude-desktop/hooks)
+and [Add a key to managed settings](https://claude.com/docs/third-party/claude-desktop/code-managed-settings).
+
 ## Behavior
 
 | Situation | Result |

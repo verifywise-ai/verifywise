@@ -244,6 +244,13 @@ for outages and missing setup), `VW_TIMEOUT` (default 3 s, at most 60), `VW_APPR
 (whole seconds, default and maximum 120), `VW_APPROVAL_FAIL_MODE` (default closed). A fail mode that is
 neither word counts as closed, an unusable number gives the default, and both leave a note on stderr.
 
+**Claude Desktop (tasks, chats, local Code sessions)** runs the same script from Claude Code's managed
+settings on the device; the setup is in the README. Its shell tool is `mcp__workspace__bash`, which the
+matcher `Bash` covers. The gateway scans all arguments of that tool, as it does for `Bash`, and takes
+`interrupted` in the result of either for an interrupted command (`SHELL_TOOLS` in
+`routers/mcp_hook.py`). The setup follows the vendor's documentation. The tests run the script and the
+gateway with that tool name, not the desktop app.
+
 **A call runs only on a clear allow**: a 200 whose body is one JSON object with a known decision that
 allows it. The fail mode covers outages and nothing else: no connection to the gateway,
 `rate_limited`, a 5xx other than 504, and missing setup (URL or key not set or
