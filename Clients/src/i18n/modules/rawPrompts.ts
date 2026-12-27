@@ -77,6 +77,58 @@ export const de: Record<string, string> = {
     "Originale Prompts, die älter als {days} Tage sind, werden täglich endgültig gelöscht. Gelöschte Prompts können nicht wiederhergestellt werden.",
   "Leave empty to keep indefinitely. From {min} to {max} days.":
     "Leer lassen, um sie unbegrenzt aufzubewahren. {min} bis {max} Tage.",
+  "Prompt (redacted)": "Prompt (geschwärzt)",
+  "View original prompt": "Originalen Prompt anzeigen",
+  "This is recorded in the audit ledger": "Dies wird im Audit-Ledger erfasst",
+  "Original prompt": "Originaler Prompt",
+  "Opening the prompt.": "Prompt wird geöffnet.",
+  "The prompt was not opened.": "Der Prompt wurde nicht geöffnet.",
+  "Endpoint: {endpoint}. Requested {time}.": "Endpunkt: {endpoint}. Angefragt: {time}.",
+  "Endpoint deleted": "Endpunkt gelöscht",
+  "Files were left out of the stored copy because the request was too large:":
+    "Dateien wurden in der gespeicherten Kopie weggelassen, weil die Anfrage zu groß war:",
+  "{type}, {size} bytes": "{type}, {size} Byte",
+  "Template values": "Vorlagenwerte",
+  "Key or user": "Schlüssel oder Benutzer",
+  "Guardrail outcome": "Guardrail-Ergebnis",
+  "Allowed": "Zugelassen",
+  "All endpoints": "Alle Endpunkte",
+  "All outcomes": "Alle Ergebnisse",
+  "From": "Von",
+  "To": "Bis",
+  "Deleted virtual key": "Gelöschter virtueller Schlüssel",
+  "Unknown user": "Unbekannter Benutzer",
+  "Opening a prompt is recorded in the audit ledger.":
+    "Das Öffnen eines Prompts wird im Audit-Ledger erfasst.",
+  "No original prompts are stored.": "Es sind keine originalen Prompts gespeichert.",
+  "No prompts match these filters.": "Keine Prompts entsprechen diesen Filtern.",
+  "The original prompts could not be read.": "Die originalen Prompts konnten nicht gelesen werden.",
+  "The original could not be opened.": "Das Original konnte nicht geöffnet werden.",
+  "The original of this prompt was not stored.":
+    "Das Original dieses Prompts wurde nicht gespeichert.",
+  "This call is older than the originals that are still kept.":
+    "Dieser Aufruf ist älter als die noch aufbewahrten Originale.",
+  "The store of original prompts is off. Originals can be opened only while it is on.":
+    "Der Speicher der originalen Prompts ist ausgeschaltet. Originale lassen sich nur öffnen, solange er eingeschaltet ist.",
+  "The original does not open with the keys of the AI Gateway.":
+    "Das Original lässt sich mit den Schlüsseln des AI Gateway nicht öffnen.",
+  "You do not have permission to read original prompts.":
+    "Sie haben keine Berechtigung, originale Prompts zu lesen.",
+  "The audit ledger is off. Every read of an original prompt is recorded in it, so an Admin has to turn it on first.":
+    "Das Audit-Ledger ist ausgeschaltet. Jeder Lesezugriff auf einen originalen Prompt wird darin erfasst, daher muss ein Admin es zuerst aktivieren.",
+  "The read could not be recorded in the audit ledger, so the original is not shown. Try again.":
+    "Der Lesezugriff konnte nicht im Audit-Ledger erfasst werden, daher wird das Original nicht angezeigt. Versuchen Sie es erneut.",
+  "Your permission could not be checked. Try again.":
+    "Ihre Berechtigung konnte nicht geprüft werden. Versuchen Sie es erneut.",
+  "The AI Gateway cannot be reached. Try again.":
+    "Das AI Gateway ist nicht erreichbar. Versuchen Sie es erneut.",
+  "The AI Gateway took too long to answer. It opens one prompt at a time. Try again.":
+    "Das AI Gateway hat zu lange nicht geantwortet. Es öffnet immer nur einen Prompt auf einmal. Versuchen Sie es erneut.",
+  "The AI Gateway gave an unexpected answer.": "Das AI Gateway hat unerwartet geantwortet.",
+  "This is not the reference of an original prompt.":
+    "Dies ist nicht die Referenz eines originalen Prompts.",
+  "The id of this log row is not valid.": "Die ID dieser Protokollzeile ist ungültig.",
+  "One of the filters is not valid.": "Einer der Filter ist ungültig.",
 };
 
 export const fr: Record<string, string> = {
@@ -153,6 +205,57 @@ export const fr: Record<string, string> = {
     "Les prompts originaux de plus de {days} jours seront supprimés définitivement chaque jour. Les prompts supprimés ne peuvent pas être restaurés.",
   "Leave empty to keep indefinitely. From {min} to {max} days.":
     "Laissez vide pour conserver indéfiniment. De {min} à {max} jours.",
+  "Prompt (redacted)": "Prompt (caviardé)",
+  "View original prompt": "Voir le prompt original",
+  "This is recorded in the audit ledger": "Cette action est inscrite au registre d'audit",
+  "Original prompt": "Prompt original",
+  "Opening the prompt.": "Ouverture du prompt.",
+  "The prompt was not opened.": "Le prompt n'a pas été ouvert.",
+  "Endpoint: {endpoint}. Requested {time}.": "Point de terminaison : {endpoint}. Demandé : {time}.",
+  "Endpoint deleted": "Point de terminaison supprimé",
+  "Files were left out of the stored copy because the request was too large:":
+    "Des fichiers ont été omis de la copie enregistrée, car la requête était trop volumineuse :",
+  "{type}, {size} bytes": "{type}, {size} octets",
+  "Template values": "Valeurs du modèle",
+  "Key or user": "Clé ou utilisateur",
+  "Guardrail outcome": "Résultat des garde-fous",
+  "Allowed": "Autorisé",
+  "All endpoints": "Tous les points de terminaison",
+  "All outcomes": "Tous les résultats",
+  "From": "Du",
+  "To": "Au",
+  "Deleted virtual key": "Clé virtuelle supprimée",
+  "Unknown user": "Utilisateur inconnu",
+  "Opening a prompt is recorded in the audit ledger.":
+    "L'ouverture d'un prompt est inscrite au registre d'audit.",
+  "No original prompts are stored.": "Aucun prompt original n'est enregistré.",
+  "No prompts match these filters.": "Aucun prompt ne correspond à ces filtres.",
+  "The original prompts could not be read.": "Impossible de lire les prompts originaux.",
+  "The original could not be opened.": "Impossible d'ouvrir l'original.",
+  "The original of this prompt was not stored.": "L'original de ce prompt n'a pas été enregistré.",
+  "This call is older than the originals that are still kept.":
+    "Cet appel est plus ancien que les originaux encore conservés.",
+  "The store of original prompts is off. Originals can be opened only while it is on.":
+    "Le stockage des prompts originaux est désactivé. Les originaux ne peuvent être ouverts que lorsqu'il est activé.",
+  "The original does not open with the keys of the AI Gateway.":
+    "L'original ne s'ouvre pas avec les clés de l'AI Gateway.",
+  "You do not have permission to read original prompts.":
+    "Vous n'avez pas l'autorisation de lire les prompts originaux.",
+  "The audit ledger is off. Every read of an original prompt is recorded in it, so an Admin has to turn it on first.":
+    "Le registre d'audit est désactivé. Chaque lecture d'un prompt original y est inscrite : un administrateur doit d'abord l'activer.",
+  "The read could not be recorded in the audit ledger, so the original is not shown. Try again.":
+    "La lecture n'a pas pu être inscrite au registre d'audit : l'original n'est pas affiché. Réessayez.",
+  "Your permission could not be checked. Try again.":
+    "Impossible de vérifier votre autorisation. Réessayez.",
+  "The AI Gateway cannot be reached. Try again.": "L'AI Gateway est injoignable. Réessayez.",
+  "The AI Gateway took too long to answer. It opens one prompt at a time. Try again.":
+    "L'AI Gateway a mis trop de temps à répondre. Il n'ouvre qu'un prompt à la fois. Réessayez.",
+  "The AI Gateway gave an unexpected answer.": "L'AI Gateway a renvoyé une réponse inattendue.",
+  "This is not the reference of an original prompt.":
+    "Ceci n'est pas la référence d'un prompt original.",
+  "The id of this log row is not valid.":
+    "L'identifiant de cette ligne du journal n'est pas valide.",
+  "One of the filters is not valid.": "L'un des filtres n'est pas valide.",
 };
 
 export const es: Record<string, string> = {
@@ -229,4 +332,56 @@ export const es: Record<string, string> = {
     "Los prompts originales de más de {days} días se eliminarán de forma permanente cada día. Los prompts eliminados no se pueden recuperar.",
   "Leave empty to keep indefinitely. From {min} to {max} days.":
     "Déjelo vacío para conservarlos indefinidamente. De {min} a {max} días.",
+  "Prompt (redacted)": "Prompt (censurado)",
+  "View original prompt": "Ver el prompt original",
+  "This is recorded in the audit ledger": "Esto queda anotado en el libro de auditoría",
+  "Original prompt": "Prompt original",
+  "Opening the prompt.": "Abriendo el prompt.",
+  "The prompt was not opened.": "No se abrió el prompt.",
+  "Endpoint: {endpoint}. Requested {time}.": "Endpoint: {endpoint}. Solicitado: {time}.",
+  "Endpoint deleted": "Endpoint eliminado",
+  "Files were left out of the stored copy because the request was too large:":
+    "Se omitieron archivos de la copia guardada porque la solicitud era demasiado grande:",
+  "{type}, {size} bytes": "{type}, {size} bytes",
+  "Template values": "Valores de la plantilla",
+  "Key or user": "Clave o usuario",
+  "Guardrail outcome": "Resultado de las barreras",
+  "Allowed": "Permitido",
+  "All endpoints": "Todos los endpoints",
+  "All outcomes": "Todos los resultados",
+  "From": "Desde",
+  "To": "Hasta",
+  "Deleted virtual key": "Clave virtual eliminada",
+  "Unknown user": "Usuario desconocido",
+  "Opening a prompt is recorded in the audit ledger.":
+    "La apertura de un prompt queda anotada en el libro de auditoría.",
+  "No original prompts are stored.": "No hay prompts originales guardados.",
+  "No prompts match these filters.": "Ningún prompt coincide con estos filtros.",
+  "The original prompts could not be read.": "No se pudieron leer los prompts originales.",
+  "The original could not be opened.": "No se pudo abrir el original.",
+  "The original of this prompt was not stored.": "El original de este prompt no se guardó.",
+  "This call is older than the originals that are still kept.":
+    "Esta llamada es anterior a los originales que aún se conservan.",
+  "The store of original prompts is off. Originals can be opened only while it is on.":
+    "El almacén de prompts originales está desactivado. Los originales solo se pueden abrir mientras está activado.",
+  "The original does not open with the keys of the AI Gateway.":
+    "El original no se abre con las claves del AI Gateway.",
+  "You do not have permission to read original prompts.":
+    "No tiene permiso para leer los prompts originales.",
+  "The audit ledger is off. Every read of an original prompt is recorded in it, so an Admin has to turn it on first.":
+    "El libro de auditoría está desactivado. Cada lectura de un prompt original se anota en él, así que un administrador debe activarlo primero.",
+  "The read could not be recorded in the audit ledger, so the original is not shown. Try again.":
+    "No se pudo anotar la lectura en el libro de auditoría, así que no se muestra el original. Inténtelo de nuevo.",
+  "Your permission could not be checked. Try again.":
+    "No se pudo comprobar su permiso. Inténtelo de nuevo.",
+  "The AI Gateway cannot be reached. Try again.":
+    "No se puede contactar con el AI Gateway. Inténtelo de nuevo.",
+  "The AI Gateway took too long to answer. It opens one prompt at a time. Try again.":
+    "El AI Gateway tardó demasiado en responder. Abre un solo prompt a la vez. Inténtelo de nuevo.",
+  "The AI Gateway gave an unexpected answer.": "El AI Gateway dio una respuesta inesperada.",
+  "This is not the reference of an original prompt.":
+    "Esta no es la referencia de un prompt original.",
+  "The id of this log row is not valid.":
+    "El identificador de esta fila del registro no es válido.",
+  "One of the filters is not valid.": "Uno de los filtros no es válido.",
 };

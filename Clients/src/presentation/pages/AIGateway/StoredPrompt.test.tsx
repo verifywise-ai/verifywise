@@ -72,4 +72,26 @@ describe("StoredPrompt", () => {
     expect(screen.getByText("assistant")).toBeInTheDocument();
     expect(container.textContent).not.toContain('"role"');
   });
+
+  it("shows what a message holds besides its text", () => {
+    const { container } = renderWithProviders(
+      <StoredPrompt
+        messages={[
+          { role: "user", content: "weather?" },
+          { role: "assistant", content: null, tool_calls: [{ function: { arguments: "Oslo" } }] },
+        ]}
+      />,
+    );
+
+    expect(container.textContent).toContain('"arguments": "Oslo"');
+    expect(container.textContent).not.toContain("null");
+  });
+
+  it("is left alone by the page translator", () => {
+    const { container } = renderWithProviders(
+      <StoredPrompt messages={[{ role: "user", content: "Close" }]} />,
+    );
+
+    expect(container.querySelector('[data-vw-no-translate="true"]')).toHaveTextContent("Close");
+  });
 });

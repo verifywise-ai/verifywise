@@ -75,7 +75,7 @@ describe("RunDetailDrawer", () => {
 
     expect(screen.getByText("Prompt")).toBeInTheDocument();
     expect(screen.getByText("Response")).toBeInTheDocument();
-    expect(screen.getByText(/"role": "user"/)).toBeInTheDocument();
+    expect(screen.getByText("Hello")).toBeInTheDocument();
     expect(screen.getByText("Hi there!")).toBeInTheDocument();
     expect(screen.getByText("gpt-4")).toBeInTheDocument();
   });
@@ -177,5 +177,14 @@ describe("RunDetailDrawer", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText("Prompt")).not.toBeInTheDocument();
     expect(screen.getByText(/"query": "hello"/)).toBeInTheDocument();
+  });
+
+  it("shows a model call's prompt as a conversation", async () => {
+    mockGet.mockResolvedValue({ data: { data: { entries: [modelEntry] } } });
+    renderWithProviders(<RunDetailDrawer runId={runId} onClose={vi.fn()} />);
+
+    expect(await screen.findByText("Hello")).toBeInTheDocument();
+    expect(screen.getByText("user")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "View original prompt" })).toBeNull();
   });
 });

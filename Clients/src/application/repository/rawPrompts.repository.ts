@@ -1,6 +1,6 @@
 /**
- * The AI Gateway's store of original prompts. Both calls show their own errors,
- * so neither raises the global toast.
+ * The AI Gateway's store of original prompts. Every call shows its own errors,
+ * so none raises the global toast.
  */
 import { apiServices } from "../../infrastructure/api/networkServices";
 
@@ -28,4 +28,69 @@ export async function setRawPromptStore(on: boolean): Promise<void> {
     { store_raw_prompts: on },
     { suppressGlobalErrorToast: true },
   );
+}
+
+/** One stored prompt as listed: everything but its text. */
+export interface OriginalPromptRow {
+  id: number;
+  ref: string;
+  requested_at: string;
+  guardrail_outcome: string;
+  endpoint_id: number | null;
+  endpoint_name: string | null;
+  virtual_key_id: number | null;
+  virtual_key_name: string | null;
+  user_id: number | null;
+  user_name: string | null;
+}
+
+export interface OriginalPromptPage {
+  rows: OriginalPromptRow[];
+  next_before_id: number | null;
+}
+
+/** The server's own names for the filters. */
+export interface OriginalPromptFilters {
+  endpoint_id?: string;
+  outcome?: string;
+  from?: string;
+  to?: string;
+}
+
+/** One opened prompt. Its text must not be kept: see ViewOriginalPrompt. */
+export interface OriginalPrompt {
+  requested_at: string;
+  endpoint_id: number | null;
+  endpoint_name: string | null;
+  incomplete: boolean;
+  messages: unknown;
+  template_values: unknown;
+}
+
+/** A page of stored prompts, newest first. */
+export async function listOriginalPrompts(
+  filters: OriginalPromptFilters,
+  beforeId: number | null,
+  signal?: AbortSignal,
+): Promise<OriginalPromptPage> {
+  const response = await apiServices.get<{ data: OriginalPromptPage }>("/ai-gateway/raw-prompts", {
+    ...filters,
+    ...(beforeId === null ? {} : { before_id: beforeId }),
+    signal,
+    suppressGlobalErrorToast: true,
+  });
+  return response.data.data;
+}
+
+/**
+ * One prompt with its text. Every call is recorded in the audit ledger, so it
+ * is made once per click: never from a query, an effect or a retry.
+ */
+export async function openOriginalPrompt(ref: string, logId?: number): Promise<OriginalPrompt> {
+  const response = await apiServices.post<{ data: OriginalPrompt }>(
+    `/ai-gateway/raw-prompts/${encodeURIComponent(ref)}/read`,
+    logId === undefined ? {} : { logId },
+    { suppressGlobalErrorToast: true },
+  );
+  return response.data.data;
 }

@@ -18,6 +18,15 @@ function isMessageArray(value: unknown): value is RequestMessage[] {
   );
 }
 
+const textSx = {
+  fontFamily: "monospace",
+  fontSize: 11,
+  whiteSpace: "pre-wrap",
+  wordBreak: "break-word",
+  color: palette.text.primary,
+  lineHeight: 1.6,
+} as const;
+
 function ConversationView({ messages }: { messages: RequestMessage[] }) {
   const roleLabelColor: Record<string, string> = {
     system: palette.text.disabled,
@@ -27,55 +36,61 @@ function ConversationView({ messages }: { messages: RequestMessage[] }) {
 
   return (
     <Stack gap="8px">
-      {messages.map((msg, i) => (
-        <Box key={`${msg.role}-${i}`}>
-          <Typography
-            component="span"
-            sx={{
-              fontSize: 11,
-              fontWeight: 600,
-              color: roleLabelColor[msg.role] ?? palette.text.secondary,
-              textTransform: "capitalize",
-              display: "block",
-              mb: "4px",
-            }}
-          >
-            {msg.role}
-          </Typography>
-          <Box
-            sx={{
-              fontFamily: "monospace",
-              fontSize: 11,
-              whiteSpace: "pre-wrap",
-              wordBreak: "break-word",
-              color: palette.text.primary,
-              lineHeight: 1.6,
-            }}
-          >
-            {typeof msg.content === "string" ? msg.content : JSON.stringify(msg.content, null, 2)}
+      {messages.map((msg, i) => {
+        // Tool calls and the like can hold as much of a prompt as the content does.
+        const { role, content, ...rest } = msg as RequestMessage & Record<string, unknown>;
+        const hasRest = Object.keys(rest).length > 0;
+        return (
+          <Box key={`${role}-${i}`}>
+            <Typography
+              component="span"
+              sx={{
+                fontSize: 11,
+                fontWeight: 600,
+                color: roleLabelColor[role] ?? palette.text.secondary,
+                textTransform: "capitalize",
+                display: "block",
+                mb: "4px",
+              }}
+            >
+              {role}
+            </Typography>
+            {!(hasRest && content == null) && (
+              <Box sx={textSx}>
+                {typeof content === "string" ? content : JSON.stringify(content, null, 2)}
+              </Box>
+            )}
+            {hasRest && <Box sx={textSx}>{JSON.stringify(rest, null, 2)}</Box>}
           </Box>
-        </Box>
-      ))}
+        );
+      })}
     </Stack>
   );
 }
 
-/** A stored prompt: role and text for a message array, indented JSON for anything else. */
+/**
+ * A stored prompt: role and text for a message array, indented JSON for anything
+ * else. The text is somebody's own, so the page translator leaves it as it is.
+ */
 export function StoredPrompt({ messages }: { messages: unknown }) {
-  return isMessageArray(messages) ? (
-    <ConversationView messages={messages} />
-  ) : (
-    <Box
-      sx={{
-        fontFamily: "monospace",
-        fontSize: 11,
-        whiteSpace: "pre-wrap",
-        wordBreak: "break-all",
-        maxHeight: 200,
-        overflow: "auto",
-      }}
-    >
-      {JSON.stringify(messages, null, 2)}
+  return (
+    <Box data-vw-no-translate="true">
+      {isMessageArray(messages) ? (
+        <ConversationView messages={messages} />
+      ) : (
+        <Box
+          sx={{
+            fontFamily: "monospace",
+            fontSize: 11,
+            whiteSpace: "pre-wrap",
+            wordBreak: "break-all",
+            maxHeight: 200,
+            overflow: "auto",
+          }}
+        >
+          {JSON.stringify(messages, null, 2)}
+        </Box>
+      )}
     </Box>
   );
 }
