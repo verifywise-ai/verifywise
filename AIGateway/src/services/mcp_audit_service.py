@@ -9,6 +9,8 @@ from typing import Optional
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from database.db import get_db
+from utils.agent_run_id import storable_run_id, storable_tool_name
+from utils.storable_json import storable
 
 logger = logging.getLogger("uvicorn")
 
@@ -19,7 +21,7 @@ def _cap_arguments(arguments: dict | None) -> str:
     """Serialize arguments to JSON, truncating to MAX_ARGUMENTS_SIZE."""
     if not arguments:
         return "{}"
-    serialized = json.dumps(arguments)
+    serialized = json.dumps(storable(arguments))
     if len(serialized) <= MAX_ARGUMENTS_SIZE:
         return serialized
     original_size = len(serialized)
@@ -44,6 +46,7 @@ async def log_tool_call(
     events: Optional[list] = None,
     matched_rule_id: Optional[int] = None,
     matched_rule_name: Optional[str] = None,
+    agent_run_id: Optional[str] = None,
 ) -> Optional[int]:
     """Insert an MCP audit log entry. Fire-and-forget with error catch.
     Returns the new row's id, or None when the insert failed.
@@ -51,7 +54,13 @@ async def log_tool_call(
     matched_rule_id / matched_rule_name record which guardrail or require_approval
     rule produced a block / approval decision (decision provenance), so the
     Activity log can show *why* a tool call was stopped.
+
+    agent_run_id is the run the call is grouped under; the session id when omitted.
     """
+    session_id = storable_run_id(session_id)
+    tool_use_id = storable_run_id(tool_use_id)
+    tool_name = storable_tool_name(tool_name)
+    agent_run_id = storable_run_id(agent_run_id) or session_id
     try:
         # Truncate result_summary to 500 chars
         if result_summary and len(result_summary) > 500:
@@ -80,14 +89,14 @@ async def log_tool_call(
                     "tool_name": tool_name,
                     "arguments": _cap_arguments(arguments),
                     "result_status": result_status,
-                    "result_summary": result_summary,
+                    "result_summary": storable(result_summary),
                     "is_error": is_error,
                     "latency_ms": latency_ms,
                     "session_id": session_id,
-                    "metadata": json.dumps(metadata or {}),
+                    "metadata": json.dumps(storable(metadata or {})),
                     "tool_use_id": tool_use_id,
-                    "events": json.dumps(events or []),
-                    "agent_run_id": session_id,
+                    "events": json.dumps(storable(events or [])),
+                    "agent_run_id": agent_run_id,
                     "matched_rule_id": matched_rule_id,
                     "matched_rule_name": matched_rule_name,
                 },
@@ -118,7 +127,7 @@ async def update_tool_call_summary(
                     SET result_summary = :result_summary
                     WHERE id = :id AND organization_id = :org_id
                 """),
-                {"result_summary": result_summary, "id": audit_id, "org_id": organization_id},
+                {"result_summary": storable(result_summary), "id": audit_id, "org_id": organization_id},
             )
             await db.commit()
     except Exception as e:
@@ -140,6 +149,9 @@ async def update_tool_result(
     stores result_response (JSON null when it is None), appends outcome_event.
     Returns: "ok" | "no_match" | "forbidden" | "sealed" (the row is sealed
     and can no longer change) | "error". Fire-and-forget safe."""
+    # As log_tool_call stored them, or the result would not find its call.
+    session_id = storable_run_id(session_id)
+    tool_use_id = storable_run_id(tool_use_id)
     try:
         async with get_db() as db:
             row = (await db.execute(
@@ -178,10 +190,10 @@ async def update_tool_result(
                 """),
                 {
                     "id": row["id"],
-                    "result_response": json.dumps(result_response),
+                    "result_response": json.dumps(storable(result_response)),
                     "result_truncated": result_truncated,
                     "new_status": new_status,
-                    "events": json.dumps(new_events),
+                    "events": json.dumps(storable(new_events)),
                 },
             )
             await db.commit()

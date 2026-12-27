@@ -227,10 +227,18 @@ Each adapter uses the framework's own agent-level interception point, so no tool
 | LangChain v1 | `AgentMiddleware.wrap_tool_call` / `awrap_tool_call` | `ToolMessage(status="error")` | raises `VerifyWiseDenied` |
 | CrewAI (≥1.15.28) | process-wide `pre_tool_call` / `post_tool_call` hooks (+ `execution_start/end` for per-kickoff run ids) | pre hook blocks; post hook replaces CrewAI's fixed "blocked by hook" text with the refusal | post hook raises a `VerifyWiseDenied` that is also CrewAI's `HookAborted` (passed through, no retry) |
 | Microsoft Agent Framework (core ≥1.21) | `FunctionMiddleware.process` | `context.result` set, `call_next` skipped | raises a `VerifyWiseDenied` that is also `MiddlewareFailure` |
-| Plain Python | `@governed` / `govern_tool()` | the refusal string is returned | raises `VerifyWiseDenied` |
+| Plain Python, Google ADK function tools | `@governed` / `govern_tool()` | the refusal string is returned | raises `VerifyWiseDenied` |
 
 Run id: explicit `vw_session` → framework id (LangGraph `thread_id`, CrewAI per-kickoff id,
-Agent Framework `AgentSession.session_id`) → per-invocation/per-client uuid.
+Agent Framework `AgentSession.session_id`, Google ADK `ToolContext.session.id`) →
+per-invocation/per-client uuid.
+
+Google ADK has no adapter of its own: `@governed` covers function tools, the MCP proxy covers
+`McpToolset` and the model gateway covers `LiteLlm`. `governed.py` leaves the context object ADK
+injects out of the checked arguments. It is recognised by class (`ReadonlyContext` in a
+`google.adk.` module), never by parameter name, so a value the model sent is never dropped. Tools
+that ADK or the model provides (Google Search, BigQuery toolset, ...) are not covered.
+Guide: `shared/user-guide-content/content/developers/connect-google-adk.ts`.
 
 Fail behaviour and integrity rules (`client.py`, `_core.py`):
 
@@ -316,7 +324,14 @@ took) lands in `ai_gateway_mcp_audit_logs`. Run correlation joins them into one 
 - The **native hook** reuses its existing `session_id` as the `agent_run_id`, set at insert in
   `log_tool_call`. No new identifier is minted.
 - The **model proxy** reads a request header `x-vw-agent-run-id` (accepted aliases:
-  `x-session-id`, `helicone-session-id`) and persists it on the spend log.
+  `x-session-id`, `helicone-session-id`, `x-litellm-session-id`; `utils/agent_run_id.py`) and
+  persists it on the spend log.
+- The **MCP proxy** reads the same headers on `tools/call` and falls back to `Mcp-Session-Id`.
+  Only `agent_run_id` changes; `session_id` stays the MCP session.
+- Ids over 128 characters (the width of `session_id`) or with control characters are stored as
+  their SHA-256 (`storable_run_id`), since a row PostgreSQL refuses is a lost log entry. That
+  covers `tool_use_id` too, and tool names are cut to 255 characters in the log. The
+  Python SDK does the same (`session.safe_run_id`), so both sides agree on the run.
 
 **Storage.** `agent_run_id` (nullable `TEXT`) is added to both `ai_gateway_spend_logs` and
 `ai_gateway_mcp_audit_logs` in migration `a0008`. A reserved nullable `agent_run_path` column
