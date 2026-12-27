@@ -1,9 +1,12 @@
 """The agent run a request belongs to, and ids that are safe to store."""
 
 import hashlib
+import re
 from typing import Optional
 
 from fastapi import Request
+
+from utils.storable_json import storable
 
 # The first one present wins. The aliases are intentional: agents already
 # instrumented for Helicone or LangSmith, and Google ADK agents (whose LiteLlm
@@ -40,6 +43,23 @@ def storable_tool_name(name: str) -> str:
     Policies are checked against the name as sent; this is only the stored copy.
     """
     return "".join(c if c.isprintable() else "\ufffd" for c in name)[:MAX_TOOL_NAME_LENGTH]
+
+
+_CONVERTED_NAME = re.compile(r"\.\.\. \([0-9a-f]{64}\)\Z")
+
+
+def approval_tool_name(name: str) -> str:
+    """The tool name an approval is stored and looked up under.
+
+    A name that fits its column is used as it is. Any other becomes its start and
+    the SHA-256 of the whole name: cut alone, two tools could share an approval.
+    A name that already looks converted is converted too, for the same reason.
+    """
+    stored = storable(name)
+    if stored == name and len(name) <= MAX_TOOL_NAME_LENGTH and not _CONVERTED_NAME.search(name):
+        return name
+    digest = hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()
+    return f"{stored[:180]}... ({digest})"
 
 
 def extract_run_id(request: Request) -> Optional[str]:

@@ -330,7 +330,9 @@ took) lands in `ai_gateway_mcp_audit_logs`. Run correlation joins them into one 
   Only `agent_run_id` changes; `session_id` stays the MCP session.
 - Ids over 128 characters (the width of `session_id`) or with control characters are stored as
   their SHA-256 (`storable_run_id`), since a row PostgreSQL refuses is a lost log entry. That
-  covers `tool_use_id` too, and tool names are cut to 255 characters in the log. The
+  covers `tool_use_id` too, and tool names are cut to 255 characters in the log. An approval is
+  stored and looked up under `approval_tool_name`: a name that does not fit becomes its start
+  and the SHA-256 of the whole name, so two tools never share an approval. The
   Python SDK does the same (`session.safe_run_id`), so both sides agree on the run.
 
 **Storage.** `agent_run_id` (nullable `TEXT`) is added to both `ai_gateway_spend_logs` and

@@ -53,6 +53,7 @@ from services.mcp_monitor import (
     outcome_events,
 )
 from services.mcp_proxy_service import extract_agent_key, enforce_mcp_rate_limits, tool_acl_violation
+from utils.agent_run_id import approval_tool_name
 from utils.mcp_arguments import hash_arguments
 from utils.notifications import notify_approval_pending
 from utils.rate_limit import RateLimiterUnavailable
@@ -337,7 +338,7 @@ async def mcp_hook(request: Request):
                 })
                 await notify_approval_pending(org_id, {
                     "approval_id": approval.get("id"),
-                    "tool_name": tool_name,
+                    "tool_name": approval_tool_name(tool_name),
                     "agent_key_id": agent_key["id"],
                     "agent_key_name": agent_key.get("name"),
                 })

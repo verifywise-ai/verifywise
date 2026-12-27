@@ -23,6 +23,7 @@ from services.guardrail_service import (
     run_on_scan_thread,
 )
 from utils.mcp_tool_content import extract_scannable_content
+from utils.storable_json import storable
 
 logger = logging.getLogger("uvicorn")
 
@@ -91,7 +92,7 @@ async def check_require_approval(
                   )
                 ORDER BY created_at
             """),
-            {"org_id": org_id, "tool_name": tool_name, "agent_key_id": agent_key_id},
+            {"org_id": org_id, "tool_name": storable(tool_name), "agent_key_id": agent_key_id},
         )
         rules = [dict(r) for r in result.mappings().fetchall()]
 
