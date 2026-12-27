@@ -8,6 +8,14 @@ import {
   assertModelInOrganization,
 } from "../../utils/modelReferences.utils";
 import { refusalFrom, refusalMessageOf } from "./modelWriteScope";
+import { actingRequesterId } from "./actingRequester";
+import {
+  recordDatasetCreation,
+  recordDatasetDeletion,
+  recordDatasetFieldChanges,
+  trackDatasetChanges,
+} from "../../utils/datasetChangeHistory.utils";
+import { DatasetModel } from "../../domain.layer/models/dataset/dataset.model";
 
 export interface FetchDatasetsParams {
   type?: string;
@@ -239,6 +247,12 @@ const agentRegisterDataset = createDatasetEditToolFn({
         },
       );
       const created = (result as any)[0]?.[0] || (result as any)[0];
+      await recordDatasetCreation(
+        created.id,
+        actingRequesterId(params),
+        organizationId,
+        transaction,
+      );
 
       // Link to model if provided
       if (modelId !== null) {
@@ -300,12 +314,28 @@ const agentUpdateDataset = createDatasetEditToolFn({
 
     setClauses.push("updated_at = :updated_at");
 
-    const result = await sequelize.query(
-      `UPDATE datasets SET ${setClauses.join(", ")} WHERE organization_id = :organizationId AND id = :id RETURNING *`,
-      { replacements },
-    );
-    const updated = (result as any)[0]?.[0] || (result as any)[0];
-    return { success: true, dataset: updated };
+    return sequelize.transaction(async (transaction) => {
+      // Locked, so a concurrent change cannot land between this read and the update.
+      const [before] = await sequelize.query<DatasetModel>(
+        `SELECT * FROM datasets WHERE organization_id = :organizationId AND id = :id FOR UPDATE`,
+        { replacements, type: QueryTypes.SELECT, transaction },
+      );
+      const result = await sequelize.query(
+        `UPDATE datasets SET ${setClauses.join(", ")} WHERE organization_id = :organizationId AND id = :id RETURNING *`,
+        { replacements, transaction },
+      );
+      const updated = (result as any)[0]?.[0] || (result as any)[0];
+      if (before) {
+        await recordDatasetFieldChanges(
+          before.id!,
+          trackDatasetChanges(before, updated),
+          actingRequesterId(params),
+          organizationId,
+          transaction,
+        );
+      }
+      return { success: true, dataset: updated };
+    });
   },
 });
 
@@ -381,8 +411,12 @@ const agentDeleteDataset = createDatasetEditToolFn({
         `DELETE FROM datasets WHERE organization_id = :organizationId AND id = :id RETURNING id, name`,
         { replacements: { organizationId, id: params.dataset_id }, transaction },
       );
+      const row = (result as any)[0]?.[0];
+      if (row) {
+        await recordDatasetDeletion(row.id, actingRequesterId(params), organizationId, transaction);
+      }
       await transaction.commit();
-      const deleted = (result as any)[0]?.[0] || (result as any)[0];
+      const deleted = row || (result as any)[0];
       return { success: true, deleted_dataset: deleted };
     } catch (error) {
       await transaction.rollback();

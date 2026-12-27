@@ -5,6 +5,8 @@ import { ModelRiskStatus } from "../../domain.layer/enums/model-risk-status.enum
 import { getAllModelRisksQuery, getModelRiskByIdQuery } from "../../utils/modelRisk.utils";
 import { ModelRiskModel } from "../../domain.layer/models/modelRisk/modelRisk.model";
 import logger from "../../utils/logger/fileLogger";
+import { recordEntityRestoration } from "../../utils/changeHistory.base.utils";
+import { actingRequesterId } from "./actingRequester";
 
 export interface FetchModelRisksParams {
   modelId?: number;
@@ -736,23 +738,38 @@ const agentRestoreModelRisk = createWriteToolFn({
   descriptionFn: (params) => `Restore soft-deleted model risk #${params.model_risk_id}`,
   executeFn: async (params, organizationId) => {
     const id = params.model_risk_id as number;
-    const [rows, rowCount] = (await sequelize.query(
-      `UPDATE model_risks
-         SET is_deleted = false, deleted_at = NULL, updated_at = NOW()
-       WHERE id = :id
-         AND organization_id = :organization_id
-         AND is_deleted = true
-       RETURNING id`,
-      {
-        replacements: { id, organization_id: organizationId },
-      },
-    )) as [Array<{ id: number }>, number];
-    const affected = rowCount || (Array.isArray(rows) ? rows.length : 0);
-    if (!affected) {
-      throw new Error(
-        `Model risk #${id} not found, not deleted, or does not belong to this organization`,
-      );
-    }
+    await sequelize.transaction(async (transaction) => {
+      const [rows, rowCount] = (await sequelize.query(
+        `UPDATE model_risks
+           SET is_deleted = false, deleted_at = NULL, updated_at = NOW()
+         WHERE id = :id
+           AND organization_id = :organization_id
+           AND is_deleted = true
+         RETURNING id`,
+        {
+          replacements: { id, organization_id: organizationId },
+          transaction,
+        },
+      )) as [Array<{ id: number }>, number];
+      const affected = rowCount || (Array.isArray(rows) ? rows.length : 0);
+      if (!affected) {
+        throw new Error(
+          `Model risk #${id} not found, not deleted, or does not belong to this organization`,
+        );
+      }
+      // rowCount is the driver's result object, so only the rows say what was restored.
+      if (rows.length) {
+        const actor = actingRequesterId(params);
+        await recordEntityRestoration(
+          "model_risk",
+          id,
+          actor ?? null,
+          organizationId,
+          transaction,
+          actor === undefined,
+        );
+      }
+    });
     return { id, restored: true, message: "Model risk restored successfully" };
   },
 });

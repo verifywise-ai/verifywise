@@ -8,6 +8,8 @@ import { writeToolExecutors } from "../../advisor/confirmation/createWriteTool";
 // Importing the modules registers their write tools with the executor map.
 import "../../advisor/functions/taskFunctions";
 import "../../advisor/functions/riskFunctions";
+import "../../advisor/functions/datasetFunctions";
+import "../../advisor/functions/modelRiskFunctions";
 import { executeCreateTask } from "../../advisor/aiActions/createTask/execute";
 import { executeUpdateTask } from "../../advisor/aiActions/updateTask/execute";
 import { executeDeleteTask } from "../../advisor/aiActions/deleteTask/execute";
@@ -17,6 +19,7 @@ import type { AiActionExecuteContext } from "../../advisor/aiActions/types";
 import { getFieldLabel } from "../../utils/changeHistory.base.utils";
 import { archiveRiskQuery, archiveRisksInBulkQuery } from "../../utils/risk.utils";
 import { SYSTEM_RISK_VIEWER } from "../../utils/riskVisibility.utils";
+import { recordDatasetCreation } from "../../utils/datasetChangeHistory.utils";
 
 /** Writes that used to leave no change history: each one names who asked for it. */
 
@@ -495,6 +498,136 @@ describe("change history gaps", () => {
         type: QueryTypes.SELECT,
       });
       expect(stored).toEqual([{ risk_name: riskName }]);
+    });
+  });
+
+  describe("datasets changed by the Advisor", () => {
+    const datasets = (id: number) => historyOf("dataset_change_histories", "dataset_id", id);
+    let asked: { _userId: number; _requesterId: number };
+
+    beforeAll(() => {
+      asked = { _userId: approver, _requesterId: requester };
+    });
+
+    const newDataset = async (): Promise<number> =>
+      (await run("agent_register_dataset", { name: "Claims", pii_flag: true, ...asked })).dataset
+        .id;
+
+    it("records Advisor dataset register, update and delete under the person who asked", async () => {
+      const id = await newDataset();
+      // The unchanged contains_pii and status must not show as changes.
+      await run("agent_update_dataset", {
+        dataset_id: id,
+        name: "Claims 2026",
+        pii_flag: true,
+        status: "Active",
+        ...asked,
+      });
+      await run("agent_delete_dataset", { dataset_id: id, ...asked });
+
+      const rows = await datasets(id);
+      expect(rows.map((r) => [r.action, r.field_name, r.old_value, r.new_value])).toEqual([
+        ["created", null, null, null],
+        ["updated", "name", "Claims", "Claims 2026"],
+        ["deleted", null, null, null],
+      ]);
+      expect(rows.every((r) => r.changed_by_user_id === requester && !r.changed_by_system)).toBe(
+        true,
+      );
+    });
+
+    it("writes no row when an update changes nothing", async () => {
+      const id = await newDataset();
+      await run("agent_update_dataset", { dataset_id: id, name: "Claims", ...asked });
+      expect((await datasets(id)).map((r) => r.action)).toEqual(["created"]);
+    });
+
+    it("records nothing when the dataset does not exist", async () => {
+      await expect(
+        run("agent_update_dataset", { dataset_id: 999999, name: "Taken", ...asked }),
+      ).resolves.toEqual({ success: true, dataset: [] });
+      await expect(run("agent_delete_dataset", { dataset_id: 999999, ...asked })).resolves.toEqual({
+        success: true,
+        deleted_dataset: [],
+      });
+      expect(await datasets(999999)).toEqual([]);
+    });
+
+    it("leaves a dataset of another organization and its history alone", async () => {
+      const id = await newDataset();
+      const other = await seed();
+      for (const [tool, params] of [
+        ["agent_update_dataset", { name: "Taken" }],
+        ["agent_delete_dataset", {}],
+      ] as const) {
+        await writeToolExecutors.get(tool)!(
+          { dataset_id: id, ...params, _userId: other.requester },
+          other.orgId,
+        );
+      }
+      expect((await datasets(id)).map((r) => r.action)).toEqual(["created"]);
+    });
+
+    it("records a dataset change without a user as the system's", async () => {
+      const id = await newDataset();
+      await recordDatasetCreation(id, undefined, orgId);
+      expect((await datasets(id)).slice(-1)[0]).toMatchObject({
+        changed_by_user_id: null,
+        changed_by_system: true,
+      });
+    });
+  });
+
+  describe("model risks restored by the Advisor", () => {
+    const modelRisks = (id: number) => historyOf("model_risk_change_history", "model_risk_id", id);
+
+    const newModelRisk = async (organizationId: number, deleted: boolean): Promise<number> => {
+      const [row] = await sequelize.query<{ id: number }>(
+        `INSERT INTO model_risks (organization_id, risk_name, risk_category, risk_level, owner,
+           target_date, is_deleted)
+         VALUES (:organizationId, 'Drift', 'Performance', 'High', :requester, '2027-03-01', :deleted)
+         RETURNING id`,
+        { replacements: { organizationId, requester, deleted }, type: QueryTypes.SELECT },
+      );
+      return row.id;
+    };
+
+    const restoration = {
+      action: "updated",
+      field_name: "Model Risk",
+      old_value: "Deleted",
+      new_value: "Active",
+    };
+
+    it("records an Advisor model risk restore under the person who asked", async () => {
+      const id = await newModelRisk(orgId, true);
+      await run("agent_restore_model_risk", {
+        model_risk_id: id,
+        _userId: approver,
+        _requesterId: requester,
+      });
+      expect(await modelRisks(id)).toEqual([
+        { ...restoration, changed_by_user_id: requester, changed_by_system: false },
+      ]);
+    });
+
+    it("records a restore with no acting user as the system's", async () => {
+      const id = await newModelRisk(orgId, true);
+      await run("agent_restore_model_risk", { model_risk_id: id });
+      expect(await modelRisks(id)).toEqual([
+        { ...restoration, changed_by_user_id: null, changed_by_system: true },
+      ]);
+    });
+
+    it("writes no row when nothing was restored", async () => {
+      const live = await newModelRisk(orgId, false);
+      const foreign = await newModelRisk((await seed()).orgId, true);
+      for (const id of [live, foreign, 999999]) {
+        await expect(
+          run("agent_restore_model_risk", { model_risk_id: id, _userId: requester }),
+        ).resolves.toMatchObject({ id, restored: true });
+        expect(await modelRisks(id)).toEqual([]);
+      }
     });
   });
 });
