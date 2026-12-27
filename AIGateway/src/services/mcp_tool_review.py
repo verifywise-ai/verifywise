@@ -9,10 +9,8 @@ steps is in ``mcp_proxy_service.store_discovered_tools``.
 
 import hashlib
 import json
-import math
-import re
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Optional
 
 from services.mcp_tool_definitions import (
     APPROVED,
@@ -28,6 +26,7 @@ from services.mcp_tool_definitions import (
     matches_legacy,
     short_hash,
 )
+from utils.storable_json import storable
 
 TOOL_NEW = "tool_new"
 TOOL_CHANGED = "tool_changed"
@@ -42,23 +41,6 @@ LEGACY_FIELDS = ("description", "inputSchema")
 # Two definitions can have different hashes and still be stored alike, for
 # example when only a character PostgreSQL cannot store differs.
 NO_VISIBLE_DIFFERENCE = "no visible difference"
-
-# PostgreSQL refuses these in text and jsonb.
-_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")
-
-
-def storable(value: Any) -> Any:
-    """A copy PostgreSQL can store as jsonb: NUL and lone surrogates become
-    U+FFFD, NaN and infinities become null."""
-    if isinstance(value, str):
-        return _UNSTORABLE.sub("\ufffd", value)
-    if isinstance(value, float):
-        return value if math.isfinite(value) else None
-    if isinstance(value, dict):
-        return {storable(key): storable(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [storable(item) for item in value]
-    return value
 
 
 @dataclass(frozen=True)

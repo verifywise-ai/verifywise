@@ -5,6 +5,7 @@ import hashlib
 import pytest
 from starlette.requests import Request
 
+from crud import mcp_approvals
 from services import mcp_audit_service
 from utils.agent_run_id import extract_run_id, storable_run_id, storable_tool_name
 
@@ -74,12 +75,35 @@ async def test_a_call_and_its_result_use_the_same_stored_ids(monkeypatch):
     monkeypatch.setattr(mcp_audit_service, "get_db", Db)
     ids = {"organization_id": 1, "agent_key_id": 1, "session_id": "s" * 200, "tool_use_id": "a\x00b"}
     await mcp_audit_service.log_tool_call(
-        server_id=None, tool_name="t" * 300, arguments={}, result_status="success",
+        server_id=None, tool_name="t" * 300, arguments={"a\x00": ["b\x00"]}, result_status="success",
         result_summary="", is_error=False, latency_ms=1, **ids,
     )
-    await mcp_audit_service.update_tool_result(result_response=None, result_truncated=False, outcome_event={}, **ids)
+    await mcp_audit_service.update_tool_result(result_response={"r": "c\x00"}, result_truncated=False, outcome_event={}, **ids)
 
     logged, updated = executed
     assert len(logged["session_id"]) == len(logged["tool_use_id"]) == 64
     assert len(logged["tool_name"]) == 255
     assert (logged["session_id"], logged["tool_use_id"]) == (updated["session_id"], updated["tool_use_id"])
+    assert "\\u0000" not in logged["arguments"] and "ufffd" in logged["arguments"]
+
+
+async def test_an_approval_request_can_store_any_arguments(monkeypatch):
+    """A NUL the model wrote must not turn "needs approval" into an error."""
+    executed = []
+
+    class Db:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def execute(self, _sql, params):
+            executed.append(params)
+            raise RuntimeError("stop after the first statement")
+
+    monkeypatch.setattr(mcp_approvals, "get_db", Db)
+    with pytest.raises(RuntimeError):
+        await mcp_approvals.create_approval_request(1, {"tool_name": "t", "arguments": {"a": "b\x00"}})
+
+    assert any("ufffd" in str(value) and "u0000" not in str(value) for value in executed[0].values())
