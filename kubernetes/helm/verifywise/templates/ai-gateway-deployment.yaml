@@ -20,6 +20,12 @@ spec:
         {{- include "verifywise.selectorLabels" . | nindent 8 }}
         component: ai-gateway
     spec:
+      {{- /* A release upgraded with --reuse-values has no rawPromptStore. */}}
+      {{- $rawPromptStore := .Values.aiGateway.rawPromptStore | default dict }}
+      {{- if $rawPromptStore.secretName }}
+      # A stop first writes the original prompts that are still waiting.
+      terminationGracePeriodSeconds: 45
+      {{- end }}
       {{- with .Values.aiGateway.serviceAccountName }}
       serviceAccountName: {{ . | quote }}
       {{- end }}
@@ -113,6 +119,22 @@ spec:
             secretKeyRef:
               name: {{ .Values.aiGateway.logSealAnchor.secretName }}
               key: {{ .Values.aiGateway.logSealAnchor.secretKey | default "LOG_SEAL_ANCHOR_DATABASE_URL" }}
+        {{- end }}
+        {{- /* The key of the restricted store of original prompts goes to this
+        container only. The chart never creates the Secret. */}}
+        {{- if $rawPromptStore.secretName }}
+        - name: RAW_PROMPT_ENCRYPTION_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ $rawPromptStore.secretName }}
+              key: {{ $rawPromptStore.keyName | default "raw-prompt-encryption-key" }}
+        {{- if $rawPromptStore.previousKeysName }}
+        - name: RAW_PROMPT_PREVIOUS_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: {{ $rawPromptStore.secretName }}
+              key: {{ $rawPromptStore.previousKeysName }}
+        {{- end }}
         {{- end }}
 
         livenessProbe:

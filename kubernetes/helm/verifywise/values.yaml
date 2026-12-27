@@ -88,6 +88,20 @@ aiGateway:
   logSealAnchor:
     secretName: ""
     secretKey: LOG_SEAL_ANCHOR_DATABASE_URL
+  # The encryption key of the restricted store of original prompts. A lost key
+  # means the stored prompts are gone, so the chart never generates it: make
+  # it, save it, and create a Secret of its own holding it (32 random bytes in
+  # base64). Only the gateway pod reads it. Raise aiGateway.resources limits to
+  # 2 CPUs and 2Gi per gateway worker first. See "Restricted store of original
+  # prompts" in docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md.
+  rawPromptStore:
+    # Name of that Secret. Empty: off.
+    secretName: ""
+    # The entry in the Secret that holds the key.
+    keyName: raw-prompt-encryption-key
+    # After a rotation, the entry in the same Secret that holds the older keys,
+    # comma separated. They are used for reading only. Empty: none.
+    previousKeysName: ""
   # Lets a Google Vertex AI provider key without a service account key use the
   # gateway pod's own Google Cloud identity (VERTEX_SERVER_IDENTITY_ENABLED).
   # When on, Admins (and custom roles with the LLM keys permission) of every

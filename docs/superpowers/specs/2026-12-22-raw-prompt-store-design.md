@@ -123,7 +123,7 @@ What the ledger cannot see: somebody who holds both the key and access to the da
 - With the locked copy on, rows are copied as stored, encrypted, and nothing is deleted before it is in the bucket.
 - The Log integrity card, the seal database and `verify_log_copy.py` include the new type. An older `verify_log_copy.py` ignores it.
 - A small script, `AIGateway/scripts/read_raw_prompt_copy.py`, opens prompts from a downloaded copy with the key. Without it a prompt would be unreadable once retention has removed it from the database.
-- Switching the store off stops new rows. Existing ones stay readable and follow their retention.
+- Switching the store off stops new rows. Existing ones are kept and follow their retention, and cannot be opened until the store is on again (the ledger may be off meanwhile, and no read may go unrecorded).
 
 ### What is shared with existing code
 
