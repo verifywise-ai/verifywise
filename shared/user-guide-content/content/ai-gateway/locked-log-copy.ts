@@ -20,7 +20,7 @@ export const lockedLogCopyContent: ArticleContent = {
       type: 'callout',
       variant: 'warning',
       title: 'A locked copy cannot be removed',
-      text: 'Spend logs include the prompts and responses when request body logging is on, so those go into the copy too. Once a file is in a locked bucket, no one can delete it before its retention period ends, not even to answer a privacy or erasure request. Choose the retention period with that in mind. Check with whoever handles privacy requests before you lock the bucket.',
+      text: 'Spend logs include the prompts and responses when request body logging is on, so those go into the copy too, as do the encrypted original prompts. Once a file is in a locked bucket, no one can delete it before its retention period ends, not even to answer a privacy or erasure request. Choose the retention period with that in mind. Check with whoever handles privacy requests before you lock the bucket.',
     },
     {
       type: 'heading',
@@ -31,7 +31,8 @@ export const lockedLogCopyContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'AI Gateway logs', text: 'Spend logs, guardrail logs and Agent Control logs, once they are sealed. Each seal becomes one file. A row removed with a removal record (for example, with the demo data) is copied as its hash only.' },
+        { bold: 'AI Gateway logs', text: 'Spend logs, guardrail logs, Agent Control logs and original prompts, once they are sealed. Each seal becomes one file. A row removed with a removal record (for example, with the demo data) is copied as its hash only.' },
+        { bold: 'Original prompts', text: 'Copied as stored, so they stay encrypted. To open one from a downloaded copy, use `AIGateway/scripts/read_raw_prompt_copy.py` with the encryption key and the reference of the prompt. It needs the Python package `cryptography`.' },
         { bold: 'Audit ledger', text: 'Entries older than an hour, plus the checkpoints that retention cleanup leaves, so a copy that starts after a cleanup verifies.' },
         { bold: 'Run manifests', text: 'Each run writes a manifest that lists every file with its SHA-256 checksum and size.' },
       ],
@@ -47,7 +48,7 @@ export const lockedLogCopyContent: ArticleContent = {
         { key: 'content', label: 'What it holds', width: '50%' },
       ],
       rows: [
-        { path: '`gateway/<log type>/org-<id>/seal-<seq>.jsonl`', content: 'One seal. The first line is the seal; then one line per row, in id order, with its row hash and text. The log type is spend, guardrail or agent_control.' },
+        { path: '`gateway/<log type>/org-<id>/seal-<seq>.jsonl`', content: 'One seal. The first line is the seal; then one line per row, in id order, with its row hash and text. The log type is spend, guardrail, agent_control or raw_prompt.' },
         { path: '`ledger/org-<id>/entries-<first id>-<last id>.jsonl`', content: 'Audit ledger entries copied in one run, with each entry\'s text, hash and previous hash.' },
         { path: '`ledger/org-<id>/checkpoint-<id>.json`', content: 'A ledger retention checkpoint.' },
         { path: '`runs/<UTC time>/manifest.json`', content: 'The run\'s manifest. It is uploaded last, after every file it lists.' },
@@ -212,7 +213,7 @@ gcloud iam service-accounts add-iam-policy-binding \\
       type: 'bullet-list',
       items: [
         { bold: 'Bucket', text: 'The bucket the copy goes to.' },
-        { bold: 'Copied through', text: 'For spend, guardrail and Agent Control logs, the time of the newest log that is in the bucket, or "nothing copied yet".' },
+        { bold: 'Copied through', text: 'For spend, guardrail and Agent Control logs and original prompts, the time of the newest log that is in the bucket, or "nothing copied yet".' },
         { bold: 'Seals waiting', text: 'Seals that are sealed but not copied yet. A long backlog is copied over several nights.' },
         { bold: 'Removed before the copy', text: '"{count} records were removed by retention before the copy was switched on." These records cannot be copied.' },
         { bold: 'Last copy', text: 'The oldest of the log types\' last successful copies, shown once every log type has been copied.' },

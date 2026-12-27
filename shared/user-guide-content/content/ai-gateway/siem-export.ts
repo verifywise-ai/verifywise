@@ -74,7 +74,7 @@ export const siemExportContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Prompts are not sent by default, even for an organization that logs them. The person who runs the deployment turns them on with `siemExport.includePrompts`. They are then sent as they are stored, which means they are masked only as far as your organization\'s guardrail masking rules go. A prompt that no rule masks reaches the SIEM in clear text. Check your masking rules before you switch it on.',
+      text: 'Prompts are not sent by default, even for an organization that logs them. The person who runs the deployment turns them on with `siemExport.includePrompts`. They are then sent as they are stored, which means they are masked only as far as your organization\'s guardrail masking rules go. A prompt that no rule masks reaches the SIEM in clear text. Check your masking rules before you switch it on. For calls made while the [[store of original prompts]](ai-gateway/settings) is on, the prompt sent is the redacted one. Redaction is automatic and misses things. The originals are never sent. Each read of an original and each change of the store\'s switch is an `audit_ledger` event.',
     },
     {
       type: 'paragraph',

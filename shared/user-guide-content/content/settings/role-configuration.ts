@@ -32,7 +32,7 @@ export const roleConfigurationContent: ArticleContent = {
         {
           icon: 'Shield',
           title: 'Admin',
-          description: 'Full access to all features including user management, organization settings and integrations.',
+          description: 'Full access to features including user management, organization settings and integrations.',
         },
         {
           icon: 'CheckCircle',
@@ -68,7 +68,7 @@ export const roleConfigurationContent: ArticleContent = {
     {
       type: 'checklist',
       items: [
-        'Full access to all platform features',
+        'Full access to platform features, except reading original AI Gateway prompts',
         'Create, edit and delete use cases and assessments',
         'Manage models, vendors, policies and training records',
         'Invite new users and change user roles',
@@ -309,6 +309,16 @@ export const roleConfigurationContent: ArticleContent = {
     {
       type: 'paragraph',
       text: 'Two permissions are only partly checked. "Create and change eval projects, experiments, scorers and datasets" is checked when deleting projects, experiments and datasets and when changing scorers and saved models. Creating and changing projects and experiments, and adding datasets, stay open to every role. "Choose team members in a use case\'s settings" only changes the use case settings page: anyone who can create and edit use cases can still choose team members in the use case form.',
+    },
+    {
+      type: 'heading',
+      id: 'original-prompts-permission',
+      level: 3,
+      text: 'Reading original AI Gateway prompts',
+    },
+    {
+      type: 'paragraph',
+      text: 'No built-in role has the permission "Read original AI Gateway prompts", under **AI Gateway** in the permission list. An Admin can allow it on a custom role and assign that role, but cannot read originals while holding the Admin role. The audit ledger entry for a change to a role\'s permissions names this permission when it is added or removed. See [[Logs]](ai-gateway/logs).',
     },
     {
       type: 'heading',

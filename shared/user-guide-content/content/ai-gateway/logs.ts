@@ -10,7 +10,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Logs page has two tabs. **Request logs** records every request that passed the guardrails, whether it came from the Playground or a virtual key. **Guardrail logs** lists each guardrail detection, blocked or masked. On Request logs, each row shows the endpoint, model, cost, tokens, status and who sent it. Click any row to see latency, token counts and any error; Admins also see the full prompt and response.',
+      text: 'The Logs page has two tabs. **Request logs** records every request that passed the guardrails, whether it came from the Playground or a virtual key. **Guardrail logs** lists each guardrail detection, blocked or masked. People with permission to read original prompts see a third tab, **Original prompts**. On Request logs, each row shows the endpoint, model, cost, tokens, status and who sent it. Click any row to see latency, token counts and any error; Admins also see the full prompt and response.',
     },
     {
       type: 'heading',
@@ -142,6 +142,51 @@ export const logsContent: ArticleContent = {
       variant: 'warning',
       title: 'Request/response logging is opt-in',
       text: 'Prompts and responses are only stored when "Log request body" and "Log response body" are turned on in Settings. If they\'re off, expanded rows say that nothing was stored for the call. Turning them on doesn\'t fill in earlier requests.',
+    },
+    {
+      type: 'heading',
+      id: 'original-prompts',
+      level: 2,
+      text: 'Original prompts',
+    },
+    {
+      type: 'paragraph',
+      text: 'When [[the store of original prompts]](ai-gateway/settings) is on, the prompt in the normal log is redacted and labelled "Prompt (redacted)". Redaction is automatic and misses things. The original is kept encrypted.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Only a custom role with the permission "Read original AI Gateway prompts" can read originals. Opening one needs the store and the audit ledger to be on. There are two ways:',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'From a request log row', text: 'Expand the row and click "View original prompt". The button is there for calls that have an original. The redacted prompt and the response stay visible to Admins only.' },
+        { bold: 'From the Original prompts tab', text: 'It lists the stored originals, including those of blocked calls, which have no row in Request logs. The columns are Time, Endpoint, Key or user, Guardrail outcome and Action. Filter by Endpoint, Guardrail outcome, From and To, and click "Load more" for older ones. The list holds no prompt text.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'Each time you open a prompt, the audit ledger records who opened which prompt and when. Opening the same prompt twice makes two entries. The "Original prompt" dialog shows the messages as they were sent and, for Playground calls that filled a template, the "Template values". Embedded images, audio and files show as their type and size. If the request was too large, the dialog lists the files that were left out of the stored copy.',
+    },
+    {
+      type: 'paragraph',
+      text: 'If a prompt does not open, the dialog says why:',
+    },
+    {
+      type: 'table',
+      columns: [
+        { key: 'message', label: 'Message', width: '50%' },
+        { key: 'action', label: 'What to do', width: '50%' },
+      ],
+      rows: [
+        { message: '"The original of this prompt was not stored."', action: 'Nothing can bring it back. An Admin can check the settings card for prompts that could not be stored.' },
+        { message: '"This call is older than the originals that are still kept." or "This original is no longer stored."', action: 'Retention removed it. If [[a locked copy]](ai-gateway/locked-log-copy) was set up, whoever runs your deployment can open it from there.' },
+        { message: '"The store of original prompts is off. Originals can be opened only while it is on."', action: 'Ask an Admin to switch the store on.' },
+        { message: '"The audit ledger is off. Every read of an original prompt is recorded in it, so an Admin has to turn it on first."', action: 'Ask an Admin to turn on the audit ledger.' },
+        { message: '"The original does not open with the keys of the AI Gateway."', action: 'Ask whoever runs your deployment to add the key it was written with to RAW_PROMPT_PREVIOUS_KEYS.' },
+        { message: '"You do not have permission to read original prompts."', action: 'Ask an Admin for a custom role that has the permission.' },
+        { message: 'A message that ends in "Try again."', action: 'The problem may be temporary. No prompt was shown.' },
+      ],
     },
     {
       type: 'heading',
