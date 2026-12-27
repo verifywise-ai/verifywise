@@ -407,7 +407,9 @@ async def test_downgrade_when_empty_and_upgrade_again(copy, conn, verify):
     _migrate(copy, "downgrade", PREVIOUS)
 
     assert await conn.fetchval("SELECT to_regclass('ai_gateway_raw_prompts')") is None
-    assert not [c for part in await _schema(conn) for c in part if "raw_prompt" in c]
+    # The backend's own list of the records with a retention period names the table too.
+    assert not [c for part in await _schema(conn) for c in part
+                if "raw_prompt" in c and "data_retention_runs" not in c]
     for table in TYPED_TABLES:
         definition = await conn.fetchval(
             "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
@@ -751,6 +753,7 @@ async def _all_written(writer):
 
 async def test_a_prompt_is_written_once_opens_again_and_is_sealed(conn, writer, verify):
     from services.raw_prompt_crypto import open_sealed
+    from utils.agent_run_id import storable_run_id
 
     org = await _org(conn)
     await _settings_row(conn, org)
@@ -768,7 +771,8 @@ async def test_a_prompt_is_written_once_opens_again_and_is_sealed(conn, writer, 
     assert (row["ref"], row["requested_at"]) == (prompt.ref, prompt.requested_at)
     assert (row["source"], row["guardrail_outcome"], row["incomplete"]) == ("api", "blocked", False)
     assert (row["endpoint_id"], row["virtual_key_id"], row["user_id"]) == (4, 5, 6)
-    assert (row["model"], row["agent_run_id"]) == ("m" + "x" * 254, "run 1")
+    # A run id that is not printable is stored as its hash, as in the spend row.
+    assert (row["model"], row["agent_run_id"]) == ("m" + "x" * 254, storable_run_id("run\x00 1"))
     assert open_sealed(org, prompt.ref, row["content"], row["key_fingerprint"]) == {
         "messages": prompt.messages, "template_values": {"name": "Ada"},
     }
@@ -1083,7 +1087,7 @@ async def _all_calls(client, org, token, values):
             "embedded": {"endpoint_slug": "ok", "input": _prompt(values)},
             "embedding refused": {"endpoint_slug": REFUSED, "input": _prompt(values)},
             "template": {"endpoint_slug": "template", "messages": user,
-                         "metadata": {"variables": {"who": _prompt(values)}}},
+                         "metadata": {"who": _prompt(values)} if call == "in-app" else {}},
         }.items():
             statuses[call, name] = await _send(client, call, dict(body), org, token)
     return statuses
@@ -1163,10 +1167,6 @@ async def test_no_prompt_text_is_found_anywhere_else(conn, copy, provider, tmp_p
     What this test would not notice, and test_unit_raw_prompt_leaks.py covers:
     - PromptRoute: every error of these calls is caught before it;
     - hide_parameters: no statement of these calls fails with a prompt in it;
-    - the values filled into a prompt template: in-app templates are never found
-      on this schema (an older fault: the lookup names columns that do not
-      exist), so the call goes on without one, and the line that says so holds
-      no prompt;
     - the log lines of failures these calls do not have (cache, budget, scanner).
     """
     from config import settings
@@ -1207,8 +1207,11 @@ async def test_no_prompt_text_is_found_anywhere_else(conn, copy, provider, tmp_p
     assert _kinds(calls, detections, cached) == _kinds(*await _logged(conn, control))
     assert len(calls) == sum(name != "blocked" for _call, name in statuses)
     asked = "Write to <PERSON> at <EMAIL_ADDRESS>, the card is <CREDIT_CARD> and the api key is [redacted]."
-    # All but the four embeddings and the /v1 call that was refused.
-    assert [c["request_messages"] for c in calls if c["request_messages"]] == [[{"role": "user", "content": asked}]] * 13
+    # All but the four embeddings and the /v1 call that was refused. In-app, the
+    # last call has the endpoint's template in front, filled with the four values.
+    user = {"role": "user", "content": asked}
+    assert [c["request_messages"] for c in calls if c["request_messages"]] == [
+        *[[user]] * 12, [{"role": "system", "content": f"The customer: {asked}"}, user]]
     errors = [c["error_message"] for c in calls if c["error_message"]]
     assert len(errors) == 3 and all(asked[:60] in error for error in errors)
     assert [c["metadata"]["note"] for c in calls if "note" in c["metadata"]] == [asked]

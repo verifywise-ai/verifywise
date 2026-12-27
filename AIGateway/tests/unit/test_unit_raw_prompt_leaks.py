@@ -451,20 +451,21 @@ async def test_the_spend_writer_settles_without_text(monkeypatch, caplog, kept):
 
 @either_store
 async def test_a_failed_prompt_test(v1, caplog, kept):
-    async def endpoint(**_kwargs):
-        return dict(v1_calls.ENDPOINT)
+    async def allowed(*_args):
+        pass
 
     _config(v1.patch, ON if kept else OFF)
-    v1.patch.setattr(prompts, "resolve_endpoint_for_key", endpoint)
-    v1.patch.setattr(prompts, "stream_chat_completion", _refuse_stream)
+    v1.patch.setattr(prompts, "check_before_stream", allowed)
+    v1.patch.setattr(prompts, "tenant_stream_completion", _refuse_stream)
     body = prompts.TestPromptRequest(
         content=[{"role": "user", "content": "for {{who}}"}], variables={"who": NAME}, endpoint_slug="prod")
-    response = await prompts.test_prompt(SimpleNamespace(state=SimpleNamespace(organization_id=1)), body)
+    caller = SimpleNamespace(state=SimpleNamespace(organization_id=1, user_id=2, role="Editor"))
+    response = await prompts.test_prompt(caller, body)
     answer = [chunk async for chunk in response.body_iterator]
     assert answer == [f"data: {json.dumps({'error': 'Stream failed. Please try again.'})}\n\n", "data: [DONE]\n\n"]
     record = _only_line(caplog, "prompt test stream failed")
     assert bool(record.exc_info) is not kept
-    said = "BadRequestError 400 (organization_id=1, endpoint_id=7)" if kept else str(_refusal())
+    said = "BadRequestError 400 (organization_id=1)" if kept else str(_refusal())
     assert record.getMessage() == f"prompt test stream failed: {said}"
     assert ("Joanna" in caplog.text) is not kept
 

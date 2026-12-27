@@ -356,8 +356,11 @@ async def test_a_playground_fallback_closed_to_the_role_is_not_called(monkeypatc
     async def guardrails(_org_id, messages, *_args, **_kwargs):
         return messages
 
-    async def prompt(_org_id, _endpoint, messages, metadata):
+    async def prompt(_org_id, _endpoint, messages, metadata, **_kwargs):
         return messages, metadata or {}
+
+    async def config(_org_id):
+        return [], {}
 
     async def allow(*_args, **_kwargs):
         return True
@@ -372,8 +375,9 @@ async def test_a_playground_fallback_closed_to_the_role_is_not_called(monkeypatc
 
     for name, fake in (
         ("resolve_endpoint", resolve), ("resolve_endpoint_by_id", resolve_by_id),
-        ("run_guardrails", guardrails), ("build_final_messages", prompt), ("check_org_budget", allow),
-        ("_finalize_spend", allow), ("chat_completion", down), ("stream_chat_completion", down_stream),
+        ("get_guardrail_config", config), ("run_guardrails", guardrails),
+        ("build_final_messages", prompt), ("check_org_budget", allow), ("_finalize_spend", allow),
+        ("chat_completion", down), ("stream_chat_completion", down_stream),
     ):
         monkeypatch.setattr(tenant_proxy, name, fake)
 
