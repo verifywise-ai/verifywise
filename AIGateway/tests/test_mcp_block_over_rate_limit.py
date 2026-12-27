@@ -346,9 +346,9 @@ async def test_only_keys_from_before_the_migration_have_the_switch_off(db, migra
 
     async def stored():
         rows = await db.execute(text(
-            f"SELECT name, {FIELD} FROM ai_gateway_mcp_agent_keys WHERE organization_id = :org"
+            "SELECT * FROM ai_gateway_mcp_agent_keys WHERE organization_id = :org"
         ), {"org": org})
-        return dict(rows.all())
+        return {row["name"]: row[FIELD] for row in rows.mappings()}
 
     await run(down)
     await insert("before")

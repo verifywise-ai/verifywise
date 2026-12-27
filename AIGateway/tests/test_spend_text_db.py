@@ -110,10 +110,10 @@ async def _spent(db, call):
 async def test_the_row_is_written_and_the_key_charged(db, call, fields, column, stored):
     await proxy_service.log_spend(**{**call, **fields})
     rows = (await db.execute(
-        text(f"SELECT {column} FROM ai_gateway_spend_logs WHERE organization_id = :org"),
+        text("SELECT * FROM ai_gateway_spend_logs WHERE organization_id = :org"),
         {"org": call["organization_id"]},
-    )).scalars().all()
-    assert rows == [stored]
+    )).mappings().all()
+    assert [row[column] for row in rows] == [stored]
     assert await _spent(db, call) == 0.25
 
 
@@ -147,10 +147,11 @@ both_ways = pytest.mark.parametrize("write", [_write_inline, _write_queued], ids
 
 
 async def _rows(db, call, columns="model, metadata, request_messages, response_text, agent_run_id"):
-    return (await db.execute(
-        text(f"SELECT {columns} FROM ai_gateway_spend_logs WHERE organization_id = :org ORDER BY id"),
+    rows = (await db.execute(
+        text("SELECT * FROM ai_gateway_spend_logs WHERE organization_id = :org ORDER BY id"),
         {"org": call["organization_id"]},
     )).mappings().all()
+    return [{name: row[name] for name in columns.split(", ")} for row in rows]
 
 
 async def _budget(db, call):
