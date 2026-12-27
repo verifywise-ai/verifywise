@@ -826,10 +826,12 @@ finalize or release inside their data transaction.
   - Every per-object write happens only while the run still owns its claim.
     The link update (which clears any missing flag) and the project update are
     guarded by `ctx.sqlOwnsRun()`, which share-locks the run's own `started`
-    row, so a claim closing the run as abandoned must wait for the statement.
+    row, so a claim closing the run as abandoned must wait for the transaction.
     If the run no longer owns its claim, nothing is written and the run stops
-    with `RunSupersededError`. A new use case is created in a transaction that
-    first calls `ctx.assertOwned(t)`. Setting flags carries the same guard.
+    with `RunSupersededError`. Each new use case and each update has its own
+    transaction, which first calls `ctx.assertOwned(t)` and also writes the use
+    case's change history, recorded as the system's. Setting flags carries the
+    same guard.
   - After an incomplete or empty walk, no flag is set. A false "complete"
     would only mis-flag, which the next complete sync clears.
 - The run's note (`message` on the completed run) lists the missing objects.

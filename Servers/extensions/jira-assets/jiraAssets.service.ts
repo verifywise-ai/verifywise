@@ -814,6 +814,93 @@ async function createLinkedUseCase(
   }
 }
 
+/**
+ * Update a linked use case from its Jira object. False when the link was
+ * deleted since the walk began; throws RunSupersededError when the run no
+ * longer owns its claim.
+ */
+async function updateLinkedUseCase(
+  ctx: RunContext,
+  organizationId: number,
+  obj: DescribedObject,
+  now: Date,
+): Promise<boolean> {
+  return sequelize.transaction(async (transaction) => {
+    // Before the use case, so the run row and the project are always
+    // locked in the same order, as when creating one.
+    await ctx.assertOwned(transaction);
+    // Through the link row: the list read before the loop can be stale.
+    const [before] = (await sequelize.query(
+      `SELECT p.id, p.project_title, p.goal
+         FROM jira_assets_use_cases j
+         JOIN projects p ON p.id = j.project_id AND p.organization_id = j.organization_id
+        WHERE j.jira_object_id = :jiraObjectId AND j.organization_id = :organizationId
+          FOR UPDATE OF p;`,
+      {
+        replacements: { jiraObjectId: obj.jiraObjectId, organizationId },
+        type: QueryTypes.SELECT,
+        transaction,
+      },
+    )) as Array<{ id: number; project_title: string; goal: string | null }>;
+    // One statement: the link update (clearing any missing flag) and the
+    // project update run only while this run owns its claim. sqlOwnsRun
+    // share-locks the run's row, so a claim closing it must wait for this
+    // transaction; nothing lands after the run lost its claim. `owned`
+    // reports the same check.
+    const [outcome] = (await sequelize.query(
+      `WITH link AS (
+         UPDATE jira_assets_use_cases
+            SET data = CAST(:data AS JSONB),
+                last_synced_at = :now,
+                sync_status = 'synced',
+                missing_in_jira_since = NULL,
+                updated_at = NOW()
+          WHERE jira_object_id = :jiraObjectId AND organization_id = :organizationId
+            AND ${ctx.sqlOwnsRun()}
+          RETURNING project_id
+       ), proj AS (
+         UPDATE projects p
+            SET project_title = :title, goal = :goal, last_updated = :now
+           FROM link
+          WHERE p.id = link.project_id AND p.organization_id = :organizationId
+       )
+       -- proj is a data-modifying CTE: it runs even though nothing reads it.
+       -- A link whose project row is gone has nothing to update; it
+       -- cannot happen in practice (the link cascades with its project).
+       SELECT ${ctx.sqlOwnsRun()} AS owned,
+              (SELECT COUNT(*) FROM link)::int AS links;`,
+      {
+        replacements: {
+          data: JSON.stringify(obj.data),
+          now,
+          title: obj.name,
+          goal: obj.goal,
+          jiraObjectId: obj.jiraObjectId,
+          organizationId,
+        },
+        type: QueryTypes.SELECT,
+        transaction,
+      },
+    )) as Array<{ owned: boolean; links: number }>;
+    if (!outcome || !outcome.owned) throw new RunSupersededError(ctx.runId);
+    // Owned but no link row: it was deleted since the walk began; skip it.
+    if (outcome.links === 0) return false;
+    if (before) {
+      // No user: the values come from Jira, so the system is recorded.
+      await recordUpdateChanges(
+        "use_case",
+        before.id,
+        before,
+        { project_title: obj.name, goal: obj.goal },
+        undefined,
+        organizationId,
+        transaction,
+      );
+    }
+    return true;
+  });
+}
+
 const MISSING_IDS_IN_NOTE = 20;
 
 function idList(ids: string[]): string {
@@ -1414,81 +1501,7 @@ export async function runJiraSync(ctx: RunContext): Promise<RunResult> {
         if (outcome === "created") objectsCreated++;
       }
     } else {
-      const updated = await sequelize.transaction(async (transaction) => {
-        // Before the use case, so the run row and the project are always
-        // locked in the same order, as when creating one.
-        await ctx.assertOwned(transaction);
-        // Through the link row: the list read before the loop can be stale.
-        const [before] = (await sequelize.query(
-          `SELECT p.id, p.project_title, p.goal
-             FROM jira_assets_use_cases j
-             JOIN projects p ON p.id = j.project_id AND p.organization_id = j.organization_id
-            WHERE j.jira_object_id = :jiraObjectId AND j.organization_id = :organizationId
-              FOR UPDATE OF p;`,
-          {
-            replacements: { jiraObjectId: obj.jiraObjectId, organizationId },
-            type: QueryTypes.SELECT,
-            transaction,
-          },
-        )) as Array<{ id: number; project_title: string; goal: string | null }>;
-        // One statement: the link update (clearing any missing flag) and the
-        // project update run only while this run owns its claim. sqlOwnsRun
-        // share-locks the run's row, so a claim closing it must wait for this
-        // transaction; nothing lands after the run lost its claim. `owned`
-        // reports the same check.
-        const [outcome] = (await sequelize.query(
-          `WITH link AS (
-             UPDATE jira_assets_use_cases
-                SET data = CAST(:data AS JSONB),
-                    last_synced_at = :now,
-                    sync_status = 'synced',
-                    missing_in_jira_since = NULL,
-                    updated_at = NOW()
-              WHERE jira_object_id = :jiraObjectId AND organization_id = :organizationId
-                AND ${ctx.sqlOwnsRun()}
-              RETURNING project_id
-           ), proj AS (
-             UPDATE projects p
-                SET project_title = :title, goal = :goal, last_updated = :now
-               FROM link
-              WHERE p.id = link.project_id AND p.organization_id = :organizationId
-           )
-           -- proj is a data-modifying CTE: it runs even though nothing reads it.
-           -- A link whose project row is gone has nothing to update; it
-           -- cannot happen in practice (the link cascades with its project).
-           SELECT ${ctx.sqlOwnsRun()} AS owned,
-                  (SELECT COUNT(*) FROM link)::int AS links;`,
-          {
-            replacements: {
-              data: JSON.stringify(obj.data),
-              now,
-              title: obj.name,
-              goal: obj.goal,
-              jiraObjectId: obj.jiraObjectId,
-              organizationId,
-            },
-            type: QueryTypes.SELECT,
-            transaction,
-          },
-        )) as Array<{ owned: boolean; links: number }>;
-        if (!outcome || !outcome.owned) throw new RunSupersededError(ctx.runId);
-        // Owned but no link row: it was deleted since the walk began; skip it.
-        if (outcome.links === 0) return false;
-        if (before) {
-          // No user: the values come from Jira, so the system is recorded.
-          await recordUpdateChanges(
-            "use_case",
-            before.id,
-            before,
-            { project_title: obj.name, goal: obj.goal },
-            undefined,
-            organizationId,
-            transaction,
-          );
-        }
-        return true;
-      });
-      if (updated) objectsUpdated++;
+      if (await updateLinkedUseCase(ctx, organizationId, obj, now)) objectsUpdated++;
     }
     existingMap.delete(obj.jiraObjectId);
     if ((index + 1) % HEARTBEAT_EVERY_OBJECTS === 0) {

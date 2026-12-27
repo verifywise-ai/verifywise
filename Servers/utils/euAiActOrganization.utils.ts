@@ -72,6 +72,7 @@ export const ensureEuAiActOrganizationFrameworkQuery = async (
   )) as Array<{ id: number; project_title: string; owner: number | null }>;
 
   let organizationalProject = existing;
+  let created: Awaited<ReturnType<typeof createNewProjectQuery>> | undefined;
   if (!organizationalProject) {
     const [organization] = (await sequelize.query(
       `SELECT name FROM organizations WHERE id = :organizationId;`,
@@ -91,7 +92,7 @@ export const ensureEuAiActOrganizationFrameworkQuery = async (
       },
     )) as Array<{ user_id: number }>;
     const owner = firstAdmin?.user_id ?? actorUserId ?? useCase.owner;
-    const created = await createNewProjectQuery(
+    created = await createNewProjectQuery(
       {
         project_title: organization.name,
         owner,
@@ -103,21 +104,6 @@ export const ensureEuAiActOrganizationFrameworkQuery = async (
       organizationId,
       actorUserId,
       transaction,
-    );
-    await recordEntityCreation(
-      "use_case",
-      created.id!,
-      actorUserId,
-      organizationId,
-      {
-        project_title: created.project_title,
-        owner: created.owner,
-        start_date: created.start_date,
-        geography: created.geography,
-        status: created.status,
-      },
-      transaction,
-      actorUserId === null,
     );
     organizationalProject = {
       id: created.id!,
@@ -172,11 +158,32 @@ export const ensureEuAiActOrganizationFrameworkQuery = async (
     }
   };
   // A savepoint runs its afterCommit hooks when it is released, before the
-  // outer transaction commits, so the hook goes on the outermost one. commit()
-  // awaits its hooks, so the notification is not awaited: a slow or unreachable
-  // Redis must not hold the request that enabled EU AI Act.
+  // outer transaction commits, so both hooks below go on the outermost one: the
+  // audit ledger's, which recordEntityCreation registers, and the notification.
   let outermost = transaction as Transaction & { parent?: Transaction };
   while (outermost.parent) outermost = outermost.parent;
+  if (created) {
+    // Last, because a failure above rolls back only the savepoint and would
+    // leave the hook in place. The history rows share the savepoint's
+    // connection, so they still roll back with it.
+    await recordEntityCreation(
+      "use_case",
+      created.id!,
+      actorUserId,
+      organizationId,
+      {
+        project_title: created.project_title,
+        owner: created.owner,
+        start_date: created.start_date,
+        geography: created.geography,
+        status: created.status,
+      },
+      outermost,
+      actorUserId === null,
+    );
+  }
+  // commit() awaits its hooks, so the notification is not awaited: a slow or
+  // unreachable Redis must not hold the request that enabled EU AI Act.
   outermost.afterCommit(() => {
     void notify();
   });

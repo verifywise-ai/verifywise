@@ -871,7 +871,7 @@ const agentDeletePolicy = createWriteToolFn({
         organizationId,
         policyId,
         // _userId is injected only when the caller is known; without it the
-        // delete still runs and no history entry is written.
+        // delete still runs and is recorded as the system's.
         (params._userId as number) || null,
         transaction,
       );

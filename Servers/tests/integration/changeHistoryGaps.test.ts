@@ -41,6 +41,7 @@ import { claimRun, createRunContext } from "../../extensions/sync-engine/claim";
 import { RunSupersededError } from "../../extensions/sync-engine/errors";
 import { registerSyncProvider } from "../../extensions/sync-engine/registry";
 import { insertClassificationRunQuery } from "../../utils/euAiActClassification.utils";
+import { appendToAuditLedger } from "../../utils/auditLedger.utils";
 import { ensureEuAiActOrganizationFrameworkQuery } from "../../utils/euAiActOrganization.utils";
 import { deletePolicyByIdQuery } from "../../utils/policyManager.utils";
 import { deleteProjectWithSideEffects } from "../../utils/projectDeletion.utils";
@@ -1173,6 +1174,63 @@ describe("change history gaps", () => {
         });
       },
     );
+
+    describe("the audit ledger entries of an organizational project added in a savepoint", () => {
+      // tests/integration/setup.ts mocks the append; these tests need the real one.
+      const append = appendToAuditLedger as jest.Mock;
+      const { appendToAuditLedger: realAppend } = jest.requireActual(
+        "../../utils/auditLedger.utils",
+      );
+
+      beforeEach(() => {
+        append.mockReset();
+        append.mockImplementation(realAppend);
+      });
+
+      afterEach(() => {
+        append.mockReset();
+        append.mockResolvedValue(undefined);
+      });
+
+      /** Adds the project as an intake approval does, then ends the outer transaction. */
+      const addInSavepoint = async (end: "commit" | "rollback") => {
+        const org = await seed();
+        const useCaseId = await createTestProject(org.orgId, org.requester);
+        const outer = await sequelize.transaction();
+        const savepoint = await sequelize.transaction({ transaction: outer });
+        await ensureEuAiActOrganizationFrameworkQuery(
+          useCaseId,
+          org.orgId,
+          org.requester,
+          savepoint,
+        );
+        const [{ id }] = await sequelize.query<{ id: number }>(
+          `SELECT id FROM projects WHERE organization_id = :orgId AND is_organizational = true`,
+          { replacements: { orgId: org.orgId }, type: QueryTypes.SELECT, transaction: outer },
+        );
+        await savepoint.commit();
+        await outer[end]();
+        // The appends are not awaited by the code that starts them.
+        await Promise.all(append.mock.results.map((result) => result.value));
+        const ledger = await sequelize.query<{ action: string; field_name: string }>(
+          `SELECT action, field_name FROM audit_ledger
+            WHERE organization_id = :orgId AND entity_type = 'use_case' AND entity_id = :id
+            ORDER BY id`,
+          { replacements: { orgId: org.orgId, id }, type: QueryTypes.SELECT },
+        );
+        return { ledger, history: await useCase(id) };
+      };
+
+      it("are not written when the outer transaction rolls back", async () => {
+        expect(await addInSavepoint("rollback")).toEqual({ ledger: [], history: [] });
+      });
+
+      it("are written once the outer transaction commits", async () => {
+        const { ledger, history } = await addInSavepoint("commit");
+        expect(ledger).toContainEqual({ action: "created", field_name: "Name" });
+        expect(ledger).toHaveLength(history.length);
+      });
+    });
 
     it("records a use case and a policy deleted without a user as the system's", async () => {
       const useCaseId = await createTestProject(orgId, requester);
