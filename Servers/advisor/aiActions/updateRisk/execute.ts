@@ -26,6 +26,7 @@ import {
 } from "../../../utils/risk.utils";
 import { riskViewerForUserQuery } from "../../../utils/riskVisibility.utils";
 import { computeRiskLevelUpdates, normalizeCurrentRiskLevel } from "../../../utils/riskLevel.utils";
+import { recordUpdateChanges, writtenValues } from "../../../utils/changeHistory.base.utils";
 import { callerCanDecideAnyRisk, resolveRiskApproval } from "../../../utils/riskApproval.utils";
 import { notifyNewRiskApprover } from "../../../services/riskApproverNotification.service";
 import logger from "../../../utils/logger/fileLogger";
@@ -70,11 +71,19 @@ export async function executeUpdateRisk(
     partial.implementation_strategy = input.implementation_strategy;
   if (input.deadline !== undefined) partial.deadline = new Date(input.deadline);
   let approverChangedTo: number | null = null;
+  // The row the change history is compared with.
+  let before: Record<string, unknown> = { ...current };
   if (input.approver !== undefined || input.approval_status !== undefined) {
     // Resolve against the row as locked in this transaction, not the read
     // above, so a concurrent approval change is not overwritten.
     const stored =
       (await lockRiskApprovalQuery(input.risk_id, ctx.organizationId, ctx.transaction)) ?? current;
+    // A concurrent approval change is not this action's, so it is not recorded as one.
+    before = {
+      ...before,
+      risk_approval: stored.risk_approval,
+      approval_status: stored.approval_status,
+    };
     const approval = resolveRiskApproval({
       existing: {
         risk_approval: stored.risk_approval ?? null,
@@ -117,6 +126,16 @@ export async function executeUpdateRisk(
       `updateRiskByIdQuery returned no row for risk #${input.risk_id} — refusing to record an empty execution result.`,
     );
   }
+
+  await recordUpdateChanges(
+    "risk",
+    input.risk_id,
+    before,
+    writtenValues(updated, partial),
+    ctx.requesterId,
+    ctx.organizationId,
+    ctx.transaction,
+  );
 
   // Tell a newly named approver once the update is committed.
   if (approverChangedTo !== null) {

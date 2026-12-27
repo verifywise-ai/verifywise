@@ -23,6 +23,11 @@ import {
   SYSTEM_RISK_VIEWER,
   UNKNOWN_RISK_VIEWER,
 } from "../../utils/riskVisibility.utils";
+import {
+  recordEntityCreation,
+  recordUpdateChanges,
+  writtenValues,
+} from "../../utils/changeHistory.base.utils";
 import { NotFoundException } from "../../domain.layer/exceptions/custom.exception";
 import { QueryTypes } from "sequelize";
 
@@ -456,6 +461,50 @@ export const actingRiskViewer = async (
   return riskViewerForUserQuery(userId, organizationId);
 };
 
+/**
+ * Sets one column on the active risks among `riskIds` that the acting user can
+ * see and records what changed. Returns the updated rows; a hidden risk is
+ * left out, as a missing one is.
+ */
+const setRiskColumnWithHistory = async (
+  riskIds: number[],
+  column: "risk_owner" | "mitigation_status",
+  value: unknown,
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<Array<{ id: number }>> => {
+  const visibility = riskVisibilitySql("risks", await actingRiskViewer(params, organizationId));
+  const where = `WHERE id = ANY(ARRAY[:risk_ids]::int[]) AND organization_id = :organizationId AND is_deleted = false${visibility.sql}`;
+  const target = { risk_ids: riskIds, organizationId, ...visibility.replacements };
+
+  return sequelize.transaction(async (transaction) => {
+    // Locked, so a concurrent change cannot land between this read and the
+    // update; in id order, so two bulk updates cannot deadlock.
+    const beforeRows = await sequelize.query<{ id: number } & Record<string, unknown>>(
+      `SELECT id, ${column} FROM risks ${where} ORDER BY id FOR UPDATE`,
+      { replacements: target, type: QueryTypes.SELECT, transaction },
+    );
+    const updatedRows = await sequelize.query<{ id: number } & Record<string, unknown>>(
+      `UPDATE risks SET ${column} = :value, updated_at = NOW() ${where} RETURNING id, ${column}`,
+      { replacements: { value, ...target }, type: QueryTypes.SELECT, transaction },
+    );
+
+    const beforeById = new Map(beforeRows.map((row) => [Number(row.id), row]));
+    for (const updated of updatedRows) {
+      await recordUpdateChanges(
+        "risk",
+        Number(updated.id),
+        beforeById.get(Number(updated.id)),
+        writtenValues(updated, { [column]: value }),
+        actingRequesterId(params),
+        organizationId,
+        transaction,
+      );
+    }
+    return updatedRows;
+  });
+};
+
 // --- Write Tools (Human Confirmation Flow) ---
 
 const agentCreateRisk = createWriteToolFn({
@@ -500,6 +549,16 @@ const agentCreateRisk = createWriteToolFn({
         frameworks: [],
       };
       const result = await createRiskQuery(riskData, organizationId, transaction, { viewer });
+      const actor = actingRequesterId(params);
+      await recordEntityCreation(
+        "risk",
+        result.id!,
+        actor ?? null,
+        organizationId,
+        result.dataValues,
+        transaction,
+        actor === undefined,
+      );
       await transaction.commit();
       return { id: result.id, risk_name: result.risk_name, message: "Risk created successfully" };
     } catch (error) {
@@ -534,6 +593,12 @@ const agentUpdateRisk = createWriteToolFn({
         updateData.mitigation_status = params.mitigation_status;
       if (params.mitigation_plan !== undefined) updateData.mitigation_plan = params.mitigation_plan;
 
+      // Locked, so a concurrent change cannot land between this read and the update.
+      const [before] = await sequelize.query<Record<string, unknown>>(
+        `SELECT * FROM risks WHERE id = :riskId AND organization_id = :organizationId FOR UPDATE`,
+        { replacements: { riskId, organizationId }, type: QueryTypes.SELECT, transaction },
+      );
+
       // Null when the risk is missing or hidden from the acting user: nothing
       // was written, and both answer "Risk not found".
       const updated = await updateRiskByIdQuery(riskId, updateData, organizationId, transaction, {
@@ -542,6 +607,15 @@ const agentUpdateRisk = createWriteToolFn({
       if (!updated) {
         throw new NotFoundException("Risk not found", "risk", riskId);
       }
+      await recordUpdateChanges(
+        "risk",
+        riskId,
+        before,
+        writtenValues(updated, updateData),
+        actingRequesterId(params),
+        organizationId,
+        transaction,
+      );
       await transaction.commit();
       return { id: riskId, updated: true, message: "Risk updated successfully" };
     } catch (error) {
@@ -559,8 +633,7 @@ const agentDeleteRisk = createWriteToolFn({
     const transaction = await sequelize.transaction();
     try {
       const riskId = params.risk_id as number;
-      // The approval gateway sets _userId to the user the action runs for.
-      const userId = (params._userId as number | undefined) || undefined;
+      const userId = actingRequesterId(params);
       // Same archive as the console: history entry and policy unlinks included.
       // A risk the user cannot see is a missing one, and nothing is written.
       const viewer = await actingRiskViewer(params, organizationId);
@@ -586,19 +659,12 @@ const agentAssignRiskOwner = createWriteToolFn({
     const riskId = params.risk_id as number;
     const ownerUserId = params.owner_user_id as number;
     await assertRiskReferencesInOrganization({ risk_owner: ownerUserId }, organizationId);
-    // A risk the user cannot see is left alone, as a missing one is.
-    const visibility = riskVisibilitySql("risks", await actingRiskViewer(params, organizationId));
-    const updated = await sequelize.query(
-      `UPDATE risks SET risk_owner = :owner_user_id, updated_at = NOW() WHERE id = :risk_id AND organization_id = :organizationId AND is_deleted = false${visibility.sql} RETURNING id`,
-      {
-        replacements: {
-          owner_user_id: ownerUserId,
-          risk_id: riskId,
-          organizationId,
-          ...visibility.replacements,
-        },
-        type: QueryTypes.SELECT,
-      },
+    const updated = await setRiskColumnWithHistory(
+      [riskId],
+      "risk_owner",
+      ownerUserId,
+      params,
+      organizationId,
     );
     if (updated.length === 0) throw new NotFoundException("Risk not found", "risk", riskId);
     return { id: riskId, risk_owner: ownerUserId, message: "Risk owner assigned successfully" };
@@ -612,14 +678,12 @@ const agentChangeRiskStatus = createWriteToolFn({
   executeFn: async (params, organizationId) => {
     const riskId = params.risk_id as number;
     const status = params.status as string;
-    // A risk the user cannot see is left alone, as a missing one is.
-    const visibility = riskVisibilitySql("risks", await actingRiskViewer(params, organizationId));
-    const updated = await sequelize.query(
-      `UPDATE risks SET mitigation_status = :status, updated_at = NOW() WHERE id = :risk_id AND organization_id = :organizationId AND is_deleted = false${visibility.sql} RETURNING id`,
-      {
-        replacements: { status, risk_id: riskId, organizationId, ...visibility.replacements },
-        type: QueryTypes.SELECT,
-      },
+    const updated = await setRiskColumnWithHistory(
+      [riskId],
+      "mitigation_status",
+      status,
+      params,
+      organizationId,
     );
     if (updated.length === 0) throw new NotFoundException("Risk not found", "risk", riskId);
     return { id: riskId, mitigation_status: status, message: "Risk status updated successfully" };
@@ -637,18 +701,12 @@ const agentBulkUpdateRiskStatus = createWriteToolFn({
     const riskIds = params.risk_ids as number[];
     const status = params.status as string;
     // Risks the user cannot see are skipped and reported, as missing ids are.
-    const visibility = riskVisibilitySql("risks", await actingRiskViewer(params, organizationId));
-    const rows = await sequelize.query<{ id: number }>(
-      `UPDATE risks SET mitigation_status = :status, updated_at = NOW() WHERE id = ANY(ARRAY[:risk_ids]::int[]) AND organization_id = :organizationId AND is_deleted = false${visibility.sql} RETURNING id`,
-      {
-        replacements: {
-          status,
-          risk_ids: riskIds,
-          organizationId,
-          ...visibility.replacements,
-        },
-        type: QueryTypes.SELECT,
-      },
+    const rows = await setRiskColumnWithHistory(
+      riskIds,
+      "mitigation_status",
+      status,
+      params,
+      organizationId,
     );
     const updatedIds = new Set(rows.map((row) => Number(row.id)));
     const notFoundIds = riskIds.filter((id) => !updatedIds.has(Number(id)));

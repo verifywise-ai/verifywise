@@ -16,6 +16,12 @@ jest.mock("../../../../services/riskApproverNotification.service", () => ({
   notifyNewRiskApprover: jest.fn().mockResolvedValue(undefined),
 }));
 
+jest.mock("../../../../utils/changeHistory.base.utils", () => ({
+  ...jest.requireActual("../../../../utils/changeHistory.base.utils"),
+  recordUpdateChanges: jest.fn().mockResolvedValue(undefined),
+}));
+
+import { recordUpdateChanges } from "../../../../utils/changeHistory.base.utils";
 import { riskViewerForUserQuery } from "../../../../utils/riskVisibility.utils";
 import {
   getRiskByIdQuery,
@@ -163,6 +169,30 @@ describe("executeUpdateRisk approval", () => {
       RISK_APPROVAL_FORBIDDEN_MESSAGE,
     );
     expect(lockRiskApprovalQuery).toHaveBeenCalledWith(7, 1, { afterCommit });
+  });
+
+  it("does not record a concurrent approval change as this action's", async () => {
+    // Read with no approver; someone else named user 2 since.
+    mockGet.mockResolvedValue({
+      id: 7,
+      risk_name: "R",
+      risk_approval: null,
+      approval_status: "Not required",
+    });
+    (lockRiskApprovalQuery as jest.Mock).mockResolvedValueOnce({
+      risk_approval: 2,
+      approval_status: "Pending",
+    });
+    await run({ risk_id: 7, approval_status: "Approved" });
+    expect(recordUpdateChanges).toHaveBeenCalledWith(
+      "risk",
+      7,
+      expect.objectContaining({ risk_name: "R", risk_approval: 2, approval_status: "Pending" }),
+      { risk_approval: 2, approval_status: "Approved" },
+      2,
+      1,
+      { afterCommit },
+    );
   });
 
   it("sets Pending and notifies after commit when the approver changes", async () => {

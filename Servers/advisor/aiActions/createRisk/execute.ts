@@ -24,6 +24,7 @@
 
 import { QueryTypes } from "sequelize";
 import { sequelize } from "../../../database/db";
+import { runInSavepoint } from "../../../config/changeHistory.config";
 import { createRiskService } from "../../../services/risk.service";
 import { callerCanDecideAnyRisk } from "../../../utils/riskApproval.utils";
 import { notifyNewRiskApprover } from "../../../services/riskApproverNotification.service";
@@ -204,29 +205,37 @@ export async function executeCreateRisk(
   dueDate.setDate(dueDate.getDate() + deadlineDays);
 
   try {
-    const reviewTask = await createNewTaskQuery(
-      {
-        title: `Review: ${input.risk_name}`,
-        description:
-          `Auto-created by AI Advisor. A new ${severity} risk "${input.risk_name}" requires review. ` +
-          `Please validate the risk assessment, verify the mitigation plan, and confirm the risk level.`,
-        creator_id: ctx.requesterId,
-        due_date: dueDate,
-        priority: severityToPriority(severity),
-        status: TaskStatus.OPEN,
-        categories: ["risk-review", "ai-created"],
+    // In a savepoint: a failed statement would otherwise abort the approval's
+    // transaction, and the risk with it.
+    await runInSavepoint(
+      async () => {
+        const reviewTask = await createNewTaskQuery(
+          {
+            title: `Review: ${input.risk_name}`,
+            description:
+              `Auto-created by AI Advisor. A new ${severity} risk "${input.risk_name}" requires review. ` +
+              `Please validate the risk assessment, verify the mitigation plan, and confirm the risk level.`,
+            creator_id: ctx.requesterId,
+            due_date: dueDate,
+            priority: severityToPriority(severity),
+            status: TaskStatus.OPEN,
+            categories: ["risk-review", "ai-created"],
+          },
+          ctx.organizationId,
+          ctx.transaction,
+          [{ user_id: riskOwner }],
+        );
+        await recordEntityCreation(
+          "task",
+          reviewTask.id!,
+          ctx.requesterId,
+          ctx.organizationId,
+          reviewTask.dataValues,
+          ctx.transaction,
+        );
       },
-      ctx.organizationId,
       ctx.transaction,
-      [{ user_id: riskOwner }],
-    );
-    await recordEntityCreation(
-      "task",
-      reviewTask.id!,
-      ctx.requesterId,
-      ctx.organizationId,
-      reviewTask.dataValues,
-      ctx.transaction,
+      "risk_review_task",
     );
   } catch (taskError) {
     // Task creation is a side effect — log but don't fail the risk creation.

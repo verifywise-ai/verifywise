@@ -8,25 +8,41 @@ jest.mock("../../../utils/riskVisibility.utils", () => ({
 jest.mock("../../../database/db", () => ({
   sequelize: { transaction: jest.fn(), query: jest.fn() },
 }));
+jest.mock("../../../utils/changeHistory.base.utils", () => ({
+  ...(jest.requireActual("../../../utils/changeHistory.base.utils") as object),
+  recordEntityCreation: jest.fn(),
+  recordUpdateChanges: jest.fn(),
+}));
 
 import * as visibility from "../../../utils/riskVisibility.utils";
 import { sequelize } from "../../../database/db";
+import { recordEntityCreation, recordUpdateChanges } from "../../../utils/changeHistory.base.utils";
 import "../../functions/riskFunctions";
 import { writeToolExecutors } from "../../confirmation/createWriteTool";
 
 const mockQuery = sequelize.query as unknown as jest.Mock<any>;
+const mockTransaction = sequelize.transaction as unknown as jest.Mock<any>;
 const mockViewer = visibility.riskViewerForUserQuery as jest.Mock<any>;
+const TX = { id: "tx" };
 
 const updateCall = () => {
   const call = mockQuery.mock.calls.find(([sql]) => String(sql).startsWith("UPDATE risks"));
   return call as [string, { replacements: Record<string, unknown> }];
 };
 
-/** The UPDATE ... RETURNING id answers with these rows. */
-const returning = (ids: number[]) =>
-  mockQuery.mockImplementation(async (sql: any) =>
-    String(sql).startsWith("UPDATE risks") ? ids.map((id) => ({ id })) : [],
-  );
+/** The locking read and the UPDATE both answer with rows for these ids. */
+const returning = (ids: number[]) => {
+  mockTransaction.mockImplementation(async (work: any) => work(TX));
+  mockQuery.mockImplementation(async (sql: any) => {
+    if (String(sql).startsWith("UPDATE risks")) {
+      return ids.map((id) => ({ id, risk_owner: 3, mitigation_status: "Completed" }));
+    }
+    if (String(sql).includes("FOR UPDATE")) {
+      return ids.map((id) => ({ id, risk_owner: 1, mitigation_status: "Not Started" }));
+    }
+    return [];
+  });
+};
 
 describe.each([
   ["agent_assign_risk_owner", { risk_id: 7, owner_user_id: 3 }],
@@ -59,6 +75,35 @@ describe.each([
 
     expect(mockViewer).toHaveBeenCalledWith(5, 4);
     expect(updateCall()[1].replacements).toMatchObject({ visibilityUserId: 5 });
+  });
+
+  it("reads the old values with the update's own filter and records the requester", async () => {
+    mockViewer.mockResolvedValue({ userId: 5, role: "Editor" });
+    await execute({ ...params, _userId: 9, _requesterId: 5 }, 4);
+
+    const [readSql, readOptions] = mockQuery.mock.calls.find(([sql]) =>
+      String(sql).includes("FOR UPDATE"),
+    ) as [string, any];
+    const [updateSql, updateOptions] = updateCall() as [string, any];
+    const whereOf = (sql: string) => sql.replace(/^[\s\S]*? WHERE /, "");
+    expect(whereOf(readSql).replace(" ORDER BY id FOR UPDATE", "")).toBe(
+      whereOf(updateSql).replace(/ RETURNING .*$/, ""),
+    );
+    expect(updateOptions.replacements).toMatchObject(readOptions.replacements);
+    expect([readOptions.transaction, updateOptions.transaction]).toEqual([TX, TX]);
+
+    const column = toolName === "agent_assign_risk_owner" ? "risk_owner" : "mitigation_status";
+    const [oldValue, newValue] = column === "risk_owner" ? [1, 3] : ["Not Started", "Completed"];
+    expect(recordUpdateChanges).toHaveBeenCalledTimes(1);
+    expect(recordUpdateChanges).toHaveBeenCalledWith(
+      "risk",
+      7,
+      expect.objectContaining({ [column]: oldValue }),
+      { [column]: newValue },
+      5,
+      4,
+      TX,
+    );
   });
 
   it("does not narrow the update for an Admin", async () => {
@@ -131,16 +176,15 @@ describe("agent_bulk_update_risk_status results", () => {
   });
 });
 
-describe("agent_create_risk approval status", () => {
+describe("agent_create_risk", () => {
   it("stores Not required, a valid approval status, with no approver", async () => {
     const riskUtils = jest.requireMock("../../../utils/risk.utils") as {
       createRiskQuery: jest.Mock<any>;
     };
-    riskUtils.createRiskQuery.mockResolvedValue({ id: 1, risk_name: "R" });
-    (sequelize.transaction as unknown as jest.Mock<any>).mockResolvedValue({
-      commit: jest.fn(),
-      rollback: jest.fn(),
-    });
+    const stored = { id: 1, risk_name: "R" };
+    riskUtils.createRiskQuery.mockResolvedValue({ ...stored, dataValues: stored });
+    const tx = { commit: jest.fn(), rollback: jest.fn() };
+    mockTransaction.mockResolvedValue(tx);
     mockViewer.mockResolvedValue({ userId: 9, role: "Editor" });
 
     await writeToolExecutors.get("agent_create_risk")!(
@@ -152,5 +196,6 @@ describe("agent_create_risk approval status", () => {
       risk_approval: null,
       approval_status: "Not required",
     });
+    expect(recordEntityCreation).toHaveBeenCalledWith("risk", 1, 9, 4, stored, tx, false);
   });
 });

@@ -3,19 +3,25 @@ jest.setTimeout(60000);
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { cleanupDatabase, createTestOrganization, createTestUser, seedFrameworks } from "./helpers";
-import { createTestTask } from "../factories";
+import { createTestProject, createTestRisk, createTestTask, linkRiskToProject } from "../factories";
 import { writeToolExecutors } from "../../advisor/confirmation/createWriteTool";
-// Importing the module registers its write tools with the executor map.
+// Importing the modules registers their write tools with the executor map.
 import "../../advisor/functions/taskFunctions";
+import "../../advisor/functions/riskFunctions";
 import { executeCreateTask } from "../../advisor/aiActions/createTask/execute";
 import { executeUpdateTask } from "../../advisor/aiActions/updateTask/execute";
 import { executeDeleteTask } from "../../advisor/aiActions/deleteTask/execute";
 import { executeCreateRisk } from "../../advisor/aiActions/createRisk/execute";
+import { executeUpdateRisk } from "../../advisor/aiActions/updateRisk/execute";
 import type { AiActionExecuteContext } from "../../advisor/aiActions/types";
+import { getFieldLabel } from "../../utils/changeHistory.base.utils";
+import { archiveRiskQuery, archiveRisksInBulkQuery } from "../../utils/risk.utils";
+import { SYSTEM_RISK_VIEWER } from "../../utils/riskVisibility.utils";
 
 /** Writes that used to leave no change history: each one names who asked for it. */
 
 const ADMIN_ROLE = 1;
+const EDITOR_ROLE = 3;
 
 interface HistoryRow {
   action: string;
@@ -279,6 +285,216 @@ describe("change history gaps", () => {
         field_name: "Title",
         changed_by_user_id: requester,
       });
+    });
+  });
+
+  describe("risks changed by the Advisor", () => {
+    const risks = (id: number) => historyOf("project_risk_change_history", "project_risk_id", id);
+    const updates = async (id: number) =>
+      (await risks(id)).filter((row) => row.action === "updated");
+    const label = (field: string) => getFieldLabel("risk", field);
+    let asked: { _userId: number; _requesterId: number };
+    let projectId: number;
+
+    beforeAll(async () => {
+      asked = { _userId: approver, _requesterId: requester };
+      projectId = await createTestProject(orgId, requester);
+    });
+
+    const newRisk = async (): Promise<number> =>
+      (
+        await run("agent_create_risk", {
+          risk_name: "Bias",
+          project_id: projectId,
+          category: "Legal risk",
+          deadline: "2027-03-01",
+          ...asked,
+        })
+      ).id;
+
+    it("records Advisor risk create, update, owner, status and delete under the person who asked", async () => {
+      const id = await newRisk();
+      // The unchanged severity and category must not show as changes.
+      await run("agent_update_risk", {
+        risk_id: id,
+        risk_name: "Bias in ranking",
+        severity: "Moderate",
+        category: "Legal risk",
+        ...asked,
+      });
+      await run("agent_assign_risk_owner", { risk_id: id, owner_user_id: approver, ...asked });
+      await run("agent_change_risk_status", { risk_id: id, status: "In Progress", ...asked });
+      await run("agent_delete_risk", { risk_id: id, ...asked });
+
+      const rows = await risks(id);
+      const created = rows.filter((r) => r.action === "created");
+      expect(created).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ field_name: label("risk_name"), new_value: "Bias" }),
+          expect.objectContaining({ field_name: label("severity"), new_value: "Moderate" }),
+        ]),
+      );
+      // Once per field: neither query records on its own as well.
+      expect(new Set(created.map((r) => r.field_name)).size).toBe(created.length);
+      expect(rows.filter((r) => r.action !== "created")).toEqual([
+        expect.objectContaining({
+          action: "updated",
+          field_name: label("risk_name"),
+          old_value: "Bias",
+          new_value: "Bias in ranking",
+        }),
+        expect.objectContaining({ action: "updated", field_name: label("risk_owner") }),
+        expect.objectContaining({
+          action: "updated",
+          field_name: label("mitigation_status"),
+          new_value: "In Progress",
+        }),
+        expect.objectContaining({ action: "deleted", field_name: "Risk" }),
+      ]);
+      expect(rows.every((r) => r.changed_by_user_id === requester && !r.changed_by_system)).toBe(
+        true,
+      );
+    });
+
+    it("bulk status: only risks that changed get a row", async () => {
+      // An Editor asks, since Admins see every risk.
+      const editor = await createTestUser(
+        orgId,
+        EDITOR_ROLE,
+        `history-editor-${Date.now()}@test.com`,
+        "Pw1!x",
+      );
+      const changing = await createTestRisk(orgId);
+      const same = await createTestRisk(orgId);
+      const hidden = await createTestRisk(orgId);
+      await linkRiskToProject(orgId, hidden, await createTestProject(orgId, approver));
+      await sequelize.query(
+        `UPDATE risks SET mitigation_status = CASE WHEN id = :same THEN 'Completed' ELSE 'Not Started' END::enum_projectrisks_mitigation_status
+          WHERE id IN (:ids)`,
+        { replacements: { same, ids: [changing, same, hidden] } },
+      );
+
+      const result = await run("agent_bulk_update_risk_status", {
+        risk_ids: [changing, same, hidden],
+        status: "Completed",
+        _userId: approver,
+        _requesterId: editor,
+      });
+
+      expect(result).toEqual({
+        updated_ids: [changing, same],
+        not_found_ids: [hidden],
+        mitigation_status: "Completed",
+        message: `2 risk(s) updated successfully. Not found: #${hidden}`,
+      });
+      expect(await risks(changing)).toEqual([
+        expect.objectContaining({
+          action: "updated",
+          field_name: label("mitigation_status"),
+          old_value: "Not Started",
+          new_value: "Completed",
+          changed_by_user_id: editor,
+        }),
+      ]);
+      expect(await risks(same)).toEqual([]);
+      expect(await risks(hidden)).toEqual([]);
+    });
+
+    it("records a risk change with no acting user as the system's", async () => {
+      const id = await createTestRisk(orgId);
+      await run("agent_change_risk_status", { risk_id: id, status: "Completed" });
+      await run("agent_delete_risk", { risk_id: id });
+      const system = { changed_by_user_id: null, changed_by_system: true };
+      expect(await risks(id)).toEqual([
+        expect.objectContaining({ action: "updated", ...system }),
+        expect.objectContaining({ action: "deleted", ...system }),
+      ]);
+    });
+
+    it("writes no row when the risk is of another organization", async () => {
+      const other = await seed();
+      const id = await createTestRisk(other.orgId);
+      for (const [tool, params] of [
+        ["agent_update_risk", { risk_name: "Taken" }],
+        ["agent_assign_risk_owner", { owner_user_id: requester }],
+        ["agent_change_risk_status", { status: "Completed" }],
+        ["agent_delete_risk", {}],
+      ] as const) {
+        await expect(run(tool, { risk_id: id, ...params, ...asked })).rejects.toThrow(
+          "Risk not found",
+        );
+      }
+      expect(await risks(id)).toEqual([]);
+    });
+
+    it("records an approved risk update under the requester", async () => {
+      const id = await newRisk();
+      // The unchanged category and deadline must not show as changes.
+      await sequelize.transaction((transaction) =>
+        executeUpdateRisk(
+          approved(
+            {
+              risk_id: id,
+              risk_name: "Renamed",
+              risk_category: ["Legal risk" as const],
+              deadline: "2027-03-01",
+            },
+            transaction,
+          ),
+        ),
+      );
+      expect(await updates(id)).toEqual([
+        expect.objectContaining({
+          field_name: label("risk_name"),
+          old_value: "Bias",
+          new_value: "Renamed",
+          changed_by_user_id: requester,
+        }),
+      ]);
+    });
+
+    it("records a system deletion when a risk is archived without a user", async () => {
+      const single = await createTestRisk(orgId);
+      const bulk = await createTestRisk(orgId);
+      await sequelize.transaction((transaction) =>
+        archiveRiskQuery(single, orgId, undefined, transaction, { viewer: SYSTEM_RISK_VIEWER }),
+      );
+      await sequelize.transaction((transaction) =>
+        archiveRisksInBulkQuery([bulk], orgId, undefined, transaction),
+      );
+      for (const id of [single, bulk]) {
+        expect(await risks(id)).toEqual([
+          expect.objectContaining({
+            action: "deleted",
+            changed_by_user_id: null,
+            changed_by_system: true,
+          }),
+        ]);
+      }
+    });
+
+    it("keeps an approved risk when its review task cannot be stored", async () => {
+      // Fits risks.risk_name; "Review: " makes it too long for tasks.title.
+      const riskName = "R".repeat(250);
+      const { entityId } = await sequelize.transaction((transaction) =>
+        executeCreateRisk(
+          approved(
+            {
+              risk_name: riskName,
+              risk_description: "Ranks some groups lower",
+              ai_lifecycle_phase: "Deployment & integration",
+              risk_category: ["Data privacy risk"],
+              impact: "Unfair outcomes",
+            },
+            transaction,
+          ),
+        ),
+      );
+      const stored = await sequelize.query(`SELECT risk_name FROM risks WHERE id = :entityId`, {
+        replacements: { entityId },
+        type: QueryTypes.SELECT,
+      });
+      expect(stored).toEqual([{ risk_name: riskName }]);
     });
   });
 });
