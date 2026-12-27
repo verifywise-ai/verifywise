@@ -112,8 +112,8 @@ export ANTHROPIC_MODEL="my-claude-endpoint"`,
       items: [
         { bold: 'Model list', text: 'Set `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1` to have Claude Code offer your endpoints in its model list. It only lists endpoints with "claude" or "anthropic" in their slug.' },
         { bold: 'Runs', text: 'The requests of one Claude Code session appear as one run in the log, together with its tool calls if you use the Agent Control hook. Set `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` to also see which sub-agent made a request.' },
-        { bold: 'What the guardrails read', text: 'The system prompt, the user\'s messages, tool results and text documents. The model\'s own earlier answers, tool definitions, images and PDF files are not scanned.' },
-        { bold: 'Not supported', text: 'Token counting (`/v1/messages/count_tokens`), MCP servers that the provider calls, code execution containers and the advisor tool. A request can be up to 10 MB.' },
+        { bold: 'What the guardrails read', text: 'The system prompt, the user\'s messages, tool results, search results and text documents. The model\'s own earlier answers, tool definitions, images and PDF files are not scanned.' },
+        { bold: 'Not supported', text: 'Token counting (`/v1/messages/count_tokens`), MCP servers that the provider calls, code execution, the advisor tool and files uploaded to the provider beforehand (send the content in the request instead). A request can be up to 10 MB.' },
       ],
     },
     {

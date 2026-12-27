@@ -42,6 +42,8 @@ logger = logging.getLogger("uvicorn")
 
 # Closing the connection to the provider must not hold up the accounting for longer
 CLOSE_SECONDS = 5
+# Faster than any Claude model writes
+MAX_TOKENS_PER_SECOND = 300
 
 
 class MessagesRoute(PromptRoute):
@@ -167,9 +169,9 @@ async def create_message(request: Request, body: MessagesRequest):
     )
     answer = await _send(call, scanned.with_system(endpoint.get("system_prompt")), params, request.headers, body.stream)
     if body.stream:
-        return _streamed(call, answer)
+        return _streamed(call, answer, params["max_tokens"])
 
-    usage = answer.get("usage") or {}
+    usage = messages_service.billed(answer.get("usage"))
     await call.settle(
         tokens=(prompt_tokens(usage), messages_service.output_tokens(usage)), cost=cost_of(call.endpoint, usage),
         model=answer.get("model"), answer=answer.get("content") or [], request_messages=log.request_messages,
@@ -255,7 +257,19 @@ async def _fallback(vk: dict, endpoint: dict) -> Optional[dict]:
     return fallback if usable else None
 
 
-def _streamed(call: _Call, provider_stream) -> proxy._AccountedStream:
+def _written_tokens(call: _Call, answer: StreamedAnswer, max_tokens: int) -> int:
+    """The output to charge for when the provider's last count never came. Of the
+    model's thinking the stream shows a part or nothing, so it counts as the most
+    that can have been written since the call began."""
+    written = max(
+        count_text_tokens(call.endpoint["model"], answer.written()), messages_service.output_tokens(answer.usage),
+    )
+    if not answer.thought:
+        return written
+    return max(written, min(max_tokens, int((time.time() - call.start_time) * MAX_TOKENS_PER_SECOND)))
+
+
+def _streamed(call: _Call, provider_stream, max_tokens: int) -> proxy._AccountedStream:
     """The provider's events as they come, and the accounting when they end."""
     answer = StreamedAnswer()
     started = False
@@ -263,12 +277,16 @@ def _streamed(call: _Call, provider_stream) -> proxy._AccountedStream:
     async def finish(client_left: bool) -> None:
         with suppress(Exception):
             await asyncio.wait_for(provider_stream.aclose(), CLOSE_SECONDS)
+        if answer.failed and not answer.begun:
+            await call.settle(status_code=answer.error_status, request_messages=call.log.request_messages)
+            return
         usage, extra = answer.usage, None
         if not answer.counted:
             # The last counts never came. The provider bills the prompt and what it wrote so far.
             extra = {"client_aborted": True} if client_left else {"cost_estimated": True}
-            written = await asyncio.to_thread(count_text_tokens, call.endpoint["model"], answer.written())
+            written = await asyncio.to_thread(_written_tokens, call, answer, max_tokens)
             usage = {**(usage if answer.begun else {"input_tokens": call.prompt_tokens}), "output_tokens": written}
+        usage = messages_service.billed(usage)
         await call.settle(
             tokens=(prompt_tokens(usage), messages_service.output_tokens(usage)), cost=cost_of(call.endpoint, usage),
             extra=extra, model=answer.model, answer=answer.blocks(), request_messages=call.log.request_messages,

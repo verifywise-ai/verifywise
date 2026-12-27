@@ -29,6 +29,7 @@ VERTEX = {
     **ENDPOINT, "model": "vertex_ai/claude-sonnet-4-5", "provider": "vertex_ai", "decrypted_key": "",
     "vertex": {"project": "p", "location": "us-east5", "credentials": None},
 }
+FILE = {"type": "document", "source": {"type": "file", "file_id": "file_1"}}
 USAGE = {"input_tokens": 10, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 1000, "output_tokens": 0}
 ANSWER = {
     "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-sonnet-4-5-20250929",
@@ -341,6 +342,11 @@ async def test_a_blocked_prompt_is_not_sent_and_holds_nothing(gateway, provider)
     ({"max_tokens": 10 ** 400}, 400, "max_tokens"),
     ({"mcp_servers": [{"url": "http://x"}]}, 400, "mcp_servers"),
     ({"container": "c_1"}, 400, "container"),
+    ({"tools": [{"type": "code_execution_20250825", "name": "code_execution"}]}, 400, "code execution"),
+    ({"messages": [{"role": "user", "content": [FILE]}]}, 400, "Files stored"),
+    ({"messages": [{"role": "user", "content": [{"type": "tool_result", "content": [FILE]}]}]}, 400, "Files stored"),
+    ({"messages": [{"role": "user", "content": [{"type": "container_upload", "file_id": "f"}]}]}, 400, "Files stored"),
+    ({"system": [FILE]}, 400, "Files stored"),
     ({"tools": [{"type": "advisor_20260301", "name": "advisor", "model": "x"}]}, 400, "Input tag 'advisor_20260301'"),
 ])
 async def test_refused_requests_say_why_in_the_formats_own_form(gateway, provider, fields, status, said):
@@ -385,17 +391,22 @@ async def test_provider_errors(gateway, provider, status, kind, answered, stream
     if answered == 502:
         assert response.json() == failure("api_error", "LLM provider request failed")
     else:
-        assert response.json() == failure(kind, "Why")
+        said = {429: "The LLM provider's rate limit was reached", 529: "The LLM provider is overloaded"}
+        assert response.json() == failure(kind, said.get(status, "Why"))
         assert response.headers["retry-after"] == "7"
     assert len(provider.requests) == 1  # no hidden retry
     [row] = gateway.rows
     assert (row["status_code"], row["cost_usd"]) == (answered, 0)
 
 
-async def test_an_empty_provider_account_is_not_the_callers_fault(gateway, provider):
-    provider.answers = [(400, failure("invalid_request_error", "Your credit balance is too low"), {})]
+@pytest.mark.parametrize("said", [
+    "Your credit balance is too low", "You have reached your specified API usage limits",
+    "This organization has been disabled",
+])
+async def test_trouble_with_the_provider_account_is_not_the_callers_fault(gateway, provider, said):
+    provider.answers = [(400, failure("invalid_request_error", said), {})]
     response = await gateway.post()
-    assert response.status_code == 502 and "credit" not in response.text
+    assert response.status_code == 502 and response.json() == failure("api_error", "LLM provider request failed")
 
 
 @pytest.mark.parametrize("stream", [False, True])
@@ -458,6 +469,38 @@ async def test_a_stream_that_breaks_off_ends_with_an_error(gateway, provider, mo
     [row] = gateway.rows
     assert row["metadata"]["cost_estimated"] and row["prompt_tokens"] == 1110
     assert 0 < row["completion_tokens"] < 5 and row["cost_usd"] > 0
+
+
+async def test_a_stream_refused_in_its_first_event_costs_nothing(gateway, provider):
+    provider.answers = [[event("error", error={"type": "overloaded_error", "message": "Busy"})]]
+    response = await gateway.post(stream=True)
+    assert response.content.count(b"event: error") == 1
+    [row] = gateway.rows
+    assert (row["cost_usd"], row["total_tokens"], row["status_code"]) == (0, 0, 529)
+
+
+@pytest.mark.parametrize("seconds, charged", [(2, 600), (3600, 5000)])
+async def test_thinking_that_was_not_counted_is_charged_by_time(gateway, provider, monkeypatch, seconds, charged):
+    thinking = event("content_block_start", index=0, content_block={"type": "thinking", "thinking": ""})
+    provider.answers = [[BEGIN, thinking, "cut"]]
+    real = time.time
+    monkeypatch.setattr(messages.time, "time", lambda: real() + (seconds if provider.requests else 0))
+    await gateway.post(stream=True, max_tokens=5000)
+    [row] = gateway.rows
+    assert charged <= row["completion_tokens"] <= min(5000, charged + 300)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_compacting_the_conversation_is_paid_for(gateway, provider, stream):
+    extra = {"iterations": [
+        {"type": "compaction", "input_tokens": 1000, "output_tokens": 100}, {"type": "message", "input_tokens": 10},
+    ]}
+    last = event("message_delta", delta={}, usage={"output_tokens": 20, **extra})
+    provider.answers = [[BEGIN, *TEXT, last, END[1]] if stream else {**ANSWER, "usage": {**ANSWER["usage"], **extra}}]
+    await gateway.post(stream=stream)
+    [row] = gateway.rows
+    assert (row["prompt_tokens"], row["completion_tokens"]) == (2110, 120)
+    assert row["cost_usd"] == pytest.approx(COST + (1000 * 3 + 100 * 15) / 1e6)
 
 
 async def _open(gateway, **fields):

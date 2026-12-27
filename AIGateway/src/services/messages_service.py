@@ -1,6 +1,7 @@
 """Calls to Claude models in Anthropic's Messages format, on an Anthropic or a
 Google Vertex AI key. LiteLLM sends them on without changing their format."""
 
+import re
 from typing import Any, Optional
 
 import litellm
@@ -15,6 +16,10 @@ from utils.vertex import VERTEX_PROVIDER, safe_error_text
 
 # What the provider says about the request itself, or asks the client to wait for
 _PASSED_ON = (400, 413, 429, 529)
+# Their own texts name the organization's provider account and its limits
+_FIXED_TEXTS = {429: "The LLM provider's rate limit was reached", 529: "The LLM provider is overloaded"}
+_ABOUT_THE_ACCOUNT = re.compile(r"credit balance|billing|usage limit|spend limit|organization|workspace|account", re.I)
+_PROMPT_COUNTS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
 
 class MessagesCallError(Exception):
@@ -87,18 +92,28 @@ def _failure(error: Exception, vertex: Optional[dict]) -> MessagesCallError:
     status = found[0] if found else getattr(error, "status_code", None)
     headers = getattr(error, "litellm_response_headers", None) or {}
     retry_after = headers.get("retry-after")
-    # The credit balance is that of the organization's provider account, not the caller's
-    if found and status in _PASSED_ON and "credit balance" not in found[1].lower():
+    if status == 429 or found and status in _FIXED_TEXTS:
+        return MessagesCallError(text, status, _FIXED_TEXTS[status], retry_after)
+    if found and status in _PASSED_ON and not _ABOUT_THE_ACCOUNT.search(found[1]):
         return MessagesCallError(text, status, found[1], retry_after)
-    if status == 429:
-        return MessagesCallError(text, 429, "The LLM provider's rate limit was reached", retry_after)
     return MessagesCallError(text)
+
+
+def billed(usage: Any) -> dict:
+    """The usage with what the provider bills but leaves out of its totals: the
+    passes that compact the conversation, listed in `iterations` only."""
+    usage = dict(usage) if isinstance(usage, dict) else {}
+    passes = usage.pop("iterations", None)
+    for one in passes if isinstance(passes, list) else []:
+        if isinstance(one, dict) and one.get("type") == "compaction":
+            for name in (*_PROMPT_COUNTS, "output_tokens"):
+                usage[name] = (whole_tokens(usage.get(name)) or 0) + (whole_tokens(one.get(name)) or 0)
+    return usage
 
 
 def prompt_tokens(usage: dict) -> int:
     """All tokens of the prompt; the format counts those from the cache apart."""
-    names = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
-    return sum(whole_tokens(usage.get(name)) or 0 for name in names)
+    return sum(whole_tokens(usage.get(name)) or 0 for name in _PROMPT_COUNTS)
 
 
 def output_tokens(usage: dict) -> int:

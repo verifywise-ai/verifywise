@@ -42,16 +42,16 @@ async def test_every_text_of_the_caller_is_scanned_and_put_back_in_its_place():
             {"type": "document", "title": "g", "context": "h", "source": {"type": "text", "media_type": "text/plain", "data": "i"}},
             {"type": "document", "source": {"type": "content", "content": [{"type": "text", "text": "j"}]}},
             {"type": "document", "source": {"type": "content", "content": "k"}},
-            {"type": "search_result", "title": "l", "source": "https://x", "content": [{"type": "text", "text": "m"}]},
+            {"type": "search_result", "title": "l", "source": "n", "new_field": "o", "content": [{"type": "text", "text": "m"}]},
         ),
     ]
     prompt = Prompt(system, sent)
     before = json.dumps([system, sent])
     scanned = await scan(prompt, _upper)
     after = json.dumps([scanned.system, scanned.messages])
-    for letter in "abcdefghijklm":
+    for letter in "abcdefghijklmno":
         assert f'"{letter.upper()}"' in after and f'"{letter}"' not in after
-    assert '"mine"' in after and "https://x" in after and IMAGE["source"]["data"] in after
+    assert '"mine"' in after and IMAGE["source"]["data"] in after
     assert json.dumps([system, sent]) == before
 
 

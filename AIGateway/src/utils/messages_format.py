@@ -22,6 +22,9 @@ _REFUSED_FIELDS = {
     "container": "a container can hold files of other users of the same provider key",
 }
 
+# What a block says about itself. Every other text in it is scanned, those the gateway does not know too.
+_NOT_TEXT = frozenset({"type", "id", "tool_use_id", "tool_name", "signature", "data", "encrypted_content"})
+
 MAX_DEPTH = 100  # of objects and lists within each other
 
 # An image costs at most about this many tokens
@@ -89,6 +92,17 @@ def check_request(body: dict) -> None:
             raise HTTPException(
                 status_code=400, detail=f"tools.{at}: Input tag '{kind}' is not supported by this gateway",
             )
+        if isinstance(kind, str) and kind.startswith("code_execution"):
+            raise HTTPException(status_code=400, detail=f"tools.{at}: code execution is not supported by this gateway")
+    for holder in ({"content": body.get("system")}, *(body.get("messages") or [])):
+        for block in _blocks(holder.get("content")):
+            source = block.get("source")
+            stored = isinstance(source, dict) and (source.get("type") == "file" or "file_id" in source)
+            if stored or block.get("type") == "container_upload":
+                # Whoever uploaded it, all keys of the provider account can name it, and the guardrails cannot read it
+                raise HTTPException(
+                    status_code=400, detail="Files stored at the provider are not supported. Send the content itself",
+                )
     thread = body.get("thread")
     if isinstance(thread, dict) and thread.get("type") == "continue":
         # The rest of the conversation is at the provider: not checked, counted or logged
@@ -114,8 +128,8 @@ def _texts(holder: dict) -> Iterator[tuple[dict, str]]:
     if isinstance(holder.get("content"), str):
         yield holder, "content"
     for block in _blocks(holder.get("content")):
-        for key in ("text", "content", "title", "context"):
-            if isinstance(block.get(key), str):
+        for key, value in block.items():
+            if isinstance(value, str) and key not in _NOT_TEXT:
                 yield block, key
         source = block.get("source")
         if isinstance(source, dict):
@@ -248,6 +262,8 @@ class StreamedAnswer:
     counted: bool = False    # the last usage arrived, with the exact output tokens
     completed: bool = False
     failed: bool = False     # the provider ended it with an error
+    error_status: int = 502
+    thought: bool = False    # the model thought; not all of that is in the stream
     _blocks: dict = field(default_factory=dict)
     _line: bytes = b""
 
@@ -270,6 +286,7 @@ class StreamedAnswer:
         elif kind == "content_block_start":
             block = dict(event["content_block"])
             self._blocks[event["index"]] = (block, [])
+            self.thought = self.thought or block.get("type") in ("thinking", "redacted_thinking")
         elif kind == "content_block_delta":
             delta = event["delta"]
             for key in ("text", "partial_json", "thinking"):
@@ -283,6 +300,7 @@ class StreamedAnswer:
             self.completed = True
         elif kind == "error":
             self.failed = True
+            self.error_status = _STATUS_OF_TYPE.get(event["error"].get("type"), 502)
 
     def _add_usage(self, usage: Any) -> None:
         if isinstance(usage, dict):
