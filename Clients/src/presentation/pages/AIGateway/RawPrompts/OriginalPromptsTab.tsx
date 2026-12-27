@@ -23,6 +23,7 @@ import {
   type OriginalPromptRow,
 } from "../../../../application/repository/rawPrompts.repository";
 import { apiServices } from "../../../../infrastructure/api/networkServices";
+import { fill } from "../../../../i18n/fill";
 import palette from "../../../themes/palette";
 import MCPTable from "../MCPTable";
 import { useCardSx } from "../shared";
@@ -92,6 +93,15 @@ export default function OriginalPromptsTab() {
     },
     retry: false,
   });
+
+  const endpointItems = (endpoints.data ?? []).map((e) => ({
+    _id: String(e.id),
+    name: e.display_name,
+  }));
+  // The endpoint in the URL can be deleted, or not in the list for another reason.
+  if (endpoint && !endpointItems.some((item) => item._id === endpoint)) {
+    endpointItems.push({ _id: endpoint, name: fill(t("Endpoint {id}"), { id: endpoint }) });
+  }
 
   const endpointName = (row: OriginalPromptRow) =>
     row.endpoint_name ?? (row.endpoint_id === null ? "—" : t("Endpoint deleted"));
@@ -193,10 +203,7 @@ export default function OriginalPromptsTab() {
             id="original-prompts-endpoint"
             label={t("Endpoint")}
             value={endpoint || ANY}
-            items={[
-              { _id: ANY, name: t("All endpoints") },
-              ...(endpoints.data ?? []).map((e) => ({ _id: String(e.id), name: e.display_name })),
-            ]}
+            items={[{ _id: ANY, name: t("All endpoints") }, ...endpointItems]}
             onChange={(e) =>
               setFilter("endpoint", e.target.value === ANY ? "" : String(e.target.value))
             }

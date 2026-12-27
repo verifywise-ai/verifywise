@@ -63,6 +63,8 @@ export const BASELINE_I18N_MODULES: readonly I18nModuleId[] = ["common", "change
  */
 const PREFIX_RULES: ReadonlyArray<{ prefix: string; modules: readonly I18nModuleId[] }> = [
   { prefix: "/ai-gateway/mcp", modules: ["aiGateway", "mcpServers"] },
+  // The run view shows prompts as the logs do.
+  { prefix: "/ai-gateway/mcp/runs", modules: ["aiGateway", "mcpServers", "rawPrompts"] },
   { prefix: "/ai-gateway", modules: ["aiGateway", "rawPrompts"] },
   { prefix: "/shadow-ai", modules: ["shadowAi"] },
   // The Copilot page shares its texts with the extension's settings page.

@@ -548,8 +548,9 @@ describe("Edit retention modal", () => {
 
     expect(
       await screen.findByText(
-        // Automatic deletion covers both log types, so both periods are named:
-        // the guardrail row's current 90 days and the spend row's 60 days.
+        // Automatic deletion covers guardrail logs, spend logs and original prompts.
+        // The originals have no period here, so the text names the guardrail row's
+        // current 90 days and the spend row's 60 days.
         "Guardrail logs older than 90 days and spend logs older than 60 days will be deleted permanently every day. Deleted logs cannot be restored.",
       ),
     ).toBeInTheDocument();

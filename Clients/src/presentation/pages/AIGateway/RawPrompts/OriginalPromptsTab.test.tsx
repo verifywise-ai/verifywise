@@ -1,11 +1,13 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useLocation } from "react-router";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 
 vi.mock("../../../../infrastructure/api/networkServices", () => ({
   apiServices: { get: vi.fn(), post: vi.fn() },
 }));
-vi.mock("../../../../application/hooks/useCan", () => ({ useCan: () => true }));
+vi.mock("../../../../application/hooks/useCan", () => ({
+  useCan: (key: string) => key === "gatewayRawPrompts.read",
+}));
 
 import { apiServices } from "../../../../infrastructure/api/networkServices";
 import OriginalPromptsTab from "./OriginalPromptsTab";
@@ -145,6 +147,44 @@ describe("OriginalPromptsTab", () => {
     fireEvent.click(await screen.findByRole("option", { name: "Blocked" }));
 
     expect(seenSearch).toHaveBeenLastCalledWith("?tab=originals&outcome=blocked");
+  });
+
+  it("shows an endpoint of the URL that is not in the list by its id", async () => {
+    render("/ai-gateway/logs?tab=originals&endpoint=77");
+    await screen.findByText("ci-bot");
+
+    expect(screen.getAllByRole("combobox")[0]).toHaveTextContent("Endpoint 77");
+  });
+
+  it("shows an endpoint of the URL by its name", async () => {
+    render("/ai-gateway/logs?tab=originals&endpoint=3");
+
+    await waitFor(() =>
+      expect(screen.getAllByRole("combobox")[0]).toHaveTextContent("support-faq"),
+    );
+  });
+
+  it("does not list a late answer for an earlier filter", async () => {
+    let answerAll: (value: unknown) => void = () => {};
+    const answered = get.getMockImplementation() as (url: string, params: any) => unknown;
+    get.mockImplementation((url: string, params: any) => {
+      if (url !== "/ai-gateway/raw-prompts") return answered(url, params);
+      if (!params.outcome) return new Promise((resolve) => (answerAll = resolve));
+      return Promise.resolve({
+        data: {
+          data: { rows: [row(4, { user_name: "Blocked caller" })], next_before_id: null },
+        },
+      });
+    });
+    render();
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[1]);
+    fireEvent.click(await screen.findByRole("option", { name: "Blocked" }));
+    await screen.findByText("Blocked caller");
+
+    await act(async () => answerAll({ data: { data: pages.first } }));
+
+    expect(screen.getByText("Blocked caller")).toBeInTheDocument();
+    expect(screen.queryByText("ci-bot")).toBeNull();
   });
 
   it("says that nothing matches, or that nothing is stored", async () => {

@@ -348,17 +348,17 @@ export default function LogsPage() {
     if (activeLogTab === "requests") loadLogs(page, rowsPerPage);
   }, [page, rowsPerPage, loadLogs, activeLogTab]);
 
-  // Auto-refresh: only restarts when toggled, reads page/rpp from refs
+  // Auto-refresh, on the request log only: reads page/rpp from refs
   const loadLogsRef = useRef(loadLogs);
   loadLogsRef.current = loadLogs;
 
   useEffect(() => {
-    if (!autoRefresh) return;
+    if (!autoRefresh || activeLogTab !== "requests") return;
     const id = setInterval(() => {
       loadLogsRef.current(pageRef.current, rowsPerPageRef.current);
     }, AUTO_REFRESH_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [autoRefresh]);
+  }, [autoRefresh, activeLogTab]);
 
   const handleChangePage = (_: unknown, newPage: number) => {
     setPage(newPage);
@@ -393,7 +393,7 @@ export default function LogsPage() {
       helpArticlePath="ai-gateway/logs"
       actionButton={
         <Stack direction="row" gap="8px" alignItems="center">
-          {activeLogTab !== "originals" && (
+          {activeLogTab === "requests" && (
             <Stack direction="row" alignItems="center" gap="6px">
               <Toggle
                 checked={autoRefresh}

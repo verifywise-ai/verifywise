@@ -19,13 +19,27 @@ const MESSAGES: Record<string, string> = {
   invalid_filter: "One of the filters is not valid.",
 };
 
-/** The English message, to be passed through t(). `otherwise` covers answers without a code. */
-export function originalPromptError(error: unknown, otherwise: string): string {
+/** The server's refusal for a missing permission, as it translates it (en, de, fr). */
+const PERMISSION_REFUSALS = ["Access denied", "Zugriff verweigert", "Accès refusé"];
+
+/**
+ * The English message, to be passed through t(). `otherwise` covers answers
+ * without a code. A prompt that `wasListed` was stored, so when it is missing it
+ * has been removed since.
+ */
+export function originalPromptError(error: unknown, otherwise: string, wasListed = false): string {
   const { status, response } = error as {
     status?: number;
-    response?: { data?: { code?: string }; error?: { code?: string } };
+    response?: { data?: string | { code?: string }; error?: string | { code?: string } };
   };
-  // A 4xx carries its code in `data`, a 5xx in `error`. A lost permission has none.
-  if (status === 403) return "You do not have permission to read original prompts.";
-  return MESSAGES[response?.data?.code ?? response?.error?.code ?? ""] ?? otherwise;
+  // A 4xx carries its code in `data`, a 5xx in `error`. A refusal has only its
+  // text there, and other checks, such as the one for the CSRF token, answer 403 too.
+  const detail = response?.data ?? response?.error;
+  if (typeof detail !== "object" || detail === null) {
+    return status === 403 && PERMISSION_REFUSALS.includes(detail ?? "")
+      ? "You do not have permission to read original prompts."
+      : otherwise;
+  }
+  if (wasListed && detail.code === "not_stored") return "This original is no longer stored.";
+  return MESSAGES[detail.code ?? ""] ?? otherwise;
 }

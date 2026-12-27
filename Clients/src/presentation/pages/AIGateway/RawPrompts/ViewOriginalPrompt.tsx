@@ -5,11 +5,19 @@
  * in the product. So one click makes one request, from the click itself, and the
  * text lives in the state of OriginalPromptViewer and nowhere else.
  */
-import { createContext, useContext, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Box, Stack, Typography } from "@mui/material";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import StandardModal from "../../../components/Modals/StandardModal";
 import CustomizableSkeleton from "../../../components/Skeletons";
+import { useAuth } from "../../../../application/hooks/useAuth";
 import { useCan } from "../../../../application/hooks/useCan";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
@@ -54,7 +62,7 @@ function PromptText({ prompt }: { prompt: OriginalPrompt }) {
             {t("Files were left out of the stored copy because the request was too large:")}
           </Typography>
           {omitted.map((file, i) => (
-            <Typography key={i} sx={textSx}>
+            <Typography key={i} sx={textSx} translate="no" data-vw-no-translate="true">
               {fill(t("{type}, {size} bytes"), {
                 type: file.type,
                 size: file.size.toLocaleString("en-US"),
@@ -79,9 +87,16 @@ function PromptText({ prompt }: { prompt: OriginalPrompt }) {
 /**
  * Holds the one prompt that is open, for the ViewOriginalPrompt buttons below
  * it. Unmounting drops the text, so give it a key that changes with the tab.
+ * Another user or organization, or the end of the session, drops it too.
  */
 export function OriginalPromptViewer({ children }: { children: ReactNode }) {
+  const { userId, organizationId } = useAuth();
+  return <Viewer key={`${userId}-${organizationId}`}>{children}</Viewer>;
+}
+
+function Viewer({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
+  const canRead = useCan("gatewayRawPrompts.read");
   const formatDate = useFormattedDate();
   const [viewing, setViewing] = useState<Viewing | null>(null);
   // The number of the dialog that is open, 0 for none. An answer for another
@@ -100,7 +115,11 @@ export function OriginalPromptViewer({ children }: { children: ReactNode }) {
       },
       (error) => {
         if (open.current !== mine) return;
-        const message = originalPromptError(error, "The original could not be opened.");
+        const message = originalPromptError(
+          error,
+          "The original could not be opened.",
+          logId === undefined,
+        );
         setViewing({ status: "error", message });
       },
     );
@@ -110,6 +129,12 @@ export function OriginalPromptViewer({ children }: { children: ReactNode }) {
     open.current = 0;
     setViewing(null);
   };
+
+  // Drops the text, and an answer under way, with the permission, before the
+  // browser paints. Neither is there if the permission returns.
+  useLayoutEffect(() => {
+    if (!canRead) close();
+  }, [canRead]);
 
   const describe = () => {
     if (viewing?.status === "error") return t("The prompt was not opened.");

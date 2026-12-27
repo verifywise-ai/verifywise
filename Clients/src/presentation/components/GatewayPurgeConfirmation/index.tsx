@@ -18,8 +18,9 @@ export interface GatewayRetentionState {
 /**
  * Whether saving `next` over `current` deletes logs permanently and so needs
  * the user's go-ahead: turning automatic deletion on, or shortening either
- * period while it stays on. Automatic deletion covers both log types, so a
- * change to either period counts.
+ * period while it stays on. Automatic deletion covers guardrail logs,
+ * spend logs and original prompts; the period of the originals is not saved
+ * together with these two, and EditRetentionModal confirms a change to it.
  */
 export function needsGatewayPurgeConfirmation(
   current: GatewayRetentionState,
@@ -30,7 +31,7 @@ export function needsGatewayPurgeConfirmation(
   return next.guardrailDays < current.guardrailDays || next.spendDays < current.spendDays;
 }
 
-/** The confirmation text, naming both periods that will apply. */
+/** The confirmation text, naming every period that will apply. */
 export function GatewayPurgeWarning({
   guardrailDays,
   spendDays,

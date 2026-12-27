@@ -129,6 +129,11 @@ export const de: Record<string, string> = {
     "Dies ist nicht die Referenz eines originalen Prompts.",
   "The id of this log row is not valid.": "Die ID dieser Protokollzeile ist ungültig.",
   "One of the filters is not valid.": "Einer der Filter ist ungültig.",
+  "This original is no longer stored.": "Dieses Original ist nicht mehr gespeichert.",
+  "Endpoint {id}": "Endpunkt {id}",
+  "{type}, {size} bytes, not shown": "{type}, {size} Byte, nicht angezeigt",
+  "First {shown} of {total} characters": "Erste {shown} von {total} Zeichen",
+  "Show more": "Mehr anzeigen",
 };
 
 export const fr: Record<string, string> = {
@@ -256,6 +261,11 @@ export const fr: Record<string, string> = {
   "The id of this log row is not valid.":
     "L'identifiant de cette ligne du journal n'est pas valide.",
   "One of the filters is not valid.": "L'un des filtres n'est pas valide.",
+  "This original is no longer stored.": "Cet original n'est plus conservé.",
+  "Endpoint {id}": "Point de terminaison {id}",
+  "{type}, {size} bytes, not shown": "{type}, {size} octets, non affiché",
+  "First {shown} of {total} characters": "{shown} premiers caractères sur {total}",
+  "Show more": "Afficher plus",
 };
 
 export const es: Record<string, string> = {
@@ -384,4 +394,9 @@ export const es: Record<string, string> = {
   "The id of this log row is not valid.":
     "El identificador de esta fila del registro no es válido.",
   "One of the filters is not valid.": "Uno de los filtros no es válido.",
+  "This original is no longer stored.": "Este original ya no está guardado.",
+  "Endpoint {id}": "Endpoint {id}",
+  "{type}, {size} bytes, not shown": "{type}, {size} bytes, no se muestra",
+  "First {shown} of {total} characters": "Primeros {shown} de {total} caracteres",
+  "Show more": "Mostrar más",
 };

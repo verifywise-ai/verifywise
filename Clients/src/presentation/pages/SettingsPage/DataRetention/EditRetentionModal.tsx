@@ -53,7 +53,7 @@ const SHADOW_AI_FIELDS = {
 
 interface EditRetentionModalProps {
   row: RetentionRow;
-  /** Every row on the page; the gateway confirmation names the other log type's period. */
+  /** Every row on the page; the gateway confirmation names the other periods. */
   rows: RetentionRow[];
   onClose: () => void;
 }
@@ -83,8 +83,9 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
   const saveCopilotSettings = useSaveCopilotUsageSettings();
 
   const [value, setValue] = useState(initialValue(row));
-  // One switch covers all AI Gateway log types. The originals' own row says "no"
-  // while they have no period, so it is read from the guardrail row.
+  // One switch covers guardrail logs, spend logs and original prompts. The
+  // originals' own row says "no" while they have no period, so it is read from
+  // the guardrail row.
   const [autoDelete, setAutoDelete] = useState(
     (row.key === "ai_gateway_raw_prompts"
       ? rows.find((r) => r.key === "ai_gateway_guardrail_logs")
