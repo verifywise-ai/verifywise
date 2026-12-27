@@ -74,7 +74,10 @@ that run on that device. Users cannot turn it off there.
      "env": {
        "VW_GATEWAY_URL": "https://your-verifywise-host",
        "VW_AGENT_KEY": "sk-mcp-...",
-       "VW_FAIL_MODE": "closed"
+       "VW_FAIL_MODE": "closed",
+       "VW_TIMEOUT": "3",
+       "VW_APPROVAL_WAIT": "120",
+       "VW_APPROVAL_FAIL_MODE": "closed"
      },
      "hooks": {
        "PreToolUse": [
@@ -92,13 +95,19 @@ that run on that device. Users cannot turn it off there.
 
 3. Check it on one device before you deploy it to others. Quit and reopen Claude Desktop, start a new
    task and ask for a shell command that one of your guardrail rules blocks. The command must not run,
-   and the call must be in the audit log. Do the same in a Code session.
+   and the call must be in the audit log. Do the same in a Code session. Then set
+   `VW_APPROVAL_FAIL_MODE=open` in the user's own Claude Code settings, and check that a call nobody
+   approves is still blocked.
 
 Things to know:
 
 - **Tool name.** In tasks and chats the shell tool is called `mcp__workspace__bash`. Keep `Bash` in the
   matcher, and leave out `if` conditions that name a shell command. Write tool names in VerifyWise,
   for example in approval rules, as they appear in the audit log.
+- **All options.** Keep every `VW_` option in the managed `env`, also those that have their default
+  value. The script reads them from its environment, where a user could set one that is left out.
+- **What it covers.** The script runs as the user who is signed in. It checks what the agent does, and
+  is no protection from a user who changes their own device.
 - **The key.** Everyone who can read the managed settings can read the agent key in them. Use a
   separate agent key for each device or group of devices, so that you can revoke it alone.
 - **`parentSettingsBehavior`.** Without `"merge"`, a device's first managed settings can replace the
