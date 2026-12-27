@@ -2,7 +2,7 @@
 
 ## Overview
 
-The Activity tab of a record reads its change history table. `Servers/config/changeHistory.config.ts` names the table, the tracked fields, their labels and their formatters for each entity type. Only fields listed in `fieldsToTrack` are compared on create and update.
+The Activity tab of a record reads its change history table. `Servers/config/changeHistory.config.ts` names the table, the tracked fields, their labels and their formatters for each entity type. Only fields listed in `fieldsToTrack` are compared on create and update. Datasets are the exception: `trackDatasetChanges` has its own list.
 
 The helpers are in `Servers/utils/changeHistory.base.utils.ts`.
 
@@ -25,13 +25,13 @@ Datasets have their own helpers in `Servers/utils/datasetChangeHistory.utils.ts`
 | Source of the change | Actor |
 |----------------------|-------|
 | A signed-in user | That user |
-| A new Advisor tool | The person who asked, not the approver: `actingRequesterId(params)` from `advisor/functions/actingRequester.ts` |
+| An Advisor tool that creates, edits, deletes or restores a record | The person who asked, not the approver: `actingRequesterId(params)` from `advisor/functions/actingRequester.ts` |
 | An approved Advisor action | `ctx.requesterId` |
 | No user (a job or an integration) | The system: `changed_by_user_id` is NULL and `changed_by_system` is true |
 
 Never record user id 0.
 
-For a system change, pass `undefined` as the actor of `recordUpdateChanges`. The create, delete and restore helpers take the actor and a separate flag: `(..., actor ?? null, organizationId, ..., transaction, actor === undefined)`.
+For a system change, pass `undefined` as the actor of `recordUpdateChanges`. The create, delete and restore helpers take the actor and a separate flag: `(..., actor ?? null, organizationId, ..., transaction, actor === undefined)`. `recordEntityCreationBulk` and `recordFieldChangesBulk` take a user only.
 
 ## Updates
 
@@ -44,17 +44,17 @@ For a system change, pass `undefined` as the actor of `recordUpdateChanges`. The
 
 `recordUpdateChanges` is best effort: it writes in a savepoint, logs the error and lets the change go through.
 
-The other helpers throw, so the change rolls back with them. This covers creates, deletes, restores, bulk changes and the updates that call `recordMultipleFieldChanges`. A caller can make a write best effort by wrapping it in `runInSavepoint` and catching the error, as policy deletion does.
+The other helpers throw. When they run on the change's transaction and the caller does not catch the error, the change rolls back. A caller can make a write best effort by catching the error, inside `runInSavepoint` if it is on a transaction, as policy deletion does.
 
 ## Audit ledger
 
 The helpers in `changeHistory.base.utils.ts` also append each entry to the audit ledger. The ledger is append-only, so the append waits for the commit (`transaction.afterCommit`).
 
-- A nested Sequelize transaction runs its `afterCommit` hooks when its savepoint is released, before the outer transaction commits. Inside one, pass the outermost transaction (follow `transaction.parent`), as `euAiActOrganization.utils.ts` does.
-- A rollback to a savepoint does not remove a hook that is already registered. `recordUpdateChanges` registers its appends only after every row is written.
+- A nested Sequelize transaction runs its `afterCommit` hooks when it is committed, before the outer transaction commits. Inside one, pass the outermost transaction (follow `transaction.parent`), as `euAiActOrganization.utils.ts` does.
+- A rollback to a savepoint does not remove a hook that is already registered. On a transaction, the helpers register their appends only after every row of the call is written, so a call that fails partway leaves no ledger entry.
 
 ## What is not recorded
 
 - Demo data (`recordHistory: false`, and the seeders).
-- Task assignees and links between records.
+- Task assignees, and links held in their own link tables, such as task links. A link stored in a tracked field (vendor use cases, a model risk's model) and evidence added to or removed from a model are recorded.
 - Internal stamps, such as `last_updated`, evidence freshness flags and reminder dates.
