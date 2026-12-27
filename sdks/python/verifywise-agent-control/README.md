@@ -10,10 +10,10 @@ The package is installed from the VerifyWise GitHub repository. It is not on PyP
 
 ```bash
 # Core only (plain Python, @governed decorator)
-pip install "verifywise-agent-control @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.1.0#subdirectory=sdks/python/verifywise-agent-control"
+pip install "verifywise-agent-control @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.2.0#subdirectory=sdks/python/verifywise-agent-control"
 
 # With the LangChain adapter
-pip install "verifywise-agent-control[langchain] @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.1.0#subdirectory=sdks/python/verifywise-agent-control"
+pip install "verifywise-agent-control[langchain] @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.2.0#subdirectory=sdks/python/verifywise-agent-control"
 ```
 
 The extras are `langchain`, `crewai`, `agent-framework` (installs `agent-framework-core`) and `all`.
@@ -80,7 +80,7 @@ All log lines use the logger `verifywise_agent_control`. Text from outside the S
 Tool calls are grouped into runs. The run id is chosen in this order:
 
 1. An explicit `with vw_session("my-run-id"):` block
-2. The framework's own id, when there is one: LangGraph `thread_id`, a new id per CrewAI kickoff, or the Agent Framework `AgentSession.session_id`
+2. The framework's own id, when there is one: LangGraph `thread_id`, a new id per CrewAI kickoff, the Agent Framework `AgentSession.session_id`, or the ADK session id for a `@governed` tool that takes a `ToolContext`
 3. A new id per agent invocation (LangChain), or the client's own id (`@governed`, Agent Framework runs without a session, CrewAI agents used outside a crew)
 
 If your model calls also go through the VerifyWise AI Gateway, send the same id as the `x-vw-agent-run-id` header on them so model calls and tool calls appear in one run:
@@ -189,6 +189,27 @@ safe_tool = govern_tool(existing_function, name="existing_tool")
 
 The gateway gets every argument the function runs with, by parameter name, including parameters left at their default (`run_sql("select 1")` on `def run_sql(query, database="prod")` sends `{"query": "select 1", "database": "prod"}`). `@governed` works on methods too: instance methods, class methods and static methods, placed above or below `@classmethod` / `@staticmethod`. The `self` or `cls` argument is not sent, since it is the object the method belongs to, not tool input.
 
+### Google ADK
+
+Decorate the functions you pass to an ADK agent as tools:
+
+```python
+from google.adk.agents import LlmAgent
+from google.adk.tools import ToolContext
+from verifywise_agent_control import governed
+
+@governed
+async def refund_order(order_id: str, tool_context: ToolContext) -> dict:
+    """Refund an order."""
+    ...
+
+agent = LlmAgent(name="support_agent", model=model, tools=[refund_order])
+```
+
+ADK still gets the same tool declaration. The `ToolContext` that ADK passes is given to the function but not sent to the gateway, since it is not tool input; it is recognised by its class, so a plain value in a parameter of that name is still checked. Its session id becomes the run id, unless the call runs inside `vw_session`. A tool without a `ToolContext` uses the client's own id, so give every tool one, or run the agent inside `vw_session(session.id)`.
+
+### Refusals and async functions
+
 A refused call returns the refusal text instead of running the function. Async functions are supported, and so are objects whose `__call__` is `async def`; pass an `AsyncAgentControlClient` as `client=` for them, or let the SDK build one from the environment. A regular function that returns a coroutine (or other awaitable) instead of a result raises `TypeError`, because the call would otherwise never run; make it `async def`.
 
 One `AsyncAgentControlClient` can be shared across event loops and threads (for example several `asyncio.run()` calls): it keeps one connection pool per running loop, closes a loop's pool when `asyncio.run` shuts that loop down, and `aclose()` closes all of them.
@@ -203,6 +224,7 @@ One `AsyncAgentControlClient` can be shared across event loops and threads (for 
 | langchain-core | 1.6.10 |
 | crewai | 1.15.28 |
 | agent-framework-core | 1.21.0 |
+| google-adk (for `@governed` tools) | 2.17.1 |
 
 All three frameworks install together in one environment (`pip install -e ".[all,dev]"` resolves on Python 3.10 and 3.12). CrewAI itself requires Python 3.10 to 3.13.
 

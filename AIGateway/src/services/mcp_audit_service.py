@@ -44,6 +44,7 @@ async def log_tool_call(
     events: Optional[list] = None,
     matched_rule_id: Optional[int] = None,
     matched_rule_name: Optional[str] = None,
+    agent_run_id: Optional[str] = None,
 ) -> Optional[int]:
     """Insert an MCP audit log entry. Fire-and-forget with error catch.
     Returns the new row's id, or None when the insert failed.
@@ -51,6 +52,8 @@ async def log_tool_call(
     matched_rule_id / matched_rule_name record which guardrail or require_approval
     rule produced a block / approval decision (decision provenance), so the
     Activity log can show *why* a tool call was stopped.
+
+    agent_run_id is the run the call is grouped under; the session id when omitted.
     """
     try:
         # Truncate result_summary to 500 chars
@@ -87,7 +90,7 @@ async def log_tool_call(
                     "metadata": json.dumps(metadata or {}),
                     "tool_use_id": tool_use_id,
                     "events": json.dumps(events or []),
-                    "agent_run_id": session_id,
+                    "agent_run_id": agent_run_id or session_id,
                     "matched_rule_id": matched_rule_id,
                     "matched_rule_name": matched_rule_name,
                 },

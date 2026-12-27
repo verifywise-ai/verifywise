@@ -147,6 +147,23 @@ class TestHandshake:
         assert json.loads(response.body)["result"]["content"][0]["text"] == "3 tables"
         assert handler_fakes.audits[-1]["result_status"] == "success"
 
+    @pytest.mark.parametrize("extra, run_id", [
+        ({"x-vw-agent-run-id": "run-1"}, "run-1"),
+        ({"x-litellm-session-id": "run-2"}, "run-2"),
+        ({}, "gw-1"),
+    ])
+    async def test_a_tool_call_joins_the_run_the_agent_names(self, handler_fakes, redis_down, extra, run_id):
+        async def ok(**kwargs):
+            return {"content": []}, None
+
+        handler_fakes.forward = ok
+        await proxy.mcp_jsonrpc(
+            _request(_rpc("tools/call", {"name": "search", "arguments": {}}), {"mcp-session-id": "gw-1", **extra})
+        )
+
+        audit = handler_fakes.audits[-1]
+        assert (audit["session_id"], audit["agent_run_id"]) == ("gw-1", run_id)
+
     @pytest.mark.parametrize("method", ["notifications/initialized", "notifications/cancelled"])
     async def test_notifications_get_202_and_no_body(self, handler_fakes, method):
         response = await proxy.mcp_jsonrpc(_request(_rpc(method, {}, id=None)))

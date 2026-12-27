@@ -46,6 +46,7 @@ from services.cost_service import (
     tool_definitions, whole_tokens,
 )
 from services.llm_service import chat_completion, embedding, is_provider_timeout, stream_chat_completion
+from utils.agent_run_id import extract_run_id
 from utils.vertex import VertexRequestError, check_embedding_input, check_messages
 
 logger = logging.getLogger("uvicorn")
@@ -335,17 +336,6 @@ async def _extract_virtual_key(request: Request) -> dict:
         raise HTTPException(status_code=401, detail=str(e))
 
 
-def _extract_run_id(request: Request) -> Optional[str]:
-    """Read the agent run/session id. Canonical header `x-vw-agent-run-id` wins;
-    `x-session-id` and `helicone-session-id` are accepted aliases (intentional, so
-    agents already instrumented for Helicone/LangSmith correlate without changes)."""
-    for h in ("x-vw-agent-run-id", "x-session-id", "helicone-session-id"):
-        v = request.headers.get(h)
-        if v:
-            return v.strip()
-    return None
-
-
 # ─── Chat Completions ────────────────────────────────────────────────────────
 
 @router.post("/v1/chat/completions")
@@ -354,7 +344,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
     vk = await _extract_virtual_key(request)
     vk["call_tags"] = _call_tags(vk, body)
     org_id = vk["organization_id"]
-    agent_run_id = _extract_run_id(request)
+    agent_run_id = extract_run_id(request)
     endpoint_slug = body.model  # "model" field is the endpoint slug
 
     # Conversation capture is gated on org-level guardrail settings, not the
@@ -909,7 +899,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
     vk = await _extract_virtual_key(request)
     vk["call_tags"] = _call_tags(vk, body)
     org_id = vk["organization_id"]
-    agent_run_id = _extract_run_id(request)
+    agent_run_id = extract_run_id(request)
     endpoint_slug = body.model
 
     try:

@@ -6,7 +6,9 @@ gateway first; a refused call returns the refusal text instead of running.
 The gateway sees every argument the function runs with, defaults included.
 On methods (instance, class or static, with ``@governed`` above or below
 ``@classmethod`` / ``@staticmethod``) the ``self`` / ``cls`` argument is left
-out: it is the object the method belongs to, not tool input.
+out: it is the object the method belongs to, not tool input. The context object
+Google ADK passes to a tool (``ToolContext``) is left out for the same reason,
+and its session id becomes the run id.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from typing import Any, TypeVar, overload
 
 from ._core import arun_governed, default_async_client, default_client, run_governed
 from .client import AgentControlClient, AsyncAgentControlClient
+from .session import current_session_id
 
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -65,6 +68,32 @@ def _receiver(
     return first if bound_first or _belongs_to_owner(first, args[0], owner) else None
 
 
+def _is_adk_context(value: Any) -> bool:
+    """True for the context object Google ADK passes to a tool.
+
+    Recognised by the object's class, never by the parameter's name: ADK makes
+    this object itself, and a model can only send JSON values, so leaving it out
+    can't hide anything the model sent. ADK is not imported.
+    """
+    return any(
+        k.__name__ == "ReadonlyContext" and k.__module__.startswith("google.adk.")
+        for k in type(value).__mro__
+    )
+
+
+def _run_id(args: tuple, kwargs: dict) -> str | None:
+    """The run id for a call: ``vw_session``, else the ADK session id, else None
+    (the client's own id)."""
+    explicit = current_session_id()
+    if explicit:
+        return explicit
+    for value in (*args, *kwargs.values()):
+        if _is_adk_context(value):
+            session_id = getattr(getattr(value, "session", None), "id", None)
+            return session_id if isinstance(session_id, str) and session_id else None
+    return None
+
+
 def _call_arguments(
     signature: inspect.Signature | None,
     args: tuple,
@@ -74,7 +103,8 @@ def _call_arguments(
     owner: tuple[str | None, str] | None = None,
 ) -> dict[str, Any]:
     """The call's arguments by parameter name, defaults applied and
-    ``**kwargs`` merged in, without the ``self`` / ``cls`` receiver.
+    ``**kwargs`` merged in, without the ``self`` / ``cls`` receiver and the
+    Google ADK context.
 
     ``bound_first``: the first positional argument is always the receiver (a
     function wrapped from a ``classmethod``).
@@ -90,7 +120,7 @@ def _call_arguments(
             bound.apply_defaults()
             out: dict[str, Any] = {}
             for name, value in bound.arguments.items():
-                if name == receiver:
+                if name == receiver or _is_adk_context(value):
                     continue
                 kind = signature.parameters[name].kind
                 if kind is inspect.Parameter.VAR_KEYWORD:
@@ -147,6 +177,7 @@ def _wrap_function(
                 client or default_async_client(),
                 tool_name=tool_name,
                 arguments=arguments(args, kwargs),
+                session_id=_run_id(args, kwargs),
                 execute=lambda: fn(*args, **kwargs),
             )
 
@@ -161,6 +192,7 @@ def _wrap_function(
             client or default_client(),
             tool_name=tool_name,
             arguments=arguments(args, kwargs),
+            session_id=_run_id(args, kwargs),
             execute=lambda: fn(*args, **kwargs),
         )
 

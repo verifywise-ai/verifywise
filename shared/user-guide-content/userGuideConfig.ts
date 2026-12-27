@@ -843,7 +843,7 @@ export const collections: Collection[] = [
     description: 'Build on VerifyWise. The guide covers Agent Control (connect any terminal agent and govern its tool calls) and the platform REST API for reading and writing your governance data. More developer topics are coming.',
     icon: 'Plug',
     tab: 'developers',
-    articleCount: 14,
+    articleCount: 15,
     articles: [
       {
         id: 'overview',
@@ -880,6 +880,13 @@ export const collections: Collection[] = [
         navGroup: 'Agent Control',
         description: 'Govern the tool calls of LangChain, CrewAI, Microsoft Agent Framework or plain Python agents with the Python package.',
         keywords: ['developer', 'python', 'sdk', 'package', 'pip', 'langchain', 'crewai', 'agent framework', 'microsoft', 'middleware', 'decorator', 'governed', 'integration'],
+      },
+      {
+        id: 'connect-google-adk',
+        title: 'Connect Google ADK agents',
+        navGroup: 'Agent Control',
+        description: 'Govern the function tools, MCP tools and model calls of agents built with the Google Agent Development Kit.',
+        keywords: ['developer', 'python', 'google', 'adk', 'agent development kit', 'agent engine', 'agent runtime', 'vertex', 'gemini', 'mcptoolset', 'litellm', 'toolcontext', 'governed', 'integration'],
       },
       {
         id: 'governing-tool-calls',

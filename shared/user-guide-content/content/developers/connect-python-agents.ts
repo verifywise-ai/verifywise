@@ -7,7 +7,7 @@ export const connectPythonAgentsContent: ArticleContent = {
     { type: 'paragraph', text: 'The package behaves the same way as the bundled hook script used for Claude Code and Cursor. It reads the same environment variables, uses the same defaults and calls the same endpoints, so guardrail rules and approval rules apply. The agent key\'s allowed and blocked tool lists apply too when the key has "Also apply tool lists to native tool calls" turned on on the Agent keys page.' },
     { type: 'heading', id: 'install', level: 2, text: '1. Install the package' },
     { type: 'paragraph', text: 'The package is installed from the VerifyWise GitHub repository; it is not on PyPI. Add the extra for your framework in the square brackets: langchain, crewai, agent-framework, or all. Leave the brackets out for the core package and the decorator only. Python 3.10 or later is required.' },
-    { type: 'code', language: 'bash', code: 'pip install "verifywise-agent-control[langchain] @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.1.0#subdirectory=sdks/python/verifywise-agent-control"' },
+    { type: 'code', language: 'bash', code: 'pip install "verifywise-agent-control[langchain] @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.2.0#subdirectory=sdks/python/verifywise-agent-control"' },
     { type: 'paragraph', text: 'The package is MIT licensed, so you can ship it inside your own agent.' },
     { type: 'heading', id: 'configure', level: 2, text: '2. Set the environment variables' },
     { type: 'paragraph', text: 'Create an agent key in Enforce > Agent controls > Agent keys, then set:' },
@@ -36,7 +36,7 @@ export const connectPythonAgentsContent: ArticleContent = {
     { type: 'paragraph', text: 'Add the function middleware to the agent. It wraps every function the agent calls.' },
     { type: 'code', language: 'python', code: 'from agent_framework import Agent\nfrom verifywise_agent_control.agent_framework import VerifyWiseFunctionMiddleware\n\nagent = Agent(\n    client=chat_client,\n    tools=[search, send_email],\n    middleware=[VerifyWiseFunctionMiddleware()],\n)' },
     { type: 'heading', id: 'governed', level: 3, text: 'Your own agent' },
-    { type: 'paragraph', text: 'For an agent without a supported framework, decorate the functions it calls. Regular and async functions both work.' },
+    { type: 'paragraph', text: 'For an agent without a supported framework, decorate the functions it calls. Regular and async functions both work. For Google ADK agents, see Connect Google ADK agents.' },
     { type: 'code', language: 'python', code: 'from verifywise_agent_control import governed\n\n@governed\ndef delete_customer(customer_id: str) -> str:\n    ...\n\n@governed(name="crm.lookup")\nasync def lookup(email: str) -> dict:\n    ...' },
     { type: 'heading', id: 'behaviour', level: 2, text: 'What happens on each decision' },
     { type: 'table', columns: [
@@ -60,6 +60,7 @@ export const connectPythonAgentsContent: ArticleContent = {
     { type: 'code', language: 'python', code: 'from verifywise_agent_control import vw_session\n\nwith vw_session() as run_id:\n    # send run_id as the x-vw-agent-run-id header on your model client\n    agent.invoke({"messages": [{"role": "user", "content": "Email the weekly report"}]})' },
     { type: 'callout', variant: 'tip', title: 'Fail-open by default', text: 'If the gateway is unreachable, tools still run, so an outage never stops your agent. Set VW_FAIL_MODE=closed to refuse calls instead. A rejected agent key is always refused.' },
     { type: 'article-links', title: 'Related articles', items: [
+      { collectionId: 'developers', articleId: 'connect-google-adk', title: 'Connect Google ADK agents', description: 'Function tools, MCP tools and model calls of ADK agents.' },
       { collectionId: 'developers', articleId: 'governing-tool-calls', title: 'Governing tool calls', description: 'The decisions, approvals and fail-modes in detail.' },
       { collectionId: 'developers', articleId: 'connect-any-agent', title: 'Connect any agent', description: 'The generic contract for agents in other languages.' },
       { collectionId: 'ai-gateway', articleId: 'mcp-agent-keys', title: 'Agent keys', description: 'Managing the keys that identify your agents.' },
