@@ -1,7 +1,5 @@
 # Raw Prompt Store, PR 2: The Store Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Keep the original prompt of every AI Gateway chat call in a separate, encrypted, sealed table that only a custom role can read, with a ledger entry per read, while the normal logs hold a redacted version.
 
 **Architecture:** The gateway encrypts and writes originals through its own small queue, and redacts what the normal logs store in a separate worker process. The table is a fourth sealed log type, so seals, retention, the seal database and the locked copy apply. Express owns the permission, the switch and the read, and writes the ledger entry before it answers.
@@ -14,11 +12,11 @@
 
 ## Global Constraints
 
-- Work only in `/Users/gorkemcetin/verifywise-rawprompts`, branch `feat/raw-prompt-store`. Never touch `/Users/gorkemcetin/verifywise`.
+- Work only in a worktree of its own, on branch `feat/raw-prompt-store`.
 - **With the store off, nothing changes**, except that database errors no longer carry the values being saved (Task 7). Never edit an existing test to make it pass, unless the task names that test.
 - Every query is limited to the organization. The key, prompts and decrypted text never appear in logs, errors, metrics, the ledger or test output.
 - `RAW_PROMPT_ENCRYPTION_KEY`: exactly 32 bytes, base64. Never padded, defaulted or generated, never equal to `ENCRYPTION_KEY`. No service but the gateway gets it.
-- Commit format `type(scope): description` with a body. No "Co-Authored-By" line, no AI attribution, no customer, prospect or competitor names.
+- Commit format `type(scope): description` with a body. No customer, prospect or competitor names.
 - Migrations: raw SQL, `SET search_path TO verifywise` first, up and down.
 - Gateway tests go in `AIGateway/tests/unit/` (CI runs that folder). A test that needs Postgres is named in the task, runs against a scratch database, and is not in CI, like `tests/test_log_seals_db.py`.
 - Gateway tests: from `AIGateway/`, the `PYTEST <files>` command of the first plan's Global Constraints. The shared virtual environment is read-only.

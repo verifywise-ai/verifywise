@@ -1,29 +1,27 @@
 # Raw Prompt Store, PR 1: Common Code Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Turn the pieces the raw prompt store will reuse into common code without changing any behaviour, and measure whether a second PII engine fits in the gateway pod.
 
 **Architecture:** Six small extractions, each with its existing caller moved over in the same task, then a measurement script that uses two of them. The existing tests of every moved piece pass unedited: that is the proof of "no change in behaviour".
 
 **Tech Stack:** FastAPI / Python 3.12, multiprocessing, cryptography (AIGateway); Express + TypeScript (Servers); React 19 + MUI 7 (Clients); Helm; Docker.
 
-**Spec:** `docs/superpowers/specs/2026-12-22-raw-prompt-store-design.md` (approved 2026-12-23), sections "What is shared with existing code", "Encryption", "Redaction in the normal logs" and "Order of work". It is on branch `feat/raw-prompt-store` in `/Users/gorkemcetin/verifywise-rawprompts`.
+**Spec:** `docs/superpowers/specs/2026-12-22-raw-prompt-store-design.md` (approved 2026-12-23), sections "What is shared with existing code", "Encryption", "Redaction in the normal logs" and "Order of work". It is on branch `feat/raw-prompt-store`.
 
 **Not in this plan:** the store itself (PR 2). Its plan is written after Task 8, because the numbers can change the redaction design.
 
 ## Global Constraints
 
-- Work only in `/Users/gorkemcetin/verifywise-gateway-common`, branch `refactor/gateway-common-code`, created from `origin/develop`. Never touch `/Users/gorkemcetin/verifywise`.
+- Work only in a worktree of its own, on branch `refactor/gateway-common-code`, created from `origin/develop`.
 - The spec and this plan are not committed on this branch. They go public with PR 2.
 - No behaviour change: no new setting (except the chart value of Task 7, whose default is today's), migration, route, permission or screen text. Never edit an existing test to make it pass.
-- Commit format `type(scope): description` with a body. No "Co-Authored-By" line, no AI attribution, no customer, prospect or competitor names.
+- Commit format `type(scope): description` with a body. No customer, prospect or competitor names.
 - Encryption: AES-256-GCM, random 12-byte nonce, 16-byte tag. A key is exactly 32 bytes and is never padded or defaulted by the new functions. Stored values made with `ENCRYPTION_KEY` keep opening.
 - Keys, prompts and decrypted text never appear in logs, errors or test output.
 - New gateway tests go in `AIGateway/tests/unit/` (CI runs that folder; other files need an entry in `.github/workflows/aigateway-checks.yml`).
 - Mark async gateway tests the way `tests/unit/test_unit_mcp_argument_worker.py` does.
 - The shared virtual environment lacks `google-auth`; it is installed in the folder `$EXTRA` that the dispatch names. Never install into the shared environment.
-- Gateway tests, from `AIGateway/`: `PYTHONPATH=$EXTRA DB_USER=test DB_PASSWORD=test DB_HOST=localhost DB_PORT=5432 DB_NAME=verifywise_test AI_GATEWAY_INTERNAL_KEY=test-internal-key-not-real ENCRYPTION_KEY='default-key-change-this-in-production-32chars!!' OPENAI_API_KEY=sk-test /Users/gorkemcetin/verifywise/AIGateway/venv/bin/python -m pytest <files> -q`. Below this is written `PYTEST <files>`.
+- Gateway tests, from `AIGateway/`: `PYTHONPATH=$EXTRA DB_USER=test DB_PASSWORD=test DB_HOST=localhost DB_PORT=5432 DB_NAME=verifywise_test AI_GATEWAY_INTERNAL_KEY=test-internal-key-not-real ENCRYPTION_KEY='default-key-change-this-in-production-32chars!!' OPENAI_API_KEY=sk-test venv/bin/python -m pytest <files> -q`. Below this is written `PYTEST <files>`.
 - Servers tests, from `Servers/`: `TZ=UTC ./node_modules/.bin/jest --maxWorkers=2 --runTestsByPath <files>`. Never `npx jest <pattern>`, never the sequelize CLI.
 - Clients tests, from `Clients/`: `npx vitest run --maxWorkers=2 <files>`.
 - Never read `.env` files. Never `git stash`, `reset --hard`, `restore`, `clean` or `checkout --`.
@@ -56,7 +54,7 @@
 
 ## Setup
 
-- [ ] `git -C /Users/gorkemcetin/verifywise worktree add -b refactor/gateway-common-code /Users/gorkemcetin/verifywise-gateway-common origin/develop`
+- [ ] `git worktree add -b refactor/gateway-common-code ../verifywise-gateway-common origin/develop`
 - [ ] `npm ci --prefer-offline --no-audit --no-fund` in `Servers` and in `Clients` of the new worktree. Never symlink `node_modules`.
 
 ---

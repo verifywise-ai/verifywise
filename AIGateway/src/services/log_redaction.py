@@ -86,13 +86,11 @@ YIELD_EVERY = 500  # texts handled before the event loop gets a turn
 # Always looked for, with the lowest score that counts. The original stays in the
 # store, so masking too much is the cheaper mistake: the limits follow what the
 # engine gives each kind (0.35 more next to a word that names it).
-#   - A bare US phone number (0.4), IP address (0.6), TR_TCKN (0.6 always) and US
-#     SSN or ITIN with separators (0.5) are found.
-#   - US_BANK_NUMBER, US_PASSPORT and an SSN without separators are any digits of
-#     the right length: bare they get 0.05 to 0.1, like every order number, so they
-#     are found only next to a word that names them (0.4). An ITIN without
-#     separators gets 0.3 and 0.65.
-#   - US_DRIVER_LICENSE gets 0.3 bare and 0.65 next to such a word.
+#   - 0.4 takes a US phone number, a US SSN or ITIN with separators (0.5), and a
+#     bank account, passport or social security number next to a word that names it.
+#   - 0.6 takes an IP address, a TR_TCKN, and a driver license next to such a word
+#     (0.65).
+#   - A lower limit would take every order number as well.
 NAME_LIMIT, ID_LIMIT, OTHER_LIMIT = 0.6, 0.8, 0.7
 STANDARD_LIMITS = {
     "PERSON": NAME_LIMIT,

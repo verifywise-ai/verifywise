@@ -38,8 +38,8 @@ _HIDDEN = re.compile(
 _ESCAPED_AT_ANY_DEPTH = re.compile(
     r"(?<!\\)(\\++)u(?:([dD][89abAB][0-9a-fA-F]{2})(\\++)u([dD][c-fC-F][0-9a-fA-F]{2})|([0-9a-fA-F]{4}))"
 )
-# \b and \f are control characters where the text is JSON, and nowhere else: in
-# code and in paths they are a backslash and a letter.
+# \b and \f are read as control characters in a text that is valid JSON. In code
+# and in paths they are a backslash and a letter.
 _SHORT_ESCAPE = re.compile(r"(?<!\\)(\\++)[bf]")
 
 

@@ -808,10 +808,11 @@ Check the gateway's log after the restart. A key that cannot be used is logged a
 
 ### 5. Switch it on
 
-1. Turn on the organization's audit ledger.
-2. As an Admin, open **AI Gateway → Settings → Guardrail settings** and switch on **Keep original prompts in a restricted store**. The change is written to the audit ledger before it is saved. While the store is on, the ledger cannot be turned off.
-3. Give the people who may read originals a custom role with the permission **Read original AI Gateway prompts**. No built-in role has it. An Admin can grant it to a custom role, but cannot read originals while holding the Admin role.
-4. Decide how long to keep originals in **Settings → Data retention**. The default is to keep them indefinitely. A period takes effect only while AI Gateway automatic deletion is on.
+1. Wait until every backend and gateway process runs the new version. An old gateway process keeps no original and does not redact the prompts it logs, and an old backend process still lets the audit ledger be turned off.
+2. Turn on the organization's audit ledger.
+3. As an Admin, open **AI Gateway → Settings → Guardrail settings** and switch on **Keep original prompts in a restricted store**. The change is written to the audit ledger before it is saved. While the store is on, the ledger cannot be turned off.
+4. Give the people who may read originals a custom role with the permission **Read original AI Gateway prompts**. No built-in role has it. An Admin can grant it to a custom role, but cannot read originals while holding the Admin role.
+5. Decide how long to keep originals in **Settings → Data retention**. The default is to keep them indefinitely. A period takes effect only while AI Gateway automatic deletion is on.
 
 What is stored and logged from then on:
 

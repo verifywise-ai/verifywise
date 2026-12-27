@@ -1165,8 +1165,7 @@ def test_no_form_of_a_label_and_its_value_gets_through(without_model, label, quo
     if out == NOT_REDACTED:
         return
     assert "login" in out and "[redacted]" in out and "two" not in out
-    # Without quotes nothing tells where the value ends: its first word is all
-    # that is known to belong to it.
+    # Without quotes the value is one word.
     assert bool(re.search(r"\bwor", out)) == (quote == "")
 
 
@@ -1419,8 +1418,8 @@ def test_what_only_begins_like_a_time_or_a_file_name_goes(without_model):
             assert "blue" not in _redact(text)
 
 
-# What the second round redacted and this one keeps has to be ordinary text by a
-# ruling: then the value has no digit and stands as in prose, code or a comparison.
+# A value that looks like a credential goes in every form. An ordinary word stays
+# in prose, code or a comparison.
 @pytest.mark.parametrize("name", ["token", "TOKEN", "input_token", "max_token", "access_token", "api_key", "webhook_key", "webhookkey", "password", "key", "sort_key"])
 @pytest.mark.parametrize("separator", ["=", ":", ": ", " = ", " := ", " => ", " == ", "===", "= ", " ="])
 @pytest.mark.parametrize("form", ["{}", "'{}'", "[{}]", "{{{}}}", '["{}"]', "{}.", "({})", "{} b=1", '{{"a": "{}"}}', "pwd={}"])

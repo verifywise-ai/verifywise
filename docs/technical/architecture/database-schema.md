@@ -646,7 +646,7 @@ One row per organization and record type per cleanup run; read by the Data reten
 |--------|------|-------|
 | `id` | BIGSERIAL PK | |
 | `organization_id` | INTEGER NOT NULL | FK `organizations(id)` ON DELETE CASCADE |
-| `record_type` | VARCHAR(40) | `audit_records`, `ai_gateway_guardrail_logs`, `ai_gateway_spend_logs`, `ai_gateway_raw_prompts` (Servers migration `20261224120000`), `mrm_metrics`, `shadow_ai_events`, `shadow_ai_daily_rollups`, `shadow_ai_alert_history` |
+| `record_type` | VARCHAR(40) | `audit_records`, `ai_gateway_guardrail_logs`, `ai_gateway_spend_logs`, `ai_gateway_raw_prompts` (Servers migration `20261224175946`), `mrm_metrics`, `shadow_ai_events`, `shadow_ai_daily_rollups`, `shadow_ai_alert_history` |
 | `ran_at` | TIMESTAMPTZ | default `now()` |
 | `cutoff` | TIMESTAMPTZ NULL | |
 | `deleted_count` | INTEGER | default 0 |
