@@ -4,6 +4,7 @@ refused, the form of its errors, and what a streamed answer said."""
 import copy
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Iterator, Optional
 
@@ -23,7 +24,11 @@ _REFUSED_FIELDS = {
 }
 
 # What a block says about itself. Every other text in it is scanned, those the gateway does not know too.
-_NOT_TEXT = frozenset({"type", "id", "tool_use_id", "tool_name", "signature", "data", "encrypted_content"})
+_NOT_TEXT = frozenset({
+    "type", "id", "tool_use_id", "tool_name", "signature", "data", "media_type", "ttl",
+    "encrypted_content", "encrypted_index",
+})
+_TEXT_SOURCES = ("text", "content")
 
 MAX_DEPTH = 100  # of objects and lists within each other
 
@@ -68,6 +73,24 @@ def provider_error(text: str) -> Optional[tuple[int, str]]:
 
 # ─── The request ─────────────────────────────────────────────────────────────
 
+# Their own texts name the organization's provider account and its limits
+_FIXED_TEXTS = {429: "The LLM provider's rate limit was reached", 529: "The LLM provider is overloaded"}
+_ABOUT_THE_ACCOUNT = re.compile(
+    r"credit balance|usage limits?\b|spend(ing)? limit|billing|(organization|workspace|account) (has been|is) ", re.I,
+)
+CALL_FAILED = "LLM provider request failed"
+
+
+def told_to_caller(status: Optional[int], message: Optional[str]) -> tuple[int, str]:
+    """(status, message) for the caller, from those of the provider's error."""
+    if status in _FIXED_TEXTS:
+        return status, _FIXED_TEXTS[status]
+    # Names of the caller's own, such as those of tools, come in quotes
+    if status in (400, 413) and message and not _ABOUT_THE_ACCOUNT.search(re.sub(r"'[^']*'|\"[^\"]*\"|`[^`]*`", "", message)):
+        return status, message
+    return 502, CALL_FAILED
+
+
 def check_request(body: dict) -> None:
     """Refuse what the gateway cannot let through. Raises HTTPException(400)."""
     level, depth = [body], 0
@@ -95,48 +118,60 @@ def check_request(body: dict) -> None:
         if isinstance(kind, str) and kind.startswith("code_execution"):
             raise HTTPException(status_code=400, detail=f"tools.{at}: code execution is not supported by this gateway")
     for holder in ({"content": body.get("system")}, *(body.get("messages") or [])):
-        for block in _blocks(holder.get("content")):
-            source = block.get("source")
-            stored = isinstance(source, dict) and (source.get("type") == "file" or "file_id" in source)
-            if stored or block.get("type") == "container_upload":
-                # Whoever uploaded it, all keys of the provider account can name it, and the guardrails cannot read it
-                raise HTTPException(
-                    status_code=400, detail="Files stored at the provider are not supported. Send the content itself",
-                )
+        content = holder.get("content")
+        stored = any(source.get("type") == "file" or "file_id" in source for source in _sources(content))
+        uploads = (item for item in _objects(content) if isinstance(item, dict) and item.get("type") == "container_upload")
+        if stored or any(uploads):
+            # Whoever uploaded it, all keys of the provider account can name it, and the guardrails cannot read it
+            raise HTTPException(
+                status_code=400, detail="Files stored at the provider are not supported. Send the content itself",
+            )
+    management = body.get("context_management")
+    edits = management.get("edits") if isinstance(management, dict) else None
+    if any(isinstance(edit, dict) and edit.get("instructions") for edit in (edits if isinstance(edits, list) else [])):
+        raise HTTPException(
+            status_code=400, detail="context_management: instructions are not supported, as the guardrails do not read them",
+        )
     thread = body.get("thread")
     if isinstance(thread, dict) and thread.get("type") == "continue":
         # The rest of the conversation is at the provider: not checked, counted or logged
         raise HTTPException(status_code=404, detail="Message threads are not supported. Send the full conversation")
 
 
-def _blocks(content: Any) -> Iterator[dict]:
-    """The content blocks of a message, with those inside them."""
-    if not isinstance(content, list):
-        return
-    for block in content:
-        if not isinstance(block, dict):
-            continue
-        yield block
-        yield from _blocks(block.get("content"))
-        source = block.get("source")
-        if isinstance(source, dict):
-            yield from _blocks(source.get("content"))
+def _objects(value: Any) -> Iterator[Any]:
+    """Every object and list in some content, but for the input of a tool call,
+    which is data and not content."""
+    if isinstance(value, dict):
+        yield value
+        for key, item in value.items():
+            if key != "input":
+                yield from _objects(item)
+    elif isinstance(value, list):
+        yield value
+        for item in value:
+            yield from _objects(item)
 
 
-def _texts(holder: dict) -> Iterator[tuple[dict, str]]:
-    """Where a message, or anything else with content, holds text: (object, key)."""
-    if isinstance(holder.get("content"), str):
+def _sources(content: Any) -> Iterator[dict]:
+    """Where the images and documents in some content come from."""
+    for item in _objects(content):
+        if isinstance(item, dict) and isinstance(item.get("source"), dict):
+            yield item["source"]
+
+
+def _texts(holder: dict) -> Iterator[tuple[Any, Any]]:
+    """Where a message, or anything else with content, holds text: (object or list, key or index)."""
+    content = holder.get("content")
+    if isinstance(content, str):
         yield holder, "content"
-    for block in _blocks(holder.get("content")):
-        for key, value in block.items():
-            if isinstance(value, str) and key not in _NOT_TEXT:
-                yield block, key
-        source = block.get("source")
-        if isinstance(source, dict):
-            if source.get("type") == "text" and isinstance(source.get("data"), str):
-                yield source, "data"
-            if isinstance(source.get("content"), str):
-                yield source, "content"
+        return
+    files = {id(source) for source in _sources(content) if source.get("type") not in _TEXT_SOURCES}
+    for item in _objects(content):
+        if id(item) in files:
+            continue
+        for key, value in item.items() if isinstance(item, dict) else enumerate(item):
+            if isinstance(value, str) and (key not in _NOT_TEXT or key == "data" and item.get("type") == "text"):
+                yield item, key
 
 
 @dataclass
@@ -167,11 +202,8 @@ class Prompt:
 
     def sources(self) -> list[dict]:
         """Where images and documents come from, those given as text left out."""
-        found = [
-            block["source"] for message in self.messages for block in _blocks(message.get("content"))
-            if isinstance(block.get("source"), dict)
-        ]
-        return [source for source in found if source.get("type") not in ("text", "content")]
+        found = [source for message in self.messages for source in _sources(message.get("content"))]
+        return [source for source in found if source.get("type") not in _TEXT_SOURCES]
 
 
 async def scan(prompt: Prompt, run_guardrails: Callable[[list], Awaitable[list]]) -> Prompt:
@@ -204,7 +236,7 @@ def countable(prompt: Prompt) -> tuple[str, int]:
             pending.extend(item)
         elif isinstance(item, dict):
             source = item.get("source")
-            if isinstance(source, dict) and source.get("type") not in ("text", "content"):
+            if isinstance(source, dict) and source.get("type") not in _TEXT_SOURCES:
                 data = source.get("data")
                 is_file = item.get("type") == "document" and isinstance(data, str)
                 files += max(IMAGE_TOKENS, len(data) // BASE64_CHARS_PER_TOKEN) if is_file else IMAGE_TOKENS
@@ -254,7 +286,9 @@ def as_chat_message(blocks: Any) -> dict:
 @dataclass
 class StreamedAnswer:
     """What has arrived of a streamed answer. Reads the bytes on their way to the
-    client; whatever it cannot read it leaves out."""
+    client; whatever it cannot read it leaves out. `thinks`: the call asked for it."""
+
+    thinks: bool = False
 
     model: Optional[str] = None
     usage: dict = field(default_factory=dict)
@@ -263,18 +297,41 @@ class StreamedAnswer:
     completed: bool = False
     failed: bool = False     # the provider ended it with an error
     error_status: int = 502
-    thought: bool = False    # the model thought; not all of that is in the stream
+    error: str = ""          # the provider's own text
+    _unseen: float = 0.0     # seconds in which nothing but thinking can have been written
+    _unseen_since: Optional[float] = None
+    _last: float = 0.0       # when the last event came
     _blocks: dict = field(default_factory=dict)
     _line: bytes = b""
 
-    def feed(self, chunk: bytes) -> None:
+    def feed(self, chunk: bytes) -> bytes:
+        """What to send on: the lines that are complete, as they came, but for the
+        provider's text of an error."""
         *lines, self._line = (self._line + chunk).split(b"\n")
-        for line in lines:
-            if line.startswith(b"data:"):
-                try:
-                    self._event(json.loads(line[5:]))
-                except (ValueError, TypeError, AttributeError, KeyError, RecursionError):
-                    pass
+        self._last = time.monotonic()
+        return b"".join(self._read(line) + b"\n" for line in lines)
+
+    def rest(self) -> bytes:
+        """The last line, when the stream ended without a line break."""
+        line, self._line = self._line, b""
+        return self._read(line)
+
+    def _read(self, line: bytes) -> bytes:
+        if line.startswith(b"data:"):
+            try:
+                event = json.loads(line[5:])
+                if event.get("type") == "error":
+                    return self._failed(event.get("error"))
+                self._event(event)
+            except (ValueError, TypeError, AttributeError, KeyError, RecursionError):
+                pass
+        return line
+
+    def _failed(self, error: Any) -> bytes:
+        error = error if isinstance(error, dict) else {}
+        self.failed, self.error = True, str(error.get("message") or "")
+        self.error_status, message = told_to_caller(_STATUS_OF_TYPE.get(str(error.get("type"))), self.error)
+        return b"data: " + json.dumps(error_body(self.error_status, message)).encode()
 
     def _event(self, event: dict) -> None:
         kind = event.get("type")
@@ -283,35 +340,48 @@ class StreamedAnswer:
             self._add_usage(message.get("usage"))
             self.model = message.get("model") if isinstance(message.get("model"), str) else None
             self.begun = True
+            self._unseen_since = self._last
         elif kind == "content_block_start":
             block = dict(event["content_block"])
             self._blocks[event["index"]] = (block, [])
-            self.thought = self.thought or block.get("type") in ("thinking", "redacted_thinking")
+            if block.get("type") in ("thinking", "redacted_thinking"):
+                self.thinks = True
+            elif self._unseen_since is not None:
+                self._unseen += self._last - self._unseen_since
+                self._unseen_since = None
         elif kind == "content_block_delta":
             delta = event["delta"]
             for key in ("text", "partial_json", "thinking"):
                 if isinstance(delta.get(key), str):
                     self._blocks[event["index"]][1].append(delta[key])
+        elif kind == "content_block_stop":
+            if self._unseen_since is None:
+                self._unseen_since = self._last
         elif kind == "message_delta":
             if isinstance(event.get("usage"), dict):
                 self._add_usage(event["usage"])
                 self.counted = True
         elif kind == "message_stop":
             self.completed = True
-        elif kind == "error":
-            self.failed = True
-            self.error_status = _STATUS_OF_TYPE.get(event["error"].get("type"), 502)
 
     def _add_usage(self, usage: Any) -> None:
         if isinstance(usage, dict):
             self.usage.update({key: value for key, value in usage.items() if value is not None})
 
-    def written(self) -> str:
-        """All text the model wrote: thinking, tool names and their input included."""
+    def written(self, thinking: bool) -> str:
+        """The thinking that was shown, or all else the model wrote, tool names and their input included."""
         return "".join(
             str(block.get("name") or "") + str(block.get("text") or "") + "".join(parts)
-            for _, (block, parts) in sorted(self._blocks.items())
+            for _, (block, parts) in sorted(self._blocks.items()) if (block.get("type") == "thinking") == thinking
         )
+
+    def thinking_seconds(self, client_left: bool) -> float:
+        """How long the model can have thought. A client that left did so just now;
+        a provider that fell silent stopped with its last event."""
+        if not self.thinks:
+            return 0.0
+        until = time.monotonic() if client_left else self._last
+        return self._unseen + (until - self._unseen_since if self._unseen_since is not None else 0.0)
 
     def blocks(self) -> list[dict]:
         found = []

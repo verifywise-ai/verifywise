@@ -42,8 +42,8 @@ logger = logging.getLogger("uvicorn")
 
 # Closing the connection to the provider must not hold up the accounting for longer
 CLOSE_SECONDS = 5
-# Faster than any Claude model writes
-MAX_TOKENS_PER_SECOND = 300
+# About the speed of the faster Claude models
+THINKING_TOKENS_PER_SECOND = 150
 
 
 class MessagesRoute(PromptRoute):
@@ -169,7 +169,7 @@ async def create_message(request: Request, body: MessagesRequest):
     )
     answer = await _send(call, scanned.with_system(endpoint.get("system_prompt")), params, request.headers, body.stream)
     if body.stream:
-        return _streamed(call, answer, params["max_tokens"])
+        return _streamed(call, answer, params)
 
     usage = messages_service.billed(answer.get("usage"))
     await call.settle(
@@ -257,24 +257,25 @@ async def _fallback(vk: dict, endpoint: dict) -> Optional[dict]:
     return fallback if usable else None
 
 
-def _written_tokens(call: _Call, answer: StreamedAnswer, max_tokens: int) -> int:
+def _written_tokens(call: _Call, answer: StreamedAnswer, thinking_seconds: float, max_tokens: int) -> int:
     """The output to charge for when the provider's last count never came. Of the
-    model's thinking the stream shows a part or nothing, so it counts as the most
-    that can have been written since the call began."""
-    written = max(
-        count_text_tokens(call.endpoint["model"], answer.written()), messages_service.output_tokens(answer.usage),
+    model's thinking the stream shows a part or nothing, so it counts by its time."""
+    model = call.endpoint["model"]
+    thinking = max(
+        count_text_tokens(model, answer.written(thinking=True)), int(thinking_seconds * THINKING_TOKENS_PER_SECOND),
     )
-    if not answer.thought:
-        return written
-    return max(written, min(max_tokens, int((time.time() - call.start_time) * MAX_TOKENS_PER_SECOND)))
+    counted = min(max_tokens, count_text_tokens(model, answer.written(thinking=False)) + thinking)
+    return max(counted, messages_service.output_tokens(answer.usage))
 
 
-def _streamed(call: _Call, provider_stream, max_tokens: int) -> proxy._AccountedStream:
+def _streamed(call: _Call, provider_stream, params: dict) -> proxy._AccountedStream:
     """The provider's events as they come, and the accounting when they end."""
-    answer = StreamedAnswer()
+    thinking = params.get("thinking")
+    answer = StreamedAnswer(thinks=isinstance(thinking, dict) and thinking.get("type") in ("enabled", "adaptive"))
     started = False
 
     async def finish(client_left: bool) -> None:
+        thought = answer.thinking_seconds(client_left)  # before the wait below
         with suppress(Exception):
             await asyncio.wait_for(provider_stream.aclose(), CLOSE_SECONDS)
         if answer.failed and not answer.begun:
@@ -284,7 +285,7 @@ def _streamed(call: _Call, provider_stream, max_tokens: int) -> proxy._Accounted
         if not answer.counted:
             # The last counts never came. The provider bills the prompt and what it wrote so far.
             extra = {"client_aborted": True} if client_left else {"cost_estimated": True}
-            written = await asyncio.to_thread(_written_tokens, call, answer, max_tokens)
+            written = await asyncio.to_thread(_written_tokens, call, answer, thought, params["max_tokens"])
             usage = {**(usage if answer.begun else {"input_tokens": call.prompt_tokens}), "output_tokens": written}
         usage = messages_service.billed(usage)
         await call.settle(
@@ -298,9 +299,13 @@ def _streamed(call: _Call, provider_stream, max_tokens: int) -> proxy._Accounted
         client_left = True
         try:
             async for chunk in provider_stream:
-                answer.feed(chunk)
-                yield chunk
+                if ready := answer.feed(chunk):
+                    yield ready
+            if ready := answer.rest():
+                yield ready
             client_left = False
+            if answer.failed:
+                logger.error(f"Stream error: {call.about(Exception(answer.error))}")
             if not (answer.completed or answer.failed):
                 # LiteLLM ends the stream like any other when the connection is cut
                 logger.error("Stream error: the provider's answer broke off")

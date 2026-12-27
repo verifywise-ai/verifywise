@@ -36,7 +36,8 @@ async def test_every_text_of_the_caller_is_scanned_and_put_back_in_its_place():
         {"role": "assistant", "content": [{"type": "text", "text": "mine"}]},
         {"role": "system", "content": "c"},
         user(
-            {"type": "text", "text": "d"},
+            {"type": "text", "text": "d", "citations": [{"type": "char_location", "cited_text": "p"}]},
+            {"type": "new_result", "content": {"inner": {"lines": ["q"]}}},
             {"type": "tool_result", "tool_use_id": "t1", "content": "e"},
             {"type": "tool_result", "tool_use_id": "t2", "content": [{"type": "text", "text": "f"}, IMAGE]},
             {"type": "document", "title": "g", "context": "h", "source": {"type": "text", "media_type": "text/plain", "data": "i"}},
@@ -49,7 +50,7 @@ async def test_every_text_of_the_caller_is_scanned_and_put_back_in_its_place():
     before = json.dumps([system, sent])
     scanned = await scan(prompt, _upper)
     after = json.dumps([scanned.system, scanned.messages])
-    for letter in "abcdefghijklmno":
+    for letter in "abcdefghijklmnopq":
         assert f'"{letter.upper()}"' in after and f'"{letter}"' not in after
     assert '"mine"' in after and IMAGE["source"]["data"] in after
     assert json.dumps([system, sent]) == before
@@ -168,11 +169,13 @@ def test_a_streamed_answer_is_read_however_it_is_cut():
     sent = b"".join(f"event: x\r\ndata: {json.dumps(e, ensure_ascii=False)}\r\n\r\n".encode() for e in events)
     for size in (1, 7, len(sent)):
         answer = StreamedAnswer()
+        passed_on = b""
         for at in range(0, len(sent), size):
-            answer.feed(sent[at:at + size])
+            passed_on += answer.feed(sent[at:at + size])
+        assert passed_on + answer.rest() == sent
         assert (answer.model, answer.usage) == ("claude-x", {"input_tokens": 5, "output_tokens": 9})
         assert answer.begun and answer.counted and answer.completed and not answer.failed
-        assert answer.written() == "HmOléGo{}"
+        assert (answer.written(thinking=True), answer.written(thinking=False)) == ("Hm", "OléGo{}")
         assert as_chat_message(answer.blocks()) == {"content": "Olé", "tool_calls": [
             {"id": "t", "type": "function", "function": {"name": "Go", "arguments": "{}"}},
         ]}
@@ -187,3 +190,29 @@ def test_unreadable_events_are_left_out():
 
 def test_an_answer_without_text_or_calls():
     assert as_chat_message(None) == {"content": None, "tool_calls": []}
+
+
+@pytest.mark.parametrize("client_left, seconds", [(True, 12.0), (False, 7.0)])
+def test_only_the_time_without_visible_writing_counts_as_thinking(monkeypatch, client_left, seconds):
+    now = [100.0]
+    monkeypatch.setattr("utils.messages_format.time", SimpleNamespace(monotonic=lambda: now[0]))
+    answer = StreamedAnswer()
+
+    def arrives(after, **event):
+        now[0] += after
+        answer.feed(f"data: {json.dumps(event)}\n".encode())
+
+    arrives(9, type="message_start", message={})
+    arrives(0, type="content_block_start", index=0, content_block={"type": "thinking", "thinking": ""})
+    arrives(5, type="content_block_stop", index=0)
+    arrives(0, type="content_block_start", index=1, content_block={"type": "text", "text": ""})
+    arrives(55, type="content_block_stop", index=1)
+    arrives(2, type="ping")
+    now[0] += 5
+    assert answer.thinking_seconds(client_left) == seconds
+
+
+def test_an_answer_without_thinking_has_no_thinking_time():
+    answer = StreamedAnswer()
+    answer.feed(b'data: {"type": "message_start", "message": {}}\n')
+    assert answer.thinking_seconds(client_left=True) == 0

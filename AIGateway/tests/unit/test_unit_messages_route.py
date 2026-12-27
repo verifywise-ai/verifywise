@@ -347,6 +347,8 @@ async def test_a_blocked_prompt_is_not_sent_and_holds_nothing(gateway, provider)
     ({"messages": [{"role": "user", "content": [{"type": "tool_result", "content": [FILE]}]}]}, 400, "Files stored"),
     ({"messages": [{"role": "user", "content": [{"type": "container_upload", "file_id": "f"}]}]}, 400, "Files stored"),
     ({"system": [FILE]}, 400, "Files stored"),
+    ({"messages": [{"role": "user", "content": [{"type": "x", "content": {"inner": [FILE]}}]}]}, 400, "Files stored"),
+    ({"context_management": {"edits": [{"type": "compact_20260112", "instructions": "x"}]}}, 400, "instructions"),
     ({"tools": [{"type": "advisor_20260301", "name": "advisor", "model": "x"}]}, 400, "Input tag 'advisor_20260301'"),
 ])
 async def test_refused_requests_say_why_in_the_formats_own_form(gateway, provider, fields, status, said):
@@ -479,28 +481,35 @@ async def test_a_stream_refused_in_its_first_event_costs_nothing(gateway, provid
     assert (row["cost_usd"], row["total_tokens"], row["status_code"]) == (0, 0, 529)
 
 
-@pytest.mark.parametrize("seconds, charged", [(2, 600), (3600, 5000)])
-async def test_thinking_that_was_not_counted_is_charged_by_time(gateway, provider, monkeypatch, seconds, charged):
-    thinking = event("content_block_start", index=0, content_block={"type": "thinking", "thinking": ""})
-    provider.answers = [[BEGIN, thinking, "cut"]]
-    real = time.time
-    monkeypatch.setattr(messages.time, "time", lambda: real() + (seconds if provider.requests else 0))
-    await gateway.post(stream=True, max_tokens=5000)
-    [row] = gateway.rows
-    assert charged <= row["completion_tokens"] <= min(5000, charged + 300)
+async def test_an_error_inside_a_stream_does_not_name_the_account(gateway, provider, caplog):
+    said = "This request would exceed the rate limit of organization org-1"
+    sent = event("error", error={"type": "rate_limit_error", "message": said})
+    provider.answers = [[BEGIN, sent[:40], sent[40:]]]
+    response = await gateway.post(stream=True)
+    last = response.content.strip().split(b"\n\n")[-1]
+    assert json.loads(last.split(b"data: ")[1]) == failure("rate_limit_error", "The LLM provider's rate limit was reached")
+    assert b"org-1" not in response.content and "org-1" in caplog.text
 
 
 @pytest.mark.parametrize("stream", [False, True])
 async def test_compacting_the_conversation_is_paid_for(gateway, provider, stream):
     extra = {"iterations": [
-        {"type": "compaction", "input_tokens": 1000, "output_tokens": 100}, {"type": "message", "input_tokens": 10},
+        {"type": "compaction", "input_tokens": 1000, "output_tokens": 100, "cache_creation_input_tokens": 1000,
+         "cache_creation": {"ephemeral_1h_input_tokens": 1000}}, {"type": "message", "input_tokens": 10},
     ]}
     last = event("message_delta", delta={}, usage={"output_tokens": 20, **extra})
     provider.answers = [[BEGIN, *TEXT, last, END[1]] if stream else {**ANSWER, "usage": {**ANSWER["usage"], **extra}}]
     await gateway.post(stream=stream)
     [row] = gateway.rows
-    assert (row["prompt_tokens"], row["completion_tokens"]) == (2110, 120)
-    assert row["cost_usd"] == pytest.approx(COST + (1000 * 3 + 100 * 15) / 1e6)
+    assert (row["prompt_tokens"], row["completion_tokens"]) == (3110, 120)
+    assert row["cost_usd"] == pytest.approx(COST + (1000 * 3 + 1000 * 6 + 100 * 15) / 1e6)
+
+
+async def test_a_mistake_that_names_a_tool_is_told_to_the_caller(gateway, provider):
+    said = "tools.0.custom.name: 'get_account is organization billing' is not valid, account_id: Field required"
+    provider.answers = [(400, failure("invalid_request_error", said), {})]
+    response = await gateway.post()
+    assert response.status_code == 400 and response.json() == failure("invalid_request_error", said)
 
 
 async def _open(gateway, **fields):

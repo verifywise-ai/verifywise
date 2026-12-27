@@ -1,7 +1,6 @@
 """Calls to Claude models in Anthropic's Messages format, on an Anthropic or a
 Google Vertex AI key. LiteLLM sends them on without changing their format."""
 
-import re
 from typing import Any, Optional
 
 import litellm
@@ -11,14 +10,9 @@ from services.cost_service import _safe_cost, whole_tokens
 from services.llm_service import (
     _TIMEOUT_ERRORS, _plain_numbers, _provider_route, _warn_if_unpriced, _within_deadline,
 )
-from utils.messages_format import Prompt, provider_error
+from utils.messages_format import CALL_FAILED, Prompt, provider_error, told_to_caller
 from utils.vertex import VERTEX_PROVIDER, safe_error_text
 
-# What the provider says about the request itself, or asks the client to wait for
-_PASSED_ON = (400, 413, 429, 529)
-# Their own texts name the organization's provider account and its limits
-_FIXED_TEXTS = {429: "The LLM provider's rate limit was reached", 529: "The LLM provider is overloaded"}
-_ABOUT_THE_ACCOUNT = re.compile(r"credit balance|billing|usage limit|spend limit|organization|workspace|account", re.I)
 _PROMPT_COUNTS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
 
@@ -27,7 +21,7 @@ class MessagesCallError(Exception):
     is the provider's, free of key material, for the log."""
 
     def __init__(
-        self, text: str, status_code: int = 502, message: str = "LLM provider request failed",
+        self, text: str, status_code: int = 502, message: str = CALL_FAILED,
         retry_after: Optional[str] = None, timed_out: bool = False,
     ):
         super().__init__(text)
@@ -89,14 +83,9 @@ def _failure(error: Exception, vertex: Optional[dict]) -> MessagesCallError:
     if vertex is not None:
         text = safe_error_text(text, vertex["credentials"])
     found = provider_error(text)
-    status = found[0] if found else getattr(error, "status_code", None)
+    status, message = told_to_caller(*(found or (getattr(error, "status_code", None), None)))
     headers = getattr(error, "litellm_response_headers", None) or {}
-    retry_after = headers.get("retry-after")
-    if status == 429 or found and status in _FIXED_TEXTS:
-        return MessagesCallError(text, status, _FIXED_TEXTS[status], retry_after)
-    if found and status in _PASSED_ON and not _ABOUT_THE_ACCOUNT.search(found[1]):
-        return MessagesCallError(text, status, found[1], retry_after)
-    return MessagesCallError(text)
+    return MessagesCallError(text, status, message, headers.get("retry-after") if status != 502 else None)
 
 
 def billed(usage: Any) -> dict:
@@ -108,6 +97,15 @@ def billed(usage: Any) -> dict:
         if isinstance(one, dict) and one.get("type") == "compaction":
             for name in (*_PROMPT_COUNTS, "output_tokens"):
                 usage[name] = (whole_tokens(usage.get(name)) or 0) + (whole_tokens(one.get(name)) or 0)
+            # Those kept for an hour cost more
+            kept = one.get("cache_creation")
+            if isinstance(kept, dict):
+                so_far = usage.get("cache_creation")
+                so_far = so_far if isinstance(so_far, dict) else {}
+                usage["cache_creation"] = {
+                    name: (whole_tokens(so_far.get(name)) or 0) + (whole_tokens(kept.get(name)) or 0)
+                    for name in {**so_far, **kept}
+                }
     return usage
 
 
