@@ -432,7 +432,8 @@ async def test_the_newest_messages_are_checked_first_and_the_rest_gets_the_marke
     assert [t[0] for t in worker.seen] == ["c", "b"]
 
 
-async def test_a_text_that_fails_does_not_affect_the_others(worker, caplog, capfd):
+async def test_a_text_that_fails_does_not_affect_the_others(worker, monkeypatch, caplog, capfd):
+    monkeypatch.setattr(lr, "GRACE_SECONDS", 60)  # a new worker can take long to start
     out = await _messages([{"role": "user", "content": c} for c in ("one", "raise SECRETWORD", "die SECRETWORD", "two")])
     assert [m["content"] for m in out] == ["t0(one)", NOT_REDACTED, NOT_REDACTED, "t0(two)"]
     assert "could not be redacted: " in caplog.text
