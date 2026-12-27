@@ -427,7 +427,7 @@ const getTaskExecutiveSummary = async (
 // ── Write Tools (Human Confirmation Flow) ──────────────────────────────
 
 import { createWriteToolFn } from "../confirmation/createWriteTool";
-import { filterOrganizationMemberIds } from "../../utils/task.utils";
+import { filterOrganizationMemberIds, lockTaskQuery } from "../../utils/task.utils";
 import {
   recordEntityCreation,
   recordEntityDeletion,
@@ -461,12 +461,7 @@ const updateTaskWithHistory = (
   organizationId: number,
 ): Promise<Record<string, unknown>> =>
   sequelize.transaction(async (transaction) => {
-    const target = { organizationId, id: taskId, deletedStatus: TaskStatus.DELETED };
-    // Locked, so a concurrent change cannot land between this read and the update.
-    const [before] = await sequelize.query<Record<string, unknown>>(
-      `SELECT * FROM tasks WHERE organization_id = :organizationId AND id = :id AND status != :deletedStatus FOR UPDATE`,
-      { replacements: target, type: QueryTypes.SELECT, transaction },
-    );
+    const before = await lockTaskQuery(taskId, organizationId, transaction, { skipDeleted: true });
     if (!before) {
       throw new Error(`Task #${taskId} not found`);
     }
@@ -476,7 +471,16 @@ const updateTaskWithHistory = (
       .join(", ");
     const [updated] = await sequelize.query<Record<string, unknown>>(
       `UPDATE tasks SET ${setClause} WHERE organization_id = :organizationId AND id = :id AND status != :deletedStatus RETURNING *`,
-      { replacements: { ...values, ...target }, type: QueryTypes.SELECT, transaction },
+      {
+        replacements: {
+          ...values,
+          organizationId,
+          id: taskId,
+          deletedStatus: TaskStatus.DELETED,
+        },
+        type: QueryTypes.SELECT,
+        transaction,
+      },
     );
 
     await recordUpdateChanges(

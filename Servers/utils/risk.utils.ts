@@ -1384,6 +1384,31 @@ export const lockRiskApprovalQuery = async (
 };
 
 /**
+ * A risk's stored row, locked until the transaction ends, or null when it is
+ * missing, archived or hidden from the viewer. For an update that derives
+ * values from the stored ones, so a concurrent edit cannot change them first.
+ */
+export const lockVisibleRiskQuery = async (
+  riskId: number,
+  organizationId: number,
+  viewer: RiskViewer,
+  transaction: Transaction,
+): Promise<IRisk | null> => {
+  const visibility = riskVisibilitySql("risks", viewer);
+  const rows = await sequelize.query<IRisk>(
+    `SELECT * FROM risks
+      WHERE id = :riskId AND organization_id = :organizationId AND is_deleted = false${visibility.sql}
+      FOR UPDATE`,
+    {
+      replacements: { riskId, organizationId, ...visibility.replacements },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
+  );
+  return rows[0] ?? null;
+};
+
+/**
  * Record the four risk history snapshots. A bulk archive or edit records them
  * once after its loop. Failures are logged, never thrown: history must not
  * block the change.

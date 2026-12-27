@@ -8,7 +8,7 @@
  *
  * Two nuances over create:
  *   - The derived levels must be RE-computed when their inputs change. We
- *     load the current row inside the approve transaction and let
+ *     lock the current row in the approve transaction and let
  *     `computeRiskLevelUpdates` merge the new values with the stored ones.
  *   - ISO date strings need to be converted to `Date` objects before
  *     hitting Sequelize, same as in the create executor.
@@ -19,11 +19,7 @@
  *     approval back and shows the message to whoever approved the action.
  */
 
-import {
-  updateRiskByIdQuery,
-  getRiskByIdQuery,
-  lockRiskApprovalQuery,
-} from "../../../utils/risk.utils";
+import { lockVisibleRiskQuery, updateRiskByIdQuery } from "../../../utils/risk.utils";
 import { riskViewerForUserQuery } from "../../../utils/riskVisibility.utils";
 import { computeRiskLevelUpdates, normalizeCurrentRiskLevel } from "../../../utils/riskLevel.utils";
 import { recordUpdateChanges, writtenValues } from "../../../utils/changeHistory.base.utils";
@@ -38,12 +34,17 @@ export async function executeUpdateRisk(
 ): Promise<AiActionExecuteResult> {
   const input = ctx.inputParams;
 
-  // Load current row so we can merge the level inputs for the
-  // risk-level recompute and so the mutation fails fast if the row
-  // disappeared between file-time and approve-time.
-  // A risk the requester cannot see is a missing one to them.
+  // Lock the current row: the level recompute, the approval rule and the
+  // change history all read it, and a concurrent edit must not land between
+  // them and the update. Fails fast if the row disappeared between file-time
+  // and approve-time. A risk the requester cannot see is a missing one to them.
   const viewer = await riskViewerForUserQuery(ctx.requesterId, ctx.organizationId);
-  const current = await getRiskByIdQuery(input.risk_id, ctx.organizationId, viewer);
+  const current = await lockVisibleRiskQuery(
+    input.risk_id,
+    ctx.organizationId,
+    viewer,
+    ctx.transaction,
+  );
 
   if (!current) {
     throw new Error(`Risk #${input.risk_id} no longer exists — cannot apply update.`);
@@ -71,23 +72,11 @@ export async function executeUpdateRisk(
     partial.implementation_strategy = input.implementation_strategy;
   if (input.deadline !== undefined) partial.deadline = new Date(input.deadline);
   let approverChangedTo: number | null = null;
-  // The row the change history is compared with.
-  let before: Record<string, unknown> = { ...current };
   if (input.approver !== undefined || input.approval_status !== undefined) {
-    // Resolve against the row as locked in this transaction, not the read
-    // above, so a concurrent approval change is not overwritten.
-    const stored =
-      (await lockRiskApprovalQuery(input.risk_id, ctx.organizationId, ctx.transaction)) ?? current;
-    // A concurrent approval change is not this action's, so it is not recorded as one.
-    before = {
-      ...before,
-      risk_approval: stored.risk_approval,
-      approval_status: stored.approval_status,
-    };
     const approval = resolveRiskApproval({
       existing: {
-        risk_approval: stored.risk_approval ?? null,
-        approval_status: stored.approval_status ?? null,
+        risk_approval: current.risk_approval ?? null,
+        approval_status: current.approval_status ?? null,
       },
       submitted: { risk_approval: input.approver, approval_status: input.approval_status },
       callerId: ctx.requesterId,
@@ -130,7 +119,7 @@ export async function executeUpdateRisk(
   await recordUpdateChanges(
     "risk",
     input.risk_id,
-    before,
+    { ...current },
     writtenValues(updated, partial),
     ctx.requesterId,
     ctx.organizationId,

@@ -474,19 +474,26 @@ const setRiskColumnWithHistory = async (
   organizationId: number,
 ): Promise<Array<{ id: number }>> => {
   const visibility = riskVisibilitySql("risks", await actingRiskViewer(params, organizationId));
-  const where = `WHERE id = ANY(ARRAY[:risk_ids]::int[]) AND organization_id = :organizationId AND is_deleted = false${visibility.sql}`;
-  const target = { risk_ids: riskIds, organizationId, ...visibility.replacements };
-
   return sequelize.transaction(async (transaction) => {
     // Locked, so a concurrent change cannot land between this read and the
     // update; in id order, so two bulk updates cannot deadlock.
     const beforeRows = await sequelize.query<{ id: number } & Record<string, unknown>>(
-      `SELECT id, ${column} FROM risks ${where} ORDER BY id FOR UPDATE`,
-      { replacements: target, type: QueryTypes.SELECT, transaction },
+      `SELECT id, ${column} FROM risks WHERE id = ANY(ARRAY[:risk_ids]::int[]) AND organization_id = :organizationId AND is_deleted = false${visibility.sql} ORDER BY id FOR UPDATE`,
+      {
+        replacements: { risk_ids: riskIds, organizationId, ...visibility.replacements },
+        type: QueryTypes.SELECT,
+        transaction,
+      },
     );
+    if (beforeRows.length === 0) return [];
+    // Only the locked risks: one that starts to match after the read has no old value to record.
     const updatedRows = await sequelize.query<{ id: number } & Record<string, unknown>>(
-      `UPDATE risks SET ${column} = :value, updated_at = NOW() ${where} RETURNING id, ${column}`,
-      { replacements: { value, ...target }, type: QueryTypes.SELECT, transaction },
+      `UPDATE risks SET ${column} = :value, updated_at = NOW() WHERE id = ANY(ARRAY[:lockedIds]::int[]) AND organization_id = :organizationId RETURNING id, ${column}`,
+      {
+        replacements: { value, lockedIds: beforeRows.map((row) => Number(row.id)), organizationId },
+        type: QueryTypes.SELECT,
+        transaction,
+      },
     );
 
     const beforeById = new Map(beforeRows.map((row) => [Number(row.id), row]));

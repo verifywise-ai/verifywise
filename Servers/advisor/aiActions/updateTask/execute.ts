@@ -10,10 +10,8 @@
  * off — re-checking role here would be redundant.
  */
 
-import { QueryTypes } from "sequelize";
-import { sequelize } from "../../../database/db";
 import { recordUpdateChanges, writtenValues } from "../../../utils/changeHistory.base.utils";
-import { updateTaskByIdQuery } from "../../../utils/task.utils";
+import { lockTaskQuery, updateTaskByIdQuery } from "../../../utils/task.utils";
 import { TaskPriority } from "../../../domain.layer/enums/task-priority.enum";
 import { TaskStatus } from "../../../domain.layer/enums/task-status.enum";
 import type { AiActionExecuteContext, AiActionExecuteResult } from "../types";
@@ -32,14 +30,7 @@ export async function executeUpdateTask(
   if (input.due_date !== undefined) taskPartial.due_date = new Date(input.due_date);
   if (input.categories !== undefined) taskPartial.categories = input.categories;
 
-  const [before] = await sequelize.query<Record<string, unknown>>(
-    `SELECT * FROM tasks WHERE organization_id = :organizationId AND id = :id FOR UPDATE`,
-    {
-      replacements: { organizationId: ctx.organizationId, id: input.task_id },
-      type: QueryTypes.SELECT,
-      transaction: ctx.transaction,
-    },
-  );
+  const before = await lockTaskQuery(input.task_id, ctx.organizationId, ctx.transaction);
 
   const updated = await updateTaskByIdQuery(
     {

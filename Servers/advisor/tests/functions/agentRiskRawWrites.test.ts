@@ -25,10 +25,12 @@ const mockTransaction = sequelize.transaction as unknown as jest.Mock<any>;
 const mockViewer = visibility.riskViewerForUserQuery as jest.Mock<any>;
 const TX = { id: "tx" };
 
-const updateCall = () => {
-  const call = mockQuery.mock.calls.find(([sql]) => String(sql).startsWith("UPDATE risks"));
-  return call as [string, { replacements: Record<string, unknown> }];
-};
+type QueryCall = [string, { replacements: Record<string, unknown>; transaction: unknown }];
+const callWith = (text: string) =>
+  mockQuery.mock.calls.find(([sql]) => String(sql).includes(text)) as QueryCall | undefined;
+/** The read that picks and locks the risks the update may write. */
+const lockCall = () => callWith("FOR UPDATE")!;
+const updateCall = () => callWith("UPDATE risks SET")!;
 
 /** The locking read and the UPDATE both answer with rows for these ids. */
 const returning = (ids: number[]) => {
@@ -61,11 +63,10 @@ describe.each([
     await execute({ ...params, _userId: 9 }, 4);
 
     expect(mockViewer).toHaveBeenCalledWith(9, 4);
-    const [sql, { replacements }] = updateCall();
+    const [sql, { replacements }] = lockCall();
     expect(sql).toContain("organization_id = :organizationId");
     expect(sql).toContain("prv.risk_id = risks.id");
     expect(sql).toContain("risks.risk_owner = :visibilityUserId");
-    expect(sql).toContain("RETURNING id");
     expect(replacements).toMatchObject({ organizationId: 4, visibilityUserId: 9 });
   });
 
@@ -74,23 +75,21 @@ describe.each([
     await execute({ ...params, _userId: 9, _requesterId: 5 }, 4);
 
     expect(mockViewer).toHaveBeenCalledWith(5, 4);
-    expect(updateCall()[1].replacements).toMatchObject({ visibilityUserId: 5 });
+    expect(lockCall()[1].replacements).toMatchObject({ visibilityUserId: 5 });
   });
 
-  it("reads the old values with the update's own filter and records the requester", async () => {
+  it("updates only the risks it locked and records the requester", async () => {
     mockViewer.mockResolvedValue({ userId: 5, role: "Editor" });
-    await execute({ ...params, _userId: 9, _requesterId: 5 }, 4);
+    // More ids asked for than the locking read returns.
+    const asked = "risk_ids" in params ? { ...params, risk_ids: [7, 8] } : params;
+    await execute({ ...asked, _userId: 9, _requesterId: 5 }, 4);
 
-    const [readSql, readOptions] = mockQuery.mock.calls.find(([sql]) =>
-      String(sql).includes("FOR UPDATE"),
-    ) as [string, any];
-    const [updateSql, updateOptions] = updateCall() as [string, any];
-    const whereOf = (sql: string) => sql.replace(/^[\s\S]*? WHERE /, "");
-    expect(whereOf(readSql).replace(" ORDER BY id FOR UPDATE", "")).toBe(
-      whereOf(updateSql).replace(/ RETURNING .*$/, ""),
+    const [updateSql, updateOptions] = updateCall();
+    expect(updateSql).toContain(
+      "WHERE id = ANY(ARRAY[:lockedIds]::int[]) AND organization_id = :organizationId RETURNING id",
     );
-    expect(updateOptions.replacements).toMatchObject(readOptions.replacements);
-    expect([readOptions.transaction, updateOptions.transaction]).toEqual([TX, TX]);
+    expect(updateOptions.replacements).toMatchObject({ lockedIds: [7], organizationId: 4 });
+    expect([lockCall()[1].transaction, updateOptions.transaction]).toEqual([TX, TX]);
 
     const column = toolName === "agent_assign_risk_owner" ? "risk_owner" : "mitigation_status";
     const [oldValue, newValue] = column === "risk_owner" ? [1, 3] : ["Not Started", "Completed"];
@@ -106,11 +105,11 @@ describe.each([
     );
   });
 
-  it("does not narrow the update for an Admin", async () => {
+  it("does not narrow the risks for an Admin", async () => {
     mockViewer.mockResolvedValue({ userId: 9, role: "Admin" });
     await execute({ ...params, _userId: 9 }, 4);
 
-    const [sql, { replacements }] = updateCall();
+    const [sql, { replacements }] = lockCall();
     expect(sql).not.toContain("visibilityUserId");
     expect(replacements.organizationId).toBe(4);
   });
@@ -119,7 +118,7 @@ describe.each([
     await execute({ ...params }, 4);
 
     expect(mockViewer).not.toHaveBeenCalled();
-    const [sql, { replacements }] = updateCall();
+    const [sql, { replacements }] = lockCall();
     expect(sql).toContain("prv.risk_id = risks.id");
     expect(replacements).toMatchObject({ visibilityUserId: 0 });
   });
@@ -139,6 +138,7 @@ describe.each([
   it("reports the risk as not found, hidden or missing alike", async () => {
     returning([]);
     await expect(execute({ ...params, _userId: 9 }, 4)).rejects.toThrow("Risk not found");
+    expect(updateCall()).toBeUndefined();
   });
 });
 
@@ -160,6 +160,14 @@ describe("agent_bulk_update_risk_status results", () => {
       mitigation_status: "Completed",
       message: "1 risk(s) updated successfully. Not found: #8",
     });
+  });
+
+  it("reports every id as not found, and updates nothing, when none matched", async () => {
+    returning([]);
+    const result = await execute({ risk_ids: [7, 8], status: "Completed", _userId: 9 }, 4);
+
+    expect(result).toMatchObject({ updated_ids: [], not_found_ids: [7, 8] });
+    expect(updateCall()).toBeUndefined();
   });
 
   it("reports every id when all were updated", async () => {

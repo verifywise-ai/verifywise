@@ -932,6 +932,24 @@ const getTaskByIdIncludingArchivedQuery = async (
   return null;
 };
 
+/** A task's stored row, locked so an update can record the values it replaces. */
+export const lockTaskQuery = async (
+  id: number,
+  organizationId: number,
+  transaction: Transaction,
+  { skipDeleted = false }: { skipDeleted?: boolean } = {},
+): Promise<Record<string, unknown> | undefined> => {
+  const [task] = await sequelize.query<Record<string, unknown>>(
+    `SELECT * FROM tasks WHERE organization_id = :organizationId AND id = :id${skipDeleted ? " AND status != :deletedStatus" : ""} FOR UPDATE`,
+    {
+      replacements: { organizationId, id, deletedStatus: TaskStatus.DELETED },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
+  );
+  return task;
+};
+
 /**
  * The task's status, read with a row lock, or undefined when it is not in the
  * organization. Callers take it before a delete or restore to know whether

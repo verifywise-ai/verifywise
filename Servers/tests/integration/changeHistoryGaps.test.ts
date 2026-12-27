@@ -20,14 +20,21 @@ import "../../advisor/functions/taskFunctions";
 import "../../advisor/functions/riskFunctions";
 import "../../advisor/functions/datasetFunctions";
 import "../../advisor/functions/modelRiskFunctions";
+import "../../advisor/functions/policyFunctions";
+import "../../advisor/functions/incidentFunctions";
 import { executeCreateTask } from "../../advisor/aiActions/createTask/execute";
 import { executeUpdateTask } from "../../advisor/aiActions/updateTask/execute";
 import { executeDeleteTask } from "../../advisor/aiActions/deleteTask/execute";
 import { executeCreateRisk } from "../../advisor/aiActions/createRisk/execute";
 import { executeUpdateRisk } from "../../advisor/aiActions/updateRisk/execute";
 import type { AiActionExecuteContext } from "../../advisor/aiActions/types";
+import {
+  getFieldLabel,
+  recordEntityCreation,
+  recordMultipleFieldChanges,
+} from "../../utils/changeHistory.base.utils";
+import { runInSavepoint } from "../../config/changeHistory.config";
 import { MODEL_WRITE_REFUSED } from "../../advisor/functions/modelWriteScope";
-import { getFieldLabel } from "../../utils/changeHistory.base.utils";
 import { archiveRiskQuery, archiveRisksInBulkQuery } from "../../utils/risk.utils";
 import { SYSTEM_RISK_VIEWER } from "../../utils/riskVisibility.utils";
 import { recordDatasetCreation } from "../../utils/datasetChangeHistory.utils";
@@ -68,6 +75,32 @@ const historyOf = (table: string, fk: string, id: number) =>
        FROM ${table} WHERE ${fk} = :id ORDER BY id`,
     { replacements: { id }, type: QueryTypes.SELECT },
   );
+
+const append = appendToAuditLedger as jest.Mock;
+
+/** tests/integration/setup.ts mocks the ledger append; the enclosing describe gets the real one. */
+const useRealLedger = () => {
+  const { appendToAuditLedger: realAppend } = jest.requireActual("../../utils/auditLedger.utils");
+  beforeEach(() => {
+    append.mockReset();
+    append.mockImplementation(realAppend);
+  });
+  afterEach(() => {
+    append.mockReset();
+    append.mockResolvedValue(undefined);
+  });
+};
+
+/** One record's ledger entries, once the appends, which nothing awaits, are done. */
+const ledgerOf = async (organizationId: number, entityType: string, id: number) => {
+  await Promise.all(append.mock.results.map((result) => result.value));
+  return sequelize.query<{ action: string; field_name: string }>(
+    `SELECT action, field_name FROM audit_ledger
+      WHERE organization_id = :organizationId AND entity_type = :entityType AND entity_id = :id
+      ORDER BY id`,
+    { replacements: { organizationId, entityType, id }, type: QueryTypes.SELECT },
+  );
+};
 
 let seeded = 0;
 /** One organization with two Admins: the one who asks and the one who approves. */
@@ -483,6 +516,56 @@ describe("change history gaps", () => {
       ]);
     });
 
+    it("updates an approved risk from the values a concurrent edit just committed", async () => {
+      const rescored = await newRisk();
+      const resent = await newRisk();
+      const concurrent = await sequelize.transaction();
+      let executions: Promise<unknown>;
+      try {
+        await sequelize.query(`UPDATE risks SET severity = 'Catastrophic' WHERE id IN (:ids)`, {
+          replacements: { ids: [rescored, resent] },
+          transaction: concurrent,
+        });
+        const execute = (input: Parameters<typeof executeUpdateRisk>[0]["inputParams"]) =>
+          sequelize.transaction((transaction) => executeUpdateRisk(approved(input, transaction)));
+        executions = Promise.all([
+          execute({ risk_id: rescored, likelihood: "Likely" }),
+          execute({ risk_id: resent, severity: "Minor" }),
+        ]);
+        // Both wait for the edit's row locks before it commits.
+        for (let waiting = 0, tries = 0; waiting < 2; tries += 1) {
+          if (tries === 200) throw new Error("The executions never waited for the concurrent edit");
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          const [row] = await sequelize.query<{ waiting: number }>(
+            `SELECT COUNT(DISTINCT pid)::int AS waiting FROM pg_locks
+              WHERE NOT granted
+                AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())`,
+            { type: QueryTypes.SELECT },
+          );
+          waiting = row.waiting;
+        }
+      } finally {
+        await concurrent.commit();
+      }
+      await executions;
+
+      const levels = await sequelize.query(
+        `SELECT id, risk_level_autocalculated AS level FROM risks WHERE id IN (:ids) ORDER BY id`,
+        { replacements: { ids: [rescored, resent] }, type: QueryTypes.SELECT },
+      );
+      expect(levels).toEqual([
+        { id: rescored, level: "Very high risk" },
+        { id: resent, level: "Medium risk" },
+      ]);
+      expect(await updates(resent)).toContainEqual(
+        expect.objectContaining({
+          field_name: label("severity"),
+          old_value: "Catastrophic",
+          new_value: "Minor",
+        }),
+      );
+    });
+
     it("records a system deletion when a risk is archived without a user", async () => {
       const single = await createTestRisk(orgId);
       const bulk = await createTestRisk(orgId);
@@ -675,6 +758,145 @@ describe("change history gaps", () => {
         expect(await modelRisks(id)).toEqual([]);
       }
       expect(await isDeleted(foreign)).toBe(true);
+    });
+  });
+
+  describe("policies and incidents changed by the Advisor", () => {
+    const policies = (id: number) => historyOf("policy_change_history", "policy_id", id);
+    const incidents = (id: number) => historyOf("incident_change_history", "incident_id", id);
+    let asked: { _userId: number; _requesterId: number };
+
+    beforeAll(() => {
+      asked = { _userId: approver, _requesterId: requester };
+    });
+
+    it("records a policy from creation to delete under the person who asked", async () => {
+      const { id } = await run("agent_create_policy", { policy_name: "Acceptable use", ...asked });
+      await run("agent_update_policy", { policy_id: id, policy_name: "AI use", ...asked });
+      // Only the history names the requester: the policy keeps the approver.
+      const [policy] = await sequelize.query(
+        `SELECT author_id, last_updated_by FROM policy_manager WHERE id = :id`,
+        { replacements: { id }, type: QueryTypes.SELECT },
+      );
+      expect(policy).toEqual({ author_id: approver, last_updated_by: approver });
+      await run("agent_delete_policy", { policy_id: id, ...asked });
+
+      const rows = await policies(id);
+      expect(rows).toContainEqual(
+        expect.objectContaining({
+          action: "created",
+          field_name: "Title",
+          new_value: "Acceptable use",
+        }),
+      );
+      expect(rows.filter((r) => r.action !== "created")).toEqual([
+        expect.objectContaining({
+          action: "updated",
+          field_name: "Title",
+          old_value: "Acceptable use",
+          new_value: "AI use",
+        }),
+        expect.objectContaining({ action: "deleted", field_name: "Policy" }),
+      ]);
+      expect(rows.every((r) => r.changed_by_user_id === requester && !r.changed_by_system)).toBe(
+        true,
+      );
+    });
+
+    it("records an incident from creation to delete under the person who asked", async () => {
+      const { id } = await run("agent_create_incident", {
+        title: "Chatbot",
+        description: "Gave unsafe advice to a customer",
+        ...asked,
+      });
+      await run("agent_update_incident", { incident_id: id, title: "Support chatbot", ...asked });
+      await run("agent_update_incident_status", {
+        incident_id: id,
+        status: "Investigating",
+        ...asked,
+      });
+      await run("agent_archive_incident", { incident_id: id, ...asked });
+      await run("agent_delete_incident", { incident_id: id, ...asked });
+
+      const rows = await incidents(id);
+      const label = (field: string) => getFieldLabel("incident", field);
+      expect(rows.some((r) => r.action === "created")).toBe(true);
+      expect(rows.filter((r) => r.action !== "created")).toEqual([
+        expect.objectContaining({ field_name: label("ai_project"), new_value: "Support chatbot" }),
+        expect.objectContaining({ field_name: label("status"), new_value: "Investigating" }),
+        expect.objectContaining({ field_name: label("archived"), new_value: "Yes" }),
+        expect.objectContaining({ action: "deleted", field_name: "Incident" }),
+      ]);
+      expect(rows.every((r) => r.changed_by_user_id === requester && !r.changed_by_system)).toBe(
+        true,
+      );
+    });
+  });
+
+  describe("the audit ledger entries of several fields written in a savepoint", () => {
+    useRealLedger();
+
+    const writers: Array<[string, (id: number, transaction: Transaction) => Promise<void>]> = [
+      [
+        "recordEntityCreation",
+        (id, transaction) =>
+          recordEntityCreation(
+            "task",
+            id,
+            requester,
+            orgId,
+            { title: "Review", priority: "High" },
+            transaction,
+          ),
+      ],
+      [
+        "recordMultipleFieldChanges",
+        (id, transaction) =>
+          recordMultipleFieldChanges(
+            "task",
+            id,
+            requester,
+            orgId,
+            [
+              { fieldName: "Title", oldValue: "Draft", newValue: "Review" },
+              { fieldName: "Priority", oldValue: "Low", newValue: "High" },
+            ],
+            transaction,
+          ),
+      ],
+    ];
+
+    it.each(writers)("%s: none when a later field fails", async (_name, write) => {
+      const id = await createTestTask(orgId, { creator_id: requester });
+      const query = sequelize.query.bind(sequelize) as (...args: any[]) => Promise<any>;
+      const spy = jest.spyOn(sequelize, "query").mockImplementation(((sql: any, options: any) =>
+        // A real database error, so only the savepoint can save the transaction.
+        options?.replacements?.field_name === "Priority"
+          ? query("SELECT 1 / 0", { transaction: options.transaction })
+          : query(sql, options)) as any);
+      try {
+        await sequelize.transaction(async (transaction) => {
+          await expect(runInSavepoint(() => write(id, transaction), transaction)).rejects.toThrow(
+            "division by zero",
+          );
+        });
+      } finally {
+        spy.mockRestore();
+      }
+      expect(await historyOf("task_change_history", "task_id", id)).toEqual([]);
+      expect(await ledgerOf(orgId, "task", id)).toEqual([]);
+    });
+
+    it.each(writers)("%s: one per field after the commit", async (_name, write) => {
+      const id = await createTestTask(orgId, { creator_id: requester });
+      await sequelize.transaction(async (transaction) => {
+        await runInSavepoint(() => write(id, transaction), transaction);
+        expect(append).not.toHaveBeenCalled();
+      });
+      expect((await ledgerOf(orgId, "task", id)).map((entry) => entry.field_name).sort()).toEqual([
+        "Priority",
+        "Title",
+      ]);
     });
   });
 
@@ -1198,21 +1420,7 @@ describe("change history gaps", () => {
     );
 
     describe("the audit ledger entries of an organizational project added in a savepoint", () => {
-      // tests/integration/setup.ts mocks the append; these tests need the real one.
-      const append = appendToAuditLedger as jest.Mock;
-      const { appendToAuditLedger: realAppend } = jest.requireActual(
-        "../../utils/auditLedger.utils",
-      );
-
-      beforeEach(() => {
-        append.mockReset();
-        append.mockImplementation(realAppend);
-      });
-
-      afterEach(() => {
-        append.mockReset();
-        append.mockResolvedValue(undefined);
-      });
+      useRealLedger();
 
       /** Adds the project as an intake approval does, then ends the outer transaction. */
       const addInSavepoint = async (end: "commit" | "rollback") => {
@@ -1232,15 +1440,10 @@ describe("change history gaps", () => {
         );
         await savepoint.commit();
         await outer[end]();
-        // The appends are not awaited by the code that starts them.
-        await Promise.all(append.mock.results.map((result) => result.value));
-        const ledger = await sequelize.query<{ action: string; field_name: string }>(
-          `SELECT action, field_name FROM audit_ledger
-            WHERE organization_id = :orgId AND entity_type = 'use_case' AND entity_id = :id
-            ORDER BY id`,
-          { replacements: { orgId: org.orgId, id }, type: QueryTypes.SELECT },
-        );
-        return { ledger, history: await useCase(id) };
+        return {
+          ledger: await ledgerOf(org.orgId, "use_case", id),
+          history: await useCase(id),
+        };
       };
 
       it("are not written when the outer transaction rolls back", async () => {
