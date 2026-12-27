@@ -493,6 +493,25 @@ async def test_with_a_fallback_the_original_holds_more_than_the_first_template_u
     assert gateway.the_original()[2] == {"customer": NAME, "other": "x"}
 
 
+@pytest.mark.parametrize("failures", [0, 1], ids=["first", "fallback"])
+async def test_a_prompt_test_is_kept_without_the_endpoints_own_prompt(gateway, failures):
+    """The prompt test route sends only what is tested, also to a fallback."""
+    gateway.templates = {5: [{"role": "system", "content": "Template"}]}
+    gateway.endpoint["prompt_id"] = 5
+    gateway.add_fallbacks(1)
+    gateway.provider(failures=failures)
+    assert [chunk async for chunk in tenant_proxy.tenant_stream_completion(
+        1, "prod", gateway.messages, user_id=2, use_endpoint_prompt=False,
+    )] == STREAM
+    await gateway.settled()
+    outcome, prompt, values = gateway.the_original()
+    assert (outcome, prompt.source, values) == ("allowed", "app", None)
+    assert gateway.sent == [SCANNED] * (failures + 1)
+    rows = [_read(row) for row in gateway.rows]
+    assert [row["request_messages"] for row in rows] == [REDACTED] * (failures + 1)
+    assert {row["metadata"]["raw_prompt_ref"] for row in rows} == {str(prompt.ref)}
+
+
 async def test_metadata_that_is_no_object_does_not_break_the_call(gateway):
     gateway.endpoint["prompt_id"] = 9
     gateway.metadata = ["x"]
