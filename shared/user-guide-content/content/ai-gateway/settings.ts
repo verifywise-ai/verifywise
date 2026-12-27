@@ -254,7 +254,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'A call is not refused when its prompt cannot be stored. The card then shows how many were not stored, for example "{count} prompts could not be stored. Last: {time}". Tell whoever runs your deployment. The card also reports these:',
+      text: 'A call is not refused when its prompt cannot be stored. The card then shows how many were not stored and when that last happened. Tell whoever runs your deployment. The card also reports these:',
     },
     {
       type: 'bullet-list',
