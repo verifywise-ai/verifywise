@@ -70,7 +70,7 @@ describe("AIGateway - Logs, original prompts", () => {
       if (url.startsWith("/ai-gateway/spend/logs")) {
         return Promise.resolve({ data: { rows: [withRef, onlyRef, plain], total: 3 } });
       }
-      if (url === "/ai-gateway/raw-prompts") {
+      if (url === "/v1/ai-gateway/raw-prompts") {
         return Promise.resolve({ data: { data: { rows: [], next_before_id: null } } });
       }
       return Promise.resolve({ data: { logs: [], total: 0 } });
@@ -124,7 +124,7 @@ describe("AIGateway - Logs, original prompts", () => {
     fireEvent.click(viewButton()!);
     expect(apiServices.post).toHaveBeenCalledTimes(1);
     expect((apiServices.post as any).mock.calls[0].slice(0, 2)).toEqual([
-      "/ai-gateway/raw-prompts/ref-1/read",
+      "/v1/ai-gateway/raw-prompts/ref-1/read",
       { logId: 1 },
     ]);
   });

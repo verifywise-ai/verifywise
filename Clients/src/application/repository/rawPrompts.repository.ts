@@ -1,8 +1,13 @@
 /**
  * The AI Gateway's store of original prompts. Every call shows its own errors,
  * so none raises the global toast.
+ *
+ * The prompts themselves come from the backend, which checks the permission and
+ * writes the audit ledger. The status and the switch go to the gateway.
  */
 import { apiServices } from "../../infrastructure/api/networkServices";
+
+const ORIGINALS = "/v1/ai-gateway/raw-prompts";
 
 export interface RawPromptStoreStatus {
   enabled: boolean;
@@ -73,7 +78,7 @@ export async function listOriginalPrompts(
   beforeId: number | null,
   signal?: AbortSignal,
 ): Promise<OriginalPromptPage> {
-  const response = await apiServices.get<{ data: OriginalPromptPage }>("/ai-gateway/raw-prompts", {
+  const response = await apiServices.get<{ data: OriginalPromptPage }>(ORIGINALS, {
     ...filters,
     ...(beforeId === null ? {} : { before_id: beforeId }),
     signal,
@@ -88,7 +93,7 @@ export async function listOriginalPrompts(
  */
 export async function openOriginalPrompt(ref: string, logId?: number): Promise<OriginalPrompt> {
   const response = await apiServices.post<{ data: OriginalPrompt }>(
-    `/ai-gateway/raw-prompts/${encodeURIComponent(ref)}/read`,
+    `${ORIGINALS}/${encodeURIComponent(ref)}/read`,
     logId === undefined ? {} : { logId },
     { suppressGlobalErrorToast: true },
   );

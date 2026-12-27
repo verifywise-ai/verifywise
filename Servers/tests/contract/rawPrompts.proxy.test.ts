@@ -9,6 +9,9 @@
  *    mock and cannot load its ES modules, so the proxy runs in a plain Node process.
  * 2. Answers given before the raw prompt routes are reached must not be stored either.
  *
+ * And the paths the frontend calls have to be the ones that are served: its own repository
+ * module is run here, against this app and the proxy.
+ *
  * Runs under `npm run test:unit` (no Postgres required).
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -22,6 +25,15 @@ const mockMay = jest.fn();
 jest.mock("../../utils/rolePermissions.utils", () => ({
   ...jest.requireActual("../../utils/rolePermissions.utils"),
   requestHasPermission: () => mockMay(),
+}));
+
+const mockCall = jest.fn();
+jest.mock("../../../Clients/src/infrastructure/api/networkServices", () => ({
+  apiServices: {
+    get: (url: string) => mockCall("GET", url),
+    post: (url: string) => mockCall("POST", url),
+    put: (url: string) => mockCall("PUT", url),
+  },
 }));
 
 import { noStore } from "../../middleware/noStore.middleware";
@@ -253,5 +265,46 @@ describe("Cache-Control of answers given before the routes are reached", () => {
     const answer = await send(port, "GET", RAW);
     expect(answer).toMatch(/^HTTP\/1.1 500 /);
     expect(answer).toMatch(/^Cache-Control: no-store\r$/m);
+  });
+});
+
+describe("the paths the frontend calls", () => {
+  // Not an import: tsc would then compile the frontend's sources into this package's build.
+  const frontend = jest.requireActual<{
+    listOriginalPrompts(filters: object, beforeId: number | null): Promise<unknown>;
+    openOriginalPrompt(ref: string, logId?: number): Promise<unknown>;
+    getRawPromptStoreStatus(): Promise<unknown>;
+    setRawPromptStore(on: boolean): Promise<unknown>;
+  }>("../../../Clients/src/application/repository/rawPrompts.repository");
+
+  /** The method and path of one call of the frontend, whose axios adds /api. */
+  async function called(call: () => Promise<unknown>): Promise<[string, string]> {
+    mockCall.mockReset().mockResolvedValue({ data: { data: {} } });
+    await call();
+    expect(mockCall).toHaveBeenCalledTimes(1);
+    const [method, path] = mockCall.mock.calls[0];
+    return [method, `/api${path}`];
+  }
+
+  it.each([
+    ["the list", () => frontend.listOriginalPrompts({}, null)],
+    ["opening one", () => frontend.openOriginalPrompt(REF, 1)],
+  ])("are routes of this app for %s, behind the permission", async (_name, call) => {
+    const [method, path] = await called(call);
+    const { port } = app.address() as net.AddressInfo;
+    mockMay.mockClear();
+    expect(await send(port, method, path)).toMatch(/^HTTP\/1.1 403 /);
+    expect(mockMay).toHaveBeenCalledTimes(1);
+    // A path under the general proxy would have reached the gateway, which refuses it.
+    expect(path).not.toMatch(/^\/api\/ai-gateway/);
+  });
+
+  it.each([
+    ["the status", () => frontend.getRawPromptStoreStatus(), "/internal/raw-prompts/status"],
+    ["the switch", () => frontend.setRawPromptStore(true), "/internal/guardrails/settings"],
+  ])("reach the gateway through the general proxy for %s", async (_name, call, gatewayPath) => {
+    const [method, path] = await called(call);
+    await send(proxyPort, method, path);
+    expect(seen.map(({ url }) => url)).toEqual([gatewayPath]);
   });
 });

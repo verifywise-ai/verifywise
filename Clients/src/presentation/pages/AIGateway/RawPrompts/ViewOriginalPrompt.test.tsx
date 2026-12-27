@@ -120,7 +120,7 @@ describe("ViewOriginalPrompt", () => {
     expect(await screen.findByText(SECRET)).toBeInTheDocument();
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith(
-      "/ai-gateway/raw-prompts/abc/read",
+      "/v1/ai-gateway/raw-prompts/abc/read",
       { logId: 12 },
       { suppressGlobalErrorToast: true },
     );

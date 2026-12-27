@@ -35,7 +35,7 @@ const row = (id: number, extra: Record<string, unknown> = {}) => ({
 });
 
 let pages: Record<string, unknown>;
-const listCalls = () => get.mock.calls.filter(([url]) => url === "/ai-gateway/raw-prompts");
+const listCalls = () => get.mock.calls.filter(([url]) => url === "/v1/ai-gateway/raw-prompts");
 
 const seenSearch = vi.fn();
 function Where() {
@@ -100,7 +100,7 @@ describe("OriginalPromptsTab", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "View original prompt" })[1]);
 
     expect(post).toHaveBeenCalledTimes(1);
-    expect(post.mock.calls[0].slice(0, 2)).toEqual(["/ai-gateway/raw-prompts/ref-8/read", {}]);
+    expect(post.mock.calls[0].slice(0, 2)).toEqual(["/v1/ai-gateway/raw-prompts/ref-8/read", {}]);
   });
 
   it("loads the next page by next_before_id", async () => {
@@ -168,7 +168,7 @@ describe("OriginalPromptsTab", () => {
     let answerAll: (value: unknown) => void = () => {};
     const answered = get.getMockImplementation() as (url: string, params: any) => unknown;
     get.mockImplementation((url: string, params: any) => {
-      if (url !== "/ai-gateway/raw-prompts") return answered(url, params);
+      if (url !== "/v1/ai-gateway/raw-prompts") return answered(url, params);
       if (!params.outcome) return new Promise((resolve) => (answerAll = resolve));
       return Promise.resolve({
         data: {
