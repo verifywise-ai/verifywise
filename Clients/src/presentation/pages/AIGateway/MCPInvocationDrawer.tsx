@@ -20,6 +20,7 @@ import {
   formatMcpStatus,
   isToolDefinitionStatus,
 } from "./shared";
+import { formatAgentPath } from "./agentPath";
 import { showHidden } from "./showHidden";
 import useFormattedDate from "../../../application/hooks/useFormattedDate";
 import { useTranslation } from "../../../application/hooks/useTranslation";
@@ -51,6 +52,8 @@ interface AuditLogDetail {
   matched_rule_name?: string | null;
   tool_use_id: string | null;
   session_id: string | null;
+  agent_path?: string | null;
+  called_agent?: string | null;
   arguments: Record<string, unknown> | null;
   result_response: Record<string, unknown> | null;
   result_truncated: boolean;
@@ -156,6 +159,16 @@ export default function MCPInvocationDrawer({ logId, open, onClose }: Invocation
                   " · " +
                   (row.session_id || "—")}
               </Typography>
+              {row.agent_path && (
+                <Typography translate="no" sx={{ fontSize: 12, overflowWrap: "anywhere" }}>
+                  {fill(tr("Made by {agent}"), { agent: formatAgentPath(row.agent_path) })}
+                </Typography>
+              )}
+              {row.called_agent && (
+                <Typography translate="no" sx={{ fontSize: 12, overflowWrap: "anywhere" }}>
+                  {fill(tr("Calls the agent {agent}"), { agent: row.called_agent })}
+                </Typography>
+              )}
             </Stack>
             <IconButton size="small" onClick={onClose} aria-label="Close" sx={{ flexShrink: 0 }}>
               <X size={16} />

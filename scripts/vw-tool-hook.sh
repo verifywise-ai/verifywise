@@ -201,7 +201,9 @@ fi
 
 payload="$(printf '%s' "$input" 2>/dev/null | jq -cs "$TEXT $ONE"' | {
   tool_name: (.tool_name // .tool.name // "unknown" | text), arguments: ('"$ARGUMENTS"'),
-  session_id: (.session_id | text), tool_use_id: (.tool_use_id | text)}' 2>/dev/null)" || deny "$UNREADABLE"
+  session_id: (.session_id | text), tool_use_id: (.tool_use_id | text)}
+  + (if .agent_id == null then {} else {agent_id: (.agent_id | text)} end)
+  + (if .agent_type == null then {} else {agent_type: (.agent_type | text)} end)' 2>/dev/null)" || deny "$UNREADABLE"
 # Past 256 levels some versions of jq write "<skipped: too deep>" and report no
 # error, so what it wrote is read again.
 printf '%s' "$payload" 2>/dev/null | jq -es "$ONE | true" >/dev/null 2>&1 || deny "$UNREADABLE"

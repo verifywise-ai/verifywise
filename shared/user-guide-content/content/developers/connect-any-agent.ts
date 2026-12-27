@@ -23,7 +23,7 @@ export const connectAnyAgentContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'POST the tool call to /v1/mcp/hook with your agent key. Send tool_name, arguments, session_id and tool_use_id.' },
+        { text: 'POST the tool call to /v1/mcp/hook with your agent key. Send tool_name, arguments, session_id and tool_use_id. With several agents, add agent_path and called_agent so the log shows which agent did what.' },
         { text: 'Read the decision in the response: allow, deny, approval_required or rate_limited.' },
         { text: 'Run the tool only on allow. On deny block it. On approval_required poll until you get a final answer. On rate_limited back off.' },
         { text: 'Block the call on every other answer, and when the connection breaks or times out before you have the whole answer. The call was not checked. Only when you cannot connect, or get a 5xx other than 504, is it an outage, and you choose whether the call may run.' },

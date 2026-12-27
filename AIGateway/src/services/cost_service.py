@@ -62,15 +62,28 @@ def estimate_prompt_cost(
     Returns estimated max cost in USD (prompt cost + max possible completion cost).
     """
     try:
-        prompt_tokens = _count_prompt_tokens(model, messages, tools)
-        prompt_cost, completion_cost = litellm.cost_per_token(
-            model=model,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=max_tokens,
-        )
-        return _safe_cost(prompt_cost + completion_cost)
+        return price_of(model, _count_prompt_tokens(model, messages, tools), max_tokens)
     except Exception:
         return 0.0
+
+
+def price_of(model: str, prompt_tokens: int, completion_tokens: int) -> float:
+    """The cost of so many tokens; 0.0 for a model without a known price."""
+    try:
+        return _safe_cost(sum(litellm.cost_per_token(
+            model=model, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
+        )))
+    except Exception:
+        return 0.0
+
+
+def count_text_tokens(model: str, text: str, tools: Optional[list[dict]] = None) -> int:
+    """Tokens of a text, and of tool definitions in any provider's format."""
+    try:
+        tokens = litellm.token_counter(model=model, text=text)
+    except Exception:
+        tokens = len(text) // 4
+    return tokens + (_approx_tokens(tools) if tools else 0)
 
 
 def estimate_endpoint_tokens(

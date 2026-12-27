@@ -10,10 +10,10 @@ The package is installed from the VerifyWise GitHub repository. It is not on PyP
 
 ```bash
 # Core only (plain Python, @governed decorator)
-pip install "verifywise-agent-control @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.3.0#subdirectory=sdks/python/verifywise-agent-control"
+pip install "verifywise-agent-control @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.4.0#subdirectory=sdks/python/verifywise-agent-control"
 
 # With the LangChain adapter
-pip install "verifywise-agent-control[langchain] @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.3.0#subdirectory=sdks/python/verifywise-agent-control"
+pip install "verifywise-agent-control[langchain] @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.4.0#subdirectory=sdks/python/verifywise-agent-control"
 ```
 
 The extras are `langchain`, `crewai`, `agent-framework` (installs `agent-framework-core`) and `all`.
@@ -97,6 +97,22 @@ with vw_session() as run_id:
     # pass run_id as the x-vw-agent-run-id header on your model client
     agent.invoke(...)
 ```
+
+### Several agents
+
+```python
+from verifywise_agent_control import governed, vw_agent
+
+@governed(calls_agent="researcher")
+def ask_researcher(question: str) -> str:
+    return researcher.run(question)
+
+with vw_agent("planner") as path:
+    # pass path as the x-vw-agent-path header on your model client
+    planner.run("Prepare the weekly report")
+```
+
+The run shows the call to `researcher` with its message and answer, and each tool call with the agent that made it (`planner`, or `planner > researcher` for what runs inside `ask_researcher`). A framework that starts threads itself may not carry the block into them, as with `vw_session`. Agent names are for the log only and change no decision. Needs a gateway with this feature; an older one ignores them.
 
 ## LangChain
 

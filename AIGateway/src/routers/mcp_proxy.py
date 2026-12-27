@@ -78,6 +78,7 @@ from services.mcp_tool_definitions import CHANGED, REJECTED, definition_block, d
 from services.mcp_tool_names import name_map
 from services.mcp_token_service import TokenError, is_token_error_message, note_token_outcome
 from services.mcp_session import create_session, get_backend_session, set_backend_session
+from utils.agent_path import extract_agent_path
 from utils.agent_run_id import extract_run_id, shown_tool_name
 from utils.mcp_credentials import TOKEN_AUTH_TYPES
 from utils.safe_outbound_url import UnsafeOutboundUrlError
@@ -307,6 +308,7 @@ async def mcp_jsonrpc(request: Request):
         # An agent that names its run (x-vw-agent-run-id or an alias) gets the call
         # filed under it, next to its model calls and natively hooked tool calls.
         agent_run_id = extract_run_id(request) or gateway_session_id
+        agent_run_path = extract_agent_path(request)
 
         # Monitor-only key: policies that would have stopped the call are
         # collected here instead of enforced, and land in the audit row's events
@@ -337,6 +339,7 @@ async def mcp_jsonrpc(request: Request):
                 latency_ms=int((time.time() - start_time) * 1000),
                 session_id=gateway_session_id,
                 agent_run_id=agent_run_id,
+                agent_run_path=agent_run_path,
                 matched_rule_id=matched_rule_id,
                 matched_rule_name=matched_rule_name,
                 events=outcome_events(outcomes) if outcomes else None,

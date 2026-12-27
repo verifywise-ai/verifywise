@@ -31,7 +31,7 @@ from ._logsafe import log_safe, safe_traceback
 from ._version import __version__
 from .config import GATEWAY_RESULT_CAP_BYTES, MAX_RESULT_BYTES, Settings
 from .decision import Decision
-from .session import current_session_id, new_session_id, safe_run_id
+from .session import current_agent_path, current_session_id, new_session_id, safe_run_id
 
 logger = logging.getLogger("verifywise_agent_control")
 
@@ -323,10 +323,17 @@ class _ClientBase:
             headers["x-vw-agent-run-id"] = safe_run_id(session_id)
         return headers
 
-    def _hook_body(self, tool_name: str, checked: str, session_id: str, call_id: str) -> bytes:
+    def _hook_body(
+        self, tool_name: str, checked: str, session_id: str, call_id: str, called_agent: str | None = None
+    ) -> bytes:
         """``checked`` is :func:`arguments_json` output, embedded byte for byte."""
         head = json.dumps({"tool_name": str(tool_name)})[:-1]
-        tail = json.dumps({"session_id": safe_run_id(session_id), "tool_use_id": call_id})[1:]
+        fields = {"session_id": safe_run_id(session_id), "tool_use_id": call_id}
+        if path := current_agent_path():
+            fields["agent_path"] = path
+        if called_agent:
+            fields["called_agent"] = str(called_agent)
+        tail = json.dumps(fields)[1:]
         return f'{head}, "arguments": {checked}, {tail}'.encode()
 
     def _result_body(self, session_id: str, call_id: str, tool_name: str, output: Any, error: Any) -> bytes:
@@ -612,22 +619,25 @@ class AgentControlClient(_ClientBase):
         *,
         session_id: str | None = None,
         call_id: str | None = None,
+        called_agent: str | None = None,
     ) -> Decision:
-        """Ask the gateway whether this tool call may run. Never raises."""
+        """Ask the gateway whether this tool call may run. Never raises.
+
+        ``called_agent``: the agent this call hands work to, for the logs."""
         try:
-            return self._check(tool_name, arguments, session_id, call_id)
+            return self._check(tool_name, arguments, session_id, call_id, called_agent)
         except UnsendableArguments as exc:
             return self._unsendable(tool_name, exc)
         except Exception as exc:  # noqa: BLE001 - the SDK must never break the agent
             return self._internal_error(tool_name, exc)
 
-    def _check(self, tool_name, arguments, session_id, call_id) -> Decision:
+    def _check(self, tool_name, arguments, session_id, call_id, called_agent) -> Decision:
         if not self.settings.configured:
             return self._fail(tool_name, "VW_GATEWAY_URL or VW_AGENT_KEY not set")
         session_id = session_id or self.session_id
         call_id = call_id or str(uuid.uuid4())
         checked = arguments_json(arguments)
-        body = self._hook_body(tool_name, checked, session_id, call_id)
+        body = self._hook_body(tool_name, checked, session_id, call_id, called_agent)
         try:
             response = self._http.post(
                 self.settings.gateway_url + HOOK_PATH,
@@ -766,22 +776,25 @@ class AsyncAgentControlClient(_ClientBase):
         *,
         session_id: str | None = None,
         call_id: str | None = None,
+        called_agent: str | None = None,
     ) -> Decision:
-        """Ask the gateway whether this tool call may run. Never raises."""
+        """Ask the gateway whether this tool call may run. Never raises.
+
+        ``called_agent``: the agent this call hands work to, for the logs."""
         try:
-            return await self._check(tool_name, arguments, session_id, call_id)
+            return await self._check(tool_name, arguments, session_id, call_id, called_agent)
         except UnsendableArguments as exc:
             return self._unsendable(tool_name, exc)
         except Exception as exc:  # noqa: BLE001 - the SDK must never break the agent
             return self._internal_error(tool_name, exc)
 
-    async def _check(self, tool_name, arguments, session_id, call_id) -> Decision:
+    async def _check(self, tool_name, arguments, session_id, call_id, called_agent) -> Decision:
         if not self.settings.configured:
             return self._fail(tool_name, "VW_GATEWAY_URL or VW_AGENT_KEY not set")
         session_id = session_id or self.session_id
         call_id = call_id or str(uuid.uuid4())
         checked = arguments_json(arguments)
-        body = self._hook_body(tool_name, checked, session_id, call_id)
+        body = self._hook_body(tool_name, checked, session_id, call_id, called_agent)
         try:
             http = await self._client()
             response = await http.post(

@@ -55,6 +55,7 @@ async def log_tool_call(
     matched_rule_id: Optional[int] = None,
     matched_rule_name: Optional[str] = None,
     agent_run_id: Optional[str] = None,
+    agent_run_path: Optional[str] = None,
     raise_errors: bool = False,
 ) -> Optional[int]:
     """Insert an MCP audit log entry. Fire-and-forget with error catch.
@@ -66,6 +67,7 @@ async def log_tool_call(
     Activity log can show *why* a tool call was stopped.
 
     agent_run_id is the run the call is grouped under; the session id when omitted.
+    agent_run_path names the agent that made it (utils/agent_path.py).
     """
     session_id = storable_run_id(session_id)
     tool_use_id = storable_run_id(tool_use_id)
@@ -78,13 +80,13 @@ async def log_tool_call(
                         (organization_id, agent_key_id, server_id, tool_name,
                          arguments, result_status, result_summary, is_error,
                          latency_ms, session_id, metadata, tool_use_id, events,
-                         agent_run_id, matched_rule_id, matched_rule_name)
+                         agent_run_id, agent_run_path, matched_rule_id, matched_rule_name)
                     VALUES
                         (:org_id, :agent_key_id, :server_id, :tool_name,
                          CAST(:arguments AS jsonb), :result_status, :result_summary, :is_error,
                          :latency_ms, :session_id, CAST(:metadata AS jsonb),
                          :tool_use_id, CAST(:events AS jsonb),
-                         :agent_run_id, :matched_rule_id, :matched_rule_name)
+                         :agent_run_id, :agent_run_path, :matched_rule_id, :matched_rule_name)
                     RETURNING id
                 """),
                 {
@@ -102,6 +104,7 @@ async def log_tool_call(
                     "tool_use_id": tool_use_id,
                     "events": storable_json(events or []),
                     "agent_run_id": agent_run_id,
+                    "agent_run_path": agent_run_path,
                     "matched_rule_id": matched_rule_id,
                     "matched_rule_name": storable_text(matched_rule_name),
                 },

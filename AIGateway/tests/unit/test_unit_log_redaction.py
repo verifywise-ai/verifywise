@@ -172,6 +172,32 @@ async def test_tool_calls_keep_ids_and_names_and_their_arguments_stay_a_string(w
     }
 
 
+async def test_the_blocks_of_the_messages_format_are_redacted(worker):
+    image = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "AAAA"}}
+    assert await _content([
+        {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "ls", "n": 3, "password": ["x"]}},
+        {"type": "tool_result", "tool_use_id": "toolu_1", "is_error": False, "content": "a"},
+        {"type": "tool_result", "tool_use_id": "jane@example.com", "content": [{"type": "text", "text": "b"}, image, 5]},
+        {"type": "tool_result", "tool_use_id": "toolu_1", "content": {"text": "c"}},
+        {"type": "thinking", "thinking": "d", "signature": "EqQB"},
+        {"type": "redacted_thinking", "data": "EqQB"},
+        {"type": "search_result", "title": "e", "source": "f", "content": [{"type": "text", "text": "g"}]},
+        {"type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": [{"type": "web_search_result", "title": "h"}]},
+    ]) == [
+        {"type": "tool_use", "id": "toolu_1", "name": "Bash",
+         "input": {"command": "t0(ls)", "n": 3, "password": "[redacted]"}},
+        {"type": "tool_result", "tool_use_id": "toolu_1", "is_error": False, "content": "t0(a)"},
+        {"type": "tool_result", "tool_use_id": "t0(jane@example.com)", "content": [
+            {"type": "text", "text": "t0(b)"}, {"type": "image", "omitted": "image, 19 bytes"}, NOT_REDACTED,
+        ]},
+        {"type": "tool_result", "tool_use_id": "toolu_1", "content": NOT_REDACTED},
+        {"type": "thinking", "thinking": "t0(d)", "signature": "[omitted]"},
+        {"type": "redacted_thinking", "data": "[omitted]"},
+        {"type": "search_result", "title": "t0(e)", "source": "t0(f)", "content": [{"type": "text", "text": "t0(g)"}]},
+        {"type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": [NOT_REDACTED]},
+    ]
+
+
 async def test_a_persons_name_field_is_checked_and_a_tools_is_kept(worker):
     out = await _messages([
         {"role": "user", "name": "Miller", "content": None},

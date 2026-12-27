@@ -17,6 +17,7 @@ from middlewares.tenant import TenantMiddleware
 from routers.completions import router as completions_router
 from routers.models import router as models_router
 from routers.guardrails import router as guardrails_router
+from routers.messages import router as messages_router
 from routers.proxy import router as proxy_router, wait_for_stream_accounting
 from routers.api_keys import router as api_keys_router
 from routers.budget import router as budget_router
@@ -266,7 +267,9 @@ include_internal_router(app, tenant_chat_router, tags=["Tenant Proxy"])
 
 # Public routes (Employee SDK → Gateway, authenticated via virtual key)
 # OpenAI-compatible: /v1/chat/completions, /v1/embeddings, /v1/models
+# Anthropic-compatible: /v1/messages, /v1/models
 app.include_router(proxy_router, tags=["Proxy"])
+app.include_router(messages_router, tags=["Proxy"])
 
 # MCP Gateway public routes (Agent SDK → Gateway, authenticated via agent key)
 # Streamable HTTP: POST /v1/mcp, GET /v1/mcp

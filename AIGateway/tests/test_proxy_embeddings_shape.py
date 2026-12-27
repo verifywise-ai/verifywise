@@ -40,6 +40,7 @@ def fakes(monkeypatch):
         AsyncMock(return_value={"id": 1, "organization_id": 3, "allowed_endpoint_ids": []}),
     )
     monkeypatch.setattr(proxy_router, "extract_run_id", lambda request: None)
+    monkeypatch.setattr(proxy_router, "extract_agent_path", lambda request: None)
     monkeypatch.setattr(proxy_router, "resolve_endpoint_for_key", AsyncMock(return_value=ENDPOINT))
     monkeypatch.setattr(proxy_router, "enforce_model_provider_acls", lambda vk, ep: None)
     monkeypatch.setattr(proxy_router, "enforce_rate_limits", AsyncMock())

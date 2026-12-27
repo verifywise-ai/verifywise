@@ -147,6 +147,7 @@ def run_governed(
     execute: Callable[[], T],
     session_id: str | None = None,
     call_id: str | None = None,
+    called_agent: str | None = None,
     refuse: Refuse | None = None,
     describe: Describe | None = None,
     current_arguments: Callable[[], Any] | None = None,
@@ -171,7 +172,9 @@ def run_governed(
     """
     session_id = session_id or client.session_id
     call_id = call_id or str(uuid.uuid4())
-    decision = client.check(tool_name, arguments, session_id=session_id, call_id=call_id)
+    decision = client.check(
+        tool_name, arguments, session_id=session_id, call_id=call_id, called_agent=called_agent
+    )
     if not decision.allowed:
         return _refusal(client, tool_name, decision, refuse, denied_error)
     changed = _changed_since_check(
@@ -211,6 +214,7 @@ async def arun_governed(
     execute: Callable[[], Awaitable[T]],
     session_id: str | None = None,
     call_id: str | None = None,
+    called_agent: str | None = None,
     refuse: Refuse | None = None,
     describe: Describe | None = None,
     current_arguments: Callable[[], Any] | None = None,
@@ -219,7 +223,9 @@ async def arun_governed(
     """Async version of :func:`run_governed`."""
     session_id = session_id or client.session_id
     call_id = call_id or str(uuid.uuid4())
-    decision = await client.check(tool_name, arguments, session_id=session_id, call_id=call_id)
+    decision = await client.check(
+        tool_name, arguments, session_id=session_id, call_id=call_id, called_agent=called_agent
+    )
     if not decision.allowed:
         return _refusal(client, tool_name, decision, refuse, denied_error)
     changed = _changed_since_check(

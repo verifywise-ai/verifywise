@@ -27,6 +27,7 @@ from fastapi.responses import StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from services.proxy_service import (
+    VIRTUAL_KEY_PREFIX,
     authenticate_virtual_key,
     resolve_endpoint_for_key,
     resolve_endpoint_by_id,
@@ -50,8 +51,10 @@ from services.cost_service import (
 )
 from services.llm_service import chat_completion, embedding, is_provider_timeout, stream_chat_completion
 from services.log_redaction import PendingRedaction
+from services.messages_service import serves_messages
 from services.prompt_errors import PromptRoute
 from services.prompt_log import NOTHING_LOGGED, PromptLog
+from utils.agent_path import extract_agent_path
 from utils.agent_run_id import extract_run_id
 from utils.error_text import error_for_log
 from utils.vertex import VertexRequestError, check_embedding_input, check_messages
@@ -277,7 +280,7 @@ async def _release_call(organization_id: int, estimated_cost: float) -> None:
 
 async def _settle_cancelled(
     estimated_cost: float, start_time: float, org_id: int, vk: dict, endpoint: dict,
-    agent_run_id: Optional[str] = None, log: PromptLog = NOTHING_LOGGED,
+    agent_run_id: Optional[str] = None, agent_run_path: Optional[str] = None, log: PromptLog = NOTHING_LOGGED,
 ) -> None:
     """Settle a call cancelled while it waited for the provider (the client
     went away, the server is stopping). The request was sent and the provider
@@ -293,7 +296,7 @@ async def _settle_cancelled(
         total_tokens=0, cost_usd=estimated_cost,
         latency_ms=int((time.time() - start_time) * 1000),
         metadata=_spend_metadata(vk, {"client_aborted": True, "cost_estimated": True}, log),
-        agent_run_id=agent_run_id,
+        agent_run_id=agent_run_id, agent_run_path=agent_run_path,
         request_messages=log.request_messages,
     ))
 
@@ -371,11 +374,14 @@ class ProxyEmbeddingRequest(CallAttribution):
 # ─── Auth Helper ─────────────────────────────────────────────────────────────
 
 async def _extract_virtual_key(request: Request) -> dict:
-    """Extract and validate virtual key from Authorization header."""
+    """The virtual key of a request, checked. Anthropic's clients send it as
+    x-api-key, and some send a token of their own in the other header."""
     auth = request.headers.get("authorization", "")
-    if not auth.startswith("Bearer "):
+    tokens = [auth[7:].strip()] if auth.startswith("Bearer ") else []
+    tokens += [key.strip() for key in (request.headers.get("x-api-key"),) if key]
+    if not tokens:
         raise HTTPException(status_code=401, detail="Missing Authorization: Bearer <virtual-key>")
-    token = auth[7:].strip()
+    token = next((token for token in tokens if token.startswith(VIRTUAL_KEY_PREFIX)), tokens[0])
     lookup_cache.begin_request()
     try:
         vk = await authenticate_virtual_key(token)
@@ -383,6 +389,21 @@ async def _extract_virtual_key(request: Request) -> dict:
         raise HTTPException(status_code=401, detail=str(e))
     request.state.organization_id = vk["organization_id"]  # as TenantMiddleware does for in-app calls
     return vk
+
+
+async def _endpoint_for(vk: dict, slug: str) -> dict:
+    """The endpoint a request names as its model, if the key may call it."""
+    try:
+        endpoint = await resolve_endpoint_for_key(
+            vk["organization_id"], slug, vk.get("allowed_endpoint_ids") or [],
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    try:
+        enforce_model_provider_acls(vk, endpoint)
+    except ValueError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+    return endpoint
 
 
 # ─── Chat Completions ────────────────────────────────────────────────────────
@@ -394,7 +415,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
     vk["call_tags"] = _call_tags(vk, body)
     org_id = vk["organization_id"]
     agent_run_id = extract_run_id(request)
-    endpoint_slug = body.model  # "model" field is the endpoint slug
+    agent_run_path = extract_agent_path(request)
 
     # Conversation capture is gated on org-level guardrail settings, not the
     # endpoint (the endpoint dict carries no log_request_body/log_response_body).
@@ -404,18 +425,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
     capture_request = bool(_gr_settings.get("log_request_body"))
     capture_response = bool(_gr_settings.get("log_response_body"))
 
-    try:
-        endpoint = await resolve_endpoint_for_key(
-            org_id, endpoint_slug, vk.get("allowed_endpoint_ids") or [],
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-
-    # Model/provider access control
-    try:
-        enforce_model_provider_acls(vk, endpoint)
-    except ValueError as e:
-        raise HTTPException(status_code=403, detail=str(e))
+    endpoint = await _endpoint_for(vk, body.model)
 
     # Rate limit: per-endpoint + per-key
     await enforce_rate_limits(endpoint, vk)
@@ -503,7 +513,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
             metadata=_spend_metadata(
                 vk, {"cache_hit": True, "original_cost_usd": float(cache_hit.get("cost_usd", 0))}, log,
             ),
-            agent_run_id=agent_run_id,
+            agent_run_id=agent_run_id, agent_run_path=agent_run_path,
             request_messages=log.request_messages,
             response_text=cache_resp_text,
         )
@@ -517,7 +527,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
     if body.stream:
         return await _handle_stream(
             org_id, vk, endpoint, final_messages, kwargs, estimated_cost, start_time,
-            agent_run_id=agent_run_id, log=log,
+            agent_run_id=agent_run_id, agent_run_path=agent_run_path, log=log,
             capture_response=capture_response,
         )
 
@@ -525,7 +535,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
         org_id, vk, endpoint, final_messages, kwargs, estimated_cost, start_time,
         _prompt_hash=prompt_hash,
         _scanned_messages=scanned_messages if prompt_hash else None,
-        agent_run_id=agent_run_id, log=log,
+        agent_run_id=agent_run_id, agent_run_path=agent_run_path, log=log,
         capture_response=capture_response,
     )
 
@@ -537,7 +547,7 @@ async def _handle_completion(
     _depth: int = 0,
     _prompt_hash: Optional[str] = None,
     _scanned_messages: Optional[list[dict]] = None,
-    agent_run_id: Optional[str] = None,
+    agent_run_id: Optional[str] = None, agent_run_path: Optional[str] = None,
     log: PromptLog = NOTHING_LOGGED,
     capture_response: bool = False,
 ):
@@ -573,7 +583,7 @@ async def _handle_completion(
             cost_usd=cost,
             latency_ms=latency_ms,
             metadata=_spend_metadata(vk, log=log),
-            agent_run_id=agent_run_id,
+            agent_run_id=agent_run_id, agent_run_path=agent_run_path,
             request_messages=log.request_messages,
             response_text=resp_text,
         )
@@ -619,7 +629,7 @@ async def _handle_completion(
             total_tokens=0, cost_usd=failed_cost, latency_ms=latency_ms,
             status_code=504 if timed_out else 500,
             metadata=_spend_metadata(vk, failed_metadata, log),
-            agent_run_id=agent_run_id,
+            agent_run_id=agent_run_id, agent_run_path=agent_run_path,
         )
 
         # Fallback — don't cache fallback responses against original endpoint
@@ -630,7 +640,7 @@ async def _handle_completion(
                 return await _handle_completion(
                     org_id, vk, fallback, messages, kwargs, 0, time.time(), _depth + 1,
                     _prompt_hash=None, _scanned_messages=None,
-                    agent_run_id=agent_run_id, log=log,
+                    agent_run_id=agent_run_id, agent_run_path=agent_run_path, log=log,
                     capture_response=capture_response,
                 )
 
@@ -646,7 +656,7 @@ async def _handle_completion(
         if not answered:
             await _settle_cancelled(
                 estimated_cost, start_time, org_id, vk, endpoint,
-                agent_run_id=agent_run_id, log=log,
+                agent_run_id=agent_run_id, agent_run_path=agent_run_path, log=log,
             )
         raise
 
@@ -678,7 +688,7 @@ async def _handle_stream(
     org_id: int, vk: dict, endpoint: dict,
     messages: list[dict], kwargs: dict,
     estimated_cost: float, start_time: float,
-    agent_run_id: Optional[str] = None,
+    agent_run_id: Optional[str] = None, agent_run_path: Optional[str] = None,
     log: PromptLog = NOTHING_LOGGED,
     capture_response: bool = False,
 ):
@@ -727,7 +737,7 @@ async def _handle_stream(
             total_tokens=total_prompt + total_completion,
             cost_usd=total_cost, latency_ms=latency_ms,
             metadata=metadata,
-            agent_run_id=agent_run_id,
+            agent_run_id=agent_run_id, agent_run_path=agent_run_path,
             request_messages=log.request_messages,
             response_text=_response_text({
                 "content": "".join(acc) or None,
@@ -748,7 +758,7 @@ async def _handle_stream(
                 total_tokens=0, cost_usd=0.0,
                 latency_ms=int((time.time() - start_time) * 1000),
                 metadata=_spend_metadata(vk, {"client_aborted": True}, log),
-                agent_run_id=agent_run_id,
+                agent_run_id=agent_run_id, agent_run_path=agent_run_path,
                 request_messages=log.request_messages,
             ))
 
@@ -958,20 +968,9 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
     vk["call_tags"] = _call_tags(vk, body)
     org_id = vk["organization_id"]
     agent_run_id = extract_run_id(request)
-    endpoint_slug = body.model
+    agent_run_path = extract_agent_path(request)
 
-    try:
-        endpoint = await resolve_endpoint_for_key(
-            org_id, endpoint_slug, vk.get("allowed_endpoint_ids") or [],
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-
-    # Model/provider access control
-    try:
-        enforce_model_provider_acls(vk, endpoint)
-    except ValueError as e:
-        raise HTTPException(status_code=403, detail=str(e))
+    endpoint = await _endpoint_for(vk, body.model)
 
     # Rate limit
     await enforce_rate_limits(endpoint, vk)
@@ -1023,7 +1022,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
             total_tokens=usage.get("total_tokens", 0),
             cost_usd=cost, latency_ms=latency_ms,
             metadata=_spend_metadata(vk),
-            agent_run_id=agent_run_id,
+            agent_run_id=agent_run_id, agent_run_path=agent_run_path,
         )
 
         return JSONResponse(content=openai_body)
@@ -1040,7 +1039,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
             total_tokens=0, cost_usd=failed_cost, latency_ms=latency_ms,
             status_code=504 if timed_out else 500,
             metadata=_spend_metadata(vk, failed_metadata),
-            agent_run_id=agent_run_id,
+            agent_run_id=agent_run_id, agent_run_path=agent_run_path,
         )
         about = error_for_log(
             e, await prompt_text_hidden(org_id), organization_id=org_id, endpoint_id=endpoint["id"],
@@ -1053,7 +1052,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
     except BaseException:
         # Cancelled while waiting for the provider.
         if not answered:
-            await _settle_cancelled(estimated_cost, start_time, org_id, vk, endpoint, agent_run_id=agent_run_id)
+            await _settle_cancelled(estimated_cost, start_time, org_id, vk, endpoint, agent_run_id=agent_run_id, agent_run_path=agent_run_path)
         raise
 
 
@@ -1065,7 +1064,8 @@ async def list_models_for_key(request: Request):
 
     Applies the same checks as POST /v1/chat/completions: the key's endpoint
     allowlist, an active endpoint with an active provider key, and the key's
-    model/provider ACLs.
+    model/provider ACLs. Anthropic's clients, known by the version they send, get
+    the endpoints that answer /v1/messages. Every entry has the fields of both formats.
     """
     vk = await _extract_virtual_key(request)
     from database.db import get_db
@@ -1076,7 +1076,7 @@ async def list_models_for_key(request: Request):
         result = await db.execute(
             # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
             sql_text("""
-                SELECT e.id, e.slug, e.display_name, e.provider, e.model
+                SELECT e.id, e.slug, e.display_name, e.provider, e.model, e.created_at, k.api_base
                 FROM ai_gateway_endpoints e
                 JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id
@@ -1088,9 +1088,12 @@ async def list_models_for_key(request: Request):
         )
         endpoints = [dict(r) for r in result.mappings().fetchall()]
 
+    anthropic_client = "anthropic-version" in request.headers
     callable_endpoints = []
     for endpoint in endpoints:
         if allowed and endpoint["id"] not in allowed:
+            continue
+        if anthropic_client and not serves_messages(endpoint):
             continue
         try:
             enforce_model_provider_acls(vk, endpoint)
@@ -1100,5 +1103,14 @@ async def list_models_for_key(request: Request):
 
     return {
         "object": "list",
-        "data": [{"id": e["slug"], "object": "model", "owned_by": e["provider"]} for e in callable_endpoints],
+        "data": [
+            {
+                "id": e["slug"], "object": "model", "owned_by": e["provider"],
+                "type": "model", "display_name": e["display_name"], "created_at": e["created_at"],
+            }
+            for e in callable_endpoints
+        ],
+        "has_more": False,
+        "first_id": callable_endpoints[0]["slug"] if callable_endpoints else None,
+        "last_id": callable_endpoints[-1]["slug"] if callable_endpoints else None,
     }

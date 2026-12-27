@@ -51,6 +51,7 @@ STREAM = [
 ]
 ROW = {
     "organization_id": 1, "endpoint_id": 7, "virtual_key_id": 3, "provider": "openai", "agent_run_id": "run-1",
+    "agent_run_path": "planner/researcher",
 }
 ANSWERED = {
     **ROW, "model": "gpt-4o-1", "prompt_tokens": 5, "completion_tokens": 1, "total_tokens": 6, "cost_usd": 0.001,
@@ -174,7 +175,9 @@ class Gateway:
 
     async def call(self, **fields):
         body = proxy.ProxyChatRequest(model="prod", messages=copy.deepcopy(SENT), **fields)
-        return await proxy.proxy_chat(SimpleNamespace(headers={"x-vw-agent-run-id": "run-1"}), body)
+        return await proxy.proxy_chat(SimpleNamespace(
+            headers={"x-vw-agent-run-id": "run-1", "x-vw-agent-path": "planner/researcher"}
+        ), body)
 
     async def read_stream(self, **fields):
         response = await self.call(stream=True, **fields)

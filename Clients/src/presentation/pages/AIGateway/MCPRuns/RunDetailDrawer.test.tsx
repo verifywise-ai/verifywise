@@ -187,4 +187,55 @@ describe("RunDetailDrawer", () => {
     expect(screen.getByText("user")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "View original prompt" })).toBeNull();
   });
+
+  it("shows which agent made a call, whom it called, and the answer", async () => {
+    const agentCall = {
+      ...toolEntry,
+      model: "Agent",
+      agent_path: "planner",
+      called_agent: "Explore",
+      request_messages: { prompt: "Find the owner", subagent_type: "Explore" },
+      answer: { status: "completed", content: [{ type: "text", text: "It is team A" }] },
+    };
+    const inner = { ...toolEntry, agent_path: "planner/Explore:a4d2c8f1e0" };
+    mockGet.mockResolvedValue({ data: { data: { entries: [agentCall, inner, toolEntry] } } });
+    renderWithProviders(<RunDetailDrawer runId={runId} onClose={vi.fn()} />);
+
+    expect(await screen.findByText("Agent call")).toBeInTheDocument();
+    expect(screen.getByText("Message to Explore")).toBeInTheDocument();
+    expect(screen.getByText("Find the owner")).toBeInTheDocument();
+    expect(screen.getByText("It is team A")).toBeInTheDocument();
+    expect(screen.getByText("Made by planner > Explore (a4d2c8f1)")).toBeInTheDocument();
+    expect(screen.getAllByText(/^Made by/)).toHaveLength(2);
+    expect(screen.getAllByText("Tool call")).toHaveLength(2);
+  });
+
+  it("does not show the start of a background agent as its answer", async () => {
+    mockGet.mockResolvedValue({
+      data: {
+        data: {
+          entries: [
+            { ...toolEntry, called_agent: "Explore", answer: { status: "async_launched" } },
+          ],
+        },
+      },
+    });
+    renderWithProviders(<RunDetailDrawer runId={runId} onClose={vi.fn()} />);
+
+    expect(
+      await screen.findByText("The agent ran in the background, so its answer is not in the log."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/async_launched/)).not.toBeInTheDocument();
+  });
+
+  it("says when only the start of an answer is stored", async () => {
+    const cut = { ...toolEntry, called_agent: "Explore", answer: "It is", answer_cut: true };
+    mockGet.mockResolvedValue({ data: { data: { entries: [cut] } } });
+    renderWithProviders(<RunDetailDrawer runId={runId} onClose={vi.fn()} />);
+
+    expect(await screen.findByText("It is")).toBeInTheDocument();
+    expect(
+      screen.getByText("The answer was too long, so only its start is in the log."),
+    ).toBeInTheDocument();
+  });
 });

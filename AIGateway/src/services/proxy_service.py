@@ -37,6 +37,8 @@ from utils.vertex import VERTEX_PROVIDER, VertexConfigError, service_account_ema
 
 logger = logging.getLogger("uvicorn")
 
+VIRTUAL_KEY_PREFIX = "sk-vw-"
+
 
 # ─── Virtual Key Authentication ──────────────────────────────────────────────
 
@@ -88,7 +90,7 @@ async def authenticate_virtual_key(bearer_token: str) -> dict:
     is read from the database every time: its spend decides whether it may
     be used, and that changes with each call.
     """
-    if not bearer_token.startswith("sk-vw-"):
+    if not bearer_token.startswith(VIRTUAL_KEY_PREFIX):
         raise ValueError("Invalid virtual key format")
 
     key_hash = hash_virtual_key(bearer_token)
@@ -386,7 +388,7 @@ SPEND_INSERT = text("""
         (organization_id, endpoint_id, provider, model,
          prompt_tokens, completion_tokens, total_tokens,
          cost_usd, latency_ms, status_code, metadata, virtual_key_id,
-         agent_run_id, request_messages, response_text, created_at)
+         agent_run_id, agent_run_path, request_messages, response_text, created_at)
     VALUES
         (:org_id,
          (SELECT id FROM ai_gateway_endpoints WHERE id = :endpoint_id),
@@ -394,7 +396,7 @@ SPEND_INSERT = text("""
          :prompt_tokens, :completion_tokens, :total_tokens,
          :cost_usd, :latency_ms, :status_code, CAST(:metadata AS jsonb),
          (SELECT id FROM ai_gateway_virtual_keys WHERE id = :vk_id),
-         :agent_run_id, CAST(:request_messages AS jsonb), :response_text,
+         :agent_run_id, :agent_run_path, CAST(:request_messages AS jsonb), :response_text,
          COALESCE(CAST(:created_at AS timestamptz), NOW()))
 """)
 
@@ -425,6 +427,7 @@ def spend_params(
     status_code: int = 200,
     metadata: Optional[dict] = None,
     agent_run_id: Optional[str] = None,
+    agent_run_path: Optional[str] = None,
     request_messages: Optional[list] = None,
     response_text: Optional[str] = None,
     created_at: Optional[datetime] = None,
@@ -455,6 +458,7 @@ def spend_params(
         "metadata": storable_json(metadata or {}),
         "vk_id": virtual_key_id,
         "agent_run_id": storable_run_id(agent_run_id),
+        "agent_run_path": agent_run_path,
         "request_messages": storable_json(request_messages) if request_messages is not None else None,
         "response_text": storable_text(response_text),
         "created_at": created_at,
