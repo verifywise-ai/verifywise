@@ -25,6 +25,12 @@ def test_names_that_differ_only_where_they_are_cut_stay_apart():
     assert len({approval_tool_name(name) for name in names}) == len(names)
 
 
+@pytest.mark.parametrize("name", ["x" * 300, "p\x00"])
+def test_a_tool_named_like_a_converted_name_stays_apart(name):
+    imitation = approval_tool_name(name)
+    assert approval_tool_name(imitation) != imitation
+
+
 async def test_every_query_uses_the_same_name(monkeypatch):
     seen = []
 
