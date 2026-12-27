@@ -7,7 +7,7 @@ export const connectPythonAgentsContent: ArticleContent = {
     { type: 'paragraph', text: 'The package behaves the same way as the bundled hook script used for Claude Code and Cursor. It reads the same environment variables, uses the same defaults and calls the same endpoints, so guardrail rules and approval rules apply. The agent key\'s allowed and blocked tool lists apply too when the key has "Also apply tool lists to native tool calls" turned on on the Agent keys page.' },
     { type: 'heading', id: 'install', level: 2, text: '1. Install the package' },
     { type: 'paragraph', text: 'The package is installed from the VerifyWise GitHub repository; it is not on PyPI. Add the extra for your framework in the square brackets: langchain, crewai, agent-framework, or all. Leave the brackets out for the core package and the decorator only. Python 3.10 or later is required.' },
-    { type: 'code', language: 'bash', code: 'pip install "verifywise-agent-control[langchain] @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.2.0#subdirectory=sdks/python/verifywise-agent-control"' },
+    { type: 'code', language: 'bash', code: 'pip install "verifywise-agent-control[langchain] @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.3.0#subdirectory=sdks/python/verifywise-agent-control"' },
     { type: 'paragraph', text: 'The package is MIT licensed, so you can ship it inside your own agent.' },
     { type: 'heading', id: 'configure', level: 2, text: '2. Set the environment variables' },
     { type: 'paragraph', text: 'Create an agent key in Enforce > Agent controls > Agent keys, then set:' },

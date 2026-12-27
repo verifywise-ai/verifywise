@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "verifywise-agent-control"
-version = "0.2.0"
+version = "0.3.0"
 description = "VerifyWise Agent Control connector: checks every agent tool call with the VerifyWise AI Gateway before it runs and records the result after."
 readme = "README.md"
 requires-python = ">=3.10"

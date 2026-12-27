@@ -10,10 +10,10 @@ The package is installed from the VerifyWise GitHub repository. It is not on PyP
 
 ```bash
 # Core only (plain Python, @governed decorator)
-pip install "verifywise-agent-control @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.2.0#subdirectory=sdks/python/verifywise-agent-control"
+pip install "verifywise-agent-control @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.3.0#subdirectory=sdks/python/verifywise-agent-control"
 
 # With the LangChain adapter
-pip install "verifywise-agent-control[langchain] @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.2.0#subdirectory=sdks/python/verifywise-agent-control"
+pip install "verifywise-agent-control[langchain] @ git+https://github.com/verifywise-ai/verifywise.git@sdk-py-v0.3.0#subdirectory=sdks/python/verifywise-agent-control"
 ```
 
 The extras are `langchain`, `crewai`, `agent-framework` (installs `agent-framework-core`) and `all`.

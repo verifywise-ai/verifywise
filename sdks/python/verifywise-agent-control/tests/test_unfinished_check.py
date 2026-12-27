@@ -256,8 +256,8 @@ async def test_one_unfinished_poll_does_not_end_the_wait(gateway, check):
 async def test_a_burst_of_calls_waits_for_a_connection(kind):
     """More calls at once than the pool holds, for longer than one may take."""
     calls = 330  # the pool holds 100, so the last ones wait for three rounds
-    with _server(delay=0.9) as (url, _):
-        settings = {"gateway_url": url, "agent_key": KEY, "timeout": 2, "fail_mode": "closed"}
+    with _server(delay=2) as (url, _):
+        settings = {"gateway_url": url, "agent_key": KEY, "timeout": 5, "fail_mode": "closed"}
         if kind == "sync":
             with AgentControlClient(**settings) as client, ThreadPoolExecutor(calls) as pool:
                 decisions = list(pool.map(lambda n: client.check("x", {"n": n}), range(calls)))
