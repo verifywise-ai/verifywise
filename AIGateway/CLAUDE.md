@@ -1,6 +1,6 @@
 # AIGateway — LLM Gateway Service
 
-> **Last Updated:** 2026-12-25
+> **Last Updated:** 2026-12-27
 
 ---
 

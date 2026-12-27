@@ -79,9 +79,10 @@ def test_zero_approval_wait_is_allowed(monkeypatch):
 
 def test_blank_values_count_as_unset(monkeypatch):
     monkeypatch.setenv("VW_GATEWAY_URL", "  ")
-    monkeypatch.setenv("VW_AGENT_KEY", "")
-    s = Settings.from_env()
-    assert s.gateway_url is None and s.agent_key is None
+    for key in ("", " \t\n"):  # the shell hook takes both for missing setup too
+        monkeypatch.setenv("VW_AGENT_KEY", key)
+        s = Settings.from_env()
+        assert s.gateway_url is None and s.agent_key is None
 
 
 def test_invalid_on_deny_is_rejected_at_construction():

@@ -6,7 +6,7 @@
 > provenance and the agent activity drawer (#4320, restored after the #4265 revert);
 > per-key monitor-only enforcement mode (migration `a0014`); per-key opt-in for tool lists on
 > native calls (migration `a0015`).
-> Last updated 2026-12-24 (calls the hook cannot read, audit rows that cannot be written).
+> Last updated 2026-12-27 (one name of a tool everywhere, every way the hook script can end).
 
 Agent Control gates a coding agent's tool calls through the AI Gateway's guardrails,
 human-approval and audit machinery. It covers two entry paths that share one governance
@@ -233,12 +233,15 @@ neither word counts as closed, an unusable number gives the default, and both le
 
 **A call runs only on a clear allow**: a 200 whose body is one JSON object with a known decision that
 allows it. The fail mode covers outages and nothing else: no connection to the gateway, 429 or
-`rate_limited`, a 5xx other than 504, and missing setup (URL, key, `jq` or `curl`), which no call can
-cause. Every other answer is a deny (exit 2) in both fail modes: an empty body, HTML, an unknown
+`rate_limited`, a 5xx other than 504, and missing setup (URL or key not set or
+blank, no `jq` or `curl`), which no call can cause. Every other answer is a deny (exit 2) in both fail modes: an empty body, HTML, an unknown
 decision, `approval_required` without its id and poll path, any other 2xx, a 3xx (never followed) and
 any other 4xx. The message names the status or says "unreadable answer", never the body. The script
-exits 2 as well when it ends without a choice of its own, or on a TERM, INT or HUP during a check
-(bash acts on one when the running request has ended).
+exits 2 as well when it ends without a choice of its own, or on any signal that would end it, during
+a check (bash acts on one when the running request has ended). It cannot answer after a KILL, or when
+the system cannot start it at all. A choice stands even when its message cannot be written (a closed
+or full output, a file size limit). A closed standard input is a call that cannot be read. A `curl`
+that prints no status was stopped or could not start, so that is a deny and no outage.
 
 What the call itself can cause is a deny too, since the agent chooses its arguments: input
 that `jq` cannot read (half a surrogate pair, more levels than this version of `jq` takes, about

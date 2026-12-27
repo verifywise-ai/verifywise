@@ -114,10 +114,11 @@ def run(request, gateway, tmp_path):
     temporary.mkdir()
     (tools / "jq").symlink_to(jq)
 
-    def run(call, url=None, _most=None, _kill_after=None, _kill=None, _edit=None, **env):
+    def run(call, url=None, _most=None, _kill_after=None, _kill=None, _edit=None, _wrap='exec "$@"', **env):
         """The exit code and the error output for a call, given as JSON text.
         _most: the upper bound of the time for a check, in a copy of the script.
         _edit: a text of the script and what stands there instead, in a copy.
+        _wrap: what starts it, as shell code: "$@" is the script.
         _kill: what stops it after _kill_after seconds, else SIGTERM to all of its processes."""
         script = SCRIPT
         if _most:
@@ -127,11 +128,13 @@ def run(request, gateway, tmp_path):
             assert _edit[0] in SCRIPT.read_text()
             script.write_text(SCRIPT.read_text().replace(*_edit, 1))
         with subprocess.Popen(
-            [shell, str(script)],
+            [shell, "-c", _wrap, "wrap", shell, str(script)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
+            # A background job of a shell ignores these two, and a script cannot trap them then.
+            preexec_fn=lambda: [signal.signal(number, signal.SIG_DFL) for number in (signal.SIGINT, signal.SIGQUIT)],
             env={
                 "PATH": f"{tools}:/usr/bin:/bin", "HOME": str(tmp_path), "TMPDIR": str(temporary),
                 "VW_GATEWAY_URL": url or gateway.url, "VW_AGENT_KEY": KEY, "VW_TIMEOUT": "20", **env,
@@ -140,6 +143,9 @@ def run(request, gateway, tmp_path):
             try:
                 out, err = done.communicate(call if isinstance(call, bytes) else call.encode(), timeout=_kill_after or 60)
             except subprocess.TimeoutExpired:
+                if not _kill_after:  # it hangs, and its own trap would make a deny of that
+                    os.killpg(done.pid, signal.SIGKILL)
+                    raise
                 if _kill:
                     done.send_signal(_kill)
                 else:
@@ -310,9 +316,10 @@ def test_an_unclear_answer_is_a_deny(gateway, run, answer, mode):
 
 
 @pytest.mark.parametrize("missing", ["VW_GATEWAY_URL", "VW_AGENT_KEY", "jq", "curl"])
+@pytest.mark.parametrize("value", ["", " \t\n"], ids=["empty", "blank"])
 @pytest.mark.parametrize("mode, code", [("open", ALLOW), ("closed", DENY)])
-def test_missing_setup_follows_the_fail_mode(gateway, run, tmp_path, missing, mode, code):
-    env = {missing: ""}
+def test_missing_setup_follows_the_fail_mode(gateway, run, tmp_path, missing, value, mode, code):
+    env = {missing: value}
     if missing in ("jq", "curl"):
         tools = tmp_path / "few"
         tools.mkdir()
@@ -338,7 +345,8 @@ def test_a_call_too_large_for_curl_is_denied(gateway, run, tmp_path, code):
     assert run(_call(json.dumps(ORDINARY)))[0] == DENY
 
 
-@pytest.mark.parametrize("says, code", [("", 137), ("\\n000 0.000000", 137), ("", 0), ("\\n200 0.1", 0), ("", 2)])
+@pytest.mark.parametrize("says, code", [("", 137), ("\\n000 0.000000", 137), ("", 0), ("\\n200 0.1", 0), ("", 2), ("", 7), ("", 28),
+                                        ("", 127)])
 def test_a_curl_that_does_not_say_what_happened_is_no_outage(gateway, run, tmp_path, says, code):
     curl = tmp_path / "bin" / "curl"  # 137: stopped by the system, for example for its memory
     curl.write_text(f"#!/bin/sh\nprintf '{says}'\nexit {code}\n")
@@ -405,14 +413,14 @@ def test_a_large_call_gets_more_time(gateway, run, tmp_path, size, seconds):
 
 
 @pytest.mark.parametrize("value, seconds", [("0.5", 0.5), ("500", 60), ("0", 3), ("-1", 3), ("soon", 3),
-                                            ("0.0001", 3), ("0008.5", 8.5)])
+                                            ("0.0001", 3), ("0008.5", 8.5), ("5.", 5), (".5", 0.5), (".", 3)])
 def test_the_time_limit_is_a_number_within_bounds(gateway, run, tmp_path, value, seconds):
     curl = tmp_path / "bin" / "curl"
     curl.write_text(f'#!/bin/sh\necho "$*" > {tmp_path}/args\nexit 7\n')
     curl.chmod(0o755)
     run(_call("{}"), VW_TIMEOUT=value)
-    args = (tmp_path / "args").read_text()
-    assert float(args.split("--max-time ")[1].split()[0]) == seconds
+    sent = (tmp_path / "args").read_text().split("--max-time ")[1].split()[0]
+    assert float(sent) == seconds and not sent.endswith(".")
 
 
 APPROVAL = {"decision": "approval_required", "approval_id": 7, "poll_endpoint": "/v1/mcp/approvals/7/status"}
@@ -520,23 +528,56 @@ def test_an_unknown_fail_mode_counts_as_closed(gateway, run, value):
     assert code == DENY and "VW_APPROVAL_FAIL_MODE" in output
 
 
+# Signals that do not end a process, or cannot be caught.
+OTHERS = {"SIGKILL", "SIGSTOP", "SIGTSTP", "SIGTTIN", "SIGTTOU", "SIGCONT", "SIGCHLD", "SIGURG", "SIGWINCH", "SIGINFO", "SIGIO"}
+ENDING = [int(number) for number in signal.Signals if number.name not in OTHERS]
 BEFORE_THE_CHECK = 'raw="$(send /v1/mcp/hook '
 
 
 @pytest.mark.parametrize("fault", [
-    "exit 0", "exit 1", "exit 7", ': "$NOT_SET"', "set -e; false", "kill -TERM $$", "kill -HUP $$", "kill -INT $$",
-    "kill -PIPE $$",
+    "exit 0", "exit 1", "exit 7", ': "$NOT_SET"', "set -e; false", *(f"kill -{number} $$" for number in ENDING),
 ])
 def test_an_end_the_script_did_not_choose_is_a_deny(gateway, run, fault):
     assert run(_call("{}"), _edit=(BEFORE_THE_CHECK, f"{fault}\n{BEFORE_THE_CHECK}"))[0] == DENY
 
 
-@pytest.mark.parametrize("kill", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
+@pytest.mark.parametrize("kill", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGUSR1, signal.SIGALRM,
+                                  signal.SIGXCPU, signal.SIGSEGV])
 def test_a_signal_during_a_check_is_a_deny(gateway, run, kill):
     """Sent to the script alone. The gateway allows the call after that."""
     gateway.delay = 1.2
     assert run(_call("{}"), _kill=kill, _kill_after=0.6)[0] == DENY
     assert len(gateway.asked) == 1
+
+
+@pytest.mark.parametrize("status, answer, mode, code", [
+    (200, {"decision": "deny"}, "open", DENY), (200, ALLOWS, "closed", ALLOW), (503, {}, "open", ALLOW), (503, {}, "closed", DENY),
+], ids=["deny", "allow", "outage open", "outage closed"])
+@pytest.mark.parametrize("wrap", [
+    'ulimit -f 0; exec "$@" 2>>"$HOME/log"', 'exec "$@" >&-', 'exec "$@" 2>&-', 'exec "$@" >&- 2>&-', 'exec "$@" 3>&- 4>&-',
+    'exec "$@" 2>/dev/full',
+], ids=["file size limit", "no output", "no error output", "neither", "no others", "full disk"])
+def test_a_message_that_cannot_be_written_changes_nothing(gateway, run, wrap, status, answer, mode, code):
+    gateway.status, gateway.answer = status, answer
+    if "/dev/full" in wrap and not os.path.exists("/dev/full"):
+        pytest.skip("no /dev/full")
+    assert run(_call("{}"), _wrap=wrap, VW_FAIL_MODE=mode)[0] == code
+
+
+@pytest.mark.parametrize("wrap", ['exec "$@" <&-', 'exec "$@" <&- >&- 2>&-'], ids=["input", "all three"])
+@pytest.mark.parametrize("mode", ["open", "closed"])
+def test_a_closed_input_is_a_deny(gateway, run, wrap, mode):
+    assert run("", _wrap=wrap, VW_FAIL_MODE=mode)[0] == DENY
+    assert gateway.asked == []
+
+
+@pytest.mark.parametrize("files", range(6, 13))
+def test_too_few_files_are_no_missing_setup(gateway, run, files):
+    gateway.answer = {"decision": "deny"}
+    code, output = run(_call("{}"), _wrap=f'ulimit -n {files}; exec "$@"', VW_FAIL_MODE="open")
+    assert "not found" not in output
+    # With no file left for its socket curl says that there is no connection.
+    assert code == DENY or "gateway unreachable" in output
 
 
 def test_a_signal_during_a_wait_is_a_deny(gateway, run):

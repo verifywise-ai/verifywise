@@ -67,12 +67,12 @@ events timeline, viewable in the Activity drawer.
 | Gateway rate-limits the call | `VW_FAIL_MODE=open` (default) runs; `closed` blocks |
 | No connection to the gateway | `VW_FAIL_MODE=open` runs; `closed` blocks |
 | Gateway answers 429 or a 5xx other than 504 | `VW_FAIL_MODE=open` runs; `closed` blocks |
-| `VW_GATEWAY_URL` or `VW_AGENT_KEY` not set, `jq` or `curl` not found | `VW_FAIL_MODE=open` runs; `closed` blocks |
+| `VW_GATEWAY_URL` or `VW_AGENT_KEY` not set or blank, `jq` or `curl` not found | `VW_FAIL_MODE=open` runs; `closed` blocks |
 | Any other answer that is no clear decision (empty, HTML, an unknown decision, another 2xx, a 3xx or 4xx), whatever the fail mode | blocked (exit 2); redirects are never followed |
 | Agent key revoked, expired or invalid (HTTP 401 or 403), whatever the fail mode | blocked (exit 2), also while waiting for an approval |
 | Check timed out (also HTTP 408 or 504) or lost its connection after connecting, whatever the fail mode | blocked (exit 2) |
 | Wait for an approval ends without a clear answer to the last request (no connection, 429, 5xx or anything unreadable), whatever the fail mode | blocked (exit 2) |
-| Script is stopped by a signal or ends with an error during a check, whatever the fail mode | blocked (exit 2) |
+| Script gets any signal it can catch, ends with an error, has no standard input, or `curl` is stopped or cannot start, whatever the fail mode | blocked (exit 2) |
 | Call that `jq` or the gateway cannot read (HTTP 400, 413 or 422), whatever the fail mode | blocked (exit 2) |
 | PostToolUse result capture | best-effort; tool already ran, result POSTed to the gateway, never blocks |
 

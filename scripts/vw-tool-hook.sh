@@ -30,7 +30,23 @@ set -uo pipefail
 # The exit code that was chosen. Whatever ends the script without one is a deny:
 # an agent takes only 2 for a deny, and runs the tool on every other code.
 outcome=""
-trap 'exit "${outcome:-2}"' EXIT TERM INT HUP QUIT PIPE
+# Every signal that would end the script, except KILL, which cannot be caught.
+trap 'exit "${outcome:-2}"' EXIT HUP INT QUIT ILL TRAP ABRT FPE BUS SEGV SYS PIPE ALRM TERM \
+  XCPU XFSZ VTALRM PROF USR1 USR2
+# Not every system has these. 34 and up are the real-time signals of Linux.
+known=" $(trap -l) "
+for signal in EMT IO PWR STKFLT {34..64}; do
+  case "$known" in
+    *"SIG$signal"[[:space:]]*|*[[:space:]]"$signal) "*) trap 'exit "${outcome:-2}"' "$signal" ;;
+  esac
+done
+
+# A closed standard input, output or error would give its number to the next file or
+# pipe that is opened, and reading the call would then wait forever. bash looks at the
+# number itself here, so this works without a /dev/fd and with no file left to open.
+[ -e /dev/fd/0 ] || exec 0</dev/null
+[ -e /dev/fd/1 ] || exec 1>/dev/null
+[ -e /dev/fd/2 ] || exec 2>/dev/null
 
 MOST_SECONDS=60      # the longest one request may take, whatever its size
 CONNECT_SECONDS=3    # the longest wait for a connection
@@ -63,12 +79,13 @@ fail_mode() {  # $1 = name, $2 = value; prints open or closed
 FAIL_MODE="$(fail_mode VW_FAIL_MODE "${VW_FAIL_MODE:-open}")"
 APPROVAL_FAIL_MODE="$(fail_mode VW_APPROVAL_FAIL_MODE "${VW_APPROVAL_FAIL_MODE:-closed}")"
 
-[ -n "${VW_GATEWAY_URL:-}" ] || fail "VW_GATEWAY_URL not set"
+[[ "${VW_GATEWAY_URL:-}" =~ [^[:space:]] ]] || fail "VW_GATEWAY_URL not set"
 # A URL copied from the address bar ends in "/"; "//v1/..." would miss the route
 while [ "${VW_GATEWAY_URL%/}" != "$VW_GATEWAY_URL" ]; do VW_GATEWAY_URL="${VW_GATEWAY_URL%/}"; done
-[ -n "${VW_AGENT_KEY:-}" ]   || fail "VW_AGENT_KEY not set"
-command -v jq   >/dev/null 2>&1 || fail "jq not found"
-command -v curl >/dev/null 2>&1 || fail "curl not found"
+[[ "${VW_AGENT_KEY:-}" =~ [^[:space:]] ]]   || fail "VW_AGENT_KEY not set"
+# Nothing is redirected here: a redirection that fails is no missing program.
+hash jq   || fail "jq not found"
+hash curl || fail "curl not found"
 
 plain() { (LC_ALL=C; [[ "$1" =~ ^[A-Za-z0-9_-]+$ ]]); }
 without_zeros() {  # a leading 0 would make the number octal
@@ -81,6 +98,7 @@ without_zeros() {  # a leading 0 would make the number octal
 TIMEOUT="${VW_TIMEOUT:-3}"
 part="${TIMEOUT#"${TIMEOUT%%.*}"}"   # ".5" of "2.5", or nothing
 part="${part:0:4}"
+if [ "$part" = "." ]; then part=""; fi   # newer versions of curl refuse "5."
 if ! [[ "$TIMEOUT" =~ ^[0-9]*[.]?[0-9]*$ && "${TIMEOUT%%.*}$part" =~ [1-9] ]]; then
   note "VW_TIMEOUT is not a number of seconds above 0, so it is 3"
   TIMEOUT=3 part=""
@@ -137,7 +155,8 @@ read_answer() {  # $1 = what request printed, $2 = its exit code
     # Someone on the way gave up on the check. That can be the call's doing as well.
     408|504) kind="unfinished" ;;
     429|5[0-9][0-9]) kind="outage" problem="gateway returned HTTP $code" ;;
-    000|"")
+    "") kind="unfinished" ;;   # curl was stopped or could not start: it always prints a status
+    000)
       # A call can be made slow to send or to check, so only a connection that never
       # stood is an outage. curl's codes for that: a URL it cannot use, the proxy, the
       # name, the connection, the time for it, TLS.

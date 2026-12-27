@@ -19,7 +19,7 @@ def _run(tmp_path, *replies, **env):
     """Run the hook against a curl that answers each call with the next
     (status, body); status None is a connection failure."""
     for i, (status, body) in enumerate(replies):
-        (tmp_path / f"{i}").write_text("exit 7" if status is None else f"printf '%s\\n%s' '{body}' {status}")
+        (tmp_path / f"{i}").write_text("printf '\\n000 0.000000'; exit 7" if status is None else f"printf '%s\\n%s' '{body}' {status}")
     curl = tmp_path / "curl"
     curl.write_text(f'#!/bin/sh\nn=$(cat {tmp_path}/n 2>/dev/null || echo 0)\necho $((n+1)) > {tmp_path}/n\n. {tmp_path}/$n\n')
     curl.chmod(0o755)
