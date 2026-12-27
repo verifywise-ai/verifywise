@@ -13,14 +13,14 @@ on:
     paths:
       - 'AIGateway/**'
       - 'Servers/services/logExport/types.ts' # its log types are tested with the gateway's
-      - 'scripts/vw-tool-hook.sh' # run by tests/test_tool_hook_script.py
+      - 'scripts/vw-tool-hook.sh' # run by the two test files of the script
       - '.github/workflows/aigateway-checks.yml'
   push:
     branches: ['master', 'develop']
     paths:
       - 'AIGateway/**'
       - 'Servers/services/logExport/types.ts' # its log types are tested with the gateway's
-      - 'scripts/vw-tool-hook.sh' # run by tests/test_tool_hook_script.py
+      - 'scripts/vw-tool-hook.sh' # run by the two test files of the script
       - '.github/workflows/aigateway-checks.yml'
 
 jobs:
@@ -137,6 +137,7 @@ jobs:
             tests/test_25_mcp_token_proxy.py \
             tests/test_26_mcp_client_compat.py \
             tests/test_mcp_hook_tool_acls.py \
+            tests/test_mcp_block_over_rate_limit.py \
             tests/unit/test_unit_mcp_tool_access.py \
             tests/test_mcp_hook_result_outcome.py \
             tests/test_mcp_hook_request_validation.py \

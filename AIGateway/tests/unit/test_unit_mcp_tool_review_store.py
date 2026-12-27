@@ -17,6 +17,7 @@ import pytest
 import crud.mcp_tool_definitions as defs
 import services.mcp_proxy_service as svc
 import services.mcp_tool_review as review_rules
+from utils.agent_run_id import shown_tool_name
 from services.mcp_tool_definitions import COMPARED_FIELDS, canonical_definition, definition_hash
 
 ORG, SERVER, ADMIN = 1, 5, 7
@@ -618,20 +619,20 @@ class TestOddInput:
         await _discover(odd, actor=ADMIN)
         definition = store.offered()
         assert definition["definition_hash"] == _hash(odd)
-        assert definition["definition"]["description"] == "a\ufffdb\ufffd"
-        assert definition["definition"]["annotations"] == {"k\ufffd": None, "n": [None]}
+        assert definition["definition"]["description"] == "ab?"
+        assert definition["definition"]["annotations"] == {"k": None, "n": [None]}
         store.logs.clear()
-        await _discover(_tool(description="a\ufffdb\ufffd", annotations=odd["annotations"]))
+        await _discover(_tool(description="ab?", annotations=odd["annotations"]))
         assert ": no visible difference (" in store.logs[0]["summary"]
 
     async def test_names_that_become_equal_when_stored_fail_the_discovery(self, store):
         with pytest.raises(ValueError):
-            await _discover(_tool("a\x00"), _tool("a\ud800"), actor=ADMIN)
+            await _discover(_tool("a\x00"), _tool("a"), actor=ADMIN)
         assert store.tools == {} and store.commits == 0
         await _discover(_tool("a\x00", "first"), _tool("a\x00", "last"), actor=ADMIN)
-        assert store.tool("a\ufffd")["description"] == "last"
+        assert store.tool("a")["description"] == "last"
 
-    @pytest.mark.parametrize("name", [None, 5, ["a"]])
+    @pytest.mark.parametrize("name", [None, 5, ["a"], "", "\x00"])
     async def test_name_that_is_not_text_fails_the_whole_discovery(self, store, name):
         with pytest.raises(ValueError):
             await _discover(_tool("ok"), _tool(name), actor=ADMIN)
@@ -751,3 +752,16 @@ async def test_pruning_spares_approved_offered_and_rejected_definitions():
     assert "o.decision IS DISTINCT FROM 'rejected'" in numbered
     assert "ORDER BY o.first_offered_at DESC" in numbered
     assert "others.position > :kept" in sql
+
+
+def test_the_log_rows_of_a_definition_show_the_name_as_the_rows_of_its_calls_do():
+    name = "read_file\u200b"
+    shown = str(shown_tool_name(name))
+    common = dict(tool_id=1, tool_name=name, approved_hash=None, offered_hash="a" * 64)
+    rows = [
+        review_rules.log_entry(review_rules.TOOL_NEW, state="new", fields=[], **common),
+        review_rules.decision_log_entry(approve=True, actor_id=1, actor_name="Ann", **common),
+        review_rules.removal_log_entry({"id": 1, "tool_name": name, "review_state": "new"}, "files"),
+    ]
+    for row in rows:
+        assert row["tool_name"] == shown and shown in row["summary"] and name not in row["summary"]

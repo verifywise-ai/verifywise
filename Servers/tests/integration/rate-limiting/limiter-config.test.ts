@@ -205,13 +205,14 @@ describe("production rate limit configuration", () => {
     expect(actual.message).toBe(expected.message);
   });
 
-  it("keys every limiter by IP except MRM ingestion, AI risk suggestions, intake AI and SSO domain verify", () => {
+  it("keys every limiter by IP except MRM ingestion, AI risk suggestions, intake AI, SSO domain verify and the /v1 proxy", () => {
     // A custom keyGenerator is a security-relevant choice: it decides who shares a
     // budget. MRM ingestion keys by token on purpose (shared-NAT pipelines),
     // riskSuggestionsAi keys by user on purpose (each request spends the org's own
     // LLM budget), and the public intake AI limiters key by IP plus the resolved
     // form id (one form is reachable by two URLs), and ssoDomainVerify keys by
-    // organization (each call is a DNS lookup on the org's behalf). A keyGenerator appearing
+    // organization (each call is a DNS lookup on the org's behalf), and virtualKeyProxy keys by
+    // IP with a second count for agent tool checks. A keyGenerator appearing
     // anywhere else is a change that needs review.
     const withCustomKey = Object.keys(configs).filter((key) => configs[key].keyGenerator);
     expect(withCustomKey.sort()).toEqual([
@@ -221,6 +222,7 @@ describe("production rate limit configuration", () => {
       "mrmIngestion",
       "riskSuggestionsAi",
       "ssoDomainVerify",
+      "virtualKeyProxy",
     ]);
   });
 });

@@ -18,7 +18,7 @@ export const connectAnyAgentContent: ArticleContent = {
     { type: 'heading', id: 'hook-contract', level: 2, text: 'The pre-tool hook contract' },
     {
       type: 'paragraph',
-      text: 'Before your agent runs a tool, send the call to the gateway and act on the answer. The contract has three parts.',
+      text: 'Before your agent runs a tool, send the call to the gateway and act on the answer. The contract has four parts.',
     },
     {
       type: 'ordered-list',
@@ -26,6 +26,7 @@ export const connectAnyAgentContent: ArticleContent = {
         { text: 'POST the tool call to /v1/mcp/hook with your agent key. Send tool_name, arguments, session_id and tool_use_id.' },
         { text: 'Read the decision in the response: allow, deny, approval_required or rate_limited.' },
         { text: 'Run the tool only on allow. On deny block it. On approval_required poll until you get a final answer. On rate_limited back off.' },
+        { text: 'Block the call on every other answer, and when the connection breaks or times out before you have the whole answer. The call was not checked. Only when you cannot connect, or get a 5xx other than 504, is it an outage, and you choose whether the call may run.' },
       ],
     },
     {
@@ -35,7 +36,7 @@ export const connectAnyAgentContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The bundled script scripts/vw-tool-hook.sh already implements this, including approval polling and fail-modes. If your agent passes the tool call to a script on stdin as JSON with tool_name and tool_input (or arguments) fields, and treats exit code 2 as a block, you can reuse it directly. See the API reference for every field.',
+      text: 'The bundled script scripts/vw-tool-hook.sh already implements this, including approval polling and fail-modes. If your agent passes the tool call to a script on stdin as JSON with tool_name and tool_input (or arguments) fields, and treats exit code 2 as a block, you can reuse it directly. If your agent stops hooks after a time limit, set that limit to 300 seconds or more. A copy of the script does not update itself, so replace it when you upgrade VerifyWise. See the API reference for every field.',
     },
     { type: 'heading', id: 'mcp-proxy', level: 2, text: 'The MCP proxy' },
     {

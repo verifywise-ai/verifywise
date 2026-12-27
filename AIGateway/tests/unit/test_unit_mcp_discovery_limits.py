@@ -184,7 +184,7 @@ class TestLimits:
     async def test_the_named_tool_is_cut_and_storable(self, store, recorded):  # noqa: F811
         name = "\x00" + "n" * 254
         await _assert_refused(
-            store, recorded, f"The definition of tool \ufffd{'n' * 199} is larger than 256 KB",
+            store, recorded, f"The definition of tool {'n' * 200} is larger than 256 KB",
             {"tools": [{"name": name, "description": "x" * rules.MAX_DEFINITION_BYTES}]},
         )
 

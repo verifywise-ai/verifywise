@@ -148,14 +148,11 @@ def test_plain_allow_logs_no_warning(gateway, make_client, caplog):
 
 FAILURES = {
     "unreachable": lambda route: route.mock(side_effect=httpx.ConnectError("down")),
-    "timeout": lambda route: route.mock(side_effect=httpx.ReadTimeout("slow")),
+    "timeout": lambda route: route.mock(side_effect=httpx.ConnectTimeout("slow")),
     "http_500": lambda route: route.respond(500, text="boom"),
     # 401/403 are refused whatever the fail mode (see test_review_fixes.py).
-    "not_json": lambda route: route.respond(200, text="<html>"),
-    "unknown_decision": lambda route: route.respond(200, json={"decision": "maybe"}),
-    "not_an_object": lambda route: route.respond(200, json=["allow"]),
+    # So is every answer that is no clear decision (see test_unfinished_check.py).
     "rate_limited": lambda route: route.respond(200, json={"decision": "rate_limited"}),
-    "approval_without_endpoint": lambda route: route.respond(200, json={"decision": "approval_required"}),
 }
 
 
@@ -296,7 +293,7 @@ def test_poll_endpoint_must_be_a_gateway_path(gateway, make_client):
 
     decision = make_client(fail_mode="closed").check("deploy", {})
 
-    assert not decision.allowed and decision.fail_mode_applied
+    assert not decision.allowed and decision.status == "unclear_answer"
     assert len(gateway.calls) == 1
 
 

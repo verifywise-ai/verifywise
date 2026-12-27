@@ -10,8 +10,9 @@ first (violation -> deny). The lists were written for MCP proxy tools, so a key
 that has not opted in skips them here. Reuses the existing MCP guardrail scan,
 audit log, rate limiter, and approval flow. MASK detections are treated as DENY.
 require_approval rules (matched in the hook-only mcp_approval_match module) create
-an approval request and tell the caller to poll. Rate-limit exceed is reported as
-a distinct decision so the adapter can apply its infra fail-mode.
+an approval request and tell the caller to poll. A call over the rate limit is a
+deny when the key has block_over_rate_limit (the default for new keys); for other
+keys it is a distinct decision, so the adapter can apply its infra fail-mode.
 
 A monitor-only agent key (enforcement_mode = 'monitor') is always allowed (rate
 limit aside); what would have happened is returned under "monitored" and
@@ -33,10 +34,14 @@ from services.mcp_audit_service import log_tool_call, update_tool_result
 from services.mcp_approval_match import check_require_approval
 from services.guardrail_service import GuardrailScanError
 from services.mcp_guardrail_service import (
+    FAILED_CHECK_REASON,
+    NO_CALL_REASON,
     PII_UNAVAILABLE_DETAIL,
+    UNREADABLE_CALL_REASON,
     CallMasking,
     blocking_rule,
     load_input_rules,
+    malformed_call,
     mask_result_text,
     scan_tool_input,
 )
@@ -53,8 +58,9 @@ from services.mcp_monitor import (
     outcome_events,
 )
 from services.mcp_proxy_service import extract_agent_key, enforce_mcp_rate_limits, tool_acl_violation
-from utils.agent_run_id import approval_tool_name
+from utils.agent_run_id import UNKNOWN_TOOL, shown_tool_name
 from utils.mcp_arguments import hash_arguments
+from utils.pg_text import distinct_names, error_name, storable_text, text_as_sent
 from utils.notifications import notify_approval_pending
 from utils.rate_limit import RateLimiterUnavailable
 
@@ -63,6 +69,7 @@ logger = logging.getLogger("uvicorn")
 # Returned when the rate limit cannot be checked. Always a deny: adapters fail
 # open on "rate_limited" and on any non-200, so either would run the command.
 RATE_LIMITER_UNAVAILABLE_REASON = "rate limiter unavailable"
+RATE_LIMIT_EXCEEDED_REASON = "rate limit exceeded"
 
 router = APIRouter()
 
@@ -125,11 +132,13 @@ async def evaluate_hook_policies(
     *,
     agent_key: dict,
     first_only: bool,
+    malformed: str | None = None,
 ) -> list[PolicyHit]:
-    """Evaluate the key's tool lists (only when the key opted in), then the
-    guardrails, then the require_approval rules, for one native tool call.
-    Read-only: creates no approval request and sends nothing. The key's id
-    scopes the guardrails and approval rules.
+    """Evaluate one native tool call: whether it is malformed (the reason, from
+    malformed_call; tool_name is then the name as it is shown), the key's tool
+    lists (only when the key opted in), the guardrails, then the
+    require_approval rules. Read-only: creates no approval request and sends
+    nothing. The key's id scopes the guardrails and approval rules.
 
     first_only=True (enforce mode) returns as soon as a policy hits, so a
     tool-list or guardrail deny skips the later checks. first_only=False
@@ -137,6 +146,11 @@ async def evaluate_hook_policies(
     """
     hits: list[PolicyHit] = []
     agent_key_id = agent_key["id"]
+
+    if malformed:
+        hits.append(PolicyHit(kind="deny", reason=malformed))
+        if first_only:
+            return hits
 
     acl_hit = _tool_acl_hit(agent_key, tool_name)
     if acl_hit:
@@ -190,22 +204,39 @@ async def evaluate_hook_policies(
     return hits
 
 
+class UnreadableBody(HTTPException):
+    """The body may be JSON, but it is more than the parser takes."""
+
+
 async def _json_object(request: Request) -> dict:
     """The request body, which must be a JSON object (400 otherwise)."""
     try:
         body = await request.json()
-    except Exception:
+    except Exception as e:
+        # What is no JSON has an error of its own; ValueError is a number with
+        # more digits than Python reads.
+        if isinstance(e, RecursionError) or type(e) is ValueError:
+            raise UnreadableBody(status_code=400, detail="Invalid JSON body")
         raise HTTPException(status_code=400, detail="Invalid JSON body")
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="request body must be a JSON object")
     return body
 
 
-def _require_optional_strings(**fields) -> None:
-    """400 unless each field is either absent (None) or a string."""
-    for name, value in fields.items():
+def _misshapen(tool_name, arguments, session_id, tool_use_id) -> str | None:
+    """Why the fields of a call are not what a call has, or None."""
+    if not isinstance(tool_name, str) or not tool_name:
+        return "tool_name must be a non-empty string"
+    if not isinstance(arguments, dict):
+        return "arguments must be an object"
+    for name, value in (("session_id", session_id), ("tool_use_id", tool_use_id)):
         if value is not None and not isinstance(value, str):
-            raise HTTPException(status_code=400, detail=f"{name} must be a string")
+            return f"{name} must be a string"
+    return None
+
+
+class AuditRowMissing(Exception):
+    """No audit row could be written for a call that may run."""
 
 
 # Outcome event detail when the tool result could not be masked and so was not stored.
@@ -217,7 +248,15 @@ async def mcp_hook(request: Request):
     agent_key = await extract_agent_key(request)
     org_id = agent_key["organization_id"]
 
-    body = await _json_object(request)
+    # The agent can have caused whatever is wrong with the body, and a 400 would
+    # let the command run: it is a malformed call.
+    problem, body = None, {}
+    try:
+        body = await _json_object(request)
+    except UnreadableBody:
+        problem = UNREADABLE_CALL_REASON
+    except HTTPException:
+        problem = NO_CALL_REASON
 
     tool_name = body.get("tool_name")
     arguments = body.get("arguments")
@@ -226,18 +265,15 @@ async def mcp_hook(request: Request):
     session_id = body.get("session_id")
     tool_use_id = body.get("tool_use_id")
 
-    if not isinstance(tool_name, str) or not tool_name or not isinstance(arguments, dict):
-        raise HTTPException(status_code=400, detail="tool_name (str) and arguments (object) are required")
-    _require_optional_strings(session_id=session_id, tool_use_id=tool_use_id)
+    problem = problem or _misshapen(tool_name, arguments, session_id, tool_use_id)
+    if problem:
+        # What has the right shape is still checked for a monitor-only key.
+        tool_name = tool_name if isinstance(tool_name, str) and tool_name else UNKNOWN_TOOL
+        arguments = arguments if isinstance(arguments, dict) else {}
+        session_id = session_id if isinstance(session_id, str) else None
+        tool_use_id = tool_use_id if isinstance(tool_use_id, str) else None
 
-    start_time = time.time()
-    received_at = datetime.now(timezone.utc).isoformat()
-    # The hook never forwards the call, but the audit row and an approval
-    # request store the arguments: masked, as on the MCP proxy (null when they
-    # cannot be fully masked).
-    masking = CallMasking(org_id, tool_name, arguments, agent_key["id"], load_input_rules)
-
-    async def _audit(
+    async def _write_row(
         status: str,
         summary: str,
         decided_detail: str,
@@ -245,6 +281,7 @@ async def mcp_hook(request: Request):
         matched_rule_id: int | None = None,
         matched_rule_name: str | None = None,
         extra_events: list | None = None,
+        with_arguments: bool = True,
     ):
         events = [
             {"type": "received", "at": received_at},
@@ -256,7 +293,7 @@ async def mcp_hook(request: Request):
             agent_key_id=agent_key["id"],
             server_id=None,
             tool_name=tool_name,
-            arguments=await masking.stored_arguments(),
+            arguments=await masking.stored_arguments() if with_arguments else None,
             result_status=status,
             result_summary=summary,
             is_error=is_error,
@@ -266,23 +303,123 @@ async def mcp_hook(request: Request):
             events=events,
             matched_rule_id=matched_rule_id,
             matched_rule_name=matched_rule_name,
+            raise_errors=True,
         )
 
-    if is_monitor(agent_key):
-        return await _monitor_hook(agent_key, org_id, tool_name, arguments, _audit, masking)
+    async def _audit_safely(*args, with_arguments: bool = True, **fields) -> bool:
+        """The audit row of an answer that stands whatever happens to it: once
+        more without the arguments when it fails, then only a line in the log.
+        Whether there is a row."""
+        for with_them in (True, False) if with_arguments else (False,):
+            try:
+                await _write_row(*args, with_arguments=with_them, **fields)
+                return True
+            except Exception as e:
+                logger.error("MCP hook audit row failed: org=%s error=%s", org_id, error_name(e))
+        return False
 
-    # ── Policy: tool lists (opted-in keys only), guardrail (block / mask ->
-    #    deny), then require_approval ──────────────────────────────────────────
+    async def _audit(status: str, summary: str, decided_detail: str, **fields):
+        """The audit row for an enforce key. Arguments that cannot be masked are
+        a failed check. Without a row only a deny stands: adapters can let the
+        command run on every other answer."""
+        await masking.stored_arguments()
+        if not await _audit_safely(status, summary, decided_detail, **fields) and decided_detail not in ("deny", "error"):
+            raise AuditRowMissing()
+
+    start_time = time.time()
+    received_at = datetime.now(timezone.utc).isoformat()
+    sent_name, tool_name = tool_name, shown_tool_name(tool_name)
+    # The hook never forwards the call, but the audit row and an approval
+    # request store the arguments: masked, as on the MCP proxy (null when they
+    # cannot be fully masked).
+    masking = CallMasking(org_id, tool_name, arguments, agent_key["id"], load_input_rules)
+    monitor = is_monitor(agent_key)
+    # Adapters run the command on any answer but a 200, so whatever fails from
+    # here on is a deny.
+    try:
+        malformed = problem or malformed_call(sent_name, arguments)
+        if monitor:
+            return await _monitor_hook(agent_key, org_id, tool_name, arguments, _audit_safely, masking, malformed)
+        return await _enforce_hook(agent_key, org_id, tool_name, arguments, _audit, masking, malformed)
+    except Exception as e:
+        logger.error("MCP hook check failed: org=%s error=%s", org_id, error_name(e))
+        if monitor:
+            # Its rate limit was checked: _monitor_hook answers for all before that.
+            return await _monitor_answer([_failed_check()], _audit_safely)
+        await _audit_safely(
+            "error", f"Hook deny: {FAILED_CHECK_REASON}", "error", is_error=True, with_arguments=False
+        )
+        return _deny(FAILED_CHECK_REASON)
+
+
+def _deny(reason: str, **fields) -> JSONResponse:
+    return JSONResponse(content={"decision": "deny", "reason": reason, **fields})
+
+
+def _failed_check() -> dict:
+    """The monitor-mode record of a check that failed."""
+    return outcome(WOULD_BLOCK, FAILED_CHECK_REASON, SOURCE_GUARDRAIL)
+
+
+async def _rate_limit_answer(agent_key: dict, tool_name: str, _audit, events: list | None = None):
+    """The audited answer when the rate limit stops the call or cannot be
+    checked, else None.
+
+    Checked with fail_open=False whatever RATE_LIMIT_FAIL_MODE says: when Redis
+    cannot answer the call is denied, not reported as rate_limited.
+
+    Over the limit, an enforce key with block_over_rate_limit gets a deny, which
+    every adapter obeys. Any other key gets rate_limited, as does one whose row
+    was read without that column. The audit status is rate_limited for both."""
+    try:
+        await enforce_mcp_rate_limits(agent_key, tool_name, fail_open=False)
+    except RateLimiterUnavailable:
+        await _audit(
+            "error", "Hook deny: rate limiter unavailable", "error", is_error=True, extra_events=events
+        )
+        return _deny(RATE_LIMITER_UNAVAILABLE_REASON)
+    except Exception as e:
+        if isinstance(e, HTTPException) and e.status_code == 429:
+            if agent_key.get("block_over_rate_limit") is True and not is_monitor(agent_key):
+                await _audit(
+                    "rate_limited", f"Hook deny: {RATE_LIMIT_EXCEEDED_REASON}", "deny", extra_events=events
+                )
+                return _deny(RATE_LIMIT_EXCEEDED_REASON)
+            await _audit("rate_limited", "Hook rate limited", "rate_limited", extra_events=events)
+            return JSONResponse(content={"decision": "rate_limited", "reason": RATE_LIMIT_EXCEEDED_REASON})
+        # Any other error must not escape to a 500 (the adapter treats a non-200
+        # as fail-open and would run the command). Audit and deny instead.
+        detail = e.detail if isinstance(e, HTTPException) else error_name(e)
+        logger.error("MCP hook rate limit check failed: error=%s", error_name(e))
+        await _audit(
+            "error", f"Hook error during rate-limit check: {detail}", "error", is_error=True, extra_events=events
+        )
+        return _deny(FAILED_CHECK_REASON)
+    return None
+
+
+async def _enforce_hook(
+    agent_key: dict, org_id: int, tool_name: str, arguments: dict, _audit, masking: CallMasking,
+    malformed: str | None,
+) -> JSONResponse:
+    """The answer for an enforce key. Every answer is built before its audit row
+    is written, so a row never tells of one that was not given."""
+    # ── Policy: malformed call, tool lists (opted-in keys only), guardrail
+    #    (block / mask -> deny), then require_approval ─────────────────────────
     # Policy (block / mask / require_approval) is evaluated BEFORE the rate
     # limit so a rate-limited agent cannot burst past its cap to get a
-    # policy-violating command allowed (rate_limited fails open by default).
+    # policy-violating command allowed (adapters fail open on rate_limited).
     # Enforce mode stops at the first hit, exactly as before.
-    hits = await evaluate_hook_policies(org_id, tool_name, arguments, agent_key=agent_key, first_only=True)
+    hits = await evaluate_hook_policies(
+        org_id, tool_name, arguments, agent_key=agent_key, first_only=True, malformed=malformed
+    )
     hit = hits[0] if hits else None
     if hit and hit.kind == "tool_acl":
+        answer = _deny(hit.reason)
         await _audit("blocked", f"Hook deny: {hit.audit_summary}", "deny")
-        return JSONResponse(content={"decision": "deny", "reason": hit.reason})
+        return answer
     if hit and hit.kind == "deny":
+        answer = _deny(hit.reason, detections=hit.detections)
         await _audit(
             "blocked",
             f"Hook deny: {hit.reason}",
@@ -290,7 +427,7 @@ async def mcp_hook(request: Request):
             matched_rule_id=hit.rule_id,
             matched_rule_name=hit.rule_name,
         )
-        return JSONResponse(content={"decision": "deny", "reason": hit.reason, "detections": hit.detections})
+        return answer
 
     # ── require_approval (hook-only matcher): create/reuse approval request ──
     approval_rule = hit.approval_rule if hit else None
@@ -305,7 +442,7 @@ async def mcp_hook(request: Request):
         if active and active["status"] == "approved":
             # Already approved for this exact call. Fall through to allow and skip
             # the rate limiter: a human said yes, so rate-limiting must not flip an
-            # approved command to rate_limited and silently waste the approval.
+            # approved command to rate_limited or a deny and silently waste the approval.
             human_approved = True
         else:
             if active:  # an existing pending request — reuse it, don't re-notify
@@ -316,7 +453,7 @@ async def mcp_hook(request: Request):
                 # denied, as on the MCP proxy.
                 mask_outcome = await masking.outcome()
                 if mask_outcome.status != "ok":
-                    reason = mask_outcome.refusal_reason(for_review=True)
+                    answer = _deny(mask_outcome.refusal_reason(for_review=True))
                     await _audit(
                         "blocked",
                         f"Hook deny: {mask_outcome.audit_reason(for_review=True)}",
@@ -324,7 +461,7 @@ async def mcp_hook(request: Request):
                         matched_rule_id=mask_outcome.rule_id,
                         matched_rule_name=await masking.rule_name(mask_outcome.rule_id),
                     )
-                    return JSONResponse(content={"decision": "deny", "reason": reason})
+                    return answer
                 expires_at = datetime.now(timezone.utc) + timedelta(
                     seconds=settings.mcp_approval_expiry_seconds
                 )
@@ -332,16 +469,23 @@ async def mcp_hook(request: Request):
                     "agent_key_id": agent_key["id"],
                     "tool_id": None,
                     "tool_name": tool_name,
-                    "arguments": mask_outcome.arguments,
+                    "arguments": await masking.arguments_to_review(),
                     "arguments_hash": args_hash,
                     "expires_at": expires_at,
                 })
                 await notify_approval_pending(org_id, {
                     "approval_id": approval.get("id"),
-                    "tool_name": approval_tool_name(tool_name),
+                    "tool_name": tool_name,
                     "agent_key_id": agent_key["id"],
                     "agent_key_name": agent_key.get("name"),
                 })
+            exp = approval.get("expires_at")
+            answer = JSONResponse(content={
+                "decision": "approval_required",
+                "approval_id": approval.get("id"),
+                "poll_endpoint": f"/v1/mcp/approvals/{approval.get('id')}/status",
+                "expires_at": exp.isoformat() if hasattr(exp, "isoformat") else str(exp),
+            })
             await _audit(
                 "approval_required",
                 f"Approval request {approval.get('id')} created",
@@ -349,44 +493,26 @@ async def mcp_hook(request: Request):
                 matched_rule_id=approval_rule.get("id"),
                 matched_rule_name=approval_rule.get("name"),
             )
-            exp = approval.get("expires_at")
-            return JSONResponse(content={
-                "decision": "approval_required",
-                "approval_id": approval.get("id"),
-                "poll_endpoint": f"/v1/mcp/approvals/{approval.get('id')}/status",
-                "expires_at": exp.isoformat() if hasattr(exp, "isoformat") else str(exp),
-            })
+            return answer
 
     # ── Rate limit (infra, not policy) ──────────────────────────────────────
     # Checked last: only a call that already passed every policy gate can be
     # reported as rate_limited, so the adapter's fail-open on rate_limited can
     # never release a command that a guardrail or approval rule would stop.
     # Skipped for a human-approved re-call so an approval is never wasted.
-    # Checked with fail_open=False whatever RATE_LIMIT_FAIL_MODE says: when Redis
-    # cannot answer the call is denied, not reported as rate_limited.
     if not human_approved:
-        try:
-            await enforce_mcp_rate_limits(agent_key, tool_name, fail_open=False)
-        except RateLimiterUnavailable:
-            await _audit("error", "Hook deny: rate limiter unavailable", "error", is_error=True)
-            return JSONResponse(content={"decision": "deny", "reason": RATE_LIMITER_UNAVAILABLE_REASON})
-        except HTTPException as e:
-            if e.status_code == 429:
-                await _audit("rate_limited", "Hook rate limited", "rate_limited")
-                return JSONResponse(content={"decision": "rate_limited", "reason": "rate limit exceeded"})
-            # Any other error while adjudicating must not escape to a 500 (the
-            # adapter treats a non-200 as fail-open and would run the command).
-            # Audit and deny instead.
-            await _audit("error", f"Hook error during rate-limit check: {e.detail}", "error", is_error=True)
-            return JSONResponse(content={"decision": "deny", "reason": "internal error during adjudication"})
+        refused = await _rate_limit_answer(agent_key, tool_name, _audit)
+        if refused is not None:
+            return refused
 
     await _audit("success", "Hook allow", "allow")
     return JSONResponse(content={"decision": "allow"})
 
 
 async def _monitor_hook(
-    agent_key: dict, org_id: int, tool_name: str, arguments: dict, _audit, masking: CallMasking
-):
+    agent_key: dict, org_id: int, tool_name: str, arguments: dict, _audit, masking: CallMasking,
+    malformed: str | None,
+) -> JSONResponse:
     """Monitor-only key: evaluate every policy, never deny or pause the call.
 
     The key's tool lists (when it opted in with apply_tool_lists_to_hook), the
@@ -394,48 +520,42 @@ async def _monitor_hook(
     first hit returns before the later checks). A mask match is recorded
     through the scan, and arguments that cannot be masked for review are
     recorded as would_block when a require_approval rule matches, the one
-    case where an enforce key's call is denied for that. No approval request
+    case where an enforce key's call is denied for that. A malformed call and a
+    check that fails are recorded as would_block too. No approval request
     is created, reused or notified. The rate limit is still enforced:
     it protects the gateway rather than expressing policy, so a limit that
     cannot be checked (Redis down) denies the call here too.
     """
-    hits = await evaluate_hook_policies(org_id, tool_name, arguments, agent_key=agent_key, first_only=False)
-    outcomes = [h.as_outcome() for h in hits]
-    if any(h.kind == "approval" for h in hits):
-        mask_outcome = await masking.outcome()
-        if mask_outcome.status != "ok":
-            outcomes.append(outcome(
-                WOULD_BLOCK,
-                f"Hook deny: {mask_outcome.audit_reason(for_review=True)}",
-                SOURCE_GUARDRAIL,
-                mask_outcome.rule_id,
-                await masking.rule_name(mask_outcome.rule_id),
-            ))
-
-    events = outcome_events(outcomes)
-
     try:
-        await enforce_mcp_rate_limits(agent_key, tool_name, fail_open=False)
-    except RateLimiterUnavailable:
-        await _audit(
-            "error", "Hook deny: rate limiter unavailable", "error",
-            is_error=True, extra_events=events,
+        hits = await evaluate_hook_policies(
+            org_id, tool_name, arguments, agent_key=agent_key, first_only=False, malformed=malformed
         )
-        return JSONResponse(content={"decision": "deny", "reason": RATE_LIMITER_UNAVAILABLE_REASON})
-    except HTTPException as e:
-        if e.status_code == 429:
-            await _audit("rate_limited", "Hook rate limited", "rate_limited", extra_events=events)
-            return JSONResponse(content={"decision": "rate_limited", "reason": "rate limit exceeded"})
-        await _audit(
-            "error", f"Hook error during rate-limit check: {e.detail}", "error",
-            is_error=True, extra_events=events,
-        )
-        return JSONResponse(content={"decision": "deny", "reason": "internal error during adjudication"})
+        outcomes = [h.as_outcome() for h in hits]
+        if any(h.kind == "approval" for h in hits):
+            mask_outcome = await masking.outcome()
+            if mask_outcome.status != "ok":
+                outcomes.append(outcome(
+                    WOULD_BLOCK,
+                    f"Hook deny: {mask_outcome.audit_reason(for_review=True)}",
+                    SOURCE_GUARDRAIL,
+                    mask_outcome.rule_id,
+                    await masking.rule_name(mask_outcome.rule_id),
+                ))
+    except Exception as e:
+        logger.error("MCP hook check failed: org=%s error=%s", org_id, error_name(e))
+        outcomes = [_failed_check()]
 
+    refused = await _rate_limit_answer(agent_key, tool_name, _audit, outcome_events(outcomes))
+    return refused if refused is not None else await _monitor_answer(outcomes, _audit)
+
+
+async def _monitor_answer(outcomes: list[dict], _audit) -> JSONResponse:
+    """The audited allow for a monitor-only key, with what would have happened."""
     if not outcomes:
         await _audit("success", "Hook allow", "allow")
         return JSONResponse(content={"decision": "allow"})
 
+    answer = JSONResponse(content={"decision": "allow", "monitored": monitored_payload(outcomes)})
     chosen = most_severe(outcomes)
     # Same summary as a normal allow; the would-outcomes live in the status,
     # the matched rule and the events timeline.
@@ -445,9 +565,9 @@ async def _monitor_hook(
         "allow",
         matched_rule_id=chosen["rule_id"],
         matched_rule_name=chosen["rule_name"],
-        extra_events=events,
+        extra_events=outcome_events(outcomes),
     )
-    return JSONResponse(content={"decision": "allow", "monitored": monitored_payload(outcomes)})
+    return answer
 
 
 MCP_RESULT_CAP_BYTES = getattr(settings, "mcp_result_cap_bytes", 10240)
@@ -476,9 +596,11 @@ async def mcp_hook_result(request: Request):
         raise HTTPException(status_code=400, detail="tool_name must be a non-empty string")
 
     # ensure_ascii=False so rules match non-ASCII text as written, not as
-    # \uXXXX escapes.
-    serialized = json.dumps(tool_response, ensure_ascii=False) if tool_response is not None else "{}"
-    truncated = len(serialized.encode("utf-8")) > MCP_RESULT_CAP_BYTES
+    # \uXXXX escapes. A NUL is the character here, which mask_result_text checks
+    # and leaves out: no row can hold one.
+    serialized = text_as_sent(json.dumps(tool_response, ensure_ascii=False)) if tool_response is not None else "{}"
+    was_cut = len(serialized) > MCP_RESULT_CAP_BYTES + RESULT_MASK_MARGIN_CHARS
+    truncated = was_cut or len(storable_text(serialized).encode("utf-8")) > MCP_RESULT_CAP_BYTES
     # Only a window a little longer than MCP_RESULT_CAP_BYTES is masked, then
     # cut to the cap at the last whitespace or placeholder end, so a value that
     # straddles the cap is neither stored in part nor left unmasked. It fails
@@ -491,7 +613,7 @@ async def mcp_hook_result(request: Request):
             serialized[:MCP_RESULT_CAP_BYTES + RESULT_MASK_MARGIN_CHARS],
             agent_key_id=agent_key["id"],
             max_bytes=MCP_RESULT_CAP_BYTES,
-            was_cut=len(serialized) > MCP_RESULT_CAP_BYTES + RESULT_MASK_MARGIN_CHARS,
+            was_cut=was_cut,
         )
     except Exception as e:
         logger.error("MCP hook result masking failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
@@ -501,7 +623,8 @@ async def mcp_hook_result(request: Request):
         stored = None
     if not masking_failed:
         try:
-            stored = json.loads(masked)
+            # Names that are the same without a NUL, or masked, are all kept.
+            stored = json.loads(masked, object_pairs_hook=distinct_names)
         except Exception:
             logger.warning("masked tool result is not JSON; storing as _raw")
             stored = {"_raw": masked}

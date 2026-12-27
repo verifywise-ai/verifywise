@@ -59,6 +59,7 @@ interface CreateAgentKeyPayload {
   expires_at?: string;
   enforcement_mode?: EnforcementMode;
   apply_tool_lists_to_hook?: boolean;
+  block_over_rate_limit?: boolean;
   role_ids?: number[];
 }
 
@@ -88,6 +89,8 @@ interface AgentKey {
   enforcement_mode_changed_by_name?: string | null;
   /** Missing on older gateways; treated as off (tool lists apply to the MCP proxy only). */
   apply_tool_lists_to_hook?: boolean;
+  /** Missing on older gateways; treated as off, which is how they behave. */
+  block_over_rate_limit?: boolean;
   /** Missing on older gateways; treated as no roles. */
   role_ids?: number[];
 }
@@ -101,6 +104,7 @@ const EMPTY_CREATE_FORM = {
   expires_at: "",
   enforcement_mode: "enforce" as EnforcementMode,
   apply_tool_lists_to_hook: false,
+  block_over_rate_limit: true,
   role_ids: [] as number[],
 };
 
@@ -111,16 +115,27 @@ const MONITOR_CONFIRM_BODY =
 
 const keyMode = (key: AgentKey): EnforcementMode => key.enforcement_mode ?? "enforce";
 const appliesToNative = (key: AgentKey): boolean => key.apply_tool_lists_to_hook === true;
+const blocksOverLimit = (key: AgentKey): boolean => key.block_over_rate_limit === true;
 
 const NATIVE_TOOL_LISTS_LABEL = "Also apply tool lists to native tool calls (hooks and SDK)";
 const NATIVE_TOOL_LISTS_HELPER =
   "Off: the allowed and blocked tool lists apply only to MCP server tools called through the proxy. On: they also apply to the agent's own tool calls checked by the hook script or the Python SDK, such as Bash, Edit or your Python functions. Leave it off for keys used by Claude Code or Cursor unless the lists name those tools.";
 
-/** Opt-in for checking the key's tool lists on native tool calls, shared by both modals. */
-function NativeToolListsToggle({
+const BLOCK_OVER_LIMIT_LABEL = "Block calls over the rate limit";
+const BLOCK_OVER_LIMIT_HELPER =
+  "On: native tool calls (hooks and SDK) over the limit are blocked. Off, or in monitor only mode: the agent's fail mode decides, and by default the call runs. Calls through the MCP proxy are refused over the limit either way.";
+
+/** A switch with its label and helper text. */
+function LabeledToggle({
+  label,
+  helper,
+  testId,
   checked,
   onChange,
 }: {
+  label: string;
+  helper: string;
+  testId: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
 }) {
@@ -130,17 +145,42 @@ function NativeToolListsToggle({
         <Toggle
           checked={checked}
           onChange={(_e, value) => onChange(value)}
-          ariaLabel={NATIVE_TOOL_LISTS_LABEL}
-          data-testid="toggle-apply-tool-lists-to-hook"
+          ariaLabel={label}
+          data-testid={testId}
         />
-        <Typography sx={{ fontSize: 13 }}>{NATIVE_TOOL_LISTS_LABEL}</Typography>
+        <Typography sx={{ fontSize: 13 }}>{label}</Typography>
       </Stack>
       <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mt: "6px" }}>
-        {NATIVE_TOOL_LISTS_HELPER}
+        {helper}
       </Typography>
     </Box>
   );
 }
+
+interface SwitchProps {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+/** Opt-in for checking the key's tool lists on native tool calls, shared by both modals. */
+const NativeToolListsToggle = (props: SwitchProps) => (
+  <LabeledToggle
+    label={NATIVE_TOOL_LISTS_LABEL}
+    helper={NATIVE_TOOL_LISTS_HELPER}
+    testId="toggle-apply-tool-lists-to-hook"
+    {...props}
+  />
+);
+
+/** Whether a native tool call over the key's rate limit is denied, shared by both modals. */
+const BlockOverLimitToggle = (props: SwitchProps) => (
+  <LabeledToggle
+    label={BLOCK_OVER_LIMIT_LABEL}
+    helper={BLOCK_OVER_LIMIT_HELPER}
+    testId="toggle-block-over-rate-limit"
+    {...props}
+  />
+);
 
 /** Tool roles picker with its helper, shared by the create and settings modals. */
 function ToolRolesSelect({
@@ -228,6 +268,7 @@ export default function MCPAgentKeysPage() {
   const [modeValue, setModeValue] = useState<EnforcementMode>("enforce");
   const [rolesValue, setRolesValue] = useState<number[]>([]);
   const [nativeListsValue, setNativeListsValue] = useState(false);
+  const [blockOverLimitValue, setBlockOverLimitValue] = useState(false);
   const [modeError, setModeError] = useState("");
   const [modeSubmitting, setModeSubmitting] = useState(false);
 
@@ -294,6 +335,8 @@ export default function MCPAgentKeysPage() {
       };
       // Sent only when on, so older gateways without the setting accept the request.
       if (createForm.apply_tool_lists_to_hook) payload.apply_tool_lists_to_hook = true;
+      // A new key has this on, so only turning it off is sent.
+      if (!createForm.block_over_rate_limit) payload.block_over_rate_limit = false;
       if (createForm.description.trim()) payload.description = createForm.description.trim();
       if (createForm.rate_limit_rpm) payload.rate_limit_rpm = Number(createForm.rate_limit_rpm);
       if (createForm.expires_at) payload.expires_at = new Date(createForm.expires_at).toISOString();
@@ -331,6 +374,7 @@ export default function MCPAgentKeysPage() {
     setModeTarget(key);
     setModeValue(keyMode(key));
     setNativeListsValue(appliesToNative(key));
+    setBlockOverLimitValue(blocksOverLimit(key));
     setRolesValue(key.role_ids ?? []);
     setModeError("");
   };
@@ -340,11 +384,14 @@ export default function MCPAgentKeysPage() {
     const changes: {
       enforcement_mode?: EnforcementMode;
       apply_tool_lists_to_hook?: boolean;
+      block_over_rate_limit?: boolean;
       role_ids?: number[];
     } = {};
     if (modeValue !== keyMode(key)) changes.enforcement_mode = modeValue;
     if (nativeListsValue !== appliesToNative(key))
       changes.apply_tool_lists_to_hook = nativeListsValue;
+    if (blockOverLimitValue !== blocksOverLimit(key))
+      changes.block_over_rate_limit = blockOverLimitValue;
     const currentRoles = key.role_ids ?? [];
     if (
       rolesValue.length !== currentRoles.length ||
@@ -692,6 +739,10 @@ export default function MCPAgentKeysPage() {
             value={createForm.rate_limit_rpm}
             onChange={(e) => setCreateForm((p) => ({ ...p, rate_limit_rpm: e.target.value }))}
           />
+          <BlockOverLimitToggle
+            checked={createForm.block_over_rate_limit}
+            onChange={(checked) => setCreateForm((p) => ({ ...p, block_over_rate_limit: checked }))}
+          />
           <DatePicker
             label="Expiry date"
             date={createForm.expires_at ? dayjs(createForm.expires_at) : null}
@@ -837,6 +888,7 @@ curl -H "Authorization: Bearer ${newKey}" \\
             onChange={setRolesValue}
           />
           <NativeToolListsToggle checked={nativeListsValue} onChange={setNativeListsValue} />
+          <BlockOverLimitToggle checked={blockOverLimitValue} onChange={setBlockOverLimitValue} />
           {modeError && (
             <Typography sx={{ fontSize: 12, color: palette.status.error.text }}>
               {modeError}

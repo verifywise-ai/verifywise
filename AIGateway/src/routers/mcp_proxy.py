@@ -55,6 +55,7 @@ from services.mcp_guardrail_service import (
     CallMasking,
     blocking_rule,
     load_input_rules,
+    malformed_call,
     mask_result_text,
     scan_tool_input,
     check_anomaly,
@@ -77,7 +78,7 @@ from services.mcp_tool_definitions import CHANGED, REJECTED, definition_block, d
 from services.mcp_tool_names import name_map
 from services.mcp_token_service import TokenError, is_token_error_message, note_token_outcome
 from services.mcp_session import create_session, get_backend_session, set_backend_session
-from utils.agent_run_id import extract_run_id
+from utils.agent_run_id import extract_run_id, shown_tool_name
 from utils.mcp_credentials import TOKEN_AUTH_TYPES
 from utils.safe_outbound_url import UnsafeOutboundUrlError
 from utils.mcp_arguments import hash_arguments
@@ -152,6 +153,15 @@ def _jsonrpc_result(id, result: dict) -> dict:
     return {"jsonrpc": "2.0", "id": id, "result": result}
 
 
+def _answerable(msg_id) -> bool:
+    """False for an id that no answer can repeat: NaN, half of a surrogate pair."""
+    try:
+        JSONResponse(content=msg_id)
+        return True
+    except (ValueError, RecursionError):
+        return False
+
+
 async def _key_roles(agent_key: dict) -> list[dict]:
     """The key's tool roles, loaded once per request (none: no lookup)."""
     role_ids = agent_key.get("role_ids")
@@ -214,6 +224,9 @@ async def mcp_jsonrpc(request: Request):
     is_notification = isinstance(method, str) and method.startswith("notifications/")
     if "id" not in body or is_response or is_notification:
         return Response(status_code=202)
+
+    if not _answerable(msg_id):
+        return JSONResponse(content=_jsonrpc_error(None, -32600, "Invalid Request"), status_code=200)
 
     if body.get("jsonrpc") != "2.0":
         return JSONResponse(content=_jsonrpc_error(msg_id, -32600, "Invalid JSON-RPC version"), status_code=200)
@@ -285,7 +298,7 @@ async def mcp_jsonrpc(request: Request):
         # The name the agent sent (prefixed or bare) until the tool resolves,
         # then the bare tool name: audit rows, approvals, rate limits,
         # guardrail scans and the upstream call use it with the server id.
-        tool_name = requested
+        tool_name = shown_tool_name(requested)
 
         # Stable per-session id from the MCP client (set at initialize, carried on
         # every call); may be None for clients that never sent the header. It is
@@ -375,6 +388,16 @@ async def mcp_jsonrpc(request: Request):
                 logger.error("MCP audit summary update failed: tool=%s org=%s", tool_name, org_id, exc_info=True)
 
         try:
+            # No tool can have such a name, so a monitor-only key's call has
+            # nowhere to go either.
+            malformed = malformed_call(requested, None)
+            if malformed:
+                await _audit("blocked", f"Guardrail: {malformed}", False)
+                return JSONResponse(
+                    content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {malformed}"),
+                    status_code=200,
+                )
+
             roles = await _key_roles(agent_key)
             tool = await resolve_tool(
                 org_id,
@@ -382,7 +405,7 @@ async def mcp_jsonrpc(request: Request):
                 reachable=lambda t: monitor or reachable(agent_key, roles, t),
                 monitor=monitor,
             )
-            tool_name = tool["tool_name"]
+            tool_name = shown_tool_name(tool["tool_name"])
             masking = CallMasking(org_id, tool_name, arguments, agent_key["id"], load_input_rules)
 
             # The same check as tools/list, so what is listed is what may be called.
@@ -412,6 +435,19 @@ async def mcp_jsonrpc(request: Request):
 
             # Rate limit and circuit breaker stay enforced for a monitor key.
             await enforce_mcp_rate_limits(agent_key, tool_name)
+
+            # Before the approval and the rules: they could not show or check
+            # both of two names that differ in such a character only, or a
+            # number that JSON does not have.
+            malformed = malformed_call(tool_name, arguments)
+            if malformed and monitor:
+                outcomes.append(outcome(WOULD_BLOCK, f"Guardrail: {malformed}", SOURCE_GUARDRAIL))
+            elif malformed:
+                await _audit("blocked", f"Guardrail: {malformed}", False)
+                return JSONResponse(
+                    content=_jsonrpc_error(msg_id, -32003, f"Blocked by guardrail: {malformed}"),
+                    status_code=200,
+                )
 
             # Arguments against the tool's input schema, before approval so no
             # request is raised for a call the upstream could not take. The
@@ -479,7 +515,7 @@ async def mcp_jsonrpc(request: Request):
                                 "agent_key_id": agent_key["id"],
                                 "tool_id": tool.get("id"),
                                 "tool_name": tool_name,
-                                "arguments": mask_outcome.arguments,
+                                "arguments": await masking.arguments_to_review(),
                                 "arguments_hash": args_hash,
                                 "expires_at": expires_at,
                                 "approved_definition_id": tool.get("approved_definition_id"),
@@ -593,7 +629,7 @@ async def mcp_jsonrpc(request: Request):
                     server_url=tool["url"],
                     auth_type=tool.get("auth_type", "none"),
                     auth_config=tool.get("auth_config") or {},
-                    tool_name=tool_name,
+                    tool_name=tool["tool_name"],
                     arguments=forward_arguments,
                     session_id=backend_session,
                     # Without a client session nobody reuses a backend

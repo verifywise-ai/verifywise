@@ -7,6 +7,7 @@ Self-contained: the database is a FakeSession.
 import asyncio
 import os
 import sys
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 
@@ -201,6 +202,22 @@ async def test_one_calls_budget_write_failing_does_not_cost_the_others_theirs(mo
     await spend_writer.write([_settlement(cost=0.01), _settlement(cost=0.02), _settlement(cost=0.03)])
     assert logged == [0.01, 0.02, 0.03]
     assert reconciled == [0.01, 0.03]
+
+
+async def test_a_lost_connection_is_not_answered_with_another_row(monkeypatch, caplog):
+    """Only a row refused for its data is written again without its content."""
+    tried = []
+
+    @asynccontextmanager
+    async def get_db():
+        tried.append(1)
+        raise ConnectionRefusedError("Joanna Doe")
+        yield
+
+    monkeypatch.setattr(proxy_service, "get_db", get_db)
+    await proxy_service.log_spend(**_settlement(response_text="Joanna Doe").spend)
+    assert tried == [1]
+    assert "Failed to log spend" in caplog.text and "Joanna" not in caplog.text
 
 
 def test_the_spend_row_keeps_a_call_whose_endpoint_or_key_was_deleted():

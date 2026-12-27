@@ -349,7 +349,7 @@ def test_only_the_approval_status_path_for_that_approval_is_polled(gateway, make
 
     decision = make_client(fail_mode="closed").check("deploy", {})
 
-    assert not decision.allowed and decision.fail_mode_applied
+    assert not decision.allowed and decision.status == "unclear_answer"
     assert len(gateway.calls) == 1
 
 
@@ -374,7 +374,7 @@ def test_a_redirect_from_the_hook_is_not_followed(gateway, make_client):
 
     decision = make_client(fail_mode="closed").check("t", {})
 
-    assert not decision.allowed and decision.fail_mode_applied
+    assert not decision.allowed and decision.status == "unclear_answer"
     assert not elsewhere.called
 
 

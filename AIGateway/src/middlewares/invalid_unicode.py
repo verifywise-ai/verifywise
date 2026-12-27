@@ -62,13 +62,17 @@ _BINARY_MEDIA_PREFIXES = (
 # with HTTP 200 (routers/mcp_proxy.py); keep that contract for its clients.
 _JSONRPC_PATHS = frozenset({"/v1/mcp"})
 
+# The native tool-call hook checks the text itself: it denies or decides such a
+# call, while its adapters would run the command on a 400.
+_SELF_CHECKING_PATHS = frozenset({"/v1/mcp/hook"})
+
 _BODY_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
 def _should_check_body(scope: Scope) -> bool:
     """Every body a route may parse with request.json(): all but known binary
     types, which pass through untouched."""
-    if scope.get("method") not in _BODY_METHODS:
+    if scope.get("method") not in _BODY_METHODS or scope.get("path") in _SELF_CHECKING_PATHS:
         return False
     for name, value in scope.get("headers", []):
         if name == b"content-type":
@@ -107,6 +111,17 @@ def has_invalid_unicode(body: bytes) -> bool:
     return False
 
 
+def _names_a_tool_with_it(body: bytes) -> bool:
+    """Whether a lone surrogate is in the tool name of a JSON-RPC tools/call:
+    the route refuses the call and records it in the audit log."""
+    try:
+        parsed = _loads(body)
+        name = parsed["params"]["name"] if parsed["method"] == "tools/call" else None
+    except (ValueError, RecursionError, LookupError, TypeError):
+        return False
+    return isinstance(name, str) and any("\ud800" <= char <= "\udfff" for char in name)
+
+
 def _error_response(path: str) -> JSONResponse:
     if path in _JSONRPC_PATHS:
         return JSONResponse(
@@ -140,8 +155,9 @@ class InvalidUnicodeMiddleware:
         body = b"".join(chunks)
         del chunks
 
-        if has_invalid_unicode(body):
-            await _error_response(scope.get("path", ""))(scope, receive, send)
+        path = scope.get("path", "")
+        if has_invalid_unicode(body) and not (path in _JSONRPC_PATHS and _names_a_tool_with_it(body)):
+            await _error_response(path)(scope, receive, send)
             return
 
         replayed = False

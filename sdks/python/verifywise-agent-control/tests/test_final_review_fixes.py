@@ -207,7 +207,6 @@ async def test_an_async_method_does_not_send_self(gateway, make_async_client):
 OUTAGES = {
     "unreachable": lambda route: route.mock(side_effect=httpx.ConnectError("down")),
     "http_500": lambda route: route.respond(500, text="boom"),
-    "not_json": lambda route: route.respond(200, text="<html>"),
 }
 
 

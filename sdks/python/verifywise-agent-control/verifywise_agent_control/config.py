@@ -69,6 +69,14 @@ def _number(value: Any, default: float, name: str, *, allow_zero: bool) -> float
     return number
 
 
+def _fail_mode(value: Any, default: str, name: str) -> str:
+    mode = (_text(value) or default).lower()
+    if mode not in ("open", "closed"):
+        logger.warning("%s is neither open nor closed; using closed", name)
+        return "closed"
+    return mode
+
+
 def _poll_interval(value: Any) -> float:
     try:
         number = float(value)
@@ -105,7 +113,8 @@ class Settings:
         agent_key: Agent key ``sk-mcp-...`` (``VW_AGENT_KEY``).
         fail_mode: ``open`` runs the tool when the gateway cannot decide; ``closed``
             refuses it (``VW_FAIL_MODE``, default ``open``).
-        timeout: Seconds per gateway request (``VW_TIMEOUT``, default 3).
+        timeout: Seconds per gateway request (``VW_TIMEOUT``, default 3). A check
+            gets 1 s more per 10 KB of arguments, up to 60 s; connecting may take 3 s.
         approval_wait: Max seconds to wait for a human approval (``VW_APPROVAL_WAIT``, default 120).
         approval_fail_mode: What to do when no approval decision arrives in time
             (``VW_APPROVAL_FAIL_MODE``, default ``closed``).
@@ -134,12 +143,8 @@ class Settings:
         fix = {
             "gateway_url": url.rstrip("/") if url else None,
             "agent_key": _text(self.agent_key),
-            # Same semantics as the shell hook: only "closed" closes the general
-            # fail mode and only "open" opens the approval fail mode.
-            "fail_mode": "closed" if (_text(self.fail_mode) or "").lower() == "closed" else "open",
-            "approval_fail_mode": "open"
-            if (_text(self.approval_fail_mode) or "").lower() == "open"
-            else "closed",
+            "fail_mode": _fail_mode(self.fail_mode, "open", "fail_mode"),
+            "approval_fail_mode": _fail_mode(self.approval_fail_mode, "closed", "approval_fail_mode"),
             "timeout": _number(self.timeout, DEFAULT_TIMEOUT, "timeout", allow_zero=False),
             "approval_wait": _number(
                 self.approval_wait, DEFAULT_APPROVAL_WAIT, "approval_wait", allow_zero=True

@@ -608,6 +608,16 @@ describe("virtualKeyProxyLimiter 429 body", () => {
     await limited.close();
   });
 
+  it("counts an agent's checks apart from the model calls of its address", () => {
+    const key = (path: string, ip = IP) =>
+      PROD.virtualKeyProxy.keyGenerator!({ path, ip } as Request, {} as Response);
+    expect(key("/mcp/hook")).not.toBe(key("/chat/completions"));
+    expect(key("/mcp/hook/result")).toBe(key("/mcp/hook"));
+    expect(key("/mcp/approvals/7/status")).toBe(key("/mcp/hook"));
+    expect(key("/mcp/hooks")).toBe(key("/chat/completions"));
+    expect(key("/mcp/hook", "198.51.100.77")).not.toBe(key("/mcp/hook"));
+  });
+
   it("answers in the gateway's { detail } shape once the budget is spent", async () => {
     await consumeAs(limited, IP, 1);
 

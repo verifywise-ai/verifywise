@@ -6,7 +6,7 @@
 > provenance and the agent activity drawer (#4320, restored after the #4265 revert);
 > per-key monitor-only enforcement mode (migration `a0014`); per-key opt-in for tool lists on
 > native calls (migration `a0015`).
-> Last updated 2026-12-22 (MCP tool definition checks, gateway migration `a0027`).
+> Last updated 2026-12-27 (one name of a tool everywhere, every way the hook script can end).
 
 Agent Control gates a coding agent's tool calls through the AI Gateway's guardrails,
 human-approval and audit machinery. It covers two entry paths that share one governance
@@ -28,12 +28,26 @@ what the AI *does* (tool calls).
 
 ```
 extract_agent_key (sk-mcp-*)                    -- shared with the proxy
+  → malformed_call                              -- body, field types, tool name, argument names, numbers → deny
   → tool lists (only if apply_tool_lists_to_hook) -- key's allowed_tools / blocked_tools; violation → deny
   → scan_tool_input(field_aware=True)           -- guardrail scan; block/mask → deny
   → check_require_approval                      -- hook-only; match → create/reuse approval
-  → enforce_mcp_rate_limits                     -- LAST, and skipped on an approved re-call
+  → enforce_mcp_rate_limits                     -- LAST, and skipped on an approved re-call; over the limit → deny or rate_limited
   → allow
 ```
+
+**Over the rate limit** the key's `block_over_rate_limit` decides (migration `a0029`). True: the
+hook answers `{"decision": "deny", "reason": "rate limit exceeded"}`, which every adapter obeys.
+False: it answers `rate_limited`, and the adapter's fail mode decides (open by default, so the
+command runs). The audit row has status `rate_limited` in both cases; its summary and `decided`
+event tell which answer was given. Keys that existed when `a0029` ran have it off; the column
+default is true, so every key created afterwards has it on, also one inserted without naming the
+column. A row read without the column counts as off. A monitor-only key gets `rate_limited`
+whatever the switch says. An approved re-call skips the limiter, so it cannot lose its approval.
+The MCP proxy does not read the switch: it refuses every call over the limit with HTTP 429. Create
+and PATCH take the field (a boolean, Admin only); in the UI it is "Block calls over the rate limit"
+in the create modal and the row's "Enforcement settings" modal. Downgrading `a0029` drops the
+column, so upgrading again turns it off for every key there is.
 
 **When the rate limit cannot be checked** (Redis down), the hook answers
 `{"decision": "deny", "reason": "rate limiter unavailable"}` and audits the call as an error,
@@ -41,11 +55,25 @@ for enforce and monitor keys alike, whatever `RATE_LIMIT_FAIL_MODE` says (it cal
 `enforce_mcp_rate_limits(..., fail_open=False)`). It must not answer `rate_limited` or a
 non-200: adapters let the command run on both.
 
+**When a check fails** for any other reason (an error while the call is evaluated, approved or
+answered), the hook answers `{"decision": "deny", "reason": "internal error during adjudication"}`
+with HTTP 200 and writes an `error` row without the arguments. If that row fails as well, the
+answer stays a deny and only the type of the error is logged. A monitor-only key's failed check is
+recorded as `would_block` and the call goes on. The proxy answers -32603 for either kind of key,
+audits `error` and does not forward the call.
+
+**When the audit row cannot be written**, the hook tries once more without the arguments. If that
+fails too, an enforce key's call may not run: `allow`, `approval_required` and `rate_limited`
+become a deny with the same reason, since adapters can run the command on each of them. A deny
+keeps its own reason, and a monitor-only key's call goes on. Each failed try logs a line with the
+type of the error, never its text. `log_tool_call` hands the error to the hook only (`raise_errors=True`); its other callers get
+None and a line in the log, so on the proxy a call can still run without a row.
+
 For a **monitor-only** key (see *Monitor-only mode* below) the flow is different: the tool
 lists (when opted in), the guardrail scan and `check_require_approval` all run (no early
 return), no approval request is
 looked up, created or notified, the rate limit is still enforced, and the answer is always
-`allow` (or `rate_limited`, or `deny` when the rate limit cannot be checked).
+`allow` (or `rate_limited`, never a deny for being over the limit, or `deny` when the rate limit cannot be checked).
 
 **Tool lists on the hook are opt-in per key.** A key's `allowed_tools` / `blocked_tools` were
 written for MCP proxy tools; applying them to native calls unconditionally would deny Bash, Edit
@@ -157,7 +185,9 @@ PostToolUse → POST /v1/mcp/hook/result  -- find row by (org, session_id, tool_
   last whitespace or placeholder end (`clean_cut`), so a value straddling the cap is neither kept
   in part nor left unmasked. When the window is shorter than the serialized result
   (`was_cut`), the masked text is cut back like this even when it fits the cap, since the
-  window's own end can split a value. The result is serialized with `ensure_ascii=False`, so
+  window's own end can split a value. The last 1,000 characters of a cut window, counted in the
+  stored text, are left out first, so NULs or long masked values before them do not bring the
+  split value into the row. The result is serialized with `ensure_ascii=False`, so
   rules see non-ASCII text as written. Then it calls `update_tool_result` (synchronously, before the reply). When the
   masking fails, `result_response` is stored as JSON null and the outcome event gets
   `detail: "Result not stored: it could not be masked"` (`RESULT_NOT_STORED_DETAIL`), with
@@ -210,9 +240,62 @@ Two Claude Code hooks point at the same script:
   matchers in the Claude Code docs; test before adding them.)
 
 Env: `VW_GATEWAY_URL`, `VW_AGENT_KEY` (sk-mcp-*), `VW_FAIL_MODE` (open|closed, default open —
-for gateway-unreachable and rate_limited), `VW_TIMEOUT`, `VW_APPROVAL_WAIT`,
-`VW_APPROVAL_FAIL_MODE` (default closed). HTTP 401/403 (the agent key is rejected), on the
-hook call or while polling an approval, is always a deny, whatever the fail modes say.
+for outages and missing setup), `VW_TIMEOUT` (default 3 s, at most 60), `VW_APPROVAL_WAIT`
+(whole seconds, default and maximum 120), `VW_APPROVAL_FAIL_MODE` (default closed). A fail mode that is
+neither word counts as closed, an unusable number gives the default, and both leave a note on stderr.
+
+**A call runs only on a clear allow**: a 200 whose body is one JSON object with a known decision that
+allows it. The fail mode covers outages and nothing else: no connection to the gateway,
+`rate_limited`, a 5xx other than 504, and missing setup (URL or key not set or
+blank, no `jq` or `curl`), which no call can cause. Every other answer is a deny (exit 2) in both fail modes: an empty body, HTML, an unknown
+decision, `approval_required` without its id and poll path, any other 2xx, a 3xx (never followed) and
+any other 4xx, 429 included, since an agent can cause that itself with too many requests. The message names the status or says "unreadable answer", never the body. The script
+exits 2 as well when it ends without a choice of its own, or on any signal that would end it, during
+a check (bash acts on one when the running request has ended). It cannot answer after a KILL, or when
+the system cannot start it at all. A choice stands even when its message cannot be written (a closed
+or full output, a file size limit). A closed standard input is a call that cannot be read. A `curl`
+that prints no status was stopped or could not start, so that is a deny and no outage.
+
+What the call itself can cause is a deny too, since the agent chooses its arguments: input
+that `jq` cannot read (half a surrogate pair, more levels than this version of `jq` takes, about
+256) or that is not one JSON object, and an answer of 400, 413 (over 10 MB through VerifyWise) or
+422. The script cannot know the mode of its key, so this holds for a monitor-only key too, and the
+gateway has no row of a call that was never sent. PostToolUse still never blocks.
+
+**A rejected key and an unfinished check are denied too**, in both fail modes:
+
+- 401 and 403: the agent key was rejected. **Revoking a key stops the tool calls of every agent that
+  uses it**, also of one that is waiting for an approval.
+- 408, 504, a timeout or a lost connection after the connection was made. A call can be made slow to
+  send or to check, so this is no outage. curl's `time_pretransfer` tells the cases apart: it is 0
+  until the connection stands, TLS included. Connecting may take 3 s (`VW_TIMEOUT` when that is shorter).
+- A check may take `VW_TIMEOUT` plus 1 s per 10 KB of the body, up to 60 s in all.
+- While waiting for an approval, a poll without a clear answer is repeated until `VW_APPROVAL_WAIT` is
+  over. `VW_APPROVAL_FAIL_MODE` applies only when the last poll clearly said "pending" or "expired". After
+  any other last poll, no connection, 429 and 5xx included, the call is denied, since somebody may have
+  decided. A wait of 0 asks nobody, so it is a deny.
+
+**The hook entry needs a `timeout` longer than the script can take.** Claude Code (600 s by default)
+and Cursor stop a hook that takes longer, and both then let the tool run. The longest run is 60 s
+for the check, `VW_APPROVAL_WAIT`, and one last poll of at most 60 s. The documented entries set 300,
+which is enough for the longest wait the script takes (120 s).
+
+**What proxies answer.** `routes/virtualKeyProxy.route.ts` answers 503 when it could not connect to the
+gateway, and 504 when the connection was lost or timed out after that, on all of `/v1`. The nginx
+configurations in this repository pass both on. When the Express server itself goes away in the middle
+of a request, nginx takes that for a 502 and answers 503, which follows the fail mode. So does the
+502 of any other proxy.
+
+The body goes to `jq` and `curl` through standard input. It is never an argument (Linux allows
+128 KB for one, so larger writes used to go unchecked in open mode) and never a file. The script's
+messages quote neither the call nor the gateway's answer, except the reason of a deny. The agent key
+is no argument either, since every local user can list those: `curl` reads it as a config on standard
+input. A key with anything but letters, digits, `-` and `_` is denied, so it cannot add curl options. A
+`tool_input` that is no object is sent as `{"input": ...}`, as the Python SDK does.
+
+**Installed copies do not update themselves.** Whoever copied the script into a repository or a
+home directory, for Claude Code or for Cursor, has to replace it to get these denies; an older copy
+lets such calls run in open mode, and those of a revoked key.
 
 ## Adapters: Python SDK (`sdks/python/verifywise-agent-control/`)
 
@@ -242,14 +325,21 @@ Guide: `shared/user-guide-content/content/developers/connect-google-adk.ts`.
 
 Fail behaviour and integrity rules (`client.py`, `_core.py`):
 
-- `VW_FAIL_MODE` covers only gateway outages: unreachable, timeout, 5xx / other non-200,
-  unreadable reply, `rate_limited`, missing config. Always refused regardless: HTTP 401/403
-  (`auth_rejected`, "VerifyWise rejected the agent key (revoked, expired or invalid)"), an
+- `VW_FAIL_MODE` covers only gateway outages: no connection (`NO_CONNECTION` in `client.py`),
+  5xx other than 504, `rate_limited`, missing config. Always refused regardless: every other
+  answer that is no clear decision (`unclear_answer`, "unreadable answer from the gateway" or "the
+  gateway answered HTTP ..., which is no decision"), any other httpx error and HTTP 408 or 504
+  (`check_unfinished`, "the check did not finish in time or lost its connection"; the time limits are those of the script, and a call
+  waits up to 60 s for one of the 100 connections of the pool), HTTP 401/403
+  (`auth_rejected`, "VerifyWise rejected the agent key (revoked, expired or invalid)"), HTTP
+  400/413/422 (`call_rejected`, "the gateway could not read the tool call (HTTP ...)"), an
   exception inside the SDK (`sdk_error`), arguments JSON can't represent exactly
   (`arguments_unsendable`, "arguments could not be sent to VerifyWise for checking"; nothing
   is ever converted, so the guardrails scan exactly what runs) and arguments that changed
   between the check and the run (`arguments_changed`; CrewAI can only record it, the tool has
   run). All logged at ERROR.
+- `VW_APPROVAL_FAIL_MODE` applies only when the last poll clearly said "pending" or "expired", as in the
+  script. `VW_APPROVAL_WAIT` has no upper bound here, since no hook timeout stops the SDK.
 - Only `/v1/mcp/approvals/<same id>/status` is polled; requests never follow redirects.
 - The result envelope (`{"output"|"error": ...}` + `"truncated": true`) is cut to 9216 bytes as
   the gateway measures it (`len(json.dumps(tool_response))`), under `MCP_RESULT_CAP_BYTES`, so
@@ -330,10 +420,10 @@ took) lands in `ai_gateway_mcp_audit_logs`. Run correlation joins them into one 
   Only `agent_run_id` changes; `session_id` stays the MCP session.
 - Ids over 128 characters (the width of `session_id`) or with control characters are stored as
   their SHA-256 (`storable_run_id`), since a row PostgreSQL refuses is a lost log entry. That
-  covers `tool_use_id` too, and tool names are cut to 255 characters in the log. An approval is
-  stored and looked up under `approval_tool_name`: a name that does not fit becomes its start
-  and the SHA-256 of the whole name, so two tools never share an approval. The
-  Python SDK does the same (`session.safe_run_id`), so both sides agree on the run.
+  covers `tool_use_id` too. The Python SDK does the same (`session.safe_run_id`), so both sides
+  agree on the run. `get_run` finds a run by the id as sent, which includes rows written
+  before with the whole id, and by its SHA-256, which does not: the list shows those rows as a run
+  of their own. For tool names see *Tool name of a call*.
 
 **Storage.** `agent_run_id` (nullable `TEXT`) is added to both `ai_gateway_spend_logs` and
 `ai_gateway_mcp_audit_logs` in migration `a0008`. A reserved nullable `agent_run_path` column
@@ -396,6 +486,48 @@ such matches were always masked, so a Block PII rule without entities masked ins
 blocking. `_text_scan_rules` sets `"unlisted_entity_action": "rule"` on the MCP rules it passes
 to `_scan_pii`; LLM gateway rules (chat completions) do not set it and keep masking unlisted
 entities, unchanged.
+
+**Malformed calls** (`malformed_call`, `utils/pg_text.py`) are refused before the rules, the
+approval and the tool, because an approver would see something else than the tool gets:
+
+- the tool name holds a NUL or half of a surrogate pair (PostgreSQL stores neither, and without
+  the character it could be another name). The audit row has the converted name (see *Tool name of
+  a call* below);
+- an argument name, at any depth, holds such a character. The answer and the row say how many
+  names, not which, and the row has no arguments;
+- an argument, at any depth, is `NaN`, `Infinity` or a number too large for 64 bit readers
+  (`1e999`): it would be shown as null. The row has no arguments;
+- on the hook, the call cannot be read at all: nested deeper than the JSON parser goes (about
+  10,000 levels), a number of more than 4,300 digits, or a body that is empty, not JSON, not
+  UTF-8 or no object. The row's tool is `unknown`;
+- on the hook, a field has the wrong type: no `tool_name` or an empty one, `arguments` that are
+  no object, a `session_id` or `tool_use_id` that is no string. The reason names the field, never
+  its content. The row keeps the fields that are right; the tool is `unknown` when its name is not.
+
+The hook answers `deny` (HTTP 200) and the proxy -32003, both audited as `blocked`. A monitor-only
+key records `would_block` and the call goes on, except on the proxy for a malformed tool name,
+which no tool can have, and for `NaN`, `Infinity` or `1e999`, which cannot be sent on: that call
+ends as -32602 "Invalid params" with an `error` row. The hook answers no 400 for a call; a missing
+or bad agent key is a 401 before the body is read, and `/v1/mcp/hook/result` still answers 400,
+since its tool has already run. The hook takes half a surrogate pair from the body itself:
+`InvalidUnicodeMiddleware`, whose 400 would let adapters run the command, leaves its path out. On
+`/v1/mcp` it lets only a call with one in the tool name through, to be audited; one elsewhere gets
+the JSON-RPC parse error.
+
+**Tool name of a call** (`shown_tool_name`, `utils/agent_run_id.py`). A name that is over 255
+characters, holds such a character or already looks converted becomes its first 180 characters,
+`... (` and the SHA-256 of the whole name. The hook and the proxy convert it once, when the call
+comes in, and the approval, the audit row, the notification and every message use the result: two
+different names never share an approval. Nothing converts it again, because that would give another
+name. `applies_to_tools` and `blocked_tools` match the name as sent and as shown;
+`allowed_tools` do not take a sent name that looks converted. The log's `tool_name` filter finds
+both. The proxy forwards the registered name.
+
+**NUL and half a surrogate pair in a value.** The rules check the text as sent and as stored
+(`scanned_forms`, `_detect_in_both`); a match in either counts, and a masked value goes on to
+the tool as it is stored. The approval request shows the character as `<U+0000>` or `<U+D83D>`,
+also next to a masked value (`CallMasking.arguments_to_review`), and its hash is of the original
+arguments. In a tool result, names that become the same one are numbered (`distinct_names`).
 
 **Stored arguments on the hook.** The hook never forwards a call, but its audit rows and approval
 requests store the arguments masked with the same `CallMasking` as the proxy (null when they
@@ -506,7 +638,7 @@ proxy). The JSON-RPC result carries the same `monitored` object under
 `result._meta["verifywise.ai/monitored"]` when something matched.
 
 **Still enforced for a monitor key:** the per-key rate limit (both paths) and the circuit
-breaker (proxy). They protect the gateway and upstream servers rather than express policy.
+breaker (proxy). On the hook the answer is always `rate_limited`, never the deny of `block_over_rate_limit`. They protect the gateway and upstream servers rather than express policy.
 Anomaly detection is unchanged (warn-only). Enforce mode is unchanged, including the proxy
 logging an ACL denial as `error`.
 
@@ -586,7 +718,7 @@ Six fields: `name`, `title`, `description`, `inputSchema`, `outputSchema`, `anno
 `_meta` and the order of tools are ignored. The hash is SHA-256 over JSON with sorted keys, no
 extra whitespace and non-ASCII characters as they are; a list of strings under a `required` key
 is sorted first, and a missing field equals a null one. It is computed from what the server sent.
-The stored copy replaces characters PostgreSQL cannot hold (NUL, lone surrogates) with U+FFFD and
+The stored copy leaves out NUL, has "?" for half of a surrogate pair (PostgreSQL holds neither) and
 NaN or infinity with null. Changing the hash rules would mark every tool as changed.
 
 Each distinct definition a tool has offered is a row in `ai_gateway_mcp_tool_definitions` with

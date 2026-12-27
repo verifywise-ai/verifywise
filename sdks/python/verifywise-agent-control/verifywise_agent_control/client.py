@@ -4,10 +4,10 @@
 waits for a human approval when one is required, and applies the fail modes.
 ``report()`` records the tool's result (``POST /v1/mcp/hook/result``).
 
-Neither method raises. In ``check``, a network failure, timeout, 5xx or
-unreadable reply becomes a Decision chosen by the fail mode; a rejected agent
-key (HTTP 401/403) and an error inside the SDK itself are always refused,
-whatever the fail mode, since neither is a gateway outage. ``report`` only logs.
+Neither method raises. In ``check``, a tool runs only when a 200 clearly allows it.
+The fail mode decides about outages alone: missing settings, a gateway that cannot
+be connected to, a 5xx other than 504 and a ``rate_limited`` reply.
+Everything else is refused, whatever the fail mode. ``report`` only logs.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import threading
 import time
 import uuid
 from collections.abc import AsyncIterator, Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
 import httpx
 
@@ -41,6 +41,34 @@ USER_AGENT = f"verifywise-agent-control/{__version__}"
 UNSENDABLE_REASON = "arguments could not be sent to VerifyWise for checking"
 KEY_REJECTED_REASON = "VerifyWise rejected the agent key (revoked, expired or invalid)"
 AUTH_FAILURES = (401, 403)
+# What the gateway or a proxy before it answers to a body it cannot take.
+CALL_FAILURES = (400, 413, 422)
+UNREADABLE_REASON = "unreadable answer from the gateway"
+UNFINISHED_REASON = "the check did not finish in time or lost its connection"
+# The gateway was not reached, or the settings are wrong: the only errors the
+# fail mode applies to. A call can be made slow to send or to check, so an error
+# after the connection was made is no outage.
+NO_CONNECTION = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.ProxyError,
+    httpx.UnsupportedProtocol,
+    httpx.InvalidURL,
+)
+# A check that began and got no answer, by whoever on the way gave up on it.
+TIMEOUT_ANSWERS = (408, 504)
+CONNECT_SECONDS = 3.0
+# The longest wait for a free connection of the pool. An agent that makes many
+# calls at once fills it, so they queue; one that gets none is refused.
+POOL_SECONDS = 60.0
+# A check may take 1 s more per this many bytes, up to MOST_SECONDS in all.
+BYTES_PER_SECOND = 10_000
+MOST_SECONDS = 60.0
+# Servers close an idle connection after about 5 s. One used again at that moment
+# loses the check, so it is given up well before. As many may stay open as the pool
+# holds: above a lower limit the pool closes connections that look idle, and between
+# threads that can hit one just given to another call, which is then refused.
+LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=100, keepalive_expiry=1.0)
 # The gateway's 403 detail when a result is reported under another agent key.
 RESULT_NOT_OWNED = "result does not belong to this agent key"
 _MAX_DEPTH = 64
@@ -65,6 +93,13 @@ class _Pending:
     def __init__(self, approval_id: str, endpoint: str):
         self.approval_id = approval_id
         self.endpoint = endpoint
+
+
+class _NoAnswer(NamedTuple):
+    """A poll that told nothing about the approval."""
+
+    problem: str
+    unfinished: bool = False
 
 
 class UnsendableArguments(ValueError):
@@ -184,13 +219,28 @@ def _log_monitored(tool_name: str, monitored: Any) -> None:
     )
 
 
-def _reply_detail(response: httpx.Response) -> str | None:
-    """The ``detail`` of a FastAPI error reply, if it has a string one."""
+def _is_outage(status_code: int) -> bool:
+    """The only answers the fail mode applies to, apart from ``rate_limited``.
+    Not a 429: an agent can cause that itself, by sending too many requests."""
+    return 500 <= status_code <= 599 and status_code not in TIMEOUT_ANSWERS
+
+
+def _no_decision(status_code: int) -> str:
+    return f"the gateway answered HTTP {status_code}, which is no decision"
+
+
+def _json_object(response: httpx.Response) -> dict[str, Any]:
+    """The body of a reply, empty when it is no JSON object."""
     try:
         body = response.json()
     except ValueError:
-        return None
-    detail = body.get("detail") if isinstance(body, dict) else None
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _reply_detail(response: httpx.Response) -> str | None:
+    """The ``detail`` of a FastAPI error reply, if it has a string one."""
+    detail = _json_object(response).get("detail")
     return detail if isinstance(detail, str) else None
 
 
@@ -293,6 +343,12 @@ class _ClientBase:
         }
         return json.dumps(payload).encode("utf-8")
 
+    def _timeout(self, size: int = 0) -> httpx.Timeout:
+        """The limits for a request with ``size`` bytes. A longer ``timeout`` setting is kept."""
+        wanted = self.settings.timeout
+        seconds = min(wanted + size // BYTES_PER_SECOND, max(wanted, MOST_SECONDS))
+        return httpx.Timeout(seconds, connect=min(wanted, CONNECT_SECONDS), pool=max(wanted, POOL_SECONDS))
+
     # ── Outcomes ────────────────────────────────────────────────────────────
 
     def _fail(self, tool_name: str, problem: str, status: str = d.GATEWAY_ERROR) -> Decision:
@@ -320,6 +376,39 @@ class _ClientBase:
         return Decision(
             allowed=False, status=d.AUTH_REJECTED, reason=KEY_REJECTED_REASON, approval_id=approval_id
         )
+
+    def _call_rejected(self, tool_name: str, status_code: int) -> Decision:
+        """HTTP 400/413/422: the call itself was not taken, and so not checked.
+        The model chose its arguments, so the fail mode does not apply."""
+        logger.error(
+            "VerifyWise could not read the call of tool '%s' (HTTP %s); refusing it",
+            log_safe(tool_name),
+            status_code,
+        )
+        return Decision(
+            allowed=False,
+            status=d.CALL_REJECTED,
+            reason=f"the gateway could not read the tool call (HTTP {status_code})",
+        )
+
+    def _unfinished(self, tool_name: str, problem: str, approval_id: str | None = None) -> Decision:
+        """The gateway was reached, but gave no whole answer. What the model sent
+        can cause that, so the fail mode does not apply."""
+        logger.error(
+            "VerifyWise did not finish the check of tool '%s' (%s); refusing it",
+            log_safe(tool_name),
+            problem,
+        )
+        return Decision(
+            allowed=False, status=d.CHECK_UNFINISHED, reason=UNFINISHED_REASON, approval_id=approval_id
+        )
+
+    def _unclear(self, tool_name: str, reason: str = UNREADABLE_REASON) -> Decision:
+        """An answer that is neither a decision nor an outage. Its body is not quoted."""
+        logger.error(
+            "VerifyWise gave no decision on tool '%s' (%s); refusing it", log_safe(tool_name), reason
+        )
+        return Decision(allowed=False, status=d.UNCLEAR_ANSWER, reason=reason)
 
     def _unsendable(self, tool_name: str, exc: UnsendableArguments) -> Decision:
         """Arguments that can't be sent exactly are never checked in a lossy form:
@@ -370,15 +459,15 @@ class _ClientBase:
     def _interpret(self, tool_name: str, response: httpx.Response) -> Decision | _Pending:
         if response.status_code in AUTH_FAILURES:
             return self._key_rejected(tool_name, response.status_code)
-        if response.status_code != 200:
+        if response.status_code in CALL_FAILURES:
+            return self._call_rejected(tool_name, response.status_code)
+        if response.status_code in TIMEOUT_ANSWERS:
+            return self._unfinished(tool_name, f"HTTP {response.status_code}")
+        if _is_outage(response.status_code):
             return self._fail(tool_name, f"HTTP {response.status_code}")
-        try:
-            body = response.json()
-        except ValueError:
-            return self._fail(tool_name, "reply was not JSON")
-        if not isinstance(body, dict):
-            return self._fail(tool_name, "reply was not a JSON object")
-
+        if response.status_code != 200:
+            return self._unclear(tool_name, _no_decision(response.status_code))
+        body = _json_object(response)
         decision = body.get("decision")
         if decision == "allow":
             monitored = body.get("monitored")
@@ -403,7 +492,7 @@ class _ClientBase:
             # another host, path, query or a different approval).
             match = _POLL_ENDPOINT.fullmatch(endpoint) if isinstance(endpoint, str) else None
             if approval_id is None or match is None or match.group(1) != str(approval_id):
-                return self._fail(tool_name, "approval reply had no valid approval_id/poll_endpoint")
+                return self._unclear(tool_name)
             logger.info(
                 "VerifyWise: tool '%s' awaits human approval (id=%s, up to %ss)",
                 log_safe(tool_name),
@@ -411,19 +500,20 @@ class _ClientBase:
                 f"{self.settings.approval_wait:g}",
             )
             return _Pending(str(approval_id), endpoint)
-        return self._fail(tool_name, f"unexpected decision {decision!r}")
+        return self._unclear(tool_name)
 
-    def _interpret_poll(self, tool_name: str, pending: _Pending, response: httpx.Response) -> Decision | None:
-        """A final Decision, or None while the approval is still pending/unreadable."""
+    def _interpret_poll(
+        self, tool_name: str, pending: _Pending, response: httpx.Response
+    ) -> Decision | _NoAnswer | None:
+        """A final Decision, or None when the gateway says that nobody has decided yet."""
         if response.status_code in AUTH_FAILURES:
             return self._key_rejected(tool_name, response.status_code, pending.approval_id)
+        if response.status_code in TIMEOUT_ANSWERS:
+            return _NoAnswer(f"HTTP {response.status_code}", unfinished=True)
         if response.status_code != 200:
-            return None
-        try:
-            body = response.json()
-        except ValueError:
-            return None
-        status = body.get("status") if isinstance(body, dict) else None
+            return _NoAnswer(f"HTTP {response.status_code}")
+        body = _json_object(response)
+        status = body.get("status")
         if status == "approved":
             logger.info(
                 "VerifyWise: approval %s for tool '%s' approved",
@@ -444,14 +534,28 @@ class _ClientBase:
             )
         if status == "expired":
             return self._approval_fallback(tool_name, d.APPROVAL_EXPIRED, pending.approval_id, "expired")
-        return None
+        return None if status == "pending" else _NoAnswer(UNREADABLE_REASON)
 
-    def _timed_out(self, tool_name: str, pending: _Pending) -> Decision:
-        return self._approval_fallback(
-            tool_name,
-            d.APPROVAL_TIMEOUT,
-            pending.approval_id,
-            f"got no decision within {self.settings.approval_wait:g}s",
+    def _timed_out(self, tool_name: str, pending: _Pending, last: _NoAnswer | None) -> Decision:
+        """The wait is over. last: what the last poll gave, None for a clear "pending".
+        Otherwise somebody may have decided, so the approval fail mode does not apply."""
+        wait = f"{self.settings.approval_wait:g}s"
+        if last is None:
+            problem = f"got no decision within {wait}"
+            return self._approval_fallback(tool_name, d.APPROVAL_TIMEOUT, pending.approval_id, problem)
+        if last.unfinished:
+            return self._unfinished(tool_name, last.problem, pending.approval_id)
+        logger.error(
+            "VerifyWise gave no clear answer about approval %s for tool '%s' (%s); refusing it",
+            log_safe(pending.approval_id),
+            log_safe(tool_name),
+            last.problem,
+        )
+        return Decision(
+            allowed=False,
+            status=d.APPROVAL_TIMEOUT,
+            reason=f"the approval got no clear answer within {wait}",
+            approval_id=pending.approval_id,
         )
 
     @staticmethod
@@ -498,7 +602,7 @@ class AgentControlClient(_ClientBase):
     def __init__(self, *, http_client: httpx.Client | None = None, **kwargs: Any):
         super().__init__(**kwargs)
         self._owns_http = http_client is None
-        self._http = http_client or httpx.Client()
+        self._http = http_client or httpx.Client(limits=LIMITS)
         self._sleep = time.sleep
 
     def check(
@@ -523,18 +627,21 @@ class AgentControlClient(_ClientBase):
         session_id = session_id or self.session_id
         call_id = call_id or str(uuid.uuid4())
         checked = arguments_json(arguments)
+        body = self._hook_body(tool_name, checked, session_id, call_id)
         try:
             response = self._http.post(
                 self.settings.gateway_url + HOOK_PATH,
-                content=self._hook_body(tool_name, checked, session_id, call_id),
+                content=body,
                 headers=self._headers(session_id),
-                timeout=self.settings.timeout,
+                timeout=self._timeout(len(body)),
                 follow_redirects=False,
             )
         except httpx.LocalProtocolError:
             raise  # a request we could not build is not an outage: refuse the call
-        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        except NO_CONNECTION as exc:
             return self._fail(tool_name, f"gateway unreachable: {type(exc).__name__}")
+        except httpx.HTTPError as exc:
+            return self._unfinished(tool_name, type(exc).__name__)
         outcome = self._interpret(tool_name, response)
         if not isinstance(outcome, Decision):
             outcome = self._wait_for_approval(tool_name, outcome)
@@ -543,19 +650,22 @@ class AgentControlClient(_ClientBase):
     def _wait_for_approval(self, tool_name: str, pending: _Pending) -> Decision:
         url = self.settings.gateway_url + pending.endpoint
         deadline = self._clock() + self.settings.approval_wait
+        outcome: Decision | _NoAnswer | None = _NoAnswer("no time to ask")
         while self._clock() < deadline:
             try:
                 response = self._http.get(
-                    url, headers=self._headers(), timeout=self.settings.timeout, follow_redirects=False
+                    url, headers=self._headers(), timeout=self._timeout(), follow_redirects=False
                 )
-            except (httpx.HTTPError, httpx.InvalidURL):
-                response = None
-            if response is not None:
+            except NO_CONNECTION as exc:
+                outcome = _NoAnswer(type(exc).__name__)
+            except httpx.HTTPError as exc:
+                outcome = _NoAnswer(type(exc).__name__, unfinished=True)
+            else:
                 outcome = self._interpret_poll(tool_name, pending, response)
-                if outcome is not None:
-                    return outcome
+            if isinstance(outcome, Decision):
+                return outcome
             self._sleep(min(self.settings.approval_poll_interval, max(deadline - self._clock(), 0)))
-        return self._timed_out(tool_name, pending)
+        return self._timed_out(tool_name, pending, outcome)
 
     def report(
         self,
@@ -574,7 +684,7 @@ class AgentControlClient(_ClientBase):
                 self.settings.gateway_url + RESULT_PATH,
                 content=self._result_body(session_id, call_id, tool_name, output, error),
                 headers=self._headers(session_id),
-                timeout=self.settings.timeout,
+                timeout=self._timeout(),
                 follow_redirects=False,
             )
             self._log_report_status(tool_name, response)
@@ -642,7 +752,7 @@ class AsyncAgentControlClient(_ClientBase):
             entry = self._pools.get(loop)
             if entry is not None and not entry[0].is_closed:
                 return entry[0]
-            http = httpx.AsyncClient()
+            http = httpx.AsyncClient(limits=LIMITS)
             closer = _close_with_loop(http)
             self._pools[loop] = (http, closer)
         # First iteration registers the generator with this loop's shutdown.
@@ -671,19 +781,22 @@ class AsyncAgentControlClient(_ClientBase):
         session_id = session_id or self.session_id
         call_id = call_id or str(uuid.uuid4())
         checked = arguments_json(arguments)
+        body = self._hook_body(tool_name, checked, session_id, call_id)
         try:
             http = await self._client()
             response = await http.post(
                 self.settings.gateway_url + HOOK_PATH,
-                content=self._hook_body(tool_name, checked, session_id, call_id),
+                content=body,
                 headers=self._headers(session_id),
-                timeout=self.settings.timeout,
+                timeout=self._timeout(len(body)),
                 follow_redirects=False,
             )
         except httpx.LocalProtocolError:
             raise  # a request we could not build is not an outage: refuse the call
-        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        except NO_CONNECTION as exc:
             return self._fail(tool_name, f"gateway unreachable: {type(exc).__name__}")
+        except httpx.HTTPError as exc:
+            return self._unfinished(tool_name, type(exc).__name__)
         outcome = self._interpret(tool_name, response)
         if not isinstance(outcome, Decision):
             outcome = await self._wait_for_approval(tool_name, outcome)
@@ -692,20 +805,23 @@ class AsyncAgentControlClient(_ClientBase):
     async def _wait_for_approval(self, tool_name: str, pending: _Pending) -> Decision:
         url = self.settings.gateway_url + pending.endpoint
         deadline = self._clock() + self.settings.approval_wait
+        outcome: Decision | _NoAnswer | None = _NoAnswer("no time to ask")
         while self._clock() < deadline:
             try:
                 http = await self._client()
                 response = await http.get(
-                    url, headers=self._headers(), timeout=self.settings.timeout, follow_redirects=False
+                    url, headers=self._headers(), timeout=self._timeout(), follow_redirects=False
                 )
-            except (httpx.HTTPError, httpx.InvalidURL):
-                response = None
-            if response is not None:
+            except NO_CONNECTION as exc:
+                outcome = _NoAnswer(type(exc).__name__)
+            except httpx.HTTPError as exc:
+                outcome = _NoAnswer(type(exc).__name__, unfinished=True)
+            else:
                 outcome = self._interpret_poll(tool_name, pending, response)
-                if outcome is not None:
-                    return outcome
+            if isinstance(outcome, Decision):
+                return outcome
             await self._sleep(min(self.settings.approval_poll_interval, max(deadline - self._clock(), 0)))
-        return self._timed_out(tool_name, pending)
+        return self._timed_out(tool_name, pending, outcome)
 
     async def report(
         self,
@@ -725,7 +841,7 @@ class AsyncAgentControlClient(_ClientBase):
                 self.settings.gateway_url + RESULT_PATH,
                 content=self._result_body(session_id, call_id, tool_name, output, error),
                 headers=self._headers(session_id),
-                timeout=self.settings.timeout,
+                timeout=self._timeout(),
                 follow_redirects=False,
             )
             self._log_report_status(tool_name, response)

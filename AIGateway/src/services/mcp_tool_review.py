@@ -26,7 +26,8 @@ from services.mcp_tool_definitions import (
     matches_legacy,
     short_hash,
 )
-from utils.storable_json import storable
+from utils.agent_run_id import shown_tool_name
+from utils.pg_text import storable_text, storable_value
 
 TOOL_NEW = "tool_new"
 TOOL_CHANGED = "tool_changed"
@@ -59,14 +60,14 @@ def offered_by_name(tools: list[dict]) -> dict[str, Offered]:
     sent_names: dict[str, str] = {}
     for tool in tools:
         name = tool.get("name") if isinstance(tool, dict) else None
-        if not isinstance(name, str) or not name:
+        stored_name = storable_text(name)
+        if not isinstance(name, str) or not stored_name:
             # Agents call a tool by its name, so it cannot be stored without one.
             raise ToolListError("The server lists a tool without a name")
         if len(name) > MAX_TOOL_NAME_LENGTH:
             raise ToolListError(
                 f"The server lists a tool whose name is longer than {MAX_TOOL_NAME_LENGTH} characters"
             )
-        stored_name = storable(name)
         if sent_names.setdefault(stored_name, name) != name:
             raise ValueError("The server offers two tools whose names cannot be told apart once stored")
         sent = canonical_definition(tool)
@@ -76,7 +77,7 @@ def offered_by_name(tools: list[dict]) -> dict[str, Offered]:
                 f"The definition of tool {stored_name[:200]} is larger than {MAX_DEFINITION_BYTES // 1024} KB"
             )
         # The same as definition_hash(sent), without encoding it twice.
-        offered[stored_name] = Offered(hashlib.sha256(encoded).hexdigest(), storable(sent))
+        offered[stored_name] = Offered(hashlib.sha256(encoded).hexdigest(), storable_value(sent))
     return offered
 
 
@@ -157,6 +158,7 @@ def log_entry(
 ) -> dict:
     """An Agent Control log row. Names fields and hashes, never definition text."""
     offered = short_hash(offered_hash)
+    tool_name = str(shown_tool_name(tool_name))  # as in the rows of its calls
     if status == TOOL_APPROVED:
         summary = f"First approval by {actor_name}: {tool_name} ({offered})"
     elif status == TOOL_NEW:
@@ -187,10 +189,11 @@ def log_entry(
 def removal_log_entry(tool: dict, server_name: str) -> dict:
     """The Agent Control log row for a tool the server stopped listing. ``tool``
     is a row of ``deactivate_missing_tools``."""
+    tool_name = str(shown_tool_name(tool["tool_name"]))
     return {
-        "tool_name": tool["tool_name"],
+        "tool_name": tool_name,
         "status": TOOL_REMOVED,
-        "summary": f"Tool no longer offered by {server_name}: {tool['tool_name']}",
+        "summary": f"Tool no longer offered by {server_name}: {tool_name}",
         "metadata": {"tool_id": tool["id"], "state": tool["review_state"]},
     }
 
@@ -209,6 +212,7 @@ def decision_log_entry(
     ``approved_hash`` is the one approved until now, None when there is none or it
     was accepted at the upgrade without a hash."""
     verb = "approved" if approve else "rejected"
+    tool_name = str(shown_tool_name(tool_name))
     return {
         "tool_name": tool_name,
         "status": TOOL_APPROVED if approve else TOOL_REJECTED,

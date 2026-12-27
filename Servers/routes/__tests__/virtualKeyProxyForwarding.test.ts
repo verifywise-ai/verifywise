@@ -8,7 +8,10 @@
  * tests check the options the route passes to it.
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { EventEmitter } from "events";
 import express from "express";
+import http from "http";
+import net from "net";
 import request from "supertest";
 import { gzipSync } from "zlib";
 
@@ -172,16 +175,133 @@ describe("/v1 virtual key proxy errors", () => {
     destroy: jest.fn(),
   });
 
-  it("answers 502 in the gateway's error shape when the gateway cannot be reached", () => {
+  /** What Node reports for a request to this address. */
+  const failure = (host: string, port: number, timeout?: number) =>
+    new Promise<Error>((resolve) => {
+      const req = http.request({ host, port, method: "POST", timeout });
+      req.on("timeout", () => req.destroy());
+      req.on("error", resolve);
+      req.end("{}");
+    });
+
+  const answerTo = (err: unknown) => {
     virtualKeyProxyRoutes();
     const res = fakeRes(false);
-
-    proxyOptions[0].on.error(new Error("connect ECONNREFUSED"), { url: "/chat/completions" }, res);
-
-    expect(res.writeHead).toHaveBeenCalledWith(502, { "Content-Type": "application/json" });
+    proxyOptions[0].on.error(err, { url: "/mcp/hook" }, res);
     expect(JSON.parse(res.end.mock.calls[0][0] as string)).toEqual({
       detail: "AI Gateway proxy error",
     });
+    expect(res.writeHead).toHaveBeenCalledWith(expect.any(Number), {
+      "Content-Type": "application/json",
+    });
+    return res.writeHead.mock.calls[0][0];
+  };
+
+  it("answers 503 when no connection to the gateway was made", async () => {
+    const failed = (code: string, syscall: string) =>
+      Object.assign(new Error(`${syscall} ${code}`), { code, syscall });
+
+    // Port 1: nobody listens. "localhost" can be two addresses, and then the
+    // error holds one for each of them.
+    expect(answerTo(await failure("127.0.0.1", 1))).toBe(503);
+    expect(answerTo(await failure("localhost", 1))).toBe(503);
+    expect(
+      answerTo(
+        Object.assign(new Error(), { code: "ETIMEDOUT", errors: [failed("ETIMEDOUT", "connect")] }),
+      ),
+    ).toBe(503);
+    expect(answerTo(failed("ENOTFOUND", "getaddrinfo"))).toBe(503);
+    expect(answerTo(failed("ETIMEDOUT", "connect"))).toBe(503);
+  });
+
+  const hookCall = { originalUrl: "/v1/mcp/hook", body: {} };
+
+  it("gives up on a gateway host that does not answer before the hook does", async () => {
+    virtualKeyProxyRoutes();
+    const socket = Object.assign(new EventEmitter(), { connecting: true });
+    const destroyed = new Promise<Error>((resolve) => {
+      const proxyReq = { socket, setHeader: jest.fn(), destroy: resolve };
+      proxyOptions[0].on.proxyReq(proxyReq, hookCall, {});
+    });
+    const started = Date.now();
+    const err = await destroyed;
+    expect(Date.now() - started).toBeLessThan(2900); // the hook waits 3 seconds
+    expect(answerTo(err)).toBe(503);
+  });
+
+  it("does not take a busy process for a gateway that cannot be reached", async () => {
+    const server = net.createServer((socket) => socket.on("error", () => undefined));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as net.AddressInfo;
+    // Timers come right after this phase of the event loop, before the sockets
+    await new Promise((resolve) => setImmediate(resolve));
+    const socket = net.connect(port, "127.0.0.1");
+    try {
+      await new Promise<void>((resolve) => process.nextTick(resolve)); // now it is connecting
+      virtualKeyProxyRoutes();
+      const destroy = jest.fn();
+      proxyOptions[0].on.proxyReq({ socket, setHeader: jest.fn(), destroy }, hookCall, {});
+      const until = Date.now() + 2100; // nothing else runs, the connection is made meanwhile
+      while (Date.now() < until);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(socket.connecting).toBe(false);
+      expect(destroy).not.toHaveBeenCalled();
+    } finally {
+      socket.destroy();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("lets a model call wait longer for its connection", () => {
+    jest.useFakeTimers();
+    try {
+      virtualKeyProxyRoutes();
+      const destroy = jest.fn();
+      const socket = Object.assign(new EventEmitter(), { connecting: true });
+      const req = { originalUrl: "/v1/chat/completions", body: {} };
+      proxyOptions[0].on.proxyReq({ socket, setHeader: jest.fn(), destroy }, req, {});
+      jest.advanceTimersByTime(10_000);
+      expect(destroy).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("leaves a request alone once it has its connection", () => {
+    jest.useFakeTimers();
+    try {
+      virtualKeyProxyRoutes();
+      const destroy = jest.fn();
+      const socket = Object.assign(new EventEmitter(), { connecting: true });
+      const reused = Object.assign(new EventEmitter(), { connecting: false });
+      for (const used of [socket, reused]) {
+        proxyOptions[0].on.proxyReq({ socket: used, setHeader: jest.fn(), destroy }, hookCall, {});
+      }
+      socket.emit("connect");
+      jest.advanceTimersByTime(120_000); // a long answer
+      expect(destroy).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("answers 504 when the connection was lost or timed out after it was made", async () => {
+    let answer = (socket: net.Socket) => void socket.end();
+    const server = net.createServer((socket) => {
+      socket.on("error", () => undefined);
+      socket.once("data", () => answer(socket));
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as net.AddressInfo;
+    try {
+      expect(answerTo(await failure("127.0.0.1", port))).toBe(504);
+      answer = (socket) => void socket.resetAndDestroy();
+      expect(answerTo(await failure("127.0.0.1", port))).toBe(504);
+      answer = () => undefined; // never
+      expect(answerTo(await failure("127.0.0.1", port, 100))).toBe(504);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 
   it("cuts a response that already started streaming, so the client sees it was not complete", () => {

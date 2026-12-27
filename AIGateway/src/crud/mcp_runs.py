@@ -3,6 +3,8 @@
 
 from sqlalchemy import text
 from database.db import get_db
+from utils.agent_run_id import storable_run_id
+from utils.pg_text import storable_text
 
 
 async def list_runs(org_id: int, limit: int = 50, offset: int = 0) -> dict:
@@ -113,8 +115,11 @@ async def list_runs(org_id: int, limit: int = 50, offset: int = 0) -> dict:
 
 
 async def get_run(org_id: int, run_id: str) -> dict:
-    """Interleaved entries (model + tool) for one run, ordered by created_at."""
-    params = {"org_id": org_id, "run_id": run_id}
+    """Interleaved entries (model + tool) for one run, ordered by created_at.
+    run_id: as the agent sent it, or as the rows store it."""
+    stored_id = storable_run_id(run_id)
+    run_id = storable_text(run_id)
+    params = {"org_id": org_id, "run_ids": [run_id, stored_id]}
 
     model_sql = """
         SELECT 'model' AS kind, created_at, model, provider,
@@ -123,7 +128,7 @@ async def get_run(org_id: int, run_id: str) -> dict:
                latency_ms, status_code, request_messages, response_text,
                NULL::int AS agent_key_id
         FROM ai_gateway_spend_logs
-        WHERE organization_id = :org_id AND agent_run_id = :run_id
+        WHERE organization_id = :org_id AND agent_run_id = ANY(:run_ids)
     """
     tool_sql = """
         SELECT 'tool' AS kind, created_at, tool_name AS model, NULL AS provider,
@@ -133,7 +138,7 @@ async def get_run(org_id: int, run_id: str) -> dict:
                arguments AS request_messages, result_summary AS response_text,
                agent_key_id
         FROM ai_gateway_mcp_audit_logs
-        WHERE organization_id = :org_id AND agent_run_id = :run_id
+        WHERE organization_id = :org_id AND agent_run_id = ANY(:run_ids)
     """
 
     async with get_db() as db:

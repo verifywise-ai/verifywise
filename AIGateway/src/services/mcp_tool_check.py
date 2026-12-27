@@ -20,6 +20,7 @@ import crud.mcp_tool_definitions as tool_definitions
 from database.db import engine, get_db
 from services.mcp_proxy_service import run_discovery
 from services.mcp_tool_definitions import block_reason, is_example_host
+from utils.agent_run_id import shown_tool_name
 from utils.notifications import notify_tool_definitions
 
 logger = logging.getLogger(__name__)
@@ -177,7 +178,7 @@ async def announce(
 
     tools = [
         {
-            "name": tool["tool_name"],
+            "name": str(shown_tool_name(tool["tool_name"])),
             "state": tool["review_state"],
             "held": block_reason(
                 tool["review_state"], tool["hold_on_change"], locked["on_tool_change"]

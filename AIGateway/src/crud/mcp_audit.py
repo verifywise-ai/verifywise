@@ -3,6 +3,8 @@ from typing import AsyncIterator, Optional
 
 from sqlalchemy import text
 from database.db import get_db
+from utils.agent_run_id import approval_tool_name
+from utils.pg_text import storable_text
 
 logger = logging.getLogger(__name__)
 
@@ -38,8 +40,10 @@ def _audit_logs_where(org_id: int, filters: Optional[dict]) -> tuple[str, dict]:
         params["agent_key_id"] = int(filters["agent_key_id"])
 
     if filters.get("tool_name"):
-        where_clauses.append("al.tool_name = :tool_name")
-        params["tool_name"] = filters["tool_name"]
+        # As the log shows it, or as the agent sent it.
+        name = filters["tool_name"]
+        where_clauses.append("al.tool_name = ANY(:tool_names)")
+        params["tool_names"] = [storable_text(name), approval_tool_name(name)]
 
     if filters.get("result_status"):
         where_clauses.append("al.result_status = :result_status")

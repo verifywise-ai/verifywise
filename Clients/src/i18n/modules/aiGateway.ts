@@ -121,6 +121,9 @@ export const de: Record<string, string> = {
   "None (no fallback)": "Keine (kein Fallback)",
   "Rate limit (RPM)": "Ratenlimit (RPM)",
   "Rate limit (requests per minute)": "Ratenlimit (Anfragen pro Minute)",
+  "Block calls over the rate limit": "Aufrufe über dem Ratenlimit blockieren",
+  "On: native tool calls (hooks and SDK) over the limit are blocked. Off, or in monitor only mode: the agent's fail mode decides, and by default the call runs. Calls through the MCP proxy are refused over the limit either way.":
+    "An: Native Tool-Aufrufe (Hooks und SDK) über dem Limit werden blockiert. Aus oder im Modus „Nur überwachen“: Der Fehlermodus des Agenten entscheidet, und standardmäßig wird der Aufruf ausgeführt. Aufrufe über den MCP-Proxy werden über dem Limit in jedem Fall abgelehnt.",
   "Reason (optional)": "Grund (optional)",
   "Remove key": "Schlüssel entfernen",
   "Retention period (days)": "Aufbewahrungsdauer (Tage)",
@@ -1087,6 +1090,9 @@ export const fr: Record<string, string> = {
   "None (no fallback)": "Aucun (pas de repli)",
   "Rate limit (RPM)": "Limite de débit (RPM)",
   "Rate limit (requests per minute)": "Limite de débit (requêtes par minute)",
+  "Block calls over the rate limit": "Bloquer les appels au-delà de la limite de débit",
+  "On: native tool calls (hooks and SDK) over the limit are blocked. Off, or in monitor only mode: the agent's fail mode decides, and by default the call runs. Calls through the MCP proxy are refused over the limit either way.":
+    "Activé : les appels d'outils natifs (hooks et SDK) au-delà de la limite sont bloqués. Désactivé, ou en mode surveillance uniquement : le mode d'échec de l'agent décide, et par défaut l'appel s'exécute. Les appels passant par le proxy MCP sont refusés au-delà de la limite dans tous les cas.",
   "Reason (optional)": "Motif (optionnel)",
   "Remove key": "Retirer la clé",
   "Retention period (days)": "Durée de rétention (jours)",
@@ -2057,6 +2063,9 @@ export const es: Record<string, string> = {
   "None (no fallback)": "Ninguno (sin alternativa)",
   "Rate limit (RPM)": "Límite de frecuencia (RPM)",
   "Rate limit (requests per minute)": "Límite de frecuencia (solicitudes por minuto)",
+  "Block calls over the rate limit": "Bloquear las llamadas que superen el límite de frecuencia",
+  "On: native tool calls (hooks and SDK) over the limit are blocked. Off, or in monitor only mode: the agent's fail mode decides, and by default the call runs. Calls through the MCP proxy are refused over the limit either way.":
+    "Activado: se bloquean las llamadas a herramientas nativas (hooks y SDK) que superen el límite. Desactivado, o en el modo solo supervisión: decide el modo de fallo del agente y, de forma predeterminada, la llamada se ejecuta. Las llamadas a través del proxy MCP que superen el límite se rechazan en cualquier caso.",
   "Reason (optional)": "Motivo (opcional)",
   "Remove key": "Eliminar clave",
   "Retention period (days)": "Periodo de retención (días)",

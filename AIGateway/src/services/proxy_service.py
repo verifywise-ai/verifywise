@@ -7,7 +7,6 @@ directly with virtual keys — no VerifyWise account required.
 """
 
 import hashlib
-import json
 import logging
 import time
 from contextvars import ContextVar
@@ -28,8 +27,10 @@ from services.spend_quota import (
     reconcile_org_quota,
     reserve_org_quota,
 )
+from utils.agent_run_id import storable_run_id
 from utils.encryption import decrypt as decrypt_api_key  # noqa: F401 — re-export
 from utils.redis import get_redis as _get_redis
+from utils.pg_text import error_name, refused_for_its_data, storable_json, storable_text
 from utils.rate_limit import check_rate_limit
 from utils.vertex import VERTEX_PROVIDER, VertexConfigError, service_account_email
 
@@ -368,6 +369,9 @@ async def enforce_rate_limits(endpoint: dict, vk: dict):
 
 # ─── Spend Logging ───────────────────────────────────────────────────────────
 
+MODEL_CHARS = 255  # of the columns
+PROVIDER_CHARS = 100
+
 # The endpoint and the virtual key are looked up as the row is written: one
 # deleted since the call was made is stored as NULL, as ON DELETE SET NULL
 # leaves the rows written before the delete. Inserting the id would violate
@@ -432,23 +436,26 @@ def spend_params(
     models it can't price. A NaN persisted to cost_usd breaks the spend
     dashboards and, via the virtual-key/budget counters, silently defeats
     budget enforcement.
+
+    So is what the caller and the provider filled in: PostgreSQL refuses some
+    characters and numbers, and text too long for a column or an index.
     """
     return {
         "org_id": organization_id,
         "endpoint_id": endpoint_id,
-        "provider": provider,
-        "model": model,
+        "provider": storable_text(provider)[:PROVIDER_CHARS],
+        "model": storable_text(model)[:MODEL_CHARS],
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "total_tokens": total_tokens,
         "cost_usd": _safe_cost(cost_usd),
         "latency_ms": latency_ms,
         "status_code": status_code,
-        "metadata": json.dumps(metadata or {}),
+        "metadata": storable_json(metadata or {}),
         "vk_id": virtual_key_id,
-        "agent_run_id": agent_run_id,
-        "request_messages": json.dumps(request_messages) if request_messages is not None else None,
-        "response_text": response_text,
+        "agent_run_id": storable_run_id(agent_run_id),
+        "request_messages": storable_json(request_messages) if request_messages is not None else None,
+        "response_text": storable_text(response_text),
         "created_at": created_at,
     }
 
@@ -468,18 +475,41 @@ def budget_adjustment(estimated_cost: float, actual_cost: float) -> float:
 
 async def log_spend(**spend):
     """Insert a spend log entry and update virtual key spend. Takes
-    spend_params' arguments. A failure is logged, never raised."""
-    try:
-        params = spend_params(**spend)
-        async with get_db() as db:
-            await db.execute(SPEND_INSERT, params)
-            if params["cost_usd"] > 0:
-                await db.execute(
-                    VIRTUAL_KEY_SPEND_UPDATE, {"cost": params["cost_usd"], "vk_id": params["vk_id"]},
-                )
-            await db.commit()
-    except Exception as e:
-        logger.error(f"Failed to log spend: {e}")
+    spend_params' arguments. A failure is logged, never raised.
+
+    A row refused for the values in it does not take the spend with it: it is
+    stored without the content of the call, and if that is refused too, the key
+    is charged without a row."""
+    for attempt in (_as_it_is, _without_content, None):
+        try:
+            params = spend_params(**attempt(spend)) if attempt else None
+            cost = _safe_cost(spend["cost_usd"])
+            async with get_db() as db:
+                if params:
+                    await db.execute(SPEND_INSERT, params)
+                if cost > 0:
+                    await db.execute(VIRTUAL_KEY_SPEND_UPDATE, {"cost": cost, "vk_id": spend["virtual_key_id"]})
+                await db.commit()
+            return
+        except Exception as e:
+            if attempt is None or not refused_for_its_data(e):
+                logger.error(f"Failed to log spend: {error_name(e)}")
+                return
+            instead = "storing it without its content" if attempt is _as_it_is else "counting only its spend"
+            logger.warning(f"Spend row refused ({error_name(e)}), {instead}")
+
+
+def _as_it_is(spend: dict) -> dict:
+    return spend
+
+
+def _without_content(spend: dict) -> dict:
+    """The row without what the caller and the provider wrote: of the metadata
+    only the gateway's own fields stay."""
+    from routers.proxy import GATEWAY_FIELDS  # that module imports this one
+
+    metadata = {key: value for key, value in (spend.get("metadata") or {}).items() if key in GATEWAY_FIELDS}
+    return {**spend, "metadata": metadata, "request_messages": None, "response_text": None}
 
 
 # ─── Guardrail Scanning ─────────────────────────────────────────────────────
