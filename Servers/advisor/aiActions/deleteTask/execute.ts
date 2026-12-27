@@ -3,11 +3,9 @@
  * Soft delete — sets status to "Deleted" via deleteTaskByIdQuery.
  */
 
-import { QueryTypes } from "sequelize";
-import { sequelize } from "../../../database/db";
 import { TaskStatus } from "../../../domain.layer/enums/task-status.enum";
 import { recordEntityDeletion } from "../../../utils/changeHistory.base.utils";
-import { deleteTaskByIdQuery } from "../../../utils/task.utils";
+import { deleteTaskByIdQuery, lockTaskStatusQuery } from "../../../utils/task.utils";
 import type { AiActionExecuteContext, AiActionExecuteResult } from "../types";
 import type { AgentDeleteTaskInput } from "./schema";
 
@@ -16,13 +14,10 @@ export async function executeDeleteTask(
 ): Promise<AiActionExecuteResult> {
   const input = ctx.inputParams;
 
-  const [before] = await sequelize.query<{ status: string }>(
-    `SELECT status FROM tasks WHERE organization_id = :organizationId AND id = :id FOR UPDATE`,
-    {
-      replacements: { organizationId: ctx.organizationId, id: input.task_id },
-      type: QueryTypes.SELECT,
-      transaction: ctx.transaction,
-    },
+  const statusBefore = await lockTaskStatusQuery(
+    input.task_id,
+    ctx.organizationId,
+    ctx.transaction,
   );
 
   const success = await deleteTaskByIdQuery({
@@ -40,7 +35,7 @@ export async function executeDeleteTask(
   }
 
   // Deleting an already deleted task succeeds, but changes nothing.
-  if (before?.status !== TaskStatus.DELETED) {
+  if (statusBefore !== TaskStatus.DELETED) {
     await recordEntityDeletion(
       "task",
       input.task_id,

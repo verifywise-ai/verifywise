@@ -717,8 +717,15 @@ describe("change history gaps", () => {
 
     it("records two simultaneous requests for the same action once", async () => {
       const [restored, removed] = [await newTask("Deleted"), await newTask()];
-      await Promise.all([1, 2].map(() => api.put(`/api/tasks/${restored}/restore`)));
-      await Promise.all([1, 2].map(() => api.delete(`/api/tasks/${removed}/hard`)));
+      const restores = await Promise.all(
+        [1, 2].map(() => api.put(`/api/tasks/${restored}/restore`)),
+      );
+      const removals = await Promise.all(
+        [1, 2].map(() => api.delete(`/api/tasks/${removed}/hard`)),
+      );
+      // Either request may come first.
+      expect(restores.map((res) => res.status).sort()).toEqual([200, 400]);
+      expect(removals.map((res) => res.status).sort()).toEqual([200, 404]);
       expect(await tasks(restored)).toHaveLength(1);
       expect(await tasks(removed)).toHaveLength(1);
     });
