@@ -24,6 +24,11 @@ export async function getRawPromptStoreStatus(signal?: AbortSignal): Promise<Raw
     signal,
     suppressGlobalErrorToast: true,
   });
+  // The proxy answers 200 with an empty list while the gateway is down, which
+  // must not read as "off".
+  if (typeof response.data?.enabled !== "boolean") {
+    throw new Error("The AI Gateway did not return the status of the store");
+  }
   return response.data;
 }
 

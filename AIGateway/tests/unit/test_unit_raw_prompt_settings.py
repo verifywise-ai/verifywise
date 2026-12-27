@@ -288,10 +288,11 @@ async def test_a_save_without_the_new_fields_keeps_them_and_checks_nothing(monke
     assert db.position("feature_settings") is None
 
 
+@pytest.mark.parametrize("marker", ["1", ""])
 @pytest.mark.parametrize("field", [{"store_raw_prompts": False}, {"raw_prompt_retention_days": None}])
-async def test_the_general_proxy_may_not_send_either_field(monkeypatch, field):
+async def test_the_general_proxy_may_not_send_either_field(monkeypatch, field, marker):
     db = _database(monkeypatch)
-    error = await _refused({"log_retention_days": 30, **field}, headers={"x-verifywise-proxy": "1"})
+    error = await _refused({"log_retention_days": 30, **field}, headers={"x-verifywise-proxy": marker})
     assert error.status_code == 403
     assert db.queries == []
 

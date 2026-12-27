@@ -206,7 +206,7 @@ Set on the AI Gateway only. No other service reads these variables. Off unless a
 | `RAW_PROMPT_PREVIOUS_KEYS` | Older keys, comma separated, used for reading only. An entry that is not 32 bytes in base64 is skipped and logged | unset | After a key change, while prompts written with the old key are kept |
 
 - Helm: `aiGateway.rawPromptStore.secretName` names a Secret you create; `keyName` (default `raw-prompt-encryption-key`) and `previousKeysName` name its entries. The chart never creates the Secret.
-- Docker Compose: put the variables in `./.env.gateway`, which `docker-compose.prod.yml` and `docker-compose.override.yml` read for `ai_gateway` only. The file is optional and needs Docker Compose 2.24.0 or later.
+- Docker Compose: put the variables in `./.env.gateway`, and add `-f docker-compose.raw-prompts.yml` after the other Compose files. It gives them to `ai_gateway` only. `install.sh` adds it when `.env.gateway` exists.
 - With a key set, the gateway also limits what the LiteLLM and OpenAI libraries log (see the deployment guide).
 
 ---

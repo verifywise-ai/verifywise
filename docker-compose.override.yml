@@ -54,11 +54,6 @@ services:
     #   - ./AIGateway/src:/app
     env_file:
       - ./.env.dev
-      # The key of the restricted store of original prompts, read by this
-      # service only. Optional. "required: false" needs Docker Compose 2.24.0
-      # or later.
-      - path: ./.env.gateway
-        required: false
     # A stop first writes the spend rows and original prompts still waiting.
     stop_grace_period: 45s
 

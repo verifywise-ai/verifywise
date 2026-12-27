@@ -241,6 +241,16 @@ describe("RawPromptStoreSection", () => {
     expect(await toggle()).toBeInTheDocument();
   });
 
+  it("says the state could not be read when the proxy answers for a gateway that is down", async () => {
+    mockGet.mockReset();
+    mockGet.mockResolvedValue({ data: { data: [] } });
+    renderWithProviders(<RawPromptStoreSection />);
+    expect(
+      await screen.findByText("The store of original prompts could not be read."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  });
+
   it("has every message in German, French and Spanish on the gateway route", async () => {
     const modules = await Promise.all(
       modulesForPath("/ai-gateway/settings/guardrails").map(

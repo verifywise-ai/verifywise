@@ -11,7 +11,7 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from services import log_redaction
-from utils.auth import PROXY_HEADER, get_org_id, get_role, get_user_id, require_admin
+from utils.auth import came_through_proxy, get_org_id, get_role, get_user_id, require_admin
 from utils.change_history import record_guardrail_change
 from utils.notifications import config_event, notify_config_change
 
@@ -253,7 +253,7 @@ async def write_guardrail_settings(request: Request):
 
     body = await request.json()
 
-    if request.headers.get(PROXY_HEADER) and any(key in body for key in _LEDGER_RECORDED_SETTINGS):
+    if came_through_proxy(request) and any(key in body for key in _LEDGER_RECORDED_SETTINGS):
         raise HTTPException(
             status_code=403,
             detail="The original prompt settings cannot be changed through the general proxy",

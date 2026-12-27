@@ -799,10 +799,10 @@ RAW_PROMPT_ENCRYPTION_KEY=<the key from step 1>
 Then recreate the gateway container:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod up -d ai_gateway
+docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.raw-prompts.yml --env-file .env.prod up -d ai_gateway
 ```
 
-`docker-compose.prod.yml` and `docker-compose.override.yml` read this file for the `ai_gateway` service only, and start without it. This needs Docker Compose 2.24.0 or later. The other Compose files do not read it. Do not put the key in `.env.prod` or `.env.dev`: every service reads those. Git ignores `.env.gateway`.
+`docker-compose.raw-prompts.yml` gives this file to the `ai_gateway` service only. Name it in every later `docker compose` command too: a gateway recreated without it has no key and stores no prompts. `install.sh` adds it when `.env.gateway` exists. Do not put the key in `.env.prod` or `.env.dev`: every service reads those. Git ignores `.env.gateway`.
 
 Check the gateway's log after the restart. A key that cannot be used is logged as `Original prompts cannot be stored:` followed by the reason.
 
