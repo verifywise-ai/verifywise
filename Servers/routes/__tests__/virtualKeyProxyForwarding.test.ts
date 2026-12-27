@@ -227,6 +227,29 @@ describe("/v1 virtual key proxy errors", () => {
     expect(answerTo(err)).toBe(503);
   });
 
+  it("does not take a busy process for a gateway that cannot be reached", async () => {
+    const server = net.createServer((socket) => socket.on("error", () => undefined));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as net.AddressInfo;
+    // Timers come right after this phase of the event loop, before the sockets
+    await new Promise((resolve) => setImmediate(resolve));
+    const socket = net.connect(port, "127.0.0.1");
+    try {
+      await new Promise<void>((resolve) => process.nextTick(resolve)); // now it is connecting
+      virtualKeyProxyRoutes();
+      const destroy = jest.fn();
+      proxyOptions[0].on.proxyReq({ socket, setHeader: jest.fn(), destroy }, { body: {} }, {});
+      const until = Date.now() + 2100; // nothing else runs, the connection is made meanwhile
+      while (Date.now() < until);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(socket.connecting).toBe(false);
+      expect(destroy).not.toHaveBeenCalled();
+    } finally {
+      socket.destroy();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
   it("leaves a request alone once it has its connection", () => {
     jest.useFakeTimers();
     try {

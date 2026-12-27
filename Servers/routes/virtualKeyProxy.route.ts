@@ -21,10 +21,14 @@ const CONNECT_TIMEOUT_MS = 2000;
 function limitConnectTime(proxyReq: ClientRequest) {
   const socket = proxyReq.socket;
   if (!socket?.connecting) return; // a kept connection that is reused
-  const timer = setTimeout(() => {
+  const giveUp = () => {
+    if (!socket.connecting) return;
     const err = new Error("connect ETIMEDOUT (AI Gateway)");
     proxyReq.destroy(Object.assign(err, { code: "ETIMEDOUT", syscall: "connect" }));
-  }, CONNECT_TIMEOUT_MS);
+  };
+  // When this process was too busy to see the connection being made, the timer
+  // comes first. That is no outage, so let Node handle its sockets before looking
+  const timer = setTimeout(() => setImmediate(giveUp), CONNECT_TIMEOUT_MS);
   const stop = () => clearTimeout(timer);
   socket.once("connect", stop);
   socket.once("close", stop);
