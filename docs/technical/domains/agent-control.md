@@ -32,9 +32,22 @@ extract_agent_key (sk-mcp-*)                    -- shared with the proxy
   → tool lists (only if apply_tool_lists_to_hook) -- key's allowed_tools / blocked_tools; violation → deny
   → scan_tool_input(field_aware=True)           -- guardrail scan; block/mask → deny
   → check_require_approval                      -- hook-only; match → create/reuse approval
-  → enforce_mcp_rate_limits                     -- LAST, and skipped on an approved re-call
+  → enforce_mcp_rate_limits                     -- LAST, and skipped on an approved re-call; over the limit → deny or rate_limited
   → allow
 ```
+
+**Over the rate limit** the key's `block_over_rate_limit` decides (migration `a0029`). True: the
+hook answers `{"decision": "deny", "reason": "rate limit exceeded"}`, which every adapter obeys.
+False: it answers `rate_limited`, and the adapter's fail mode decides (open by default, so the
+command runs). The audit row has status `rate_limited` in both cases; its summary and `decided`
+event tell which answer was given. Keys that existed when `a0029` ran have it off; the column
+default is true, so every key created afterwards has it on, also one inserted without naming the
+column. A row read without the column counts as off. A monitor-only key gets `rate_limited`
+whatever the switch says. An approved re-call skips the limiter, so it cannot lose its approval.
+The MCP proxy does not read the switch: it refuses every call over the limit with HTTP 429. Create
+and PATCH take the field (a boolean, Admin only); in the UI it is "Block calls over the rate limit"
+in the create modal and the row's "Enforcement settings" modal. Downgrading `a0029` drops the
+column, so upgrading again turns it off for every key there is.
 
 **When the rate limit cannot be checked** (Redis down), the hook answers
 `{"decision": "deny", "reason": "rate limiter unavailable"}` and audits the call as an error,
@@ -60,7 +73,7 @@ For a **monitor-only** key (see *Monitor-only mode* below) the flow is different
 lists (when opted in), the guardrail scan and `check_require_approval` all run (no early
 return), no approval request is
 looked up, created or notified, the rate limit is still enforced, and the answer is always
-`allow` (or `rate_limited`, or `deny` when the rate limit cannot be checked).
+`allow` (or `rate_limited`, never a deny for being over the limit, or `deny` when the rate limit cannot be checked).
 
 **Tool lists on the hook are opt-in per key.** A key's `allowed_tools` / `blocked_tools` were
 written for MCP proxy tools; applying them to native calls unconditionally would deny Bash, Edit
@@ -624,7 +637,7 @@ proxy). The JSON-RPC result carries the same `monitored` object under
 `result._meta["verifywise.ai/monitored"]` when something matched.
 
 **Still enforced for a monitor key:** the per-key rate limit (both paths) and the circuit
-breaker (proxy). They protect the gateway and upstream servers rather than express policy.
+breaker (proxy). On the hook the answer is always `rate_limited`, never the deny of `block_over_rate_limit`. They protect the gateway and upstream servers rather than express policy.
 Anomaly detection is unchanged (warn-only). Enforce mode is unchanged, including the proxy
 logging an ACL denial as `error`.
 

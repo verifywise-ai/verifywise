@@ -70,6 +70,7 @@ async def get_all_agent_keys(org_id: int) -> list[dict]:
                     ak.enforcement_mode_changed_at,
                     ak.enforcement_mode_changed_by,
                     ak.apply_tool_lists_to_hook,
+                    ak.block_over_rate_limit,
                     ARRAY(
                         SELECT akr.role_id FROM ai_gateway_mcp_agent_key_roles akr
                         WHERE akr.agent_key_id = ak.id
@@ -114,6 +115,7 @@ async def create_agent_key(
     blocked_tools = data.get("blocked_tools") or []
     enforcement_mode = data.get("enforcement_mode") or "enforce"
     apply_tool_lists_to_hook = bool(data.get("apply_tool_lists_to_hook", False))
+    block_over_rate_limit = bool(data.get("block_over_rate_limit", True))
     # A key created in a non-default mode records who chose it and when; a
     # default key has no mode change to record.
     mode_changed = enforcement_mode != "enforce"
@@ -137,6 +139,7 @@ async def create_agent_key(
                     enforcement_mode_changed_at,
                     enforcement_mode_changed_by,
                     apply_tool_lists_to_hook,
+                    block_over_rate_limit,
                     created_by
                 ) VALUES (
                     :org_id,
@@ -154,6 +157,7 @@ async def create_agent_key(
                     CASE WHEN :mode_changed THEN NOW() ELSE NULL END,
                     :enforcement_mode_changed_by,
                     :apply_tool_lists_to_hook,
+                    :block_over_rate_limit,
                     :created_by
                 )
                 RETURNING
@@ -173,6 +177,7 @@ async def create_agent_key(
                     enforcement_mode_changed_at,
                     enforcement_mode_changed_by,
                     apply_tool_lists_to_hook,
+                    block_over_rate_limit,
                     created_by,
                     created_at,
                     updated_at
@@ -195,6 +200,7 @@ async def create_agent_key(
                     data.get("enforcement_mode_changed_by") if mode_changed else None
                 ),
                 "apply_tool_lists_to_hook": apply_tool_lists_to_hook,
+                "block_over_rate_limit": block_over_rate_limit,
                 "created_by": created_by,
             },
         )
@@ -272,9 +278,10 @@ async def update_agent_key(
         params["enforcement_mode"] = data["enforcement_mode"]
         params["enforcement_mode_changed_by"] = data.get("enforcement_mode_changed_by")
 
-    if "apply_tool_lists_to_hook" in data:
-        set_clauses.append("apply_tool_lists_to_hook = :apply_tool_lists_to_hook")
-        params["apply_tool_lists_to_hook"] = bool(data["apply_tool_lists_to_hook"])
+    for field in ("apply_tool_lists_to_hook", "block_over_rate_limit"):
+        if field in data:
+            set_clauses.append(f"{field} = :{field}")
+            params[field] = bool(data[field])
 
     if not set_clauses and role_ids is None:
         return None
@@ -306,6 +313,7 @@ async def update_agent_key(
             -- this UPDATE stamped enforcement_mode_changed_at (the mode changed).
             enforcement_mode_changed_at IS NOT DISTINCT FROM NOW() AS enforcement_mode_changed,
             apply_tool_lists_to_hook,
+            block_over_rate_limit,
             created_by,
             created_at,
             updated_at

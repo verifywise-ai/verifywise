@@ -64,7 +64,7 @@ events timeline, viewable in the Activity drawer.
 | Guardrail blocks (or a mask rule matches) | blocked (exit 2), reason shown to the agent |
 | Call matches a require-approval rule | hook blocks up to `VW_APPROVAL_WAIT`; approved runs, denied blocks |
 | Approval not decided in time, or expired | `VW_APPROVAL_FAIL_MODE=closed` (default) blocks; `open` runs |
-| Gateway rate-limits the call | `VW_FAIL_MODE=open` (default) runs; `closed` blocks |
+| Gateway answers `rate_limited` | `VW_FAIL_MODE=open` (default) runs; `closed` blocks. A key with "Block calls over the rate limit" on (the default for new keys) gets a deny instead, which always blocks |
 | No connection to the gateway | `VW_FAIL_MODE=open` runs; `closed` blocks |
 | Gateway answers 429 or a 5xx other than 504 | `VW_FAIL_MODE=open` runs; `closed` blocks |
 | `VW_GATEWAY_URL` or `VW_AGENT_KEY` not set or blank, `jq` or `curl` not found | `VW_FAIL_MODE=open` runs; `closed` blocks |

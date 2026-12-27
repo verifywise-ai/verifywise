@@ -51,7 +51,7 @@ If the gateway URL or key is missing, the SDK logs a warning and applies `VW_FAI
 | `allow` in monitor mode | Runs the tool, records its output, and logs one `WARNING` describing what would have happened. The Activity log shows the call as monitored (would have been blocked, or would have needed approval) |
 | `deny` | Doesn't run the tool. The model gets `Blocked by VerifyWise policy: <reason>` and the agent continues |
 | `approval_required` | Polls every 2 s for up to `VW_APPROVAL_WAIT`. Approved → runs. Denied → refusal. Expired, or still pending at the end → `VW_APPROVAL_FAIL_MODE`. No clear answer to the last poll (no connection, 429, 5xx or anything unreadable), or a wait of 0 → refusal |
-| `rate_limited` | Applies `VW_FAIL_MODE`. A tool that runs has its result recorded on the gateway's `rate_limited` row |
+| `rate_limited` | Applies `VW_FAIL_MODE`. A tool that runs has its result recorded on the gateway's `rate_limited` row. A key with "Block calls over the rate limit" on (the default for new keys) gets a `deny` instead |
 | No connection, HTTP 429 or 5xx other than 504 | Applies `VW_FAIL_MODE` (default: run the tool). No result is recorded afterwards: the gateway has no record of the call to attach it to |
 | Any other answer that is no clear decision: an empty body, HTML, an unknown decision, another 2xx, a 3xx or 4xx | Always refuses, whatever `VW_FAIL_MODE` says, and logs an `ERROR`. The refusal reads `unreadable answer from the gateway` or `the gateway answered HTTP 404, which is no decision` |
 | HTTP 401 or 403 (agent key revoked, expired or invalid) | Always refuses, whatever `VW_FAIL_MODE` says, and logs an `ERROR`. The refusal reads `VerifyWise rejected the agent key (revoked, expired or invalid)` |

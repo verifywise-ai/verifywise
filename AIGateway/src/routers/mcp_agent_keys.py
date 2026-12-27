@@ -35,16 +35,25 @@ def _validated_enforcement_mode(value: Any) -> str:
     return value
 
 
-def _validated_apply_tool_lists_to_hook(value: Any) -> bool:
-    """Whether the key's tool lists also apply to native tool calls (the hook
-    and the SDKs). Off by default: the lists were written for MCP proxy tools.
-    Raises 400 for anything but a boolean."""
-    if not isinstance(value, bool):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="apply_tool_lists_to_hook must be a boolean",
-        )
-    return value
+# The key's switches for native tool calls (the hook and the SDKs), and their
+# value when a new key does not name them.
+#   apply_tool_lists_to_hook  the key's tool lists apply there too; off, since
+#                             the lists were written for MCP proxy tools
+#   block_over_rate_limit     a call over the rate limit is denied instead of
+#                             left to the caller's fail mode
+_SWITCH_DEFAULTS = {"apply_tool_lists_to_hook": False, "block_over_rate_limit": True}
+
+
+def _validated_switches(body: dict[str, Any]) -> dict[str, bool]:
+    """The switches a request names. Raises 400 for anything but a boolean."""
+    switches = {field: body[field] for field in _SWITCH_DEFAULTS if field in body}
+    for field, value in switches.items():
+        if not isinstance(value, bool):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"{field} must be a boolean",
+            )
+    return switches
 
 
 async def _validated_role_ids(org_id: int, ids: Any) -> list[int]:
@@ -204,9 +213,7 @@ async def create_key(request: Request):
     if "enforcement_mode" in body:
         enforcement_mode = _validated_enforcement_mode(body["enforcement_mode"])
 
-    apply_tool_lists_to_hook = False
-    if "apply_tool_lists_to_hook" in body:
-        apply_tool_lists_to_hook = _validated_apply_tool_lists_to_hook(body["apply_tool_lists_to_hook"])
+    switches = {**_SWITCH_DEFAULTS, **_validated_switches(body)}
 
     org_id = get_org_id(request)
     user_id = get_user_id(request)
@@ -223,7 +230,7 @@ async def create_key(request: Request):
         "enforcement_mode": enforcement_mode,
         # Recorded only when the key starts in a non-default mode.
         "enforcement_mode_changed_by": user_id,
-        "apply_tool_lists_to_hook": apply_tool_lists_to_hook,
+        **switches,
         "created_by": user_id,
     }
 
@@ -358,11 +365,8 @@ async def update_key(key_id: int, request: Request):
     if "enforcement_mode" in body:
         updates["enforcement_mode"] = _validated_enforcement_mode(body["enforcement_mode"])
 
-    # apply_tool_lists_to_hook
-    if "apply_tool_lists_to_hook" in body:
-        updates["apply_tool_lists_to_hook"] = _validated_apply_tool_lists_to_hook(
-            body["apply_tool_lists_to_hook"]
-        )
+    # apply_tool_lists_to_hook, block_over_rate_limit
+    updates.update(_validated_switches(body))
 
     org_id = get_org_id(request)
     user_id = get_user_id(request)

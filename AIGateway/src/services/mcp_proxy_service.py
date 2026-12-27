@@ -65,6 +65,7 @@ async def authenticate_agent_key(bearer_token: str) -> dict:
                        allowed_server_ids,
                        rate_limit_rpm, is_active, revoked_at, expires_at,
                        enforcement_mode, apply_tool_lists_to_hook,
+                       block_over_rate_limit,
                        ARRAY(
                            SELECT akr.role_id FROM ai_gateway_mcp_agent_key_roles akr
                            WHERE akr.agent_key_id = ak.id

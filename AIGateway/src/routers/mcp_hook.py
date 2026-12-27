@@ -10,8 +10,9 @@ first (violation -> deny). The lists were written for MCP proxy tools, so a key
 that has not opted in skips them here. Reuses the existing MCP guardrail scan,
 audit log, rate limiter, and approval flow. MASK detections are treated as DENY.
 require_approval rules (matched in the hook-only mcp_approval_match module) create
-an approval request and tell the caller to poll. Rate-limit exceed is reported as
-a distinct decision so the adapter can apply its infra fail-mode.
+an approval request and tell the caller to poll. A call over the rate limit is a
+deny when the key has block_over_rate_limit (the default for new keys); for other
+keys it is a distinct decision, so the adapter can apply its infra fail-mode.
 
 A monitor-only agent key (enforcement_mode = 'monitor') is always allowed (rate
 limit aside); what would have happened is returned under "monitored" and
@@ -68,6 +69,7 @@ logger = logging.getLogger("uvicorn")
 # Returned when the rate limit cannot be checked. Always a deny: adapters fail
 # open on "rate_limited" and on any non-200, so either would run the command.
 RATE_LIMITER_UNAVAILABLE_REASON = "rate limiter unavailable"
+RATE_LIMIT_EXCEEDED_REASON = "rate limit exceeded"
 
 router = APIRouter()
 
@@ -364,7 +366,11 @@ async def _rate_limit_answer(agent_key: dict, tool_name: str, _audit, events: li
     checked, else None.
 
     Checked with fail_open=False whatever RATE_LIMIT_FAIL_MODE says: when Redis
-    cannot answer the call is denied, not reported as rate_limited."""
+    cannot answer the call is denied, not reported as rate_limited.
+
+    Over the limit, an enforce key with block_over_rate_limit gets a deny, which
+    every adapter obeys. Any other key gets rate_limited, as does one whose row
+    was read without that column. The audit status is rate_limited for both."""
     try:
         await enforce_mcp_rate_limits(agent_key, tool_name, fail_open=False)
     except RateLimiterUnavailable:
@@ -374,8 +380,13 @@ async def _rate_limit_answer(agent_key: dict, tool_name: str, _audit, events: li
         return _deny(RATE_LIMITER_UNAVAILABLE_REASON)
     except Exception as e:
         if isinstance(e, HTTPException) and e.status_code == 429:
+            if agent_key.get("block_over_rate_limit") is True and not is_monitor(agent_key):
+                await _audit(
+                    "rate_limited", f"Hook deny: {RATE_LIMIT_EXCEEDED_REASON}", "deny", extra_events=events
+                )
+                return _deny(RATE_LIMIT_EXCEEDED_REASON)
             await _audit("rate_limited", "Hook rate limited", "rate_limited", extra_events=events)
-            return JSONResponse(content={"decision": "rate_limited", "reason": "rate limit exceeded"})
+            return JSONResponse(content={"decision": "rate_limited", "reason": RATE_LIMIT_EXCEEDED_REASON})
         # Any other error must not escape to a 500 (the adapter treats a non-200
         # as fail-open and would run the command). Audit and deny instead.
         detail = e.detail if isinstance(e, HTTPException) else error_name(e)
@@ -397,7 +408,7 @@ async def _enforce_hook(
     #    (block / mask -> deny), then require_approval ─────────────────────────
     # Policy (block / mask / require_approval) is evaluated BEFORE the rate
     # limit so a rate-limited agent cannot burst past its cap to get a
-    # policy-violating command allowed (rate_limited fails open by default).
+    # policy-violating command allowed (adapters fail open on rate_limited).
     # Enforce mode stops at the first hit, exactly as before.
     hits = await evaluate_hook_policies(
         org_id, tool_name, arguments, agent_key=agent_key, first_only=True, malformed=malformed
@@ -431,7 +442,7 @@ async def _enforce_hook(
         if active and active["status"] == "approved":
             # Already approved for this exact call. Fall through to allow and skip
             # the rate limiter: a human said yes, so rate-limiting must not flip an
-            # approved command to rate_limited and silently waste the approval.
+            # approved command to rate_limited or a deny and silently waste the approval.
             human_approved = True
         else:
             if active:  # an existing pending request — reuse it, don't re-notify
