@@ -478,6 +478,10 @@ tool call. A sub-agent that works in the background gets the event `started` ins
 since its answer never reaches the hook. The run detail returns `agent_path`, `called_agent` and, for
 such a call, `answer`.
 
+An agent's answer is stored without the `prompt` that Claude Code repeats in it. When it is over the size
+limit, the start of its text is stored in place of cut JSON, and the run detail returns `answer_cut`. A path
+over 20,000 characters is cut in its middle before it is read.
+
 The Agent2Agent (A2A) protocol is not proxied, and there are no rules about which agent may call which.
 
 ## Per-agent rules and decision provenance

@@ -679,6 +679,8 @@ export const de: Record<string, string> = {
   "Calls the agent {agent}": "Ruft den Agenten {agent} auf",
   "The agent ran in the background, so its answer is not in the log.":
     "Der Agent lief im Hintergrund, daher steht seine Antwort nicht im Protokoll.",
+  "The answer was too long, so only its start is in the log.":
+    "Die Antwort war zu lang, daher steht nur ihr Anfang im Protokoll.",
   "Only Admins can see the prompt and response.":
     "Nur Admins können den Prompt und die Antwort sehen.",
   "Runs appear when an agent sends the same run id (header":
@@ -1655,6 +1657,8 @@ export const fr: Record<string, string> = {
   "Calls the agent {agent}": "Appelle l'agent {agent}",
   "The agent ran in the background, so its answer is not in the log.":
     "L'agent a travaillé en arrière-plan : sa réponse ne figure pas dans le journal.",
+  "The answer was too long, so only its start is in the log.":
+    "La réponse était trop longue : seul son début figure dans le journal.",
   "Only Admins can see the prompt and response.":
     "Seuls les administrateurs peuvent voir le prompt et la réponse.",
   "Runs appear when an agent sends the same run id (header":
@@ -2630,6 +2634,8 @@ export const es: Record<string, string> = {
   "Calls the agent {agent}": "Llama al agente {agent}",
   "The agent ran in the background, so its answer is not in the log.":
     "El agente trabajó en segundo plano, por lo que su respuesta no está en el registro.",
+  "The answer was too long, so only its start is in the log.":
+    "La respuesta era demasiado larga, por lo que solo su inicio está en el registro.",
   "Only Admins can see the prompt and response.":
     "Solo los administradores pueden ver el prompt y la respuesta.",
   "Runs appear when an agent sends the same run id (header":

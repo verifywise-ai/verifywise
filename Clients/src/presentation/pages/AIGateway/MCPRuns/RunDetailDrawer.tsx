@@ -29,6 +29,8 @@ interface RunEntry {
   /** Set when the call hands work to another agent, with what that agent returned. */
   called_agent?: string | null;
   answer?: unknown;
+  /** The answer was too long, so only its start is stored. */
+  answer_cut?: boolean;
 }
 
 interface RunDetailDrawerProps {
@@ -166,6 +168,11 @@ export default function RunDetailDrawer({ runId, onClose }: RunDetailDrawerProps
                     <Box component="pre" sx={codeBlockSx}>
                       {agentAnswer(e.answer) ?? "(no content captured)"}
                     </Box>
+                  )}
+                  {e.answer_cut && (
+                    <Typography variant="caption" color="text.secondary">
+                      The answer was too long, so only its start is in the log.
+                    </Typography>
                   )}
                 </>
               ) : (

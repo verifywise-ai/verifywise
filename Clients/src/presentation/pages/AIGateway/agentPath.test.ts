@@ -17,6 +17,7 @@ describe("agentAnswer", () => {
     [null, null],
     ["done", "done"],
     [{ output: "done" }, "done"],
+    [{ _raw: '{"image": "iVBOR' }, '{"image": "iVBOR'],
     [
       {
         status: "completed",

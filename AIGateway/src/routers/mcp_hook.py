@@ -58,7 +58,7 @@ from services.mcp_monitor import (
     outcome_events,
 )
 from services.mcp_proxy_service import extract_agent_key, enforce_mcp_rate_limits, tool_acl_violation
-from utils.agent_path import AGENT_TOOLS, called_agent, hook_agent_path
+from utils.agent_path import AGENT_TOOLS, agent_answer, called_agent, hook_agent_path
 from utils.agent_run_id import UNKNOWN_TOOL, shown_tool_name
 from utils.mcp_arguments import hash_arguments
 from utils.pg_text import distinct_names, error_name, storable_text, text_as_sent
@@ -607,7 +607,12 @@ async def mcp_hook_result(request: Request):
     # ensure_ascii=False so rules match non-ASCII text as written, not as
     # \uXXXX escapes. A NUL is the character here, which mask_result_text checks
     # and leaves out: no row can hold one.
-    serialized = text_as_sent(json.dumps(tool_response, ensure_ascii=False)) if tool_response is not None else "{}"
+    answer = agent_answer(tool_name, tool_response, MCP_RESULT_CAP_BYTES)
+    is_text = isinstance(answer, str) and not isinstance(tool_response, str)
+    if is_text:
+        serialized = text_as_sent(answer)
+    else:
+        serialized = text_as_sent(json.dumps(answer, ensure_ascii=False)) if answer is not None else "{}"
     was_cut = len(serialized) > MCP_RESULT_CAP_BYTES + RESULT_MASK_MARGIN_CHARS
     truncated = was_cut or len(storable_text(serialized).encode("utf-8")) > MCP_RESULT_CAP_BYTES
     # Only a window a little longer than MCP_RESULT_CAP_BYTES is masked, then
@@ -633,7 +638,7 @@ async def mcp_hook_result(request: Request):
     if not masking_failed:
         try:
             # Names that are the same without a NUL, or masked, are all kept.
-            stored = json.loads(masked, object_pairs_hook=distinct_names)
+            stored = masked if is_text else json.loads(masked, object_pairs_hook=distinct_names)
         except Exception:
             logger.warning("masked tool result is not JSON; storing as _raw")
             stored = {"_raw": masked}

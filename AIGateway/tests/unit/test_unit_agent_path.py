@@ -2,12 +2,13 @@
 
 import os
 import sys
+import time
 
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
-from utils.agent_path import MAX_STEPS, agent_step, called_agent, hook_agent_path, storable_agent_path  # noqa: E402
+from utils.agent_path import MAX_STEPS, agent_answer, agent_step, called_agent, hook_agent_path, storable_agent_path  # noqa: E402
 
 
 @pytest.mark.parametrize("sent, stored", [
@@ -32,6 +33,37 @@ def test_a_long_path_keeps_the_first_agent_and_the_last_ones():
 
     assert len(steps) == MAX_STEPS
     assert steps[:2] == ["a0", "..."] and steps[-1] == "a49"
+
+
+def test_ten_megabytes_of_steps_take_no_time():
+    started = time.perf_counter()
+    path = storable_agent_path("first/" + "a/" * 5_000_000 + "last")
+    names = [hook_agent_path({"agent_type": "\n" * 10_000_000}), hook_agent_path({"agent_type": "é" * 10_000_000})]
+
+    assert time.perf_counter() - started < 0.5
+    assert len(path.split("/")) == MAX_STEPS
+    assert path.startswith("first/...") and path.endswith("/a/last")
+    assert names == [None, "é" * 100 + "..."]
+
+
+def _agent_result(text, **fields):
+    return {"status": "completed", "content": [{"type": "text", "text": text}], **fields}
+
+
+@pytest.mark.parametrize("tool, response, stored", [
+    ("Agent", _agent_result("ok", prompt="p" * 500), _agent_result("ok")),
+    ("Task", _agent_result("a" * 200, prompt="p"), "a" * 200),
+    ("Agent", {"status": "async_launched", "prompt": "p" * 500}, {"status": "async_launched"}),
+    ("Agent", {"content": [{"type": "image", "data": "a" * 200}]}, {"content": [{"type": "image", "data": "a" * 200}]}),
+    ("ask", {"output": "a" * 200}, "a" * 200),
+    ("ask", {"output": "ok"}, {"output": "ok"}),
+    ("ask", {"output": "a" * 200, "exit": 1}, {"output": "a" * 200, "exit": 1}),
+    ("ask", {"output": ["a" * 200]}, {"output": ["a" * 200]}),
+    ("Bash", {"prompt": "p" * 200}, {"prompt": "p" * 200}),
+    ("ask", "text", "text"), ("ask", None, None),
+])
+def test_an_agents_answer_is_stored_so_that_it_can_be_read(tool, response, stored):
+    assert agent_answer(tool, response, 100) == stored
 
 
 def test_a_long_id_is_stored_as_its_digest():

@@ -25,8 +25,8 @@ def result_fakes(monkeypatch):
     async def extract(_request):
         return {"id": 5, "organization_id": 9}
 
-    async def scan(_org_id, blob, agent_key_id=None):
-        return blob
+    async def scan(_org_id, blob, max_bytes, **_kwargs):
+        return blob[:max_bytes]
 
     monkeypatch.setattr(hook_router, "extract_agent_key", extract)
     monkeypatch.setattr(hook_router, "mask_result_text", scan)
@@ -82,3 +82,17 @@ async def test_an_agent_that_works_in_the_background_has_only_started(result_fak
 
     await _report("Agent", {"status": "completed", "content": [{"type": "text", "text": "done"}]})
     assert _outcome(result_fakes) == "completed"
+
+
+async def test_a_long_answer_of_an_agent_is_stored_as_text(result_fakes):
+    answer = {"status": "completed", "prompt": "p" * 20_000, "content": [{"type": "text", "text": 'Say "hi"\n' * 3000}]}
+    await _report("Agent", answer)
+
+    stored = result_fakes.update.await_args.kwargs
+    assert stored["result_response"].startswith('Say "hi"\nSay') and stored["result_truncated"]
+
+    await _report("Agent", {**answer, "content": [{"type": "text", "text": "Short"}]})
+
+    stored = result_fakes.update.await_args.kwargs
+    assert stored["result_response"] == {"status": "completed", "content": [{"type": "text", "text": "Short"}]}
+    assert not stored["result_truncated"]

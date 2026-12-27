@@ -128,7 +128,8 @@ async def get_run(org_id: int, run_id: str) -> dict:
                CASE WHEN cost_usd = 'NaN'::numeric THEN 0 ELSE cost_usd END AS cost_usd,
                latency_ms, status_code, request_messages, response_text,
                NULL::int AS agent_key_id, agent_run_path AS agent_path,
-               NULL AS called_agent, NULL::jsonb AS answer, NULL AS result_status
+               NULL AS called_agent, NULL::jsonb AS answer,
+               false AS answer_cut, NULL AS result_status
         FROM ai_gateway_spend_logs
         WHERE organization_id = :org_id AND agent_run_id = ANY(:run_ids)
     """
@@ -141,6 +142,7 @@ async def get_run(org_id: int, run_id: str) -> dict:
                agent_key_id, agent_run_path AS agent_path,
                metadata->>'called_agent' AS called_agent,
                CASE WHEN metadata->>'called_agent' IS NOT NULL THEN result_response END AS answer,
+               metadata->>'called_agent' IS NOT NULL AND COALESCE(result_truncated, false) AS answer_cut,
                result_status
         FROM ai_gateway_mcp_audit_logs
         WHERE organization_id = :org_id AND agent_run_id = ANY(:run_ids)

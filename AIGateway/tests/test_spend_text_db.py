@@ -1209,15 +1209,15 @@ async def test_a_run_shows_its_agents_and_the_answer_of_the_one_that_was_called(
     )
     await mcp_audit_service.log_tool_call(**row, tool_name="Grep", tool_use_id="u2", agent_run_path="planner/Explore:a1")
     await db.execute(text(
-        "UPDATE ai_gateway_mcp_audit_logs SET result_response = '{\"content\": \"found\"}' WHERE organization_id = :org"
+        "UPDATE ai_gateway_mcp_audit_logs SET result_response = '{\"content\": \"found\"}', result_truncated = true WHERE organization_id = :org"
     ), {"org": org})
 
     entries = {e["model"]: e for e in (await mcp_runs.get_run(org, "run-a"))["entries"]}
-    shown = {name: (e["agent_path"], e["called_agent"], e["answer"]) for name, e in entries.items()}
+    shown = {name: (e["agent_path"], e["called_agent"], e["answer"], e["answer_cut"]) for name, e in entries.items()}
     assert shown == {
-        "gpt-4o": ("planner", None, None),
-        "Agent": ("planner", "Explore", {"content": "found"}),
-        "Grep": ("planner/Explore:a1", None, None),
+        "gpt-4o": ("planner", None, None, False),
+        "Agent": ("planner", "Explore", {"content": "found"}, True),
+        "Grep": ("planner/Explore:a1", None, None, False),
     }
     detail = await mcp_audit.get_audit_log_by_id(org, audit_id)
     assert (detail["agent_path"], detail["called_agent"]) == ("planner", "Explore")

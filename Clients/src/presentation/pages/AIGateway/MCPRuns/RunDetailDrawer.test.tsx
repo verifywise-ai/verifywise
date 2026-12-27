@@ -227,4 +227,15 @@ describe("RunDetailDrawer", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/async_launched/)).not.toBeInTheDocument();
   });
+
+  it("says when only the start of an answer is stored", async () => {
+    const cut = { ...toolEntry, called_agent: "Explore", answer: "It is", answer_cut: true };
+    mockGet.mockResolvedValue({ data: { data: { entries: [cut] } } });
+    renderWithProviders(<RunDetailDrawer runId={runId} onClose={vi.fn()} />);
+
+    expect(await screen.findByText("It is")).toBeInTheDocument();
+    expect(
+      screen.getByText("The answer was too long, so only its start is in the log."),
+    ).toBeInTheDocument();
+  });
 });

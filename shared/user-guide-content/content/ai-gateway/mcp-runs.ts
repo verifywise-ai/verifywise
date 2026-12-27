@@ -89,7 +89,7 @@ export const mcpRunsContent: ArticleContent = {
       items: [
         { bold: 'Model call', text: 'Shows the prompt sent and the response received, plus the model used and timing. Only Admins see the prompt and response, because they can hold personal or confidential data; other roles see a note in their place.' },
         { bold: 'Tool call', text: 'Shows the tool name and its arguments. Open the call in Activity to see its result summary.' },
-        { bold: 'Agent call', text: 'A tool call that hands work to another agent. Shows the message to that agent and its answer. The answer of an agent that works in the background is not in the log.' },
+        { bold: 'Agent call', text: 'A tool call that hands work to another agent. Shows the message to that agent and its answer. A long answer is cut, and the run says so. The answer of an agent that works in the background is not in the log.' },
       ],
     },
     {

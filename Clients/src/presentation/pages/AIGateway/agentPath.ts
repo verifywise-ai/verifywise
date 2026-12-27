@@ -38,7 +38,9 @@ export function startedInBackground(answer: unknown): boolean {
 export function agentAnswer(answer: unknown): string | null {
   if (answer === null || answer === undefined) return null;
   if (typeof answer === "string") return answer;
-  const { content, output } = answer as Record<string, unknown>;
+  const { content, output, _raw } = answer as Record<string, unknown>;
+  // A result that was cut is stored as the text of its JSON.
+  if (typeof _raw === "string") return _raw;
   if (typeof output === "string") return output;
   if (typeof content === "string") return content;
   if (Array.isArray(content) && content.length > 0) {
