@@ -20,7 +20,7 @@ function isMessageArray(value: unknown): value is RequestMessage[] {
 
 const textSx = {
   fontFamily: "monospace",
-  fontSize: 11,
+  fontSize: 13,
   whiteSpace: "pre-wrap",
   wordBreak: "break-word",
   color: palette.text.primary,
@@ -45,7 +45,7 @@ function ConversationView({ messages }: { messages: RequestMessage[] }) {
             <Typography
               component="span"
               sx={{
-                fontSize: 11,
+                fontSize: 13,
                 fontWeight: 600,
                 color: roleLabelColor[role] ?? palette.text.secondary,
                 textTransform: "capitalize",
@@ -81,7 +81,7 @@ export function StoredPrompt({ messages }: { messages: unknown }) {
         <Box
           sx={{
             fontFamily: "monospace",
-            fontSize: 11,
+            fontSize: 13,
             whiteSpace: "pre-wrap",
             wordBreak: "break-all",
             maxHeight: 200,

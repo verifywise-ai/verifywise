@@ -540,6 +540,9 @@ describe("Edit retention modal", () => {
 
   it("confirms before turning on automatic deletion, then sends only the toggle", async () => {
     await open("ai_gateway_spend_logs");
+    expect(
+      screen.getByText("This setting applies to guardrail logs, spend logs and original prompts."),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("switch"));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 

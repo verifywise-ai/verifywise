@@ -408,7 +408,7 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
         <Typography sx={{ fontSize: 13 }}>{t("Delete automatically")}</Typography>
       </Box>
       <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
-        {t("This setting applies to all AI Gateway log types.")}
+        {t("This setting applies to guardrail logs, spend logs and original prompts.")}
       </Typography>
     </>
   );

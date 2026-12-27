@@ -237,7 +237,7 @@ export default function AuditLedger() {
           checked={isEnabled}
           onChange={(e) => handleToggle(e.target.checked)}
           disabled={featureLoading || keptOn}
-          ariaLabel="Audit ledger"
+          ariaLabel={t("Audit ledger")}
         />
       </Box>
 

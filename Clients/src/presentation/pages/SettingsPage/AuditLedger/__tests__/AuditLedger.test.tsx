@@ -18,6 +18,19 @@ vi.mock("../../../../../application/hooks/useFeatureSettings", () => ({
   }),
 }));
 
+let mockTranslate: ((text: string) => string) | null = null;
+vi.mock("../../../../../application/hooks/useTranslation", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../../../application/hooks/useTranslation")>();
+  return {
+    ...actual,
+    useTranslation: () => {
+      const translation = actual.useTranslation();
+      return mockTranslate ? { ...translation, t: mockTranslate } : translation;
+    },
+  };
+});
+
 const mockUpdateFilters = vi.fn();
 const mockHandleChangePage = vi.fn();
 const mockHandleChangeRowsPerPage = vi.fn();
@@ -87,6 +100,7 @@ describe("AuditLedger", () => {
     mockIsSuperAdmin = false;
     mockFeatureLoading = false;
     mockAuditLedgerEnabled = true;
+    mockTranslate = null;
     mockHookState = { ...defaultHookState };
     mockStoreStatus.mockResolvedValue({ enabled: false });
     mockUpdateFeature.mockResolvedValue({});
@@ -96,6 +110,12 @@ describe("AuditLedger", () => {
     renderWithProviders(<AuditLedger />);
     expect(screen.getByText("Audit ledger")).toBeInTheDocument();
     expect(screen.getByText("Tamper-proof audit ledger")).toBeInTheDocument();
+  });
+
+  it("translates the name of the toggle", () => {
+    mockTranslate = (text) => `translated ${text}`;
+    renderWithProviders(<AuditLedger />);
+    expect(screen.getByRole("switch", { name: "translated Audit ledger" })).toBeInTheDocument();
   });
 
   it("shows the disabled message and hides ledger content when disabled", () => {

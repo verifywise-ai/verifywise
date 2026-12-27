@@ -1677,7 +1677,7 @@ export default function AIGatewaySettingsPage() {
         isOpen={pendingGsSave !== null}
         onClose={() => setPendingGsSave(null)}
         title={t("Confirm automatic deletion")}
-        description={t("This setting applies to all AI Gateway log types.")}
+        description={t("This setting applies to guardrail logs, spend logs and original prompts.")}
         onSubmit={() => handleSaveGuardrailSettings(true)}
         submitButtonText={t("Delete records")}
         submitButtonColor={theme.palette.error.main}

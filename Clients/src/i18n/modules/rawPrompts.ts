@@ -69,8 +69,8 @@ export const de: Record<string, string> = {
   "The audit ledger cannot be turned off while original AI Gateway prompts are kept. Switch that store off first.":
     "Das Audit-Ledger lässt sich nicht deaktivieren, solange originale Prompts des AI Gateway aufbewahrt werden. Schalten Sie zuerst diesen Speicher aus.",
   "Open guardrail settings": "Guardrail-Einstellungen öffnen",
-  "This setting applies to all AI Gateway log types.":
-    "Diese Einstellung gilt für alle Protokolltypen des AI Gateway.",
+  "This setting applies to guardrail logs, spend logs and original prompts.":
+    "Diese Einstellung gilt für Guardrail-Protokolle, Ausgabenprotokolle und originale Prompts.",
   "Original prompts older than {days} days are deleted too.":
     "Originale Prompts, die älter als {days} Tage sind, werden ebenfalls gelöscht.",
   "Original prompts older than {days} days will be deleted permanently every day. Deleted prompts cannot be restored.":
@@ -197,8 +197,8 @@ export const fr: Record<string, string> = {
   "The audit ledger cannot be turned off while original AI Gateway prompts are kept. Switch that store off first.":
     "Le registre d'audit ne peut pas être désactivé tant que les prompts originaux de l'AI Gateway sont conservés. Désactivez d'abord ce stockage.",
   "Open guardrail settings": "Ouvrir les réglages des garde-fous",
-  "This setting applies to all AI Gateway log types.":
-    "Ce réglage s'applique à tous les types de journaux de l'AI Gateway.",
+  "This setting applies to guardrail logs, spend logs and original prompts.":
+    "Ce réglage s'applique aux journaux des garde-fous, aux journaux de dépenses et aux prompts originaux.",
   "Original prompts older than {days} days are deleted too.":
     "Les prompts originaux de plus de {days} jours sont également supprimés.",
   "Original prompts older than {days} days will be deleted permanently every day. Deleted prompts cannot be restored.":
@@ -324,8 +324,8 @@ export const es: Record<string, string> = {
   "The audit ledger cannot be turned off while original AI Gateway prompts are kept. Switch that store off first.":
     "El libro de auditoría no se puede desactivar mientras se conserven los prompts originales del AI Gateway. Primero desactive ese almacén.",
   "Open guardrail settings": "Abrir los ajustes de las barreras de protección",
-  "This setting applies to all AI Gateway log types.":
-    "Este ajuste se aplica a todos los tipos de registro del AI Gateway.",
+  "This setting applies to guardrail logs, spend logs and original prompts.":
+    "Este ajuste se aplica a los registros de las barreras de protección, los registros de gasto y los prompts originales.",
   "Original prompts older than {days} days are deleted too.":
     "Los prompts originales de más de {days} días también se eliminan.",
   "Original prompts older than {days} days will be deleted permanently every day. Deleted prompts cannot be restored.":

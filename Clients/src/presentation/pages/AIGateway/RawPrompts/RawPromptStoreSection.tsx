@@ -100,7 +100,8 @@ function StoreCard() {
   };
 
   const renderState = () => {
-    if (store.isLoading || ledger.isLoading) {
+    // Only until there is a setting: reading it again must not flash the card.
+    if (store.isLoading || (ledger.isLoading && !ledger.settings)) {
       return <CustomizableSkeleton variant="rectangular" height={34} />;
     }
     if (store.isError || !store.data) {

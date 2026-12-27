@@ -6,11 +6,11 @@ vi.mock("../../../../application/hooks/useAuth", () => ({
   useAuth: () => ({ userRoleName: authState.role }),
 }));
 
-const ledger = vi.hoisted(() => ({ on: true, refetch: vi.fn() }));
+const ledger = vi.hoisted(() => ({ on: true, loading: false, refetch: vi.fn() }));
 vi.mock("../../../../application/hooks/useFeatureSettings", () => ({
   useFeatureSettings: () => ({
     settings: { audit_ledger_enabled: ledger.on },
-    isLoading: false,
+    isLoading: ledger.loading,
     refetch: ledger.refetch,
   }),
 }));
@@ -66,6 +66,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   authState.role = "Admin";
   ledger.on = true;
+  ledger.loading = false;
   mockPut.mockResolvedValue({ data: {} });
   answer({});
 });
@@ -192,6 +193,20 @@ describe("RawPromptStoreSection", () => {
     expect(screen.queryByText("Gateway English text")).not.toBeInTheDocument();
     await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(2));
     expect(ledger.refetch).toHaveBeenCalled();
+  });
+
+  it("keeps the switch on screen while a failed save reads the settings again", async () => {
+    // As the real hook does: loading again, with the last setting still there.
+    ledger.refetch.mockImplementationOnce(() => {
+      ledger.loading = true;
+      return new Promise(() => {});
+    });
+    mockPut.mockRejectedValue(failure(409, "audit_ledger_off"));
+    renderWithProviders(<RawPromptStoreSection />);
+    await confirmSwitchOn();
+    // The confirmation stays open until the reading ends, and hides the card from roles.
+    expect(await screen.findByText(SWITCH_ERRORS.audit_ledger_off)).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: LABEL, hidden: true })).toBeInTheDocument();
   });
 
   it("shows the true state after a time-out that was saved anyway", async () => {
