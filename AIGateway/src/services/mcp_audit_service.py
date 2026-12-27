@@ -9,7 +9,7 @@ from typing import Optional
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from database.db import get_db
-from utils.agent_run_id import storable_run_id
+from utils.agent_run_id import storable_run_id, storable_tool_name
 
 logger = logging.getLogger("uvicorn")
 
@@ -57,6 +57,8 @@ async def log_tool_call(
     agent_run_id is the run the call is grouped under; the session id when omitted.
     """
     session_id = storable_run_id(session_id)
+    tool_use_id = storable_run_id(tool_use_id)
+    tool_name = storable_tool_name(tool_name)
     agent_run_id = storable_run_id(agent_run_id) or session_id
     try:
         # Truncate result_summary to 500 chars
@@ -146,6 +148,9 @@ async def update_tool_result(
     stores result_response (JSON null when it is None), appends outcome_event.
     Returns: "ok" | "no_match" | "forbidden" | "sealed" (the row is sealed
     and can no longer change) | "error". Fire-and-forget safe."""
+    # As log_tool_call stored them, or the result would not find its call.
+    session_id = storable_run_id(session_id)
+    tool_use_id = storable_run_id(tool_use_id)
     try:
         async with get_db() as db:
             row = (await db.execute(

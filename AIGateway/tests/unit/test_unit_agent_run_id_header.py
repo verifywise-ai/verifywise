@@ -5,7 +5,8 @@ import hashlib
 import pytest
 from starlette.requests import Request
 
-from utils.agent_run_id import extract_run_id, storable_run_id
+from services import mcp_audit_service
+from utils.agent_run_id import extract_run_id, storable_run_id, storable_tool_name
 
 
 def _request(**headers):
@@ -46,3 +47,39 @@ def test_an_id_postgres_could_refuse_is_stored_as_its_digest(value):
 
 def test_a_long_header_is_shortened():
     assert len(extract_run_id(_request(x_session_id="x" * 5000))) == 64
+
+
+@pytest.mark.parametrize(
+    "name, stored",
+    [("Bash", "Bash"), ("x" * 255, "x" * 255), ("x" * 256, "x" * 255), ("a\x00b", "a\ufffdb")],
+)
+def test_a_tool_name_is_stored_so_that_it_fits(name, stored):
+    assert storable_tool_name(name) == stored
+
+
+async def test_a_call_and_its_result_use_the_same_stored_ids(monkeypatch):
+    executed = []
+
+    class Db:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def execute(self, _sql, params):
+            executed.append(params)
+            raise RuntimeError("stop after the first statement")
+
+    monkeypatch.setattr(mcp_audit_service, "get_db", Db)
+    ids = {"organization_id": 1, "agent_key_id": 1, "session_id": "s" * 200, "tool_use_id": "a\x00b"}
+    await mcp_audit_service.log_tool_call(
+        server_id=None, tool_name="t" * 300, arguments={}, result_status="success",
+        result_summary="", is_error=False, latency_ms=1, **ids,
+    )
+    await mcp_audit_service.update_tool_result(result_response=None, result_truncated=False, outcome_event={}, **ids)
+
+    logged, updated = executed
+    assert len(logged["session_id"]) == len(logged["tool_use_id"]) == 64
+    assert len(logged["tool_name"]) == 255
+    assert (logged["session_id"], logged["tool_use_id"]) == (updated["session_id"], updated["tool_use_id"])
