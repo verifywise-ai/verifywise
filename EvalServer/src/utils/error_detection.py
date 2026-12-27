@@ -386,8 +386,24 @@ _WEAK_LABEL_VALUE = re.compile(
     r"(?i)" + _LABEL_START + r"(key|token)([\"']?\s*[:=]\s*[\"']?)(" + _TOKEN + r"{12,})"
 )
 _PREFIXED_SECRETS = [
+    # A JWT: three to five parts, the first of them a JSON object. GitHub's installation
+    # tokens can be one behind "ghs_<number>_", so this comes before their own pattern.
+    # The lookbehind and the possessive repeats keep the search linear.
+    re.compile(
+        r"(?<![A-Za-z0-9_-])(?:ghs_[0-9]{1,20}_)?eyJ[A-Za-z0-9_-]{10,}+(?:\.[A-Za-z0-9_-]{10,}+){2,4}"
+    ),
     re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{8,}"),
-    re.compile(r"\b(?:hf|gsk|xox[bpas]|ghp|gho|github_pat)_[A-Za-z0-9_]{10,}"),
+    re.compile(r"\b(?:hf|gsk|gh[pousr]|github_pat)_[A-Za-z0-9_]{10,}"),
+    # Slack: xoxb-, xoxp-, xoxe-, also xoxe.xoxp-, and the app token xapp-1-
+    re.compile(r"\b(?:(?:xoxe\.)?xox[abceprs][-_]|xapp-[0-9]-)[A-Za-z0-9_-]{10,}"),
+    # GitLab, whose newer tokens end in a dotted version and checksum
+    re.compile(r"\bglpat-[A-Za-z0-9_-]{16,}(?:\.[0-9a-z]{2}\.[0-9a-z]{7,})?"),
+    # Stripe. sk_test_mode_enabled is a name, not a key.
+    re.compile(r"\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}"),
+    re.compile(r"\bwhsec_[A-Za-z0-9+/]{16,}={0,2}"),
+    # SendGrid: the first part always has 22 characters, which keeps names in code out
+    re.compile(r"\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{16,}"),
+    re.compile(r"\bnpm_[A-Za-z0-9]{30,}"),
     re.compile(r"\bAIza[0-9A-Za-z_-]{10,}"),
     re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
     re.compile(r"\bxai-[A-Za-z0-9]{8,}"),

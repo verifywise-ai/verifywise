@@ -6,6 +6,7 @@ import json
 import multiprocessing
 import os
 import re
+import sys
 import threading
 import time
 import weakref
@@ -15,9 +16,13 @@ from unittest.mock import AsyncMock
 import pytest
 
 from services import log_redaction as lr
+from services import tenant_proxy
 from services.log_redaction import NOT_REDACTED
 from services.log_redaction import ensure_started as real_ensure_started
 from services.worker_pool import serve, start_worker
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from credential_samples import NEAR_MISSES, ORDINARY, PREFIXED  # noqa: E402
 
 ORG = 7
 SETTINGS = {"pii_replacement_format": "<ENTITY_TYPE>", "content_filter_replacement": "[REDACTED]"}
@@ -1491,6 +1496,48 @@ def test_text_made_to_be_slow_is_not(without_model, text, before):
     began = time.process_time()
     lr._secret_spans((before + text * (200_000 // len(text) + 1))[:200_000], placeholders)
     assert time.process_time() - began < 3  # each under 0.5 s
+
+
+@pytest.mark.parametrize("text", NEAR_MISSES)
+def test_near_misses_of_the_known_prefixes_are_not_slow(without_model, text):
+    placeholders = lr._placeholders(frozenset({"PERSON"}), ("<ENTITY_TYPE>", "[redacted]"))
+    began = time.process_time()
+    lr._secret_spans((text * (200_000 // len(text) + 1))[:200_000], placeholders)
+    assert time.process_time() - began < 3
+
+
+@pytest.mark.parametrize("secret", PREFIXED.values(), ids=PREFIXED)
+def test_a_secret_with_a_known_prefix_goes_whole(without_model, secret):
+    without_model["Miller"] = "PERSON"
+    for before, after in (("Please use ", " for it"), ("It stopped with ", "."), ("", ""), ("a\n", "\nb"), ("Miller, ", "!")):
+        assert _redact(before + secret + after) == f"{before}[redacted]{after}".replace("Miller", "<PERSON>")
+    for text in ("Use {} now", "first\n{}\nlast", 'say "{}"'):
+        for document in ({"note": text, "n": 3}, {"in": json.dumps({"note": text})}, [text]):
+            document = json.dumps(document)
+            # "xoxe." is the same in every token: only what follows it is secret.
+            redacted = _redact(document.replace("{}", secret)).replace("xoxe.[redacted]", "[redacted]")
+            assert redacted == document.replace("{}", "[redacted]")
+
+
+@pytest.mark.parametrize("secret", PREFIXED.values(), ids=PREFIXED)
+def test_the_cut_of_a_long_text_leaves_no_part_of_a_secret(without_model, secret):
+    limit = tenant_proxy.MAX_LOG_TEXT_LENGTH
+    head = int(limit * 0.8)
+    tail = limit - head - 60
+    for offset in (1, 8, len(secret) // 2, len(secret) - 1, len(secret)):
+        for text in (
+            ("x " * limit)[: head - offset - 1] + " " + secret + " y" * limit,
+            "x " * limit + secret + (" y" * limit)[: tail - offset],
+        ):
+            logged = tenant_proxy._truncate_log_text(_redact(text), limit, ([], SETTINGS))
+            assert len(logged) <= limit
+            assert not re.search(r"[^xy .\[\]()]", re.sub(r"\[redacted\]|truncated \d+ chars", "", logged)), logged
+
+
+@pytest.mark.parametrize("text", ORDINARY)
+def test_ordinary_words_versions_file_names_and_code_stay(without_model, text):
+    assert _redact(text) == text
+    assert _redact(json.dumps({"note": text})) == json.dumps({"note": text})
 
 
 def test_a_plain_key_in_json_that_an_own_rule_matches_goes(jane):
