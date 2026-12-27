@@ -55,6 +55,16 @@ events timeline, viewable in the Activity drawer.
    Result capture is best-effort: if the gateway is unreachable the tool still
    runs and the invocation simply shows "no result captured". It never blocks.
 
+   To log which work an agent hands to a sub-agent, add `Agent|Task` to both matchers. The run in
+   VerifyWise then shows the message to the sub-agent and its answer. Two things to know first:
+   - These calls are checked like any other. Guardrails that apply to all tools scan the message, and
+     a key whose tool lists apply to native calls denies `Agent` and `Task` unless the list has them.
+   - The answer is logged only when the agent waits for it. For a sub-agent in the background, the log
+     has the message and that it started.
+
+   The calls a sub-agent makes are logged with its name without this change, once this version of the
+   script is in place.
+
 ## Behavior
 
 | Situation | Result |

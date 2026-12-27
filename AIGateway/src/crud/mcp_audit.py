@@ -375,7 +375,8 @@ async def get_audit_log_by_id(org_id: int, log_id: int) -> dict | None:
                 SELECT al.id, al.agent_key_id, al.server_id, al.tool_name, al.arguments,
                        al.result_status, al.result_summary, al.is_error, al.latency_ms,
                        al.session_id, al.tool_use_id, al.result_response, al.result_truncated,
-                       al.events, al.created_at,
+                       al.events, al.created_at, al.agent_run_path AS agent_path,
+                       al.metadata->>'called_agent' AS called_agent,
                        al.matched_rule_id, al.matched_rule_name,
                        ak.name AS agent_key_name
                 FROM ai_gateway_mcp_audit_logs al

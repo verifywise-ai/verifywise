@@ -52,6 +52,7 @@ from services.llm_service import chat_completion, embedding, is_provider_timeout
 from services.log_redaction import PendingRedaction
 from services.prompt_errors import PromptRoute
 from services.prompt_log import NOTHING_LOGGED, PromptLog
+from utils.agent_path import extract_agent_path
 from utils.agent_run_id import extract_run_id
 from utils.error_text import error_for_log
 from utils.vertex import VertexRequestError, check_embedding_input, check_messages
@@ -277,7 +278,7 @@ async def _release_call(organization_id: int, estimated_cost: float) -> None:
 
 async def _settle_cancelled(
     estimated_cost: float, start_time: float, org_id: int, vk: dict, endpoint: dict,
-    agent_run_id: Optional[str] = None, log: PromptLog = NOTHING_LOGGED,
+    agent_run_id: Optional[str] = None, agent_run_path: Optional[str] = None, log: PromptLog = NOTHING_LOGGED,
 ) -> None:
     """Settle a call cancelled while it waited for the provider (the client
     went away, the server is stopping). The request was sent and the provider
@@ -293,7 +294,7 @@ async def _settle_cancelled(
         total_tokens=0, cost_usd=estimated_cost,
         latency_ms=int((time.time() - start_time) * 1000),
         metadata=_spend_metadata(vk, {"client_aborted": True, "cost_estimated": True}, log),
-        agent_run_id=agent_run_id,
+        agent_run_id=agent_run_id, agent_run_path=agent_run_path,
         request_messages=log.request_messages,
     ))
 
@@ -394,6 +395,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
     vk["call_tags"] = _call_tags(vk, body)
     org_id = vk["organization_id"]
     agent_run_id = extract_run_id(request)
+    agent_run_path = extract_agent_path(request)
     endpoint_slug = body.model  # "model" field is the endpoint slug
 
     # Conversation capture is gated on org-level guardrail settings, not the
@@ -503,7 +505,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
             metadata=_spend_metadata(
                 vk, {"cache_hit": True, "original_cost_usd": float(cache_hit.get("cost_usd", 0))}, log,
             ),
-            agent_run_id=agent_run_id,
+            agent_run_id=agent_run_id, agent_run_path=agent_run_path,
             request_messages=log.request_messages,
             response_text=cache_resp_text,
         )
@@ -517,7 +519,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
     if body.stream:
         return await _handle_stream(
             org_id, vk, endpoint, final_messages, kwargs, estimated_cost, start_time,
-            agent_run_id=agent_run_id, log=log,
+            agent_run_id=agent_run_id, agent_run_path=agent_run_path, log=log,
             capture_response=capture_response,
         )
 
@@ -525,7 +527,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
         org_id, vk, endpoint, final_messages, kwargs, estimated_cost, start_time,
         _prompt_hash=prompt_hash,
         _scanned_messages=scanned_messages if prompt_hash else None,
-        agent_run_id=agent_run_id, log=log,
+        agent_run_id=agent_run_id, agent_run_path=agent_run_path, log=log,
         capture_response=capture_response,
     )
 
@@ -537,7 +539,7 @@ async def _handle_completion(
     _depth: int = 0,
     _prompt_hash: Optional[str] = None,
     _scanned_messages: Optional[list[dict]] = None,
-    agent_run_id: Optional[str] = None,
+    agent_run_id: Optional[str] = None, agent_run_path: Optional[str] = None,
     log: PromptLog = NOTHING_LOGGED,
     capture_response: bool = False,
 ):
@@ -573,7 +575,7 @@ async def _handle_completion(
             cost_usd=cost,
             latency_ms=latency_ms,
             metadata=_spend_metadata(vk, log=log),
-            agent_run_id=agent_run_id,
+            agent_run_id=agent_run_id, agent_run_path=agent_run_path,
             request_messages=log.request_messages,
             response_text=resp_text,
         )
@@ -619,7 +621,7 @@ async def _handle_completion(
             total_tokens=0, cost_usd=failed_cost, latency_ms=latency_ms,
             status_code=504 if timed_out else 500,
             metadata=_spend_metadata(vk, failed_metadata, log),
-            agent_run_id=agent_run_id,
+            agent_run_id=agent_run_id, agent_run_path=agent_run_path,
         )
 
         # Fallback — don't cache fallback responses against original endpoint
@@ -630,7 +632,7 @@ async def _handle_completion(
                 return await _handle_completion(
                     org_id, vk, fallback, messages, kwargs, 0, time.time(), _depth + 1,
                     _prompt_hash=None, _scanned_messages=None,
-                    agent_run_id=agent_run_id, log=log,
+                    agent_run_id=agent_run_id, agent_run_path=agent_run_path, log=log,
                     capture_response=capture_response,
                 )
 
@@ -646,7 +648,7 @@ async def _handle_completion(
         if not answered:
             await _settle_cancelled(
                 estimated_cost, start_time, org_id, vk, endpoint,
-                agent_run_id=agent_run_id, log=log,
+                agent_run_id=agent_run_id, agent_run_path=agent_run_path, log=log,
             )
         raise
 
@@ -678,7 +680,7 @@ async def _handle_stream(
     org_id: int, vk: dict, endpoint: dict,
     messages: list[dict], kwargs: dict,
     estimated_cost: float, start_time: float,
-    agent_run_id: Optional[str] = None,
+    agent_run_id: Optional[str] = None, agent_run_path: Optional[str] = None,
     log: PromptLog = NOTHING_LOGGED,
     capture_response: bool = False,
 ):
@@ -727,7 +729,7 @@ async def _handle_stream(
             total_tokens=total_prompt + total_completion,
             cost_usd=total_cost, latency_ms=latency_ms,
             metadata=metadata,
-            agent_run_id=agent_run_id,
+            agent_run_id=agent_run_id, agent_run_path=agent_run_path,
             request_messages=log.request_messages,
             response_text=_response_text({
                 "content": "".join(acc) or None,
@@ -748,7 +750,7 @@ async def _handle_stream(
                 total_tokens=0, cost_usd=0.0,
                 latency_ms=int((time.time() - start_time) * 1000),
                 metadata=_spend_metadata(vk, {"client_aborted": True}, log),
-                agent_run_id=agent_run_id,
+                agent_run_id=agent_run_id, agent_run_path=agent_run_path,
                 request_messages=log.request_messages,
             ))
 
@@ -958,6 +960,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
     vk["call_tags"] = _call_tags(vk, body)
     org_id = vk["organization_id"]
     agent_run_id = extract_run_id(request)
+    agent_run_path = extract_agent_path(request)
     endpoint_slug = body.model
 
     try:
@@ -1023,7 +1026,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
             total_tokens=usage.get("total_tokens", 0),
             cost_usd=cost, latency_ms=latency_ms,
             metadata=_spend_metadata(vk),
-            agent_run_id=agent_run_id,
+            agent_run_id=agent_run_id, agent_run_path=agent_run_path,
         )
 
         return JSONResponse(content=openai_body)
@@ -1040,7 +1043,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
             total_tokens=0, cost_usd=failed_cost, latency_ms=latency_ms,
             status_code=504 if timed_out else 500,
             metadata=_spend_metadata(vk, failed_metadata),
-            agent_run_id=agent_run_id,
+            agent_run_id=agent_run_id, agent_run_path=agent_run_path,
         )
         about = error_for_log(
             e, await prompt_text_hidden(org_id), organization_id=org_id, endpoint_id=endpoint["id"],
@@ -1053,7 +1056,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
     except BaseException:
         # Cancelled while waiting for the provider.
         if not answered:
-            await _settle_cancelled(estimated_cost, start_time, org_id, vk, endpoint, agent_run_id=agent_run_id)
+            await _settle_cancelled(estimated_cost, start_time, org_id, vk, endpoint, agent_run_id=agent_run_id, agent_run_path=agent_run_path)
         raise
 
 

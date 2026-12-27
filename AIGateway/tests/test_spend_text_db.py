@@ -1197,3 +1197,27 @@ async def test_the_approver_sees_marks_and_masks_in_one_text(http, way):
         arguments = json.loads(call % ("q", ""))
         assert (await http.proxied(arguments))["error"]["code"] == -32001  # half a pair in a value stops before the route
         assert await http.requests() == [{"q": shown}]
+
+
+async def test_a_run_shows_its_agents_and_the_answer_of_the_one_that_was_called(db, call):
+    org = call["organization_id"]
+    row = dict(organization_id=org, agent_key_id=None, server_id=None, arguments={"prompt": "find it"},
+               result_status="success", result_summary=None, is_error=False, latency_ms=1, session_id="run-a")
+    await proxy_service.log_spend(**{**call, "agent_run_id": "run-a", "agent_run_path": "planner"})
+    audit_id = await mcp_audit_service.log_tool_call(
+        **row, tool_name="Agent", tool_use_id="u1", agent_run_path="planner", metadata={"called_agent": "Explore"},
+    )
+    await mcp_audit_service.log_tool_call(**row, tool_name="Grep", tool_use_id="u2", agent_run_path="planner/Explore:a1")
+    await db.execute(text(
+        "UPDATE ai_gateway_mcp_audit_logs SET result_response = '{\"content\": \"found\"}' WHERE organization_id = :org"
+    ), {"org": org})
+
+    entries = {e["model"]: e for e in (await mcp_runs.get_run(org, "run-a"))["entries"]}
+    shown = {name: (e["agent_path"], e["called_agent"], e["answer"]) for name, e in entries.items()}
+    assert shown == {
+        "gpt-4o": ("planner", None, None),
+        "Agent": ("planner", "Explore", {"content": "found"}),
+        "Grep": ("planner/Explore:a1", None, None),
+    }
+    detail = await mcp_audit.get_audit_log_by_id(org, audit_id)
+    assert (detail["agent_path"], detail["called_agent"]) == ("planner", "Explore")

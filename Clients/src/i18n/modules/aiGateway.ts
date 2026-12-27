@@ -673,6 +673,12 @@ export const de: Record<string, string> = {
   "Showing the most recent 50 runs.": "Die neuesten 50 Läufe werden angezeigt.",
   "Reconstruct a full agent turn: the model calls (the conversation) and tool calls (the actions) correlated into one run.":
     "Setzen Sie eine vollständige Agentenrunde zusammen: die Modellaufrufe (das Gespräch) und die Tool-Aufrufe (die Aktionen) zu einem Lauf verknüpft.",
+  "Agent call": "Agentenaufruf",
+  "Made by {agent}": "Ausgeführt von {agent}",
+  "Message to {agent}": "Nachricht an {agent}",
+  "Calls the agent {agent}": "Ruft den Agenten {agent} auf",
+  "The agent ran in the background, so its answer is not in the log.":
+    "Der Agent lief im Hintergrund, daher steht seine Antwort nicht im Protokoll.",
   "Only Admins can see the prompt and response.":
     "Nur Admins können den Prompt und die Antwort sehen.",
   "Runs appear when an agent sends the same run id (header":
@@ -1643,6 +1649,12 @@ export const fr: Record<string, string> = {
   "Showing the most recent 50 runs.": "Affichage des 50 exécutions les plus récentes.",
   "Reconstruct a full agent turn: the model calls (the conversation) and tool calls (the actions) correlated into one run.":
     "Reconstituez un tour complet de l'agent : les appels de modèle (la conversation) et les appels d'outil (les actions) regroupés en une seule exécution.",
+  "Agent call": "Appel d'agent",
+  "Made by {agent}": "Effectué par {agent}",
+  "Message to {agent}": "Message à {agent}",
+  "Calls the agent {agent}": "Appelle l'agent {agent}",
+  "The agent ran in the background, so its answer is not in the log.":
+    "L'agent a travaillé en arrière-plan : sa réponse ne figure pas dans le journal.",
   "Only Admins can see the prompt and response.":
     "Seuls les administrateurs peuvent voir le prompt et la réponse.",
   "Runs appear when an agent sends the same run id (header":
@@ -2612,6 +2624,12 @@ export const es: Record<string, string> = {
   "Showing the most recent 50 runs.": "Mostrando las 50 ejecuciones más recientes.",
   "Reconstruct a full agent turn: the model calls (the conversation) and tool calls (the actions) correlated into one run.":
     "Reconstruye un turno completo del agente: las llamadas al modelo (la conversación) y las llamadas a herramientas (las acciones) agrupadas en una sola ejecución.",
+  "Agent call": "Llamada a un agente",
+  "Made by {agent}": "Realizada por {agent}",
+  "Message to {agent}": "Mensaje para {agent}",
+  "Calls the agent {agent}": "Llama al agente {agent}",
+  "The agent ran in the background, so its answer is not in the log.":
+    "El agente trabajó en segundo plano, por lo que su respuesta no está en el registro.",
   "Only Admins can see the prompt and response.":
     "Solo los administradores pueden ver el prompt y la respuesta.",
   "Runs appear when an agent sends the same run id (header":

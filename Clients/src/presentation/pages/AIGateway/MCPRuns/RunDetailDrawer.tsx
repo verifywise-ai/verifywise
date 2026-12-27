@@ -10,6 +10,9 @@ import { radiusPx } from "../../../themes/palette";
 import CustomizableSkeleton from "../../../components/Skeletons";
 import { StoredPrompt } from "../StoredPrompt";
 import { displayFormattedTime } from "../../../tools/isoDateToString";
+import { useTranslation } from "../../../../application/hooks/useTranslation";
+import { fill } from "../../../../i18n/fill";
+import { agentAnswer, agentMessage, formatAgentPath, startedInBackground } from "../agentPath";
 
 interface RunEntry {
   kind: "model" | "tool";
@@ -21,6 +24,11 @@ interface RunEntry {
   latency_ms: number | null;
   request_messages: any;
   response_text: string | null;
+  /** The agents from the first to the one that made the call, when the client says. */
+  agent_path?: string | null;
+  /** Set when the call hands work to another agent, with what that agent returned. */
+  called_agent?: string | null;
+  answer?: unknown;
 }
 
 interface RunDetailDrawerProps {
@@ -29,6 +37,7 @@ interface RunDetailDrawerProps {
 }
 
 export default function RunDetailDrawer({ runId, onClose }: RunDetailDrawerProps) {
+  const { t: tr } = useTranslation();
   const [entries, setEntries] = useState<RunEntry[]>([]);
   // The gateway leaves out the prompts and responses of model calls for
   // anyone but an Admin, and says so.
@@ -93,7 +102,9 @@ export default function RunDetailDrawer({ runId, onClose }: RunDetailDrawerProps
             >
               <Stack direction="row" alignItems="center" sx={{ gap: "8px", mb: "6px" }}>
                 <Chip
-                  label={e.kind === "model" ? "Model call" : "Tool call"}
+                  label={
+                    e.kind === "model" ? "Model call" : e.called_agent ? "Agent call" : "Tool call"
+                  }
                   variant={e.kind === "model" ? "success" : "info"}
                   uppercase={false}
                 />
@@ -102,6 +113,15 @@ export default function RunDetailDrawer({ runId, onClose }: RunDetailDrawerProps
                   {e.model}
                 </Typography>
               </Stack>
+              {e.agent_path && (
+                <Typography
+                  variant="caption"
+                  translate="no"
+                  sx={{ display: "block", mb: "6px", overflowWrap: "anywhere" }}
+                >
+                  {fill(tr("Made by {agent}"), { agent: formatAgentPath(e.agent_path) })}
+                </Typography>
+              )}
               {e.kind === "model" && bodiesHidden ? (
                 <Typography variant="caption" color="text.secondary">
                   Only Admins can see the prompt and response.
@@ -125,6 +145,28 @@ export default function RunDetailDrawer({ runId, onClose }: RunDetailDrawerProps
                   <Box component="pre" sx={codeBlockSx}>
                     {e.response_text ?? "(no content captured)"}
                   </Box>
+                </>
+              ) : e.called_agent ? (
+                <>
+                  <Typography variant="caption" color="text.secondary" translate="no">
+                    {fill(tr("Message to {agent}"), { agent: e.called_agent })}
+                  </Typography>
+                  <Box component="pre" sx={codeBlockSx}>
+                    {agentMessage(e.request_messages) ?? "(no content captured)"}
+                  </Box>
+                  <Divider sx={{ my: "6px" }} />
+                  <Typography variant="caption" color="text.secondary">
+                    Response
+                  </Typography>
+                  {startedInBackground(e.answer) ? (
+                    <Typography variant="body2">
+                      The agent ran in the background, so its answer is not in the log.
+                    </Typography>
+                  ) : (
+                    <Box component="pre" sx={codeBlockSx}>
+                      {agentAnswer(e.answer) ?? "(no content captured)"}
+                    </Box>
+                  )}
                 </>
               ) : (
                 <Box component="pre" sx={codeBlockSx}>

@@ -73,3 +73,12 @@ async def test_existing_claude_code_shapes_are_unchanged(result_fakes):
 
     await _report("Edit", {"success": False})
     assert _outcome(result_fakes) == "failed"
+
+
+async def test_an_agent_that_works_in_the_background_has_only_started(result_fakes):
+    for tool_name in ("Agent", "Task"):
+        await _report(tool_name, {"status": "async_launched", "agentId": "a1"})
+        assert _outcome(result_fakes) == "started"
+
+    await _report("Agent", {"status": "completed", "content": [{"type": "text", "text": "done"}]})
+    assert _outcome(result_fakes) == "completed"

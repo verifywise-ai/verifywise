@@ -89,7 +89,18 @@ export const mcpRunsContent: ArticleContent = {
       items: [
         { bold: 'Model call', text: 'Shows the prompt sent and the response received, plus the model used and timing. Only Admins see the prompt and response, because they can hold personal or confidential data; other roles see a note in their place.' },
         { bold: 'Tool call', text: 'Shows the tool name and its arguments. Open the call in Activity to see its result summary.' },
+        { bold: 'Agent call', text: 'A tool call that hands work to another agent. Shows the message to that agent and its answer. The answer of an agent that works in the background is not in the log.' },
       ],
+    },
+    {
+      type: 'paragraph',
+      text: 'When the client says which agent made a call, the entry shows it, for example "Made by planner > researcher". The names come from the client, so use them to follow a run and not as proof of identity. An entry without this line was made by the main agent, or by a client that does not send agent names. See [[Connect your agent]](developers/connect-your-agent) and [[Connect Python agents]](developers/connect-python-agents) for the setup.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: 'What is not covered',
+      text: 'VerifyWise logs calls between agents that go through the hook script, the Python package or the hook API. It does not proxy the Agent2Agent (A2A) protocol, and there are no rules yet about which agent may call which.',
     },
     {
       type: 'heading',

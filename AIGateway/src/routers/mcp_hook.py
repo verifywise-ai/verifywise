@@ -58,6 +58,7 @@ from services.mcp_monitor import (
     outcome_events,
 )
 from services.mcp_proxy_service import extract_agent_key, enforce_mcp_rate_limits, tool_acl_violation
+from utils.agent_path import AGENT_TOOLS, called_agent, hook_agent_path
 from utils.agent_run_id import UNKNOWN_TOOL, shown_tool_name
 from utils.mcp_arguments import hash_arguments
 from utils.pg_text import distinct_names, error_name, storable_text, text_as_sent
@@ -273,6 +274,9 @@ async def mcp_hook(request: Request):
         session_id = session_id if isinstance(session_id, str) else None
         tool_use_id = tool_use_id if isinstance(tool_use_id, str) else None
 
+    # For the log only. Fields that cannot be read are left out, never a deny.
+    agent_path, to_agent = hook_agent_path(body), called_agent(body, tool_name, arguments)
+
     async def _write_row(
         status: str,
         summary: str,
@@ -299,6 +303,8 @@ async def mcp_hook(request: Request):
             is_error=is_error,
             latency_ms=int((time.time() - start_time) * 1000),
             session_id=session_id,
+            agent_run_path=agent_path,
+            metadata={"called_agent": to_agent} if to_agent else None,
             tool_use_id=tool_use_id,
             events=events,
             matched_rule_id=matched_rule_id,
@@ -637,6 +643,9 @@ async def mcp_hook_result(request: Request):
         outcome = {"type": "failed", "at": now}
     elif tool_name == "Bash" and isinstance(tool_response, dict) and tool_response.get("interrupted"):
         outcome = {"type": "interrupted", "at": now}
+    elif tool_name in AGENT_TOOLS and isinstance(tool_response, dict) and tool_response.get("status") == "async_launched":
+        # It works in the background: this is no answer, and none will follow.
+        outcome = {"type": "started", "at": now}
     elif tool_name in ("Write", "Edit") and isinstance(tool_response, dict) and tool_response.get("success") is False:
         outcome = {"type": "failed", "at": now}
     else:

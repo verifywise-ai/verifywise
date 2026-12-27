@@ -57,6 +57,22 @@ def _request(body):
 VALID_HOOK = {"tool_name": "Bash", "arguments": {"command": "ls"}, "session_id": "s", "tool_use_id": "u"}
 
 
+@pytest.mark.parametrize("fields, path, metadata", [
+    ({}, None, None),
+    ({"agent_id": "a1", "agent_type": "Explore"}, "Explore:a1", None),
+    ({"agent_path": "planner/researcher"}, "planner/researcher", None),
+    ({"called_agent": "researcher"}, None, {"called_agent": "researcher"}),
+    ({"tool_name": "Agent", "arguments": {"prompt": "find it", "subagent_type": "Explore"}}, None, {"called_agent": "Explore"}),
+    ({"agent_id": 5, "agent_type": ["x"], "agent_path": {}, "called_agent": 5}, None, None),
+])
+async def test_the_agents_of_a_call_are_logged_and_decide_nothing(fakes, fields, path, metadata):
+    response = await hook_router.mcp_hook(_request({**VALID_HOOK, **fields}))
+
+    assert json.loads(response.body)["decision"] == "allow"
+    logged = fakes.audit.await_args.kwargs
+    assert (logged["agent_run_path"], logged["metadata"]) == (path, metadata)
+
+
 @pytest.mark.parametrize(
     "change",
     [
