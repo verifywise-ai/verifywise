@@ -56,5 +56,5 @@ The helpers in `changeHistory.base.utils.ts` also append each entry to the audit
 ## What is not recorded
 
 - Demo data (`recordHistory: false`, and the seeders).
-- Task assignees, and links held in their own link tables, such as task links. A link stored in a tracked field (vendor use cases, a model risk's model) and evidence added to or removed from a model are recorded.
+- Task assignees and task links.
 - Internal stamps, such as `last_updated`, evidence freshness flags and reminder dates.
