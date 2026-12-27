@@ -1,4 +1,7 @@
 jest.setTimeout(60000);
+// Saving a Jira Assets connection encrypts the API token, and
+// tools/createSecureValue reads the algorithm when it loads.
+process.env.ENCRYPTION_ALGORITHM ??= "aes-256-cbc";
 
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
@@ -27,6 +30,20 @@ import { getFieldLabel } from "../../utils/changeHistory.base.utils";
 import { archiveRiskQuery, archiveRisksInBulkQuery } from "../../utils/risk.utils";
 import { SYSTEM_RISK_VIEWER } from "../../utils/riskVisibility.utils";
 import { recordDatasetCreation } from "../../utils/datasetChangeHistory.utils";
+import { JiraAssetsClient } from "../../extensions/jira-assets/jira.client";
+import {
+  importObjects,
+  runJiraSync,
+  saveConfig,
+} from "../../extensions/jira-assets/jiraAssets.service";
+import { jiraAssetsSyncProvider } from "../../extensions/jira-assets/jiraAssets.syncProvider";
+import { claimRun, createRunContext } from "../../extensions/sync-engine/claim";
+import { RunSupersededError } from "../../extensions/sync-engine/errors";
+import { registerSyncProvider } from "../../extensions/sync-engine/registry";
+import { insertClassificationRunQuery } from "../../utils/euAiActClassification.utils";
+import { ensureEuAiActOrganizationFrameworkQuery } from "../../utils/euAiActOrganization.utils";
+import { deletePolicyByIdQuery } from "../../utils/policyManager.utils";
+import { deleteProjectWithSideEffects } from "../../utils/projectDeletion.utils";
 
 /** Writes that used to leave no change history: each one names who asked for it. */
 
@@ -851,6 +868,330 @@ describe("change history gaps", () => {
           rows.every((r) => r.action === "created" && r.changed_by_user_id === requester),
         ).toBe(true);
       }
+    });
+  });
+
+  describe("use cases from Jira and intake, and deletes without a user", () => {
+    const useCase = (id: number) => historyOf("use_case_change_history", "use_case_id", id);
+    const updates = async (id: number) =>
+      (await useCase(id)).filter((row) => row.action === "updated");
+    const titleOf = async (id: number) =>
+      (
+        await sequelize.query<{ project_title: string }>(
+          `SELECT project_title FROM projects WHERE id = :id`,
+          { replacements: { id }, type: QueryTypes.SELECT },
+        )
+      )[0].project_title;
+
+    describe("Jira Assets", () => {
+      const TYPE = "42";
+      const jiraObject = (id: string, label: string) => ({
+        id,
+        objectKey: `AI-${id}`,
+        label,
+        objectType: { id: TYPE, name: "AI System" },
+        attributes: [],
+        created: "2026-01-01",
+        updated: "2026-01-02",
+      });
+      /** What Jira returns from a walk; `during` runs before it answers. */
+      const jiraReturns = (
+        objects: ReturnType<typeof jiraObject>[],
+        during: () => Promise<unknown> = async () => undefined,
+      ) =>
+        jest.spyOn(JiraAssetsClient.prototype, "getAllObjects").mockImplementation(async () => {
+          await during();
+          return { objects, complete: true } as any;
+        });
+      const startRun = async (kind: "manual" | "scheduled") =>
+        createRunContext(
+          jiraAssetsSyncProvider,
+          await claimRun("jira-assets", orgId, kind, kind === "manual" ? requester : null),
+          null,
+        );
+      const sync = async (kind: "manual" | "scheduled" = "manual") => {
+        const ctx = await startRun(kind);
+        try {
+          const result = await runJiraSync(ctx);
+          await ctx.finalize(result);
+          return result;
+        } finally {
+          ctx.dispose();
+        }
+      };
+      const linkedUseCase = async (objectId: string): Promise<number> =>
+        (
+          await sequelize.query<{ project_id: number }>(
+            `SELECT project_id FROM jira_assets_use_cases
+              WHERE organization_id = :orgId AND jira_object_id = :objectId`,
+            { replacements: { orgId, objectId }, type: QueryTypes.SELECT },
+          )
+        )[0].project_id;
+
+      beforeAll(async () => {
+        registerSyncProvider(jiraAssetsSyncProvider);
+        await saveConfig(orgId, requester, {
+          jira_base_url: "https://example.atlassian.net",
+          workspace_id: "12345678-1234-1234-1234-123456789012",
+          email: "jira@example.com",
+          api_token: "token",
+          deployment_type: "cloud",
+          selected_object_type_id: TYPE,
+        });
+      });
+
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      it("records a use case the sync creates as the system's", async () => {
+        jiraReturns([jiraObject("101", "Created by sync")]);
+        expect((await sync()).counts).toMatchObject({ created: 1, updated: 0 });
+
+        const rows = await useCase(await linkedUseCase("101"));
+        expect(rows[0]).toMatchObject({
+          action: "created",
+          field_name: getFieldLabel("use_case", "project_title"),
+          new_value: "Created by sync",
+          changed_by_user_id: null,
+          changed_by_system: true,
+        });
+        expect(rows).toContainEqual(
+          expect.objectContaining({ field_name: "Goal", new_value: "Imported from JIRA Assets" }),
+        );
+        expect(rows.every((r) => r.action === "created" && r.changed_by_system)).toBe(true);
+      });
+
+      it("records an imported use case under the person who imported it", async () => {
+        jest.spyOn(JiraAssetsClient.prototype, "getAttributes").mockResolvedValue([]);
+        jest
+          .spyOn(JiraAssetsClient.prototype, "getObjectById")
+          .mockResolvedValue(jiraObject("102", "Imported") as any);
+        expect(await importObjects(orgId, requester, ["102"])).toMatchObject({ imported: 1 });
+
+        const rows = await useCase(await linkedUseCase("102"));
+        expect(rows[0]).toMatchObject({
+          action: "created",
+          new_value: "Imported",
+          changed_by_user_id: requester,
+          changed_by_system: false,
+        });
+        expect(rows.every((r) => r.changed_by_user_id === requester)).toBe(true);
+      });
+
+      it.each(["manual", "scheduled"] as const)(
+        "records a new Jira title once, and nothing when the object is unchanged (%s)",
+        async (kind) => {
+          const objectId = kind === "manual" ? "103" : "104";
+          jiraReturns([jiraObject(objectId, "A")]);
+          await sync();
+          const useCaseId = await linkedUseCase(objectId);
+
+          jiraReturns([jiraObject(objectId, "B")]);
+          expect((await sync(kind)).counts).toMatchObject({ created: 0, updated: 1 });
+          expect((await sync(kind)).counts).toMatchObject({ created: 0, updated: 1 });
+
+          expect(await titleOf(useCaseId)).toBe("B");
+          expect(await updates(useCaseId)).toEqual([
+            expect.objectContaining({
+              field_name: getFieldLabel("use_case", "project_title"),
+              old_value: "A",
+              new_value: "B",
+              changed_by_user_id: null,
+              changed_by_system: true,
+            }),
+          ]);
+        },
+      );
+
+      it("changes neither the use case nor its history once the run lost its claim", async () => {
+        jiraReturns([jiraObject("105", "A")]);
+        await sync();
+        const useCaseId = await linkedUseCase("105");
+
+        const ctx = await startRun("manual");
+        jiraReturns([jiraObject("105", "B")], () =>
+          sequelize.query(
+            `UPDATE extension_sync_runs SET status = 'abandoned', completed_at = now()
+              WHERE id = :runId`,
+            { replacements: { runId: ctx.runId } },
+          ),
+        );
+        await expect(runJiraSync(ctx)).rejects.toBeInstanceOf(RunSupersededError);
+        ctx.dispose();
+
+        expect(await titleOf(useCaseId)).toBe("A");
+        expect(await updates(useCaseId)).toEqual([]);
+      });
+    });
+
+    describe("intake approval", () => {
+      /** Approves a pending use case submission as `approver`; returns the use case id. */
+      const approveSubmission = async (
+        classified: boolean,
+        confirmedEntityData?: Record<string, unknown>,
+      ): Promise<number> => {
+        const [form] = await sequelize.query<{ id: number }>(
+          `INSERT INTO intake_forms
+             (organization_id, name, description, slug, entity_type, schema, created_by, status)
+           VALUES (:orgId, 'Form', 'd', :slug, 'use_case', :schema, :requester, 'active')
+           RETURNING id`,
+          {
+            replacements: {
+              orgId,
+              requester,
+              slug: `history-${classified}-${Date.now()}`,
+              schema: JSON.stringify({
+                version: "1.0",
+                fields: [
+                  { id: "f_title", type: "text", label: "T", entityFieldMapping: "project_title" },
+                  { id: "f_goal", type: "text", label: "G", entityFieldMapping: "goal" },
+                ],
+              }),
+            },
+            type: QueryTypes.SELECT,
+          },
+        );
+        const [submission] = await sequelize.query<{ id: number }>(
+          `INSERT INTO intake_submissions
+             (organization_id, form_id, submitter_name, data, entity_type, status)
+           VALUES (:orgId, :formId, 'Sam', :data, 'use_case', 'pending') RETURNING id`,
+          {
+            replacements: {
+              orgId,
+              formId: form.id,
+              data: JSON.stringify({ f_title: "From intake", f_goal: "Triage claims" }),
+            },
+            type: QueryTypes.SELECT,
+          },
+        );
+        if (classified) {
+          await insertClassificationRunQuery(
+            {
+              useCaseId: null,
+              intakeSubmissionId: submission.id,
+              questionnaireVersion: 2,
+              roles: [],
+              answers: { scope: "research_only" },
+              result: {
+                questionnaireVersion: 2,
+                level: "Out of scope",
+                role: null,
+                roles: [],
+                reasons: [],
+                obligations: [],
+              },
+              reviewerLevel: null,
+              reviewerJustification: null,
+              reviewedBy: null,
+              source: "intake",
+              createdBy: null,
+            },
+            orgId,
+          );
+        }
+        const api = testRequest(
+          await createTestApp({
+            bypassAuth: true,
+            mockUser: { userId: approver, organizationId: orgId, role: "Admin" },
+          }),
+        );
+        const res = await api
+          .post(`/api/intake/submissions/${submission.id}/approve`)
+          .send({ confirmedEntityData });
+        expect(res.status).toBe(200);
+        const [{ entity_id }] = await sequelize.query<{ entity_id: number }>(
+          `SELECT entity_id FROM intake_submissions WHERE id = :id`,
+          { replacements: { id: submission.id }, type: QueryTypes.SELECT },
+        );
+        return entity_id;
+      };
+      const classifications = (rows: HistoryRow[]) =>
+        rows.filter((r) => /risk classification/i.test(r.field_name));
+
+      it("records a use case created by approving an intake submission, its classification once", async () => {
+        const rows = await useCase(await approveSubmission(true));
+        expect(rows[0]).toMatchObject({
+          action: "created",
+          field_name: getFieldLabel("use_case", "project_title"),
+          new_value: "From intake",
+          changed_by_user_id: approver,
+          changed_by_system: false,
+        });
+        expect(rows).toContainEqual(
+          expect.objectContaining({ field_name: "Goal", new_value: "Triage claims" }),
+        );
+        expect(classifications(rows)).toEqual([
+          expect.objectContaining({
+            action: "updated",
+            new_value: "Out of scope (from the intake EU AI Act classification)",
+          }),
+        ]);
+      });
+
+      it("records the level the approver confirmed when no classification ran", async () => {
+        const rows = await useCase(
+          await approveSubmission(false, {
+            project_title: "Confirmed",
+            goal: "Triage claims",
+            ai_risk_classification: "High risk",
+          }),
+        );
+        expect(classifications(rows)).toEqual([
+          expect.objectContaining({
+            action: "created",
+            new_value: "High risk",
+            changed_by_user_id: approver,
+          }),
+        ]);
+      });
+    });
+
+    it.each([
+      [true, false],
+      [false, true],
+    ])(
+      "records the organizational project created for EU AI Act (user: %s, system: %s)",
+      async (withUser, system) => {
+        const org = await seed();
+        const useCaseId = await createTestProject(org.orgId, org.requester);
+        const actor = withUser ? org.requester : null;
+        await sequelize.transaction((transaction) =>
+          ensureEuAiActOrganizationFrameworkQuery(useCaseId, org.orgId, actor, transaction),
+        );
+        const [organizational] = await sequelize.query<{ id: number; project_title: string }>(
+          `SELECT id, project_title FROM projects
+            WHERE organization_id = :orgId AND is_organizational = true`,
+          { replacements: { orgId: org.orgId }, type: QueryTypes.SELECT },
+        );
+        expect((await useCase(organizational.id))[0]).toMatchObject({
+          action: "created",
+          field_name: getFieldLabel("use_case", "project_title"),
+          new_value: organizational.project_title,
+          changed_by_user_id: actor,
+          changed_by_system: system,
+        });
+      },
+    );
+
+    it("records a use case and a policy deleted without a user as the system's", async () => {
+      const useCaseId = await createTestProject(orgId, requester);
+      const [policy] = await sequelize.query<{ id: number }>(
+        `INSERT INTO policy_manager
+           (organization_id, title, content_html, status, author_id, last_updated_by)
+         VALUES (:orgId, 'Policy', '', 'Draft', :requester, :requester) RETURNING id`,
+        { replacements: { orgId, requester }, type: QueryTypes.SELECT },
+      );
+      await sequelize.transaction(async (transaction) => {
+        await deleteProjectWithSideEffects(useCaseId, orgId, transaction);
+        await deletePolicyByIdQuery(orgId, policy.id, null, transaction);
+      });
+
+      const deletion = { action: "deleted", changed_by_user_id: null, changed_by_system: true };
+      expect(await useCase(useCaseId)).toEqual([expect.objectContaining(deletion)]);
+      expect(await historyOf("policy_change_history", "policy_id", policy.id)).toEqual([
+        expect.objectContaining(deletion),
+      ]);
     });
   });
 });

@@ -127,9 +127,17 @@ export const recordUseCaseCreation = async (
  */
 export const recordUseCaseDeletion = async (
   useCaseId: number,
-  changedByUserId: number,
+  changedByUserId: number | null,
   organizationId: number,
   transaction?: Transaction,
+  changedBySystem = false,
 ): Promise<void> => {
-  return recordEntityDeletion("use_case", useCaseId, changedByUserId, organizationId, transaction);
+  return recordEntityDeletion(
+    "use_case",
+    useCaseId,
+    changedByUserId,
+    organizationId,
+    transaction,
+    changedBySystem,
+  );
 };

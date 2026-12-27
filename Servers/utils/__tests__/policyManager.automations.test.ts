@@ -2,6 +2,10 @@ jest.mock("../../database/db", () => ({ sequelize: { query: jest.fn() } }));
 jest.mock("../../services/automations/automationProducer", () => ({
   enqueueAutomationAction: jest.fn(),
 }));
+// The deletion's ledger entry is written after the commit, on its own transaction.
+jest.mock("../auditLedger.utils", () => ({
+  appendToAuditLedger: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock("../customField.utils", () => ({
   deleteAllCustomFieldValuesForEntitiesQuery: jest.fn().mockResolvedValue(undefined),
   fetchCustomFieldsForEntities: jest.fn(),

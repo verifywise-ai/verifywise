@@ -7,6 +7,7 @@ import { EU_AI_ACT_FRAMEWORK_ID } from "./validations/projectValidation.utils";
 import { EU_AI_ACT_ORGANIZATION_FRAMEWORK_ID } from "../structures";
 import { getDeadlineAdminIdsQuery } from "./deadline.utils";
 import { notifyEuAiActOrganizationAdded } from "../services/inAppNotification.service";
+import { recordEntityCreation } from "./changeHistory.base.utils";
 import logger from "./logger/fileLogger";
 import { ADMIN_ROLE_ID } from "../constants/roles";
 
@@ -102,6 +103,21 @@ export const ensureEuAiActOrganizationFrameworkQuery = async (
       organizationId,
       actorUserId,
       transaction,
+    );
+    await recordEntityCreation(
+      "use_case",
+      created.id!,
+      actorUserId,
+      organizationId,
+      {
+        project_title: created.project_title,
+        owner: created.owner,
+        start_date: created.start_date,
+        geography: created.geography,
+        status: created.status,
+      },
+      transaction,
+      actorUserId === null,
     );
     organizationalProject = {
       id: created.id!,

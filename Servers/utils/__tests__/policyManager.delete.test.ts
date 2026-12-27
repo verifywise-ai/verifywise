@@ -85,7 +85,7 @@ describe("deletePolicyByIdQuery", () => {
       4,
       tx,
     );
-    expect(recordEntityDeletion).toHaveBeenCalledWith("policy", 10, 7, 4, tx);
+    expect(recordEntityDeletion).toHaveBeenCalledWith("policy", 10, 7, 4, tx, false);
   });
 
   const policyRowOnly = () =>
@@ -101,10 +101,10 @@ describe("deletePolicyByIdQuery", () => {
     expect(runInSavepoint).toHaveBeenCalledWith(expect.any(Function), tx);
   });
 
-  it("records no history without an acting user", async () => {
+  it("records a deletion without an acting user as the system's", async () => {
     policyRowOnly();
     expect(await deletePolicyByIdQuery(4, 10, null, tx)).toBe(true);
-    expect(recordEntityDeletion).not.toHaveBeenCalled();
+    expect(recordEntityDeletion).toHaveBeenCalledWith("policy", 10, null, 4, tx, true);
   });
 });
 
