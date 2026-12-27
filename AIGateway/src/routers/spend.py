@@ -230,7 +230,8 @@ async def spend_logs(
 ):
     """
     Return a paginated list of individual spend log entries with full JOIN
-    context (endpoint, user, virtual key).
+    context (endpoint, user, virtual key). For a role other than Admin, an
+    in-app row's metadata holds only its raw_prompt_ref, or is null.
     """
     org_id = get_org_id(request)
 
@@ -268,9 +269,20 @@ async def spend_logs(
     # here, and those rows are sealed. They are prompt text: Admins only.
     if get_role(request) != "Admin":
         result = {**result, "rows": [
-            row if row.get("virtual_key_id") else {**row, "metadata": None} for row in result["rows"]
+            row if row.get("virtual_key_id") else {**row, "metadata": _original_ref_only(row.get("metadata"))}
+            for row in result["rows"]
         ]}
     return result
+
+
+def _original_ref_only(metadata) -> Optional[dict]:
+    """
+    What a non-Admin gets of an in-app row's metadata: the gateway's reference
+    to the row's original prompt, which the Logs page needs to open it, and
+    nothing else. None when the row holds no such string.
+    """
+    ref = metadata.get("raw_prompt_ref") if isinstance(metadata, dict) else None
+    return {"raw_prompt_ref": ref} if isinstance(ref, str) else None
 
 
 # ---------------------------------------------------------------------------
