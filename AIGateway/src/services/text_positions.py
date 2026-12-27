@@ -394,7 +394,7 @@ class Box(NamedTuple):
         return new
 
 
-_JSON_TOKEN = re.compile(r'"((?:[^"\\]+|\\.)*)"(\s*:)?|[{}\[\]]|-?\d[\d.eE+-]*', re.DOTALL)
+_JSON_TOKEN = re.compile(r'"((?:[^"\\]++|\\.)*+)"(\s*:)?|[{}\[\]]|-?\d[\d.eE+-]*', re.DOTALL)
 
 
 class Json:

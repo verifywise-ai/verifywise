@@ -19,7 +19,7 @@ from conftest import FakeResult, FakeSession, make_get_db
 from config import settings
 from services import library_logs
 
-SECRET = "Joanna Doe"
+PROMPT = "Joanna Doe"
 LOGGERS = ("LiteLLM", "LiteLLM Proxy", "LiteLLM Router", "openai", "openai._base_client", "openai.resources.made_up")
 SRC = Path(app.__file__).parent
 
@@ -79,11 +79,11 @@ switches = pytest.mark.parametrize("switch", [
 
 def _print_a_request():
     for name in LOGGERS:
-        logging.getLogger(name).debug("Request options: %s", {"messages": SECRET})
-    litellm.utils.print_verbose(f"POST {SECRET}")
-    litellm.main.print_verbose(f"POST {SECRET}")
-    litellm._logging.print_verbose(f"POST {SECRET}")
-    emit_standard_logging_payload({"messages": SECRET})
+        logging.getLogger(name).debug("Request options: %s", {"messages": PROMPT})
+    litellm.utils.print_verbose(f"POST {PROMPT}")
+    litellm.main.print_verbose(f"POST {PROMPT}")
+    litellm._logging.print_verbose(f"POST {PROMPT}")
+    emit_standard_logging_payload({"messages": PROMPT})
 
 
 @switches
@@ -93,7 +93,7 @@ def test_no_switch_brings_a_request_back(library, monkeypatch, caplog, capsys, s
     switch()
     _print_a_request()
     printed = capsys.readouterr()
-    assert SECRET not in caplog.text + printed.out + printed.err
+    assert PROMPT not in caplog.text + printed.out + printed.err
     assert not any(logging.getLogger(name).isEnabledFor(logging.DEBUG) for name in LOGGERS)
     assert not litellm._logging.is_debugging_on()
 
@@ -101,9 +101,9 @@ def test_no_switch_brings_a_request_back(library, monkeypatch, caplog, capsys, s
 def test_without_the_hold_they_are_printed(library, caplog, capsys):
     _turn_on_verbose()
     _print_a_request()
-    assert {r.name for r in caplog.records if SECRET in r.getMessage()} == set(LOGGERS)
+    assert {r.name for r in caplog.records if PROMPT in r.getMessage()} == set(LOGGERS)
     printed = capsys.readouterr().out.splitlines()
-    assert printed.count(f"POST {SECRET}") == 3 and f'    "messages": "{SECRET}"' in printed
+    assert printed.count(f"POST {PROMPT}") == 3 and f'    "messages": "{PROMPT}"' in printed
 
 
 def test_the_hold_prints_nothing_that_was_not_printed_before(library):
@@ -115,7 +115,7 @@ def test_the_hold_prints_nothing_that_was_not_printed_before(library):
 
 
 def _refusal():
-    return litellm.BadRequestError(f"cannot answer: {SECRET}", "gpt-4o", "openai")
+    return litellm.BadRequestError(f"cannot answer: {PROMPT}", "gpt-4o", "openai")
 
 
 def _stream_builder():
@@ -131,7 +131,7 @@ def _with_traceback():
     try:
         raise _refusal()
     except litellm.BadRequestError as error:
-        logging.getLogger("LiteLLM").exception("Exception occured - %s", error, extra={"request": SECRET})
+        logging.getLogger("LiteLLM").exception("Exception occured - %s", error, extra={"request": PROMPT})
 
 
 def _error_as_argument():
@@ -142,7 +142,7 @@ lines = pytest.mark.parametrize("log, name, level, said", [
     (_stream_builder, "LiteLLM", "WARNING", "BadRequestError 400"),
     (_with_traceback, "LiteLLM", "ERROR", "BadRequestError 400"),
     (_error_as_argument, "LiteLLM Router", "ERROR", "BadRequestError 400"),
-    (lambda: logging.getLogger("LiteLLM").error(f"chunk {SECRET}"), "LiteLLM", "ERROR", "no error given"),
+    (lambda: logging.getLogger("LiteLLM").error(f"chunk {PROMPT}"), "LiteLLM", "ERROR", "no error given"),
 ])
 
 
@@ -154,13 +154,13 @@ def test_a_line_above_debug_says_that_and_where_something_failed(library, caplog
     [record] = [r for r in caplog.records if r.name == name]
     assert record.levelname == level
     assert f"{record.filename}:{record.lineno}: {said}" in record.getMessage()
-    assert SECRET not in str(vars(record)) + caplog.text + capsys.readouterr().err
+    assert PROMPT not in str(vars(record)) + caplog.text + capsys.readouterr().err
 
 
 @lines
 def test_without_the_hold_the_line_keeps_its_text(library, caplog, log, name, level, said):
     log()
-    assert SECRET in caplog.text
+    assert PROMPT in caplog.text
 
 
 @pytest.mark.parametrize("key, row, asked, held", [

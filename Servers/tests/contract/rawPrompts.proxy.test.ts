@@ -279,7 +279,7 @@ describe("the paths the frontend calls", () => {
 
   /** The method and path of one call of the frontend, whose axios adds /api. */
   async function called(call: () => Promise<unknown>): Promise<[string, string]> {
-    mockCall.mockReset().mockResolvedValue({ data: { data: {} } });
+    mockCall.mockReset().mockResolvedValue({ data: { data: {}, enabled: false } });
     await call();
     expect(mockCall).toHaveBeenCalledTimes(1);
     const [method, path] = mockCall.mock.calls[0];
