@@ -5,12 +5,14 @@ import asyncio
 import socket
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 import httpx
 import pytest
 from conftest import GATEWAY, HOOK, KEY
+from httpcore._backends.sync import SyncStream
 
 from verifywise_agent_control import AgentControlClient, AsyncAgentControlClient
 from verifywise_agent_control.client import has_audit_row
@@ -264,6 +266,73 @@ async def test_a_burst_of_calls_waits_for_a_connection(kind):
             async with AsyncAgentControlClient(**settings) as client:
                 decisions = await asyncio.gather(*(client.check("x", {"n": n}) for n in range(calls)))
     assert {decision.status for decision in decisions} == {"allow"}
+
+
+def test_a_thread_never_closes_the_connection_of_another(monkeypatch):
+    """The pool of httpx asks whether data has arrived on a connection it saw idle.
+    A slow answer to that lets another thread use the connection in between."""
+    ask = SyncStream.get_extra_info
+
+    def slowly(self, info):
+        if info == "is_readable":
+            time.sleep(0.005)
+        return ask(self, info)
+
+    monkeypatch.setattr(SyncStream, "get_extra_info", slowly)
+    with _server() as (url, connections):
+        settings = {"gateway_url": url, "agent_key": KEY, "timeout": 5, "fail_mode": "closed"}
+        with AgentControlClient(**settings) as client, ThreadPoolExecutor(8) as pool:
+            decisions = list(pool.map(lambda n: client.check("x", {"n": n}), range(400)))
+    assert Counter(decision.status for decision in decisions) == {"allow": 400}
+    assert len(connections) <= 8  # they are used again
+
+
+def test_idle_connections_are_closed_by_the_next_call(monkeypatch):
+    with _server(delay=0.2) as (url, connections):
+        with AgentControlClient(gateway_url=url, agent_key=KEY) as client, ThreadPoolExecutor(5) as pool:
+            list(pool.map(lambda n: client.check("x", {"n": n}), range(5)))
+            assert len(connections) == len(client._http._idle) == 5
+            monkeypatch.setattr("verifywise_agent_control.client.IDLE_SECONDS", 0)
+            assert client.check("x", {}).allowed
+            assert len(connections) == 6 and len(client._http._idle) == 1
+
+
+def test_wrong_proxy_settings_never_let_a_tool_run(monkeypatch):
+    client = AgentControlClient(gateway_url=GATEWAY, agent_key=KEY, fail_mode="open")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy:abc")
+    with pytest.raises(httpx.InvalidURL):
+        AgentControlClient(gateway_url=GATEWAY, agent_key=KEY, fail_mode="open")
+    monkeypatch.setattr("verifywise_agent_control.client.IDLE_SECONDS", 0)  # the next call needs a new one
+    assert not client.check("x", {}).allowed
+
+
+async def test_wrong_proxy_settings_never_let_a_tool_run_on_the_async_client(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy:abc")
+    async with AsyncAgentControlClient(gateway_url=GATEWAY, agent_key=KEY, fail_mode="open") as client:
+        assert not (await client.check("x", {})).allowed
+
+
+@pytest.mark.parametrize("kind", ["sync", "async"])
+async def test_the_password_of_a_proxy_is_not_logged(monkeypatch, caplog, kind):
+    settings = {"gateway_url": GATEWAY, "agent_key": KEY}
+    client = AgentControlClient(**settings) if kind == "sync" else AsyncAgentControlClient(**settings)
+    monkeypatch.setattr("verifywise_agent_control.client.IDLE_SECONDS", 0)  # the next call needs a new one
+    monkeypatch.setenv("HTTPS_PROXY", f"http://user:{MARK}#x@proxy:8080")  # "#" ends the address early
+    decision = client.check("x", {})
+    assert not (decision if kind == "sync" else await decision).allowed
+    assert "check the proxy settings" in caplog.text and MARK not in caplog.text
+
+
+def test_closing_lets_a_call_under_way_finish_and_refuses_later_ones():
+    with _server(delay=0.5) as (url, connections), ThreadPoolExecutor(1) as pool:
+        client = AgentControlClient(gateway_url=url, agent_key=KEY, fail_mode="open")
+        under_way = pool.submit(client.check, "x", {})
+        while not connections:
+            time.sleep(0.01)
+        client.close()
+        assert under_way.result().status == "allow"
+        assert not client._http._idle
+        assert not client.check("x", {}).allowed
 
 
 @pytest.mark.parametrize(

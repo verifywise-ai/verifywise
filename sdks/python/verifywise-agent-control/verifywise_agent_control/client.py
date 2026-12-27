@@ -21,7 +21,7 @@ import re
 import threading
 import time
 import uuid
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from typing import Any, NamedTuple
 
 import httpx
@@ -58,6 +58,8 @@ NO_CONNECTION = (
 # A check that began and got no answer, by whoever on the way gave up on it.
 TIMEOUT_ANSWERS = (408, 504)
 CONNECT_SECONDS = 3.0
+# The most requests a client makes at a time.
+MAX_CONNECTIONS = 100
 # The longest wait for a free connection of the pool. An agent that makes many
 # calls at once fills it, so they queue; one that gets none is refused.
 POOL_SECONDS = 60.0
@@ -65,10 +67,12 @@ POOL_SECONDS = 60.0
 BYTES_PER_SECOND = 10_000
 MOST_SECONDS = 60.0
 # Servers close an idle connection after about 5 s. One used again at that moment
-# loses the check, so it is given up well before. As many may stay open as the pool
-# holds: above a lower limit the pool closes connections that look idle, and between
-# threads that can hit one just given to another call, which is then refused.
-LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=100, keepalive_expiry=1.0)
+# loses the check, so it is given up well before.
+IDLE_SECONDS = 1.0
+# As many may stay open as the pool holds, so that it closes none of them early.
+LIMITS = httpx.Limits(
+    max_connections=MAX_CONNECTIONS, max_keepalive_connections=MAX_CONNECTIONS, keepalive_expiry=IDLE_SECONDS
+)
 # The gateway's 403 detail when a result is reported under another agent key.
 RESULT_NOT_OWNED = "result does not belong to this agent key"
 _MAX_DEPTH = 64
@@ -599,6 +603,85 @@ class _ClientBase:
             )
 
 
+def _made(new: Callable[[], Any]) -> Any:
+    """A new HTTP client. Wrong proxy settings raise no httpx error here: the fail
+    mode could let the tool run on one. Only the type of the error is kept, as its
+    text can quote the password of a proxy and the traceback is logged."""
+    try:
+        return new()
+    except Exception as exc:
+        problem = type(exc).__name__
+    # Raised out here, so that the traceback does not include that error either.
+    raise RuntimeError(f"could not make an HTTP client ({problem}); check the proxy settings")
+
+
+class _HttpClients:
+    """Lends every request an ``httpx.Client`` that no other thread uses meanwhile.
+
+    One ``httpx.Client`` for all threads can close a connection that another
+    thread has just started to use: its pool reads the state of a connection and
+    whether data has arrived one after the other, so a call answered in between
+    looks like an idle connection the server closed. That call is then refused.
+    """
+
+    def __init__(self) -> None:
+        self._ssl = httpx.create_ssl_context()  # slow to make, so all of them share it
+        self._free = threading.Semaphore(MAX_CONNECTIONS)
+        self._lock = threading.Lock()
+        # And since when, the longest first. The first is made here, so that wrong
+        # proxy settings of the environment raise at the start.
+        self._idle: list[tuple[httpx.Client, float]] = [(self._new(), time.monotonic())]
+        self.is_closed = False
+
+    def get(self, url: str, **kwargs: Any) -> httpx.Response:
+        return self._request("GET", url, **kwargs)
+
+    def post(self, url: str, **kwargs: Any) -> httpx.Response:
+        return self._request("POST", url, **kwargs)
+
+    def _request(self, method: str, url: str, *, timeout: httpx.Timeout, **kwargs: Any) -> httpx.Response:
+        if not self._free.acquire(timeout=timeout.pool):
+            raise httpx.PoolTimeout("no free connection")
+        try:
+            http = self._take()
+            try:
+                return http.request(method, url, timeout=timeout, **kwargs)
+            finally:
+                self._give_back(http)
+        finally:
+            self._free.release()
+
+    def _take(self) -> httpx.Client:
+        with self._lock:
+            if self.is_closed:
+                raise RuntimeError("the client has been closed")
+            oldest = time.monotonic() - IDLE_SECONDS
+            expired = [http for http, since in self._idle if since < oldest]
+            del self._idle[: len(expired)]
+            http = self._idle.pop()[0] if self._idle else None
+        for old in expired:
+            old.close()
+        return http or _made(self._new)
+
+    def _new(self) -> httpx.Client:
+        return httpx.Client(verify=self._ssl, limits=LIMITS)
+
+    def _give_back(self, http: httpx.Client) -> None:
+        with self._lock:
+            if not self.is_closed:
+                self._idle.append((http, time.monotonic()))
+                return
+        http.close()
+
+    def close(self) -> None:
+        """Requests under way finish first; their connections close after them."""
+        with self._lock:
+            self.is_closed = True
+            idle, self._idle = self._idle, []
+        for http, _ in idle:
+            http.close()
+
+
 class AgentControlClient(_ClientBase):
     """Synchronous Agent Control client.
 
@@ -609,7 +692,7 @@ class AgentControlClient(_ClientBase):
     def __init__(self, *, http_client: httpx.Client | None = None, **kwargs: Any):
         super().__init__(**kwargs)
         self._owns_http = http_client is None
-        self._http = http_client or httpx.Client(limits=LIMITS)
+        self._http = http_client or _HttpClients()
         self._sleep = time.sleep
 
     def check(
@@ -762,7 +845,7 @@ class AsyncAgentControlClient(_ClientBase):
             entry = self._pools.get(loop)
             if entry is not None and not entry[0].is_closed:
                 return entry[0]
-            http = httpx.AsyncClient(limits=LIMITS)
+            http = _made(lambda: httpx.AsyncClient(limits=LIMITS))
             closer = _close_with_loop(http)
             self._pools[loop] = (http, closer)
         # First iteration registers the generator with this loop's shutdown.
