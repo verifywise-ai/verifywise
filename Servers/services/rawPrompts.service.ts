@@ -6,7 +6,7 @@
  * goes into an error or a log line here.
  */
 
-import { CustomException } from "../domain.layer/exceptions/custom.exception";
+import { CustomException, ForbiddenException } from "../domain.layer/exceptions/custom.exception";
 import { AiGatewayError, aiGatewayRequest } from "../utils/aiGatewayInternal.utils";
 import { userHoldsPermissionNow } from "../utils/rolePermissions.utils";
 import { readWithLedgerRecord } from "./sensitiveRead.service";
@@ -96,6 +96,8 @@ export interface RawPrompt {
   id: number;
   ref: string;
   requested_at: string;
+  /** Stays after the endpoint is deleted. null when the call was stored without one. */
+  endpoint_id: number | null;
   /** null once the endpoint is deleted. */
   endpoint_name: string | null;
   incomplete: boolean;
@@ -106,10 +108,14 @@ export interface RawPrompt {
 
 const FILTERS = ["endpoint_id", "outcome", "from", "to", "before_id", "limit"] as const;
 
-/** Whether the person may read originals, as stored now and not as cached. */
-export async function mayReadRawPrompts(reader: RawPromptReader): Promise<boolean> {
+/**
+ * Throws ForbiddenException unless the person may read originals, as stored now and not as
+ * cached.
+ */
+export async function requireReadPermission(reader: RawPromptReader): Promise<void> {
+  let holds: boolean;
   try {
-    return await userHoldsPermissionNow(
+    holds = await userHoldsPermissionNow(
       reader.userId,
       reader.organizationId,
       "gatewayRawPrompts.read",
@@ -117,6 +123,7 @@ export async function mayReadRawPrompts(reader: RawPromptReader): Promise<boolea
   } catch (error) {
     throw new RawPromptError("permission_check_failed", error);
   }
+  if (!holds) throw new ForbiddenException("Access denied");
 }
 
 /** Calls the gateway for `reader`; `invalid` is the code for input that it refuses. */
@@ -183,15 +190,17 @@ function asPrompt(answer: any, ref: string): RawPrompt {
     answer.ref === ref &&
     typeof answer.requested_at === "string" &&
     !Number.isNaN(Date.parse(answer.requested_at)) &&
+    (Number.isSafeInteger(answer.endpoint_id) || answer.endpoint_id === null) &&
     (typeof answer.endpoint_name === "string" || answer.endpoint_name === null) &&
     answer.messages !== undefined;
   if (!complete) throw new RawPromptError("ai_gateway_error");
-  const { id, requested_at, endpoint_name, incomplete, guardrail_outcome } = answer;
+  const { id, requested_at, endpoint_id, endpoint_name, incomplete, guardrail_outcome } = answer;
   const { messages, template_values } = answer;
   return {
     id,
     ref,
     requested_at,
+    endpoint_id,
     endpoint_name,
     incomplete,
     guardrail_outcome,
@@ -200,10 +209,20 @@ function asPrompt(answer: any, ref: string): RawPrompt {
   };
 }
 
+/** The prompt's endpoint for the ledger entry: its id, then its name. */
+function describeEndpoint({ endpoint_id, endpoint_name }: RawPrompt): string {
+  return ["endpoint", endpoint_id, endpoint_name ?? "since deleted"]
+    .filter((part) => part !== null)
+    .join(" ");
+}
+
 /**
  * One original prompt, answered only once the ledger has an entry for the reading. The entry
- * describes the prompt the gateway sent, not what was asked for. A person who has left by
- * then still counts as having read it.
+ * describes the prompt the gateway sent, not what was asked for.
+ *
+ * The gateway can take up to READ_TIMEOUT_MS, so the permission is checked again after its
+ * answer. A person who has lost it by then gets no text, and no entry is written. A person
+ * whose connection has closed by then still counts as having read the prompt.
  */
 export async function readPrompt(
   reader: RawPromptReader,
@@ -227,7 +246,9 @@ export async function readPrompt(
           timeoutMs: READ_TIMEOUT_MS,
           body: hasLogId ? { log_id: logId } : {},
         });
-        return asPrompt(answer, ref);
+        const prompt = asPrompt(answer, ref);
+        await requireReadPermission(reader);
+        return prompt;
       },
       entry: (prompt) => ({
         entryType: "event_log",
@@ -236,16 +257,12 @@ export async function readPrompt(
         entityType: "ai_gateway_raw_prompt",
         entityId: prompt.id <= MAX_LEDGER_ID ? prompt.id : null,
         // The name comes last: the ledger masks what looks like a key, up to the end of the line.
-        description: `Read original prompt ${ref}, requested at ${new Date(prompt.requested_at).toISOString()}, ${
-          prompt.endpoint_name === null
-            ? "endpoint since deleted"
-            : `endpoint ${prompt.endpoint_name}`
-        }`,
+        description: `Read original prompt ${ref}, requested at ${new Date(prompt.requested_at).toISOString()}, ${describeEndpoint(prompt)}`,
       }),
     });
   } catch (error) {
-    if (error instanceof RawPromptError) throw error;
-    // Every failure of the call is one already, so this is the entry's.
+    if (error instanceof RawPromptError || error instanceof ForbiddenException) throw error;
+    // Every failure of the call and of the check is one of these, so this one is the ledger's.
     throw new RawPromptError("audit_ledger_unavailable", error);
   }
 }

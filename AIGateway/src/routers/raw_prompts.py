@@ -136,6 +136,7 @@ def _open(org_id: int, row: dict, held: AsyncExitStack) -> StreamingResponse:
         "id": row["id"],
         "ref": str(row["ref"]),
         "requested_at": row["requested_at"].isoformat(),
+        "endpoint_id": row["endpoint_id"],
         "endpoint_name": row["endpoint_name"],
         "incomplete": row["incomplete"],
         "guardrail_outcome": row["guardrail_outcome"],

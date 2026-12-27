@@ -145,7 +145,7 @@ async def get_prompt(org_id: int, ref: UUID, with_content: bool = False) -> Opti
                 text(
                     f"""
                     SELECT p.id, p.ref, p.requested_at, p.guardrail_outcome, p.incomplete,
-                           p.key_fingerprint, ep.display_name AS endpoint_name,
+                           p.key_fingerprint, p.endpoint_id, ep.display_name AS endpoint_name,
                            COALESCE(s.store_raw_prompts, false) AS store_on{content}
                     FROM ai_gateway_raw_prompts p
                     LEFT JOIN ai_gateway_endpoints ep

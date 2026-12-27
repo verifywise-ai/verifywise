@@ -1495,7 +1495,8 @@ async def test_a_prompt_opens_for_its_organization_while_the_store_is_on(conn, w
     org, other = await _org(conn), await _org(conn)
     for o in (org, other):
         await _settings_row(conn, o)
-    prompt = _captured(writer, org, template_values={"who": "Ada"}, endpoint_id=await _endpoint(conn, org, "ok", "http://x"))
+    endpoint = await _endpoint(conn, org, "ok", "http://x")
+    prompt = _captured(writer, org, template_values={"who": "Ada"}, endpoint_id=endpoint)
     await writer.store(prompt, "blocked")
     await _all_written(writer)
 
@@ -1505,7 +1506,7 @@ async def test_a_prompt_opens_for_its_organization_while_the_store_is_on(conn, w
     assert datetime.fromisoformat(answer.pop("requested_at")) == prompt.requested_at
     assert answer.pop("id") > 0
     assert answer == {
-        "ref": str(prompt.ref), "endpoint_name": "ok", "messages": prompt.messages,
+        "ref": str(prompt.ref), "endpoint_id": endpoint, "endpoint_name": "ok", "messages": prompt.messages,
         "template_values": {"who": "Ada"}, "incomplete": False, "guardrail_outcome": "blocked",
     }
 

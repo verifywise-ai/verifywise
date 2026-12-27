@@ -142,6 +142,9 @@ describe("userHoldsPermissionNow", () => {
     expect(mockQuery).toHaveBeenCalledTimes(2);
     const [sql, options] = mockQuery.mock.calls[0] as [string, any];
     expect(sql).toMatch(/m\.organization_id = :organizationId/);
+    expect(sql).toMatch(/m\.user_id = :userId/);
+    expect(sql).toMatch(/p\.permission_key = :permissionKey/);
+    expect(sql).toMatch(/p\.organization_id = m\.organization_id/);
     expect(options.replacements).toEqual({
       userId: 5,
       organizationId: 42,

@@ -69,7 +69,7 @@ def db(monkeypatch):
 def _row(payload=None, sealed=None, **values):
     content, fingerprint = sealed or crypto.seal(ORG, REF, payload or {"messages": MESSAGES, "template_values": None})
     return {
-        "id": 5, "ref": REF, "requested_at": AT, "endpoint_name": "Support", "incomplete": False,
+        "id": 5, "ref": REF, "requested_at": AT, "endpoint_id": 4, "endpoint_name": "Support", "incomplete": False,
         "guardrail_outcome": "blocked", "store_on": True, "key_fingerprint": fingerprint, "content": content, **values,
     }
 
@@ -185,8 +185,9 @@ def test_an_original_is_opened(client, db):
     response = _open(client)
     assert response.status_code == 200
     assert response.json() == {
-        "id": 5, "ref": str(REF), "requested_at": "2026-12-24T10:30:00+00:00", "endpoint_name": "Support",
-        "messages": messages, "template_values": {"who": "Ada"}, "incomplete": True, "guardrail_outcome": "blocked",
+        "id": 5, "ref": str(REF), "requested_at": "2026-12-24T10:30:00+00:00", "endpoint_id": 4,
+        "endpoint_name": "Support", "messages": messages, "template_values": {"who": "Ada"},
+        "incomplete": True, "guardrail_outcome": "blocked",
     }
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["content-type"] == "application/json"

@@ -58,6 +58,7 @@ const PROMPT = {
   id: 77,
   ref: REF,
   requested_at: "2026-12-24T09:15:00.123456+00:00",
+  endpoint_id: 3,
   endpoint_name: "production",
   incomplete: false,
   guardrail_outcome: "allowed",
@@ -211,7 +212,7 @@ describe("reading one prompt", () => {
       eventType: "Read",
       entityType: "ai_gateway_raw_prompt",
       entityId: 77,
-      description: `Read original prompt ${REF}, requested at 2026-12-24T09:15:00.123Z, endpoint production`,
+      description: `Read original prompt ${REF}, requested at 2026-12-24T09:15:00.123Z, endpoint 3 production`,
     });
   });
 
@@ -227,10 +228,13 @@ describe("reading one prompt", () => {
     for (const [, init] of fetchMock.mock.calls) expect(JSON.parse(init.body)).toEqual({});
   });
 
-  it("names a deleted endpoint as such", async () => {
-    gatewayAnswers({ ...PROMPT, endpoint_name: null });
+  it.each([
+    [3, /, endpoint 3 since deleted$/],
+    [null, /, endpoint since deleted$/],
+  ])("names a deleted endpoint with id %p as such", async (endpoint_id, ending) => {
+    gatewayAnswers({ ...PROMPT, endpoint_id, endpoint_name: null });
     expect((await read()).status).toBe(200);
-    expect(mockAppend.mock.calls[0][0].description).toMatch(/, endpoint since deleted$/);
+    expect(mockAppend.mock.calls[0][0].description).toMatch(ending);
   });
 
   it("leaves out an id that the ledger's column cannot hold; the reference finds the row", async () => {
@@ -313,6 +317,29 @@ describe("without an entry there is no prompt", () => {
     expect(mockAppend).not.toHaveBeenCalled();
   });
 
+  it("refuses when the permission is taken away while the gateway answers", async () => {
+    mockUserHolds.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const res = await read();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(mockUserHolds).toHaveBeenCalledTimes(2);
+    expect(mockUserHolds.mock.invocationCallOrder[1]).toBeGreaterThan(
+      fetchMock.mock.invocationCallOrder[0],
+    );
+    expect(mockUserHolds).toHaveBeenLastCalledWith(9, 42, READ);
+    expect(res.status).toBe(403);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(JSON.stringify(res.body)).not.toContain("Rosalind");
+    expect(res.body).toEqual((await read(undefined, REF, { "x-role": "Admin" })).body);
+    expect(mockAppend).not.toHaveBeenCalled();
+  });
+
+  it("refuses when the permission cannot be checked again after the gateway's answer", async () => {
+    mockUserHolds.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("connection lost"));
+    withoutPrompt(await read(), 503, "permission_check_failed");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(mockAppend).not.toHaveBeenCalled();
+  });
+
   it("refuses when the ledger was switched off meanwhile", async () => {
     mockAppend.mockResolvedValue(false);
     withoutPrompt(await read(), 409, "audit_ledger_off");
@@ -353,6 +380,7 @@ describe("without an entry there is no prompt", () => {
     ["no time", { ...PROMPT, requested_at: undefined }],
     ["a time that is none", { ...PROMPT, requested_at: "yesterday" }],
     ["no endpoint field", { ...PROMPT, endpoint_name: undefined }],
+    ["no endpoint id field", { ...PROMPT, endpoint_id: undefined }],
     ["no messages", { ...PROMPT, messages: undefined }],
     ["nothing", null],
     ["text that is not JSON", `<html>${TEXT}</html>`],

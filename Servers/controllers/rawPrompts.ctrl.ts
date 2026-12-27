@@ -1,10 +1,11 @@
 import { Request, Response } from "express";
+import { ForbiddenException } from "../domain.layer/exceptions/custom.exception";
 import {
   listPrompts,
-  mayReadRawPrompts,
   RAW_PROMPT_ERRORS,
   RawPromptError,
   readPrompt,
+  requireReadPermission,
   type RawPromptReader,
 } from "../services/rawPrompts.service";
 import { AiGatewayError } from "../utils/aiGatewayInternal.utils";
@@ -22,11 +23,15 @@ function describeCause(cause: unknown): string {
 }
 
 /**
+ * - ForbiddenException → 403, the same answer as authorize() gives
  * - RawPromptError → its status with `{ message, code }`: the translated message and the stable
  *   code the screen reacts to. STATUS_CODE puts it in `data` for a 4xx and in `error` for a 5xx
  * - anything else → 500 with a generic message
  */
 function sendError(req: Request, res: Response, error: unknown, functionName: string) {
+  if (error instanceof ForbiddenException) {
+    return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
+  }
   if (!(error instanceof RawPromptError)) {
     logStructured("error", `failed: ${describeCause(error)}`, functionName, FILE_NAME);
     return res.status(500).json(STATUS_CODE[500](req.t!("Internal server error")));
@@ -41,8 +46,12 @@ function sendError(req: Request, res: Response, error: unknown, functionName: st
 
 /**
  * Answers 200 with what `work` returns, for somebody who holds the permission at this moment.
- * Each query is scoped to the organization on its own: with row-level security on, the call to
- * the gateway would otherwise keep the request's database transaction open.
+ *
+ * With row-level security enforced, every query here runs in its own short transaction, bound to
+ * the organization. The ledger entry is then saved before the answer, and stays if the request's
+ * own transaction is rolled back. That transaction, opened when the person was authenticated, is
+ * not used here but stays open until the answer, also during the whole call to the gateway. So a
+ * request holds one database connection for that long, and each query takes a second one.
  */
 const handle =
   (functionName: string, work: (req: Request, reader: RawPromptReader) => Promise<unknown>) =>
@@ -54,10 +63,7 @@ const handle =
     };
     return inOrganizationQueryScope(reader.organizationId, async () => {
       try {
-        if (!(await mayReadRawPrompts(reader))) {
-          // The same answer as authorize() gives.
-          return res.status(403).json(STATUS_CODE[403](req.t!("Access denied")));
-        }
+        await requireReadPermission(reader);
         return res.status(200).json(STATUS_CODE[200](await work(req, reader)));
       } catch (error) {
         return sendError(req, res, error, functionName);

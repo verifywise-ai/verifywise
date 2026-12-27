@@ -34123,7 +34123,7 @@ paths:
                 type: object
                 properties:
                   message: {type: string, example: OK}
-                  data: {type: object, properties: {id: {type: integer}, ref: {type: string, format: uuid}, requested_at: {type: string, format: date-time}, endpoint_name: {type: string, nullable: true, description: 'Null once the endpoint is deleted'}, incomplete: {type: boolean, description: 'Part of the prompt was not kept'}, guardrail_outcome: {type: string, enum: [allowed, blocked]}, messages: {type: array, items: {type: object}}, template_values: {type: object, nullable: true}}}
+                  data: {type: object, properties: {id: {type: integer}, ref: {type: string, format: uuid}, requested_at: {type: string, format: date-time}, endpoint_id: {type: integer, nullable: true, description: 'Stays after the endpoint is deleted'}, endpoint_name: {type: string, nullable: true, description: 'Null once the endpoint is deleted'}, incomplete: {type: boolean, description: 'Part of the prompt was not kept'}, guardrail_outcome: {type: string, enum: [allowed, blocked]}, messages: {type: array, items: {type: object}}, template_values: {type: object, nullable: true}}}
         '400':
           description: 'data is { message, code } with code invalid_reference or invalid_log_id'
         '401':

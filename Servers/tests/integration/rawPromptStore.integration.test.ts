@@ -490,7 +490,7 @@ describe("listing and reading originals", () => {
   });
 
   it("reads with one entry each time, and the same way with an API token", async () => {
-    const { id, ref } = await keep(org);
+    const { id, ref } = await keep(org, 2147483000); // no endpoint has this id
     const apiToken = generateApiToken(tokenOf(person, `Investigators ${org}`), 1)!;
     await sequelize.transaction(async (t) =>
       createApiTokenQuery(
@@ -531,7 +531,7 @@ describe("listing and reading originals", () => {
       user_id: person,
       event_type: "Read",
       entity_id: id,
-      description: `Read original prompt ${ref}, requested at 2026-12-24T09:15:00.000Z, endpoint since deleted`,
+      description: `Read original prompt ${ref}, requested at 2026-12-24T09:15:00.000Z, endpoint 2147483000 since deleted`,
     };
     expect(await readings()).toEqual([entry, entry, entry]);
     expect((await verifyChain(org)).status).toBe("intact");
