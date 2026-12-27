@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from "axios";
 import CustomAxios from "../../infrastructure/api/customAxios";
 
 export interface FeatureSettings {
@@ -24,7 +25,12 @@ export async function getFeatureSettings(): Promise<FeatureSettings> {
 
 export async function updateFeatureSettings(
   settings: FeatureSettingsUpdate,
+  options?: AxiosRequestConfig,
 ): Promise<FeatureSettings> {
-  const response = await CustomAxios.patch("/feature-settings", settings);
+  const response = await CustomAxios.patch(
+    "/feature-settings",
+    settings,
+    ...(options ? [options] : []),
+  );
   return response.data.data;
 }

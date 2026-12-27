@@ -108,6 +108,7 @@ import {
 import { de as mcpConnectDe, fr as mcpConnectFr, es as mcpConnectEs } from "./modules/mcpConnect";
 import { de as mcpServersDe, fr as mcpServersFr, es as mcpServersEs } from "./modules/mcpServers";
 import { de as policiesDe, fr as policiesFr, es as policiesEs } from "./modules/policies";
+import { de as rawPromptsDe, fr as rawPromptsFr, es as rawPromptsEs } from "./modules/rawPrompts";
 import { de as reportingDe, fr as reportingFr, es as reportingEs } from "./modules/reporting";
 import {
   de as riskManagementDe,
@@ -164,6 +165,7 @@ export const translations: Record<string, Record<string, string>> = {
     ...mcpConnectDe,
     ...mcpServersDe,
     ...policiesDe,
+    ...rawPromptsDe,
     ...reportingDe,
     ...riskManagementDe,
     ...settingsDe,
@@ -210,6 +212,7 @@ export const translations: Record<string, Record<string, string>> = {
     ...mcpConnectFr,
     ...mcpServersFr,
     ...policiesFr,
+    ...rawPromptsFr,
     ...reportingFr,
     ...riskManagementFr,
     ...settingsFr,
@@ -256,6 +259,7 @@ export const translations: Record<string, Record<string, string>> = {
     ...mcpConnectEs,
     ...mcpServersEs,
     ...policiesEs,
+    ...rawPromptsEs,
     ...reportingEs,
     ...riskManagementEs,
     ...settingsEs,

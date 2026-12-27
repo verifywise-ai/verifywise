@@ -36,7 +36,7 @@ export interface LogExportStatus {
   log_types: Partial<Record<LogType, LogExportTypeStatus>>;
 }
 
-const LOG_TYPES: LogType[] = ["spend", "guardrail", "agent_control"];
+const LOG_TYPES: LogType[] = ["spend", "guardrail", "agent_control", "raw_prompt"];
 
 interface Props {
   status: LogExportStatus;

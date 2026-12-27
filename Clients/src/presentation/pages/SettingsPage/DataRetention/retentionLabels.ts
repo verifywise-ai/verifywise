@@ -22,6 +22,10 @@ export const ROW_TITLES: Record<RetentionRecordKey, { title: string; description
   },
   ai_gateway_guardrail_logs: { title: "AI Gateway guardrail logs" },
   ai_gateway_spend_logs: { title: "AI Gateway spend logs" },
+  ai_gateway_raw_prompts: {
+    title: "Original prompts",
+    description: "Encrypted originals of AI Gateway chat prompts",
+  },
   agent_control_logs: {
     title: "Agent Control logs",
     description: "Tool-call logs and decided approvals",

@@ -31,7 +31,7 @@ import MCPTable from "../MCPTable";
 import LockedCopySection, { type LogExportStatus } from "./LockedCopySection";
 import SiemExportSection, { type SiemStatus } from "./SiemExportSection";
 
-export type LogType = "spend" | "guardrail" | "agent_control";
+export type LogType = "spend" | "guardrail" | "agent_control" | "raw_prompt";
 
 export interface LogTypeStatus {
   log_type: LogType;
@@ -100,6 +100,7 @@ export default function LogIntegrity() {
     spend: t("Spend logs (prompts and responses)"),
     guardrail: t("Guardrail logs"),
     agent_control: t("Agent Control logs"),
+    raw_prompt: t("Original prompts (encrypted)"),
   };
 
   const load = useCallback(async () => {

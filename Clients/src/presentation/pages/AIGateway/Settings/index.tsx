@@ -46,6 +46,7 @@ import Alert from "../../../components/Alert";
 import VirtualKeysTab from "../VirtualKeys/index";
 import SpendLimits from "./SpendLimits";
 import LogIntegrity from "./LogIntegrity";
+import RawPromptStoreSection from "../RawPrompts/RawPromptStoreSection";
 import {
   serviceAccountProjectId,
   validateApiKeyFormat,
@@ -1117,9 +1118,9 @@ export default function AIGatewaySettingsPage() {
                   <Stack gap="8px">
                     <Typography sx={sectionTitleSx}>Request body logging</Typography>
                     <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
-                      When enabled, full request prompts and LLM responses are stored in the spend
-                      logs. Disabled by default for privacy. Bodies are truncated to 2,048
-                      characters.
+                      {t(
+                        "When enabled, request prompts and model responses are stored in the spend logs. Disabled by default for privacy. In-app chat keeps only the last 3 messages and cuts long text to 2,048 characters. API calls are not cut.",
+                      )}
                     </Typography>
                     <Stack gap="12px" mt="8px">
                       <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -1145,6 +1146,8 @@ export default function AIGatewaySettingsPage() {
                     </Stack>
                   </Stack>
                 </Box>
+
+                <RawPromptStoreSection />
 
                 {/* Spend log cleanup card */}
                 <Box sx={cardSx}>
@@ -1674,7 +1677,7 @@ export default function AIGatewaySettingsPage() {
         isOpen={pendingGsSave !== null}
         onClose={() => setPendingGsSave(null)}
         title={t("Confirm automatic deletion")}
-        description={t("This setting applies to both AI Gateway log types.")}
+        description={t("This setting applies to all AI Gateway log types.")}
         onSubmit={() => handleSaveGuardrailSettings(true)}
         submitButtonText={t("Delete records")}
         submitButtonColor={theme.palette.error.main}
@@ -1685,6 +1688,7 @@ export default function AIGatewaySettingsPage() {
           <GatewayPurgeWarning
             guardrailDays={pendingGsSave.guardrailDays}
             spendDays={pendingGsSave.spendDays}
+            rawPromptDays={guardrailSettings?.raw_prompt_retention_days}
           />
         )}
       </StandardModal>

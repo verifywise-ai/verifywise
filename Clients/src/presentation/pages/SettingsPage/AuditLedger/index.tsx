@@ -16,6 +16,7 @@ import {
   useTheme,
   type SelectChangeEvent,
 } from "@mui/material";
+import { Link } from "react-router";
 import {
   ShieldCheck,
   ShieldAlert,
@@ -41,6 +42,7 @@ import singleTheme from "../../../themes/v1SingleTheme";
 import { useAuditLedger } from "./hooks/useAuditLedger";
 import { useFeatureSettings } from "../../../../application/hooks/useFeatureSettings";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
+import { useRawPromptStoreStatus } from "../../../../application/hooks/useRawPromptStore";
 import { exportAuditLedger } from "../../../../application/repository/auditLedger.repository";
 import { triggerBrowserDownload } from "../../../utils/browserDownload.utils";
 import { pageOfLabel } from "../../../components/Table/pageOfLabel";
@@ -105,11 +107,17 @@ export default function AuditLedger() {
   const { settings, isLoading: featureLoading, update: updateFeature } = useFeatureSettings();
   const isEnabled = settings?.audit_ledger_enabled ?? true;
 
+  // The server refuses to turn the ledger off while original prompts are kept.
+  // A state that cannot be read leaves the switch to the server.
+  const store = useRawPromptStoreStatus();
+  const keptOn = isEnabled && store.data?.enabled === true;
+
   const handleToggle = async (checked: boolean) => {
     try {
       await updateFeature({ audit_ledger_enabled: checked });
     } catch {
-      // error logged in hook
+      // The request interceptor shows the server's text; the store may be on by now.
+      await store.refetch();
     }
   };
 
@@ -228,9 +236,19 @@ export default function AuditLedger() {
         <Toggle
           checked={isEnabled}
           onChange={(e) => handleToggle(e.target.checked)}
-          disabled={featureLoading}
+          disabled={featureLoading || keptOn}
+          ariaLabel="Audit ledger"
         />
       </Box>
+
+      {keptOn && (
+        <Typography sx={{ fontSize: 13, color: theme.palette.text.secondary }}>
+          {t(
+            "The audit ledger cannot be turned off while original AI Gateway prompts are kept. Switch that store off first.",
+          )}{" "}
+          <Link to="/ai-gateway/settings/guardrails">{t("Open guardrail settings")}</Link>
+        </Typography>
+      )}
 
       {/* Status message */}
       {!isEnabled && (

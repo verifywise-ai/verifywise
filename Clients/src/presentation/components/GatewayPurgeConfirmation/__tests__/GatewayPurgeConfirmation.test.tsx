@@ -32,3 +32,14 @@ describe("GatewayPurgeWarning", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("GatewayPurgeWarning with an original prompt period", () => {
+  it("names that period too", () => {
+    renderWithProviders(
+      <GatewayPurgeWarning guardrailDays={30} spendDays={60} rawPromptDays={45} />,
+    );
+    expect(
+      screen.getByText("Original prompts older than 45 days are deleted too."),
+    ).toBeInTheDocument();
+  });
+});

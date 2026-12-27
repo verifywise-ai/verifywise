@@ -718,8 +718,6 @@ export const de: Record<string, string> = {
   "Confirm automatic deletion": "Automatisches Löschen bestätigen",
   "Failed to purge logs": "Protokolle konnten nicht gelöscht werden",
   "Delete automatically": "Automatisch löschen",
-  "This setting applies to both AI Gateway log types.":
-    "Diese Einstellung gilt für beide Protokolltypen des AI Gateway.",
   "Delete records": "Datensätze löschen",
   "Failed to create API key": "API-Schlüssel konnte nicht erstellt werden",
   "Failed to save settings": "Einstellungen konnten nicht gespeichert werden",
@@ -1691,8 +1689,6 @@ export const fr: Record<string, string> = {
   "Confirm automatic deletion": "Confirmer la suppression automatique",
   "Failed to purge logs": "Échec de la purge des journaux",
   "Delete automatically": "Supprimer automatiquement",
-  "This setting applies to both AI Gateway log types.":
-    "Ce paramètre s'applique aux deux types de journaux de l'AI Gateway.",
   "Delete records": "Supprimer les enregistrements",
   "Failed to create API key": "Impossible de créer la clé API",
   "Failed to save settings": "Impossible d'enregistrer les paramètres",
@@ -2663,8 +2659,6 @@ export const es: Record<string, string> = {
   "Confirm automatic deletion": "Confirmar la eliminación automática",
   "Failed to purge logs": "No se pudieron purgar los registros",
   "Delete automatically": "Eliminar automáticamente",
-  "This setting applies to both AI Gateway log types.":
-    "Este ajuste se aplica a ambos tipos de registros del AI Gateway.",
   "Delete records": "Eliminar registros",
   "Failed to create API key": "No se pudo crear la clave de API",
   "Failed to save settings": "No se pudo guardar la configuración",

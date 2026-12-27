@@ -2363,8 +2363,6 @@ export const de: Record<string, string> = {
   'What happens when the guardrail scanner itself fails. "Fail-closed" blocks all requests for safety. "Fail-open" allows requests through.':
     'Was passiert, wenn der Guardrail-Scanner selbst fehlschlägt. "Fail-closed" blockiert alle Anfragen aus Sicherheitsgründen. "Fail-open" lässt Anfragen durch.',
   "What's new": "Was ist neu",
-  "When enabled, full request prompts and LLM responses are stored in the spend logs. Disabled by default for privacy. Bodies are truncated to 2,048 characters.":
-    "Wenn aktiviert, werden vollständige Anfrage-Prompts und LLM-Antworten in den Ausgabenprotokollen gespeichert. Aus Datenschutzgründen standardmäßig deaktiviert. Inhalte werden auf 2.048 Zeichen gekürzt.",
   "Why VerifyWise?": "Warum VerifyWise?",
   "Withdraw": "Zurückziehen",
   "Word (.docx)": "Word (.docx)",
@@ -7221,8 +7219,6 @@ export const fr: Record<string, string> = {
   'What happens when the guardrail scanner itself fails. "Fail-closed" blocks all requests for safety. "Fail-open" allows requests through.':
     'Ce qui se passe lorsque le scanner de garde-fou lui-même échoue. "Fail-closed" bloque toutes les requêtes par sécurité. "Fail-open" laisse passer les requêtes.',
   "What's new": "Quoi de neuf",
-  "When enabled, full request prompts and LLM responses are stored in the spend logs. Disabled by default for privacy. Bodies are truncated to 2,048 characters.":
-    "Lorsqu'activé, les invites de requête complètes et les réponses LLM sont stockées dans les journaux de dépenses. Désactivé par défaut pour la confidentialité. Les corps sont tronqués à 2 048 caractères.",
   "Why VerifyWise?": "Pourquoi VerifyWise ?",
   "Withdraw": "Retirer",
   "Word (.docx)": "Word (.docx)",
@@ -12072,8 +12068,6 @@ export const es: Record<string, string> = {
   'What happens when the guardrail scanner itself fails. "Fail-closed" blocks all requests for safety. "Fail-open" allows requests through.':
     'Qué ocurre cuando el propio escáner de barreras de protección falla. "Fallo cerrado" bloquea todas las solicitudes por seguridad. "Fallo abierto" permite que las solicitudes pasen.',
   "What's new": "Novedades",
-  "When enabled, full request prompts and LLM responses are stored in the spend logs. Disabled by default for privacy. Bodies are truncated to 2,048 characters.":
-    "Cuando está activado, los prompts completos de las solicitudes y las respuestas del LLM se almacenan en los registros de gasto. Desactivado de forma predeterminada por privacidad. Los cuerpos se truncan a 2048 caracteres.",
   "Why VerifyWise?": "¿Por qué VerifyWise?",
   "Withdraw": "Retirar",
   "Word (.docx)": "Word (.docx)",

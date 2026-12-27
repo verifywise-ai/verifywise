@@ -38,6 +38,7 @@ export const I18N_MODULE_IDS = [
   "mcpServers",
   "modelInventory",
   "policies",
+  "rawPrompts",
   "reporting",
   "riskManagement",
   "settings",
@@ -62,7 +63,7 @@ export const BASELINE_I18N_MODULES: readonly I18nModuleId[] = ["common", "change
  */
 const PREFIX_RULES: ReadonlyArray<{ prefix: string; modules: readonly I18nModuleId[] }> = [
   { prefix: "/ai-gateway/mcp", modules: ["aiGateway", "mcpServers"] },
-  { prefix: "/ai-gateway", modules: ["aiGateway"] },
+  { prefix: "/ai-gateway", modules: ["aiGateway", "rawPrompts"] },
   { prefix: "/shadow-ai", modules: ["shadowAi"] },
   // The Copilot page shares its texts with the extension's settings page.
   { prefix: "/shadow-ai/copilot", modules: ["shadowAi", "settings"] },
@@ -101,7 +102,7 @@ const PREFIX_RULES: ReadonlyArray<{ prefix: string; modules: readonly I18nModule
     modules: ["useCases", "intakeLiveChecks", "intakeLogic", "intakePreview"],
   },
   { prefix: "/intake/", modules: ["useCases", "intakeLiveChecks", "intakeLogic", "intakePreview"] },
-  { prefix: "/settings", modules: ["settings", "mcpConnect"] },
+  { prefix: "/settings", modules: ["settings", "mcpConnect", "rawPrompts"] },
   { prefix: "/organization", modules: ["settings"] },
   { prefix: "/extensions", modules: ["settings"] },
   { prefix: "/super-admin", modules: ["superAdmin", "mcpConnect"] },

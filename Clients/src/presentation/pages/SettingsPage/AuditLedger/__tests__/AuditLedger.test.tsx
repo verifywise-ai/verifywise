@@ -34,6 +34,11 @@ vi.mock("../../../../../application/repository/auditLedger.repository", () => ({
   exportAuditLedger: (...args: unknown[]) => mockExportAuditLedger(...args),
 }));
 
+const mockStoreStatus = vi.fn();
+vi.mock("../../../../../application/repository/rawPrompts.repository", () => ({
+  getRawPromptStoreStatus: () => mockStoreStatus(),
+}));
+
 const mockTriggerBrowserDownload = vi.fn();
 vi.mock("../../../../utils/browserDownload.utils", () => ({
   triggerBrowserDownload: (...args: unknown[]) => mockTriggerBrowserDownload(...args),
@@ -83,6 +88,8 @@ describe("AuditLedger", () => {
     mockFeatureLoading = false;
     mockAuditLedgerEnabled = true;
     mockHookState = { ...defaultHookState };
+    mockStoreStatus.mockResolvedValue({ enabled: false });
+    mockUpdateFeature.mockResolvedValue({});
   });
 
   it("renders the enable/disable toggle and info box when enabled", async () => {
@@ -391,5 +398,49 @@ describe("AuditLedger", () => {
     };
     renderWithProviders(<AuditLedger />);
     expect(screen.getByText("future_type")).toBeInTheDocument();
+  });
+
+  describe("with the store of original prompts", () => {
+    const toggle = () => screen.getByRole("switch", { name: "Audit ledger" });
+    const REASON =
+      "The audit ledger cannot be turned off while original AI Gateway prompts are kept. Switch that store off first.";
+
+    it("disables the switch and says why while the store is on", async () => {
+      mockStoreStatus.mockResolvedValue({ enabled: true });
+      renderWithProviders(<AuditLedger />);
+      expect(await screen.findByText(REASON)).toBeInTheDocument();
+      expect(toggle()).toBeDisabled();
+      expect(screen.getByRole("link", { name: "Open guardrail settings" })).toHaveAttribute(
+        "href",
+        "/ai-gateway/settings/guardrails",
+      );
+    });
+
+    it("leaves the switch usable when the store cannot be read", async () => {
+      mockStoreStatus.mockRejectedValue(new Error("403"));
+      renderWithProviders(<AuditLedger />);
+      await waitFor(() => expect(mockStoreStatus).toHaveBeenCalled());
+      expect(toggle()).toBeEnabled();
+      expect(screen.queryByText(REASON)).not.toBeInTheDocument();
+    });
+
+    it("can still turn the ledger on", async () => {
+      mockAuditLedgerEnabled = false;
+      mockStoreStatus.mockResolvedValue({ enabled: true });
+      renderWithProviders(<AuditLedger />);
+      await waitFor(() => expect(mockStoreStatus).toHaveBeenCalled());
+      expect(toggle()).toBeEnabled();
+    });
+
+    it("reads the store again after a refused change and shows the reason", async () => {
+      mockStoreStatus.mockResolvedValueOnce({ enabled: false });
+      mockStoreStatus.mockResolvedValue({ enabled: true });
+      mockUpdateFeature.mockRejectedValue(new Error("409"));
+      renderWithProviders(<AuditLedger />);
+      await waitFor(() => expect(mockStoreStatus).toHaveBeenCalled());
+      fireEvent.click(toggle());
+      expect(await screen.findByText(REASON)).toBeInTheDocument();
+      expect(toggle()).toBeDisabled();
+    });
   });
 });
