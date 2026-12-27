@@ -26,6 +26,7 @@ import { executeDeleteTask } from "../../advisor/aiActions/deleteTask/execute";
 import { executeCreateRisk } from "../../advisor/aiActions/createRisk/execute";
 import { executeUpdateRisk } from "../../advisor/aiActions/updateRisk/execute";
 import type { AiActionExecuteContext } from "../../advisor/aiActions/types";
+import { MODEL_WRITE_REFUSED } from "../../advisor/functions/modelWriteScope";
 import { getFieldLabel } from "../../utils/changeHistory.base.utils";
 import { archiveRiskQuery, archiveRisksInBulkQuery } from "../../utils/risk.utils";
 import { SYSTEM_RISK_VIEWER } from "../../utils/riskVisibility.utils";
@@ -50,6 +51,7 @@ import { deleteProjectWithSideEffects } from "../../utils/projectDeletion.utils"
 
 const ADMIN_ROLE = 1;
 const EDITOR_ROLE = 3;
+const AUDITOR_ROLE = 4;
 
 interface HistoryRow {
   action: string;
@@ -636,23 +638,43 @@ describe("change history gaps", () => {
       ]);
     });
 
-    it("records a restore with no acting user as the system's", async () => {
+    const isDeleted = async (id: number) => {
+      const [row] = await sequelize.query<{ is_deleted: boolean }>(
+        `SELECT is_deleted FROM model_risks WHERE id = :id`,
+        { replacements: { id }, type: QueryTypes.SELECT },
+      );
+      return row.is_deleted;
+    };
+
+    it("refuses a restore with no acting user, or by a role that cannot edit models", async () => {
+      const auditor = await createTestUser(
+        orgId,
+        AUDITOR_ROLE,
+        `history-auditor-${Date.now()}@test.com`,
+        "Pw1!x",
+      );
       const id = await newModelRisk(orgId, true);
-      await run("agent_restore_model_risk", { model_risk_id: id });
-      expect(await modelRisks(id)).toEqual([
-        { ...restoration, changed_by_user_id: null, changed_by_system: true },
-      ]);
+      for (const acting of [{}, { _userId: approver, _requesterId: auditor }]) {
+        await expect(
+          run("agent_restore_model_risk", { model_risk_id: id, ...acting }),
+        ).resolves.toEqual({ success: false, message: MODEL_WRITE_REFUSED });
+        expect(await isDeleted(id)).toBe(true);
+        expect(await modelRisks(id)).toEqual([]);
+      }
     });
 
-    it("writes no row when nothing was restored", async () => {
+    it("answers with an error and writes no row when nothing was restored", async () => {
       const live = await newModelRisk(orgId, false);
       const foreign = await newModelRisk((await seed()).orgId, true);
       for (const id of [live, foreign, 999999]) {
         await expect(
           run("agent_restore_model_risk", { model_risk_id: id, _userId: requester }),
-        ).resolves.toMatchObject({ id, restored: true });
+        ).rejects.toThrow(
+          `Model risk #${id} not found, not deleted, or does not belong to this organization`,
+        );
         expect(await modelRisks(id)).toEqual([]);
       }
+      expect(await isDeleted(foreign)).toBe(true);
     });
   });
 
