@@ -20,7 +20,7 @@ from config import settings
 from database.db import get_db
 from services import lookup_cache
 from services.cost_service import _safe_cost
-from services.guardrail_service import scan_text_async
+from services.guardrail_service import replacement_for, scan_text_async
 from services.spend_quota import (
     OrgSpendQuotaExceeded,
     active_quota_tiers,
@@ -30,6 +30,7 @@ from services.spend_quota import (
 from utils.agent_run_id import storable_run_id
 from utils.encryption import decrypt as decrypt_api_key  # noqa: F401 — re-export
 from utils.redis import get_redis as _get_redis
+from utils.error_text import error_for_log, prompts_kept
 from utils.pg_text import error_name, refused_for_its_data, storable_json, storable_text
 from utils.rate_limit import check_rate_limit
 from utils.vertex import VERTEX_PROVIDER, VertexConfigError, service_account_email
@@ -540,7 +541,8 @@ async def _load_guardrail_config(organization_id: int) -> tuple[list, dict]:
             text("""
                 SELECT pii_on_error, content_filter_on_error,
                        pii_replacement_format, content_filter_replacement,
-                       log_retention_days, log_request_body, log_response_body
+                       log_retention_days, log_request_body, log_response_body,
+                       store_raw_prompts
                 FROM ai_gateway_guardrail_settings
                 WHERE organization_id = :org_id
             """),
@@ -548,6 +550,16 @@ async def _load_guardrail_config(organization_id: int) -> tuple[list, dict]:
         )
         settings_row = settings_result.mappings().fetchone()
         return rules, dict(settings_row) if settings_row else {}
+
+
+async def prompt_text_hidden(organization_id: int) -> bool:
+    """Whether the application log may not quote what an organization sent: it
+    keeps its original prompts in the restricted store, or that is not known."""
+    try:
+        _rules, guardrail_settings = await get_guardrail_config(organization_id)
+        return prompts_kept(guardrail_settings)
+    except Exception:
+        return True
 
 
 async def _log_guardrail_detection(
@@ -559,8 +571,10 @@ async def _log_guardrail_detection(
     matched_text: str,
     entity_type: str,
     execution_time_ms: int,
+    prompt_kept: bool = False,
 ):
-    """Log a single guardrail detection."""
+    """Log a single guardrail detection. prompt_kept: of an organization with the
+    restricted store on, whose matched_text is a placeholder."""
     try:
         async with get_db() as db:
             await db.execute(
@@ -587,7 +601,8 @@ async def _log_guardrail_detection(
             )
             await db.commit()
     except Exception as e:
-        logger.error(f"Failed to log guardrail detection: {e}")
+        about = error_for_log(e, prompt_kept, organization_id=organization_id, endpoint_id=endpoint_id)
+        logger.error(f"Failed to log guardrail detection: {about}")
 
 
 # The one role that is not scanned: the model's own output. Every other role,
@@ -640,6 +655,15 @@ async def run_guardrails(
         for r in rules
     ]
 
+    prompt_kept = prompts_kept(guardrail_settings)
+
+    def logged_match(detection) -> str:
+        """The match, or what the redacted log shows in its place. An error's text
+        is the gateway's own."""
+        if prompt_kept and not getattr(detection, "error", False):
+            return replacement_for(detection.guardrail_type, detection.entity_type, guardrail_settings)
+        return getattr(detection, "matched_text", "")
+
     async def scan(text: str, **options) -> str:
         """Scan one text; log detections, raise on block, return the text to send."""
         result = await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=guardrail_settings, **options)
@@ -651,9 +675,10 @@ async def run_guardrails(
                 endpoint_id=endpoint_id,
                 guardrail_type=getattr(detection, "guardrail_type", ""),
                 action_taken=_action_taken(getattr(detection, "action", ""), result.blocked),
-                matched_text=getattr(detection, "matched_text", ""),
+                matched_text=logged_match(detection),
                 entity_type=getattr(detection, "entity_type", ""),
                 execution_time_ms=result.execution_time_ms or 0,
+                prompt_kept=prompt_kept,
             )
 
         if result.blocked:

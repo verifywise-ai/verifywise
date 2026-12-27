@@ -25,6 +25,16 @@ class Settings(BaseSettings):
     rate_limit_fail_mode: Literal["open", "closed"] = "closed"
     log_level: str = "INFO"
     encryption_key: str = ""
+
+    # The restricted store of original prompts (services/raw_prompt_crypto.py).
+    # RAW_PROMPT_ENCRYPTION_KEY: 32 random bytes in base64, given to the gateway
+    # only and never the same as ENCRYPTION_KEY. RAW_PROMPT_PREVIOUS_KEYS: older
+    # keys, comma separated, for reading only. A lost key means the prompts
+    # written with it are gone. A bad value does not stop the gateway: the store
+    # then counts as not configured, and startup logs why.
+    raw_prompt_encryption_key: str = Field(default="", repr=False)
+    raw_prompt_previous_keys: str = Field(default="", repr=False)
+
     express_backend_url: str = "http://localhost:3000"
 
     # Longest wait for an LLM provider (LLM_REQUEST_TIMEOUT_SECONDS). For a
@@ -111,6 +121,11 @@ class Settings(BaseSettings):
     @field_validator("log_seal_anchor_database_url", "log_export_bucket_url", mode="before")
     @classmethod
     def _trim_anchor_url(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("raw_prompt_encryption_key", "raw_prompt_previous_keys", mode="before")
+    @classmethod
+    def _trim_raw_prompt_keys(cls, value):
         return value.strip() if isinstance(value, str) else value
 
     @field_validator("ai_gateway_internal_key", mode="before")

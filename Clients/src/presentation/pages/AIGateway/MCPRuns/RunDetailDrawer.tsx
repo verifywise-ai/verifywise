@@ -8,6 +8,7 @@ import { EmptyState } from "../../../components/EmptyState";
 import palette from "../../../themes/palette";
 import { radiusPx } from "../../../themes/palette";
 import CustomizableSkeleton from "../../../components/Skeletons";
+import { StoredPrompt } from "../StoredPrompt";
 import { displayFormattedTime } from "../../../tools/isoDateToString";
 
 interface RunEntry {
@@ -110,11 +111,13 @@ export default function RunDetailDrawer({ runId, onClose }: RunDetailDrawerProps
                   <Typography variant="caption" color="text.secondary">
                     Prompt
                   </Typography>
-                  <Box component="pre" sx={codeBlockSx}>
-                    {e.request_messages
-                      ? JSON.stringify(e.request_messages, null, 2)
-                      : "(no content captured)"}
-                  </Box>
+                  {e.request_messages ? (
+                    <StoredPrompt messages={e.request_messages} />
+                  ) : (
+                    <Box component="pre" sx={codeBlockSx}>
+                      (no content captured)
+                    </Box>
+                  )}
                   <Divider sx={{ my: "6px" }} />
                   <Typography variant="caption" color="text.secondary">
                     Response

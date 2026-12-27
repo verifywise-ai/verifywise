@@ -23,7 +23,7 @@ import {
   RETENTION_POLICY_OPTIONS,
   type RetentionPolicy,
 } from "../../../../domain/enums/retention.enum";
-import { fill } from "../../../../i18n/fill";
+import { daysLabel, fill } from "../../../../i18n/fill";
 import { getGatewayErrorDetail } from "../../../../application/utils/apiErrorReason";
 import {
   CopilotRetentionWarning,
@@ -53,7 +53,7 @@ const SHADOW_AI_FIELDS = {
 
 interface EditRetentionModalProps {
   row: RetentionRow;
-  /** Every row on the page; the gateway confirmation names the other log type's period. */
+  /** Every row on the page; the gateway confirmation names the other periods. */
   rows: RetentionRow[];
   onClose: () => void;
 }
@@ -83,8 +83,22 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
   const saveCopilotSettings = useSaveCopilotUsageSettings();
 
   const [value, setValue] = useState(initialValue(row));
-  const [autoDelete, setAutoDelete] = useState(row.automaticDeletion === "yes");
+  // One switch covers guardrail logs, spend logs and original prompts. The
+  // originals' own row says "no" while they have no period, so it is read from
+  // the guardrail row.
+  const [autoDelete, setAutoDelete] = useState(
+    (row.key === "ai_gateway_raw_prompts"
+      ? rows.find((r) => r.key === "ai_gateway_guardrail_logs")
+      : row
+    )?.automaticDeletion === "yes",
+  );
   const [useDefault, setUseDefault] = useState(row.usesDeploymentDefault === true);
+  // Set once an original prompt change that deletes them daily is waiting for the go-ahead.
+  const [pendingRaw, setPendingRaw] = useState<{
+    update: GatewayRetentionUpdate;
+    days: number | null;
+    turningOn: { guardrailDays: number; spendDays: number } | null;
+  } | null>(null);
   // Set once an Agent Control change that shortens the period is waiting for the go-ahead.
   const [pendingAgent, setPendingAgent] = useState<{
     update: GatewayRetentionUpdate;
@@ -108,6 +122,8 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
   const isAgentControl = row.key === "agent_control_logs";
   const isCopilot = row.key === "copilot_usage_occurrences";
   const isGateway = row.key === "ai_gateway_guardrail_logs" || row.key === "ai_gateway_spend_logs";
+
+  const isRawPrompts = row.key === "ai_gateway_raw_prompts";
 
   /** Current days of a gateway log type, from the page's rows; null if not shown. */
   const gatewayDays = (key: RetentionRow["key"]): number | null => {
@@ -160,6 +176,7 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
       if (detail === null) throw err;
       setPendingGateway(null);
       setPendingAgent(null);
+      setPendingRaw(null);
       setError(detail);
       return;
     }
@@ -232,6 +249,53 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
             update,
             guardrailDays: next.guardrailDays,
             spendDays: next.spendDays,
+          });
+          return;
+        }
+        if (Object.keys(update).length > 0) {
+          await saveGateway(update);
+        } else {
+          await finish();
+        }
+        return;
+      }
+
+      if (isRawPrompts) {
+        if (pendingRaw !== null) {
+          await saveGateway(pendingRaw.update);
+          return;
+        }
+        // An empty field keeps the originals indefinitely.
+        const blank = value.trim() === "";
+        const days = blank
+          ? null
+          : validateNumber(MIN_GATEWAY_RETENTION_DAYS, MAX_GATEWAY_RETENTION_DAYS);
+        if (!blank && days === null) return;
+        const currentDays = row.period?.unit === "days" ? row.period.value : null;
+        const guardrailDays = gatewayDays("ai_gateway_guardrail_logs");
+        const spendDays = gatewayDays("ai_gateway_spend_logs");
+        const wasAutoDelete = rows.some(
+          (r) => r.key === "ai_gateway_guardrail_logs" && r.automaticDeletion === "yes",
+        );
+        const [autoChanged, turningOn] = [
+          autoDelete !== wasAutoDelete,
+          autoDelete && !wasAutoDelete,
+        ];
+        const update: GatewayRetentionUpdate = {};
+        if (days !== currentDays) update.raw_prompt_retention_days = days;
+        if (autoChanged) update.auto_purge_enabled = autoDelete;
+        if (turningOn && (guardrailDays === null || spendDays === null)) {
+          setError(t("Retention settings could not be loaded."));
+          return;
+        }
+        const shortened = (days ?? Infinity) < (currentDays ?? Infinity);
+        if (turningOn || (autoDelete && shortened)) {
+          setPendingRaw({
+            update,
+            days,
+            turningOn: turningOn
+              ? { guardrailDays: guardrailDays as number, spendDays: spendDays as number }
+              : null,
           });
           return;
         }
@@ -329,9 +393,26 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
   const confirming =
     pendingDelete !== null ||
     pendingGateway !== null ||
+    pendingRaw !== null ||
     pendingAgent !== null ||
     pendingCopilotDays !== null;
   const selectedMonths = value === INDEFINITE ? null : Number(value);
+
+  const autoDeleteControls = (
+    <>
+      <Box sx={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <Toggle
+          checked={autoDelete}
+          onChange={(event) => setAutoDelete(event.target.checked)}
+          ariaLabel={t("Delete automatically")}
+        />
+        <Typography sx={{ fontSize: 13 }}>{t("Delete automatically")}</Typography>
+      </Box>
+      <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
+        {t("This setting applies to guardrail logs, spend logs and original prompts.")}
+      </Typography>
+    </>
+  );
 
   return (
     <StandardModal
@@ -361,7 +442,21 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
         <GatewayPurgeWarning
           guardrailDays={pendingGateway.guardrailDays}
           spendDays={pendingGateway.spendDays}
+          rawPromptDays={gatewayDays("ai_gateway_raw_prompts")}
         />
+      ) : pendingRaw !== null ? (
+        pendingRaw.turningOn ? (
+          <GatewayPurgeWarning {...pendingRaw.turningOn} rawPromptDays={pendingRaw.days} />
+        ) : (
+          <Typography sx={{ fontSize: 13 }}>
+            {fill(
+              t(
+                "Original prompts older than {period} will be deleted permanently every day. Deleted prompts cannot be restored.",
+              ),
+              { period: daysLabel(t, pendingRaw.days ?? 0) },
+            )}
+          </Typography>
+        )
       ) : confirming ? (
         <Stack sx={{ gap: "16px" }}>
           <Typography sx={{ fontSize: 13 }}>
@@ -404,17 +499,23 @@ export default function EditRetentionModal({ row, rows, onClose }: EditRetention
                 onChange={(event) => setValue(event.target.value)}
                 error={error}
               />
-              <Box sx={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <Toggle
-                  checked={autoDelete}
-                  onChange={(event) => setAutoDelete(event.target.checked)}
-                  ariaLabel={t("Delete automatically")}
-                />
-                <Typography sx={{ fontSize: 13 }}>{t("Delete automatically")}</Typography>
-              </Box>
-              <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
-                {t("This setting applies to both AI Gateway log types.")}
-              </Typography>
+              {autoDeleteControls}
+            </>
+          )}
+          {isRawPrompts && (
+            <>
+              <Field
+                id="retention-days"
+                label={t("Keep for (days)")}
+                value={value}
+                onChange={(event) => setValue(event.target.value)}
+                error={error}
+                helperText={fill(t("Leave empty to keep indefinitely. From {min} to {max} days."), {
+                  min: MIN_GATEWAY_RETENTION_DAYS,
+                  max: MAX_GATEWAY_RETENTION_DAYS,
+                })}
+              />
+              {autoDeleteControls}
             </>
           )}
           {isAgentControl && (

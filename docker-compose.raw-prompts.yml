@@ -1,0 +1,8 @@
+# Gives the AI Gateway, and no other service, the key of the restricted store of
+# original prompts. Add it after the other Compose files, once .env.gateway
+# exists (docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md). install.sh adds it
+# when it finds .env.gateway.
+services:
+  ai_gateway:
+    env_file:
+      - ./.env.gateway

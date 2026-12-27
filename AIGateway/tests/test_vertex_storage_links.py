@@ -257,6 +257,7 @@ def routes(network, pipeline, monkeypatch):
         monkeypatch.setattr(tenant_chat_router, name, lambda request: 1)
     monkeypatch.setattr(prompts_router, "get_org_id", lambda request: 1)
     monkeypatch.setattr(proxy_router, "get_guardrail_config", AsyncMock(return_value=([], {})))
+    monkeypatch.setattr(tenant_proxy, "get_guardrail_config", AsyncMock(return_value=([], {})))
     monkeypatch.setattr(proxy_router, "enforce_model_provider_acls", lambda *a: None)
     held = SimpleNamespace(amount=0)
 

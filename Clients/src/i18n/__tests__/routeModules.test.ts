@@ -42,6 +42,12 @@ describe("modulesForPath", () => {
     expect(names).toContain("aiGateway");
   });
 
+  it("loads the texts of stored prompts for the run view", () => {
+    expect(modulesForPath("/ai-gateway/mcp/runs")).toEqual(
+      expect.arrayContaining(["aiGateway", "mcpServers", "rawPrompts"]),
+    );
+  });
+
   it("loads intake modules for the public intake URL shape", () => {
     expect(modulesForPath("/abc123/use-case-form-intake")).toEqual(
       expect.arrayContaining([

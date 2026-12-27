@@ -62,6 +62,16 @@ Redaction: spend `error_message` goes through `redactSensitiveInfo` and is cut t
 
 `request_messages` is sent only when `SIEM_EXPORT_INCLUDE_PROMPTS=true` and the row has one. Each message's string content, and the `text` of each part when content is an array of parts, goes through `redactSensitiveInfo`, which only covers patterns that function knows, so the organization's guardrail masking is what actually limits exposure. Spend events carry `prompt_included` (`true` only when the line has `request_messages`).
 
+### Original prompts
+
+The restricted store of original prompts (`ai_gateway_raw_prompts`) is not a source: neither its rows nor the key are sent. For calls made while the store is on:
+
+- `request_messages`, when sent, is the redacted text that the spend row holds, or the text "[Not logged: could not be redacted]".
+- A spend event's `metadata` carries `raw_prompt_ref`, the reference of the original.
+- Reads of an original and changes of the store's switch are audit ledger entries (`entity_type` `ai_gateway_raw_prompt` and `raw_prompt_store`), so they are sent as `audit_ledger` events.
+
+Rows written before the store was switched on are sent as they were stored. Redaction is automatic and misses things.
+
 ### Size limit
 
 A line is at most 256,000 bytes (`MAX_LINE_BYTES`, Cloud Logging's entry limit). `fitLine` cuts the largest cuttable field first until the line fits and sets `prompt_truncated` (a prompt was cut) or `fields_truncated` (anything else). The common fields, `id` and the flags are never cut. Output is always one valid JSON line.

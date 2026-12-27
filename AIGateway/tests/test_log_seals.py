@@ -102,9 +102,10 @@ async def test_seal_org_starts_no_seal_after_its_deadline(monkeypatch):
     assert db.executed == []
 
 
-def test_spend_seals_are_the_smallest():
-    # Spend rows can hold whole prompts and responses.
-    assert log_seals.SEAL_MAX_ROWS["spend"] == min(log_seals.SEAL_MAX_ROWS.values())
+def test_seals_of_rows_with_whole_prompts_are_the_smallest():
+    # A raw prompt row can be 10 MB; spend rows can hold whole prompts and responses.
+    by_size = sorted(log_seals.SEAL_MAX_ROWS, key=log_seals.SEAL_MAX_ROWS.get)
+    assert by_size[:2] == ["raw_prompt", "spend"]
 
 
 async def test_seal_org_rejects_an_unknown_log_type():
@@ -127,9 +128,9 @@ async def test_seal_all_goes_on_after_one_org_fails(monkeypatch):
     monkeypatch.setattr(log_seals, "seal_org", seal_org)
     out = await log_seals.seal_all()
     assert out["complete"] is True
-    assert out["errors"] == 3
-    assert out["sealed"] == {"spend": 4, "guardrail": 4, "agent_control": 4}
-    assert sealed == [(2, "spend"), (2, "guardrail"), (2, "agent_control")]
+    assert out["errors"] == 4
+    assert out["sealed"] == {"spend": 4, "guardrail": 4, "agent_control": 4, "raw_prompt": 4}
+    assert sealed == [(2, "spend"), (2, "guardrail"), (2, "agent_control"), (2, "raw_prompt")]
 
 
 # ---------------------------------------------------------------------------
@@ -317,7 +318,7 @@ async def test_status_export_block_waiting(monkeypatch):
         "rows_pruned_before_copy": 0,
         "copied_through_time": None,
     }
-    assert set(out["log_types"]) == {"spend", "guardrail", "agent_control"}
+    assert set(out["log_types"]) == {"spend", "guardrail", "agent_control", "raw_prompt"}
 
 
 async def test_status_route_returns_the_export_block(monkeypatch):

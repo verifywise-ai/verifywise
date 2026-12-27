@@ -1,6 +1,6 @@
 import json
 import logging
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, timezone
 from typing import Any, AsyncIterator, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
@@ -18,29 +18,11 @@ from crud.mcp_audit import (
 )
 from utils.auth import get_org_id, require_admin_or_auditor, require_internal_job
 from utils.csv_export import CSV_BOM, csv_row
+from utils.dates import parse_when as _parse_when
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/mcp/audit", tags=["mcp-audit"])
-
-
-def _parse_when(value: str, name: str, end_of_day: bool = False) -> datetime:
-    """A date filter as a timezone-aware datetime (asyncpg refuses a string
-    for a timestamptz parameter). Takes an ISO 8601 date or date-time; a
-    date-time without an offset is UTC. A bare date is the start of that day
-    in UTC, or its last moment for an end date, so the day is included.
-    422 for anything else."""
-    text = value.strip()
-    try:
-        if len(text) == 10:
-            day = date.fromisoformat(text)
-            return datetime.combine(day, time.max if end_of_day else time.min, timezone.utc)
-        when = datetime.fromisoformat(text)
-    except ValueError:
-        raise HTTPException(
-            status_code=422, detail=f"{name} must be an ISO 8601 date or date-time"
-        )
-    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
 
 
 def _filters(

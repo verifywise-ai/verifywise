@@ -387,3 +387,30 @@ describe("locked copy in your bucket", () => {
     expect(screen.queryByText("Locked copy in your bucket")).not.toBeInTheDocument();
   });
 });
+
+test("labels the sealed original prompts, in the table and in the locked copy", async () => {
+  mockGet.mockResolvedValue({
+    data: {
+      data: [status({ log_type: "raw_prompt" })],
+      export: {
+        enabled: true,
+        bucket_url: "s3://logs",
+        log_types: {
+          raw_prompt: {
+            exported_through: 0,
+            latest_seq: 3,
+            waiting: 3,
+            last_success_at: null,
+            last_attempt_at: null,
+            last_error: null,
+            rows_pruned_before_copy: 0,
+            copied_through_time: null,
+          },
+        },
+      },
+    },
+  });
+  renderWithProviders(<LogIntegrity />);
+  expect(await screen.findByText("Original prompts (encrypted)")).toBeInTheDocument();
+  expect(screen.getByText("Original prompts (encrypted): nothing copied yet")).toBeInTheDocument();
+});

@@ -172,6 +172,8 @@ Highlights:
 | `ingress.tls.enabled` | Terminate TLS via cert-manager | `false` |
 | `aiGateway.autoscaling.enabled` | Scale the AI Gateway on CPU (needs metrics-server; `replicas.aiGateway` is then ignored). `minReplicas`, `maxReplicas` and `targetCPUUtilizationPercentage` sit beside it | `false` |
 | `aiGateway.resources` | CPU and memory requests and limits of each AI Gateway pod | requests `500m` / `512Mi`, limits `1000m` / `1Gi` |
+| `aiGateway.rawPromptStore.secretName` | Existing Secret with the encryption key of the restricted store of original prompts, given to the gateway pod only. The chart never creates it; a lost key means the stored prompts are gone. Also sets the pod's `terminationGracePeriodSeconds` to 45. See "Restricted store of original prompts" in the production deployment guide | `""` (off) |
+| `aiGateway.rawPromptStore.keyName` / `previousKeysName` | Entries of that Secret holding the key and, after a rotation, the older keys (comma separated, for reading only) | `raw-prompt-encryption-key` / `""` |
 | `aiGateway.dbPoolSize` / `aiGateway.dbMaxOverflow` | Database connections per gateway process | `5` / `10` |
 | `aiGateway.lookupCacheTtlSeconds` | Seconds a gateway process may reuse a key, endpoint or guardrail configuration it has read; `0` turns the cache off | `30` |
 | `aiGateway.spendLogAsync` | Write spend rows after the response, in batches | `true` |

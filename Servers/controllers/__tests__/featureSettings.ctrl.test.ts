@@ -117,6 +117,70 @@ describe("PATCH /feature-settings: skill_second_approver_required", () => {
   });
 });
 
+describe("PATCH /feature-settings: turning the audit ledger off", () => {
+  const MESSAGE =
+    "Switch off the restricted prompt store first: every read of an original prompt is recorded in the audit ledger";
+  /** Answers by statement; `store` is the gateway's saved switch, null without its table. */
+  const database = (store: boolean | null | Error) =>
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("pg_attribute")) return [{ present: store !== null }];
+      if (sql.includes("FROM ai_gateway_guardrail_settings")) {
+        if (store instanceof Error) throw store;
+        return [{ on: store }];
+      }
+      return [[{ id: 1, audit_ledger_enabled: false }]];
+    });
+  const statements = () => mockQuery.mock.calls.map(([sql]) => String(sql));
+  const patch = async (body: Record<string, any>) => {
+    const res = createRes();
+    await updateFeatureSettings(createReq({ body }), res);
+    return { status: res.status.mock.calls[0][0], body: res.json.mock.calls[0][0] };
+  };
+
+  it("is refused while the raw prompt store is on, with everything else in the request", async () => {
+    database(true);
+
+    const answer = await patch({ audit_ledger_enabled: false, lifecycle_enabled: false });
+
+    expect(answer.status).toBe(409);
+    expect(answer.body).toEqual({
+      message: "Conflict",
+      data: MESSAGE,
+      code: "raw_prompt_store_on",
+    });
+    expect(statements().join()).not.toMatch(/UPDATE|INSERT/);
+    // Checked under the lock, in the same transaction.
+    expect(statements()[0]).toContain("pg_advisory_xact_lock");
+    expect(mockQuery.mock.calls.every(([, o]) => o.transaction === mockTransaction)).toBe(true);
+  });
+
+  it("is refused when the store's state cannot be read", async () => {
+    database(new Error("relation is locked"));
+
+    const answer = await patch({ audit_ledger_enabled: false });
+
+    expect(answer.status).toBe(503);
+    expect(answer.body.code).toBe("raw_prompt_store_unknown");
+    expect(JSON.stringify(answer.body)).not.toContain("relation is locked");
+    expect(statements().join()).not.toMatch(/UPDATE|INSERT/);
+  });
+
+  it.each([false, null])("works while the store is off or does not exist (%s)", async (store) => {
+    database(store);
+    expect((await patch({ audit_ledger_enabled: false })).status).toBe(200);
+    expect(statements().join()).toContain("audit_ledger_enabled = :audit_ledger_enabled");
+  });
+
+  it.each([{ audit_ledger_enabled: true }, { lifecycle_enabled: false }])(
+    "is the only change that asks for the store: %j",
+    async (body) => {
+      database(true);
+      expect((await patch(body)).status).toBe(200);
+      expect(statements().join()).not.toContain("ai_gateway_guardrail_settings");
+    },
+  );
+});
+
 describe("GET /feature-settings", () => {
   it("reports the second approver switch as off when the organization has no row", async () => {
     mockQuery.mockResolvedValue([[]]);

@@ -40,4 +40,5 @@ def decrypt_bytes(key: bytes, data: bytes, context: Optional[bytes]) -> bytes:
     cipher = _cipher(key)
     if len(data) < NONCE_SIZE + TAG_SIZE:
         raise ValueError("The encrypted data is too short")
-    return cipher.decrypt(data[:NONCE_SIZE], data[NONCE_SIZE:], context)
+    # A view, so that a large ciphertext is not copied.
+    return cipher.decrypt(data[:NONCE_SIZE], memoryview(data)[NONCE_SIZE:], context)

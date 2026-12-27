@@ -16,7 +16,7 @@ jest.mock("../../utils/rolePermissions.utils", () => {
       req.role === "Admin" ? BUILTIN_ROLE_PERMISSIONS.Admin : new Set(["roles.manage"]),
     ),
     getRolePermissionsQuery: jest.fn(),
-    replaceRolePermissionsQuery: jest.fn(),
+    replaceRolePermissionsQuery: jest.fn(async () => ({ granted: [], removed: [] })),
     getEffectivePermissions: jest.fn(),
     listPermissionCatalog: jest.fn(),
     invalidateRolePermissionsCache: jest.fn(),
@@ -93,6 +93,12 @@ describe("replaceRolePermissions", () => {
   it("lets an Admin turn on every permission", async () => {
     const res = await put("Admin", ALL_PERMISSION_KEYS.map(on));
     expect(res.status).toHaveBeenCalledWith(202);
+  });
+
+  it("refuses a role manager who is not an Admin a permission no built-in role holds", async () => {
+    const res = await put("Manager", [on("gatewayRawPrompts.read")]);
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(replaceRolePermissionsQuery).not.toHaveBeenCalled();
   });
 
   it.each([["true"], [1], [undefined]])("rejects allowed: %p", async (allowed) => {

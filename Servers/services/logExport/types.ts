@@ -6,16 +6,17 @@
  * ai_gateway_log_exports.exported_through from the manifest's ranges.
  */
 
-export const GATEWAY_LOG_TYPES = ["spend", "guardrail", "agent_control"] as const;
+export const GATEWAY_LOG_TYPES = ["spend", "guardrail", "agent_control", "raw_prompt"] as const;
 export type GatewayLogType = (typeof GATEWAY_LOG_TYPES)[number];
 export type LogType = GatewayLogType | "audit_ledger";
 export const LOG_TYPES: readonly LogType[] = [...GATEWAY_LOG_TYPES, "audit_ledger"];
 
-/** Log table of each gateway log type (as in gateway migration a0022). */
+/** Log table of each gateway log type (as in gateway migrations a0022 and a0030). */
 export const GATEWAY_LOG_TABLES: Record<GatewayLogType, string> = {
   spend: "ai_gateway_spend_logs",
   guardrail: "ai_gateway_guardrail_logs",
   agent_control: "ai_gateway_mcp_audit_logs",
+  raw_prompt: "ai_gateway_raw_prompts",
 };
 
 export interface ManifestFile {

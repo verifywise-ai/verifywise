@@ -646,7 +646,7 @@ One row per organization and record type per cleanup run; read by the Data reten
 |--------|------|-------|
 | `id` | BIGSERIAL PK | |
 | `organization_id` | INTEGER NOT NULL | FK `organizations(id)` ON DELETE CASCADE |
-| `record_type` | VARCHAR(40) | `audit_records`, `ai_gateway_guardrail_logs`, `ai_gateway_spend_logs`, `mrm_metrics`, `shadow_ai_events`, `shadow_ai_daily_rollups`, `shadow_ai_alert_history` |
+| `record_type` | VARCHAR(40) | `audit_records`, `ai_gateway_guardrail_logs`, `ai_gateway_spend_logs`, `ai_gateway_raw_prompts` (Servers migration `20261224175946`), `mrm_metrics`, `shadow_ai_events`, `shadow_ai_daily_rollups`, `shadow_ai_alert_history` |
 | `ran_at` | TIMESTAMPTZ | default `now()` |
 | `cutoff` | TIMESTAMPTZ NULL | |
 | `deleted_count` | INTEGER | default 0 |
@@ -682,6 +682,30 @@ Added to `ai_gateway_guardrail_settings`:
 | `auto_purge_enabled` | BOOLEAN NOT NULL | default false |
 
 Also indexes `(organization_id, changed_at)` on `ai_gateway_endpoint_change_history` and `ai_gateway_guardrail_change_history`.
+
+### ai_gateway_raw_prompts (Alembic `a0030`)
+
+The restricted store of original AI Gateway prompts: one row per chat call of an organization that has the store on. Sealed as log type `raw_prompt`, with the guard trigger of the other log tables.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | BIGSERIAL PK | |
+| `organization_id` | INTEGER NOT NULL | FK `organizations(id)` ON DELETE CASCADE; the only foreign key |
+| `ref` | UUID NOT NULL | unique with `organization_id`; spend rows carry it in `metadata.raw_prompt_ref` |
+| `source` | VARCHAR(8) NOT NULL | `api` (`/v1`) or `app` |
+| `endpoint_id`, `virtual_key_id`, `user_id` | INTEGER NULL | |
+| `model` | VARCHAR(255) NULL | |
+| `agent_run_id` | TEXT NULL | |
+| `guardrail_outcome` | VARCHAR(8) NOT NULL | `allowed` or `blocked` |
+| `incomplete` | BOOLEAN NOT NULL | true when embedded files were replaced by type, size and SHA-256 |
+| `key_fingerprint` | VARCHAR(16) NOT NULL | which key encrypted the row |
+| `content` | TEXT NOT NULL | base64 of nonce, AES-256-GCM ciphertext of the compressed JSON, and tag |
+| `requested_at` | TIMESTAMPTZ NOT NULL | time of the request |
+| `created_at` | TIMESTAMPTZ NOT NULL | time of the insert; sealing and retention count from it |
+
+Index `(organization_id, id DESC)`.
+
+The same migration adds to `ai_gateway_guardrail_settings`: `store_raw_prompts` (BOOLEAN, default false), `raw_prompt_retention_days` (INTEGER NULL, 1 to 3650; NULL keeps indefinitely), `raw_prompts_not_stored` (INTEGER, default 0) and `raw_prompts_not_stored_at` (TIMESTAMPTZ NULL). It also adds `raw_prompt` to the `log_type` checks of the seal, checkpoint, removal and export tables. A downgrade refuses to run while the table has rows.
 
 ---
 

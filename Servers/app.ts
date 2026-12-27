@@ -29,11 +29,15 @@ import {
 } from "./middleware/rateLimit.middleware";
 import { sequelize } from "./database/db";
 import redisClient from "./database/redis";
+import { noStore } from "./middleware/noStore.middleware";
 import { requestMetricsMiddleware } from "./middleware/requestMetrics.middleware";
 import { getGatewayUrl } from "./utils/aiGatewayConfig";
 import { allowedCorsHostnames, checkCorsOrigin } from "./utils/corsOrigin.utils";
 
 const swaggerDoc = YAML.load("./swagger.yaml");
+
+/** Mount path of routes/v1/rawPrompts.route.ts. */
+const RAW_PROMPTS_PATH = "/api/v1/ai-gateway/raw-prompts";
 
 export function createApp(preRoutesMiddleware?: RequestHandler[]): express.Application {
   const app = express();
@@ -43,6 +47,10 @@ export function createApp(preRoutesMiddleware?: RequestHandler[]): express.Appli
   // Trust the first reverse proxy (nginx) so req.ip, req.secure and
   // X-Forwarded-Proto are honored for rate limiting and cookie logic.
   app.set("trust proxy", 1);
+
+  // First, so that also the answers given before the routes are reached (CORS,
+  // a body that is not JSON, the rate limiter) are never stored.
+  app.use(RAW_PROMPTS_PATH, noStore);
 
   app.use(
     cors({

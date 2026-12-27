@@ -3,7 +3,7 @@
  * entries a run takes under its limits, and the range it gives each
  * organization.
  */
-import { mkdtempSync, rmSync } from "fs";
+import { mkdtempSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -123,6 +123,58 @@ describe("exportSealedLogs (gateway)", () => {
     ]);
     // No seals to read: only the targets query ran for spend.
     expect(query.mock.calls.some(([sql]) => sql.includes("seq > :stored"))).toBe(false);
+  });
+});
+
+describe("exportSealedLogs (rows per query)", () => {
+  /** One seal of `rowCount` rows of `logType`; answers the limits asked for. */
+  async function exportRows(logType: string, rowCount: number) {
+    transaction.mockImplementation((opts: unknown, fn?: (t: unknown) => unknown) =>
+      (fn ?? (opts as (t: unknown) => unknown))({}),
+    );
+    const limits: number[] = [];
+    query.mockImplementation(async (sql: string, options: { replacements: any }) => {
+      const r = options.replacements;
+      if (sql.includes("WITH s AS")) {
+        return r.logType === logType ? [{ organization_id: 1, stored: 0, latest: 1 }] : [];
+      }
+      if (sql.includes("seq > :stored")) {
+        return [{ seq: 1, after_id: 0, through_id: rowCount, row_count: rowCount }];
+      }
+      if (sql.includes("AS pruned_through_id")) return [{ n: rowCount, pruned_through_id: 0 }];
+      if (sql.includes("UNION ALL")) {
+        limits.push(r.limit);
+        const left = Math.min(r.limit, rowCount - r.cursor);
+        return Array.from({ length: left }, (_, i) => ({
+          id: r.cursor + i + 1,
+          row_hash: "h",
+          text: "t",
+        }));
+      }
+      if (sql.includes("FROM organizations o")) return [];
+      throw new Error(`unexpected query: ${sql.slice(0, 80)}`);
+    });
+    await run(10);
+    const [, ...rows] = readFileSync(
+      join(dir, `gateway/${logType}/org-1/seal-0000000001.jsonl`),
+      "utf8",
+    )
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    return { limits, ids: rows.map((row) => row.id) };
+  }
+
+  it("reads raw prompts 20 at a time, as one can be 10 MB, and copies them all", async () => {
+    const { limits, ids } = await exportRows("raw_prompt", 45);
+    expect(limits).toEqual([20, 20, 20]);
+    expect(ids).toEqual(Array.from({ length: 45 }, (_, i) => i + 1));
+  });
+
+  it("reads the other logs 500 at a time", async () => {
+    const { limits, ids } = await exportRows("spend", 45);
+    expect(limits).toEqual([500]);
+    expect(ids).toHaveLength(45);
   });
 });
 

@@ -4,9 +4,19 @@ import asyncio
 import time
 from typing import Optional
 
-# Stream accounting still running after its response task ended. The set keeps
-# each task referenced until it is done.
+# Accounting still running after its response task ended: of streams, and of
+# calls whose log text is still being redacted. The set keeps each task
+# referenced until it is done.
 _stream_accounting: set[asyncio.Task] = set()
+
+
+def start_detached(work) -> asyncio.Task:
+    """Run accounting in a task of its own, which wait_for_stream_accounting
+    waits for."""
+    task = asyncio.ensure_future(work)
+    _stream_accounting.add(task)
+    task.add_done_callback(_stream_accounting.discard)
+    return task
 
 
 async def finish_detached(work) -> None:
@@ -14,10 +24,7 @@ async def finish_detached(work) -> None:
     cancelled, as it is when the client disconnects: the cancellation reaches
     every await in the generator's cleanup, so the writes run in a task of
     their own."""
-    task = asyncio.ensure_future(work)
-    _stream_accounting.add(task)
-    task.add_done_callback(_stream_accounting.discard)
-    await asyncio.shield(task)
+    await asyncio.shield(start_detached(work))
 
 
 async def wait_for_stream_accounting(timeout: Optional[float] = None) -> bool:

@@ -111,6 +111,33 @@ def test_only_admins_see_the_metadata_of_in_app_calls(monkeypatch, role, shown):
     assert [row["metadata"] for row in rows] == [shown, {"team": "sales"}]
 
 
+@pytest.mark.parametrize("role, metadata, shown", [
+    ("Editor", {"name": "Ada", "raw_prompt_ref": "ref-1", "team": "sales"}, {"raw_prompt_ref": "ref-1"}),
+    ("Auditor", {"raw_prompt_ref": "ref-1"}, {"raw_prompt_ref": "ref-1"}),
+    ("Editor", {"name": "Ada"}, None),
+    ("Editor", None, None),
+    ("Editor", ["raw_prompt_ref"], None),
+    ("Editor", {"name": "Ada", "raw_prompt_ref": {"name": "Ada"}}, None),
+    ("Editor", {"raw_prompt_ref": 7}, None),
+    ("Admin", {"name": "Ada", "raw_prompt_ref": "ref-1"}, {"name": "Ada", "raw_prompt_ref": "ref-1"}),
+])
+def test_others_get_only_the_reference_to_the_original_of_in_app_calls(monkeypatch, role, metadata, shown):
+    client = _client(monkeypatch, {}, role=role)
+    virtual = {"team": "sales", "raw_prompt_ref": "ref-2"}
+
+    async def fake_list(db, org_id, **_kwargs):
+        return {"rows": [
+            {"id": 1, "virtual_key_id": None, "metadata": metadata},
+            {"id": 2, "virtual_key_id": 3, "metadata": virtual},
+        ], "total": 2}
+
+    monkeypatch.setattr(spend_router.spend_crud, "get_spend_logs_detail", fake_list)
+
+    rows = client.get("/spend/logs").json()["rows"]
+
+    assert [row["metadata"] for row in rows] == [shown, virtual]
+
+
 @pytest.mark.parametrize("role, in_app", [("Admin", True), ("Editor", False)])
 def test_spend_by_tag_counts_in_app_calls_for_admins_only(monkeypatch, role, in_app):
     client = _client(monkeypatch, {}, role=role)

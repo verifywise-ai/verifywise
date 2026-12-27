@@ -196,6 +196,21 @@ Then rotate to a new random key and re-save each credential. This affects Docker
 
 ---
 
+### Restricted store of original prompts
+
+Set on the AI Gateway only. No other service reads these variables. Off unless a key is set and an organization switches the store on. Set the gateway to 2 CPUs and 2 GiB per worker process before you add the key; see "Restricted store of original prompts" in the [production deployment guide](PRODUCTION_DEPLOYMENT_GUIDE.md#restricted-store-of-original-prompts).
+
+| Variable | Description | Default | Required |
+|----------|-------------|---------|----------|
+| `RAW_PROMPT_ENCRYPTION_KEY` | Key that encrypts original prompts: exactly 32 random bytes in base64 (`openssl rand -base64 32`), not the same as `ENCRYPTION_KEY`. It is never padded, defaulted or generated. A value that does not meet this counts as not set, and the gateway logs why at startup. **A lost key means the prompts written with it are gone** | unset | To use the store |
+| `RAW_PROMPT_PREVIOUS_KEYS` | Older keys, comma separated, used for reading only. An entry that is not 32 bytes in base64 is skipped and logged | unset | After a key change, while prompts written with the old key are kept |
+
+- Helm: `aiGateway.rawPromptStore.secretName` names a Secret you create; `keyName` (default `raw-prompt-encryption-key`) and `previousKeysName` name its entries. The chart never creates the Secret.
+- Docker Compose: put the variables in `./.env.gateway`, and add `-f docker-compose.raw-prompts.yml` after the other Compose files. It gives them to `ai_gateway` only. `install.sh` adds it when `.env.gateway` exists.
+- With a key set, the gateway also limits what the LiteLLM and OpenAI libraries log (see the deployment guide).
+
+---
+
 ## Multi-tenancy
 
 | Variable | Description | Default | Required |

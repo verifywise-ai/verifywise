@@ -13848,6 +13848,62 @@ export const v1V1aiDetectionRepositoriesEndpoints: Endpoint[] = [
   },
 ];
 
+// v1: V1/Ai Gateway/Raw Prompts endpoints
+export const v1V1aiGatewayrawPromptsEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/ai-gateway/raw-prompts',
+    summary: "List the original AI Gateway prompts that are kept",
+    description: "Newest first, without their text. Needs the gatewayRawPrompts.read permission, which only a custom role can hold. Every answer has Cache-Control: no-store.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'endpoint_id', in: 'query', type: 'integer', required: false, description: "The endpoint_id" },
+      { name: 'outcome', in: 'query', type: 'string', required: false, description: "What the guardrails decided" },
+      { name: 'from', in: 'query', type: 'string', required: false, description: "ISO date or date and time" },
+      { name: 'to', in: 'query', type: 'string', required: false, description: "ISO date (the whole day) or date and time" },
+      { name: 'before_id', in: 'query', type: 'integer', required: false, description: "next_before_id of the page before" },
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "The limit" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "data is { message, code } with code invalid_filter" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - the role does not hold gatewayRawPrompts.read" },
+      { status: 500, description: "Internal server error" },
+      { status: 502, description: "error is { message, code } with code ai_gateway_unavailable or ai_gateway_error" },
+      { status: 503, description: "error is { message, code } with code permission_check_failed" },
+      { status: 504, description: "error is { message, code } with code ai_gateway_timeout" },
+    ],
+    tag: "v1: V1/Ai Gateway/Raw Prompts",
+  },
+  {
+    method: 'POST',
+    path: '/v1/ai-gateway/raw-prompts/{ref}/read',
+    summary: "Read one original AI Gateway prompt",
+    description: "Every reading is recorded in the audit ledger before the prompt is answered; without that entry there is no prompt. Needs the gatewayRawPrompts.read permission. Every answer has Cache-Control: no-store. Can take up to 60 seconds for a very large prompt.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'ref', in: 'path', type: 'string', required: true, description: "The ref" },
+    ],
+    requestBody: {
+      "logId": "integer (optional)",
+    },
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "data is { message, code } with code invalid_reference or invalid_log_id" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - the role does not hold gatewayRawPrompts.read" },
+      { status: 404, description: "data is { message, code } with code not_stored or removed_by_retention" },
+      { status: 409, description: "data is { message, code } with code audit_ledger_off, store_off or unreadable" },
+      { status: 500, description: "Internal server error" },
+      { status: 502, description: "error is { message, code } with code ai_gateway_unavailable or ai_gateway_error" },
+      { status: 503, description: "error is { message, code } with code audit_ledger_unavailable or permission_check_failed" },
+      { status: 504, description: "error is { message, code } with code ai_gateway_timeout" },
+    ],
+    tag: "v1: V1/Ai Gateway/Raw Prompts",
+  },
+];
+
 // v1: V1/Auth endpoints
 export const v1V1authEndpoints: Endpoint[] = [
   {
@@ -16458,6 +16514,7 @@ export const allEndpoints = {
   v1V1aiApps: v1V1aiAppsEndpoints,
   v1V1aiDetection: v1V1aiDetectionEndpoints,
   v1V1aiDetectionRepositories: v1V1aiDetectionRepositoriesEndpoints,
+  v1V1aiGatewayrawPrompts: v1V1aiGatewayrawPromptsEndpoints,
   v1V1auth: v1V1authEndpoints,
   v1V1changeNotices: v1V1changeNoticesEndpoints,
   v1V1copilotUsage: v1V1copilotUsageEndpoints,

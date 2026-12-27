@@ -19,7 +19,11 @@ import { getRoleByIdQuery } from "../utils/role.utils";
 import { sequelize } from "../database/db";
 import { ValidationException } from "../domain.layer/exceptions/custom.exception";
 import { translateError } from "../utils/i18n.utils";
-import { ALL_PERMISSION_KEYS } from "../config/rolePermissions.config";
+import {
+  ALL_PERMISSION_KEYS,
+  CUSTOM_ROLE_ONLY_PERMISSIONS,
+  type PermissionKey,
+} from "../config/rolePermissions.config";
 import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper";
 import {
   getEffectivePermissions,
@@ -29,6 +33,7 @@ import {
   getRolePermissionsQuery,
   invalidateRolePermissionsCache,
 } from "../utils/rolePermissions.utils";
+import { recordCustomRoleOnlyChange } from "../utils/rolePermissionAudit.utils";
 
 /**
  * GET /roles/permissions/catalog
@@ -203,6 +208,10 @@ export async function getRolePermissionsById(req: Request, res: Response): Promi
  * Replaces the role's whole permission matrix in one transaction.
  * Body: { permissions: [{ permission_key, allowed }] }.
  * A caller can turn on only permissions they hold; ones already on may stay on.
+ *
+ * Granting a permission no built-in role holds, or taking it away, also writes
+ * an audit ledger entry before the commit; a grant without its entry is rolled
+ * back.
  */
 export async function replaceRolePermissions(req: Request, res: Response): Promise<any> {
   const transaction = await sequelize.transaction();
@@ -237,13 +246,16 @@ export async function replaceRolePermissions(req: Request, res: Response): Promi
     const held = await requestEffectivePermissions(req);
     const rows = await getRolePermissionsQuery(role.organization_id!, role.id);
     const alreadyOn = new Set(rows.filter((r) => r.allowed).map((r) => r.permission_key));
+    // No built-in role holds these, so only an Admin may hand them out unheld.
+    const isAdmin = req.role === "Admin";
     // Unknown keys are left to the query below, which answers 400.
     const grantsUnheld = permissions.some(
       ({ permission_key: key, allowed }) =>
         allowed &&
         (ALL_PERMISSION_KEYS as readonly string[]).includes(key) &&
         !held.has(key) &&
-        !alreadyOn.has(key),
+        !alreadyOn.has(key) &&
+        !(isAdmin && CUSTOM_ROLE_ONLY_PERMISSIONS.has(key as PermissionKey)),
     );
     if (grantsUnheld) {
       await transaction.rollback();
@@ -252,7 +264,27 @@ export async function replaceRolePermissions(req: Request, res: Response): Promi
         .json(STATUS_CODE[403](req.t!("You cannot grant a permission that you do not have")));
     }
 
-    await replaceRolePermissionsQuery(role.organization_id!, role.id, permissions, transaction);
+    const change = await replaceRolePermissionsQuery(
+      role.organization_id!,
+      role.id,
+      permissions,
+      transaction,
+    );
+    if (!change) {
+      // Deleted since it was loaded.
+      await transaction.rollback();
+      return res.status(404).json(STATUS_CODE[404]({}));
+    }
+    await recordCustomRoleOnlyChange(
+      change,
+      {
+        userId: req.userId!,
+        eventType: "Update",
+        functionName: "replaceRolePermissions",
+        fileName: "rolePermissions.ctrl.ts",
+      },
+      transaction,
+    );
 
     await transaction.commit();
 

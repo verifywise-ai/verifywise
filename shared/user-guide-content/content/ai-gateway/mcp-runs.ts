@@ -105,6 +105,7 @@ export const mcpRunsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { text: 'When the flags are on, the stored prompt is the post-guardrail version, with masked entities still masked. The stored response is the model\'s output as returned; guardrails do not scan responses.' },
+        { text: 'When the [[store of original prompts]](ai-gateway/settings) is on, the prompt shown in a run is redacted automatically, which can miss things. Originals are not opened from a run. Open them on the [[Logs]](ai-gateway/logs) page.' },
         { text: 'When the flags are off, model entries show "(no content captured)" instead of content. The run, its counts, timing and tool activity are still recorded.' },
       ],
     },

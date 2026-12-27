@@ -8,6 +8,7 @@ import { Request, Response } from "express";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper";
 import { translateError } from "../utils/i18n.utils";
+import { CustomException } from "../domain.layer/exceptions/custom.exception";
 import {
   getFeatureSettingsQuery,
   updateFeatureSettingsQuery,
@@ -123,16 +124,24 @@ export async function updateFeatureSettings(req: Request, res: Response): Promis
 
     return res.status(200).json(STATUS_CODE[200](updated));
   } catch (error) {
-    await logFailure({
-      eventType: "Update",
-      description: "failed to update feature settings",
-      functionName: fn,
-      fileName: FILE_NAME,
-      userId,
-      organizationId,
-      error: error as Error,
-    });
+    // Turning the audit ledger off can be refused: see updateFeatureSettingsQuery.
+    const refused = error instanceof CustomException ? error : undefined;
+    if (refused?.statusCode !== 409) {
+      await logFailure({
+        eventType: "Update",
+        description: "failed to update feature settings",
+        functionName: fn,
+        fileName: FILE_NAME,
+        userId,
+        organizationId,
+        error: refused?.cause ?? (error as Error),
+      });
+    }
 
+    if (refused?.statusCode === 409 || refused?.statusCode === 503) {
+      const body = STATUS_CODE[refused.statusCode](translateError(req, refused));
+      return res.status(refused.statusCode).json({ ...body, code: refused.code });
+    }
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
   }
 }

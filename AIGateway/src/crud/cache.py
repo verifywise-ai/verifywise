@@ -51,7 +51,11 @@ async def store_cached_response(
     ttl_seconds: int,
     expires_at: datetime,
 ) -> None:
-    """Insert or update a cache entry (upsert on org+endpoint+hash)."""
+    """Insert or update a cache entry (upsert on org+endpoint+hash).
+
+    While the organization keeps original prompts in the restricted store, the
+    preview is stored empty. The saved setting decides, in this statement: the
+    request may have begun before the store was switched on."""
     async with get_db() as db:
         await db.execute(
             text("""
@@ -62,10 +66,14 @@ async def store_cached_response(
                      ttl_seconds, expires_at, hit_count, created_at)
                 VALUES
                     (:org_id, :endpoint_id, :prompt_hash, :model,
-                     :prompt_preview, :response_body,
+                     CASE WHEN EXISTS (
+                         SELECT 1 FROM ai_gateway_guardrail_settings s
+                         WHERE s.organization_id = :org_id AND s.store_raw_prompts
+                     ) THEN '' ELSE CAST(:prompt_preview AS TEXT) END, :response_body,
                      :prompt_tokens, :completion_tokens, :total_tokens, :cost_usd,
                      :ttl_seconds, :expires_at, 0, NOW())
                 ON CONFLICT (organization_id, endpoint_id, prompt_hash) DO UPDATE SET
+                    prompt_preview = EXCLUDED.prompt_preview,
                     response_body = EXCLUDED.response_body,
                     prompt_tokens = EXCLUDED.prompt_tokens,
                     completion_tokens = EXCLUDED.completion_tokens,
@@ -92,6 +100,49 @@ async def store_cached_response(
             },
         )
         await db.commit()
+
+
+async def clear_prompt_previews(
+    organization_id: int, after_id: int, limit: int
+) -> tuple[Optional[int], int]:
+    """Empty the previews of up to `limit` entries with an id above `after_id`,
+    in id order and without waiting for locked ones. Returns the last id and the
+    number of entries."""
+    async with get_db() as db:
+        result = await db.execute(
+            text("""
+                WITH batch AS (
+                    SELECT id FROM ai_gateway_cache
+                    WHERE organization_id = :org_id AND id > :after_id AND prompt_preview <> ''
+                    ORDER BY id
+                    LIMIT :limit
+                    FOR UPDATE SKIP LOCKED
+                ), cleared AS (
+                    UPDATE ai_gateway_cache c SET prompt_preview = ''
+                    FROM batch WHERE c.id = batch.id
+                    RETURNING c.id
+                )
+                SELECT MAX(id), COUNT(*) FROM cleared
+            """),
+            {"org_id": organization_id, "after_id": after_id, "limit": limit},
+        )
+        last_id, number = result.one()
+        await db.commit()
+        return last_id, number
+
+
+async def has_prompt_previews(organization_id: int) -> bool:
+    async with get_db() as db:
+        result = await db.execute(
+            text("""
+                SELECT EXISTS (
+                    SELECT 1 FROM ai_gateway_cache
+                    WHERE organization_id = :org_id AND prompt_preview <> ''
+                )
+            """),
+            {"org_id": organization_id},
+        )
+        return bool(result.scalar())
 
 
 async def increment_hit_count(cache_id: int) -> None:

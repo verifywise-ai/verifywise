@@ -135,6 +135,46 @@ def test_query_secret_rule_matches_the_gateway_copy() -> None:
     assert _QUERY_SECRET.pattern in gateway.read_text()
 
 
+def test_prefixed_secret_rules_match_the_gateway_copy() -> None:
+    import importlib.util
+    from pathlib import Path
+
+    from utils.error_detection import _PREFIXED_SECRETS
+
+    source = Path(__file__).resolve().parents[2] / "AIGateway" / "src" / "utils" / "redaction.py"
+    if not source.is_file():
+        pytest.skip("AIGateway source not present")
+    spec = importlib.util.spec_from_file_location("gateway_redaction", source)
+    gateway = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gateway)
+    assert _PREFIXED_SECRETS == gateway._PREFIXED_SECRETS
+
+
+# Made up, and put together here so that no scanner of secrets takes this file for a leak.
+_RANDOM = "aZ3kQ9xL2mV7pR4tY8wB6nC1dF5gH0jKsW"
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "xox" + "b-123456789012-1234567890123-" + _RANDOM[:24],
+        "xap" + "p-1-A0123456789-1234567890123-" + _RANDOM,
+        "glp" + "at-" + _RANDOM[:20],
+        "sk_" + "live_" + _RANDOM[:24],
+        "whs" + "ec_" + _RANDOM[:32],
+        "SG" + "." + _RANDOM[:22] + "." + _RANDOM,
+        "np" + "m_" + _RANDOM + "xY",
+        "gh" + "s_" + _RANDOM,
+        "ey" + "J" + _RANDOM[:20] + ".ey" + "J" + _RANDOM[:26] + "." + _RANDOM,
+    ],
+    ids=["slack", "slack app", "gitlab", "stripe", "webhook", "sendgrid", "npm", "github", "jwt"],
+)
+def test_a_secret_with_a_known_prefix_goes_whole(secret: str) -> None:
+    from utils.error_detection import redact_secrets
+
+    assert redact_secrets(f"The tool said {secret}. Try again") == "The tool said [redacted]. Try again"
+
+
 GEMINI_CREDITS_ERROR = (
     'BadRequestError (402): litellm.BadRequestError: GeminiException - {"error": {"code": 402, '
     '"message": "Your prepayment credits are depleted. Please go to AI Studio to manage your '

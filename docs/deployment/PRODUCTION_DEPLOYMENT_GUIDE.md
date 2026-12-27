@@ -729,6 +729,123 @@ The lock only works on a direct connection. If a pooler in transaction mode (for
 
 ---
 
+## Restricted store of original prompts
+
+Each organization can keep the original prompt of every AI Gateway chat call, encrypted, in a separate table. The other logs then hold redacted text. The store is off by default. It needs an encryption key that only the AI Gateway has, more CPU and memory for the gateway, and the organization's audit ledger turned on.
+
+**A lost key means the prompts are gone.** Nothing else can open them: not the database, not a backup, not VerifyWise. No component generates the key for you.
+
+Do the steps in this order.
+
+### 1. Make the key and save it
+
+```bash
+openssl rand -base64 32
+```
+
+The key is 32 random bytes in base64. It must not be the same as `ENCRYPTION_KEY`. Save a copy in your password manager or secrets vault before you give it to the gateway.
+
+### 2. Keep it apart from the data
+
+Anyone who holds both the key and access to the database, a database backup or the locked log copy can read the prompts outside VerifyWise, and the audit ledger does not record it. Give the key to different people than the ones who have that access.
+
+Only the gateway gets the key. Do not put it in the env file or the Secret that the backend, the worker, the frontend or the EvalServer read.
+
+### 3. Give the gateway 2 CPUs and 2 GiB per worker process
+
+Do this before you add the key. The gateway redacts prompts in a separate process with its own language model. In our measurements 1 CPU was too slow and 1 GiB ran out of memory, and a container that runs out of memory takes every running call with it.
+
+The figure is per gateway worker process. With `AI_GATEWAY_WORKERS` (Helm: `aiGateway.workers`) set to 2, a gateway container needs 4 CPUs and 4 GiB.
+
+On Helm, the default limits are 1 CPU and 1 GiB:
+
+```yaml
+aiGateway:
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+```
+
+The bundled Compose files set no limits. Make sure the host has the CPU and memory free, and raise any limit you added yourself.
+
+### 4. Add the key
+
+**Kubernetes (Helm).** Create a Secret of its own. The chart never creates it.
+
+```bash
+kubectl create secret generic verifywise-raw-prompts --namespace verifywise \
+  --from-file=raw-prompt-encryption-key=./raw-prompt.key
+```
+
+```yaml
+aiGateway:
+  rawPromptStore:
+    secretName: verifywise-raw-prompts
+    keyName: raw-prompt-encryption-key
+```
+
+`raw-prompt.key` is a file that holds the key from step 1. Delete it once the Secret and your saved copy exist. Then run `helm upgrade`. The chart passes the key to the gateway pod only, and gives that pod 45 seconds to stop, so that prompts still waiting are written first.
+
+**Docker Compose.** Create a file named `.env.gateway` next to the Compose files, readable only by you (`chmod 600 .env.gateway`):
+
+```bash
+RAW_PROMPT_ENCRYPTION_KEY=<the key from step 1>
+```
+
+Then recreate the gateway container:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.raw-prompts.yml --env-file .env.prod up -d ai_gateway
+```
+
+`docker-compose.raw-prompts.yml` gives this file to the `ai_gateway` service only. Name it in every later `docker compose` command too: a gateway recreated without it has no key and stores no prompts. `install.sh` adds it when `.env.gateway` exists. Do not put the key in `.env.prod` or `.env.dev`: every service reads those. Git ignores `.env.gateway`.
+
+Check the gateway's log after the restart. A key that cannot be used is logged as `Original prompts cannot be stored:` followed by the reason.
+
+### 5. Switch it on
+
+1. Wait until every backend and gateway process runs the new version. An old gateway process keeps no original and does not redact the prompts it logs, and an old backend process still lets the audit ledger be turned off.
+2. Turn on the organization's audit ledger.
+3. As an Admin, open **AI Gateway → Settings → Guardrail settings** and switch on **Keep original prompts in a restricted store**. The change is written to the audit ledger before it is saved. While the store is on, the ledger cannot be turned off.
+4. Give the people who may read originals a custom role with the permission **Read original AI Gateway prompts**. No built-in role has it. An Admin can grant it to a custom role, but cannot read originals while holding the Admin role.
+5. Decide how long to keep originals in **Settings → Data retention**. The default is to keep them indefinitely. A period takes effect only while AI Gateway automatic deletion is on.
+
+What is stored and logged from then on:
+
+- One encrypted copy per chat call that reaches the guardrails, through `/v1` or in the app (prompt tests included). Prompts that the guardrails block are kept too; a call whose client disconnects during the guardrail check is not. Embedding inputs, model responses and Agent Control tool calls are not kept in the store.
+- The spend and guardrail logs hold redacted text. Redaction is automatic and misses things: it works best on English text, and no detection finds every name or secret. Do not treat these logs as free of personal data.
+- Model responses are logged as returned, if response logging is on. A response can repeat parts of a prompt.
+- What was logged before the store was switched on stays as it was.
+- If a prompt cannot be stored, the call still goes through and the settings card shows how many were not stored.
+
+On a deployment with the key set, or with the store on in any organization, the gateway keeps the LiteLLM and OpenAI client libraries at log level INFO or above, whatever `LITELLM_LOG` or `OPENAI_LOG` say, and ignores `LITELLM_PRINT_STANDARD_LOGGING_PAYLOAD`. A LiteLLM log line then shows only the file, the line and the error type, for every organization.
+
+### Change the key
+
+1. Make a new key and save it, as in step 1.
+2. Set the new key as `RAW_PROMPT_ENCRYPTION_KEY` and add the old one to `RAW_PROMPT_PREVIOUS_KEYS` (comma separated, used for reading only). On Helm, put the older keys in a second entry of the same Secret and set `aiGateway.rawPromptStore.previousKeysName` to its name.
+3. Restart every gateway process. Changing a Secret does not restart pods by itself: run `kubectl rollout restart deployment/ai-gateway --namespace verifywise`. Until every process has restarted, one that has not cannot open a prompt written with the new key.
+
+Stored prompts are never encrypted again. Keep every old key for as long as prompts written with it exist, in the database, in backups or in the locked log copy.
+
+### How fast the store grows
+
+Every call stores all the messages it sent. An agent sends its whole conversation again on every turn, so the store grows much faster than the number of calls suggests. The content is compressed, encrypted and stored as base64. Tool definitions and model settings are not stored. In a request over 10 MB, embedded images, audio and files are replaced by their type, size and SHA-256.
+
+Watch the size of the table, and set a retention period if it grows faster than you want:
+
+```sql
+SELECT pg_size_pretty(pg_total_relation_size('verifywise.ai_gateway_raw_prompts'));
+```
+
+The database backups and, if it is on, the [locked copy of logs](#locked-copy-of-logs) grow with it. To open a prompt from a downloaded copy, for example after retention removed it from the database, use `AIGateway/scripts/read_raw_prompt_copy.py` with the key and the prompt's reference. It needs the Python package `cryptography`.
+
+---
+
 ## Google Vertex AI without a stored key
 
 The AI Gateway can call Google Vertex AI with a service account key that a user pastes in **AI Gateway > Settings**. That needs no deployment setting. If the gateway runs on Google Cloud, it can use its own identity instead, so no key is created or stored. This is off by default.

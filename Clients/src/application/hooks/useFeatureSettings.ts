@@ -3,7 +3,6 @@ import {
   getFeatureSettings,
   updateFeatureSettings,
   type FeatureSettings,
-  type FeatureSettingsUpdate,
 } from "../repository/featureSettings.repository";
 
 export function useFeatureSettings() {
@@ -26,9 +25,9 @@ export function useFeatureSettings() {
     fetchSettings();
   }, [fetchSettings]);
 
-  const update = useCallback(async (updates: FeatureSettingsUpdate) => {
+  const update = useCallback(async (...args: Parameters<typeof updateFeatureSettings>) => {
     try {
-      const updated = await updateFeatureSettings(updates);
+      const updated = await updateFeatureSettings(...args);
       setSettings(updated);
       return updated;
     } catch (error) {

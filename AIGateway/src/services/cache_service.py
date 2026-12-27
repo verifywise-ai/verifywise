@@ -22,6 +22,7 @@ from crud.cache import (
 )
 from services import lookup_cache
 from services.cost_service import _safe_cost
+from utils.error_text import error_for_log
 
 logger = logging.getLogger("uvicorn")
 
@@ -138,11 +139,14 @@ async def store_in_cache(
     total_tokens: int,
     cost_usd: float,
     ttl_seconds: int,
+    prompt_kept: bool = False,
 ) -> None:
-    """Store a successful LLM response in the cache."""
+    """Store a successful LLM response in the cache. prompt_kept: the original is
+    in the restricted store, so the entry gets no preview of it, and one that is
+    there already loses its own."""
     # Build a short preview for debugging (first user message, truncated)
     preview = ""
-    for m in messages:
+    for m in () if prompt_kept else messages:
         if m.get("role") == "user" and m.get("content"):
             preview = m["content"][:200]
             break
@@ -182,7 +186,8 @@ async def store_in_cache(
         )
         logger.info(f"Cache STORE for endpoint_id={endpoint_id} hash={prompt_hash[:12]}... ttl={ttl_seconds}s")
     except Exception as e:
-        logger.warning(f"Cache store failed (non-fatal): {e}")
+        about = error_for_log(e, prompt_kept, organization_id=organization_id, endpoint_id=endpoint_id)
+        logger.warning(f"Cache store failed (non-fatal): {about}")
 
 
 async def get_cache_statistics(organization_id: int) -> dict:

@@ -44,6 +44,8 @@ import {
 } from "./types";
 
 const ROW_PAGE_SIZE = 500;
+/** Rows per query for raw prompts: one row can be 10 MB. */
+const RAW_PROMPT_PAGE_SIZE = 20;
 const LEDGER_PAGE_SIZE = 1000;
 /** Ledger entries this recent are not copied yet (their hash may still be pending). */
 const LEDGER_MIN_AGE_MS = 60 * 60 * 1000;
@@ -257,11 +259,12 @@ async function exportSeal(
           ...(pruned ? { rows_pruned: true } : {}),
         },
       });
+      const pageSize = logType === "raw_prompt" ? RAW_PROMPT_PAGE_SIZE : ROW_PAGE_SIZE;
       let cursor = after;
       for (;;) {
         const rows = await select<{ id: string | number; row_hash: string; text: string | null }>(
           rowsQuery(logType),
-          { org: organizationId, logType, cursor, through, limit: ROW_PAGE_SIZE },
+          { org: organizationId, logType, cursor, through, limit: pageSize },
           transaction,
         );
         for (const r of rows) {
@@ -272,7 +275,7 @@ async function exportSeal(
               : { id, row_hash: trimHash(r.row_hash), text: r.text },
           );
         }
-        if (rows.length < ROW_PAGE_SIZE) break;
+        if (rows.length < pageSize) break;
         cursor = Number(rows[rows.length - 1].id);
       }
     });

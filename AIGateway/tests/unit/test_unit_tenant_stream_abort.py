@@ -32,8 +32,11 @@ def settled(monkeypatch):
     async def endpoint(*_args):
         return ENDPOINT
 
-    async def same(_org_id, messages, _endpoint_id):
+    async def same(_org_id, messages, _endpoint_id, config=None):
         return messages
+
+    async def no_config(_org_id):
+        return [], {}
 
     async def allowed(*_args):
         return True
@@ -41,6 +44,7 @@ def settled(monkeypatch):
     monkeypatch.setattr(tenant_proxy, "_finalize_spend", finalize)
     monkeypatch.setattr(tenant_proxy, "resolve_endpoint", endpoint)
     monkeypatch.setattr(tenant_proxy, "run_guardrails", same)
+    monkeypatch.setattr(tenant_proxy, "get_guardrail_config", no_config)
     monkeypatch.setattr(tenant_proxy, "check_org_budget", allowed)
     monkeypatch.setattr(tenant_proxy, "estimate_endpoint_prompt_cost", lambda *a, **k: ESTIMATE)
     return calls

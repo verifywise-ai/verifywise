@@ -65,6 +65,7 @@ import agentSkillsRoutes from "./agentSkills.route";
 import eventLogsRoutes from "./eventLogs.route";
 import notificationsRoutes from "./notifications.route";
 import authRoutes from "./auth.route";
+import rawPromptsRoutes from "./rawPrompts.route";
 
 const router = express.Router();
 
@@ -197,5 +198,9 @@ router.use("/agent-skills", agentSkillsRoutes);
 // /api/logger/events and /api/notifications lists keep their plain arrays.
 router.use("/event-logs", eventLogsRoutes);
 router.use("/notifications", notificationsRoutes);
+// Original AI Gateway prompts of the restricted store. Not under the legacy
+// /api/ai-gateway proxy, whose requests the gateway refuses here: opening one
+// needs a permission of its own and leaves an audit ledger entry.
+router.use("/ai-gateway/raw-prompts", rawPromptsRoutes);
 
 export default router;

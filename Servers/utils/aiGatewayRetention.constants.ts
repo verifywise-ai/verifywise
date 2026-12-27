@@ -10,6 +10,8 @@ export const GATEWAY_DEFAULTS = {
   auto_purge_enabled: false,
   /** null: the deployment default (MCP_AUDIT_RETENTION_DAYS) applies. */
   mcp_audit_retention_days: null,
+  /** null: original prompts are kept indefinitely. */
+  raw_prompt_retention_days: null,
 } as const;
 
 /**

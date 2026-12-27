@@ -364,6 +364,42 @@ async def test_captured_bodies_bound_the_queue_too(monkeypatch):
     await spend_writer.stop(timeout=5)
 
 
+async def test_calls_that_wait_for_their_text_take_room(monkeypatch, writer):
+    monkeypatch.setattr(spend_writer, "MAX_QUEUED", 4)
+    monkeypatch.setattr(spend_writer, "MAX_QUEUED_BODY_CHARS", 1000)
+    assert spend_writer.has_room()
+
+    spend_writer.hold_room(500)              # by size
+    assert not spend_writer.has_room()
+    spend_writer.release_room(500)
+    assert spend_writer.has_room()
+
+    spend_writer.hold_room(0)
+    spend_writer.hold_room(0)                # by number
+    assert not spend_writer.has_room()
+    spend_writer.release_room(0)
+    assert spend_writer.has_room()
+    spend_writer.release_room(0)
+
+
+async def test_other_calls_do_not_take_the_room_of_those_that_wait(monkeypatch, writer):
+    monkeypatch.setattr(spend_writer, "MAX_QUEUED", 2)
+    monkeypatch.setattr(spend_writer, "MAX_QUEUED_BODY_CHARS", 1000)
+    monkeypatch.setattr(spend_writer, "log_spend", _done)
+    monkeypatch.setattr(spend_writer, "write", _done)
+    big = dict(request_messages=[{"role": "user", "content": "x" * 400}], response_text="y" * 200)
+    spend_writer.hold_room(600)
+    assert spend_writer.submit(_settlement(**big)) is False    # no room by size
+    assert spend_writer.submit(_settlement()) is True
+    assert spend_writer.submit(_settlement()) is False         # nor by number: the second place is held
+    spend_writer.release_room(600)
+    assert spend_writer.submit(_settlement(**big)) is True     # its own room
+
+
+async def _done(*_args, **_kwargs):
+    pass
+
+
 async def test_a_batch_that_raises_does_not_end_the_writer(monkeypatch, writer):
     seen = []
 

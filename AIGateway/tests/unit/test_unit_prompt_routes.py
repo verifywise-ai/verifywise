@@ -127,6 +127,7 @@ def gateway(monkeypatch):
     monkeypatch.setattr(tenant_proxy, "check_org_budget", budget)
     monkeypatch.setattr(tenant_proxy, "reconcile_budget", nothing)
     monkeypatch.setattr(tenant_proxy.budget_alerts, "after_spend", lambda _org_id: None)
+    monkeypatch.setattr(tenant_proxy, "get_guardrail_config", rules)
     monkeypatch.setattr(proxy_service, "get_guardrail_config", rules)
     monkeypatch.setattr(proxy_service, "_log_guardrail_detection", nothing)
     monkeypatch.setattr(proxy_service, "decrypt_endpoint_key", lambda _key: "sk-test")

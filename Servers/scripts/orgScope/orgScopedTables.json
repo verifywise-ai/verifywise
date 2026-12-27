@@ -60,6 +60,7 @@
   "ai_gateway_prompt_test_datasets",
   "ai_gateway_prompt_versions",
   "ai_gateway_prompts",
+  "ai_gateway_raw_prompts",
   "ai_gateway_risk_settings",
   "ai_gateway_risk_suggestions",
   "ai_gateway_siem_export_progress",

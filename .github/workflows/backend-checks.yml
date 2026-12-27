@@ -15,6 +15,8 @@ on:
       # New organization tables there must reach the org scope table list.
       - "AIGateway/src/database/migrations/**"
       - "EvalServer/src/database/migrations/**"
+      # tests/contract/rawPrompts.proxy.test.ts calls the routes with these paths.
+      - "Clients/src/application/repository/rawPrompts.repository.ts"
   push:
     branches: ["master", "develop"]
     paths:
@@ -24,6 +26,8 @@ on:
       # New organization tables there must reach the org scope table list.
       - "AIGateway/src/database/migrations/**"
       - "EvalServer/src/database/migrations/**"
+      # tests/contract/rawPrompts.proxy.test.ts calls the routes with these paths.
+      - "Clients/src/application/repository/rawPrompts.repository.ts"
   # Nightly full run on develop. A push to develop runs only the quick checks
   # (the PR already ran the database suites and the coverage gate), so this is
   # what catches two PRs that pass alone but break together.

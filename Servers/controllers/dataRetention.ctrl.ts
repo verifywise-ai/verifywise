@@ -43,6 +43,7 @@ export type RetentionRecordKey =
   | "audit_records"
   | "ai_gateway_guardrail_logs"
   | "ai_gateway_spend_logs"
+  | "ai_gateway_raw_prompts"
   | "agent_control_logs"
   | "mrm_metrics"
   | "evidence_files"
@@ -186,6 +187,12 @@ export async function getDataRetention(req: Request, res: Response): Promise<any
       gatewaySettings.spend_log_retention_days ?? GATEWAY_DEFAULTS.spend_log_retention_days,
     );
     const autoPurge = gatewaySettings.auto_purge_enabled === true;
+    // Null keeps the prompts indefinitely. Saved settings without the field
+    // come from an older gateway, which cannot store a period.
+    const rawPromptDays = Number(gatewaySettings.raw_prompt_retention_days ?? 0);
+    const rawPromptUnavailable =
+      gatewayUnavailable ||
+      (Boolean(guardrailSettings.settings) && !("raw_prompt_retention_days" in gatewaySettings));
 
     const deploymentAgentDays =
       typeof retentionConfig?.mcp_audit_retention_days === "number"
@@ -212,6 +219,13 @@ export async function getDataRetention(req: Request, res: Response): Promise<any
         : ownAgentDays !== null
           ? Math.max(ownAgentDays, agentMinDays ?? 0)
           : (deploymentAgentDays ?? 0);
+
+    // Without a period nothing is due, and no later run would replace a
+    // failure: it is not shown.
+    const rawPromptCleanup = (): RetentionRow["lastCleanup"] => {
+      const run = lastCleanup("ai_gateway_raw_prompts");
+      return rawPromptDays === 0 && run?.status === "failed" ? null : run;
+    };
 
     /** A row whose settings could not be read: shown as unavailable. */
     const unavailableRow = (
@@ -283,6 +297,15 @@ export async function getDataRetention(req: Request, res: Response): Promise<any
         source: "app",
         ...(gatewayUnavailable ? { unavailable: true } : {}),
       },
+      rawPromptUnavailable
+        ? unavailableRow("ai_gateway_raw_prompts", "ai_gateway_raw_prompts")
+        : {
+            key: "ai_gateway_raw_prompts",
+            period: daysPeriod(rawPromptDays),
+            automaticDeletion: autoPurge && rawPromptDays > 0 ? "yes" : "no",
+            lastCleanup: rawPromptCleanup(),
+            source: "app",
+          },
       agentUnavailable
         ? unavailableRow("agent_control_logs", null)
         : {

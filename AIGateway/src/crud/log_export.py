@@ -63,7 +63,7 @@ async def export_status(org_id: int, latest_seq: dict[str, int]) -> dict:
                      AND s.log_type = e.log_type
                      AND s.seq = e.exported_through
                     WHERE e.organization_id = :org_id
-                      AND e.log_type IN ('spend', 'guardrail', 'agent_control')
+                      AND e.log_type IN ('spend', 'guardrail', 'agent_control', 'raw_prompt')
                     """
                 ),
                 {"org_id": org_id},

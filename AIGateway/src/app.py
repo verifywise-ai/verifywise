@@ -4,6 +4,7 @@ import os
 import sys
 from contextlib import asynccontextmanager
 from importlib.metadata import version
+from typing import Optional
 
 import litellm
 from fastapi import FastAPI
@@ -11,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from config import settings
 from middlewares.invalid_unicode import InvalidUnicodeMiddleware
+from middlewares.send_limit import SendLimitMiddleware
 from middlewares.tenant import TenantMiddleware
 from routers.completions import router as completions_router
 from routers.models import router as models_router
@@ -25,6 +27,7 @@ from routers.spend import router as spend_router
 from routers.guardrails_crud import router as guardrails_crud_router
 from routers.virtual_keys import router as virtual_keys_router
 from routers.prompts import router as prompts_router
+from routers.raw_prompts import router as raw_prompts_router
 from routers.risk import router as risk_router
 from routers.cache import router as cache_router
 from routers.retention import router as retention_router
@@ -41,7 +44,7 @@ from routers.mcp_proxy import router as mcp_proxy_router
 from routers.mcp_hook import router as mcp_hook_router
 from routers.tenant_chat import router as tenant_chat_router
 from middlewares.auth import include_internal_router
-from services import budget_alerts, spend_writer
+from services import budget_alerts, cache_previews, library_logs, log_redaction, raw_prompt_crypto, raw_prompt_writer, spend_writer
 from services.guardrail_service import preload_pii_engine, shutdown_scan_executor
 from services.mcp_argument_worker import shutdown_argument_workers
 from database.db import get_db
@@ -91,6 +94,45 @@ async def _warn_if_pii_rules_without_engine() -> None:
         logger.debug(f"PII engine startup check skipped: {e}")
 
 
+async def _original_prompts_kept() -> Optional[bool]:
+    """Whether any organization keeps original prompts. None when the database
+    cannot say."""
+    try:
+        async with get_db() as db:
+            return (await db.execute(text(
+                "SELECT 1 FROM ai_gateway_guardrail_settings WHERE store_raw_prompts LIMIT 1"
+            ))).first() is not None
+    except Exception as e:
+        logger.debug(f"Startup check for original prompts skipped: {e}")
+        return None
+
+
+async def _report_raw_prompt_key() -> None:
+    """Log one error at startup when RAW_PROMPT_ENCRYPTION_KEY cannot be used.
+    Most deployments have no key and do not need one, so a missing key is an
+    error only when an organization keeps original prompts."""
+    problem = raw_prompt_crypto.key_problem()
+    if problem is None or (problem == "missing" and not await _original_prompts_kept()):
+        return
+    logger.error("Original prompts cannot be stored: %s", raw_prompt_crypto.KEY_PROBLEM_MESSAGES[problem])
+
+
+async def _hold_library_logs() -> None:
+    """Keep requests out of what LiteLLM and openai log where original prompts
+    are or can be kept, and when that is not known."""
+    if raw_prompt_crypto.key_problem() == "missing" and await _original_prompts_kept() is False:
+        return
+    library_logs.hold()
+
+
+async def _start_log_redaction() -> None:
+    """Load the redaction worker's model before the first prompt needs it. When
+    this is skipped, that prompt starts the worker (log_redaction.start). A key
+    that is gone changes nothing here: the logs stay redacted."""
+    if await _original_prompts_kept():
+        await log_redaction.ensure_started()
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     if settings.guardrails_preload_pii:
@@ -102,18 +144,37 @@ async def lifespan(_app: FastAPI):
             logger.error(f"Could not start PII engine preload: {e}")
     # One warning when PII rules exist but the scanner is not installed.
     pii_check = asyncio.create_task(_warn_if_pii_rules_without_engine())
+    key_check = asyncio.create_task(_report_raw_prompt_key())
+    library_hold = asyncio.create_task(_hold_library_logs())
+    redaction_start = asyncio.create_task(_start_log_redaction())
     spend_writer.start()
+    raw_prompt_writer.start()
     yield
     pii_check.cancel()
+    key_check.cancel()
+    library_hold.cancel()
+    redaction_start.cancel()
+    await cache_previews.stop()
     # Spend rows and budget releases of streams whose client disconnected run
     # in tasks of their own; give them a moment before the loop closes.
-    if not await wait_for_stream_accounting(timeout=5):
+    # The rows that wait for their redaction get what is left of its time, and a
+    # little to be handed over.
+    if not await wait_for_stream_accounting(timeout=log_redaction.GRACE_SECONDS + 3):
         logger.warning(
             "Stream accounting was still running at shutdown: some spend rows "
-            "or budget releases of disconnected streams may be missing"
+            "or budget releases of finished calls may be missing"
         )
-    # After the streams: their accounting queues here too.
-    if not await spend_writer.stop(timeout=10):
+    # After the streams: their accounting queues here too. Both writers at the
+    # same time, so that the second does not add to how long a stop takes.
+    spend_written, prompts_written = await asyncio.gather(
+        spend_writer.stop(timeout=10),
+        raw_prompt_writer.stop(timeout=10),  # logs what it could not write
+        return_exceptions=True,  # the steps below run in any case
+    )
+    for name, result in (("spend writer", spend_written), ("raw prompt writer", prompts_written)):
+        if isinstance(result, BaseException):
+            logger.error("Stopping the %s failed: %s", name, type(result).__name__)
+    if spend_written is False:
         logger.warning(
             "The spend writer was still writing at shutdown: some spend rows "
             "or budget releases of the last calls may be missing"
@@ -124,6 +185,8 @@ async def lifespan(_app: FastAPI):
     shutdown_scan_executor()
     # MCP argument check worker processes: terminate and join them.
     await shutdown_argument_workers()
+    # After the streams and the writer: what they still log is redacted first.
+    await log_redaction.shutdown()
 
 
 app = FastAPI(
@@ -156,6 +219,9 @@ app.add_middleware(
 # Skips /v1/* (virtual key auth) and /health
 app.add_middleware(TenantMiddleware)
 
+# Added after TenantMiddleware, so that it goes around it.
+app.add_middleware(SendLimitMiddleware)
+
 # Observability — push OTLP metrics/logs to the central stack (no-op if disabled)
 from observability import setup_observability  # noqa: E402
 
@@ -181,6 +247,7 @@ include_internal_router(app, risk_router, tags=["CRUD"])
 include_internal_router(app, cache_router, tags=["CRUD"])
 include_internal_router(app, retention_router, tags=["CRUD"])
 include_internal_router(app, log_integrity_router, tags=["CRUD"])
+include_internal_router(app, raw_prompts_router, tags=["CRUD"])
 
 # MCP Gateway CRUD routes (internal)
 include_internal_router(app, mcp_agent_keys_router, tags=["MCP CRUD"])

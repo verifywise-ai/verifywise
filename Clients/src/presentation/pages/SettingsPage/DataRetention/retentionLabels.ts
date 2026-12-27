@@ -1,4 +1,4 @@
-import { fill } from "../../../../i18n/fill";
+import { daysLabel, fill } from "../../../../i18n/fill";
 import {
   RETENTION_POLICY_LABELS,
   type RetentionPolicy,
@@ -22,6 +22,10 @@ export const ROW_TITLES: Record<RetentionRecordKey, { title: string; description
   },
   ai_gateway_guardrail_logs: { title: "AI Gateway guardrail logs" },
   ai_gateway_spend_logs: { title: "AI Gateway spend logs" },
+  ai_gateway_raw_prompts: {
+    title: "Original prompts",
+    description: "Encrypted originals of AI Gateway chat prompts",
+  },
   agent_control_logs: {
     title: "Agent Control logs",
     description: "Tool-call logs and decided approvals",
@@ -47,10 +51,6 @@ export function monthsLabel(t: Translate, months: number): string {
     return fill(t(years === 1 ? "{count} year" : "{count} years"), { count: years });
   }
   return fill(t(months === 1 ? "{count} month" : "{count} months"), { count: months });
-}
-
-export function daysLabel(t: Translate, days: number): string {
-  return fill(t(days === 1 ? "{count} day" : "{count} days"), { count: days });
 }
 
 export function periodLabel(t: Translate, period: RetentionPeriod): string {

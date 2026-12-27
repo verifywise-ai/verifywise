@@ -11,9 +11,15 @@
  * that changes only retention settings, from a caller this backend has checked
  * holds that permission, is forwarded as Admin. Every other save keeps the
  * caller's own role, so guardrail behaviour settings stay Admin-only.
+ *
+ * The switch of the restricted store of original prompts is the other setting
+ * that needs an audit ledger entry, and it needs one before it is saved: see
+ * services/rawPromptStore.service.ts.
  */
 
 import { Request, Response } from "express";
+import { CustomException } from "../domain.layer/exceptions/custom.exception";
+import { saveWithRawPromptStore } from "../services/rawPromptStore.service";
 import { AiGatewayError, aiGatewayRequest } from "../utils/aiGatewayInternal.utils";
 import {
   appendRetentionChangeToLedger,
@@ -21,6 +27,7 @@ import {
 } from "../utils/retentionAudit.utils";
 import { logFailure, logProcessing, logSuccess } from "../utils/logger/logHelper";
 import logger from "../utils/logger/fileLogger";
+import { translateError, translateRequest } from "../utils/i18n.utils";
 import { GATEWAY_DEFAULTS } from "../utils/aiGatewayRetention.constants";
 
 const FILE_NAME = "aiGatewaySettings.ctrl.ts";
@@ -28,6 +35,7 @@ const SETTINGS_PATH = "/internal/guardrails/settings";
 const RETENTION_CONFIG_PATH = "/internal/retention/config";
 /** Same as the generic AI Gateway proxy this route used to go through. */
 const SETTINGS_UPDATE_TIMEOUT_MS = 30_000;
+const STORE_KEY = "store_raw_prompts";
 
 type RetentionKey = keyof typeof GATEWAY_DEFAULTS;
 
@@ -36,17 +44,22 @@ const RETENTION_LABELS: Record<RetentionKey, string> = {
   spend_log_retention_days: "spend log retention",
   auto_purge_enabled: "automatic deletion",
   mcp_audit_retention_days: "Agent Control log retention",
+  raw_prompt_retention_days: "original prompt retention",
 };
 
 function hasOwn(object: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(object, key);
 }
 
+function daysLabel(days: unknown): string {
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
 /** The deployment default, with its days when known (0 or less keeps indefinitely). */
 function deploymentDefaultLabel(days: number | null): string {
   if (days === null) return "the deployment default";
   return days > 0
-    ? `the deployment default (${days} days)`
+    ? `the deployment default (${daysLabel(days)})`
     : "the deployment default (kept indefinitely)";
 }
 
@@ -61,7 +74,8 @@ function formatValue(
   }
   // An organization's own 0 keeps Agent Control logs indefinitely.
   if (key === "mcp_audit_retention_days" && value === 0) return "kept indefinitely";
-  return `${value} days`;
+  if (key === "raw_prompt_retention_days" && value === null) return "indefinitely";
+  return daysLabel(value);
 }
 
 /**
@@ -166,16 +180,39 @@ export async function updateGuardrailSettings(req: Request, res: Response): Prom
     organizationId: req.organizationId,
   });
 
-  const gatewayRole = await gatewayRoleFor(req, body);
-  let updated: any;
-  try {
-    updated = await aiGatewayRequest("PUT", SETTINGS_PATH, {
+  const save = async (settings: Record<string, unknown>) =>
+    aiGatewayRequest("PUT", SETTINGS_PATH, {
       ...tenant,
-      role: gatewayRole,
-      body,
+      role: await gatewayRoleFor(req, settings),
+      body: settings,
       timeoutMs: SETTINGS_UPDATE_TIMEOUT_MS,
     });
+
+  let updated: any;
+  let switchIgnored = false;
+  try {
+    if (hasOwn(body, STORE_KEY)) {
+      const { [STORE_KEY]: on, ...others } = body;
+      if (typeof on !== "boolean") {
+        // The gateway's own answer; it must not get to decide what a value means.
+        return res.status(400).json({ detail: `${STORE_KEY} must be a boolean` });
+      }
+      const result = await saveWithRawPromptStore(
+        { organizationId: req.organizationId!, userId: req.userId!, role: req.role, on },
+        (withSwitch) => save(withSwitch ? body : others),
+      );
+      updated = result.saved;
+      switchIgnored = result.ignored;
+    } else {
+      updated = await save(body);
+    }
   } catch (error) {
+    // Refused before the gateway was asked, in the shape of its own refusals.
+    if (error instanceof CustomException) {
+      return res
+        .status(error.statusCode)
+        .json({ detail: { message: translateError(req, error), code: error.code } });
+    }
     // A 4xx is the gateway rejecting the request (validation, admin check),
     // passed back to the caller as is; anything else is a failure to log.
     if (!(error instanceof AiGatewayError) || error.status >= 500) {
@@ -223,6 +260,19 @@ export async function updateGuardrailSettings(req: Request, res: Response): Prom
       description: `AI Gateway retention changed: ${changes.join("; ")}`,
       functionName: fn,
       fileName: FILE_NAME,
+    });
+  }
+
+  if (switchIgnored) {
+    // After the entry above: an older gateway saves the settings it does know.
+    return res.status(502).json({
+      detail: {
+        message: translateRequest(
+          req,
+          "The AI Gateway did not save the change. Update the AI Gateway and try again",
+        ),
+        code: "raw_prompt_store_not_saved",
+      },
     });
   }
 

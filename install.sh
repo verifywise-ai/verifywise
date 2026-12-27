@@ -186,14 +186,27 @@ main() {
         check_required_secrets .env.prod
     fi
 
+    # The key of the restricted store of original prompts, for the gateway only
+    RAW_PROMPTS_COMPOSE=""
+    if [ -f ".env.gateway" ]; then
+        if [ ! -f "docker-compose.raw-prompts.yml" ]; then
+            echo "docker-compose.raw-prompts.yml not found. Downloading..."
+            if ! curl -fS --output docker-compose.raw-prompts.yml https://raw.githubusercontent.com/verifywise-ai/verifywise/develop/docker-compose.raw-prompts.yml; then
+                echo "Error: Failed to download docker-compose.raw-prompts.yml. Please check your internet connection or the URL."
+                exit 1
+            fi
+        fi
+        RAW_PROMPTS_COMPOSE="-f docker-compose.raw-prompts.yml"
+    fi
+
     # Start Docker Compose
     echo "Starting Docker Compose..."
     if [ $ENVIRONMENT == "dev" ]; then
         load_env .env.dev
-        $DOCKER_COMPOSE_CMD -f docker-compose.yml -f docker-compose.override.yml --env-file .env.dev up --build -d
+        $DOCKER_COMPOSE_CMD -f docker-compose.yml -f docker-compose.override.yml $RAW_PROMPTS_COMPOSE --env-file .env.dev up --build -d
     else
         load_env .env.prod
-        $DOCKER_COMPOSE_CMD -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.prod up -d
+        $DOCKER_COMPOSE_CMD -f docker-compose.yml -f docker-compose.prod.yml $RAW_PROMPTS_COMPOSE --env-file .env.prod up -d
     fi
 
     # Keep containers running in foreground

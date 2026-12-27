@@ -30,7 +30,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from crud import mcp_approvals, mcp_audit, mcp_runs  # noqa: E402
 from middlewares.invalid_unicode import InvalidUnicodeMiddleware  # noqa: E402
 from routers import mcp_hook, mcp_proxy, proxy  # noqa: E402
-from services import mcp_approval_match, mcp_audit_service, mcp_guardrail_service, proxy_service, spend_writer  # noqa: E402
+from services import (  # noqa: E402
+    mcp_approval_match, mcp_audit_service, mcp_guardrail_service, proxy_service, spend_writer, tenant_proxy,
+)
 from utils.agent_run_id import approval_tool_name, shown_tool_name, storable_run_id  # noqa: E402
 from utils.mcp_arguments import hash_arguments  # noqa: E402
 
@@ -1144,6 +1146,37 @@ async def test_the_proxy_masks_and_forwards_a_deeply_nested_call(http, depth):
     assert "result" in answer and row["result_status"] == "success"
     expected = _deep(depth, '"a [REDACTED]"')
     assert [json.dumps(sent) for sent in http.sent] == [expected] and json.dumps(row["arguments"]) == expected
+
+
+# ─── In-app chat ─────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("messages, logged", [
+    ([{"role": "user", "content": BAD}], [{"role": "user", "content": GOOD}]),
+    (BAD, GOOD),  # one text for all messages, when they could not be redacted
+], ids=["messages", "one text"])
+async def test_an_in_app_call_is_recorded_and_settled(db, call, monkeypatch, messages, logged):
+    org, settled = call["organization_id"], AsyncMock()
+    monkeypatch.setattr(tenant_proxy, "get_db", proxy_service.get_db)
+    monkeypatch.setattr(tenant_proxy, "reconcile_budget", settled)
+    await db.execute(text(
+        "INSERT INTO ai_gateway_guardrail_settings (organization_id, log_request_body, log_response_body) "
+        "VALUES (:org, true, true)"
+    ), {"org": org})
+    await tenant_proxy._finalize_spend(
+        org, None, None, BAD * 100, BAD * 100, {"prompt_tokens": 5}, 0.25, 20, 200, 0.5,
+        metadata={"team": BAD, "raw_prompt_ref": "r"}, request_messages=messages, response_text=BAD,
+        error_message=BAD, redacted_with=([], {}),
+    )
+    row = (await db.execute(text(
+        "SELECT provider, model, metadata, request_messages, response_text, error_message "
+        "FROM ai_gateway_spend_logs WHERE organization_id = :org"
+    ), {"org": org})).mappings().one()
+    assert dict(row) == {
+        "provider": (GOOD * 100)[:100], "model": (GOOD * 100)[:255],
+        "metadata": {"team": GOOD, "raw_prompt_ref": "r"},
+        "request_messages": logged, "response_text": GOOD, "error_message": GOOD,
+    }
+    settled.assert_awaited_once_with(org, 0.5, 0.25)
 
 
 # ─── What the approver sees ──────────────────────────────────────────────────

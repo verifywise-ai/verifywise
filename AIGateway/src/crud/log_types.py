@@ -23,11 +23,13 @@ class LogType:
 
 LOG_TYPES: dict[str, LogType] = {
     # Spend rows can carry whole prompts and responses (the /v1 path stores
-    # them untruncated), so their seals are smallest.
+    # them untruncated), so their seals are small.
     "spend": LogType("ai_gateway_spend_logs", timedelta(hours=1), 1_000),
     "guardrail": LogType("ai_gateway_guardrail_logs", timedelta(hours=1), 5_000),
     # An Agent Control row is still completed after it is written (its tool
     # result comes from the agent's PostToolUse hook, after an approval if one
     # is needed, and approvals expire after 15 minutes), so it waits a day.
     "agent_control": LogType("ai_gateway_mcp_audit_logs", timedelta(hours=24), 2_000),
+    # Original prompts, encrypted: one can be 10 MB, so few go into a seal.
+    "raw_prompt": LogType("ai_gateway_raw_prompts", timedelta(hours=1), 100),
 }

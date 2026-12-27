@@ -169,6 +169,62 @@ describe("dataRetention.ctrl", () => {
     });
   });
 
+  describe("ai_gateway_raw_prompts row", () => {
+    const KEY = "ai_gateway_raw_prompts";
+    const load = async (settings: Record<string, unknown> | null) => {
+      m(aiGatewayRequest).mockImplementation(async (_method: string, path: string) =>
+        path === "/internal/guardrails/settings"
+          ? { settings }
+          : { mcp_audit_retention_days: 60, mcp_audit_retention_min_days: 7 },
+      );
+      const res = createRes();
+      await getDataRetention(createReq(), res);
+      return row(res, KEY);
+    };
+
+    it("shows the organization's period and the last cleanup", async () => {
+      m(retention.getLatestRetentionRuns).mockResolvedValue({
+        [KEY]: { ran_at: "2026-10-01T00:00:00.000Z", deleted_count: 4, status: "success" },
+      });
+      expect(await load({ raw_prompt_retention_days: 30, auto_purge_enabled: true })).toEqual({
+        key: KEY,
+        period: { unit: "days", value: 30 },
+        automaticDeletion: "yes",
+        lastCleanup: { ranAt: "2026-10-01T00:00:00.000Z", deletedCount: 4, status: "success" },
+        source: "app",
+      });
+    });
+
+    it.each([
+      ["no period is set", { raw_prompt_retention_days: null, auto_purge_enabled: true }],
+      ["nothing is saved", null],
+    ])("keeps the prompts indefinitely when %s", async (_case, settings) => {
+      expect(await load(settings)).toMatchObject({ period: null, automaticDeletion: "no" });
+    });
+
+    it("says nothing is deleted while automatic deletion is off", async () => {
+      expect(
+        await load({ raw_prompt_retention_days: 30, auto_purge_enabled: false }),
+      ).toMatchObject({ period: { unit: "days", value: 30 }, automaticDeletion: "no" });
+    });
+
+    it("is unavailable with a gateway that has no such setting", async () => {
+      expect(await load({ log_retention_days: 30 })).toMatchObject({ unavailable: true });
+    });
+
+    it.each([
+      ["a failed cleanup is not shown without a period", null, "failed", false],
+      ["a failed cleanup is shown with a period", 30, "failed", true],
+      ["a successful cleanup stays without a period", null, "success", true],
+    ])("%s", async (_case, days, status, shown) => {
+      m(retention.getLatestRetentionRuns).mockResolvedValue({
+        [KEY]: { ran_at: "2026-10-01T00:00:00.000Z", deleted_count: 0, status },
+      });
+      const found = await load({ raw_prompt_retention_days: days, auto_purge_enabled: true });
+      expect(found.lastCleanup?.status ?? null).toBe(shown ? status : null);
+    });
+  });
+
   describe("agent_control_logs row", () => {
     const mockGateway = (settings: Record<string, unknown> | null, config: unknown) =>
       m(aiGatewayRequest).mockImplementation(async (_method: string, path: string) =>
@@ -272,7 +328,7 @@ describe("dataRetention.ctrl", () => {
   });
 
   describe("getDataRetention", () => {
-    it("returns the ten rows in order", async () => {
+    it("returns the eleven rows in order", async () => {
       const res = createRes();
       await getDataRetention(createReq(), res);
 
@@ -281,6 +337,7 @@ describe("dataRetention.ctrl", () => {
         "audit_records",
         "ai_gateway_guardrail_logs",
         "ai_gateway_spend_logs",
+        "ai_gateway_raw_prompts",
         "agent_control_logs",
         "mrm_metrics",
         "evidence_files",

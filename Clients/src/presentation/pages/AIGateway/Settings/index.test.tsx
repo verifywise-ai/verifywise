@@ -838,6 +838,36 @@ describe("AIGateway - Settings", () => {
     });
   });
 
+  it("shows the original prompts card and counts originals in the deletion confirmation", async () => {
+    mockParams = { tab: "guardrails" };
+    mockLoad({ gs: { raw_prompt_retention_days: 30 } });
+    const load = mockGet.getMockImplementation() as (url: string) => Promise<unknown>;
+    mockGet.mockImplementation((url: string) =>
+      url === "/ai-gateway/raw-prompts/status"
+        ? Promise.resolve({ data: { enabled: false, key_problem: null, not_stored: 0 } })
+        : load(url),
+    );
+    renderWithProviders(<AIGatewaySettingsPage />);
+
+    expect(
+      await screen.findByRole("switch", { name: "Keep original prompts in a restricted store" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Original prompts")).toBeInTheDocument();
+    expect(
+      screen.getByText(/cuts long text to 2,048 characters\. API calls are not cut\./),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("switch", { name: "Delete automatically" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(
+      await screen.findByText("Original prompts older than 30 days are deleted too."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("This setting applies to guardrail logs, spend logs and original prompts."),
+    ).toBeInTheDocument();
+  });
+
   it("asks for confirmation before purging guardrail logs and shows the deleted count", async () => {
     mockParams = { tab: "guardrails" };
     mockLoad({ gs: { log_retention_days: 45 } });

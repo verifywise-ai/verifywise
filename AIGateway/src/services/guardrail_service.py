@@ -16,6 +16,8 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Iterator
 
+from utils.error_text import error_for_log, prompts_kept
+
 logger = logging.getLogger(__name__)
 
 SCAN_THREAD_PREFIX = "guardrail-scan"
@@ -44,11 +46,13 @@ class Detection:
 
 class GuardrailScanError(Exception):
     """A strict scan (see detect_text) could not check the text.
-    pii_unavailable: the cause is that Presidio is not available."""
+    pii_unavailable: the cause is that Presidio is not available.
+    too_long: the text is too long to check, or was not done in time."""
 
-    def __init__(self, message: str, pii_unavailable: bool = False):
+    def __init__(self, message: str, pii_unavailable: bool = False, too_long: bool = False):
         super().__init__(message)
         self.pii_unavailable = pii_unavailable
+        self.too_long = too_long
 
 
 @dataclass
@@ -136,6 +140,7 @@ def _iter_windowed(compiled: re.Pattern, text: str, deadline: float) -> Iterator
 
 def _run_regex_safe(
     compiled: re.Pattern, text: str, strict: bool = False, deadline: float | None = None,
+    hide_text: bool = False,
 ) -> list[TextMatch]:
     """Run regex with length guard against ReDoS. Zero-length matches are
     kept (a lookahead-only pattern matches that way); masking ignores them.
@@ -144,7 +149,8 @@ def _run_regex_safe(
     and a regex error returns no matches; ScanTimeout is raised at the deadline
     (REGEX_SCAN_SECONDS from now when not given). strict: the text is scanned in one
     run (the caller bounds its length, see
-    mcp_guardrail_service.mask_tool_arguments) and a regex error propagates."""
+    mcp_guardrail_service.mask_tool_arguments) and a regex error propagates.
+    hide_text: see prompts_kept."""
     if deadline is None:
         deadline = time.monotonic() + REGEX_SCAN_SECONDS
     try:
@@ -155,7 +161,7 @@ def _run_regex_safe(
     except Exception as e:
         if strict:
             raise
-        logger.warning(f"Regex execution failed: {e}")
+        logger.warning(f"Regex execution failed: {error_for_log(e, hide_text)}")
         return []
 
 
@@ -178,9 +184,10 @@ def _scan_pii(
     guardrail_rules: list[dict],
     settings: dict,
     deadline: float | None = None,
+    context: list[str] | None = None,
 ) -> list[Detection]:
     """Run Presidio PII scan. deadline: when it must be done (time.monotonic),
-    PII_SCAN_SECONDS from now when not given.
+    PII_SCAN_SECONDS from now when not given. context: see analyze_text.
 
     An entity the rule's config.entities lists takes its own action ("block"
     or "mask"; anything else falls back to the rule's action). An entity it
@@ -233,11 +240,12 @@ def _scan_pii(
                 language=language,
                 score_thresholds=score_thresholds,
                 deadline=deadline,
+                context=context,
             )
         except PiiTextTooLong as e:
             # Refused whatever pii_on_error says: that setting is for a scanner
             # that fails, and here the caller chose the text.
-            logger.warning(f"PII scan refused: {e}")
+            logger.warning(f"PII scan refused: {error_for_log(e, prompts_kept(settings))}")
             detections.append(
                 Detection(
                     guardrail_id=rule.get("id"),
@@ -253,7 +261,7 @@ def _scan_pii(
             )
             break
         except Exception as e:
-            logger.error(f"Presidio analysis failed: {e}")
+            logger.error(f"Presidio analysis failed: {error_for_log(e, prompts_kept(settings))}")
             if settings.get("pii_on_error", "block") == "block":
                 detections.append(
                     Detection(
@@ -334,7 +342,9 @@ def _scan_content_filter(
                     )
                 continue
 
-            matches = _run_regex_safe(compiled, text, strict=strict, deadline=deadline)
+            matches = _run_regex_safe(
+                compiled, text, strict=strict, deadline=deadline, hide_text=prompts_kept(settings),
+            )
             for m in matches:
                 detections.append(
                     Detection(
@@ -368,7 +378,7 @@ def _scan_content_filter(
             break
 
         except Exception as e:
-            logger.warning(f"Content filter rule '{rule_name}' failed: {e}")
+            logger.warning(f"Content filter rule '{rule_name}' failed: {error_for_log(e, prompts_kept(settings))}")
             if settings.get("content_filter_on_error", "allow") == "block":
                 detections.append(
                     Detection(
@@ -386,6 +396,26 @@ def _scan_content_filter(
     return detections
 
 
+def replacement_for(guardrail_type: str, entity_type: str, settings: dict) -> str:
+    """What a match is replaced with, in the organization's format."""
+    if guardrail_type == "pii":
+        return settings.get("pii_replacement_format", "<ENTITY_TYPE>").replace("ENTITY_TYPE", entity_type)
+    return settings.get("content_filter_replacement", "[REDACTED]")
+
+
+def masked_spans(detections: list[Detection]) -> list[tuple[int, int, Detection]]:
+    """The parts to mask, in order: matches that overlap or touch are one part,
+    with the first of them for the replacement type."""
+    masks = sorted((d for d in detections if d.action == "mask" and d.end > d.start), key=lambda d: d.start)
+    merged: list[tuple[int, int, Detection]] = []
+    for det in masks:
+        if merged and det.start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], det.end), merged[-1][2])
+        else:
+            merged.append((det.start, det.end, det))
+    return merged
+
+
 def apply_mask_with_spans(
     text: str,
     detections: list[Detection],
@@ -393,29 +423,16 @@ def apply_mask_with_spans(
 ) -> tuple[str, list[tuple[int, int]]]:
     """Apply MASK replacements to text. Returns the masked text and the spans
     (in the masked text) of the placeholders written, in order."""
-    mask_detections = [d for d in detections if d.action == "mask" and d.end > d.start]
-    if not mask_detections:
+    merged = masked_spans(detections)
+    if not merged:
         return text, []
-
-    # Merge overlapping spans, keeping the first detection for replacement type
-    spans_with_det = sorted(((d.start, d.end, d) for d in mask_detections), key=lambda s: s[0])
-    merged: list[tuple[int, int, Detection]] = []
-    for start, end, det in spans_with_det:
-        if merged and start <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], end), merged[-1][2])
-        else:
-            merged.append((start, end, det))
 
     parts: list[str] = []
     written: list[tuple[int, int]] = []
     pos = 0  # in text
     out_len = 0  # in the masked text
     for start, end, detection in merged:
-        if detection.guardrail_type == "pii":
-            fmt = settings.get("pii_replacement_format", "<ENTITY_TYPE>")
-            replacement = fmt.replace("ENTITY_TYPE", detection.entity_type)
-        else:
-            replacement = settings.get("content_filter_replacement", "[REDACTED]")
+        replacement = replacement_for(detection.guardrail_type, detection.entity_type, settings)
         parts.append(text[pos:start])
         out_len += start - pos
         parts.append(replacement)
@@ -445,8 +462,10 @@ def detect_text(
     settings: dict,
     strict: bool = False,
     pii_deadline: float | None = None,
+    pii_context: list[str] | None = None,
 ) -> list[Detection]:
     """Every PII and content filter detection in text, block and mask alike.
+    pii_context: words that count as if they stood next to every match.
 
     strict: scan the whole text (regexes too; the caller bounds its length)
     and raise GuardrailScanError when any rule could not be checked (Presidio
@@ -460,7 +479,7 @@ def detect_text(
     detections: list[Detection] = []
     pii_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "pii"]
     if pii_rules:
-        detections.extend(_scan_pii(text, pii_rules, settings, pii_deadline))
+        detections.extend(_scan_pii(text, pii_rules, settings, pii_deadline, pii_context))
     cf_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "content_filter"]
     if cf_rules:
         detections.extend(_scan_content_filter(text, cf_rules, settings, strict=strict))
@@ -470,6 +489,7 @@ def detect_text(
             raise GuardrailScanError(
                 f"{failed.guardrail_type} rule {failed.guardrail_id}: {failed.matched_text}",
                 pii_unavailable=failed.matched_text == PII_UNAVAILABLE_TEXT,
+                too_long=any(d.error and d.too_long for d in detections),
             )
     return detections
 

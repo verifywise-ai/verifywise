@@ -15,6 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from routers.models import build_model_catalog, build_models_grouped
+from services.prompt_errors import PromptRoute, without_error_text
 from services.tenant_proxy import (
     check_before_stream,
     tenant_chat_completion,
@@ -25,7 +26,7 @@ from utils.auth import get_org_id, get_user_id, get_role_id
 
 logger = logging.getLogger("uvicorn")
 
-router = APIRouter(tags=["Tenant Proxy"])
+router = APIRouter(tags=["Tenant Proxy"], route_class=PromptRoute)
 
 ROLE_NAME_TO_ID = {"Admin": 1, "Reviewer": 2, "Editor": 3, "Auditor": 4}
 
@@ -104,7 +105,7 @@ async def chat_completion_stream(request: Request):
         metadata=body.get("metadata"),
     )
 
-    return StreamingResponse(stream, media_type="text/event-stream")
+    return StreamingResponse(without_error_text(org_id, stream), media_type="text/event-stream")
 
 
 @router.post("/embeddings")

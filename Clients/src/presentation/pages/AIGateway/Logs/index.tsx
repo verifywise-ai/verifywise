@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useSearchParams } from "react-router";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import {
   Box,
   Typography,
@@ -35,11 +36,16 @@ import SearchBox from "../../../components/Search/SearchBox";
 import Chip from "../../../components/Chip";
 import { apiServices } from "../../../../infrastructure/api/networkServices";
 import { useIsAdmin } from "../../../../application/hooks/useIsAdmin";
+import { useCan } from "../../../../application/hooks/useCan";
+import { ORIGINAL_PROMPTS_QUERY_KEY } from "../../../../application/hooks/useRawPromptStore";
+import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { getPaginationRowCount, setPaginationRowCount } from "../../../../application/utils/paginationStorage";
 import palette from "../../../themes/palette";
 import { radiusPx } from "../../../themes/palette";
 import { sectionTitleSx, useCardSx, formatEntityType } from "../shared";
 import { StoredPrompt } from "../StoredPrompt";
+import OriginalPromptsTab from "../RawPrompts/OriginalPromptsTab";
+import ViewOriginalPrompt, { OriginalPromptViewer } from "../RawPrompts/ViewOriginalPrompt";
 import CustomizableSkeleton from "../../../components/Skeletons";
 import {
   displayFormattedDate,
@@ -77,6 +83,9 @@ interface GatewayLog {
   virtual_key_name: string | null;
   virtual_key_prefix: string | null;
 }
+
+/** The reference of the row's original prompt: not one of the metadata to show. */
+const ORIGINAL_REF = "raw_prompt_ref";
 
 /** The stored prompt and response of one row, loaded when the row is expanded. */
 type LogBody =
@@ -118,7 +127,8 @@ const SOURCE_OPTIONS = [
  * The Request and Response blocks of an expanded row, from the body fetched
  * for it. Nothing is stored for a call made while body logging was off.
  */
-function LogBodySection({ body }: { body: LogBody | undefined }) {
+function LogBodySection({ body, redacted }: { body: LogBody | undefined; redacted: boolean }) {
+  const { t } = useTranslation();
   const note = (text: string, color: string = palette.text.tertiary) => (
     <Typography sx={{ fontSize: 12, color, mb: 1.5 }}>{text}</Typography>
   );
@@ -150,7 +160,7 @@ function LogBodySection({ body }: { body: LogBody | undefined }) {
               mb: 1.5,
             }}
           >
-            Request
+            {redacted ? t("Prompt (redacted)") : "Request"}
           </Typography>
           <StoredPrompt messages={body.request_messages} />
         </Box>
@@ -189,7 +199,12 @@ export default function LogsPage() {
   const theme = useTheme();
   const cardSx = useCardSx();
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeLogTab = searchParams.get("tab") || "requests";
+  const { t } = useTranslation();
+  const canReadOriginals = useCan("gatewayRawPrompts.read");
+  const requestedTab = searchParams.get("tab") || "requests";
+  const activeLogTab = requestedTab === "originals" && !canReadOriginals ? "requests" : requestedTab;
+  const queryClient = useQueryClient();
+  const loadingOriginals = useIsFetching({ queryKey: ORIGINAL_PROMPTS_QUERY_KEY }) > 0;
 
   // Guardrail logs state
   const [grLogs, setGrLogs] = useState<any[]>([]);
@@ -333,17 +348,17 @@ export default function LogsPage() {
     if (activeLogTab === "requests") loadLogs(page, rowsPerPage);
   }, [page, rowsPerPage, loadLogs, activeLogTab]);
 
-  // Auto-refresh: only restarts when toggled, reads page/rpp from refs
+  // Auto-refresh, on the request log only: reads page/rpp from refs
   const loadLogsRef = useRef(loadLogs);
   loadLogsRef.current = loadLogs;
 
   useEffect(() => {
-    if (!autoRefresh) return;
+    if (!autoRefresh || activeLogTab !== "requests") return;
     const id = setInterval(() => {
       loadLogsRef.current(pageRef.current, rowsPerPageRef.current);
     }, AUTO_REFRESH_INTERVAL_MS);
     return () => clearInterval(id);
-  }, [autoRefresh]);
+  }, [autoRefresh, activeLogTab]);
 
   const handleChangePage = (_: unknown, newPage: number) => {
     setPage(newPage);
@@ -378,21 +393,37 @@ export default function LogsPage() {
       helpArticlePath="ai-gateway/logs"
       actionButton={
         <Stack direction="row" gap="8px" alignItems="center">
-          <Stack direction="row" alignItems="center" gap="6px">
-            <Toggle
-              checked={autoRefresh}
-              onChange={() => setAutoRefresh((prev) => !prev)}
-              size="small"
-            />
-            <Typography fontSize={12} color="text.secondary" sx={{ whiteSpace: "nowrap" }}>
-              Live updates
-            </Typography>
-          </Stack>
+          {activeLogTab === "requests" && (
+            <Stack direction="row" alignItems="center" gap="6px">
+              <Toggle
+                checked={autoRefresh}
+                onChange={() => setAutoRefresh((prev) => !prev)}
+                size="small"
+              />
+              <Typography fontSize={12} color="text.secondary" sx={{ whiteSpace: "nowrap" }}>
+                Live updates
+              </Typography>
+            </Stack>
+          )}
           <CustomizableButton
             text="Refresh"
             icon={<RefreshCw size={14} strokeWidth={1.5} />}
-            loading={activeLogTab === "requests" ? loading : grLoading}
-            onClick={() => activeLogTab === "requests" ? loadLogs(page, rowsPerPage) : loadGuardrailLogs()}
+            loading={
+              activeLogTab === "originals"
+                ? loadingOriginals
+                : activeLogTab === "requests"
+                  ? loading
+                  : grLoading
+            }
+            onClick={() => {
+              if (activeLogTab === "originals") {
+                queryClient.invalidateQueries({ queryKey: ORIGINAL_PROMPTS_QUERY_KEY });
+              } else if (activeLogTab === "requests") {
+                loadLogs(page, rowsPerPage);
+              } else {
+                loadGuardrailLogs();
+              }
+            }}
           />
         </Stack>
       }
@@ -402,12 +433,19 @@ export default function LogsPage() {
           tabs={[
             { label: "Request logs", value: "requests", icon: "FileText" as const },
             { label: "Guardrail logs", value: "guardrails", icon: "Shield" as const },
+            ...(canReadOriginals
+              ? [{ label: t("Original prompts"), value: "originals", icon: "Lock" as const }]
+              : []),
           ]}
           activeTab={activeLogTab}
           onChange={(_, v) => setSearchParams({ tab: v })}
         />
 
         <Box sx={{ mt: "16px" }}>
+        {/* Keyed by the tab, so an open original prompt is dropped with it. */}
+        <OriginalPromptViewer key={activeLogTab}>
+        {activeLogTab === "originals" && <OriginalPromptsTab />}
+
         {/* ─── Request logs tab ──────────────────────────────── */}
         {activeLogTab === "requests" && (
           <>
@@ -598,7 +636,19 @@ export default function LogsPage() {
                         backgroundColor: palette.background.alt,
                       }}
                     >
-                      <LogBodySection body={bodies[log.id]} />
+                      <LogBodySection
+                        body={bodies[log.id]}
+                        redacted={!!log.metadata?.[ORIGINAL_REF]}
+                      />
+
+                      {log.metadata?.[ORIGINAL_REF] && (
+                        <Box sx={{ mb: "12px" }}>
+                          <ViewOriginalPrompt
+                            promptRef={log.metadata[ORIGINAL_REF]}
+                            logId={log.id}
+                          />
+                        </Box>
+                      )}
 
                       {log.error_message && (
                         <Box
@@ -626,7 +676,7 @@ export default function LogsPage() {
                         </Box>
                       )}
 
-                      {log.metadata && Object.keys(log.metadata).length > 0 && (
+                      {Object.keys(log.metadata ?? {}).some((key) => key !== ORIGINAL_REF) && (
                         <Box
                           sx={{
                             mb: 1,
@@ -642,7 +692,7 @@ export default function LogsPage() {
                             Metadata
                           </Typography>
                           <Typography sx={{ fontSize: 11, fontFamily: "monospace" }}>
-                            {JSON.stringify(log.metadata)}
+                            {JSON.stringify({ ...log.metadata, [ORIGINAL_REF]: undefined })}
                           </Typography>
                         </Box>
                       )}
@@ -896,6 +946,7 @@ export default function LogsPage() {
             </Stack>
           </Box>
         )}
+        </OriginalPromptViewer>
         </Box>
       </TabContext>
     </PageHeaderExtended>

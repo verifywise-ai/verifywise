@@ -367,6 +367,7 @@ def pipeline(monkeypatch):
     monkeypatch.setattr(proxy_router, "_extract_virtual_key", AsyncMock(side_effect=lambda r: dict(VK)))
     monkeypatch.setattr(proxy_router, "enforce_rate_limits", AsyncMock())
     monkeypatch.setattr(tenant_proxy, "_finalize_spend", AsyncMock())
+    monkeypatch.setattr(tenant_proxy, "get_guardrail_config", AsyncMock(return_value=([], {})))
     monkeypatch.setattr(tenant_proxy, "check_org_budget", AsyncMock(return_value=True))
     monkeypatch.setattr(tenant_proxy, "resolve_endpoint", AsyncMock(return_value=dict(ENDPOINT)))
     return seen

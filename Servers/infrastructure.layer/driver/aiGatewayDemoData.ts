@@ -362,13 +362,36 @@ export async function deleteAiGatewayDemoData(
     if (hasCache) {
       bind.push(s.cache_global_enabled, s.cache_default_ttl_seconds, s.cache_max_entries_per_org);
     }
-    await run(
-      `DELETE FROM ai_gateway_guardrail_settings
-       WHERE organization_id = $1 AND ${marker("created_at")}
+    // to_jsonb: the column may not exist yet.
+    const storeOn = `COALESCE(to_jsonb(s)->>'store_raw_prompts', 'false') = 'true'`;
+    const demoRow = `organization_id = $1 AND ${marker("created_at")}
          AND pii_on_error = $2 AND content_filter_on_error = $3
          AND pii_replacement_format = $4 AND content_filter_replacement = $5
          AND log_retention_days = $6 AND log_request_body = $7 AND log_response_body = $8
-         ${cacheColumns}`,
+         ${cacheColumns}`;
+    // While the raw prompt store is on, the row stays and what the demo set
+    // goes back to its default: only an Admin switches the store off, and that
+    // leaves an entry in the audit ledger. The new created_at (whole
+    // milliseconds) no longer has the demo's marker.
+    // org-scope: demoRow starts with organization_id = $1.
+    await run(
+      `UPDATE ai_gateway_guardrail_settings s
+       SET pii_on_error = DEFAULT, content_filter_on_error = DEFAULT,
+         pii_replacement_format = DEFAULT, content_filter_replacement = DEFAULT,
+         log_retention_days = DEFAULT, log_request_body = DEFAULT, log_response_body = DEFAULT,
+         ${
+           hasCache
+             ? `cache_global_enabled = DEFAULT, cache_default_ttl_seconds = DEFAULT,
+         cache_max_entries_per_org = DEFAULT,`
+             : ""
+         }
+         created_at = date_trunc('milliseconds', now()), updated_at = now()
+       WHERE ${demoRow} AND ${storeOn}`,
+      bind,
+    );
+    // org-scope: demoRow starts with organization_id = $1.
+    await run(
+      `DELETE FROM ai_gateway_guardrail_settings s WHERE ${demoRow} AND NOT ${storeOn}`,
       bind,
     );
   }

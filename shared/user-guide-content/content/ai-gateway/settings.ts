@@ -10,7 +10,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Settings page has five tabs: API keys for LLM providers, Budget (with spend limits), Virtual keys, Guardrail settings (which also covers log retention, log integrity and request body logging) and Suggested risks. Changes take effect immediately.',
+      text: 'The Settings page has five tabs: API keys for LLM providers, Budget (with spend limits), Virtual keys, Guardrail settings (which also covers log retention, log integrity, request body logging and original prompts) and Suggested risks. Changes take effect immediately.',
     },
     {
       type: 'heading',
@@ -215,13 +215,76 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'original-prompts',
+      level: 3,
+      text: 'Original prompts',
+    },
+    {
+      type: 'paragraph',
+      text: 'The store of original prompts keeps an encrypted copy of each AI Gateway chat prompt, apart from the logs, for investigations. While it is on, the normal logs hold a redacted prompt, so the people who read logs or receive them in a SIEM do not get the original text. It is off by default. Only Admins see the "Original prompts" card and can change the switch.',
+    },
+    {
+      type: 'paragraph',
+      text: 'To switch it on:',
+    },
+    {
+      type: 'ordered-list',
+      items: [
+        { text: 'Ask whoever runs your deployment to set the encryption key (RAW_PROMPT_ENCRYPTION_KEY) on the AI Gateway and to give the gateway more CPU and memory. The steps are in the "Restricted store of original prompts" section of the production deployment guide.' },
+        { text: 'Turn on the organization\'s audit ledger.' },
+        { text: 'Turn on "Keep original prompts in a restricted store", read the points in the dialog and click "Switch on". The change is recorded in the audit ledger.' },
+        { text: 'Give the people who may read originals a custom role with the permission "Read original AI Gateway prompts". See [[Role configuration]](settings/role-configuration).' },
+        { text: 'Click "Set how long originals are kept" if you do not want to keep them indefinitely.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'What is kept and logged while the store is on:',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'What is kept', text: 'The messages of every chat call that reaches the guardrails, as sent: API calls, Playground chat and prompt test requests. Prompts that the guardrails block are kept too. A call whose client disconnects during the guardrail check is not. Embedding inputs, model responses and Agent Control tool calls are not kept in the store.' },
+        { bold: 'Redaction', text: 'The prompt in spend logs, and the matched text in guardrail logs, are redacted: matches of your active guardrail rules, common personal data such as names, email addresses, phone numbers and card numbers, and passwords and keys. Text that could not be checked appears as "[Not logged: could not be redacted]". Redaction is automatic and misses things. It works best on English text, so do not treat these logs as free of personal data.' },
+        { bold: 'Responses', text: 'Model responses are logged as returned, if response logging is on. A response can repeat parts of a prompt.' },
+        { bold: 'Body logging', text: 'The store does not depend on "Log request body (prompts)". With that setting off, originals are kept and the normal log has no prompt.' },
+        { bold: 'Earlier logs', text: 'Logs written before you switched the store on stay as they were. Prompt previews in the response cache are cleared.' },
+        { bold: 'Audit ledger', text: 'It cannot be turned off while the store is on.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'A call is not refused when its prompt cannot be stored. The card then shows how many were not stored and when that last happened. Tell whoever runs your deployment. The card also reports these:',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: '"Off: set RAW_PROMPT_ENCRYPTION_KEY on the AI Gateway first"', text: 'The key is not set. Similar messages say that it is not 32 bytes in base64, or that it is the same as ENCRYPTION_KEY. The operator fixes the key.' },
+        { bold: '"Prompts are not being stored: …"', text: 'The store is on but the gateway cannot use the key. Calls go through without an original until the operator fixes it.' },
+        { bold: '"Off: turn on the audit ledger first"', text: 'Turn on the audit ledger.' },
+        { bold: '"The AI Gateway did not save the switch. Update the AI Gateway, then try again."', text: 'The gateway is older than the rest of the deployment.' },
+        { bold: '"The change could not be confirmed. Check the switch before you try again."', text: 'The change may have been saved.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'When you switch the store off, no new originals are kept and new logs are no longer redacted by it. Originals already kept stay until retention removes them, and cannot be opened until the store is on again.',
+    },
+    {
+      type: 'callout',
+      variant: 'warning',
+      title: 'A lost key means the prompts are gone',
+      text: 'Nothing else can open them, not the database and not a backup. Whoever runs your deployment keeps a copy of the key, and keeps old keys for as long as prompts written with them exist.',
+    },
+    {
+      type: 'heading',
       id: 'log-retention',
       level: 3,
       text: 'Audit log retention',
     },
     {
       type: 'paragraph',
-      text: 'Guardrail detection logs record every blocked or masked request for compliance auditing. Set how long to keep them in "Retention period (days)" and how long to keep spend logs in "Spend log retention (days)"; both default to 90 days. Logs are only deleted automatically when "Delete automatically" is on, which it is not by default; when it is on, logs older than their retention period are deleted every day. Use the "Purge old logs" button to delete guardrail logs older than the retention period right away.',
+      text: 'Guardrail detection logs record every blocked or masked request for compliance auditing. Set how long to keep them in "Retention period (days)" and how long to keep spend logs in "Spend log retention (days)"; both default to 90 days. Logs are only deleted automatically when "Delete automatically" is on, which it is not by default; when it is on, guardrail logs, spend logs and original prompts older than their retention periods are deleted every day. Agent Control logs have their own period. Use the "Purge old logs" button to delete guardrail logs older than the retention period right away.',
     },
     {
       type: 'callout',
@@ -237,7 +300,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Spend logs (with the prompts and responses, when body logging is on), guardrail logs and Agent Control logs are sealed in hash-chained batches every 10 minutes, once they have settled: after an hour, or a day for Agent Control logs, which get the tool result later. A sealed log cannot be edited, and it can only be deleted by retention or with the demo data, which is recorded. Retention deletes whole sealed batches, so a log can stay a little past its retention period until its whole batch is old enough.',
+      text: 'Spend logs (with the prompts and responses, when body logging is on), guardrail logs, Agent Control logs and original prompts are sealed in hash-chained batches every 10 minutes, once they have settled: after an hour, or a day for Agent Control logs, which get the tool result later. A sealed log cannot be edited, and it can only be deleted by retention or with the demo data, which is recorded. Retention deletes whole sealed batches, so a log can stay a little past its retention period until its whole batch is old enough.',
     },
     {
       type: 'paragraph',
