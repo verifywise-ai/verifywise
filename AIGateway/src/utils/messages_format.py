@@ -75,9 +75,13 @@ def provider_error(text: str) -> Optional[tuple[int, str]]:
 
 # Their own texts name the organization's provider account and its limits
 _FIXED_TEXTS = {429: "The LLM provider's rate limit was reached", 529: "The LLM provider is overloaded"}
+# As words of a sentence: not in a name (get_account) or a path (properties.account)
 _ABOUT_THE_ACCOUNT = re.compile(
-    r"credit balance|usage limits?\b|spend(ing)? limit|billing|(organization|workspace|account) (has been|is) ", re.I,
+    r"credit balance|usage limit|spend(ing)? limit|\b(org-|wrkspc_)"
+    r"|(?<![\w.])(organization|workspace|account|billing)s?(?!\w|\.\w)", re.I,
 )
+# Names of the caller's own come in quotes. An apostrophe inside a word is none.
+_QUOTED = re.compile(r"(?<!\w)'[^']*'(?!\w)|\"[^\"]*\"|`[^`]*`")
 CALL_FAILED = "LLM provider request failed"
 
 
@@ -85,8 +89,7 @@ def told_to_caller(status: Optional[int], message: Optional[str]) -> tuple[int, 
     """(status, message) for the caller, from those of the provider's error."""
     if status in _FIXED_TEXTS:
         return status, _FIXED_TEXTS[status]
-    # Names of the caller's own, such as those of tools, come in quotes
-    if status in (400, 413) and message and not _ABOUT_THE_ACCOUNT.search(re.sub(r"'[^']*'|\"[^\"]*\"|`[^`]*`", "", message)):
+    if status in (400, 413) and message and not _ABOUT_THE_ACCOUNT.search(_QUOTED.sub("", message)):
         return status, message
     return 502, CALL_FAILED
 
@@ -126,9 +129,8 @@ def check_request(body: dict) -> None:
             raise HTTPException(
                 status_code=400, detail="Files stored at the provider are not supported. Send the content itself",
             )
-    management = body.get("context_management")
-    edits = management.get("edits") if isinstance(management, dict) else None
-    if any(isinstance(edit, dict) and edit.get("instructions") for edit in (edits if isinstance(edits, list) else [])):
+    # At any place: LiteLLM takes this field in more than one shape
+    if any(isinstance(item, dict) and item.get("instructions") for item in _objects(body.get("context_management"))):
         raise HTTPException(
             status_code=400, detail="context_management: instructions are not supported, as the guardrails do not read them",
         )

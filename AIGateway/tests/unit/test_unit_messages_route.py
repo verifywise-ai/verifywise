@@ -349,6 +349,7 @@ async def test_a_blocked_prompt_is_not_sent_and_holds_nothing(gateway, provider)
     ({"system": [FILE]}, 400, "Files stored"),
     ({"messages": [{"role": "user", "content": [{"type": "x", "content": {"inner": [FILE]}}]}]}, 400, "Files stored"),
     ({"context_management": {"edits": [{"type": "compact_20260112", "instructions": "x"}]}}, 400, "instructions"),
+    ({"context_management": [{"type": "compaction", "instructions": "x"}]}, 400, "instructions"),
     ({"tools": [{"type": "advisor_20260301", "name": "advisor", "model": "x"}]}, 400, "Input tag 'advisor_20260301'"),
 ])
 async def test_refused_requests_say_why_in_the_formats_own_form(gateway, provider, fields, status, said):
@@ -403,7 +404,8 @@ async def test_provider_errors(gateway, provider, status, kind, answered, stream
 
 @pytest.mark.parametrize("said", [
     "Your credit balance is too low", "You have reached your specified API usage limits",
-    "This organization has been disabled",
+    "This organization has been disabled", "Your organization's plan doesn't allow this model",
+    "Not enabled for workspace wrkspc_01", "Contact the owner of the account.",
 ])
 async def test_trouble_with_the_provider_account_is_not_the_callers_fault(gateway, provider, said):
     provider.answers = [(400, failure("invalid_request_error", said), {})]
@@ -506,7 +508,7 @@ async def test_compacting_the_conversation_is_paid_for(gateway, provider, stream
 
 
 async def test_a_mistake_that_names_a_tool_is_told_to_the_caller(gateway, provider):
-    said = "tools.0.custom.name: 'get_account is organization billing' is not valid, account_id: Field required"
+    said = "tools.0.custom.name: 'get_account is organization billing' is not valid, account_id: Field required, properties.account: Extra input"
     provider.answers = [(400, failure("invalid_request_error", said), {})]
     response = await gateway.post()
     assert response.status_code == 400 and response.json() == failure("invalid_request_error", said)
