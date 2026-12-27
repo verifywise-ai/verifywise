@@ -1,6 +1,6 @@
 # Servers — Backend Development Guide
 
-> **Last Updated:** 2026-12-25
+> **Last Updated:** 2026-12-27
 
 ---
 
@@ -344,6 +344,7 @@ Read the relevant file BEFORE implementing changes in that area:
 | Email templates (MJML; values escaped by default)                     | `docs/technical/infrastructure/email-service.md`             |
 | PDF/DOCX reporting                                                    | `docs/technical/infrastructure/pdf-generation.md`            |
 | File upload system                                                    | `docs/technical/infrastructure/file-storage.md`              |
+| Change history (Activity tab: helpers, actor, audit ledger)           | `docs/technical/infrastructure/change-history.md`            |
 | Error handling & exceptions                                           | `docs/claude/error-handling.md`                              |
 | Logging system                                                        | `docs/claude/logging.md`                                     |
 | Middleware (rate limit, RBAC, JWT, Redis)                             | `docs/claude/middleware.md`                                  |

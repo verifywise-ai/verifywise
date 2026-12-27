@@ -1,6 +1,6 @@
 # VerifyWise - Development Guide
 
-> **Last Updated:** 2026-12-22
+> **Last Updated:** 2026-12-27
 
 This document contains cross-cutting rules for the VerifyWise codebase. Directory-scoped guides load automatically when working in each area:
 
@@ -220,6 +220,7 @@ Read the relevant file BEFORE implementing changes in that area:
 | Detailed coding standards (TS, React, backend, security, testing) | `CodeRules/README.md` |
 | Extensions (built-in integrations: catalog, enablement, gate middleware) | `docs/technical/infrastructure/extensions.md` |
 | Shadow AI syslog listener (TCP port 6514, per-source keys, parsers, drop reasons, env vars, Helm/Compose) | `docs/technical/infrastructure/shadow-ai-syslog.md` |
+| Change history (Activity tab: which helper to use, who is recorded, transactions, audit ledger) | `docs/technical/infrastructure/change-history.md` |
 | Approval workflows | `docs/technical/domains/approvals.md` |
 | Agent Control (AI Gateway native tool-call hook, file-write gating, approval, result capture, run correlation, multi-agent wiring) | `docs/technical/domains/agent-control.md` |
 | Agent Control integrator/developer docs (connect an agent, Claude Code + Cursor, generic contract, API ref) | `shared/user-guide-content/content/developers/` |
