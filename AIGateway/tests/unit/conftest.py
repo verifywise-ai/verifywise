@@ -146,6 +146,12 @@ class FakeRedis:
     def pipeline(self):
         return FakeRedisPipeline(self._store)
 
+    async def zrem(self, key, member):
+        # The pipeline adds "#n" to a member
+        members = self._store.get(key, {})
+        for stored in [m for m in members if m.rsplit("#", 1)[0] == member]:
+            del members[stored]
+
     def window_count(self, key):
         return len(self._store.get(key, {}))
 

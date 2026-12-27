@@ -66,9 +66,9 @@ events timeline, viewable in the Activity drawer.
 | Approval not decided in time, or expired | `VW_APPROVAL_FAIL_MODE=closed` (default) blocks; `open` runs |
 | Gateway answers `rate_limited` | `VW_FAIL_MODE=open` (default) runs; `closed` blocks. A key with "Block calls over the rate limit" on (the default for new keys) gets a deny instead, which always blocks |
 | No connection to the gateway | `VW_FAIL_MODE=open` runs; `closed` blocks |
-| Gateway answers 429 or a 5xx other than 504 | `VW_FAIL_MODE=open` runs; `closed` blocks |
+| Gateway answers a 5xx other than 504 | `VW_FAIL_MODE=open` runs; `closed` blocks |
 | `VW_GATEWAY_URL` or `VW_AGENT_KEY` not set or blank, `jq` or `curl` not found | `VW_FAIL_MODE=open` runs; `closed` blocks |
-| Any other answer that is no clear decision (empty, HTML, an unknown decision, another 2xx, a 3xx or 4xx), whatever the fail mode | blocked (exit 2); redirects are never followed |
+| Any other answer that is no clear decision (empty, HTML, an unknown decision, another 2xx, a 3xx or 4xx, including 429 for too many requests from one address), whatever the fail mode | blocked (exit 2); redirects are never followed |
 | Agent key revoked, expired or invalid (HTTP 401 or 403), whatever the fail mode | blocked (exit 2), also while waiting for an approval |
 | Check timed out (also HTTP 408 or 504) or lost its connection after connecting, whatever the fail mode | blocked (exit 2) |
 | Wait for an approval ends without a clear answer to the last request (no connection, 429, 5xx or anything unreadable), whatever the fail mode | blocked (exit 2) |

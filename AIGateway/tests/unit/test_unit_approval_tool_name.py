@@ -8,7 +8,7 @@ from services import mcp_approval_match, mcp_guardrail_service
 from utils.agent_run_id import approval_tool_name, is_listed_tool, matched_tool_names, shown_tool_name
 
 
-@pytest.mark.parametrize("name", ["Bash", "x" * 255, "caf\u00e9", "a\nb"])
+@pytest.mark.parametrize("name", ["Bash", "x" * 255, "caf\u00e9", "a b"])
 def test_a_name_that_fits_is_unchanged(name):
     assert approval_tool_name(name) == name
 
@@ -18,6 +18,12 @@ def test_any_other_name_fits_once_converted(name):
     stored = approval_tool_name(name)
     assert len(stored) <= 255 and "\x00" not in stored
     stored.encode("utf-8")
+
+
+@pytest.mark.parametrize("char", ["\u200b", "\n", "\x1b", "\u202e", "\u00a0"])
+def test_a_character_that_cannot_be_seen_shows(char):
+    shown = approval_tool_name(f"Bash{char}")
+    assert shown.startswith("Bash\ufffd... (") and shown.isprintable()
 
 
 def test_names_that_differ_only_where_they_are_cut_stay_apart():

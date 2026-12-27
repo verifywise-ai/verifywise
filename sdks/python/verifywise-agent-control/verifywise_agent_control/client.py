@@ -6,7 +6,7 @@ waits for a human approval when one is required, and applies the fail modes.
 
 Neither method raises. In ``check``, a tool runs only when a 200 clearly allows it.
 The fail mode decides about outages alone: missing settings, a gateway that cannot
-be connected to, a 429, a 5xx other than 504 and a ``rate_limited`` reply.
+be connected to, a 5xx other than 504 and a ``rate_limited`` reply.
 Everything else is refused, whatever the fail mode. ``report`` only logs.
 """
 
@@ -220,8 +220,9 @@ def _log_monitored(tool_name: str, monitored: Any) -> None:
 
 
 def _is_outage(status_code: int) -> bool:
-    """The only answers the fail mode applies to, apart from ``rate_limited``."""
-    return status_code == 429 or (500 <= status_code <= 599 and status_code not in TIMEOUT_ANSWERS)
+    """The only answers the fail mode applies to, apart from ``rate_limited``.
+    Not a 429: an agent can cause that itself, by sending too many requests."""
+    return 500 <= status_code <= 599 and status_code not in TIMEOUT_ANSWERS
 
 
 def _no_decision(status_code: int) -> str:

@@ -8,6 +8,7 @@
  * tests check the options the route passes to it.
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { EventEmitter } from "events";
 import express from "express";
 import http from "http";
 import net from "net";
@@ -211,6 +212,41 @@ describe("/v1 virtual key proxy errors", () => {
     ).toBe(503);
     expect(answerTo(failed("ENOTFOUND", "getaddrinfo"))).toBe(503);
     expect(answerTo(failed("ETIMEDOUT", "connect"))).toBe(503);
+  });
+
+  it("gives up on a gateway host that does not answer before the hook does", async () => {
+    virtualKeyProxyRoutes();
+    const socket = Object.assign(new EventEmitter(), { connecting: true });
+    const destroyed = new Promise<Error>((resolve) => {
+      const proxyReq = { socket, setHeader: jest.fn(), destroy: resolve };
+      proxyOptions[0].on.proxyReq(proxyReq, { body: {} }, {});
+    });
+    const started = Date.now();
+    const err = await destroyed;
+    expect(Date.now() - started).toBeLessThan(2900); // the hook waits 3 seconds
+    expect(answerTo(err)).toBe(503);
+  });
+
+  it("leaves a request alone once it has its connection", () => {
+    jest.useFakeTimers();
+    try {
+      virtualKeyProxyRoutes();
+      const destroy = jest.fn();
+      const socket = Object.assign(new EventEmitter(), { connecting: true });
+      const reused = Object.assign(new EventEmitter(), { connecting: false });
+      for (const used of [socket, reused]) {
+        proxyOptions[0].on.proxyReq(
+          { socket: used, setHeader: jest.fn(), destroy },
+          { body: {} },
+          {},
+        );
+      }
+      socket.emit("connect");
+      jest.advanceTimersByTime(120_000); // a long answer
+      expect(destroy).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("answers 504 when the connection was lost or timed out after it was made", async () => {

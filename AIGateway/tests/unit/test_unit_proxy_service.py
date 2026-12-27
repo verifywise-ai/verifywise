@@ -7,6 +7,7 @@ the guardrail scanner are monkeypatched. No live services.
 import os
 import sys
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
@@ -290,6 +291,38 @@ async def test_check_rate_limit_window_blocks_after_rpm_requests(monkeypatch):
         assert await rate_limit.check_rate_limit("ep:1", 3) is True
     # Fourth request inside the same 60s window exceeds rpm=3.
     assert await rate_limit.check_rate_limit("ep:1", 3) is False
+
+
+async def test_a_refused_call_does_not_use_up_the_limit(monkeypatch):
+    fake_redis = FakeRedis()
+
+    async def fake_get_redis():
+        return fake_redis
+
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(rate_limit, "get_redis", fake_get_redis)
+    monkeypatch.setattr("time.time", lambda: clock.now)
+
+    allowed = 0
+    for _ in range(60):  # one call every 5 seconds for 5 minutes, 10 a minute allowed
+        allowed += await rate_limit.check_rate_limit("ak:1", 10)
+        clock.now += 5
+    assert allowed >= 50
+
+
+async def test_a_refused_call_stays_refused_when_it_cannot_be_uncounted(monkeypatch):
+    fake_redis = FakeRedis()
+
+    async def fake_get_redis():
+        return fake_redis
+
+    async def broken(*_args):
+        raise ConnectionError("gone")
+
+    monkeypatch.setattr(rate_limit, "get_redis", fake_get_redis)
+    monkeypatch.setattr(fake_redis, "zrem", broken, raising=False)
+    assert await rate_limit.check_rate_limit("ak:1", 1, fail_open=True) is True
+    assert await rate_limit.check_rate_limit("ak:1", 1, fail_open=True) is False
 
 
 async def test_check_rate_limit_zero_or_negative_always_allows(monkeypatch):

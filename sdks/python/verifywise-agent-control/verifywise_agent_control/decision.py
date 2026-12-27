@@ -16,7 +16,7 @@ APPROVAL_EXPIRED = "approval_expired"  # the approval request expired; approval 
 # No decision within approval_wait. The approval fail mode applies when the last poll said "pending".
 APPROVAL_TIMEOUT = "approval_timeout"
 RATE_LIMITED = "rate_limited"  # gateway rate limit; general fail mode applied
-GATEWAY_ERROR = "gateway_error"  # unreachable / 429 / 5xx but 504 / not configured; fail mode applied
+GATEWAY_ERROR = "gateway_error"  # unreachable / 5xx but 504 / not configured; fail mode applied
 AUTH_REJECTED = "auth_rejected"  # gateway rejected the agent key (HTTP 401/403); always refused
 CALL_REJECTED = "call_rejected"  # gateway could not read the call (HTTP 400/413/422); always refused
 UNCLEAR_ANSWER = "unclear_answer"  # any other answer that is no decision; always refused

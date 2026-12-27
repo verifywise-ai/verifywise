@@ -268,7 +268,7 @@ def test_a_call_turned_away_before_it_is_read_is_denied(gateway, run):
 
 ALLOWS = {"decision": "allow"}
 OUTAGES = [
-    (429, ALLOWS), (500, ALLOWS), (502, ALLOWS), (503, ALLOWS), (520, ALLOWS), (200, {"decision": "rate_limited"}),
+    (500, ALLOWS), (502, ALLOWS), (503, ALLOWS), (520, ALLOWS), (200, {"decision": "rate_limited"}),
 ]
 
 
@@ -279,7 +279,7 @@ def test_an_outage_of_the_gateway_follows_the_fail_mode(gateway, run, status, an
     assert run(_call("{}"), VW_FAIL_MODE=mode)[0] == code
 
 
-@pytest.mark.parametrize("status", [201, 202, 203, 206, 300, 301, 302, 303, 307, 308, 402, 404, 405, 409, 410, 418, 451])
+@pytest.mark.parametrize("status", [201, 202, 203, 206, 300, 301, 302, 303, 307, 308, 402, 404, 405, 409, 410, 418, 429, 451])
 @pytest.mark.parametrize("mode", ["open", "closed"])
 def test_only_a_200_can_allow_a_call(gateway, run, status, mode):
     gateway.status, gateway.answer = status, {**ALLOWS, "reason": MARK}
@@ -456,7 +456,7 @@ def test_an_approval_without_a_decision_follows_the_approval_fail_mode(gateway, 
 
 
 @pytest.mark.parametrize("poll, reason", [
-    ((429, {}), "gateway returned HTTP 429"), ((500, {}), "gateway returned HTTP 500"),
+    ((429, {}), "the gateway answered HTTP 429, which is no decision"), ((500, {}), "gateway returned HTTP 500"),
     ((503, {}), "gateway returned HTTP 503"), ((404, {}), "the gateway answered HTTP 404, which is no decision"),
     ((302, {}), "the gateway answered HTTP 302, which is no decision"),
     ((201, {"status": "approved"}), "the gateway answered HTTP 201, which is no decision"),

@@ -1,14 +1,10 @@
 """Read queries for agent runs — group model calls (spend_logs) and tool calls
 (mcp_audit_logs) by agent_run_id within an organization."""
 
-import re
-
 from sqlalchemy import text
 from database.db import get_db
 from utils.agent_run_id import storable_run_id
 from utils.pg_text import storable_text
-
-_DIGEST = re.compile("[0-9a-f]{64}")
 
 
 async def list_runs(org_id: int, limit: int = 50, offset: int = 0) -> dict:
@@ -145,22 +141,7 @@ async def get_run(org_id: int, run_id: str) -> dict:
         WHERE organization_id = :org_id AND agent_run_id = ANY(:run_ids)
     """
 
-    # Ids were stored whole before they were replaced by their SHA-256.
-    whole_sql = """
-        SELECT agent_run_id FROM ai_gateway_spend_logs
-        WHERE organization_id = :org_id
-          AND encode(sha256(convert_to(agent_run_id, 'UTF8')), 'hex') = :digest
-        UNION
-        SELECT agent_run_id FROM ai_gateway_mcp_audit_logs
-        WHERE organization_id = :org_id
-          AND encode(sha256(convert_to(agent_run_id, 'UTF8')), 'hex') = :digest
-    """
-
     async with get_db() as db:
-        if _DIGEST.fullmatch(run_id):
-            whole = await db.execute(text(whole_sql), {"org_id": org_id, "digest": run_id})
-            # Not an id that is stored as it is and only happens to have this digest.
-            params["run_ids"] += [found for found in whole.scalars() if storable_run_id(found) == run_id]
         model_rows = (await db.execute(text(model_sql), params)).mappings().all()
         tool_rows = (await db.execute(text(tool_sql), params)).mappings().all()
 

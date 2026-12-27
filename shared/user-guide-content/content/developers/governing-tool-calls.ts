@@ -58,7 +58,7 @@ export const governingToolCallsContent: ArticleContent = {
       { bold: 'Agent key rejected', text: 'A call with a revoked, expired or invalid key is blocked, whatever VW_FAIL_MODE says. Revoking a key stops the tool calls of every agent that uses it.' },
       { bold: 'Call that cannot be read', text: 'A call that is not valid JSON, is nested too deeply or is larger than 10 MB is blocked, whatever VW_FAIL_MODE says, because it was not checked.' },
       { bold: 'Approval timed out', text: 'Controlled by VW_APPROVAL_FAIL_MODE (default closed, which blocks). Set it to open to allow on timeout. It applies when the request expired or is still pending at the end of the wait. When the last request for the decision got no clear answer, the call is blocked in both cases.' },
-      { bold: 'Rate limited', text: 'A rate_limited answer follows VW_FAIL_MODE, and so does HTTP 429. A key with "Block calls over the rate limit" on gets a deny instead, which always blocks the call.' },
+      { bold: 'Rate limited', text: 'A rate_limited answer follows VW_FAIL_MODE. HTTP 429 means too many requests from one address, and blocks the call. A key with "Block calls over the rate limit" on gets a deny instead, which always blocks the call.' },
     ]},
     { type: 'article-links', title: 'Related articles', items: [
       { collectionId: 'developers', articleId: 'agent-control-api', title: 'API reference', description: 'Every endpoint, header and error code in one place.' },

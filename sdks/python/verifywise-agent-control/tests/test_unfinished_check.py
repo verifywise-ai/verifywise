@@ -94,7 +94,6 @@ ALLOWS = {"decision": "allow"}
 @pytest.mark.parametrize(
     "status, answer",
     [
-        (429, ALLOWS),
         (500, ALLOWS),
         (502, ALLOWS),
         (503, ALLOWS),
@@ -113,7 +112,7 @@ async def test_an_outage_of_the_gateway_follows_the_fail_mode(gateway, check, st
 
 @pytest.mark.parametrize("mode", ["open", "closed"])
 @pytest.mark.parametrize(
-    "status", [201, 202, 203, 206, 300, 301, 302, 303, 307, 308, 402, 404, 405, 409, 410, 418, 451]
+    "status", [201, 202, 203, 206, 300, 301, 302, 303, 307, 308, 402, 404, 405, 409, 410, 418, 429, 451]
 )
 async def test_only_a_200_can_allow_a_call(gateway, check, status, mode, caplog):
     gateway.post(HOOK).respond(status, json={**ALLOWS, "reason": MARK}, headers={"location": "/elsewhere"})

@@ -42,12 +42,13 @@ _CONVERTED_NAME = re.compile(r"\.\.\. \([0-9a-f]{64}\)\Z")
 def approval_tool_name(name: str) -> str:
     """The tool name an approval is stored and looked up under.
 
-    A name that fits its column is used as it is. Any other becomes its start and
-    the SHA-256 of the whole name: cut alone, two tools could share an approval.
+    A printable name that fits its column is used as it is. Any other becomes its
+    start and the SHA-256 of the whole name: cut alone, two tools could share an
+    approval, and with an invisible character a name reads like another tool's.
     A name that already looks converted is converted too, for the same reason, so
     a name must be converted once only: use shown_tool_name for that of a call.
     """
-    stored = storable_text(name)
+    stored = "".join(c if c.isprintable() else "\ufffd" for c in storable_text(name))
     if stored == name and len(name) <= MAX_TOOL_NAME_LENGTH and not _CONVERTED_NAME.search(name):
         return name
     digest = hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()

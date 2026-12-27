@@ -6,10 +6,29 @@
  */
 
 import { createProxyMiddleware, fixRequestBody } from "http-proxy-middleware";
+import type { ClientRequest } from "http";
 import express, { NextFunction, Request, Response, Router } from "express";
 import { getGatewayUrl } from "../utils/aiGatewayConfig";
 
 const MAX_BODY = "10mb";
+
+// The hook's adapters wait 3 seconds for a check by default. A gateway host that
+// drops packets must be reported as unreachable before they give up, or they take
+// the outage for a check that was lost and stop the agent.
+const CONNECT_TIMEOUT_MS = 2000;
+
+/** Ends a proxied request that gets no connection to the gateway in time. */
+function limitConnectTime(proxyReq: ClientRequest) {
+  const socket = proxyReq.socket;
+  if (!socket?.connecting) return; // a kept connection that is reused
+  const timer = setTimeout(() => {
+    const err = new Error("connect ETIMEDOUT (AI Gateway)");
+    proxyReq.destroy(Object.assign(err, { code: "ETIMEDOUT", syscall: "connect" }));
+  }, CONNECT_TIMEOUT_MS);
+  const stop = () => clearTimeout(timer);
+  socket.once("connect", stop);
+  socket.once("close", stop);
+}
 
 // app.ts skips its JSON parser for /v1 so the gateway receives the bytes the
 // client sent. This keeps the size cap without parsing: the body is read as
@@ -45,6 +64,7 @@ function virtualKeyProxyRoutes() {
       // arrives. rawBody leaves a Buffer, sent as is. fixRequestBody covers a
       // parsed object, in case a JSON parser ever runs first.
       proxyReq: (proxyReq, req) => {
+        limitConnectTime(proxyReq);
         const body = (req as Request).body;
         if (Buffer.isBuffer(body)) {
           // The body is now a complete, decompressed buffer: the client's

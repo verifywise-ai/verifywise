@@ -291,18 +291,18 @@ async def test_a_run_with_old_and_new_rows_shows_both(db, call, chars):
     await _store_whole(db, org, run[:-1] + "x", model="other-model", tool="other-tool")
     await proxy_service.log_spend(**{**call, "agent_run_id": run, "model": "new-model"})
     assert await _tool_call(org, session_id=run, tool_name="new-tool")
-    for asked in (run, storable_run_id(run)):
-        assert sorted(await _opened(org, asked)) == [
-            ("model", "new-model"), ("model", "old-model"), ("tool", "new-tool"), ("tool", "old-tool"),
-        ]
+    assert sorted(await _opened(org, run)) == [
+        ("model", "new-model"), ("model", "old-model"), ("tool", "new-tool"), ("tool", "old-tool"),
+    ]
+    # The old rows are in the list as a run of their own, under the whole id.
+    assert sorted(await _opened(org, storable_run_id(run))) == [("model", "new-model"), ("tool", "new-tool")]
 
 
 async def test_a_short_run_stored_with_a_character_that_cannot_be_printed_opens(db, call):
     org, run = call["organization_id"], "caf\u00a0\u00e9"
     await _store_whole(db, org, run, model="old-model")
     await proxy_service.log_spend(**{**call, "agent_run_id": run, "model": "new-model"})
-    for asked in (run, storable_run_id(run)):
-        assert sorted(await _opened(org, asked)) == [("model", "new-model"), ("model", "old-model")]
+    assert sorted(await _opened(org, run)) == [("model", "new-model"), ("model", "old-model")]
 
 
 async def test_the_digest_of_a_run_stored_as_it_is_does_not_open_it(db, call):

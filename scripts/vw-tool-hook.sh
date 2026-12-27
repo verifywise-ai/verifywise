@@ -2,8 +2,8 @@
 # VerifyWise tool gate — Claude Code PreToolUse/PostToolUse hook.
 # PreToolUse: reads the tool call as JSON on stdin, asks the AI Gateway to
 # adjudicate, and exits 0 (allow) or 2 (deny). A call runs only when the gateway
-# clearly allows it. The fail mode decides about outages alone: no connection, a
-# 429 or "rate_limited", a 5xx other than 504, and missing setup (URL, key, jq or
+# clearly allows it. The fail mode decides about outages alone: no connection,
+# "rate_limited", a 5xx other than 504, and missing setup (URL, key, jq or
 # curl). It is open by default so a gateway outage never halts your workflow.
 # Everything else is denied, whatever the fail mode.
 # PostToolUse: captures the tool result and forwards it to the gateway
@@ -154,7 +154,7 @@ read_answer() {  # $1 = what request printed, $2 = its exit code
     400|413|422) kind="call" problem="the gateway could not read the tool call (HTTP $code), so it was not checked" ;;
     # Someone on the way gave up on the check. That can be the call's doing as well.
     408|504) kind="unfinished" ;;
-    429|5[0-9][0-9]) kind="outage" problem="gateway returned HTTP $code" ;;
+    5[0-9][0-9]) kind="outage" problem="gateway returned HTTP $code" ;;
     "") kind="unfinished" ;;   # curl was stopped or could not start: it always prints a status
     000)
       # A call can be made slow to send or to check, so only a connection that never

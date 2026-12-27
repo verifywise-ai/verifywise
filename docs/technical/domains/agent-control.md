@@ -245,11 +245,11 @@ for outages and missing setup), `VW_TIMEOUT` (default 3 s, at most 60), `VW_APPR
 neither word counts as closed, an unusable number gives the default, and both leave a note on stderr.
 
 **A call runs only on a clear allow**: a 200 whose body is one JSON object with a known decision that
-allows it. The fail mode covers outages and nothing else: no connection to the gateway, 429 or
+allows it. The fail mode covers outages and nothing else: no connection to the gateway,
 `rate_limited`, a 5xx other than 504, and missing setup (URL or key not set or
 blank, no `jq` or `curl`), which no call can cause. Every other answer is a deny (exit 2) in both fail modes: an empty body, HTML, an unknown
 decision, `approval_required` without its id and poll path, any other 2xx, a 3xx (never followed) and
-any other 4xx. The message names the status or says "unreadable answer", never the body. The script
+any other 4xx, 429 included, since an agent can cause that itself with too many requests. The message names the status or says "unreadable answer", never the body. The script
 exits 2 as well when it ends without a choice of its own, or on any signal that would end it, during
 a check (bash acts on one when the running request has ended). It cannot answer after a KILL, or when
 the system cannot start it at all. A choice stands even when its message cannot be written (a closed
@@ -326,7 +326,7 @@ Guide: `shared/user-guide-content/content/developers/connect-google-adk.ts`.
 Fail behaviour and integrity rules (`client.py`, `_core.py`):
 
 - `VW_FAIL_MODE` covers only gateway outages: no connection (`NO_CONNECTION` in `client.py`),
-  429, 5xx other than 504, `rate_limited`, missing config. Always refused regardless: every other
+  5xx other than 504, `rate_limited`, missing config. Always refused regardless: every other
   answer that is no clear decision (`unclear_answer`, "unreadable answer from the gateway" or "the
   gateway answered HTTP ..., which is no decision"), any other httpx error and HTTP 408 or 504
   (`check_unfinished`, "the check did not finish in time or lost its connection"; the time limits are those of the script, and a call
@@ -421,8 +421,9 @@ took) lands in `ai_gateway_mcp_audit_logs`. Run correlation joins them into one 
 - Ids over 128 characters (the width of `session_id`) or with control characters are stored as
   their SHA-256 (`storable_run_id`), since a row PostgreSQL refuses is a lost log entry. That
   covers `tool_use_id` too. The Python SDK does the same (`session.safe_run_id`), so both sides
-  agree on the run. `get_run` finds a run by the id as sent, by its SHA-256, and rows written
-  before with the whole id. For tool names see *Tool name of a call*.
+  agree on the run. `get_run` finds a run by the id as sent, which includes rows written
+  before with the whole id, and by its SHA-256, which does not: the list shows those rows as a run
+  of their own. For tool names see *Tool name of a call*.
 
 **Storage.** `agent_run_id` (nullable `TEXT`) is added to both `ai_gateway_spend_logs` and
 `ai_gateway_mcp_audit_logs` in migration `a0008`. A reserved nullable `agent_run_path` column
