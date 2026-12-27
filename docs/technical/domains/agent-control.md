@@ -414,7 +414,8 @@ took) lands in `ai_gateway_mcp_audit_logs`. Run correlation joins them into one 
 - The **native hook** reuses its existing `session_id` as the `agent_run_id`, set at insert in
   `log_tool_call`. No new identifier is minted.
 - The **model proxy** reads a request header `x-vw-agent-run-id` (accepted aliases:
-  `x-session-id`, `helicone-session-id`, `x-litellm-session-id`; `utils/agent_run_id.py`) and
+  `x-session-id`, `helicone-session-id`, `x-litellm-session-id`, `x-claude-code-session-id`;
+  `utils/agent_run_id.py`) and
   persists it on the spend log.
 - The **MCP proxy** reads the same headers on `tools/call` and falls back to `Mcp-Session-Id`.
   Only `agent_run_id` changes; `session_id` stays the MCP session.
@@ -468,7 +469,7 @@ the client states both, so **no rule, limit or permission may read them** (`util
 | `vw-tool-hook.sh` | `agent_type` and `agent_id` of the hook input: one step, the parent is not known | `subagent_type` of the `Agent` / `Task` tool |
 | Python SDK | `vw_agent("name")`, which nests | `@governed(calls_agent="name")`, which also opens a `vw_agent` block |
 | Other hook clients | `agent_path` in the body of `/v1/mcp/hook` | `called_agent` in the same body |
-| `/v1` model calls and `/v1/mcp` | header `x-vw-agent-path`, never forwarded | not supported |
+| `/v1` model calls and `/v1/mcp` | header `x-vw-agent-path`, never forwarded; without it the `x-claude-code-agent-type` and `x-claude-code-agent-id` that Claude Code sends to a gateway | not supported |
 
 A field that cannot be read is left out; it never denies the call. `subagent_type` is read from the masked arguments, and left
 out when those could not be masked. Names that the client states are stored as sent, like the tool name and

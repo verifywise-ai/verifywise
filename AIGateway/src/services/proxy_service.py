@@ -37,6 +37,8 @@ from utils.vertex import VERTEX_PROVIDER, VertexConfigError, service_account_ema
 
 logger = logging.getLogger("uvicorn")
 
+VIRTUAL_KEY_PREFIX = "sk-vw-"
+
 
 # ─── Virtual Key Authentication ──────────────────────────────────────────────
 
@@ -88,7 +90,7 @@ async def authenticate_virtual_key(bearer_token: str) -> dict:
     is read from the database every time: its spend decides whether it may
     be used, and that changes with each call.
     """
-    if not bearer_token.startswith("sk-vw-"):
+    if not bearer_token.startswith(VIRTUAL_KEY_PREFIX):
         raise ValueError("Invalid virtual key format")
 
     key_hash = hash_virtual_key(bearer_token)

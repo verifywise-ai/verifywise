@@ -68,8 +68,12 @@ def storable_agent_path(value: Any) -> Optional[str]:
 
 
 def extract_agent_path(request: Request) -> Optional[str]:
-    """The path sent with a request, or None."""
-    return storable_agent_path(request.headers.get(AGENT_PATH_HEADER))
+    """The path sent with a request, or None. Claude Code names the sub-agent that
+    makes a model call in headers of its own, with the id its hooks report."""
+    headers = request.headers
+    return storable_agent_path(headers.get(AGENT_PATH_HEADER)) or agent_step(
+        headers.get("x-claude-code-agent-type"), headers.get("x-claude-code-agent-id"),
+    )
 
 
 def hook_agent_path(body: dict) -> Optional[str]:

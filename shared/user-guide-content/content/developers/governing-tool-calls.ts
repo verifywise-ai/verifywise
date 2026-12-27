@@ -47,7 +47,7 @@ export const governingToolCallsContent: ArticleContent = {
     { type: 'paragraph', text: 'A run groups the model calls and the tool calls that share one run id. With the bundled hook script the run id is the agent\'s session id, so a run covers the agent\'s session.' },
     { type: 'bullet-list', items: [
       { bold: 'Tool calls', text: 'The native hook reuses the agent session id it already sends, so tool calls are grouped automatically. For MCP tools called through the gateway, send the run id in the x-vw-agent-run-id header.' },
-      { bold: 'Model calls', text: 'Send the same id on your model requests using the header x-vw-agent-run-id. The aliases x-session-id, helicone-session-id and x-litellm-session-id are also accepted.' },
+      { bold: 'Model calls', text: 'Send the same id on your model requests using the header x-vw-agent-run-id. The aliases x-session-id, helicone-session-id and x-litellm-session-id are also accepted. Claude Code sends its session id by itself.' },
     ]},
     { type: 'callout', variant: 'tip', title: 'Use the same id on every call', text: 'A run only groups correctly when the agent sends the same run id on every call, including sub-calls. A call with no id is still checked and logged; it just will not appear inside a run. With the bundled script, calls from an agent that sends no session id are grouped together in one run without an id.' },
     { type: 'heading', id: 'failures', level: 2, text: 'Failures and fail-modes' },

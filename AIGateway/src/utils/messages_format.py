@@ -1,0 +1,306 @@
+"""Anthropic's Messages format: where a request holds text and files, what is
+refused, the form of its errors, and what a streamed answer said."""
+
+import copy
+import json
+import re
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable, Iterator, Optional
+
+from fastapi import HTTPException
+
+# What a caller may set. Names LiteLLM uses for itself (api_base, fallbacks,
+# model_info, ...) must never come from a request, so this lists what is allowed.
+MODEL_PARAMS = (
+    "temperature", "top_p", "top_k", "stop_sequences", "tools", "tool_choice", "thinking",
+    "context_management", "output_config", "output_format", "service_tier", "safeguards",
+)
+
+# Fields that would get past the gateway's rules, each with what to say about it
+_REFUSED_FIELDS = {
+    "mcp_servers": "the provider would call the tools itself, outside the rules for agents",
+    "container": "a container can hold files of other users of the same provider key",
+}
+
+MAX_DEPTH = 100  # of objects and lists within each other
+
+# An image costs at most about this many tokens
+IMAGE_TOKENS = 1600
+# A PDF page is about 50 KB and costs up to about 3,000 tokens
+BASE64_CHARS_PER_TOKEN = 20
+
+# The client's own block. The provider drops it when it is the first of the
+# system prompt, and reads it as text anywhere else.
+_CLIENT_BLOCK = "x-anthropic-billing-header:"
+
+_ERROR_TYPES = {
+    400: "invalid_request_error", 401: "authentication_error", 402: "billing_error", 403: "permission_error",
+    404: "not_found_error", 413: "request_too_large", 429: "rate_limit_error", 504: "timeout_error",
+    529: "overloaded_error",
+}
+_STATUS_OF_TYPE = {name: status for status, name in _ERROR_TYPES.items()}
+
+
+# ─── Errors ──────────────────────────────────────────────────────────────────
+
+def error_body(status: int, message: str) -> dict:
+    fallback = "invalid_request_error" if 400 <= status < 500 else "api_error"
+    return {"type": "error", "error": {"type": _ERROR_TYPES.get(status, fallback), "message": message}}
+
+
+def provider_error(text: str) -> Optional[tuple[int, str]]:
+    """(status, message) of an error in Anthropic's form inside an exception's
+    text. LiteLLM gives some of them another status, so the type decides."""
+    start = text.find("{")
+    if start < 0:
+        return None
+    try:
+        body, _ = json.JSONDecoder().raw_decode(text, start)
+        error = body["error"]
+        status, message = _STATUS_OF_TYPE.get(error["type"], 500), error["message"]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return None
+    return (status, message) if isinstance(message, str) else None
+
+
+# ─── The request ─────────────────────────────────────────────────────────────
+
+def check_request(body: dict) -> None:
+    """Refuse what the gateway cannot let through. Raises HTTPException(400)."""
+    level, depth = [body], 0
+    while level:
+        depth += 1
+        if depth > MAX_DEPTH:
+            raise HTTPException(status_code=400, detail="The request has too many objects within each other")
+        level = [
+            item for container in level
+            for item in (container.values() if isinstance(container, dict) else container)
+            if isinstance(item, (dict, list))
+        ]
+
+    for name, reason in _REFUSED_FIELDS.items():
+        if body.get(name):
+            raise HTTPException(status_code=400, detail=f"{name} is not supported: {reason}")
+    for at, tool in enumerate(body.get("tools") or []):
+        kind = tool.get("type") if isinstance(tool, dict) else None
+        if isinstance(kind, str) and kind.startswith("advisor"):
+            # It names a second model, which the key may not be allowed to use.
+            # Clients look for "Input tag" and send the request again without it.
+            raise HTTPException(
+                status_code=400, detail=f"tools.{at}: Input tag '{kind}' is not supported by this gateway",
+            )
+    thread = body.get("thread")
+    if isinstance(thread, dict) and thread.get("type") == "continue":
+        # The rest of the conversation is at the provider: not checked, counted or logged
+        raise HTTPException(status_code=404, detail="Message threads are not supported. Send the full conversation")
+
+
+def _blocks(content: Any) -> Iterator[dict]:
+    """The content blocks of a message, with those inside them."""
+    if not isinstance(content, list):
+        return
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        yield block
+        yield from _blocks(block.get("content"))
+        source = block.get("source")
+        if isinstance(source, dict):
+            yield from _blocks(source.get("content"))
+
+
+def _texts(holder: dict) -> Iterator[tuple[dict, str]]:
+    """Where a message, or anything else with content, holds text: (object, key)."""
+    if isinstance(holder.get("content"), str):
+        yield holder, "content"
+    for block in _blocks(holder.get("content")):
+        for key in ("text", "content", "title", "context"):
+            if isinstance(block.get(key), str):
+                yield block, key
+        source = block.get("source")
+        if isinstance(source, dict):
+            if source.get("type") == "text" and isinstance(source.get("data"), str):
+                yield source, "data"
+            if isinstance(source.get("content"), str):
+                yield source, "content"
+
+
+@dataclass
+class Prompt:
+    """The system prompt and the messages of a request."""
+
+    system: Any
+    messages: list
+
+    def copy(self) -> "Prompt":
+        """With objects and lists of its own; the texts are shared."""
+        return Prompt(copy.deepcopy(self.system), copy.deepcopy(self.messages))
+
+    def as_messages(self) -> list:
+        """As one list, the form in which prompts are logged."""
+        return ([{"role": "system", "content": self.system}] if self.system else []) + self.messages
+
+    def with_system(self, text: Optional[str]) -> "Prompt":
+        """With an endpoint's own system prompt before the caller's."""
+        if not text:
+            return self
+        blocks = self.system or []
+        if isinstance(blocks, str):
+            blocks = [{"type": "text", "text": blocks}]
+        first = blocks[0].get("text") if blocks and isinstance(blocks[0], dict) else None
+        at = 1 if isinstance(first, str) and first.startswith(_CLIENT_BLOCK) else 0
+        return Prompt([*blocks[:at], {"type": "text", "text": text}, *blocks[at:]], self.messages)
+
+    def sources(self) -> list[dict]:
+        """Where images and documents come from, those given as text left out."""
+        found = [
+            block["source"] for message in self.messages for block in _blocks(message.get("content"))
+            if isinstance(block.get("source"), dict)
+        ]
+        return [source for source in found if source.get("type") not in ("text", "content")]
+
+
+async def scan(prompt: Prompt, run_guardrails: Callable[[list], Awaitable[list]]) -> Prompt:
+    """The prompt as the guardrails leave it: all text but that of the model's own
+    turns. `run_guardrails` takes messages in the chat format and returns them
+    masked, or raises."""
+    masked = prompt.copy()
+    system = {"content": masked.system}
+    holders = [system, *(m for m in masked.messages if m.get("role") != "assistant")]
+    places = [place for holder in holders for place in _texts(holder)]
+    if places:
+        parts = [{"type": "text", "text": holder[key]} for holder, key in places]
+        [checked] = await run_guardrails([{"role": "user", "content": parts}])
+        for (holder, key), part in zip(places, checked["content"], strict=True):
+            holder[key] = part["text"]
+    return Prompt(system["content"], masked.messages)
+
+
+def countable(prompt: Prompt) -> tuple[str, int]:
+    """(the text of a prompt, the tokens to add for its images and files). Counted
+    as text, a file would be worth a hundred times its price."""
+    texts: list[str] = []
+    files = 0
+    pending: list[Any] = [prompt.as_messages()]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            texts.append(item)
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, dict):
+            source = item.get("source")
+            if isinstance(source, dict) and source.get("type") not in ("text", "content"):
+                data = source.get("data")
+                is_file = item.get("type") == "document" and isinstance(data, str)
+                files += max(IMAGE_TOKENS, len(data) // BASE64_CHARS_PER_TOKEN) if is_file else IMAGE_TOKENS
+                item = {**item, "source": None}
+            pending.extend(
+                value for key, value in item.items()
+                if key not in ("type", "role", "id", "tool_use_id", "signature", "cache_control")
+            )
+    return "\n".join(texts), files
+
+
+# ─── Headers ─────────────────────────────────────────────────────────────────
+
+_BETA = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+_VERSION = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def forwarded_headers(headers, vertex: bool) -> dict:
+    """The request headers that belong to the format. Vertex AI has a version of its own."""
+    betas = [b.strip() for line in headers.getlist("anthropic-beta") for b in line.split(",")]
+    betas = [b for b in dict.fromkeys(betas) if _BETA.fullmatch(b)][:50]
+    forwarded = {"anthropic-beta": ",".join(betas)} if betas else {}
+    version = headers.get("anthropic-version", "")
+    if not vertex and _VERSION.fullmatch(version):
+        forwarded["anthropic-version"] = version
+    return forwarded
+
+
+# ─── The answer ──────────────────────────────────────────────────────────────
+
+def as_chat_message(blocks: Any) -> dict:
+    """What the model wrote, as the chat format has it, which is how answers are logged."""
+    text, calls = [], []
+    for block in blocks if isinstance(blocks, list) else []:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text":
+            text.append(str(block.get("text") or ""))
+        elif block.get("type") == "tool_use":
+            given = block.get("input")
+            calls.append({"id": block.get("id"), "type": "function", "function": {
+                "name": block.get("name"), "arguments": given if isinstance(given, str) else json.dumps(given),
+            }})
+    return {"content": "".join(text) or None, "tool_calls": calls}
+
+
+@dataclass
+class StreamedAnswer:
+    """What has arrived of a streamed answer. Reads the bytes on their way to the
+    client; whatever it cannot read it leaves out."""
+
+    model: Optional[str] = None
+    usage: dict = field(default_factory=dict)
+    begun: bool = False      # message_start arrived, with the exact prompt tokens
+    counted: bool = False    # the last usage arrived, with the exact output tokens
+    completed: bool = False
+    failed: bool = False     # the provider ended it with an error
+    _blocks: dict = field(default_factory=dict)
+    _line: bytes = b""
+
+    def feed(self, chunk: bytes) -> None:
+        *lines, self._line = (self._line + chunk).split(b"\n")
+        for line in lines:
+            if line.startswith(b"data:"):
+                try:
+                    self._event(json.loads(line[5:]))
+                except (ValueError, TypeError, AttributeError, KeyError, RecursionError):
+                    pass
+
+    def _event(self, event: dict) -> None:
+        kind = event.get("type")
+        if kind == "message_start":
+            message = event["message"]
+            self._add_usage(message.get("usage"))
+            self.model = message.get("model") if isinstance(message.get("model"), str) else None
+            self.begun = True
+        elif kind == "content_block_start":
+            block = dict(event["content_block"])
+            self._blocks[event["index"]] = (block, [])
+        elif kind == "content_block_delta":
+            delta = event["delta"]
+            for key in ("text", "partial_json", "thinking"):
+                if isinstance(delta.get(key), str):
+                    self._blocks[event["index"]][1].append(delta[key])
+        elif kind == "message_delta":
+            if isinstance(event.get("usage"), dict):
+                self._add_usage(event["usage"])
+                self.counted = True
+        elif kind == "message_stop":
+            self.completed = True
+        elif kind == "error":
+            self.failed = True
+
+    def _add_usage(self, usage: Any) -> None:
+        if isinstance(usage, dict):
+            self.usage.update({key: value for key, value in usage.items() if value is not None})
+
+    def written(self) -> str:
+        """All text the model wrote: thinking, tool names and their input included."""
+        return "".join(
+            str(block.get("name") or "") + str(block.get("text") or "") + "".join(parts)
+            for _, (block, parts) in sorted(self._blocks.items())
+        )
+
+    def blocks(self) -> list[dict]:
+        found = []
+        for _, (block, parts) in sorted(self._blocks.items()):
+            if block.get("type") == "text":
+                block = {**block, "text": str(block.get("text") or "") + "".join(parts)}
+            elif parts:
+                block = {**block, "input": "".join(parts)}
+            found.append(block)
+        return found

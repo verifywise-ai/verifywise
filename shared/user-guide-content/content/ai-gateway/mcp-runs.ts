@@ -30,7 +30,7 @@ export const mcpRunsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Tool calls', text: 'The native tool-call hook uses the agent session id it already sends as the run id automatically. Calls to MCP tools through the gateway use the MCP session id, unless the agent sends the run id in the `x-vw-agent-run-id` header or one of its aliases.' },
-        { bold: 'Model calls', text: 'The agent sends the run id on its model requests via the `x-vw-agent-run-id` header. The aliases `x-session-id`, `helicone-session-id` and `x-litellm-session-id` are also accepted, so agents already instrumented for other tools can correlate with little or no change.' },
+        { bold: 'Model calls', text: 'The agent sends the run id on its model requests via the `x-vw-agent-run-id` header. The aliases `x-session-id`, `helicone-session-id` and `x-litellm-session-id` are also accepted, so agents already instrumented for other tools can correlate with little or no change. Claude Code sends its session id by itself (`x-claude-code-session-id`).' },
       ],
     },
     {

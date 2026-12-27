@@ -1005,6 +1005,15 @@ _CALL_KEYS = frozenset({"id", "type", "function"})
 _FUNCTION_KEYS = frozenset({"name", "arguments"})
 _CALL_TYPES = frozenset({"function", "custom"})
 _TEXT_PARTS = frozenset({"text", "input_text", "output_text"})
+# Parts of a message in Anthropic's Messages format
+_BLOCKS = frozenset({
+    "tool_use", "server_tool_use", "mcp_tool_use", "tool_result", "mcp_tool_result", "web_search_tool_result",
+    "web_fetch_tool_result", "thinking", "redacted_thinking", "search_result",
+})
+_BLOCK_KEYS = frozenset({
+    "type", "id", "tool_use_id", "name", "input", "content", "thinking", "signature", "data", "is_error",
+    "title", "source", "cache_control",
+})
 MEDIA_PARTS = frozenset({
     "image_url", "input_image", "image", "input_audio", "audio", "audio_url",
     "video_url", "video", "input_file", "file", "document",
@@ -1217,6 +1226,27 @@ class _Copy:
                     self._other(into, at, key, item)
 
             self._object(into, at, part, field, known=_PART_KEYS)
+        elif kind in _BLOCKS:
+            self._block(into, at, part)
+
+    def _block(self, into: Any, at: Any, block: dict) -> None:
+        """A tool call, its result or the model's thinking in Anthropic's Messages format."""
+
+        def field(into: Any, at: Any, key: Any, item: Any) -> None:
+            if key == "type":
+                into[at] = item
+            elif key in ("id", "tool_use_id", "name"):
+                self.identifier(into, at, item)
+            elif key == "content" and isinstance(item, list):
+                self._each(into, at, item, self._part)
+            elif key in ("content", "thinking"):
+                self.text(into, at, item)
+            elif key in ("signature", "data"):
+                into[at] = "[omitted]"  # says nothing to a reader
+            else:
+                self._other(into, at, key, item)
+
+        self._object(into, at, block, field, known=_BLOCK_KEYS)
 
     def _tool_call(self, into: Any, at: Any, call: Any) -> None:
         if not isinstance(call, dict):
