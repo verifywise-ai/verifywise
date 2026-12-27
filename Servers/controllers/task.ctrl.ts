@@ -6,6 +6,7 @@ import {
   getTaskByIdQuery,
   updateTaskByIdQuery,
   deleteTaskByIdQuery,
+  lockTaskStatusQuery,
   restoreTaskByIdQuery,
   hardDeleteTaskByIdQuery,
   bulkMarkTasksCompleteQuery,
@@ -40,7 +41,9 @@ import {
   recordEntityCreation,
   trackEntityChanges,
   recordMultipleFieldChanges,
+  recordEntityChange,
   recordEntityDeletion,
+  recordEntityRestoration,
 } from "../utils/changeHistory.base.utils";
 import { frontendBaseUrl } from "../utils/frontendUrl.utils";
 
@@ -777,6 +780,7 @@ export async function deleteTask(req: Request, res: Response): Promise<any> {
       return res.status(401).json(STATUS_CODE[401](req.t!("Unauthorized")));
     }
 
+    const statusBefore = await lockTaskStatusQuery(taskId, req.organizationId!, transaction);
     const deleted = await deleteTaskByIdQuery({
       id: taskId,
       userId,
@@ -785,8 +789,8 @@ export async function deleteTask(req: Request, res: Response): Promise<any> {
       organizationId: req.organizationId!,
     });
 
-    // Record deletion in change history
-    if (deleted && userId) {
+    // Deleting an already deleted task succeeds, but changes nothing.
+    if (deleted && statusBefore !== TaskStatus.DELETED) {
       await recordEntityDeletion("task", taskId, userId, req.organizationId!, transaction);
     }
 
@@ -859,6 +863,8 @@ export async function restoreTask(req: Request, res: Response): Promise<any> {
       return res.status(401).json(STATUS_CODE[401](req.t!("Unauthorized")));
     }
 
+    // Of two simultaneous requests, the second waits here and finds the task restored.
+    await lockTaskStatusQuery(taskId, req.organizationId!, transaction);
     const restoredTask = await restoreTaskByIdQuery({
       id: taskId,
       userId,
@@ -866,6 +872,10 @@ export async function restoreTask(req: Request, res: Response): Promise<any> {
       transaction,
       organizationId: req.organizationId!,
     });
+
+    if (restoredTask) {
+      await recordEntityRestoration("task", taskId, userId, req.organizationId!, transaction);
+    }
 
     await transaction.commit();
 
@@ -979,6 +989,8 @@ export async function hardDeleteTask(req: Request, res: Response): Promise<any> 
       return res.status(401).json(STATUS_CODE[401](req.t!("Unauthorized")));
     }
 
+    // Of two simultaneous requests, the second waits here and finds no task.
+    await lockTaskStatusQuery(taskId, req.organizationId!, transaction);
     const deleted = await hardDeleteTaskByIdQuery({
       id: taskId,
       userId,
@@ -986,6 +998,21 @@ export async function hardDeleteTask(req: Request, res: Response): Promise<any> 
       transaction,
       organizationId: req.organizationId!,
     });
+
+    if (deleted) {
+      // Worded differently from recordEntityDeletion, which records an archive.
+      await recordEntityChange(
+        "task",
+        taskId,
+        "deleted",
+        userId,
+        req.organizationId!,
+        "Task",
+        "",
+        "Permanently deleted",
+        transaction,
+      );
+    }
 
     await transaction.commit();
 
@@ -1157,9 +1184,15 @@ export async function bulkUpdateTasks(req: Request, res: Response): Promise<any>
         });
 
         if (action === "mark_complete") {
-          await bulkMarkTasksCompleteQuery(req.organizationId!, ids, transaction);
+          await bulkMarkTasksCompleteQuery(req.organizationId!, ids, req.userId!, transaction);
         } else {
-          await bulkSetTasksCategoriesQuery(req.organizationId!, ids, categories!, transaction);
+          await bulkSetTasksCategoriesQuery(
+            req.organizationId!,
+            ids,
+            categories!,
+            req.userId!,
+            transaction,
+          );
         }
       },
     );

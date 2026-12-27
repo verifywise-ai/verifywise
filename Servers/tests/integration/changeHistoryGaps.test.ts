@@ -3,7 +3,14 @@ jest.setTimeout(60000);
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { cleanupDatabase, createTestOrganization, createTestUser, seedFrameworks } from "./helpers";
-import { createTestProject, createTestRisk, createTestTask, linkRiskToProject } from "../factories";
+import { createTestApp, testRequest } from "./setup";
+import {
+  createTestProject,
+  createTestProjectFramework,
+  createTestRisk,
+  createTestTask,
+  linkRiskToProject,
+} from "../factories";
 import { writeToolExecutors } from "../../advisor/confirmation/createWriteTool";
 // Importing the modules registers their write tools with the executor map.
 import "../../advisor/functions/taskFunctions";
@@ -627,6 +634,215 @@ describe("change history gaps", () => {
           run("agent_restore_model_risk", { model_risk_id: id, _userId: requester }),
         ).resolves.toMatchObject({ id, restored: true });
         expect(await modelRisks(id)).toEqual([]);
+      }
+    });
+  });
+
+  describe("tasks changed on the screen", () => {
+    const tasks = (id: number) => historyOf("task_change_history", "task_id", id);
+    const updates = async (id: number) =>
+      (await tasks(id)).filter((row) => row.action === "updated");
+    const newTask = (status = "Open", organizationId = orgId) =>
+      createTestTask(organizationId, { creator_id: requester, status });
+    let api: ReturnType<typeof testRequest>;
+
+    beforeAll(async () => {
+      api = testRequest(
+        await createTestApp({
+          bypassAuth: true,
+          mockUser: { userId: requester, organizationId: orgId, role: "Admin" },
+        }),
+      );
+    });
+
+    it("records a task restore", async () => {
+      const id = await newTask("Deleted");
+      expect((await api.put(`/api/tasks/${id}/restore`)).status).toBe(200);
+      const restored = {
+        action: "updated",
+        field_name: "Task",
+        old_value: "Deleted",
+        new_value: "Active",
+        changed_by_user_id: requester,
+        changed_by_system: false,
+      };
+      expect(await tasks(id)).toEqual([restored]);
+
+      // Not deleted any more: refused, and nothing more to record.
+      expect((await api.put(`/api/tasks/${id}/restore`)).status).toBe(400);
+      expect(await tasks(id)).toEqual([restored]);
+    });
+
+    it("records a permanent delete, told apart from the earlier archive", async () => {
+      const id = await newTask();
+      expect((await api.delete(`/api/tasks/${id}`)).status).toBe(200);
+      expect((await api.delete(`/api/tasks/${id}/hard`)).status).toBe(200);
+
+      const [row] = await sequelize.query(`SELECT id FROM tasks WHERE id = :id`, {
+        replacements: { id },
+        type: QueryTypes.SELECT,
+      });
+      expect(row).toBeUndefined();
+      const deletions = [
+        expect.objectContaining({
+          action: "deleted",
+          field_name: "Task",
+          old_value: "Active",
+          new_value: "Deleted",
+        }),
+        expect.objectContaining({
+          action: "deleted",
+          field_name: "Task",
+          old_value: null,
+          new_value: "Permanently deleted",
+          changed_by_user_id: requester,
+        }),
+      ];
+      expect(await tasks(id)).toEqual(deletions);
+
+      expect((await api.delete(`/api/tasks/${id}/hard`)).status).toBe(404);
+      expect(await tasks(id)).toEqual(deletions);
+    });
+
+    it("records one deletion when a deleted task is deleted again", async () => {
+      const id = await newTask();
+      const first = await api.delete(`/api/tasks/${id}`);
+      const second = await api.delete(`/api/tasks/${id}`);
+      expect(first.status).toBe(200);
+      expect([second.status, second.body]).toEqual([first.status, first.body]);
+      expect(await tasks(id)).toEqual([
+        expect.objectContaining({ action: "deleted", changed_by_user_id: requester }),
+      ]);
+    });
+
+    it("records two simultaneous requests for the same action once", async () => {
+      const [restored, removed] = [await newTask("Deleted"), await newTask()];
+      await Promise.all([1, 2].map(() => api.put(`/api/tasks/${restored}/restore`)));
+      await Promise.all([1, 2].map(() => api.delete(`/api/tasks/${removed}/hard`)));
+      expect(await tasks(restored)).toHaveLength(1);
+      expect(await tasks(removed)).toHaveLength(1);
+    });
+
+    it("writes no row for a task of another organization", async () => {
+      const foreign = await newTask("Deleted", (await seed()).orgId);
+      expect((await api.put(`/api/tasks/${foreign}/restore`)).status).toBe(404);
+      expect((await api.delete(`/api/tasks/${foreign}`)).status).toBe(404);
+      expect((await api.delete(`/api/tasks/${foreign}/hard`)).status).toBe(404);
+      const bulk = await api
+        .patch("/api/tasks/bulk")
+        .send({ ids: [await newTask(), foreign], action: "mark_complete" });
+      expect(bulk.status).toBe(403);
+      expect(await tasks(foreign)).toEqual([]);
+    });
+
+    it("bulk complete: only tasks that changed get a row", async () => {
+      const open = await newTask();
+      const inProgress = await newTask("In Progress");
+      const alreadyCompleted = await newTask("Completed");
+      const archived = await newTask("Deleted");
+      const ids = [archived, inProgress, alreadyCompleted, open];
+
+      const res = await api.patch("/api/tasks/bulk").send({ ids, action: "mark_complete" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual({ updated: 4, action: "mark_complete" });
+      const completed = (oldValue: string) => ({
+        action: "updated",
+        field_name: "Status",
+        old_value: oldValue,
+        new_value: "Completed",
+        changed_by_user_id: requester,
+        changed_by_system: false,
+      });
+      expect(await tasks(open)).toEqual([completed("Open")]);
+      expect(await tasks(inProgress)).toEqual([completed("In Progress")]);
+      expect(await tasks(alreadyCompleted)).toEqual([]);
+      expect(await tasks(archived)).toEqual([]);
+      const stored = await sequelize.query<{ id: number; status: string }>(
+        `SELECT id, status FROM tasks WHERE id IN (:ids) ORDER BY id`,
+        { replacements: { ids }, type: QueryTypes.SELECT },
+      );
+      expect(stored.map((row) => row.status)).toEqual([
+        "Completed",
+        "Completed",
+        "Completed",
+        "Deleted",
+      ]);
+    });
+
+    it("bulk categories: records old and new categories", async () => {
+      const [id, other] = [await newTask(), await newTask()];
+      const setCategories = (ids: number[], categories: string[]) =>
+        api.patch("/api/tasks/bulk").send({ ids, action: "set_categories", categories });
+
+      expect((await setCategories([other], ["audit", "GDPR"])).status).toBe(200);
+      const before = await updates(other);
+      expect((await setCategories([id, other], ["audit", "GDPR"])).status).toBe(200);
+      expect((await setCategories([id], ["security"])).status).toBe(200);
+
+      const change = { field_name: "Categories", changed_by_user_id: requester };
+      expect(await updates(id)).toEqual([
+        expect.objectContaining({ ...change, old_value: "-", new_value: "audit, GDPR" }),
+        expect.objectContaining({ ...change, old_value: "audit, GDPR", new_value: "security" }),
+      ]);
+      // The other task already had these categories the second time.
+      expect(before).toHaveLength(1);
+      expect(await updates(other)).toEqual(before);
+    });
+
+    it("bulk edits run the same number of statements for 2 tasks as for 20", async () => {
+      const statements = async (count: number, body: Record<string, unknown>) => {
+        const ids: number[] = [];
+        for (let i = 0; i < count; i += 1) ids.push(await newTask());
+        const spy = jest.spyOn(sequelize, "query");
+        try {
+          expect((await api.patch("/api/tasks/bulk").send({ ids, ...body })).status).toBe(200);
+          const sent = spy.mock.calls.map(([sql]) => String(sql));
+          // Work after the commit (the audit ledger) is not counted.
+          return sent.findIndex((sql) => /^\s*COMMIT/i.test(sql));
+        } finally {
+          spy.mockRestore();
+        }
+      };
+      for (const body of [
+        { action: "mark_complete" },
+        { action: "set_categories", categories: ["audit"] },
+      ]) {
+        const few = await statements(2, body);
+        expect(few).toBeGreaterThan(0);
+        expect(await statements(20, body)).toBe(few);
+      }
+    });
+
+    it("records the tasks that activating a governance scenario creates", async () => {
+      const project = await createTestProject(orgId, approver, { project_title: "Claims triage" });
+      await createTestProjectFramework(orgId, project, 1);
+      const [scenario] = await sequelize.query<{ id: number }>(
+        `INSERT INTO governance_scenarios (organization_id, name, priority_order)
+         VALUES (:orgId, 'Scenario', '{"primary":1,"secondary":[2]}'::jsonb) RETURNING id`,
+        { replacements: { orgId }, type: QueryTypes.SELECT },
+      );
+
+      const res = await api
+        .post(`/api/governance-os/scenarios/${scenario.id}/activate`)
+        .send({ projectIds: [project] });
+
+      expect(res.status).toBe(200);
+      const created = await sequelize.query<{ id: number; title: string; priority: string }>(
+        `SELECT id, title, priority FROM tasks
+          WHERE organization_id = :orgId AND title LIKE 'Implement % Claims triage' ORDER BY id`,
+        { replacements: { orgId }, type: QueryTypes.SELECT },
+      );
+      expect(created).toHaveLength(2);
+      for (const task of created) {
+        const rows = await tasks(task.id);
+        expect(rows[0]).toMatchObject({ field_name: "Title", new_value: task.title });
+        expect(rows).toContainEqual(
+          expect.objectContaining({ field_name: "Priority", new_value: task.priority }),
+        );
+        expect(
+          rows.every((r) => r.action === "created" && r.changed_by_user_id === requester),
+        ).toBe(true);
       }
     });
   });

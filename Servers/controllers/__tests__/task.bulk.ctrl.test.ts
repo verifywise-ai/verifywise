@@ -99,7 +99,7 @@ describe("bulkUpdateTasks", () => {
     expect(mockAssertOrgOwnsIds).toHaveBeenCalledWith(
       expect.objectContaining({ table: "tasks", ids: [1, 2, 3], organizationId: 4 }),
     );
-    expect(mockMarkComplete).toHaveBeenCalledWith(4, [1, 2, 3], expect.anything());
+    expect(mockMarkComplete).toHaveBeenCalledWith(4, [1, 2, 3], 9, expect.anything());
     expect(mockSetCategories).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith({
@@ -122,6 +122,7 @@ describe("bulkUpdateTasks", () => {
       4,
       [10, 11],
       ["audit", "GDPR"],
+      9,
       expect.anything(),
     );
     expect(mockMarkComplete).not.toHaveBeenCalled();
