@@ -618,20 +618,20 @@ class TestOddInput:
         await _discover(odd, actor=ADMIN)
         definition = store.offered()
         assert definition["definition_hash"] == _hash(odd)
-        assert definition["definition"]["description"] == "a\ufffdb\ufffd"
-        assert definition["definition"]["annotations"] == {"k\ufffd": None, "n": [None]}
+        assert definition["definition"]["description"] == "ab?"
+        assert definition["definition"]["annotations"] == {"k": None, "n": [None]}
         store.logs.clear()
-        await _discover(_tool(description="a\ufffdb\ufffd", annotations=odd["annotations"]))
+        await _discover(_tool(description="ab?", annotations=odd["annotations"]))
         assert ": no visible difference (" in store.logs[0]["summary"]
 
     async def test_names_that_become_equal_when_stored_fail_the_discovery(self, store):
         with pytest.raises(ValueError):
-            await _discover(_tool("a\x00"), _tool("a\ud800"), actor=ADMIN)
+            await _discover(_tool("a\x00"), _tool("a"), actor=ADMIN)
         assert store.tools == {} and store.commits == 0
         await _discover(_tool("a\x00", "first"), _tool("a\x00", "last"), actor=ADMIN)
-        assert store.tool("a\ufffd")["description"] == "last"
+        assert store.tool("a")["description"] == "last"
 
-    @pytest.mark.parametrize("name", [None, 5, ["a"]])
+    @pytest.mark.parametrize("name", [None, 5, ["a"], "", "\x00"])
     async def test_name_that_is_not_text_fails_the_whole_discovery(self, store, name):
         with pytest.raises(ValueError):
             await _discover(_tool("ok"), _tool(name), actor=ADMIN)
