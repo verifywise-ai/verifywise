@@ -297,6 +297,15 @@ def test_idle_connections_are_closed_by_the_next_call(monkeypatch):
             assert len(connections) == 6 and len(client._http._idle) == 1
 
 
+def test_wrong_proxy_settings_never_let_a_tool_run(monkeypatch):
+    client = AgentControlClient(gateway_url=GATEWAY, agent_key=KEY, fail_mode="open")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy:abc")
+    with pytest.raises(httpx.InvalidURL):
+        AgentControlClient(gateway_url=GATEWAY, agent_key=KEY, fail_mode="open")
+    monkeypatch.setattr("verifywise_agent_control.client.IDLE_SECONDS", 0)  # the next call needs a new one
+    assert not client.check("x", {}).allowed
+
+
 def test_closing_lets_a_call_under_way_finish_and_refuses_later_ones():
     with _server(delay=0.5) as (url, connections), ThreadPoolExecutor(1) as pool:
         client = AgentControlClient(gateway_url=url, agent_key=KEY, fail_mode="open")

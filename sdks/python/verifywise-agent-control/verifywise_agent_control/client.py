@@ -616,7 +616,9 @@ class _HttpClients:
         self._ssl = httpx.create_ssl_context()  # slow to make, so all of them share it
         self._free = threading.Semaphore(MAX_CONNECTIONS)
         self._lock = threading.Lock()
-        self._idle: list[tuple[httpx.Client, float]] = []  # and since when, the longest first
+        # And since when, the longest first. The first is made here, so that wrong
+        # proxy settings of the environment raise at the start.
+        self._idle: list[tuple[httpx.Client, float]] = [(self._new(), time.monotonic())]
         self.is_closed = False
 
     def get(self, url: str, **kwargs: Any) -> httpx.Response:
@@ -647,7 +649,16 @@ class _HttpClients:
             http = self._idle.pop()[0] if self._idle else None
         for old in expired:
             old.close()
-        return http or httpx.Client(verify=self._ssl, limits=LIMITS)
+        if http is None:
+            try:
+                http = self._new()
+            except Exception as exc:
+                # No httpx error: the fail mode could let the tool run on one.
+                raise RuntimeError("could not make an HTTP client") from exc
+        return http
+
+    def _new(self) -> httpx.Client:
+        return httpx.Client(verify=self._ssl, limits=LIMITS)
 
     def _give_back(self, http: httpx.Client) -> None:
         with self._lock:
