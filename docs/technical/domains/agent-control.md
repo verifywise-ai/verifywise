@@ -470,7 +470,9 @@ the client states both, so **no rule, limit or permission may read them** (`util
 | Other hook clients | `agent_path` in the body of `/v1/mcp/hook` | `called_agent` in the same body |
 | `/v1` model calls and `/v1/mcp` | header `x-vw-agent-path`, never forwarded | not supported |
 
-A field that cannot be read is left out; it never denies the call. The message and the answer are the
+A field that cannot be read is left out; it never denies the call. `subagent_type` is read from the masked arguments, and left
+out when those could not be masked. Names that the client states are stored as sent, like the tool name and
+the session id. The message and the answer are the
 arguments and the result of the call, so guardrails, masking, size limits and access are those of any
 tool call. A sub-agent that works in the background gets the event `started` instead of `completed`,
 since its answer never reaches the hook. The run detail returns `agent_path`, `called_agent` and, for

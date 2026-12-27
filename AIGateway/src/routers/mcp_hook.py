@@ -275,7 +275,7 @@ async def mcp_hook(request: Request):
         tool_use_id = tool_use_id if isinstance(tool_use_id, str) else None
 
     # For the log only. Fields that cannot be read are left out, never a deny.
-    agent_path, to_agent = hook_agent_path(body), called_agent(body, tool_name, arguments)
+    agent_path = hook_agent_path(body)
 
     async def _write_row(
         status: str,
@@ -292,12 +292,15 @@ async def mcp_hook(request: Request):
             *(extra_events or []),
             {"type": "decided", "at": datetime.now(timezone.utc).isoformat(), "detail": decided_detail},
         ]
+        stored = await masking.stored_arguments() if with_arguments else None
+        # From the masked copy: the name can be one of the arguments.
+        to_agent = called_agent(body, tool_name, stored)
         await log_tool_call(
             organization_id=org_id,
             agent_key_id=agent_key["id"],
             server_id=None,
             tool_name=tool_name,
-            arguments=await masking.stored_arguments() if with_arguments else None,
+            arguments=stored,
             result_status=status,
             result_summary=summary,
             is_error=is_error,

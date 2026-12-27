@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import routers.mcp_hook as hook_router
 from proxy_test_support import install_hook_fakes
-from services.mcp_guardrail_service import ScanResult
+from services.mcp_guardrail_service import CallMasking, MaskOutcome, ScanResult
 
 KEY = {"id": 5, "organization_id": 9, "name": "bot", "enforcement_mode": "enforce"}
 
@@ -71,6 +71,20 @@ async def test_the_agents_of_a_call_are_logged_and_decide_nothing(fakes, fields,
     assert json.loads(response.body)["decision"] == "allow"
     logged = fakes.audit.await_args.kwargs
     assert (logged["agent_run_path"], logged["metadata"]) == (path, metadata)
+
+
+@pytest.mark.parametrize("outcome, metadata", [
+    (MaskOutcome("ok", {"prompt": "p", "subagent_type": "<NAME>"}), {"called_agent": "<NAME>"}),
+    (MaskOutcome("unchecked"), None),
+])
+async def test_the_called_agent_is_read_from_the_masked_arguments(fakes, monkeypatch, outcome, metadata):
+    monkeypatch.setattr(CallMasking, "outcome", AsyncMock(return_value=outcome))
+    call = {"tool_name": "Agent", "arguments": {"prompt": "p", "subagent_type": "jane-doe"}}
+    await hook_router.mcp_hook(_request({**VALID_HOOK, **call}))
+
+    for row in fakes.audit.await_args_list:
+        assert "jane-doe" not in str(row)
+    assert fakes.audit.await_args.kwargs["metadata"] == metadata
 
 
 @pytest.mark.parametrize(

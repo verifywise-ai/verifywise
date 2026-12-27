@@ -72,7 +72,8 @@ def hook_agent_path(body: dict) -> Optional[str]:
 
 
 def called_agent(body: dict, tool_name: Any, arguments: Any) -> Optional[str]:
-    """The agent that a hook call hands work to, or None for any other call."""
+    """The agent that a hook call hands work to, or None for any other call.
+    `arguments` are the masked ones that the log stores."""
     stated = shown_agent_name(body.get("called_agent"))
     if stated:
         return stated
