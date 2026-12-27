@@ -9,6 +9,7 @@ from typing import Optional
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from database.db import get_db
+from utils.agent_run_id import storable_run_id
 
 logger = logging.getLogger("uvicorn")
 
@@ -55,6 +56,8 @@ async def log_tool_call(
 
     agent_run_id is the run the call is grouped under; the session id when omitted.
     """
+    session_id = storable_run_id(session_id)
+    agent_run_id = storable_run_id(agent_run_id) or session_id
     try:
         # Truncate result_summary to 500 chars
         if result_summary and len(result_summary) > 500:
@@ -90,7 +93,7 @@ async def log_tool_call(
                     "metadata": json.dumps(metadata or {}),
                     "tool_use_id": tool_use_id,
                     "events": json.dumps(events or []),
-                    "agent_run_id": agent_run_id or session_id,
+                    "agent_run_id": agent_run_id,
                     "matched_rule_id": matched_rule_id,
                     "matched_rule_name": matched_rule_name,
                 },

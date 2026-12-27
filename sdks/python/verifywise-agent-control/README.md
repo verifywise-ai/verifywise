@@ -208,6 +208,10 @@ agent = LlmAgent(name="support_agent", model=model, tools=[refund_order])
 
 ADK still gets the same tool declaration. The `ToolContext` that ADK passes is given to the function but not sent to the gateway, since it is not tool input; it is recognised by its class, so a plain value in a parameter of that name is still checked. Its session id becomes the run id, unless the call runs inside `vw_session`. A tool without a `ToolContext` uses the client's own id, so give every tool one, or run the agent inside `vw_session(session.id)`.
 
+Two kinds of ADK tools don't work with `@governed`: streaming tools (functions that `yield`), and tools with a Pydantic model or `Enum` parameter, whose calls are refused because the argument isn't a JSON value. Use plain JSON types and return the result.
+
+A run id that can't be sent as a header or is longer than 128 characters is replaced by its SHA-256.
+
 ### Refusals and async functions
 
 A refused call returns the refusal text instead of running the function. Async functions are supported, and so are objects whose `__call__` is `async def`; pass an `AsyncAgentControlClient` as `client=` for them, or let the SDK build one from the environment. A regular function that returns a coroutine (or other awaitable) instead of a result raises `TypeError`, because the call would otherwise never run; make it `async def`.

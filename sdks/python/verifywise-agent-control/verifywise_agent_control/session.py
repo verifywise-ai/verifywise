@@ -7,12 +7,29 @@ calls through the AI Gateway to correlate model and tool calls.
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
 _current_session: ContextVar[str | None] = ContextVar("verifywise_session_id", default=None)
+
+
+MAX_RUN_ID_LENGTH = 128  # the width of the gateway's session_id column
+
+
+def safe_run_id(value: str) -> str:
+    """``value`` when it can be sent as a header and stored, else its SHA-256.
+
+    A run id can come from outside (an ADK caller may pick its session id). A line
+    break would make the request unsendable and a very long id can't be stored, so
+    such an id is replaced by a digest: the same id still gives the same run. The
+    gateway hashes ids over the same length the same way.
+    """
+    if value.isascii() and value.isprintable() and value == value.strip() and len(value) <= MAX_RUN_ID_LENGTH:
+        return value
+    return hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def new_session_id() -> str:

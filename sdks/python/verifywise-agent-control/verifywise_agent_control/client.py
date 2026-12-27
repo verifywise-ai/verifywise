@@ -31,7 +31,7 @@ from ._logsafe import log_safe, safe_traceback
 from ._version import __version__
 from .config import GATEWAY_RESULT_CAP_BYTES, MAX_RESULT_BYTES, Settings
 from .decision import Decision
-from .session import current_session_id, new_session_id
+from .session import current_session_id, new_session_id, safe_run_id
 
 logger = logging.getLogger("verifywise_agent_control")
 
@@ -270,13 +270,13 @@ class _ClientBase:
             "User-Agent": USER_AGENT,
         }
         if session_id:
-            headers["x-vw-agent-run-id"] = session_id
+            headers["x-vw-agent-run-id"] = safe_run_id(session_id)
         return headers
 
     def _hook_body(self, tool_name: str, checked: str, session_id: str, call_id: str) -> bytes:
         """``checked`` is :func:`arguments_json` output, embedded byte for byte."""
         head = json.dumps({"tool_name": str(tool_name)})[:-1]
-        tail = json.dumps({"session_id": session_id, "tool_use_id": call_id})[1:]
+        tail = json.dumps({"session_id": safe_run_id(session_id), "tool_use_id": call_id})[1:]
         return f'{head}, "arguments": {checked}, {tail}'.encode()
 
     def _result_body(self, session_id: str, call_id: str, tool_name: str, output: Any, error: Any) -> bytes:
@@ -286,7 +286,7 @@ class _ClientBase:
             key, text = "output", _stringify(output)
         response = _result_envelope(key, text, self.settings.max_result_bytes)
         payload = {
-            "session_id": session_id,
+            "session_id": safe_run_id(session_id),
             "tool_use_id": call_id,
             "tool_name": str(tool_name),
             "tool_response": response,
@@ -531,6 +531,8 @@ class AgentControlClient(_ClientBase):
                 timeout=self.settings.timeout,
                 follow_redirects=False,
             )
+        except httpx.LocalProtocolError:
+            raise  # a request we could not build is not an outage: refuse the call
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             return self._fail(tool_name, f"gateway unreachable: {type(exc).__name__}")
         outcome = self._interpret(tool_name, response)
@@ -678,6 +680,8 @@ class AsyncAgentControlClient(_ClientBase):
                 timeout=self.settings.timeout,
                 follow_redirects=False,
             )
+        except httpx.LocalProtocolError:
+            raise  # a request we could not build is not an outage: refuse the call
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             return self._fail(tool_name, f"gateway unreachable: {type(exc).__name__}")
         outcome = self._interpret(tool_name, response)

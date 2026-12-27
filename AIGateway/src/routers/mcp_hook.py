@@ -53,6 +53,7 @@ from services.mcp_monitor import (
     outcome_events,
 )
 from services.mcp_proxy_service import extract_agent_key, enforce_mcp_rate_limits, tool_acl_violation
+from utils.agent_run_id import storable_run_id
 from utils.mcp_arguments import hash_arguments
 from utils.notifications import notify_approval_pending
 from utils.rate_limit import RateLimiterUnavailable
@@ -228,6 +229,7 @@ async def mcp_hook(request: Request):
     if not isinstance(tool_name, str) or not tool_name or not isinstance(arguments, dict):
         raise HTTPException(status_code=400, detail="tool_name (str) and arguments (object) are required")
     _require_optional_strings(session_id=session_id, tool_use_id=tool_use_id)
+    session_id = storable_run_id(session_id)
 
     start_time = time.time()
     received_at = datetime.now(timezone.utc).isoformat()
@@ -469,6 +471,8 @@ async def mcp_hook_result(request: Request):
     tool_response = body.get("tool_response")
     if not isinstance(session_id, str) or not session_id or not isinstance(tool_use_id, str) or not tool_use_id:
         raise HTTPException(status_code=400, detail="session_id and tool_use_id (str) are required")
+    # As stored by the check, or the result would not find its call.
+    session_id = storable_run_id(session_id)
     if tool_name is None:
         tool_name = "unknown"
     elif not isinstance(tool_name, str) or not tool_name:
