@@ -28,6 +28,7 @@ from services.guardrail_service import (
 )
 from utils.mcp_tool_content import extract_scannable_content
 from utils.redis import get_redis, log_fail_open
+from utils.storable_json import storable
 
 logger = logging.getLogger("uvicorn")
 
@@ -210,7 +211,7 @@ async def load_input_rules(
                   )
                 ORDER BY created_at
             """),
-            {"org_id": org_id, "tool_name": tool_name, "agent_key_id": agent_key_id},
+            {"org_id": org_id, "tool_name": storable(tool_name), "agent_key_id": agent_key_id},
         )
         mcp_rules = [dict(r) for r in rules_result.mappings().fetchall()]
 
