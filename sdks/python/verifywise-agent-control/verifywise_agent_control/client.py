@@ -21,7 +21,7 @@ import re
 import threading
 import time
 import uuid
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from typing import Any, NamedTuple
 
 import httpx
@@ -603,6 +603,15 @@ class _ClientBase:
             )
 
 
+def _made(new: Callable[[], Any]) -> Any:
+    """A new HTTP client. Wrong proxy settings raise no httpx error here: the fail
+    mode could let the tool run on one."""
+    try:
+        return new()
+    except Exception as exc:
+        raise RuntimeError("could not make an HTTP client") from exc
+
+
 class _HttpClients:
     """Lends every request an ``httpx.Client`` that no other thread uses meanwhile.
 
@@ -649,13 +658,7 @@ class _HttpClients:
             http = self._idle.pop()[0] if self._idle else None
         for old in expired:
             old.close()
-        if http is None:
-            try:
-                http = self._new()
-            except Exception as exc:
-                # No httpx error: the fail mode could let the tool run on one.
-                raise RuntimeError("could not make an HTTP client") from exc
-        return http
+        return http or _made(self._new)
 
     def _new(self) -> httpx.Client:
         return httpx.Client(verify=self._ssl, limits=LIMITS)
@@ -839,7 +842,7 @@ class AsyncAgentControlClient(_ClientBase):
             entry = self._pools.get(loop)
             if entry is not None and not entry[0].is_closed:
                 return entry[0]
-            http = httpx.AsyncClient(limits=LIMITS)
+            http = _made(lambda: httpx.AsyncClient(limits=LIMITS))
             closer = _close_with_loop(http)
             self._pools[loop] = (http, closer)
         # First iteration registers the generator with this loop's shutdown.

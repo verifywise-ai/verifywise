@@ -306,6 +306,12 @@ def test_wrong_proxy_settings_never_let_a_tool_run(monkeypatch):
     assert not client.check("x", {}).allowed
 
 
+async def test_wrong_proxy_settings_never_let_a_tool_run_on_the_async_client(monkeypatch):
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy:abc")
+    async with AsyncAgentControlClient(gateway_url=GATEWAY, agent_key=KEY, fail_mode="open") as client:
+        assert not (await client.check("x", {})).allowed
+
+
 def test_closing_lets_a_call_under_way_finish_and_refuses_later_ones():
     with _server(delay=0.5) as (url, connections), ThreadPoolExecutor(1) as pool:
         client = AgentControlClient(gateway_url=url, agent_key=KEY, fail_mode="open")
