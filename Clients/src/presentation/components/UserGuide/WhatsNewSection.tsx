@@ -11,6 +11,29 @@ interface ChangelogEntry {
 
 const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v2.9.0",
+    date: "December 28, 2026",
+    title: "Tool roles for agents, a skill registry and audit logs in your own storage",
+    summary:
+      "You can decide which tools each agent may use, and hold a tool whose definition changed until an Admin approves it. Agent skills now have a registry with versions and approval. Audit logs can be copied to a bucket you lock or sent to your SIEM. The AI Gateway connects to Google Vertex AI and to agents built with Google ADK.",
+    items: [
+      "Tool roles: group MCP servers and tools with a highest risk level, and assign the role to agent keys. The arguments of each MCP tool call are checked against the tool's own schema",
+      "Changed tools: the gateway compares each MCP server's tools with the approved definitions every 10 minutes. New tools wait for an Admin's approval. Changed tools wait too, unless you set the server to alert only",
+      "Skill registry: the AI agents page has a Skills tab. Keep each skill's text in numbered versions with an owner and tools, send a version for review, and see which agents use it. Approval is a record and does not control what an agent loads",
+      "Locked copy of logs: a nightly job can copy the gateway logs and the audit ledger to a Google Cloud Storage or Amazon S3 bucket that you own and lock. It is off by default and set up by whoever runs the deployment",
+      "SIEM export: audit events can go to your SIEM as JSON lines or through OpenTelemetry. It is off by default and meant for a deployment that serves one customer",
+      "Original prompts: the AI Gateway can keep originals encrypted in a restricted store while the normal log shows a redacted prompt. Only a custom role with that permission can open one, and each opening is recorded in the audit ledger",
+      "Google Vertex AI: use Gemini, Claude and Google text embedding models through the AI Gateway with a Vertex AI key",
+      "Google ADK: connect agents built with Google's Agent Development Kit for Python, so one agent session shows as one run",
+      "Anthropic Messages API: the Anthropic SDK and Claude Code can send requests to the AI Gateway in Anthropic's own format, with a virtual key",
+      "Agent-to-agent calls: a run shows which agent made each call, which agent it called, the message and the answer",
+      "Alberta POPA: the Protection of Privacy Act and its regulation are a new built-in framework with 29 requirements",
+      "Single sign-on by email domain: verify your email domains in Settings → Single sign-on, and people find your organization by typing their work email",
+      "Copilot usage: an Admin can add the organization's own Microsoft app registration, so the extension no longer depends on the deployment's credentials",
+      "Audit records: notifications that were sent and approval decisions on agent actions are now recorded",
+    ],
+  },
+  {
     version: "v2.8.1",
     date: "December 16, 2026",
     title: "Two-factor authentication, Copilot usage checks and AI Gateway spend limits",
