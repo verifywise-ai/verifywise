@@ -8,41 +8,17 @@ import {
 import { outermostTransaction } from "./transaction.utils";
 
 /**
- * Makes changes to one use case's frameworks run one after the other: locks
- * the use case's projects row until the transaction ends. Take it before
- * reading or writing its projects_frameworks rows, so each history entry starts
- * from the list the one before ended with, and a framework removed twice at
- * once is recorded once. Another organization's id locks nothing.
- *
- * The row, not an advisory lock: a template push and a workflow change lock it
- * first, and a second lock taken after it would be taken in the other order
- * here. NO KEY UPDATE lets rows that reference the use case be inserted.
- *
- * Attaching EU AI Act (organization) does not lock the organizational project.
- * It already holds the use case's row, and a statement that updates both
- * projects (removing their owner, saving a vendor linked to both) can lock
- * them in the other order and deadlock. The cost: two framework changes on the
- * organizational project at the same moment may each be recorded without the
- * other's change in its lists.
- */
-export const lockUseCaseForFrameworkChange = async (
-  projectId: number,
-  organizationId: number,
-  transaction: Transaction,
-): Promise<void> => {
-  await sequelize.query(
-    `SELECT id FROM projects
-      WHERE id = :projectId AND organization_id = :organizationId
-      FOR NO KEY UPDATE;`,
-    { replacements: { projectId, organizationId }, type: QueryTypes.SELECT, transaction },
-  );
-};
-
-/**
  * Records frameworks added to and removed from a use case as one "Frameworks"
  * entry with the list before and after. Call it after the write, as the last
  * step: it reads the current list and works out the one before. A null actor
  * is the system. Errors propagate, so the change rolls back with its history.
+ * Name only frameworks whose projects_frameworks row this transaction itself
+ * inserted or deleted.
+ *
+ * Nothing is locked: two changes to one use case's frameworks at the same
+ * moment may each be recorded without the other's change in its lists. The
+ * frameworks themselves are right. A lock here deadlocks with the other paths
+ * that write the use case and its framework rows (template push, control save).
  *
  * The ledger entry waits for the outermost transaction. A caller with a step
  * left that can fail inside a savepoint passes `deferLedger`, and registers

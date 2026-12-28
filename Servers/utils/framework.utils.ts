@@ -17,10 +17,7 @@ import {
   ensureEuAiActOrganizationFrameworkQuery,
 } from "./euAiActOrganization.utils";
 import { outermostTransaction } from "./transaction.utils";
-import {
-  lockUseCaseForFrameworkChange,
-  recordUseCaseFrameworksChanged,
-} from "./useCaseFrameworkHistory.utils";
+import { recordUseCaseFrameworksChanged } from "./useCaseFrameworkHistory.utils";
 
 /** Response keys the four core frameworks have always been reported under. */
 const CORE_FRAMEWORK_RESULT_KEYS: Record<number, string> = {
@@ -265,7 +262,6 @@ export const addFrameworkToProjectQuery = async (
     );
   }
 
-  await lockUseCaseForFrameworkChange(projectId, organizationId, transaction);
   const canAdd = await canAddFrameworkToProjectQuery(
     frameworkId,
     projectId,
@@ -406,7 +402,6 @@ export const deleteFrameworkFromProjectQuery = async (
   /** Who removed the framework; null for the system. */
   actorUserId: number | null,
 ): Promise<boolean> => {
-  await lockUseCaseForFrameworkChange(projectId, organizationId, transaction);
   const canRemove = await canRemoveFrameworkFromProjectQuery(
     frameworkId,
     projectId,

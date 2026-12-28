@@ -51,7 +51,6 @@ jest.mock("../euAiActOrganization.utils", () => ({
   assertEuAiActOrganizationRemovableQuery: jest.fn(),
 }));
 jest.mock("../useCaseFrameworkHistory.utils", () => ({
-  lockUseCaseForFrameworkChange: jest.fn(),
   recordUseCaseFrameworksChanged: jest.fn(),
 }));
 jest.mock("../../services/projects/approvalRequest.service", () => ({

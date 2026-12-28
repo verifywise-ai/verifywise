@@ -115,7 +115,6 @@ export const ensureEuAiActOrganizationFrameworkQuery = async (
   }
   const organizationalProjectId = organizationalProject.id;
 
-  // The project is not locked: see lockUseCaseForFrameworkChange.
   await sequelize.query(
     `INSERT INTO projects_frameworks (organization_id, project_id, framework_id, is_demo)
      VALUES (:organizationId, :projectId, :frameworkId, false);`,

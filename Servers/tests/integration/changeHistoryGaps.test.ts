@@ -63,7 +63,7 @@ import {
 } from "../../utils/approvalRequest.utils";
 import { addFrameworkToUseCase } from "../../services/useCaseFramework.service";
 import { lockUseCaseForTemplate } from "../../utils/orgUseCaseTemplate.utils";
-import { lockUseCaseForFrameworkChange } from "../../utils/useCaseFrameworkHistory.utils";
+import { updateControlEUByIdQuery } from "../../utils/eu.utils";
 import { updateProjectUpdatedByIdQuery } from "../../utils/project.utils";
 import { deletePolicyByIdQuery } from "../../utils/policyManager.utils";
 import { deleteProjectWithSideEffects } from "../../utils/projectDeletion.utils";
@@ -1817,29 +1817,98 @@ describe("change history gaps", () => {
           org.requester,
         );
 
-      it("records an add that waited for another one from the list that one left", async () => {
+      it("adds two frameworks at once, with a history entry for each", async () => {
         const id = await newProject(true);
-        await overlap(
-          (transaction) => addIn(ISO_42001, id, transaction),
-          (transaction) => addIn(ISO_27001, id, transaction),
-        );
-        expect(await frameworkRows(id)).toEqual([
-          change("-", list(ISO_42001), org.requester),
-          change(list(ISO_42001), list(ISO_42001, ISO_27001), org.requester),
-        ]);
+        await inTransaction(async (transaction) => {
+          await addIn(ISO_42001, id, transaction);
+          await inTransaction((other) => addIn(ISO_27001, id, other));
+        });
+        expect(await attached(id)).toEqual([ISO_42001, ISO_27001]);
+        // Each list may miss the other add, so only the framework added is checked.
+        const rows = await frameworkRows(id);
+        expect(rows).toHaveLength(2);
+        for (const framework of [ISO_42001, ISO_27001]) {
+          expect(rows.some((row) => row.new_value?.includes(list(framework)))).toBe(true);
+        }
       });
 
-      it("records a framework removed twice at once a single time", async () => {
-        const id = await newProject(true);
-        await add(NIST, id);
-        const removed = await overlap(
-          (transaction) => removeIn(NIST, id, transaction),
-          (transaction) => removeIn(NIST, id, transaction),
+      describe("with the audit ledger", () => {
+        useRealLedger();
+
+        // With an evidence file the second removal waits on the file, before it
+        // looks the framework up; without one, on the framework's own rows.
+        it.each<[string, number | null, string | null]>([
+          ["EU AI Act", EU, null],
+          ["EU AI Act with evidence", EU, "Compliance tracker group"],
+          ["EU AI Act (organization) with evidence", EU_ORGANIZATION, "Compliance tracker group"],
+          ["ISO 42001", ISO_42001, null],
+          ["ISO 42001 with evidence", ISO_42001, "Reference controls group"],
+          ["ISO 27001", ISO_27001, null],
+          ["ISO 27001 with evidence", ISO_27001, "Annex controls group"],
+          ["NIST AI RMF", NIST, null],
+          ["NIST AI RMF with evidence", NIST, "Subcategories group"],
+          ["a bundled framework", null, null],
+        ])("removes %s once when it is removed twice at once", async (_name, framework, source) => {
+          const frameworkId = framework ?? (await secondUseCaseFramework());
+          const id = await newProject(framework !== null && framework !== EU);
+          if (frameworkId === EU_ORGANIZATION) {
+            const useCase = await newProject();
+            await add(EU, useCase);
+            await remove(EU, useCase, org.requester);
+          } else {
+            await add(frameworkId, id);
+          }
+          if (source) {
+            await sequelize.query(
+              `INSERT INTO files
+                 (organization_id, project_id, filename, content, type, source, uploaded_by, uploaded_time)
+               VALUES (:orgId, :id, 'a.txt', '', 'text/plain', :source, :userId, NOW())`,
+              { replacements: { orgId: org.orgId, id, source, userId: org.requester } },
+            );
+          }
+
+          const removed = await overlap(
+            (transaction) => removeIn(frameworkId, id, transaction),
+            (transaction) => removeIn(frameworkId, id, transaction),
+          );
+
+          expect(removed).toEqual([true, false]);
+          expect(await attached(id)).toEqual([]);
+          expect((await frameworkRows(id)).slice(1)).toEqual([
+            change(list(frameworkId), "-", org.requester),
+          ]);
+          const entries = await ledgerOf(org.orgId, "use_case", id);
+          // The add and the one removal.
+          expect(entries.filter((entry) => entry.field_name === "Frameworks")).toHaveLength(2);
+        });
+      });
+
+      it("removes a framework while one of its controls is being saved", async () => {
+        const id = await newProject();
+        await add(EU, id);
+        const [control] = await sequelize.query<{ id: number }>(
+          `SELECT c.id FROM controls_eu c
+             JOIN projects_frameworks pf ON pf.id = c.projects_frameworks_id
+            WHERE pf.project_id = :id ORDER BY c.id LIMIT 1`,
+          { replacements: { id }, type: QueryTypes.SELECT },
         );
-        expect(removed).toEqual([true, false]);
-        expect((await frameworkRows(id)).slice(1)).toEqual([
-          change(list(NIST), "-", org.requester),
-        ]);
+        // What a save does: the control first, then the use case's last update.
+        const [, removed] = await overlap(
+          (transaction) =>
+            updateControlEUByIdQuery(
+              control.id,
+              { status: "In progress" },
+              org.orgId,
+              transaction,
+              org.requester,
+            ),
+          (transaction) => removeIn(EU, id, transaction),
+          (transaction) =>
+            updateProjectUpdatedByIdQuery(control.id, "controls", org.orgId, transaction),
+        );
+        expect(removed).toBe(true);
+        expect(await attached(id)).toEqual([]);
+        expect((await frameworkRows(id)).slice(1)).toEqual([change(list(EU), "-", org.requester)]);
       });
 
       it("adds on the screen during a template push on the same use case", async () => {
@@ -1858,40 +1927,36 @@ describe("change history gaps", () => {
         ]);
       });
 
-      // Each updates several projects rows in one statement: the organizational
-      // project's, then the use case's, which the add holds.
-      it.each(["removing a user who owns both", "saving a vendor linked to both"])(
-        "adds EU AI Act to a use case while %s projects is waiting",
-        async (writer) => {
-          const organizational = await newProject(true);
-          const id = await newProject();
-          const vendor = await createTestVendor(org.orgId);
-          await sequelize.query(
-            `INSERT INTO vendors_projects (organization_id, vendor_id, project_id)
-             VALUES (:orgId, :vendor, :organizational), (:orgId, :vendor, :id)`,
-            { replacements: { orgId: org.orgId, vendor, organizational, id } },
-          );
-          await overlap<unknown, unknown>(
-            (transaction) => lockUseCaseForFrameworkChange(id, org.orgId, transaction),
-            (transaction) =>
-              writer.startsWith("saving")
-                ? updateProjectUpdatedByIdQuery(vendor, "vendors", org.orgId, transaction)
-                : removeUserFromOrganizationQuery(org.requester, org.orgId, transaction),
-            async (transaction) => {
-              // Without the organizational project's row held, this proves nothing.
-              const free = await sequelize.query(
-                `SELECT id FROM projects WHERE id = :organizational
-                    FOR NO KEY UPDATE SKIP LOCKED`,
-                { replacements: { organizational }, type: QueryTypes.SELECT },
-              );
-              expect(free).toEqual([]);
-              await addIn(EU, id, transaction, { ...org, requester: org.approver });
-            },
-          );
-          expect(await attached(id)).toEqual([EU]);
-          expect(await attached(organizational)).toEqual([EU_ORGANIZATION]);
-        },
-      );
+      // Each writer updates both projects' rows in one statement, in no fixed
+      // order, so neither side may wait for the other, whichever starts first.
+      it.each([
+        ["removing a user who owns both projects", "the add"],
+        ["removing a user who owns both projects", "the other"],
+        ["saving a vendor linked to both projects", "the add"],
+        ["saving a vendor linked to both projects", "the other"],
+      ])("adds EU AI Act to a use case during %s, %s started first", async (writer, first) => {
+        const organizational = await newProject(true);
+        const id = await newProject();
+        const vendor = await createTestVendor(org.orgId);
+        await sequelize.query(
+          `INSERT INTO vendors_projects (organization_id, vendor_id, project_id)
+           VALUES (:orgId, :vendor, :organizational), (:orgId, :vendor, :id)`,
+          { replacements: { orgId: org.orgId, vendor, organizational, id } },
+        );
+        const write = (transaction: Transaction): Promise<unknown> =>
+          writer.startsWith("saving")
+            ? updateProjectUpdatedByIdQuery(vendor, "vendors", org.orgId, transaction)
+            : removeUserFromOrganizationQuery(org.requester, org.orgId, transaction);
+        const addEu = (transaction: Transaction): Promise<unknown> =>
+          addIn(EU, id, transaction, { ...org, requester: org.approver });
+        const [outer, inner] = first === "the add" ? [addEu, write] : [write, addEu];
+        await inTransaction(async (transaction) => {
+          await outer(transaction);
+          await inTransaction(inner);
+        });
+        expect(await attached(id)).toEqual([EU]);
+        expect(await attached(organizational)).toEqual([EU_ORGANIZATION]);
+      });
 
       it.each<[string, (id: number, transaction: Transaction) => Promise<unknown>]>([
         ["an add", (id, transaction) => addIn(EU, id, transaction)],
@@ -1927,25 +1992,6 @@ describe("change history gaps", () => {
           await inTransaction((other) => write(id, other));
         });
         expect(await attached(organizational)).toEqual([EU_ORGANIZATION]);
-      });
-
-      it("takes no lock on another organization's project", async () => {
-        const id = await newProject();
-        const other = await seed();
-        await inTransaction(async (transaction) => {
-          expect(await addIn(EU, id, transaction, other)).toMatchObject({ added: false });
-          expect(
-            await deleteFrameworkFromProjectQuery(
-              EU,
-              id,
-              other.orgId,
-              transaction,
-              other.requester,
-            ),
-          ).toBe(false);
-          // The project's own organization can change it meanwhile.
-          expect(await inTransaction((own) => addIn(EU, id, own))).toMatchObject({ added: true });
-        });
       });
     });
 

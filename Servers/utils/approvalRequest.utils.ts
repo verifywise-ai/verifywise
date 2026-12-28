@@ -2,10 +2,7 @@ import { QueryTypes, Transaction } from "sequelize";
 import { releaseUseCaseFromReview } from "./lifecycle.utils";
 import { latestApprovalStatusSql } from "./approvalState.utils";
 import { buildProjectFrameworkQuery, hasFrameworkBuilder } from "./framework.utils";
-import {
-  lockUseCaseForFrameworkChange,
-  recordUseCaseFrameworksChanged,
-} from "./useCaseFrameworkHistory.utils";
+import { recordUseCaseFrameworksChanged } from "./useCaseFrameworkHistory.utils";
 import { sequelize } from "../database/db";
 import { ApprovalRequestModel } from "../domain.layer/models/approvalWorkflow/approvalRequest.model";
 import { ApprovalRequestStepModel } from "../domain.layer/models/approvalWorkflow/approvalRequestStep.model";
@@ -236,7 +233,6 @@ export const createPendingFrameworksForApprovedUseCase = async (
   const pendingFrameworks = (projectData as any).pending_frameworks as number[];
   const enableAiDataInsertion = (projectData as any).enable_ai_data_insertion || false;
 
-  await lockUseCaseForFrameworkChange(entityId, organizationId, transaction);
   const added: number[] = [];
 
   // Create frameworks. Core and bundled frameworks are built alike, the way
