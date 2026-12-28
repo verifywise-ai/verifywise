@@ -1,0 +1,192 @@
+/**
+ * Outbound webhooks across organizations: row-level security on the tables and
+ * the links between them.
+ *
+ * PostgreSQL does not apply RLS to the table owner, which the isolation pack
+ * runs as, so the row-level tests SET LOCAL ROLE to the non-owner runtime role.
+ */
+
+import { QueryTypes, Transaction } from "sequelize";
+import { sequelize } from "../../../database/db";
+import { deleteOrganization } from "../../../services/superAdmin.service";
+import { cleanupDatabase, seedTwoOrgsAndUsers, type TwoOrgsSeed } from "../helpers";
+
+jest.setTimeout(60_000);
+
+const APP_ROLE = "verifywise_app";
+const TABLES = ["webhook_endpoints", "webhook_events", "webhook_deliveries", "webhook_attempts"];
+
+/** Run `fn` as the runtime role scoped to `orgId`, then roll back. */
+async function asAppRole<T>(orgId: number, fn: (t: Transaction) => Promise<T>): Promise<T> {
+  const t = await sequelize.transaction();
+  try {
+    await sequelize.query(`SET LOCAL ROLE ${APP_ROLE}`, { transaction: t });
+    await sequelize.query(`SET LOCAL app.current_org = '${orgId}'`, { transaction: t });
+    return await fn(t);
+  } finally {
+    await t.rollback();
+  }
+}
+
+async function insertEndpoint(orgId: number): Promise<number> {
+  const [row] = await sequelize.query<{ id: number }>(
+    `INSERT INTO webhook_endpoints (organization_id, name, url, event_types, secret)
+     VALUES (:orgId, 'Receiver', 'https://example.com/hook', ARRAY['task.created'], 'x')
+     RETURNING id`,
+    { replacements: { orgId }, type: QueryTypes.SELECT },
+  );
+  return row.id;
+}
+
+async function insertEvent(
+  orgId: number,
+  id: string,
+  overrides: { eventType?: string; recordId?: number | null } = {},
+): Promise<void> {
+  const { eventType = "task.created", recordId = 1 } = overrides;
+  await sequelize.query(
+    `INSERT INTO webhook_events
+       (id, organization_id, event_type, record_type, record_id, source_tx, actor_type, occurred_at)
+     VALUES (:id, :orgId, :eventType, 'task', :recordId, '1-1', 'system', now())`,
+    { replacements: { id, orgId, eventType, recordId } },
+  );
+}
+
+async function insertDelivery(orgId: number, eventId: string, endpointId: number): Promise<number> {
+  const [row] = await sequelize.query<{ id: number }>(
+    `INSERT INTO webhook_deliveries (organization_id, event_id, endpoint_id)
+     VALUES (:orgId, :eventId, :endpointId) RETURNING id`,
+    { replacements: { orgId, eventId, endpointId }, type: QueryTypes.SELECT },
+  );
+  return row.id;
+}
+
+async function insertAttempt(orgId: number, deliveryId: number): Promise<void> {
+  await sequelize.query(
+    `INSERT INTO webhook_attempts (organization_id, delivery_id, started_at)
+     VALUES (:orgId, :deliveryId, now())`,
+    { replacements: { orgId, deliveryId } },
+  );
+}
+
+interface SeededWebhook {
+  endpointId: number;
+  eventId: string;
+  deliveryId: number;
+}
+
+/** One endpoint, event, delivery and attempt. */
+async function seedWebhook(orgId: number): Promise<SeededWebhook> {
+  const eventId = `evt_${orgId}`;
+  const endpointId = await insertEndpoint(orgId);
+  await insertEvent(orgId, eventId);
+  const deliveryId = await insertDelivery(orgId, eventId, endpointId);
+  await insertAttempt(orgId, deliveryId);
+  return { endpointId, eventId, deliveryId };
+}
+
+async function count(table: string, orgId: number): Promise<number> {
+  const [row] = await sequelize.query<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM ${table} WHERE organization_id = :orgId`,
+    { replacements: { orgId }, type: QueryTypes.SELECT },
+  );
+  return row.n;
+}
+
+/** The name of the constraint a statement violates. */
+async function violated(statement: Promise<unknown>): Promise<string> {
+  try {
+    await statement;
+  } catch (error) {
+    return (error as { original: { constraint: string } }).original.constraint;
+  }
+  throw new Error("The statement was accepted");
+}
+
+describe("Webhooks tenant isolation", () => {
+  let seed: TwoOrgsSeed;
+  let webhookA: SeededWebhook;
+  let webhookB: SeededWebhook;
+
+  beforeEach(async () => {
+    await cleanupDatabase();
+    seed = await seedTwoOrgsAndUsers();
+    webhookA = await seedWebhook(seed.orgA);
+    webhookB = await seedWebhook(seed.orgB);
+  });
+
+  afterAll(async () => {
+    await cleanupDatabase();
+  });
+
+  it.each(TABLES)("shows only the current organization's rows of %s", async (table) => {
+    const rows = await asAppRole(seed.orgA, (transaction) =>
+      sequelize.query<{ organization_id: number }>(`SELECT organization_id FROM ${table}`, {
+        type: QueryTypes.SELECT,
+        transaction,
+      }),
+    );
+    expect(rows).toEqual([{ organization_id: seed.orgA }]);
+  });
+
+  it("refuses a row written for another organization", async () => {
+    await expect(
+      asAppRole(seed.orgA, (transaction) =>
+        sequelize.query(
+          `INSERT INTO webhook_endpoints (organization_id, name, url, event_types, secret)
+           VALUES (:orgB, 'Planted', 'https://example.com/hook', ARRAY['task.created'], 'x')`,
+          { replacements: { orgB: seed.orgB }, transaction },
+        ),
+      ),
+    ).rejects.toThrow(/row-level security/);
+  });
+
+  it("a delivery cannot point at another organization's event", async () => {
+    await insertEvent(seed.orgB, "evt_other", { recordId: 2 });
+    expect(await violated(insertDelivery(seed.orgA, "evt_other", webhookA.endpointId))).toBe(
+      "webhook_deliveries_event_org_fkey",
+    );
+  });
+
+  it("a delivery cannot point at another organization's endpoint", async () => {
+    await insertEvent(seed.orgA, "evt_own", { recordId: 2 });
+    expect(await violated(insertDelivery(seed.orgA, "evt_own", webhookB.endpointId))).toBe(
+      "webhook_deliveries_endpoint_org_fkey",
+    );
+  });
+
+  it("an attempt cannot point at another organization's delivery", async () => {
+    expect(await violated(insertAttempt(seed.orgA, webhookB.deliveryId))).toBe(
+      "webhook_attempts_delivery_org_fkey",
+    );
+  });
+
+  it("allows one event per record, type and source transaction", async () => {
+    expect(await violated(insertEvent(seed.orgA, "evt_again"))).toBe("webhook_events_source_key");
+  });
+
+  it("requires a record id except for webhook.test", async () => {
+    expect(await violated(insertEvent(seed.orgA, "evt_norecord", { recordId: null }))).toBe(
+      "webhook_events_record_id_check",
+    );
+    await insertEvent(seed.orgA, "evt_test", { eventType: "webhook.test", recordId: null });
+    expect(await count("webhook_events", seed.orgA)).toBe(2);
+  });
+
+  it("deleting an endpoint deletes its deliveries and attempts but not the event", async () => {
+    await sequelize.query(`DELETE FROM webhook_endpoints WHERE id = :id`, {
+      replacements: { id: webhookA.endpointId },
+    });
+    expect(await count("webhook_deliveries", seed.orgA)).toBe(0);
+    expect(await count("webhook_attempts", seed.orgA)).toBe(0);
+    expect(await count("webhook_events", seed.orgA)).toBe(1);
+  });
+
+  it("deleting an organization deletes its webhook rows", async () => {
+    await deleteOrganization(seed.orgB);
+    for (const table of TABLES) {
+      expect(await count(table, seed.orgB)).toBe(0);
+      expect(await count(table, seed.orgA)).toBe(1);
+    }
+  });
+});
