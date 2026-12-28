@@ -786,7 +786,7 @@ Index `idx_agent_skill_change_history_org_changed (organization_id, changed_at)`
 
 ## Webhook Tables
 
-Outbound webhooks. All four tables have `organization_id INTEGER NOT NULL` (FK `organizations(id)` ON DELETE CASCADE) and row-level security. Links between them are on (`id`, `organization_id`) with ON DELETE CASCADE, so a row cannot point into another organization. Times are `TIMESTAMP WITH TIME ZONE`. Columns are NOT NULL unless marked NULL.
+Outbound webhooks. Events are captured; sending them is not built yet, so nothing writes the other three tables. See [Webhooks](../infrastructure/webhooks.md). All four tables have `organization_id INTEGER NOT NULL` (FK `organizations(id)` ON DELETE CASCADE) and row-level security. Links between them are on (`id`, `organization_id`) with ON DELETE CASCADE, so a row cannot point into another organization. Times are `TIMESTAMP WITH TIME ZONE`. Columns are NOT NULL unless marked NULL.
 
 Error reasons are `timeout`, `connection`, `dns`, `tls`, `redirect`, `blocked_address` and `http_status`.
 
@@ -800,9 +800,9 @@ Error reasons are `timeout`, `connection`, `dns`, `tls`, `redirect`, `blocked_ad
 | `event_types` | TEXT[] | at least one |
 | `status` | TEXT | `enabled` (default), `paused`, `disabled` |
 | `disabled_reason` | TEXT NULL | `failing`, `gone` |
-| `secret` | TEXT | signing secret, stored encrypted |
+| `secret` | TEXT | signing secret |
 | `previous_secret`, `previous_secret_expires_at` | TEXT NULL / TIMESTAMPTZ NULL | the replaced secret while it still signs |
-| `header_name`, `header_value` | TEXT NULL | optional extra request header; the value is stored encrypted |
+| `header_name`, `header_value` | TEXT NULL | optional extra request header |
 | `failing_since`, `last_attempt_at` | TIMESTAMPTZ NULL | |
 | `last_error_reason` | TEXT NULL | error reason |
 | `created_by` | INTEGER NULL | FK `users(id)` ON DELETE SET NULL |
@@ -812,7 +812,7 @@ Index `idx_webhook_endpoints_org (organization_id)`.
 
 ### webhook_events
 
-One row per change, written in the transaction of the change. Holds ids and field keys, never names or values.
+One row per record and event type in a transaction, written in the transaction of the change, or of its history where that is a separate one. Several changes to a record in one transaction share a row. Holds ids and field keys, never names or values.
 
 | Column | Type | Notes |
 |--------|------|-------|

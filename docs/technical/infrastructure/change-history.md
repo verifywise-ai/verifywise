@@ -20,6 +20,14 @@ The helpers are in `Servers/utils/changeHistory.base.utils.ts`.
 
 Datasets have their own helpers in `Servers/utils/datasetChangeHistory.utils.ts`.
 
+## Webhook events
+
+For the record types listed in [Webhooks](webhooks.md), these helpers and the dataset helpers also store a webhook event once their rows are written. No separate call is needed.
+
+- Pass the transaction of the change. Without one, the event is stored in a transaction of its own, so one can be saved without the other.
+- Await the helper before issuing other statements on that transaction, and do not run two of them at once.
+- An event that cannot be stored is logged. The history and the change are kept.
+
 ## Who is recorded
 
 | Source of the change | Actor |
