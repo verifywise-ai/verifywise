@@ -551,6 +551,7 @@ describe("trackEntityChanges with a format cache", () => {
 
 describe("webhook events", () => {
   const byUser = { userId: 9, system: false };
+  const bySystem = { userId: null, system: true };
   const field = (fieldName: string) => ({ fieldName, oldValue: "a", newValue: "b" });
 
   type Write = (transaction: never) => Promise<void>;
@@ -577,6 +578,11 @@ describe("webhook events", () => {
       { action: "created", changes: [{ recordId: 7 }], actor: byUser },
     ],
     [
+      "recordEntityCreation, by the system",
+      (tx) => recordEntityCreation("vendor", 7, 9, 1, { vendor_name: "V" }, tx, true),
+      { action: "created", changes: [{ recordId: 7 }], actor: bySystem },
+    ],
+    [
       "recordEntityCreationBulk",
       (tx) =>
         recordEntityCreationBulk(
@@ -596,6 +602,11 @@ describe("webhook events", () => {
       "recordEntityDeletion",
       (tx) => recordEntityDeletion("vendor", 7, 9, 1, tx),
       { action: "deleted", changes: [{ recordId: 7, fieldNames: ["Vendor"] }], actor: byUser },
+    ],
+    [
+      "recordEntityDeletion, by the system",
+      (tx) => recordEntityDeletion("vendor", 7, 9, 1, tx, true),
+      { action: "deleted", changes: [{ recordId: 7, fieldNames: ["Vendor"] }], actor: bySystem },
     ],
     [
       "recordEntityDeletionBulk",
@@ -620,7 +631,17 @@ describe("webhook events", () => {
       {
         action: "updated",
         changes: [{ recordId: 7, fieldNames: ["Website"] }],
-        actor: { userId: null, system: true },
+        actor: bySystem,
+      },
+    ],
+    [
+      "recordFieldChangesBulk, by the system",
+      (tx) =>
+        recordFieldChangesBulk("vendor", [{ entityId: 7, ...field("Website") }], 9, 1, tx, true),
+      {
+        action: "updated",
+        changes: [{ recordId: 7, fieldNames: ["Website"] }],
+        actor: bySystem,
       },
     ],
     [

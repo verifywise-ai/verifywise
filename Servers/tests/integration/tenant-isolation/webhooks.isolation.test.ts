@@ -165,6 +165,27 @@ describe("Webhooks tenant isolation", () => {
     expect(await violated(insertEvent(seed.orgA, "evt_again"))).toBe("webhook_events_source_key");
   });
 
+  it("allows one delivery per event and endpoint", async () => {
+    expect(await violated(insertDelivery(seed.orgA, webhookA.eventId, webhookA.endpointId))).toBe(
+      "webhook_deliveries_event_endpoint_key",
+    );
+  });
+
+  it("keeps an endpoint when the user who created it is deleted", async () => {
+    // Belongs to the other organization, whose endpoints do not name them.
+    await sequelize.query(`UPDATE webhook_endpoints SET created_by = :userB WHERE id = :id`, {
+      replacements: { userB: seed.userB, id: webhookA.endpointId },
+    });
+    await sequelize.query(`DELETE FROM users WHERE id = :userB`, {
+      replacements: { userB: seed.userB },
+    });
+    const [endpoint] = await sequelize.query(
+      `SELECT id, created_by FROM webhook_endpoints WHERE id = :id`,
+      { replacements: { id: webhookA.endpointId }, type: QueryTypes.SELECT },
+    );
+    expect(endpoint).toEqual({ id: webhookA.endpointId, created_by: null });
+  });
+
   it("requires a record id except for webhook.test", async () => {
     expect(await violated(insertEvent(seed.orgA, "evt_norecord", { recordId: null }))).toBe(
       "webhook_events_record_id_check",

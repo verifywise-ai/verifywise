@@ -825,6 +825,8 @@ describe("assigning a training", () => {
     );
   };
 
+  const dueDate = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+
   const assign = async () =>
     testRequest(await createTestApp())
       .post("/api/v1/training/assignments")
@@ -832,24 +834,28 @@ describe("assigning a training", () => {
       .send({
         training_id: trainingId,
         user_ids: trainees,
-        due_date: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10),
+        due_date: dueDate,
       });
 
+  interface HistoryEntry {
+    field_name: string;
+    old_value: string | null;
+    new_value: string | null;
+  }
+
   const rowsOf = (table: string) =>
-    sequelize.query<{ field_name: string }>(
-      `SELECT field_name FROM ${table} WHERE organization_id = :orgA ORDER BY id`,
+    sequelize.query<HistoryEntry>(
+      `SELECT field_name, old_value, new_value FROM ${table} WHERE organization_id = :orgA ORDER BY id`,
       { replacements: { orgA }, type: QueryTypes.SELECT },
     );
 
   /** The ledger also holds the request's own event log entry. */
-  const ledgerFields = async () =>
-    (
-      await sequelize.query<{ field_name: string }>(
-        `SELECT field_name FROM audit_ledger
-          WHERE organization_id = :orgA AND entry_type = 'change_history' ORDER BY id`,
-        { replacements: { orgA }, type: QueryTypes.SELECT },
-      )
-    ).map((row) => row.field_name);
+  const ledgerEntries = () =>
+    sequelize.query<HistoryEntry>(
+      `SELECT field_name, old_value, new_value FROM audit_ledger
+        WHERE organization_id = :orgA AND entry_type = 'change_history' ORDER BY id`,
+      { replacements: { orgA }, type: QueryTypes.SELECT },
+    );
 
   const assignedFields = () => trainees.map((id) => `Assignment: Zelda${id} Quimby${id}`);
 
@@ -893,10 +899,13 @@ describe("assigning a training", () => {
       { type: QueryTypes.SELECT },
     );
     expect(stored).not.toMatch(/Zelda|Quimby|@/);
-    expect((await rowsOf("training_change_history")).map((row) => row.field_name)).toEqual(
-      assignedFields(),
-    );
-    expect(await ledgerFields()).toEqual(assignedFields());
+    const assigned = assignedFields().map((field_name) => ({
+      field_name,
+      old_value: "-",
+      new_value: `Assigned, due ${dueDate}`,
+    }));
+    expect(await rowsOf("training_change_history")).toEqual(assigned);
+    expect(await ledgerEntries()).toEqual(assigned);
     expect(committedAtFirstAppend).toBe(50);
     if (isRlsEnforcementEnabled()) {
       expect(context).toEqual({ role: APP_ROLE, org: String(orgA) });
@@ -948,7 +957,7 @@ describe("assigning a training", () => {
       ).toEqual(trainees.map((user_id) => ({ user_id })));
       expect(await rowsOf("training_change_history")).toEqual([]);
       expect(await storedEvents()).toEqual([]);
-      expect(await ledgerFields()).toEqual([]);
+      expect(await ledgerEntries()).toEqual([]);
     },
   );
 });
