@@ -4,6 +4,7 @@ export type RetentionRecordKey =
   | "audit_records"
   | "ai_gateway_guardrail_logs"
   | "ai_gateway_spend_logs"
+  | "ai_gateway_raw_prompts"
   | "agent_control_logs"
   | "mrm_metrics"
   | "evidence_files"
@@ -47,6 +48,8 @@ export interface RetentionRow {
 export interface DataRetentionOverview {
   rows: RetentionRow[];
   auditPrunedThrough: { cutoff: string } | null;
+  /** The deployment copies logs to a locked bucket (Helm logExport); cleanup waits for it. */
+  lockedCopy?: boolean;
 }
 
 /** Keys the AI Gateway guardrail settings endpoint accepts as a partial update. */
@@ -54,6 +57,8 @@ export interface GatewayRetentionUpdate {
   log_retention_days?: number;
   spend_log_retention_days?: number;
   auto_purge_enabled?: boolean;
+  /** Original prompt retention in days; null keeps them indefinitely. */
+  raw_prompt_retention_days?: number | null;
   /** Agent Control log retention in days; null returns to the deployment default. */
   mcp_audit_retention_days?: number | null;
 }

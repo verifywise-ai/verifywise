@@ -111,8 +111,30 @@ class TestParseResults(unittest.TestCase):
     def test_empty_scores(self):
         exp = self._make_experiment({})
         results = parse_results(exp, threshold=0.7, logs=[])
-        self.assertTrue(results["passed"])
+        self.assertFalse(results["passed"])
         self.assertEqual(len(results["metrics"]), 0)
+
+    def test_a_run_that_scored_nothing_exits_with_an_error(self):
+        import ci_eval_runner
+
+        argv = ["x", "--api-url", "u", "--token", "t", "--project-id", "p", "--metrics", "correctness",
+                "--output", os.devnull, "--markdown-output", os.devnull]
+        with patch.object(sys, "argv", argv), \
+                patch.object(ci_eval_runner, "create_experiment", return_value={"id": "e"}), \
+                patch.object(ci_eval_runner, "poll_experiment", return_value=self._make_experiment({})), \
+                patch.object(ci_eval_runner, "fetch_logs", return_value=[]), \
+                patch.object(ci_eval_runner, "fetch_baseline", return_value=None), \
+                self.assertRaises(SystemExit) as stopped:
+            ci_eval_runner.main()
+        self.assertEqual(stopped.exception.code, 2)
+
+    def test_action_runner_does_not_pass_without_scores(self):
+        action = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "action")
+        sys.path.insert(0, action)
+        from eval_runner import parse_results as action_parse_results
+
+        results = action_parse_results(self._make_experiment({}), 0.7)
+        self.assertFalse(results["passed"])
 
     def test_string_results_get_parsed(self):
         exp = {

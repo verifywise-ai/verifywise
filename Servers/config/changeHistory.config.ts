@@ -52,7 +52,8 @@ export type EntityType =
   | "model_risk"
   | "dataset"
   | "ai_gateway_endpoint"
-  | "ai_gateway_guardrail";
+  | "ai_gateway_guardrail"
+  | "agent_skill";
 
 /**
  * Field formatter function type
@@ -274,6 +275,40 @@ export const htmlExcerpt = (value: unknown): string => {
 const normalizedHtml = (value: unknown): string => String(value ?? "").trim();
 
 /**
+ * Formats lists of user ids as names in the given order, "-" for an empty
+ * list, with one lookup for all the lists. With an organization in the context
+ * only its members are named; anyone else shows as "User #id".
+ */
+export const formatUserLists = async (
+  lists: number[][],
+  context?: FormatterContext,
+): Promise<string[]> => {
+  const userIds = [...new Set(lists.flat())];
+  const names = new Map<number, string>();
+  if (userIds.length > 0) {
+    try {
+      const scoped = context?.organizationId !== undefined;
+      const users = await selectInSavepoint<UserQueryResult>(
+        `SELECT u.id, u.name, u.surname, u.email FROM users u${
+          scoped
+            ? " JOIN organization_members om ON om.user_id = u.id AND om.organization_id = :organizationId"
+            : ""
+        } WHERE u.id IN (:userIds)`,
+        { userIds, organizationId: context?.organizationId ?? null },
+        context?.transaction,
+      );
+      for (const u of users) {
+        const name = u.name && u.surname ? `${u.name} ${u.surname}` : u.email;
+        if (name) names.set(u.id, name);
+      }
+    } catch (error) {
+      logger.error(`Error fetching users for IDs ${JSON.stringify(userIds)}: ${error}`);
+    }
+  }
+  return lists.map((ids) => ids.map((id) => names.get(id) ?? `User #${id}`).join(", ") || "-");
+};
+
+/**
  * Generic field formatters that can be reused across entities
  */
 export const GENERIC_FORMATTERS: { [key: string]: FieldFormatter } = {
@@ -413,30 +448,8 @@ export const GENERIC_FORMATTERS: { [key: string]: FieldFormatter } = {
 
     if (userIds.length === 0) return "-";
 
-    try {
-      const users = await sequelize.query<UserQueryResult>(
-        `SELECT id, name, surname, email FROM users WHERE id IN (:userIds)`,
-        {
-          replacements: { userIds },
-          type: QueryTypes.SELECT,
-        },
-      );
-
-      if (users && users.length > 0) {
-        // Map user IDs to names in the original order
-        const userMap = new Map(
-          users.map((u) => [
-            u.id,
-            u.name && u.surname ? `${u.name} ${u.surname}` : u.email || `User #${u.id}`,
-          ]),
-        );
-        return userIds.map((id) => userMap.get(id) || `User #${id}`).join(", ");
-      }
-      return userIds.map((id) => `User #${id}`).join(", ");
-    } catch (error) {
-      logger.error(`Error fetching users for IDs ${JSON.stringify(userIds)}: ${error}`);
-      return userIds.map((id) => `User #${id}`).join(", ");
-    }
+    // Unscoped: callers that track members pass no organization.
+    return (await formatUserLists([userIds]))[0];
   },
 
   // Framework array formatter (formats project frameworks)
@@ -1177,6 +1190,27 @@ export const ENTITY_CONFIGS: { [key in EntityType]: EntityConfig } = {
     fieldFormatters: {
       is_active: GENERIC_FORMATTERS.boolean,
     },
+  },
+
+  // The skill text (content) is not tracked here: its versions hold it, and a
+  // tracked field would copy up to 100,000 characters into the history.
+  agent_skill: {
+    tableName: "agent_skill_change_history",
+    foreignKeyField: "agent_skill_id",
+    fieldsToTrack: ["name", "owner_id", "description", "source_url", "tools"],
+    fieldLabels: {
+      name: "Name",
+      owner_id: "Owner",
+      description: "Description",
+      source_url: "Source link",
+      tools: "Tools",
+    },
+    fieldFormatters: {
+      owner_id: GENERIC_FORMATTERS.user,
+      tools: GENERIC_FORMATTERS.array,
+    },
+    // A tool name can hold a comma, so the formatted lists can look the same.
+    fieldComparators: { tools: (value: unknown) => JSON.stringify(value) },
   },
 };
 

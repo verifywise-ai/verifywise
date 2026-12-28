@@ -21,6 +21,7 @@ import Chip from "../../../components/Chip";
 import TablePaginationActions from "../../../components/TablePagination";
 import { palette } from "../../../themes/palette";
 import { useTracked, useUntrackApp } from "../../../../application/hooks/useAiTrustIndex";
+import { useCan } from "../../../../application/hooks/useCan";
 import { useAITrustIndexSidebarContextSafe } from "../../../../application/contexts/AITrustIndexSidebar.context";
 import { TrustIndexRow } from "../shared";
 import AppCard from "../components/AppCard";
@@ -50,6 +51,7 @@ export default function Tracked() {
   const sidebar = useAITrustIndexSidebarContextSafe();
   const { data, isLoading, isError } = useTracked();
   const untrackApp = useUntrackApp();
+  const canTrack = useCan("vendor.edit");
   const { showError, AlertSlot } = useTrustIndexAlert();
 
   const [sortValueKey, setSortValueKey] = useState("score-desc");
@@ -236,7 +238,9 @@ export default function Tracked() {
                     variant="outlined"
                     size="small"
                     onClick={() => handleUntrack(row)}
-                    isDisabled={untrackApp.isPending && untrackApp.variables === row.slug}
+                    isDisabled={
+                      !canTrack || (untrackApp.isPending && untrackApp.variables === row.slug)
+                    }
                   />
                 }
               />

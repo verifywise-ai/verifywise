@@ -131,7 +131,7 @@ describe("copilot usage sync privacy", () => {
     runSync(
       org,
       {
-        graph: createGraphClient(TENANT, {
+        graph: createGraphClient(org, TENANT, {
           fetch: fetchMicrosoft,
           sleep: async () => undefined,
           getToken: async () => tokenWith(roles),

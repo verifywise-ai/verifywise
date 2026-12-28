@@ -99,6 +99,10 @@ cannot destroy the organization-wide (`project_id IS NULL`) rows.
 
 ## Visibility and deleting a calculation
 
+`POST /api/readiness/calculate` and `/calculate/:frameworkType` take
+`framework.edit` (built-in Admin and Editor); every read stays open. The
+dashboard disables **Calculate readiness** without it.
+
 Each framework score has a `visibility`, `public` or `private`. Visibility is
 not part of the `ON CONFLICT` keys, so a recalculation by the same user in the
 same scope overwrites the row and its controls; the upserts set

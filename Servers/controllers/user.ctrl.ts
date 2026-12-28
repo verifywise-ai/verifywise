@@ -11,7 +11,6 @@
  * - User CRUD operations with transaction support
  * - Multi-tenant organization isolation
  * - Role-based access control integration
- * - Progress tracking and analytics
  *
  * Security Features:
  * - Bcrypt password hashing with automatic salt generation
@@ -37,7 +36,8 @@ import {
 import { ForeignKeyConstraintError, Transaction } from "sequelize";
 import logger, { logStructured } from "../utils/logger/fileLogger";
 import { logEvent } from "../utils/logger/dbLogger";
-import { generateUserTokens } from "../utils/auth.utils";
+import { ACCESS_COOKIE_NAME, generateUserTokens } from "../utils/auth.utils";
+import { sessionCookieSecurity } from "../utils/sessionCookie.utils";
 import { CSRF_COOKIE_NAME } from "../middleware/csrf.middleware";
 import { isSSOFeatureEnabled } from "../utils/ssoConfig.utils";
 
@@ -49,7 +49,6 @@ import { UserLanguage } from "../domain.layer/interfaces/i.userPreferences";
 import {
   acceptInvitationAsExistingUserService,
   anyUserExists,
-  calculateUserProgress,
   deleteUserProfilePhotoForUser,
   getUserByIdForRequest,
   getUserPreferences,
@@ -943,7 +942,7 @@ async function confirmMfaSetup(req: Request, res: Response): Promise<Response> {
   const { mfaSetupToken, code } = req.body ?? {};
   try {
     const result = await confirmForcedMfaSetup(mfaSetupToken, code);
-    if (result.status === "invalid_token") {
+    if (result.status === "invalid_token" || result.status === "already_enabled") {
       return res.status(401).json(STATUS_CODE[401](req.t!("Invalid token")));
     }
     if (result.status === "token_expired") {
@@ -1647,46 +1646,6 @@ async function checkUserExists(req: Request, res: Response): Promise<Response> {
   }
 }
 
-async function calculateProgress(req: Request, res: Response): Promise<Response> {
-  const id = parseInt(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
-  logStructured(
-    "processing",
-    `calculating progress for user ID ${id}`,
-    "calculateProgress",
-    "user.ctrl.ts",
-  );
-  logger.debug(`📊 Starting progress calculation for user ID ${id}`);
-
-  try {
-    const progress = await calculateUserProgress(id, req.organizationId!);
-
-    logStructured(
-      "successful",
-      `progress calculated for user ID ${id}`,
-      "calculateProgress",
-      "user.ctrl.ts",
-    );
-
-    return res.status(200).json({
-      assessmentsMetadata: progress.assessmentsMetadata,
-      controlsMetadata: progress.controlsMetadata,
-      allTotalAssessments: progress.allTotalAssessments,
-      allDoneAssessments: progress.allDoneAssessments,
-      allTotalSubControls: progress.allTotalSubControls,
-      allDoneSubControls: progress.allDoneSubControls,
-    });
-  } catch (error) {
-    logStructured(
-      "error",
-      `failed to calculate progress for user ID ${id}`,
-      "calculateProgress",
-      "user.ctrl.ts",
-    );
-    logger.error("❌ Error in calculateProgress:", error);
-    return res.status(500).json(STATUS_CODE[500](req.t!("Internal server error")));
-  }
-}
-
 async function ChangePassword(req: Request, res: Response) {
   const { id, currentPassword, newPassword } = req.body;
 
@@ -1699,7 +1658,12 @@ async function ChangePassword(req: Request, res: Response) {
   logger.debug(`🔐 Password change requested for user ID ${id}`);
 
   try {
-    const result = await changePasswordForUser({ id, currentPassword, newPassword });
+    const result = await changePasswordForUser({
+      id,
+      currentPassword,
+      newPassword,
+      currentRefreshToken: req.cookies?.refresh_token,
+    });
 
     if (result.status === "user_not_found") {
       logStructured("error", `user not found: ID ${id}`, "ChangePassword", "user.ctrl.ts");
@@ -2171,17 +2135,24 @@ async function logoutUser(req: Request, res: Response): Promise<any> {
   try {
     await revokePresentedRefreshToken(req.cookies.refresh_token);
 
+    const { secure, sameSite } = sessionCookieSecurity(res);
+    res.clearCookie(ACCESS_COOKIE_NAME, {
+      httpOnly: true,
+      path: "/",
+      secure,
+      sameSite,
+    });
     res.clearCookie("refresh_token", {
       httpOnly: true,
       path: "/api/users",
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      secure,
+      sameSite,
     });
     res.clearCookie(CSRF_COOKIE_NAME, {
       httpOnly: false,
-      path: "/api/users",
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      path: "/",
+      secure,
+      sameSite,
     });
 
     logStructured("successful", "logout completed", "logoutUser", "user.ctrl.ts");
@@ -2193,7 +2164,31 @@ async function logoutUser(req: Request, res: Response): Promise<any> {
   }
 }
 
+/**
+ * Returns the authenticated browser session's claims (from `GET /api/v1/auth/session`).
+ * The SPA calls this on load because the access token lives in an httpOnly
+ * cookie that JavaScript cannot read.
+ */
+async function getAuthSession(req: Request, res: Response): Promise<Response> {
+  const orgFlags =
+    req.userId && req.organizationId
+      ? await getOrganizationLoginFlags(req.userId, req.organizationId)
+      : null;
+  return res.status(200).json(
+    STATUS_CODE[200]({
+      id: req.userId,
+      roleName: req.role,
+      organizationId: req.organizationId ?? null,
+      tenantId: req.tenantHash ?? null,
+      isSuperAdmin: req.isSuperAdmin === true,
+      onboardingStatus: orgFlags?.onboardingStatus ?? "completed",
+      isOrgCreator: orgFlags?.isOrgCreator ?? false,
+    }),
+  );
+}
+
 export {
+  getAuthSession,
   getAllUsers,
   getUserByEmail,
   getUserById,
@@ -2213,7 +2208,6 @@ export {
   updateUserById,
   deleteUserById,
   checkUserExists,
-  calculateProgress,
   ChangePassword,
   refreshAccessToken,
   logoutUser,

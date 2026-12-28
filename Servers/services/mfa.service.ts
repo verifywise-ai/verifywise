@@ -77,10 +77,13 @@ export async function getMfaStatus(userId: number): Promise<{
   };
 }
 
+/** Null when MFA is already enabled: replacing the authenticator goes through disable. */
 export async function startTotpEnrollment(
   userId: number,
   email: string,
-): Promise<{ secret: string; otpauthUrl: string }> {
+): Promise<{ secret: string; otpauthUrl: string } | null> {
+  const record = await getUserMfaRecord(userId);
+  if (record?.totp_enabled && record.totp_secret_encrypted) return null;
   const secret = generateTotpSecret();
   await setPendingTotpSecret(userId, encrypt(secret));
   return { secret, otpauthUrl: buildOtpAuthUrl(email, secret) };
@@ -129,13 +132,15 @@ async function verifyTotpOrRecovery(
 export type ConfirmEnrollmentResult =
   | { status: "ok"; recoveryCodes: string[] }
   | { status: "not_pending" }
-  | { status: "invalid_code" };
+  | { status: "invalid_code" }
+  | { status: "already_enabled" };
 
 export async function confirmTotpEnrollment(
   userId: number,
   code: unknown,
 ): Promise<ConfirmEnrollmentResult> {
   const record = await getUserMfaRecord(userId);
+  if (record?.totp_enabled && record.totp_secret_encrypted) return { status: "already_enabled" };
   if (!record?.totp_pending_secret_encrypted) return { status: "not_pending" };
 
   let secret: string;
@@ -148,7 +153,13 @@ export async function confirmTotpEnrollment(
   if (step === null) return { status: "invalid_code" };
 
   const { plain, hashes } = await generateRecoveryCodes();
-  await activateTotp(userId, record.totp_pending_secret_encrypted, JSON.stringify(hashes), step);
+  const activated = await activateTotp(
+    userId,
+    record.totp_pending_secret_encrypted,
+    JSON.stringify(hashes),
+    step,
+  );
+  if (!activated) return { status: "already_enabled" };
   return { status: "ok", recoveryCodes: plain };
 }
 
@@ -200,6 +211,7 @@ export async function startForcedMfaSetup(mfaSetupToken: unknown): Promise<Force
     };
   }
   const enrollment = await startTotpEnrollment(user.id!, user.email);
+  if (!enrollment) return { status: "already_enabled" };
   return { status: "ok", email: user.email, ...enrollment };
 }
 

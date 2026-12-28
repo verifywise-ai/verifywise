@@ -1323,6 +1323,16 @@ const ModelInventory: React.FC = () => {
     }
   };
 
+  // Keeps the switch in step with a change made to its link in the list below it.
+  const handleLinkChanged = (id: number, isEnabled: boolean | null) => {
+    if (id !== shareLinkId) return;
+    setIsShareEnabled(isEnabled === true);
+    if (isEnabled === null) {
+      setShareLinkId(null);
+      setShareableLink("");
+    }
+  };
+
   const handleShareSettingsChange = async (settings: ShareViewSettings) => {
     setShareSettings(settings);
 
@@ -2586,6 +2596,8 @@ const ModelInventory: React.FC = () => {
           onCopyLink={handleCopyLink}
           onRefreshLink={handleRefreshLink}
           onOpenLink={handleOpenLink}
+          modelId={0}
+          onLinkChanged={handleLinkChanged}
         />
 
         {/* Lifecycle config is provided by the Model Lifecycle extension */}

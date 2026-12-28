@@ -108,6 +108,16 @@ export interface IEventsTableProps {
   users?: IUser[];
   isLoading?: boolean;
   paginated?: boolean;
+  /** When provided, rows are already paginated and sorted by the server. */
+  serverPagination?: {
+    sort: { key: string; direction: "asc" | "desc" | null };
+    onSortChange: (sort: { key: string; direction: "asc" | "desc" | null }) => void;
+    totalCount: number;
+    page: number;
+    rowsPerPage: number;
+    onPageChange: (page: number) => void;
+    onRowsPerPageChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  };
 }
 
 export interface IColumn {

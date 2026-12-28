@@ -8,6 +8,7 @@ import json
 import os
 import sys
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -169,3 +170,20 @@ async def test_renamed_settings_count_as_applied_and_fallbacks_report_nothing(mo
         model="o3-mini", messages=msgs, temperature=0.0, fallback_models=["gpt-4o-mini"]
     )
     assert (await completions.chat_completions(_request(), with_fallback))["dropped_params"] == []
+
+
+async def test_a_refused_embedding_names_the_reason(monkeypatch):
+    """Real llm_service: a Vertex model on another provider's key, refused before any call."""
+    import services.llm_service as llm_service
+
+    called = AsyncMock()
+    monkeypatch.setattr(llm_service.litellm, "aembedding", called)
+    body = completions.EmbeddingRequest(model="vertex_ai/text-embedding-005", input=["a"])
+    res = await completions.embeddings(_request(), body)
+    assert res.status_code == 502
+    assert json.loads(res.body)["error"] == {
+        "type": "VertexConfigError",
+        "status_code": None,
+        "message": "The model vertex_ai/text-embedding-005 needs a Google Vertex AI key.",
+    }
+    called.assert_not_awaited()

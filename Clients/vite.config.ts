@@ -89,14 +89,14 @@ export default defineConfig({
             },
             {
               // The x-* packages are only reached through lazy routes (the
-              // shared Datepicker, charts in dashboards). Keeping them out of
+              // shared Datepicker, lab components). Keeping them out of
               // vendor-mui stops them from being hoisted into the eager
               // preload graph just because they share the old group.
               // NOTE: when adding another @mui/x-* or @mui/lab dependency,
               // extend this regex AND the vendor-mui one above so the new
               // package matches exactly one group.
               name: "vendor-mui-x",
-              test: /node_modules\/@mui\/(x-charts|x-date-pickers|lab)\//,
+              test: /node_modules\/@mui\/(x-date-pickers|lab)\//,
               priority: 10,
             },
             {
@@ -110,8 +110,11 @@ export default defineConfig({
               priority: 10,
             },
             {
+              // Recharts only: html2canvas is an unused optional jspdf
+              // dependency (doc.html()) and stays out of the dashboard chart
+              // payload (verifywise#4647 item 4).
               name: "vendor-charts",
-              test: /node_modules\/(recharts|html2canvas)\//,
+              test: /node_modules\/recharts\//,
               priority: 10,
             },
           ],

@@ -61,6 +61,66 @@ describe("MCPInvocationDrawer", () => {
     expect(document.querySelector(".MuiSkeleton-root")).toBeInTheDocument();
   });
 
+  it("opens a tool definition row, which has no agent key, arguments or events", async () => {
+    mockGet.mockResolvedValue({
+      data: {
+        data: {
+          ...baseDetail,
+          agent_key_id: null,
+          agent_key_name: null,
+          result_status: "tool_approved",
+          result_summary: "Definition approved by Sam Lee: search_docs (ab12cd34)",
+          tool_use_id: null,
+          session_id: null,
+          arguments: null,
+          result_response: null,
+          events: null,
+        },
+      },
+    });
+    renderWithProviders(<MCPInvocationDrawer logId={42} open onClose={vi.fn()} />);
+
+    expect(await screen.findByText("Tool approved")).toBeInTheDocument();
+    expect(screen.getByText("System · —")).toBeInTheDocument();
+    expect(
+      screen.getByText("Definition approved by Sam Lee: search_docs (ab12cd34)"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Arguments")).not.toBeInTheDocument();
+    expect(screen.queryByText("Tool use ID")).not.toBeInTheDocument();
+    expect(screen.queryByText("Events")).not.toBeInTheDocument();
+    expect(screen.queryByText("Result")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No result captured/)).not.toBeInTheDocument();
+  });
+
+  it("shows hidden characters in the summary of a tool definition row, untranslated", async () => {
+    mockGet.mockResolvedValue({
+      data: {
+        data: {
+          ...baseDetail,
+          result_status: "tool_removed",
+          result_summary: "Tool no longer offered by Docs: a\u202Eb",
+        },
+      },
+    });
+    renderWithProviders(<MCPInvocationDrawer logId={42} open onClose={vi.fn()} />);
+
+    const summary = await screen.findByText("Tool no longer offered by Docs: a<U+202E>b");
+    expect(summary).toHaveAttribute("translate", "no");
+  });
+
+  it("does not name the system on a tool call whose agent key is null", async () => {
+    mockGet.mockResolvedValue({
+      data: {
+        data: { ...baseDetail, agent_key_id: null, agent_key_name: null, result_response: null },
+      },
+    });
+    renderWithProviders(<MCPInvocationDrawer logId={42} open onClose={vi.fn()} />);
+
+    expect(await screen.findByText("— · session-xyz")).toBeInTheDocument();
+    expect(screen.getByText("Arguments")).toBeInTheDocument();
+    expect(screen.getByText(/No result captured/)).toBeInTheDocument();
+  });
+
   it("renders invocation details on successful load", async () => {
     mockGet.mockResolvedValue({ data: { data: baseDetail } });
     renderWithProviders(<MCPInvocationDrawer logId={42} open onClose={vi.fn()} />);
@@ -91,6 +151,7 @@ describe("MCPInvocationDrawer", () => {
       expect(screen.getByText("search_docs")).toBeInTheDocument();
     });
 
+    expect(screen.getByText("Tool use ID")).toBeInTheDocument();
     expect(screen.getByText("—")).toBeInTheDocument();
     expect(screen.getByText("— · —")).toBeInTheDocument();
   });

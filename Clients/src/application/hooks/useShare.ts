@@ -31,7 +31,8 @@ export const useShareLinks = (resourceType: string, resourceId: number) => {
     },
     staleTime: 2 * 60 * 1000, // 2 minutes
     gcTime: 10 * 60 * 1000, // 10 minutes
-    enabled: !!resourceType && !!resourceId,
+    // 0 is the whole table of a resource type.
+    enabled: !!resourceType && resourceId >= 0,
   });
 };
 

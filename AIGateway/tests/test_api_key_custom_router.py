@@ -393,3 +393,26 @@ async def test_verify_and_create_accept_null_key_for_custom(monkeypatch):
     assert res["data"]["valid"] is True
     await router.create_key(_request(_custom_body(api_key=None)))
     crud.create.assert_awaited_once()
+
+
+@pytest.mark.parametrize("extra", [{}, {"api_key": None}, {"api_key": ""}])
+async def test_changing_a_hosted_provider_needs_the_key_again(monkeypatch, extra):
+    crud = _crud(monkeypatch, existing={"id": 5, "provider": "openai", "api_base": None})
+    with pytest.raises(HTTPException) as exc:
+        await router.update_key(5, _request({"provider": "mistral", **extra}))
+    assert exc.value.status_code == 400
+    crud.update.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "stored, body",
+    [
+        ("openai", {"provider": "mistral", "api_key": "sk-new"}),
+        ("openai", {"provider": "OpenAI", "key_name": "renamed"}),
+        ("google", {"provider": "gemini"}),
+    ],
+)
+async def test_hosted_edit_keeping_the_provider_or_resending_the_key(monkeypatch, stored, body):
+    crud = _crud(monkeypatch, existing={"id": 5, "provider": stored, "api_base": None})
+    await router.update_key(5, _request(body))
+    crud.update.assert_awaited_once()

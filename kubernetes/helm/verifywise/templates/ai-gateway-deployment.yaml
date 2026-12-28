@@ -20,6 +20,15 @@ spec:
         {{- include "verifywise.selectorLabels" . | nindent 8 }}
         component: ai-gateway
     spec:
+      {{- /* A release upgraded with --reuse-values has no rawPromptStore. */}}
+      {{- $rawPromptStore := .Values.aiGateway.rawPromptStore | default dict }}
+      {{- if $rawPromptStore.secretName }}
+      # A stop first writes the original prompts that are still waiting.
+      terminationGracePeriodSeconds: 45
+      {{- end }}
+      {{- with .Values.aiGateway.serviceAccountName }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
       securityContext:
         seccompProfile:
           type: RuntimeDefault
@@ -32,6 +41,28 @@ spec:
           name: http
           protocol: TCP
         env:
+        {{- if (.Values.logExport | default dict).enabled }}
+        - name: LOG_EXPORT_ENABLED
+          value: "true"
+        - name: LOG_EXPORT_BUCKET_URL
+          value: {{ .Values.logExport.bucketUrl | quote }}
+        {{- end }}
+        {{- if (.Values.siemExport | default dict).enabled }}
+        - name: SIEM_EXPORT_ENABLED
+          value: "true"
+        - name: SIEM_EXPORT_STDOUT
+          value: {{ .Values.siemExport.stdout | default false | quote }}
+        - name: SIEM_EXPORT_OTLP
+          value: {{ if .Values.siemExport.otlpEndpoint }}"true"{{ else }}"false"{{ end }}
+        - name: SIEM_EXPORT_INCLUDE_PROMPTS
+          value: {{ .Values.siemExport.includePrompts | default false | quote }}
+        {{- /* The worker's lag, so the card counts as waiting only what the
+        worker would already send. No `default`: it would turn 0 into 120. */}}
+        {{- if and (hasKey .Values.siemExport "lagSeconds") (ne (toString .Values.siemExport.lagSeconds) "") }}
+        - name: SIEM_EXPORT_LAG_SECONDS
+          value: {{ .Values.siemExport.lagSeconds | quote }}
+        {{- end }}
+        {{- end }}
         - name: DB_HOST
           valueFrom:
             configMapKeyRef: { name: verifywise-config, key: DB_HOST }
@@ -80,12 +111,30 @@ spec:
           value: {{ if .Values.aiGateway.quotaTiers }}{{ .Values.aiGateway.quotaTiers | toJson | quote }}{{ else }}""{{ end }}
         - name: AI_GATEWAY_DEFAULT_QUOTA_TIER
           value: {{ .Values.aiGateway.defaultQuotaTier | default "" | quote }}
+        - name: VERTEX_SERVER_IDENTITY_ENABLED
+          value: {{ .Values.aiGateway.vertexServerIdentity | default false | quote }}
         {{- if .Values.aiGateway.logSealAnchor.secretName }}
         - name: LOG_SEAL_ANCHOR_DATABASE_URL
           valueFrom:
             secretKeyRef:
               name: {{ .Values.aiGateway.logSealAnchor.secretName }}
               key: {{ .Values.aiGateway.logSealAnchor.secretKey | default "LOG_SEAL_ANCHOR_DATABASE_URL" }}
+        {{- end }}
+        {{- /* The key of the restricted store of original prompts goes to this
+        container only. The chart never creates the Secret. */}}
+        {{- if $rawPromptStore.secretName }}
+        - name: RAW_PROMPT_ENCRYPTION_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ $rawPromptStore.secretName }}
+              key: {{ $rawPromptStore.keyName | default "raw-prompt-encryption-key" }}
+        {{- if $rawPromptStore.previousKeysName }}
+        - name: RAW_PROMPT_PREVIOUS_KEYS
+          valueFrom:
+            secretKeyRef:
+              name: {{ $rawPromptStore.secretName }}
+              key: {{ $rawPromptStore.previousKeysName }}
+        {{- end }}
         {{- end }}
 
         livenessProbe:
@@ -105,13 +154,12 @@ spec:
           capabilities:
             drop:
               - ALL
+        {{- /* The same numbers as in values.yaml: a release made before
+        aiGateway.resources existed and upgraded with --reuse-values does not
+        have it, and must not lose its requests and limits. */}}
+        {{- $resources := dict "requests" (dict "memory" "512Mi" "cpu" "500m") "limits" (dict "memory" "1Gi" "cpu" "1000m") }}
         resources:
-          requests:
-            memory: "512Mi"
-            cpu: "500m"
-          limits:
-            memory: "1Gi"
-            cpu: "1000m"
+          {{- mergeOverwrite $resources (deepCopy (.Values.aiGateway.resources | default dict)) | toYaml | nindent 10 }}
 ---
 apiVersion: v1
 kind: Service

@@ -40,6 +40,7 @@ describe("sendEmail action", () => {
       "Test Subject",
       "Hello World",
       undefined,
+      undefined,
     );
   });
 
@@ -56,6 +57,7 @@ describe("sendEmail action", () => {
       ["user@example.com"],
       "Vendor review",
       "Vendor: &lt;a href=&quot;https://evil.example&quot;&gt;Re-verify&lt;/a&gt;<br>Thanks",
+      undefined,
       undefined,
     );
   });
@@ -76,7 +78,16 @@ describe("sendEmail action", () => {
       "Test",
       "Line 1<br>Line 2<br>Line 3",
       undefined,
+      undefined,
     );
+  });
+
+  it("passes the job's organization so the send is recorded in its ledger", async () => {
+    mockSendAutomationEmail.mockResolvedValue(undefined);
+
+    await sendEmail({ to: ["user@example.com"], subject: "S", body: "B", organizationId: 12 });
+
+    expect(mockSendAutomationEmail.mock.calls[0][4]).toEqual({ organizationId: 12 });
   });
 
   it("should pass attachments through", async () => {
@@ -97,6 +108,7 @@ describe("sendEmail action", () => {
       "Test",
       "Hello",
       attachments,
+      undefined,
     );
   });
 

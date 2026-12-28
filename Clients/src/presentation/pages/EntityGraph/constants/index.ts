@@ -16,7 +16,9 @@ export const entityColors: Record<EntityType, string> = {
 // Risk level priority for coloring
 export const riskPriority: Record<string, number> = {
   "Critical": 4,
+  "Catastrophic": 4,
   "Very high risk": 4,
+  "Major": 3,
   "High": 3,
   "High risk": 3,
   "Medium": 2,

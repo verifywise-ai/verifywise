@@ -17,11 +17,10 @@ import {
   Box,
 } from "@mui/material";
 import { ChevronDown as GreyDownArrowIcon } from "lucide-react";
-import { useSelector } from "react-redux";
 import dayjs, { Dayjs } from "dayjs";
 import { checkStringValidation } from "../../../application/validations/stringValidation";
 import selectValidation from "../../../application/validations/selectValidation";
-import { extractUserToken } from "../../../application/tools/extractToken";
+import { useAuth } from "../../../application/hooks/useAuth";
 import useUsers from "../../../application/hooks/useUsers";
 import { CreateProjectFormValues } from "../../../domain/interfaces/i.form";
 import { CreateProjectFormErrors } from "../../types/form.props";
@@ -80,9 +79,7 @@ export function CreateProjectForm({ closePopup, onNewProject }: CreateProjectFor
   const [values, setValues] = useState<CreateProjectFormValues>(initialState);
   const [errors, setErrors] = useState<CreateProjectFormErrors>({});
   const { users } = useUsers();
-  const authState = useSelector(
-    (state: { auth: { authToken: string; userExists: boolean } }) => state.auth,
-  );
+  const { userId } = useAuth();
   const [memberRequired, setMemberRequired] = useState<boolean>(false);
   const handleDateChange = useCallback((newDate: Dayjs | null) => {
     if (newDate?.isValid()) {
@@ -178,8 +175,6 @@ export function CreateProjectForm({ closePopup, onNewProject }: CreateProjectFor
 
   const confirmSubmit = async (): Promise<void> => {
     try {
-      const userInfo = extractUserToken(authState.authToken);
-
       const teamMember = values.members.map((user) => String(user._id));
       const response: ProjectResponse = await createProject({
         body: {
@@ -196,7 +191,7 @@ export function CreateProjectForm({ closePopup, onNewProject }: CreateProjectFor
             (item) => item._id === values.ai_risk_classification,
           )?.name,
           last_updated: values.start_date,
-          last_updated_by: userInfo?.id,
+          last_updated_by: userId ?? undefined,
           members: teamMember,
         },
       });

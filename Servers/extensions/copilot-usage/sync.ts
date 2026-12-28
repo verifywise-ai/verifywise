@@ -14,6 +14,7 @@ import {
   SYNC_MAX_NAMES,
   SYNC_PEOPLE_AT_ONCE,
 } from "./copilotUsage.constants";
+import { hashKeyFor } from "./credentials.service";
 import { GraphError, createGraphClient, type GraphClient, type GraphPerson } from "./graphClient";
 import { MicrosoftAuthError } from "./microsoftAuth";
 import {
@@ -110,11 +111,13 @@ async function prepare(ctx: RunContext, control: RunControl, deps: SyncDeps): Pr
   });
   // Changed since the check above.
   if (!tenantId || purposes.length === 0 || !model) throw new CopilotSyncError("not_ready");
+  const hashKey = await hashKeyFor(orgId);
   return {
     ctx,
     control,
-    graph: deps.graph ?? createGraphClient(tenantId),
+    graph: deps.graph ?? createGraphClient(orgId, tenantId),
     tenantId,
+    hashKey,
     model,
     generate: deps.generate,
     purposes,
@@ -143,7 +146,7 @@ async function checkConsent({ ctx, control, graph, tenantId }: SyncRun): Promise
 
 /** Reads every group and brings the stored people in line. Answers whether one was not found. */
 async function updatePeople(run: SyncRun): Promise<{ groupMissing: boolean }> {
-  const { ctx, control, graph, tenantId, now } = run;
+  const { ctx, control, graph, tenantId, hashKey, now } = run;
   const members: TeamMembers[] = [];
   for (const team of await listTeams(ctx.orgId)) {
     let userIds: string[] | null = null;
@@ -156,7 +159,7 @@ async function updatePeople(run: SyncRun): Promise<{ groupMissing: boolean }> {
   }
   await sequelize.transaction(async (transaction) => {
     await ctx.assertOwned(transaction);
-    await refreshPeople({ orgId: ctx.orgId, tenantId, members, now: now(), transaction });
+    await refreshPeople({ orgId: ctx.orgId, tenantId, hashKey, members, now: now(), transaction });
   });
   return { groupMissing: members.some(({ userIds }) => userIds === null) };
 }

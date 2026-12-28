@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 jest.mock("../../utils/logger/logHelper", () => ({
   logProcessing: jest.fn<any>(),
@@ -6,6 +6,7 @@ jest.mock("../../utils/logger/logHelper", () => ({
   logFailure: jest.fn<any>().mockResolvedValue(undefined),
 }));
 jest.mock("../../utils/i18n.utils", () => ({ translateError: jest.fn(() => "err") }));
+jest.mock("../../database/db", () => ({ sequelize: { query: jest.fn() } }));
 jest.mock("../../utils/dataRetention.utils", () => ({
   AUDIT_RETENTION_MONTHS: [12, 24, 36, 60, 84, 120],
   countAuditRecordsBefore: jest.fn<any>(),
@@ -168,6 +169,62 @@ describe("dataRetention.ctrl", () => {
     });
   });
 
+  describe("ai_gateway_raw_prompts row", () => {
+    const KEY = "ai_gateway_raw_prompts";
+    const load = async (settings: Record<string, unknown> | null) => {
+      m(aiGatewayRequest).mockImplementation(async (_method: string, path: string) =>
+        path === "/internal/guardrails/settings"
+          ? { settings }
+          : { mcp_audit_retention_days: 60, mcp_audit_retention_min_days: 7 },
+      );
+      const res = createRes();
+      await getDataRetention(createReq(), res);
+      return row(res, KEY);
+    };
+
+    it("shows the organization's period and the last cleanup", async () => {
+      m(retention.getLatestRetentionRuns).mockResolvedValue({
+        [KEY]: { ran_at: "2026-10-01T00:00:00.000Z", deleted_count: 4, status: "success" },
+      });
+      expect(await load({ raw_prompt_retention_days: 30, auto_purge_enabled: true })).toEqual({
+        key: KEY,
+        period: { unit: "days", value: 30 },
+        automaticDeletion: "yes",
+        lastCleanup: { ranAt: "2026-10-01T00:00:00.000Z", deletedCount: 4, status: "success" },
+        source: "app",
+      });
+    });
+
+    it.each([
+      ["no period is set", { raw_prompt_retention_days: null, auto_purge_enabled: true }],
+      ["nothing is saved", null],
+    ])("keeps the prompts indefinitely when %s", async (_case, settings) => {
+      expect(await load(settings)).toMatchObject({ period: null, automaticDeletion: "no" });
+    });
+
+    it("says nothing is deleted while automatic deletion is off", async () => {
+      expect(
+        await load({ raw_prompt_retention_days: 30, auto_purge_enabled: false }),
+      ).toMatchObject({ period: { unit: "days", value: 30 }, automaticDeletion: "no" });
+    });
+
+    it("is unavailable with a gateway that has no such setting", async () => {
+      expect(await load({ log_retention_days: 30 })).toMatchObject({ unavailable: true });
+    });
+
+    it.each([
+      ["a failed cleanup is not shown without a period", null, "failed", false],
+      ["a failed cleanup is shown with a period", 30, "failed", true],
+      ["a successful cleanup stays without a period", null, "success", true],
+    ])("%s", async (_case, days, status, shown) => {
+      m(retention.getLatestRetentionRuns).mockResolvedValue({
+        [KEY]: { ran_at: "2026-10-01T00:00:00.000Z", deleted_count: 0, status },
+      });
+      const found = await load({ raw_prompt_retention_days: days, auto_purge_enabled: true });
+      expect(found.lastCleanup?.status ?? null).toBe(shown ? status : null);
+    });
+  });
+
   describe("agent_control_logs row", () => {
     const mockGateway = (settings: Record<string, unknown> | null, config: unknown) =>
       m(aiGatewayRequest).mockImplementation(async (_method: string, path: string) =>
@@ -248,6 +305,20 @@ describe("dataRetention.ctrl", () => {
       });
     });
 
+    it("keeps logs indefinitely when the organization's own period is 0, never raised to the floor", async () => {
+      mockGateway(
+        { mcp_audit_retention_days: 0 },
+        { mcp_audit_retention_days: 30, mcp_audit_retention_min_days: 7 },
+      );
+      const res = createRes();
+      await getDataRetention(createReq(), res);
+      expect(row(res, "agent_control_logs")).toMatchObject({
+        period: null,
+        automaticDeletion: "no",
+        usesDeploymentDefault: false,
+      });
+    });
+
     it("is unavailable when the gateway does not report the floor (older gateway)", async () => {
       mockGateway({}, { mcp_audit_retention_days: 30 });
       const res = createRes();
@@ -257,7 +328,7 @@ describe("dataRetention.ctrl", () => {
   });
 
   describe("getDataRetention", () => {
-    it("returns the ten rows in order", async () => {
+    it("returns the eleven rows in order", async () => {
       const res = createRes();
       await getDataRetention(createReq(), res);
 
@@ -266,6 +337,7 @@ describe("dataRetention.ctrl", () => {
         "audit_records",
         "ai_gateway_guardrail_logs",
         "ai_gateway_spend_logs",
+        "ai_gateway_raw_prompts",
         "agent_control_logs",
         "mrm_metrics",
         "evidence_files",
@@ -275,6 +347,28 @@ describe("dataRetention.ctrl", () => {
         "server_logs",
       ]);
       expect(body(res).auditPrunedThrough).toBeNull();
+    });
+
+    describe("lockedCopy", () => {
+      const saved = process.env.LOG_EXPORT_ENABLED;
+      afterEach(() => {
+        if (saved === undefined) delete process.env.LOG_EXPORT_ENABLED;
+        else process.env.LOG_EXPORT_ENABLED = saved;
+      });
+
+      it("is false when the deployment has not switched the locked copy on", async () => {
+        delete process.env.LOG_EXPORT_ENABLED;
+        const res = createRes();
+        await getDataRetention(createReq(), res);
+        expect(body(res).lockedCopy).toBe(false);
+      });
+
+      it("is true when LOG_EXPORT_ENABLED is true", async () => {
+        process.env.LOG_EXPORT_ENABLED = "true";
+        const res = createRes();
+        await getDataRetention(createReq(), res);
+        expect(body(res).lockedCopy).toBe(true);
+      });
     });
 
     it("keeps audit records indefinitely by default and deletes when a period is set", async () => {

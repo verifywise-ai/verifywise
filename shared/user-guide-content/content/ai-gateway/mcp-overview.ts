@@ -34,7 +34,8 @@ export const mcpOverviewContent: ArticleContent = {
       type: 'ordered-list',
       items: [
         { text: 'Your agent sends a `tools/list` or `tools/call` request to `POST /v1/mcp` with a Bearer token (the agent key).' },
-        { text: 'The gateway authenticates the key, checks rate limits and tool-level ACLs.' },
+        { text: 'The gateway authenticates the key and checks rate limits, the key\'s tool roles and its allowed and blocked tools.' },
+        { text: 'For a tool call, the gateway checks the arguments against the tool\'s input schema.' },
         { text: 'If the tool requires approval, the gateway pauses the call and returns an error with the approval request ID. A human reviews it on the Approvals page.' },
         { text: 'Once the call is approved, or if it needs no approval, the gateway runs guardrail rules against the tool input (PII detection, content filtering, prompt injection detection).' },
         { text: 'Once cleared, the gateway forwards the call to the correct backend MCP server, using the auth credentials you configured.' },
@@ -64,7 +65,7 @@ export const mcpOverviewContent: ArticleContent = {
         },
         {
           title: 'MCP tools',
-          description: 'All discovered tools across your servers, with risk levels and approval requirements you can configure per tool.',
+          description: 'All discovered tools across your servers, with risk levels and approval requirements you can configure per tool. A risk level decides which tool roles can reach the tool.',
           icon: 'Wrench',
         },
         {
@@ -124,7 +125,8 @@ export const mcpOverviewContent: ArticleContent = {
         { text: 'Register an MCP server in **Enforce > Agent controls > MCP servers**.' },
         { text: 'Check the result of tool discovery, which runs when you save the server. Use **Discover tools** to run it again.' },
         { text: 'Review discovered tools on the **MCP tools** page. Set risk levels and approval requirements.' },
-        { text: 'Create an agent key in **Agent keys**. Scope it to the tools the agent needs.' },
+        { text: 'Optionally create **Tool roles** that group tools under a highest risk level.' },
+        { text: 'Create an agent key in **Agent keys**. Give it tool roles and scope it to the tools the agent needs.' },
         { text: 'Point your agent at `POST /v1/mcp` with the key as a Bearer token.' },
       ],
     },
@@ -149,7 +151,7 @@ export const mcpOverviewContent: ArticleContent = {
         { requirement: 'EU AI Act Art. 12 (record-keeping)', feature: 'Audit log with full invocation history' },
         { requirement: 'EU AI Act Art. 14 (human oversight)', feature: 'Approval requirements on high-risk tools' },
         { requirement: 'ISO 42001 A.3 (AI policy)', feature: 'Agent key ACLs, tool-level access control' },
-        { requirement: 'ISO 42001 Clause 8.2 (risk assessment)', feature: 'Per-tool risk labels (low, medium, high), recorded for reference; the gateway does not act on them' },
+        { requirement: 'ISO 42001 Clause 8.2 (risk assessment)', feature: 'Per-tool risk levels (low, medium, high, critical), enforced through the risk ceiling of tool roles' },
       ],
     },
     {
@@ -170,6 +172,7 @@ export const mcpOverviewContent: ArticleContent = {
         { bold: 'Approvals', text: 'Approve or deny pending tool calls' },
         { bold: 'Guardrails', text: 'Configure input scanning rules' },
         { bold: 'Agent keys', text: 'Create and manage API keys for agents' },
+        { bold: 'Tool roles', text: 'Group tools into roles with a risk ceiling and give them to agent keys' },
         { bold: 'MCP servers', text: 'Register backend MCP servers and see their discovery results' },
         { bold: 'MCP tools', text: 'View all discovered tools, set risk levels' },
       ],

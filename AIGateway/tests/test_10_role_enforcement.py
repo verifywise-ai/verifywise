@@ -16,7 +16,7 @@ def test_admin_can_create_key(api):
         "provider": "openai",
         "api_key": "sk-test-role-fake-key-1234567890abcdefghijklmno",
     })
-    assert res.status_code == 201
+    assert res.status_code == 200
     set_state("e2e_role_key_id", res.json()["data"]["id"])
 
 
@@ -35,8 +35,8 @@ def test_admin_can_create_endpoint(api):
         "model": "openai/gpt-4o-mini",
         "api_key_id": key_id,
     })
-    assert res.status_code == 201
-    set_state("e2e_role_ep_id", res.json()["data"]["id"])
+    assert res.status_code == 200
+    set_state("e2e_role_ep_id", res.json()["endpoint"]["id"])
 
 
 def test_admin_can_create_guardrail(api):
@@ -47,13 +47,13 @@ def test_admin_can_create_guardrail(api):
         "action": "block",
         "config": {"type": "keyword", "pattern": "e2e-test-word"},
     })
-    assert res.status_code == 201
-    set_state("e2e_role_guard_id", res.json()["data"]["id"])
+    assert res.status_code == 200
+    set_state("e2e_role_guard_id", res.json()["rule"]["id"])
 
 
 def test_admin_can_manage_risk_settings(api):
     """Admin can update risk settings."""
-    res = api.put("/risk-settings/pii_exposure", json={
+    res = api.put("/risk/settings/pii_exposure", json={
         "is_enabled": True,
     })
     assert res.status_code == 200
@@ -61,7 +61,7 @@ def test_admin_can_manage_risk_settings(api):
 
 def test_admin_can_run_detection(api):
     """Admin can trigger manual risk detection."""
-    res = api.post("/risk-suggestions/detect")
+    res = api.post("/risk/detect")
     assert res.status_code == 200
 
 
@@ -81,8 +81,8 @@ def test_read_operations_accessible(api):
         "/guardrails/stats?period=7d",
         "/prompts",
         "/virtual-keys",
-        "/risk-settings",
-        "/risk-suggestions",
+        "/risk/settings",
+        "/risk/suggestions",
     ]
     for path in read_endpoints:
         res = api.get(path)
@@ -96,6 +96,6 @@ def test_cleanup_role_test_data(api):
         ("e2e_role_ep_id", "/endpoints"),
         ("e2e_role_key_id", "/keys"),
     ]:
-        item_id = getattr(pytest, attr, None)
+        item_id = get_state(attr)
         if item_id:
             api.delete(f"{path}/{item_id}")

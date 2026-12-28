@@ -167,6 +167,7 @@ async def test_save_returns_the_retention_values_it_replaced(monkeypatch):
         "spend_log_retention_days": 90,
         "auto_purge_enabled": False,
         "mcp_audit_retention_days": None,
+        "raw_prompt_retention_days": None,
     }
     saved = {"organization_id": 7, "log_retention_days": 30, "auto_purge_enabled": True}
     # Statements in turn: create-if-missing, locked read, upsert.
@@ -198,6 +199,7 @@ async def test_first_save_creates_the_row_with_defaults_before_locking(monkeypat
         "spend_log_retention_days": 90,
         "auto_purge_enabled": False,
         "mcp_audit_retention_days": None,
+        "raw_prompt_retention_days": None,
     }
     saved = {"organization_id": 7, "log_retention_days": 30}
     get_db, executed, _ = _sequenced_db(None, defaults, saved)
@@ -302,6 +304,7 @@ _STORED = {
     "spend_log_retention_days": 90,
     "auto_purge_enabled": False,
     "mcp_audit_retention_days": None,
+    "raw_prompt_retention_days": None,
     "pii_on_error": "block",
     "content_filter_on_error": "allow",
     "pii_replacement_format": "<ENTITY_TYPE>",

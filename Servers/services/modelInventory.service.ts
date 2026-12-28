@@ -14,6 +14,7 @@
 import { Transaction } from "sequelize";
 import { inTransaction, TransactionContext } from "../utils/transaction.utils";
 import { frontendBaseUrl } from "../utils/frontendUrl.utils";
+import { EMAIL_TEMPLATES } from "../constants/emailTemplates";
 import { ModelInventoryModel } from "../domain.layer/models/modelInventory/modelInventory.model";
 import { ModelInventoryStatus } from "../domain.layer/enums/model-inventory-status.enum";
 import { IModelInventory } from "../domain.layer/interfaces/i.modelInventory";
@@ -164,7 +165,7 @@ export function runModelDeployedSideEffects(
     channels: {
       inApp: true,
       email: {
-        template: "model-deployed-risk-assessment",
+        template: EMAIL_TEMPLATES.MODEL_DEPLOYED_RISK_ASSESSMENT,
         subject: "Model deployed — risk assessment required",
         variables: { modelName, modelId: String(modelId) },
       },

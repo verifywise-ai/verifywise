@@ -1,3 +1,4 @@
+import { QueryTypes } from "sequelize";
 import {
   getAllAutomationTriggersQuery,
   getAllAutomationsQuery,
@@ -9,6 +10,9 @@ import {
 import { createWriteToolFn } from "../confirmation/createWriteTool";
 import { sequelize } from "../../database/db";
 import logger from "../../utils/logger/fileLogger";
+import { getUserRoleInOrganization } from "../../utils/userPermission.utils";
+import { actingRequesterId } from "./actingRequester";
+import { orgReportAutomationRefusal } from "../../utils/automation/reporting.automation.utils";
 
 // ──────────────────────────────────────────────────────────────────
 // READ tools
@@ -294,13 +298,83 @@ export async function refuseTypedTeamsWebhook(
     : null;
 }
 
+/** The trigger's settings as an object (a model may send them as a JSON string). */
+const settingsOf = (raw: unknown): Record<string, any> | undefined => {
+  if (raw == null || raw === "") return undefined;
+  const value = typeof raw === "string" ? JSON.parse(raw) : raw;
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("params must be an object");
+  }
+  // A model may send {} for a field it does not set; that must not erase the saved settings.
+  return Object.keys(value).length ? value : undefined;
+};
+
+/** A report automation without these is skipped by the job, or sends daily unasked. */
+const missingReportSettings = (settings: Record<string, any> | null | undefined): boolean =>
+  !Array.isArray(settings?.reportType) ||
+  settings.reportType.length === 0 ||
+  !["daily", "weekly", "monthly"].includes(settings.frequency) ||
+  (settings.reportLevel !== "organization" && !parseInt(settings.projectId));
+
+/** The save rules of the Automations page, judged on what the automation would hold. */
+async function refuseAutomationWrite(
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<string | null> {
+  const webhook = await refuseTypedTeamsWebhook(params);
+  if (webhook) return webhook;
+
+  let settings: Record<string, any> | undefined;
+  try {
+    settings = settingsOf(params.params);
+  } catch {
+    return "params must be a JSON object";
+  }
+
+  const id = params.automation_id as number | undefined;
+  const changesSettings = !id || params.trigger_id !== undefined || settings !== undefined;
+  if (changesSettings) {
+    const [saved] = await sequelize.query<{ trigger_key: string; params: any }>(
+      `SELECT t.key AS trigger_key, COALESCE(a.params, '{}') AS params
+         FROM automation_triggers t
+         LEFT JOIN automations a ON a.id = :id AND a.organization_id = :organizationId
+        WHERE t.id = COALESCE(:triggerId, a.trigger_id)`,
+      {
+        replacements: { id: id ?? null, organizationId, triggerId: params.trigger_id ?? null },
+        type: QueryTypes.SELECT,
+      },
+    );
+    if (
+      saved?.trigger_key === "scheduled_report" &&
+      missingReportSettings(settings ?? saved.params)
+    ) {
+      return "A scheduled report needs params with reportType, frequency (daily, weekly or monthly) and projectId, or reportLevel 'organization'.";
+    }
+  }
+
+  const role = await getUserRoleInOrganization(organizationId, actingRequesterId(params));
+  return orgReportAutomationRefusal(role?.name ?? null, organizationId, {
+    id,
+    params: settings,
+    actions: params.actions as unknown[] | undefined,
+  });
+}
+
 const agentCreateAutomation = createWriteToolFn({
   toolName: "agent_create_automation",
   warningLevel: "warning",
-  precheckFn: refuseTypedTeamsWebhook,
+  precheckFn: refuseAutomationWrite,
   descriptionFn: (params) =>
     `Create automation "${params.name}" with trigger #${params.trigger_id} and ${(params.actions as any[])?.length || 0} action(s)`,
   executeFn: async (params, organizationId) => {
+    // The approver becomes the creator, and the job judges the creator.
+    const creator = await getUserRoleInOrganization(organizationId, params._userId as number);
+    const settings = settingsOf(params.params);
+    const refusal = await orgReportAutomationRefusal(creator?.name ?? null, organizationId, {
+      params: settings,
+    });
+    if (refusal) throw new Error(refusal);
+
     const transaction = await sequelize.transaction();
     try {
       const actions = ((params.actions as any[]) || []).map((a: any) => ({
@@ -312,7 +386,7 @@ const agentCreateAutomation = createWriteToolFn({
         {
           name: params.name as string,
           trigger_id: params.trigger_id as number,
-          params: {},
+          params: settings ?? {},
         },
         actions,
         (params._userId as number) || 0,
@@ -335,7 +409,7 @@ const agentCreateAutomation = createWriteToolFn({
 
 const agentUpdateAutomation = createWriteToolFn({
   toolName: "agent_update_automation",
-  precheckFn: refuseTypedTeamsWebhook,
+  precheckFn: refuseAutomationWrite,
   warningLevel: "warning",
   descriptionFn: (params) => {
     const fields = Object.keys(params).filter((k) => k !== "automation_id" && !k.startsWith("_"));
@@ -350,6 +424,8 @@ const agentUpdateAutomation = createWriteToolFn({
       if (params.name !== undefined) updateData.name = params.name;
       if (params.trigger_id !== undefined) updateData.trigger_id = params.trigger_id;
       if (params.is_active !== undefined) updateData.is_active = params.is_active;
+      const settings = settingsOf(params.params);
+      if (settings) updateData.params = settings;
 
       const actions = params.actions
         ? ((params.actions as any[]) || []).map((a: any) => ({

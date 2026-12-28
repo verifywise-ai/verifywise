@@ -14,7 +14,7 @@ export const extensionsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'All nine extensions ship with VerifyWise, so there is nothing to download or install. Each one stays off until an Admin enables it for the organization. A tenth, Copilot usage, is listed only when the VerifyWise deployment has its Microsoft app credentials set.',
+      text: 'All nine extensions ship with VerifyWise, so there is nothing to download or install. Each one stays off until an Admin enables it for the organization. A tenth, Copilot usage, is listed for every organization. It signs in with the Microsoft app of the deployment or, if there is none, with an app registration your Admin adds.',
     },
     {
       type: 'callout',

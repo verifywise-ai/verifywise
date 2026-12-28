@@ -13,10 +13,14 @@ DENY = "deny"  # gateway denied (guardrail, tool list, ...)
 APPROVED = "approved"  # a human approved the call
 APPROVAL_DENIED = "approval_denied"  # a human denied the call
 APPROVAL_EXPIRED = "approval_expired"  # the approval request expired; approval fail mode applied
-APPROVAL_TIMEOUT = "approval_timeout"  # no decision within approval_wait; approval fail mode applied
+# No decision within approval_wait. The approval fail mode applies when the last poll said "pending".
+APPROVAL_TIMEOUT = "approval_timeout"
 RATE_LIMITED = "rate_limited"  # gateway rate limit; general fail mode applied
-GATEWAY_ERROR = "gateway_error"  # unreachable / non-200 / bad reply / not configured; fail mode applied
+GATEWAY_ERROR = "gateway_error"  # unreachable / 5xx but 504 / not configured; fail mode applied
 AUTH_REJECTED = "auth_rejected"  # gateway rejected the agent key (HTTP 401/403); always refused
+CALL_REJECTED = "call_rejected"  # gateway could not read the call (HTTP 400/413/422); always refused
+UNCLEAR_ANSWER = "unclear_answer"  # any other answer that is no decision; always refused
+CHECK_UNFINISHED = "check_unfinished"  # timeout or lost connection once connected; always refused
 SDK_ERROR = "sdk_error"  # a bug inside the SDK; always refused (not a gateway outage)
 ARGUMENTS_UNSENDABLE = "arguments_unsendable"  # arguments not representable exactly as JSON; always refused
 ARGUMENTS_CHANGED = "arguments_changed"  # arguments changed between the check and the run; refused

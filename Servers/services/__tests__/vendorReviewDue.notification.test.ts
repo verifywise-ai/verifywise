@@ -78,6 +78,7 @@ describe("notifyVendorReviewDue", () => {
         last_review_date: "Never",
         project_count: "2",
       }),
+      expect.objectContaining({ organizationId: 3 }),
     );
   });
 

@@ -42,6 +42,11 @@ vi.mock("../../../../../application/hooks/useFormattedDate", () => ({
   default: () => (date: Date) => date.toISOString().slice(0, 10),
 }));
 
+const mockOpenGuide = vi.fn();
+vi.mock("../../../../components/UserGuide/UserGuideSidebarContext", () => ({
+  useUserGuideSidebarContext: () => ({ open: mockOpenGuide }),
+}));
+
 import DataRetention from "../index";
 import { ROW_TITLES } from "../retentionLabels";
 import { modulesForPath } from "../../../../../i18n/routeModules";
@@ -68,6 +73,13 @@ const buildRows = (overrides: Partial<Record<RetentionRow["key"], Partial<Retent
       period: { unit: "days", value: 60 },
       automaticDeletion: "no",
       lastCleanup: { ranAt: "2026-10-02T03:00:00Z", deletedCount: 5, status: "capped" },
+      source: "app",
+    },
+    {
+      key: "ai_gateway_raw_prompts",
+      period: null,
+      automaticDeletion: "no",
+      lastCleanup: null,
       source: "app",
     },
     {
@@ -147,11 +159,38 @@ beforeEach(() => {
   mockSaveCopilot.mockResolvedValue({});
 });
 
+describe("DataRetention locked copy note", () => {
+  it("says removed records stay in the locked bucket and links the guide", async () => {
+    mockGetDataRetention.mockResolvedValue({
+      rows: buildRows(),
+      auditPrunedThrough: null,
+      lockedCopy: true,
+    });
+    renderWithProviders(<DataRetention />);
+    expect(await screen.findByTestId("retention-locked-copy")).toHaveTextContent(
+      "Removed AI Gateway logs and audit records stay in your locked bucket. Cleanup waits for the copy.",
+    );
+    fireEvent.click(screen.getByText("Learn more"));
+    expect(mockOpenGuide).toHaveBeenCalledWith("ai-gateway/locked-log-copy");
+  });
+
+  it("is not shown when the copy is off", async () => {
+    mockGetDataRetention.mockResolvedValue({
+      rows: buildRows(),
+      auditPrunedThrough: null,
+      lockedCopy: false,
+    });
+    renderWithProviders(<DataRetention />);
+    await waitFor(() => expect(screen.getAllByTestId(/^retention-row-/)).toHaveLength(11));
+    expect(screen.queryByTestId("retention-locked-copy")).not.toBeInTheDocument();
+  });
+});
+
 describe("DataRetention table", () => {
-  it("renders ten rows from the response", async () => {
+  it("renders eleven rows from the response", async () => {
     respond(buildRows());
     renderWithProviders(<DataRetention />);
-    await waitFor(() => expect(screen.getAllByTestId(/^retention-row-/)).toHaveLength(10));
+    await waitFor(() => expect(screen.getAllByTestId(/^retention-row-/)).toHaveLength(11));
     expect(screen.getByText("Audit records")).toBeInTheDocument();
     expect(screen.getByText("Server logs")).toBeInTheDocument();
   });
@@ -501,13 +540,17 @@ describe("Edit retention modal", () => {
 
   it("confirms before turning on automatic deletion, then sends only the toggle", async () => {
     await open("ai_gateway_spend_logs");
+    expect(
+      screen.getByText("This setting applies to guardrail logs, spend logs and original prompts."),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("switch"));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(
       await screen.findByText(
-        // Automatic deletion covers both log types, so both periods are named:
-        // the guardrail row's current 90 days and the spend row's 60 days.
+        // Automatic deletion covers guardrail logs, spend logs and original prompts.
+        // The originals have no period here, so the text names the guardrail row's
+        // current 90 days and the spend row's 60 days.
         "Guardrail logs older than 90 days and spend logs older than 60 days will be deleted permanently every day. Deleted logs cannot be restored.",
       ),
     ).toBeInTheDocument();
@@ -649,5 +692,117 @@ describe("Edit retention modal", () => {
     await waitFor(() =>
       expect(mockUpdateFileOrg).toHaveBeenCalledWith({ default_retention_policy: "3_years" }),
     );
+  });
+});
+
+describe("Original prompt retention", () => {
+  const edit = async (overrides = {}, key = "ai_gateway_raw_prompts") => {
+    respond(buildRows(overrides));
+    renderWithProviders(<DataRetention />);
+    fireEvent.click(await screen.findByTestId(`retention-edit-${key}`));
+  };
+  const days = () => screen.getByLabelText(/Keep for \(days\)/);
+  const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+  it("is kept indefinitely by default", async () => {
+    respond(buildRows());
+    renderWithProviders(<DataRetention />);
+    const row = await screen.findByTestId("retention-row-ai_gateway_raw_prompts");
+    expect(within(row).getByText("Original prompts")).toBeInTheDocument();
+    expect(within(row).getByText("Indefinitely")).toBeInTheDocument();
+  });
+
+  it.each(["0", "3651", "1.5"])("refuses %s days", async (value) => {
+    await edit();
+    fireEvent.change(days(), { target: { value } });
+    save();
+    expect(await screen.findByText(/Enter a/)).toBeInTheDocument();
+    expect(mockUpdateGateway).not.toHaveBeenCalled();
+  });
+
+  it("saves a period without a confirmation while automatic deletion is off", async () => {
+    await edit();
+    fireEvent.change(days(), { target: { value: "30" } });
+    save();
+    await waitFor(() =>
+      expect(mockUpdateGateway).toHaveBeenCalledWith({ raw_prompt_retention_days: 30 }),
+    );
+  });
+
+  it("returns to indefinitely with an empty field", async () => {
+    await edit({ ai_gateway_raw_prompts: { period: { unit: "days", value: 30 } } });
+    fireEvent.change(days(), { target: { value: "" } });
+    save();
+    await waitFor(() =>
+      expect(mockUpdateGateway).toHaveBeenCalledWith({ raw_prompt_retention_days: null }),
+    );
+  });
+
+  it("confirms a shorter period while automatic deletion is on", async () => {
+    await edit({ ai_gateway_guardrail_logs: { automaticDeletion: "yes" } });
+    fireEvent.change(days(), { target: { value: "30" } });
+    save();
+    expect(
+      await screen.findByText(
+        "Original prompts older than 30 days will be deleted permanently every day. Deleted prompts cannot be restored.",
+      ),
+    ).toBeInTheDocument();
+    expect(mockUpdateGateway).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Delete records" }));
+    await waitFor(() =>
+      expect(mockUpdateGateway).toHaveBeenCalledWith({ raw_prompt_retention_days: 30 }),
+    );
+  });
+
+  it("says 1 day, not 1 days", async () => {
+    await edit({ ai_gateway_guardrail_logs: { automaticDeletion: "yes" } });
+    fireEvent.change(days(), { target: { value: "1" } });
+    save();
+    expect(
+      await screen.findByText(
+        "Original prompts older than 1 day will be deleted permanently every day. Deleted prompts cannot be restored.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("confirms turning automatic deletion on, naming every period", async () => {
+    await edit({ ai_gateway_raw_prompts: { period: { unit: "days", value: 45 } } });
+    fireEvent.click(screen.getByRole("switch", { name: "Delete automatically" }));
+    save();
+    expect(
+      await screen.findByText("Original prompts older than 45 days are deleted too."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Guardrail logs older than 90 days/)).toBeInTheDocument();
+  });
+
+  it("names the original prompts when a log period turns deletion on", async () => {
+    await edit(
+      { ai_gateway_raw_prompts: { period: { unit: "days", value: 45 } } },
+      "ai_gateway_spend_logs",
+    );
+    fireEvent.click(screen.getByRole("switch", { name: "Delete automatically" }));
+    save();
+    expect(
+      await screen.findByText("Original prompts older than 45 days are deleted too."),
+    ).toBeInTheDocument();
+  });
+
+  it("has its texts in German, French and Spanish on the settings route", async () => {
+    const modules = await Promise.all(
+      modulesForPath("/settings/data-retention").map(
+        (name) => import(`../../../../../i18n/modules/${name}.ts`),
+      ),
+    );
+    const { title, description } = ROW_TITLES.ai_gateway_raw_prompts;
+    const texts = [
+      title,
+      description as string,
+      "Delete automatically",
+      "Original prompts older than {period} will be deleted permanently every day. Deleted prompts cannot be restored.",
+    ];
+    for (const lang of LANGS) {
+      const dictionary = Object.assign({}, ...modules.map((module) => module[lang]));
+      expect(texts.filter((text) => !dictionary[text])).toEqual([]);
+    }
   });
 });

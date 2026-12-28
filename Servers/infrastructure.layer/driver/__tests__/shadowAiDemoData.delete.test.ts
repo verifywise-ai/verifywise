@@ -18,16 +18,23 @@ beforeEach(() => {
 });
 
 describe("deleteShadowAiDemoData", () => {
-  it("deletes demo data but keeps the organization's saved Shadow AI settings", async () => {
+  it("deletes only seeded rows, never a whole table of the organization", async () => {
     await deleteShadowAiDemoData(7, {} as any);
 
-    const deletes = mockQuery.mock.calls
+    const statements = mockQuery.mock.calls
       .map((call) => String(call[0]))
-      .filter((sql) => sql.startsWith("DELETE FROM"));
-    expect(deletes).toContain(
-      "DELETE FROM shadow_ai_events WHERE organization_id = :organizationId",
-    );
-    expect(deletes.some((sql) => sql.includes("shadow_ai_settings"))).toBe(false);
+      .filter((sql) => !sql.includes("to_regclass"));
+    const deletes = statements.filter((sql) => sql.startsWith("DELETE FROM"));
+    expect(deletes.length).toBeGreaterThan(0);
+    for (const sql of statements) expect(sql).toContain("organization_id = :organizationId");
+    // Never written by the seeder, so never deleted
+    for (const table of ["settings", "api_keys", "syslog_config", "rule_notifications"]) {
+      expect(deletes.some((sql) => sql.startsWith(`DELETE FROM shadow_ai_${table}`))).toBe(false);
+    }
+    // No table is emptied for the whole organization
+    for (const sql of deletes) {
+      expect(sql).not.toMatch(/WHERE organization_id = :organizationId\s*$/);
+    }
   });
 
   it("does nothing when the Shadow AI tables do not exist", async () => {

@@ -9,7 +9,7 @@ import type {
   CopilotUsagePurposes,
 } from "../../../../application/repository/copilotUsage.repository";
 import {
-  ADMIN_TOKEN,
+  ADMIN_SESSION,
   fakeCopilotUsageApi,
   GROUP_A,
   GROUP_B,
@@ -69,7 +69,7 @@ function mount(state: Partial<CopilotUsagePurposes> = {}, routes = {}, canOpenSe
   const calls = fakeCopilotUsageApi({ "GET /purposes": () => current, ...routes });
   renderWithProviders(<CopilotPurposes canOpenSettings={canOpenSettings} />, {
     route: "/shadow-ai/copilot?tab=purposes",
-    preloadedAuth: { authToken: ADMIN_TOKEN },
+    preloadedAuth: { session: ADMIN_SESSION },
   });
   return { current, writes: () => calls.filter(({ route }) => !route.startsWith("GET")) };
 }

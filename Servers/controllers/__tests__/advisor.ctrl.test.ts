@@ -679,7 +679,7 @@ describe("advisor.ctrl", () => {
 
       // clearSession returns no count, so the handler reports -1 rather than 0 -
       // 0 would read as "nothing was deleted", which is a different outcome.
-      expect(mockClearSession).toHaveBeenCalledWith(1, "advisor", "sess-1");
+      expect(mockClearSession).toHaveBeenCalledWith(1, "advisor", 1, "sess-1");
       expect(mockClearUserMemory).not.toHaveBeenCalled();
       expect(res.json).toHaveBeenCalledWith({
         message: "OK",

@@ -3,6 +3,7 @@ import { Box, Stack, Typography } from "@mui/material";
 import {
   copilotUsageErrorMessage,
   startCopilotUsageSignIn,
+  type CopilotUsageAppRegistration,
   type CopilotUsageConnection,
 } from "../../../../application/repository/copilotUsage.repository";
 import {
@@ -51,9 +52,12 @@ function statusMessage({ status, status_reason: reason }: CopilotUsageConnection
 
 export function ConnectionSection({
   connection,
+  registrationSource,
   onAction,
 }: {
   connection: CopilotUsageConnection;
+  /** `none`: no Microsoft app to sign in with yet. Unknown: not blocked. */
+  registrationSource?: CopilotUsageAppRegistration["source"];
   /** Called when the Admin starts to connect, check or disconnect. */
   onAction: () => void;
 }) {
@@ -140,6 +144,7 @@ export function ConnectionSection({
       ].filter(([, value]) => value)
     : [];
   const canConnect = status === "not_connected" || status === "needs_attention";
+  const noApp = registrationSource === "none";
   const canCheck = Boolean(tenantId) && (status === "pending" || status === "needs_attention");
 
   return (
@@ -226,7 +231,7 @@ export function ConnectionSection({
               testId="button-copilot-connect"
               onClick={handleConnect}
               loading={connecting}
-              isDisabled={busy || !(confirmedAt || ticked)}
+              isDisabled={busy || noApp || !(confirmedAt || ticked)}
             />
           )}
           {tenantId && (
@@ -244,6 +249,8 @@ export function ConnectionSection({
           )}
         </Stack>
       )}
+
+      {canConnect && noApp && <Note>{t("Add an app registration first")}</Note>}
 
       {disconnected && !tenantId && (
         <Stack sx={{ gap: "4px", alignItems: "flex-start" }}>

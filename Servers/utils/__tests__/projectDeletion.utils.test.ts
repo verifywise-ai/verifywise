@@ -83,8 +83,11 @@ describe("deleteProjectWithSideEffects", () => {
     expect(bulkArchive).not.toHaveBeenCalled();
     expect(lockLinks).not.toHaveBeenCalled();
     expect(lock).toHaveBeenCalledWith(111, 5, tx);
-    expect(withdraw).toHaveBeenCalledWith(900, 5, tx, { releaseUseCase: false });
-    expect(record).toHaveBeenCalledWith(111, 8, 5, tx);
+    expect(withdraw).toHaveBeenCalledWith(900, 5, tx, {
+      changedBy: 8,
+      releaseUseCase: false,
+    });
+    expect(record).toHaveBeenCalledWith(111, 8, 5, tx, false);
     expect(del).toHaveBeenCalledWith(111, 5, tx);
     expect(euGuard).toHaveBeenCalledWith(111, 5, tx);
     expect(order(lock)).toBeLessThan(order(euGuard));
@@ -138,10 +141,10 @@ describe("deleteProjectWithSideEffects", () => {
     expect(del).not.toHaveBeenCalled();
   });
 
-  it("records no history without a user", async () => {
+  it("records a deletion without a user as the system's", async () => {
     await deleteProjectWithSideEffects(111, 5, tx, {});
 
-    expect(record).not.toHaveBeenCalled();
+    expect(record).toHaveBeenCalledWith(111, null, 5, tx, true);
   });
 
   it("archives the risks linked only here after the lock and before the delete", async () => {

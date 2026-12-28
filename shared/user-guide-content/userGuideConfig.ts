@@ -218,8 +218,8 @@ export const collections: Collection[] = [
       {
         id: 'agent-discovery',
         title: 'AI agents',
-        description: 'Discover and manage service accounts, technical users, and system identities across connected source systems.',
-        keywords: ['agent', 'ai agents', 'discovery', 'service account', 'identity', 'technical user', 'non-human', 'permissions', 'owners'],
+        description: 'Discover and manage service accounts, technical users, and system identities across connected source systems, and review the skills your agents use.',
+        keywords: ['agent', 'ai agents', 'discovery', 'service account', 'identity', 'technical user', 'non-human', 'permissions', 'owners', 'skill', 'skills', 'skill.md', 'approve', 'version'],
       },
       {
         id: 'project-overview',
@@ -676,7 +676,7 @@ export const collections: Collection[] = [
     title: 'AI Gateway',
     description: 'Route, monitor, and protect LLM requests through a unified gateway with cost tracking and guardrails.',
     icon: 'Router',
-    articleCount: 17,
+    articleCount: 20,
     articles: [
       {
         id: 'getting-started',
@@ -719,13 +719,25 @@ export const collections: Collection[] = [
         id: 'virtual-keys',
         title: 'Virtual keys',
         description: 'Generate API keys for developers to access the gateway with any OpenAI-compatible SDK.',
-        keywords: ['virtual key', 'api key', 'developer', 'sdk', 'openai', 'bearer', 'budget', 'rate limit', 'revoke'],
+        keywords: ['virtual key', 'api key', 'developer', 'sdk', 'openai', 'anthropic', 'claude code', 'messages api', 'bearer', 'budget', 'rate limit', 'revoke'],
       },
       {
         id: 'logs',
         title: 'Logs',
         description: 'View, filter, and inspect every request that flows through the AI Gateway.',
         keywords: ['logs', 'request', 'response', 'audit', 'filter', 'search', 'status', 'error', 'auto-refresh', 'conversation'],
+      },
+      {
+        id: 'locked-log-copy',
+        title: 'Locked copy of your logs',
+        description: 'Copy sealed logs and the audit ledger every night to a locked bucket you own, read the status and verify the copy.',
+        keywords: ['worm', 'locked', 'bucket', 'object lock', 'bucket lock', 'retention', 'gcs', 's3', 'helm', 'log export', 'verify', 'seal', 'immutable'],
+      },
+      {
+        id: 'siem-export',
+        title: 'Send audit events to your SIEM',
+        description: 'Stream audit ledger, gateway and Agent Control events to your SIEM as JSON lines or OTLP, and read the export status.',
+        keywords: ['siem', 'splunk', 'datadog', 'chronicle', 'otlp', 'opentelemetry', 'audit', 'export', 'logs', 'cloud logging', 'pub/sub', 'helm', 'stream'],
       },
       // Prompts is hidden in the app behind the SHOW_AI_GATEWAY_PROMPTS flag
       // (Clients/src/application/config/featureFlags.ts). This shared package
@@ -785,6 +797,14 @@ export const collections: Collection[] = [
         keywords: ['mcp', 'agent', 'key', 'api key', 'sk-mcp', 'acl', 'rate limit', 'revoke', 'allowed tools', 'blocked tools'],
       },
       {
+        id: 'mcp-tool-roles',
+        title: 'MCP tool roles',
+        navTitle: 'Tool roles',
+        navGroup: 'Agent Control',
+        description: 'Group tools into reusable roles with a risk ceiling and give them to agent keys.',
+        keywords: ['mcp', 'tool role', 'roles', 'risk ceiling', 'agent key', 'argument check', 'schema', 'tool name', 'prefix', 'slug'],
+      },
+      {
         id: 'mcp-audit',
         title: 'MCP audit log',
         navTitle: 'Audit log',
@@ -823,7 +843,7 @@ export const collections: Collection[] = [
     description: 'Build on VerifyWise. The guide covers Agent Control (connect any terminal agent and govern its tool calls) and the platform REST API for reading and writing your governance data. More developer topics are coming.',
     icon: 'Plug',
     tab: 'developers',
-    articleCount: 14,
+    articleCount: 15,
     articles: [
       {
         id: 'overview',
@@ -860,6 +880,13 @@ export const collections: Collection[] = [
         navGroup: 'Agent Control',
         description: 'Govern the tool calls of LangChain, CrewAI, Microsoft Agent Framework or plain Python agents with the Python package.',
         keywords: ['developer', 'python', 'sdk', 'package', 'pip', 'langchain', 'crewai', 'agent framework', 'microsoft', 'middleware', 'decorator', 'governed', 'integration'],
+      },
+      {
+        id: 'connect-google-adk',
+        title: 'Connect Google ADK agents',
+        navGroup: 'Agent Control',
+        description: 'Govern the function tools, MCP tools and model calls of agents built with the Google Agent Development Kit.',
+        keywords: ['developer', 'python', 'google', 'adk', 'agent development kit', 'agent engine', 'agent runtime', 'vertex', 'gemini', 'mcptoolset', 'litellm', 'toolcontext', 'governed', 'integration'],
       },
       {
         id: 'governing-tool-calls',
@@ -971,7 +998,7 @@ export const collections: Collection[] = [
         id: 'organization-settings',
         title: 'Organization settings',
         description: 'Set your organization name and branding, and connect an MCP client.',
-        keywords: ['organization', 'settings', 'name', 'logo', 'branding', 'mcp', 'claude code', 'api token'],
+        keywords: ['organization', 'settings', 'name', 'logo', 'branding', 'mcp', 'claude code', 'api token', 'features', 'second person', 'skill approval'],
       },
       {
         id: 'user-management',

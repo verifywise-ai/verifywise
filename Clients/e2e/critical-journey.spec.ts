@@ -10,56 +10,34 @@ test.describe("Critical end-to-end journey", () => {
     const riskTitle = `E2E Critical Risk ${Date.now()}`;
     const taskTitle = `E2E Critical Task ${Date.now()}`;
 
-    // --- Create the project risk via the authenticated browser context ---
-    const setupData = await page.evaluate(async (name) => {
-      const raw = localStorage.getItem("persist:root");
-      if (!raw) throw new Error("No persist:root in localStorage");
-      const auth = JSON.parse(JSON.parse(raw).auth);
-      const token: string = auth.authToken;
+    // --- Create the project risk via the cookie-authenticated API context ---
+    const sessionRes = await page.request.get("/api/v1/auth/session");
+    expect(sessionRes.ok()).toBeTruthy();
+    const userId = (await sessionRes.json()).data.id as number;
+    const csrfToken = (await page.context().cookies()).find((c) => c.name === "csrfToken")?.value;
 
-      const payload = JSON.parse(atob(token.split(".")[1]));
-      const userId: number = payload.id;
-
-      const res = await fetch("/api/projects", {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const body = await res.json();
-      const projects = body?.data?.projects ?? body?.data ?? [];
-      const project = projects.find((p: { project_title: string }) => p.project_title === name);
-      if (!project) throw new Error(`Project "${name}" not found via API`);
-      return { token, userId, projectId: project.id as number };
-    }, projectName);
-
-    const riskResponse = await page.evaluate(
-      ({ riskName, token, userId, projectId: pid }) =>
-        fetch("/api/projectRisks", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            risk_name: riskName,
-            risk_owner: userId,
-            risk_description: "E2E critical journey risk for deadline testing",
-            ai_lifecycle_phase: "Problem definition & planning",
-            risk_category: ["Strategic risk"],
-            impact: "High potential impact on fairness and transparency",
-            projects: [pid],
-          }),
-        }).then((r) => {
-          if (!r.ok) throw new Error(`Risk creation failed: ${r.status}`);
-          return r.json();
-        }),
-      {
-        riskName: riskTitle,
-        token: setupData.token,
-        userId: setupData.userId,
-        projectId: setupData.projectId,
-      },
+    const projectsRes = await page.request.get("/api/projects");
+    const projectsBody = await projectsRes.json();
+    const projects = projectsBody?.data?.projects ?? projectsBody?.data ?? [];
+    const project = projects.find(
+      (p: { project_title: string }) => p.project_title === projectName,
     );
+    if (!project) throw new Error(`Project "${projectName}" not found via API`);
 
-    expect(riskResponse).toHaveProperty("data.id");
+    const riskRes = await page.request.post("/api/projectRisks", {
+      headers: csrfToken ? { "x-csrf-token": csrfToken } : undefined,
+      data: {
+        risk_name: riskTitle,
+        risk_owner: userId,
+        risk_description: "E2E critical journey risk for deadline testing",
+        ai_lifecycle_phase: "Problem definition & planning",
+        risk_category: ["Strategic risk"],
+        impact: "High potential impact on fairness and transparency",
+        projects: [project.id as number],
+      },
+    });
+    if (!riskRes.ok()) throw new Error(`Risk creation failed: ${riskRes.status()}`);
+    expect(await riskRes.json()).toHaveProperty("data.id");
 
     // --- Open Tasks and create a task due soon ---
     await page.goto("/tasks");

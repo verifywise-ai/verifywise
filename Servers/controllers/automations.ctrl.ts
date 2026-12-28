@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { AutomationActionParamsException } from "../utils/automation/teamsActionParams.utils";
+import { orgReportAutomationRefusal } from "../utils/automation/reporting.automation.utils";
 import {
   createAutomationQuery,
   deleteAutomationByIdQuery,
@@ -125,6 +126,12 @@ export const createAutomation = async (req: Request, res: Response) => {
 
   const transaction = await sequelize.transaction();
   try {
+    const refusal = await orgReportAutomationRefusal(req.role!, req.organizationId!, { params });
+    if (refusal) {
+      await transaction.rollback();
+      return res.status(400).json(paramsValidationError(req.t!(refusal)));
+    }
+
     const automation = await createAutomationQuery(
       { name, trigger_id: triggerId, params },
       actions,
@@ -151,9 +158,10 @@ export const updateAutomation = async (req: Request, res: Response) => {
     return res.status(400).json(STATUS_CODE[400]({ message: req.t!("Invalid automation ID") }));
   }
 
-  let params: Record<string, unknown>;
+  // A partial update (the on/off switch) sends no params: keep the saved ones.
+  let params: Record<string, unknown> | undefined;
   try {
-    params = parseAutomationParams(req.body.params);
+    if (req.body.params != null) params = parseAutomationParams(req.body.params);
   } catch {
     return res.status(400).json(paramsValidationError(req.t!("params must be valid JSON")));
   }
@@ -161,6 +169,12 @@ export const updateAutomation = async (req: Request, res: Response) => {
   const transaction = await sequelize.transaction();
   try {
     const actions = req.body.actions as Partial<ITenantAutomationAction>[];
+    const write = { id, params, actions };
+    const refusal = await orgReportAutomationRefusal(req.role!, req.organizationId!, write);
+    if (refusal) {
+      await transaction.rollback();
+      return res.status(400).json(paramsValidationError(req.t!(refusal)));
+    }
 
     const automation = await updateAutomationByIdQuery(
       id,

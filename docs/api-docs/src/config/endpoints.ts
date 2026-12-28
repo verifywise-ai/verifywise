@@ -1633,6 +1633,7 @@ export const aiTrustIndexEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 403, description: "Access denied (needs vendor.edit)" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Ai Trust Index",
@@ -1644,6 +1645,7 @@ export const aiTrustIndexEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 403, description: "Access denied (needs vendor.edit)" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Ai Trust Index",
@@ -1655,6 +1657,7 @@ export const aiTrustIndexEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 403, description: "Access denied (needs vendor.edit)" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Ai Trust Index",
@@ -1705,6 +1708,7 @@ export const approvalWorkflowEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 201, description: "Created successfully" },
+      { status: 400, description: "Step approvers must be members of this organization" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - insufficient role" },
       { status: 500, description: "Internal server error" },
@@ -1737,6 +1741,7 @@ export const approvalWorkflowEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "Step approvers must be members of this organization" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - insufficient role" },
       { status: 500, description: "Internal server error" },
@@ -1767,7 +1772,10 @@ export const approvalWorkflowEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 201, description: "Created successfully" },
+      { status: 400, description: "Validation error, or an entity_type that cannot be requested here (policy, ai_action); entity_id is not a positive integer, the workflow entity type does not match entity_type, or the record has its own approval workflow and another one was named" },
       { status: 401, description: "Unauthorized" },
+      { status: 403, description: "No edit right on the record, or the record is not in the organization" },
+      { status: 404, description: "Workflow not found or deleted" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Approval Workflows",
@@ -1814,6 +1822,7 @@ export const approvalWorkflowEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/approval-requests/{id}',
     summary: "Get Approval Request By Id",
+    description: "Readable by the requester, a step approver or escalation user, and by roles with approvalRequest.admin.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
@@ -1821,6 +1830,7 @@ export const approvalWorkflowEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
+      { status: 404, description: "Request not found, or the caller may not read it" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Approval Workflows",
@@ -1836,6 +1846,7 @@ export const approvalWorkflowEndpoints: Endpoint[] = [
     responses: [
       { status: 201, description: "Created successfully" },
       { status: 401, description: "Unauthorized" },
+      { status: 409, description: "The request copies an AI action, which is approved on its own card" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Approval Workflows",
@@ -1851,6 +1862,7 @@ export const approvalWorkflowEndpoints: Endpoint[] = [
     responses: [
       { status: 201, description: "Created successfully" },
       { status: 401, description: "Unauthorized" },
+      { status: 409, description: "The AI action has already run" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Approval Workflows",
@@ -2031,6 +2043,13 @@ export const auditEndpoints: Endpoint[] = [
     summary: "Get Audit Ledger",
     description: "Requires role: Admin or SuperAdmin",
     requiresAuth: true,
+    parameters: [
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "Page size (default 50, max 200)" },
+      { name: 'offset', in: 'query', type: 'integer', required: false, description: "Number of rows to skip" },
+      { name: 'entity_type', in: 'query', type: 'string', required: false, description: "Filter by entity type" },
+      { name: 'entry_type', in: 'query', type: 'string', required: false, description: "Filter by ledger entry type" },
+      { name: 'user_name', in: 'query', type: 'string', required: false, description: "Filter entries by user first or last name across the whole ledger" },
+    ],
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
@@ -2062,6 +2081,7 @@ export const auditEndpoints: Endpoint[] = [
     parameters: [
       { name: 'entity_type', in: 'query', type: 'string', required: false, description: "Only entries for this entity type" },
       { name: 'entry_type', in: 'query', type: 'string', required: false, description: "Only entries of this kind" },
+      { name: 'user_name', in: 'query', type: 'string', required: false, description: "Only entries of users whose first or last name contains this text" },
     ],
     responses: [
       { status: 200, description: "CSV file attachment (audit-ledger-YYYY-MM-DD.csv)" },
@@ -2150,7 +2170,7 @@ export const automationEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 201, description: "Created successfully" },
-      { status: 400, description: "Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)" },
+      { status: 400, description: "Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`); Organization-level report automations require the Admin role" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -2233,14 +2253,14 @@ export const automationEndpoints: Endpoint[] = [
     method: 'PUT',
     path: '/automations/{id}',
     summary: "Update Automation",
-    description: "A Send Teams message action (`send_teams_message`) takes `webhook_url`, a Teams Workflows webhook URL (https on logic.azure.com, api.powerplatform.com or logic.azure.us). It is stored encrypted and never returned. On update, an empty `webhook_url` keeps the saved one.",
+    description: "A Send Teams message action (`send_teams_message`) takes `webhook_url`, a Teams Workflows webhook URL (https on logic.azure.com, api.powerplatform.com or logic.azure.us). It is stored encrypted and never returned. On update, an empty `webhook_url` keeps the saved one. `params` left out or null keeps the saved trigger settings; an object replaces them.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
     ],
     responses: [
       { status: 200, description: "Success" },
-      { status: 400, description: "Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)" },
+      { status: 400, description: "Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`); Organization-level report automations require the Admin role, and the automation must have been created by an Admin" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -2431,6 +2451,7 @@ export const changeHistoryEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/task-change-history/{id}',
     summary: "Get Task Change History By Id",
+    description: "Returns an empty history for a task the caller cannot see (not its creator, an assignee or an Admin). After a task is permanently deleted, only an Admin still gets its history.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
@@ -2878,7 +2899,7 @@ export const demoDataEndpoints: Endpoint[] = [
     method: 'DELETE',
     path: '/autoDrivers',
     summary: "Delete Auto Driver",
-    description: "Requires role: Admin",
+    description: "Requires role: Admin. Removes what the demo data created; real Shadow AI data stays.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Deleted successfully" },
@@ -4825,6 +4846,7 @@ export const fileEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 201, description: "Created successfully" },
+      { status: 400, description: "Invalid file or approval workflow ID, or the workflow was deleted" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - insufficient role" },
       { status: 500, description: "Internal server error" },
@@ -4939,6 +4961,7 @@ export const fileEndpoints: Endpoint[] = [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - insufficient role" },
+      { status: 409, description: "review_status is controlled by the approval workflow of the file or by a request for it" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Files",
@@ -5277,7 +5300,7 @@ export const frameworkEndpoints: Endpoint[] = [
     description: "Returns the framework metadata (id, key, framework_type, display_name, entity_types, hierarchy_type, adoption_levels) and the full structure tree with the project's implementation rows. Level 2 rows carry adoption_level (0-5 or null; always null unless adoption_levels is true). Generic endpoint for the bundled frameworks declared in Servers/structures.",
     requiresAuth: true,
     parameters: [
-      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28, 30 and 31)" },
       { name: 'projectId', in: 'path', type: 'integer', required: true, description: "Project (use case) id, or the organizational project id" },
     ],
     responses: [
@@ -5295,7 +5318,7 @@ export const frameworkEndpoints: Endpoint[] = [
     description: "Returns status counts for the framework's implementation rows in the given project.",
     requiresAuth: true,
     parameters: [
-      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28, 30 and 31)" },
       { name: 'projectFrameworkId', in: 'path', type: 'integer', required: true, description: "projects_frameworks row id linking the framework to the project" },
     ],
     responses: [
@@ -5313,7 +5336,7 @@ export const frameworkEndpoints: Endpoint[] = [
     description: "Returns the implementation row with its struct fields (title, summary, questions, evidence_examples), the ids of its linked risks (risks) and related_requirements: the requirements of other frameworks it relates to, as { group, items: [{ framework, code, title, strength (direct or partial), rationale }] }, written for the requirement's level 1 group. related_requirements is null for frameworks without mappings (today only OSFI E-23, id 26, has them).",
     requiresAuth: true,
     parameters: [
-      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28, 30 and 31)" },
       { name: 'level', in: 'path', type: 'string', required: true, description: "Implementation level: l2 (two-level frameworks) or l3 (leaf level of three-level frameworks)" },
       { name: 'id', in: 'path', type: 'integer', required: true, description: "Implementation row id" },
     ],
@@ -5332,7 +5355,7 @@ export const frameworkEndpoints: Endpoint[] = [
     description: "Multipart form. Fields: status, implementation_description, owner, reviewer, approver, due_date, auditor_feedback, adoption_level, risksMitigated (JSON array), risksDelete (JSON array), delete (JSON array of file ids to detach), user_id; attach evidence as file parts. adoption_level (0-5, empty to clear) is accepted only on level l2 of a framework with adoption levels (Saudi NAII, id 30); anywhere else, or outside 0-5, it is a 400.",
     requiresAuth: true,
     parameters: [
-      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28, 30 and 31)" },
       { name: 'level', in: 'path', type: 'string', required: true, description: "Implementation level: l2 (two-level frameworks) or l3 (leaf level of three-level frameworks)" },
       { name: 'id', in: 'path', type: 'integer', required: true, description: "Implementation row id" },
     ],
@@ -5365,7 +5388,7 @@ export const frameworkEndpoints: Endpoint[] = [
     description: "Returns the risks linked to one implementation row.",
     requiresAuth: true,
     parameters: [
-      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28 and 30)" },
+      { name: 'frameworkId', in: 'path', type: 'integer', required: true, description: "Framework id (the bundled frameworks use ids 5-28, 30 and 31)" },
       { name: 'level', in: 'path', type: 'string', required: true, description: "Implementation level: l2 (two-level frameworks) or l3 (leaf level of three-level frameworks)" },
       { name: 'id', in: 'path', type: 'integer', required: true, description: "Implementation row id" },
     ],
@@ -5424,6 +5447,7 @@ export const friaEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 201, description: "Created successfully" },
+      { status: 400, description: "The linked risk was not found in this organization, or the caller cannot see it" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - insufficient role" },
       { status: 500, description: "Internal server error" },
@@ -5442,6 +5466,7 @@ export const friaEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "The linked risk was not found in this organization, or the caller cannot see it" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - insufficient role" },
       { status: 500, description: "Internal server error" },
@@ -5493,6 +5518,7 @@ export const friaEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 201, description: "Created successfully" },
+      { status: 400, description: "The model was not found in this organization" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - insufficient role" },
       { status: 500, description: "Internal server error" },
@@ -7969,6 +7995,7 @@ export const mrmEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Mrm",
@@ -7980,6 +8007,7 @@ export const mrmEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Mrm",
@@ -8013,6 +8041,7 @@ export const mrmEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Mrm",
@@ -8024,6 +8053,7 @@ export const mrmEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Mrm",
@@ -8046,6 +8076,7 @@ export const mrmEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Mrm",
@@ -8109,6 +8140,7 @@ export const mrmEndpoints: Endpoint[] = [
     method: 'POST',
     path: '/mrm/models/{modelId}/thresholds',
     summary: "Create Threshold",
+    description: "op: gte is a floor (breach below value_num), lte a ceiling (breach above it), gt breaches above value_num and lt below it.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -8120,6 +8152,7 @@ export const mrmEndpoints: Endpoint[] = [
     method: 'PATCH',
     path: '/mrm/thresholds/{id}',
     summary: "Update Threshold",
+    description: "op: gte is a floor (breach below value_num), lte a ceiling (breach above it), gt breaches above value_num and lt below it.",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -8553,7 +8586,14 @@ export const notificationEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/notifications',
     summary: "Get Notifications",
+    description: "Legacy list: a plain array, newest first. Use GET /v1/notifications for pages with a total.",
     requiresAuth: true,
+    parameters: [
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "Number of notifications to return (default 50, max 1000)" },
+      { name: 'offset', in: 'query', type: 'integer', required: false, description: "Number of rows to skip" },
+      { name: 'is_read', in: 'query', type: 'boolean', required: false, description: "Filter by read state" },
+      { name: 'type', in: 'query', type: 'string', required: false, description: "Filter by notification type" },
+    ],
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
@@ -8626,6 +8666,24 @@ export const notificationEndpoints: Endpoint[] = [
       { status: 500, description: "Internal server error" },
     ],
     tag: "Notifications",
+  },
+  {
+    method: 'GET',
+    path: '/v1/notifications',
+    summary: "Get one page of notifications",
+    description: "One page of the signed-in user's notifications with the total, newest first.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "Page size (default 50, max 100)" },
+      { name: 'offset', in: 'query', type: 'integer', required: false, description: "Number of rows to skip" },
+      { name: 'is_read', in: 'query', type: 'boolean', required: false, description: "Filter by read state" },
+      { name: 'type', in: 'query', type: 'string', required: false, description: "Filter by notification type" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Notifications",
   },
 ];
 
@@ -9113,6 +9171,7 @@ export const postMarketMonitoringEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 201, description: "Created successfully" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -9128,6 +9187,7 @@ export const postMarketMonitoringEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -9359,6 +9419,7 @@ export const postMarketMonitoringEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 201, description: "Created successfully" },
+      { status: 400, description: "User must be a member of this organization" },
       { status: 401, description: "Unauthorized" },
       { status: 500, description: "Internal server error" },
     ],
@@ -9841,6 +9902,7 @@ export const readinessEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 403, description: "Access denied (needs framework.edit)" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Readiness",
@@ -9852,6 +9914,7 @@ export const readinessEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 403, description: "Access denied (needs framework.edit)" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Readiness",
@@ -10193,6 +10256,7 @@ export const reportingtemplatesEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "supported_scopes must be a list of 'project' and 'organization'" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Reporting/Templates",
@@ -10216,6 +10280,7 @@ export const reportingtemplatesEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "supported_scopes must be a list of 'project' and 'organization'" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Reporting/Templates",
@@ -10644,6 +10709,8 @@ export const roleEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "Unknown permission key, or allowed is not a boolean" },
+      { status: 403, description: "Turns on a permission the caller does not have" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Roles",
@@ -10818,6 +10885,7 @@ export const shadowAiEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Requires the organization.admin permission" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Shadow AI",
@@ -10833,6 +10901,7 @@ export const shadowAiEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Requires the organization.admin permission" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Shadow AI",
@@ -10845,6 +10914,7 @@ export const shadowAiEndpoints: Endpoint[] = [
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Requires the organization.admin permission" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Shadow AI",
@@ -10865,6 +10935,7 @@ export const shadowAiEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/shadow-ai/tools/{id}',
     summary: "Get Tool By Id",
+    description: "top_users is empty unless the caller has the organization.admin permission",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
@@ -10965,6 +11036,7 @@ export const shadowAiEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/shadow-ai/rules/alert-history',
     summary: "Get Alert History",
+    description: "trigger_data names no user unless the caller has the organization.admin permission",
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
@@ -11132,6 +11204,7 @@ export const shareLinkEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/shares/{resourceType}/{resourceId}',
     summary: "Get Share Links For Resource",
+    description: "share_token and shareable_url are returned only to the creator of the link or with the organization.admin permission",
     requiresAuth: true,
     parameters: [
       { name: 'resourceType', in: 'path', type: 'string', required: true, description: "The resourceType" },
@@ -11202,17 +11275,6 @@ export const ssoConfigEndpoints: Endpoint[] = [
   },
   {
     method: 'GET',
-    path: '/ssoConfig/orgs',
-    summary: "List S S O Orgs",
-    requiresAuth: false,
-    responses: [
-      { status: 200, description: "Success" },
-      { status: 500, description: "Internal server error" },
-    ],
-    tag: "SSO Config",
-  },
-  {
-    method: 'GET',
     path: '/ssoConfig',
     summary: "Get S S O Config",
     description: "Requires role: Admin",
@@ -11231,6 +11293,8 @@ export const ssoConfigEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "Invalid configuration, or the client secret must be entered again because the tenant ID, client ID or cloud environment changed" },
+      { status: 403, description: "OIDC: a mapped or default role has permissions the caller does not have. AzureAD: setting the tenant ID, client ID or cloud environment needs every Admin permission" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "SSO Config",
@@ -11253,6 +11317,83 @@ export const ssoConfigEndpoints: Endpoint[] = [
     summary: "Disable S S O",
     description: "Requires role: Admin",
     requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'GET',
+    path: '/ssoConfig/domains',
+    summary: "List Sso Domains",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'POST',
+    path: '/ssoConfig/domains',
+    summary: "Add Sso Domain",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'POST',
+    path: '/ssoConfig/domains/{id}/verify',
+    summary: "Verify Sso Domain Handler",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'DELETE',
+    path: '/ssoConfig/domains/{id}',
+    summary: "Delete Sso Domain",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'GET',
+    path: '/ssoConfig/login-mode',
+    summary: "Get S S O Login Mode",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'POST',
+    path: '/ssoConfig/discover',
+    summary: "Discover S S O",
+    requiresAuth: false,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "SSO Config",
+  },
+  {
+    method: 'POST',
+    path: '/ssoConfig/send-options',
+    summary: "Send S S O Options",
+    requiresAuth: false,
     responses: [
       { status: 200, description: "Success" },
       { status: 500, description: "Internal server error" },
@@ -11490,6 +11631,7 @@ export const superAdminEndpoints: Endpoint[] = [
       { status: 400, description: "Unknown role, or no fields to update" },
       { status: 403, description: "A pure super admin, who has no organization role" },
       { status: 404, description: "No such user, or not a member of organizationId" },
+      { status: 409, description: "Another user already has this email address" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Super Admin",
@@ -11674,7 +11816,12 @@ export const systemEndpoints: Endpoint[] = [
     method: 'GET',
     path: '/logger/events',
     summary: "Get Events",
+    description: "Legacy list: a plain array, newest first, of at most 1000 events per request. Use GET /v1/event-logs for pages with a total and sorting.",
     requiresAuth: true,
+    parameters: [
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "Number of events to return (default and max 1000)" },
+      { name: 'offset', in: 'query', type: 'integer', required: false, description: "Number of rows to skip" },
+    ],
     responses: [
       { status: 200, description: "Success" },
       { status: 401, description: "Unauthorized" },
@@ -11741,6 +11888,24 @@ export const systemEndpoints: Endpoint[] = [
     ],
     tag: "System",
   },
+  {
+    method: 'GET',
+    path: '/v1/event-logs',
+    summary: "Get one page of event logs",
+    description: "One page of the organization's event logs with the total. The server sorts, so a sort covers every event; without one the newest come first.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "Page size (default 50, max 200)" },
+      { name: 'offset', in: 'query', type: 'integer', required: false, description: "Number of rows to skip" },
+      { name: 'sort_by', in: 'query', type: 'string', required: false, description: "Column to sort by; user sorts by the user's name" },
+      { name: 'sort_dir', in: 'query', type: 'string', required: false, description: "Sort direction" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: System",
+  },
 ];
 
 // Tasks endpoints
@@ -11794,7 +11959,9 @@ export const taskEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "Validation error, for example an unknown status" },
       { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Only the task creator or an Admin can set the status to Deleted" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Tasks",
@@ -12304,21 +12471,6 @@ export const userEndpoints: Endpoint[] = [
   },
   {
     method: 'GET',
-    path: '/users/{id}/calculate-progress',
-    summary: "Calculate user project progress",
-    description: "Computes completion metrics across all projects the user is a member of. Calculates subcontrol completion (status=\"Done\") and assessment question completion (has answer) per project and as aggregated totals.",
-    requiresAuth: true,
-    parameters: [
-      { name: 'id', in: 'path', type: 'integer', required: true, description: "User ID to calculate progress for" },
-    ],
-    responses: [
-      { status: 200, description: "Progress calculated" },
-      { status: 500, description: "Internal server error" },
-    ],
-    tag: "Users",
-  },
-  {
-    method: 'GET',
     path: '/users/{id}/profile-photo',
     summary: "Get profile photo",
     description: "Returns the profile photo binary content for the specified user. The response includes the raw file content and its MIME type.",
@@ -12472,6 +12624,7 @@ export const userEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "MFA is already enabled" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Users",
@@ -12483,6 +12636,7 @@ export const userEndpoints: Endpoint[] = [
     requiresAuth: true,
     responses: [
       { status: 200, description: "Success" },
+      { status: 400, description: "MFA is already enabled, enrollment was not started, or the code is wrong" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Users",
@@ -12508,6 +12662,345 @@ export const userEndpoints: Endpoint[] = [
       { status: 500, description: "Internal server error" },
     ],
     tag: "Users",
+  },
+];
+
+// v1: Agent skills endpoints
+export const v1AgentSkillsEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/agent-skills',
+    summary: "List agent skills",
+    description: "The skills the caller may see, by name, each as { id, name, owner, status, description, current_version, open_version, agent_count, retired_at, updated_at }. status is approved, in_review, draft or retired. open_version is the skill's draft or version in review, and null when there is none or the caller may not see it. Drafts are listed for their owner, their creator, agentDiscovery.admin and agentSkill.audit only. Retired skills are left out unless status is retired or agent is given.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'search', in: 'query', type: 'string', required: false, description: "Text in the name or description" },
+      { name: 'status', in: 'query', type: 'string', required: false, description: "Only skills in this state" },
+      { name: 'owner', in: 'query', type: 'integer', required: false, description: "User id of the owner" },
+      { name: 'agent', in: 'query', type: 'integer', required: false, description: "Id of an agent that uses the skill" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "Invalid filter" },
+      { status: 401, description: "Unauthorized" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Agent skills",
+  },
+  {
+    method: 'POST',
+    path: '/v1/agent-skills',
+    summary: "Create an agent skill",
+    description: "Creates a skill, owned by the caller, with version 1 as a draft. tools holds up to 100 names of up to 255 characters; blank ones and repeats are dropped. source_url takes http and https only. Needs agentSkill.write or agentDiscovery.admin. Returns the skill, as GET /v1/agent-skills/{id} does.",
+    requiresAuth: true,
+    requestBody: {
+      "name": "string (required)",
+      "description": "string (required)",
+      "content": "string (required)",
+      "source_url": "string (optional, nullable)",
+      "tools": "array (optional)",
+    },
+    responses: [
+      { status: 201, description: "Created" },
+      { status: 400, description: "A field error ({ message, errors: [{ field, message }] })" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Not allowed for the caller" },
+      { status: 409, description: "An approved or retired skill already uses the name" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Agent skills",
+  },
+  {
+    method: 'GET',
+    path: '/v1/agent-skills/{id}',
+    summary: "Get an agent skill",
+    description: "The skill as { id, name, owner, created_by, created_at, updated_at, current_version_id, retired_at, retired_by, versions, agents, allowed, approve_blocked_reason? }. People are { id, name } or null, agents are { id, display_name }. versions is newest first; each has id, version, status, description, content, source_url, tools, decided_by and decided_at. The skill's owner, its creator, agentDiscovery.admin and agentSkill.audit also get the draft or version in review, and revision, decision_note, created_by, created_at, updated_by, updated_at, submitted_by and submitted_at on each version; everyone else gets the approved versions only. allowed lists what the caller may do now: edit, submit, withdraw, discard, approve, send_back, new_version, rename, change_owner, set_agents, retire, restore, view_history. approve_blocked_reason is second_person when only the second approver setting stops the caller. 404 is the same for a hidden skill and a missing one.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The skill id" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "Invalid skill or version ID" },
+      { status: 401, description: "Unauthorized" },
+      { status: 404, description: "Skill or version not found, or not visible to the caller" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Agent skills",
+  },
+  {
+    method: 'PATCH',
+    path: '/v1/agent-skills/{id}',
+    summary: "Rename an agent skill or change its owner",
+    description: "Send name, owner_id or both. The owner or creator may rename until the first approval; after that, and for the owner, agentDiscovery.admin is needed. The new owner must be a member of the organization. A rename raises the revision of a version in review.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The skill id" },
+    ],
+    requestBody: {
+      "name": "string (optional)",
+      "owner_id": "integer (optional)",
+    },
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "A field error, or the owner is not a member" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Not allowed for the caller" },
+      { status: 404, description: "Skill or version not found, or not visible to the caller" },
+      { status: 409, description: "The skill is retired, or an approved or retired skill already uses the name" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Agent skills",
+  },
+  {
+    method: 'GET',
+    path: '/v1/agent-skills/{id}/history',
+    summary: "Get the change history of an agent skill",
+    description: "One page of changes, newest first, as { data, hasMore, total }. For the skill's owner, its creator, agentDiscovery.admin and agentSkill.audit; everyone else gets 404.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The skill id" },
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "Entries per page, up to 500 (default 100)" },
+      { name: 'offset', in: 'query', type: 'integer', required: false, description: "Entries to skip" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "Invalid skill or version ID" },
+      { status: 401, description: "Unauthorized" },
+      { status: 404, description: "Skill or version not found, or not visible to the caller" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Agent skills",
+  },
+  {
+    method: 'PUT',
+    path: '/v1/agent-skills/{id}/agents',
+    summary: "Set the agents that use a skill",
+    description: "Replaces the whole list. The skill needs an approved version and must not be retired. A record of what is in use: it changes nothing on the agents. For the skill's owner or creator with agentSkill.write, or agentDiscovery.admin.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The skill id" },
+    ],
+    requestBody: {
+      "agent_ids": "array (required)",
+    },
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "An id is not an agent of the organization" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Not allowed for the caller" },
+      { status: 404, description: "Skill or version not found, or not visible to the caller" },
+      { status: 409, description: "The skill is retired or has no approved version" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Agent skills",
+  },
+  {
+    method: 'POST',
+    path: '/v1/agent-skills/{id}/versions',
+    summary: "Start a new version",
+    description: "Adds a draft copied from the approved version, which stays current until the draft is approved. For the skill's owner or creator with agentSkill.write, or agentDiscovery.admin.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The skill id" },
+    ],
+    responses: [
+      { status: 201, description: "Created" },
+      { status: 400, description: "Invalid skill or version ID" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Not allowed for the caller" },
+      { status: 404, description: "Skill or version not found, or not visible to the caller" },
+      { status: 409, description: "The skill is retired or already has a version that is not approved" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Agent skills",
+  },
+  {
+    method: 'PATCH',
+    path: '/v1/agent-skills/{id}/versions/{versionId}',
+    summary: "Edit a draft",
+    description: "Changes the fields that are sent. revision is the one the caller read. A save that changes nothing keeps the revision and the last editor. tools holds up to 100 names of up to 255 characters; blank ones and repeats are dropped. source_url takes http and https only. For the skill's owner or creator with agentSkill.write, or agentDiscovery.admin.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The skill id" },
+      { name: 'versionId', in: 'path', type: 'integer', required: true, description: "The version id" },
+    ],
+    requestBody: {
+      "revision": "integer (required)",
+      "description": "string (optional)",
+      "content": "string (optional)",
+      "source_url": "string (optional, nullable)",
+      "tools": "array (optional)",
+    },
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "A field error" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Not allowed for the caller" },
+      { status: 404, description: "Skill or version not found, or not visible to the caller" },
+      { status: 409, description: "Not possible in the current state, or the version changed since the revision was read" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Agent skills",
+  },
+  {
+    method: 'DELETE',
+    path: '/v1/agent-skills/{id}/versions/{versionId}',
+    summary: "Discard a draft",
+    description: "Deletes the draft, and the skill with it when that was its only version. revision is the one the caller read. Returns { skill_deleted }. For the skill's owner or creator with agentSkill.write, or agentDiscovery.admin.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The skill id" },
+      { name: 'versionId', in: 'path', type: 'integer', required: true, description: "The version id" },
+      { name: 'revision', in: 'query', type: 'integer', required: true, description: "The revision of the draft the caller read" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "Invalid skill or version ID, or a missing or invalid revision" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Not allowed for the caller" },
+      { status: 404, description: "Skill or version not found, or not visible to the caller" },
+      { status: 409, description: "Not a draft, the skill is retired, or the draft changed since the revision was read" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Agent skills",
+  },
+  {
+    method: 'POST',
+    path: '/v1/agent-skills/{id}/versions/{versionId}/submit',
+    summary: "Submit a draft for review",
+    description: "For the skill's owner or creator with agentSkill.write, or agentDiscovery.admin.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The skill id" },
+      { name: 'versionId', in: 'path', type: 'integer', required: true, description: "The version id" },
+    ],
+    requestBody: {
+      "revision": "integer (required)",
+    },
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "revision is missing" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Not allowed for the caller" },
+      { status: 404, description: "Skill or version not found, or not visible to the caller" },
+      { status: 409, description: "Not possible in the current state, or the version changed since the revision was read" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Agent skills",
+  },
+  {
+    method: 'POST',
+    path: '/v1/agent-skills/{id}/versions/{versionId}/withdraw',
+    summary: "Withdraw a version from review",
+    description: "The version becomes a draft again. For the skill's owner or creator with agentSkill.write, or agentDiscovery.admin.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The skill id" },
+      { name: 'versionId', in: 'path', type: 'integer', required: true, description: "The version id" },
+    ],
+    requestBody: {
+      "revision": "integer (required)",
+    },
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "revision is missing" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Not allowed for the caller" },
+      { status: 404, description: "Skill or version not found, or not visible to the caller" },
+      { status: 409, description: "Not possible in the current state, or the version changed since the revision was read" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Agent skills",
+  },
+  {
+    method: 'POST',
+    path: '/v1/agent-skills/{id}/versions/{versionId}/approve',
+    summary: "Approve a version",
+    description: "Makes a version in review the current one. Needs agentDiscovery.admin. With the skill_second_approver_required setting on, whoever created, last edited, last renamed or submitted the version gets 403.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The skill id" },
+      { name: 'versionId', in: 'path', type: 'integer', required: true, description: "The version id" },
+    ],
+    requestBody: {
+      "revision": "integer (required)",
+    },
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "revision is missing" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Not allowed for the caller, or a second person has to approve" },
+      { status: 404, description: "Skill or version not found, or not visible to the caller" },
+      { status: 409, description: "Not possible in the current state, or the version changed since the revision was read, or another approved or retired skill uses the name" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Agent skills",
+  },
+  {
+    method: 'POST',
+    path: '/v1/agent-skills/{id}/versions/{versionId}/send-back',
+    summary: "Send a version back",
+    description: "Returns a version in review to its author as a draft, with a note. Needs agentDiscovery.admin.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The skill id" },
+      { name: 'versionId', in: 'path', type: 'integer', required: true, description: "The version id" },
+    ],
+    requestBody: {
+      "revision": "integer (required)",
+      "note": "string (required)",
+    },
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "revision or note is missing" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Not allowed for the caller" },
+      { status: 404, description: "Skill or version not found, or not visible to the caller" },
+      { status: 409, description: "Not possible in the current state, or the version changed since the revision was read" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Agent skills",
+  },
+  {
+    method: 'POST',
+    path: '/v1/agent-skills/{id}/retire',
+    summary: "Retire an agent skill",
+    description: "Hides an approved skill from the default list and blocks every change until it is restored. Its versions and agents are kept, and a version in review becomes a draft. Needs agentDiscovery.admin.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The skill id" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "Invalid skill or version ID" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Not allowed for the caller" },
+      { status: 404, description: "Skill or version not found, or not visible to the caller" },
+      { status: 409, description: "The skill is retired or has no approved version" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Agent skills",
+  },
+  {
+    method: 'POST',
+    path: '/v1/agent-skills/{id}/restore',
+    summary: "Restore a retired agent skill",
+    description: "Needs agentDiscovery.admin.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The skill id" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "Invalid skill or version ID" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Not allowed for the caller" },
+      { status: 404, description: "Skill or version not found, or not visible to the caller" },
+      { status: 409, description: "The skill is not retired" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Agent skills",
   },
 ];
 
@@ -13355,6 +13848,77 @@ export const v1V1aiDetectionRepositoriesEndpoints: Endpoint[] = [
   },
 ];
 
+// v1: V1/Ai Gateway/Raw Prompts endpoints
+export const v1V1aiGatewayrawPromptsEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/ai-gateway/raw-prompts',
+    summary: "List the original AI Gateway prompts that are kept",
+    description: "Newest first, without their text. Needs the gatewayRawPrompts.read permission, which only a custom role can hold. Every answer has Cache-Control: no-store.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'endpoint_id', in: 'query', type: 'integer', required: false, description: "The endpoint_id" },
+      { name: 'outcome', in: 'query', type: 'string', required: false, description: "What the guardrails decided" },
+      { name: 'from', in: 'query', type: 'string', required: false, description: "ISO date or date and time" },
+      { name: 'to', in: 'query', type: 'string', required: false, description: "ISO date (the whole day) or date and time" },
+      { name: 'before_id', in: 'query', type: 'integer', required: false, description: "next_before_id of the page before" },
+      { name: 'limit', in: 'query', type: 'integer', required: false, description: "The limit" },
+    ],
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "data is { message, code } with code invalid_filter" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - the role does not hold gatewayRawPrompts.read" },
+      { status: 500, description: "Internal server error" },
+      { status: 502, description: "error is { message, code } with code ai_gateway_unavailable or ai_gateway_error" },
+      { status: 503, description: "error is { message, code } with code permission_check_failed" },
+      { status: 504, description: "error is { message, code } with code ai_gateway_timeout" },
+    ],
+    tag: "v1: V1/Ai Gateway/Raw Prompts",
+  },
+  {
+    method: 'POST',
+    path: '/v1/ai-gateway/raw-prompts/{ref}/read',
+    summary: "Read one original AI Gateway prompt",
+    description: "Every reading is recorded in the audit ledger before the prompt is answered; without that entry there is no prompt. Needs the gatewayRawPrompts.read permission. Every answer has Cache-Control: no-store. Can take up to 60 seconds for a very large prompt.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'ref', in: 'path', type: 'string', required: true, description: "The ref" },
+    ],
+    requestBody: {
+      "logId": "integer (optional)",
+    },
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "data is { message, code } with code invalid_reference or invalid_log_id" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - the role does not hold gatewayRawPrompts.read" },
+      { status: 404, description: "data is { message, code } with code not_stored or removed_by_retention" },
+      { status: 409, description: "data is { message, code } with code audit_ledger_off, store_off or unreadable" },
+      { status: 500, description: "Internal server error" },
+      { status: 502, description: "error is { message, code } with code ai_gateway_unavailable or ai_gateway_error" },
+      { status: 503, description: "error is { message, code } with code audit_ledger_unavailable or permission_check_failed" },
+      { status: 504, description: "error is { message, code } with code ai_gateway_timeout" },
+    ],
+    tag: "v1: V1/Ai Gateway/Raw Prompts",
+  },
+];
+
+// v1: V1/Auth endpoints
+export const v1V1authEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/auth/session',
+    summary: "Get Auth Session",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Auth",
+  },
+];
+
 // v1: V1/Change Notices endpoints
 export const v1V1changeNoticesEndpoints: Endpoint[] = [
   {
@@ -13470,7 +14034,7 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled" },
       { status: 404, description: "Copilot usage is not available to the organization, or Microsoft 365 has no such group: data is { message, code } with code group_not_found" },
-      { status: 409, description: "data is { message, code } with code not_connected" },
+      { status: 409, description: "data is { message, code } with code not_connected or app_registration_missing" },
       { status: 500, description: "Internal server error" },
       { status: 502, description: "error is { message, code } with code microsoft_unavailable or microsoft_error" },
     ],
@@ -13491,7 +14055,7 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled" },
       { status: 404, description: "Copilot usage is not available to the organization, or data is { message, code } with code prompt_preview_off or group_not_found" },
-      { status: 409, description: "data is { message, code } with code not_connected, no_teams, audit_ledger_off or permission_missing" },
+      { status: 409, description: "data is { message, code } with code not_connected, no_teams, audit_ledger_off, permission_missing or app_registration_missing" },
       { status: 500, description: "Internal server error" },
       { status: 502, description: "error is { message, code } with code period_too_long or read_too_slow (reading took over 30 seconds, the second one for 24h), microsoft_unavailable or microsoft_error" },
     ],
@@ -13524,6 +14088,7 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled" },
       { status: 404, description: "Copilot usage is not available to the organization" },
+      { status: 409, description: "data is { message, code } with code app_registration_missing (no Microsoft app registration)" },
       { status: 500, description: "Internal server error" },
       { status: 502, description: "error is { message, code } with code microsoft_unavailable or microsoft_error" },
     ],
@@ -13545,7 +14110,7 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled" },
       { status: 404, description: "Copilot usage is not available to the organization" },
-      { status: 409, description: "data is { message, code } with code disconnect_first" },
+      { status: 409, description: "data is { message, code } with code disconnect_first or app_registration_missing (no Microsoft app registration)" },
       { status: 500, description: "Internal server error" },
       { status: 502, description: "error is { message, code } with code microsoft_unavailable or microsoft_error" },
     ],
@@ -13567,7 +14132,7 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled" },
       { status: 404, description: "Copilot usage is not available to the organization" },
-      { status: 409, description: "data is { message, code } with code tenant_in_use or disconnect_first" },
+      { status: 409, description: "data is { message, code } with code tenant_in_use, disconnect_first or app_registration_missing (no Microsoft app registration)" },
       { status: 500, description: "Internal server error" },
       { status: 502, description: "error is { message, code } with code microsoft_unavailable or microsoft_error" },
     ],
@@ -13584,7 +14149,7 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled" },
       { status: 404, description: "Copilot usage is not available to the organization" },
-      { status: 409, description: "data is { message, code } with code not_connected" },
+      { status: 409, description: "data is { message, code } with code not_connected or app_registration_missing (no Microsoft app registration)" },
       { status: 500, description: "Internal server error" },
       { status: 502, description: "error is { message, code } with code microsoft_unavailable or microsoft_error" },
     ],
@@ -13602,6 +14167,59 @@ export const v1V1copilotUsageEndpoints: Endpoint[] = [
       { status: 403, description: "Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled" },
       { status: 404, description: "Copilot usage is not available to the organization" },
       { status: 409, description: "data is { message, code } with code sync_in_progress" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Copilot Usage",
+  },
+  {
+    method: 'GET',
+    path: '/v1/copilot-usage/app-registration',
+    summary: "Get the Microsoft app registration of Copilot usage",
+    description: "Answers which app registration applies (the organization's own wins over the deployment's), its client ID, certificate thumbprint and expiry, and the redirect URI. Never the certificate, the private key or the hash key.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled" },
+      { status: 404, description: "Copilot usage is not available to the organization" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Copilot Usage",
+  },
+  {
+    method: 'PUT',
+    path: '/v1/copilot-usage/app-registration',
+    summary: "Save the organization's own Microsoft app registration",
+    description: "Saves or replaces the organization's own app registration, checked first: a GUID client ID, a PEM certificate that has not expired and the unencrypted PEM private key that belongs to it. The certificate and the key are stored encrypted and never returned. While Microsoft 365 is connected, only a new certificate and key for the organization's own saved registration with the same client ID are accepted. Answers the registration as GET does.",
+    requiresAuth: true,
+    requestBody: {
+      "clientId": "string (required)",
+      "certificate": "string (required)",
+      "privateKey": "string (required)",
+    },
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "data is { message, code } with code invalid_app_registration (a field missing, not text or over 20,000 characters), invalid_client_id, invalid_certificate, certificate_expired, invalid_private_key or key_mismatch" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled" },
+      { status: 404, description: "Copilot usage is not available to the organization" },
+      { status: 409, description: "data is { message, code } with code disconnect_first (Microsoft 365 is connected and the client ID differs or the organization has no saved registration of its own)" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: V1/Copilot Usage",
+  },
+  {
+    method: 'DELETE',
+    path: '/v1/copilot-usage/app-registration',
+    summary: "Remove the organization's own Microsoft app registration",
+    description: "Removes the organization's own app registration; the deployment's, if any, applies again. The hash key stays. Refused while Microsoft 365 is connected. Answers the registration as GET does.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled" },
+      { status: 404, description: "Copilot usage is not available to the organization" },
+      { status: 409, description: "data is { message, code } with code disconnect_first (Microsoft 365 is connected)" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "v1: V1/Copilot Usage",
@@ -14967,7 +15585,7 @@ export const v1V1reportTemplatesEndpoints: Endpoint[] = [
     },
     responses: [
       { status: 201, description: "Created: the template with latestVersion" },
-      { status: 400, description: "Validation error (missing name or category, bad default_scope, invalid parameters_config)" },
+      { status: 400, description: "Validation error (missing name or category, bad default_scope, invalid parameters_config); supported_scopes must be a list of 'project' and 'organization'" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "The role lacks reportTemplate.edit" },
       { status: 409, description: "A template with this name already exists" },
@@ -14998,7 +15616,7 @@ export const v1V1reportTemplatesEndpoints: Endpoint[] = [
     },
     responses: [
       { status: 200, description: "Updated: the template with latestVersion (null when only metadata changed)" },
-      { status: 400, description: "No updatable fields supplied, or invalid parameters_config" },
+      { status: 400, description: "No updatable fields supplied, or invalid parameters_config; supported_scopes must be a list of 'project' and 'organization'" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "The role lacks reportTemplate.edit" },
       { status: 404, description: "Template not found in the organization, or a system template" },
@@ -15883,6 +16501,7 @@ export const allEndpoints = {
   telemetry: telemetryEndpoints,
   training: trainingEndpoints,
   user: userEndpoints,
+  v1AgentSkills: v1AgentSkillsEndpoints,
   v1ChangeHistory: v1ChangeHistoryEndpoints,
   v1Extensions: v1ExtensionsEndpoints,
   v1IntakeForms: v1IntakeFormsEndpoints,
@@ -15895,6 +16514,8 @@ export const allEndpoints = {
   v1V1aiApps: v1V1aiAppsEndpoints,
   v1V1aiDetection: v1V1aiDetectionEndpoints,
   v1V1aiDetectionRepositories: v1V1aiDetectionRepositoriesEndpoints,
+  v1V1aiGatewayrawPrompts: v1V1aiGatewayrawPromptsEndpoints,
+  v1V1auth: v1V1authEndpoints,
   v1V1changeNotices: v1V1changeNoticesEndpoints,
   v1V1copilotUsage: v1V1copilotUsageEndpoints,
   v1V1dashboard: v1V1dashboardEndpoints,

@@ -42,11 +42,6 @@ import authenticateJWT from "../middleware/auth.middleware";
   - Handler: `checkUserExists`
   - Authentication: None
 
-- **Calculate User Progress**
-  - Route: `/:id/calculate-progress`
-  - Handler: `calculateProgress`
-  - Authentication: None
-
 ### POST Routes
 
 - **Register User**

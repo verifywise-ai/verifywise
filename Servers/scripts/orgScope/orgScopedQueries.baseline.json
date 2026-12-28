@@ -21,13 +21,6 @@
     "sample": "SELECT id, email, role_id, status, invited_by, created_at, expires_at FROM invitations WHERE ${conditions.join(\" AND \")}"
   },
   {
-    "file": "advisor/functions/aiDetectionFunctions.ts",
-    "fingerprint": "4da74dc78d24333f",
-    "count": 1,
-    "table": "ai_detection_scans",
-    "sample": "SELECT msf.* FROM ai_detection_model_security_findings msf JOIN ai_detection_scans s ON msf.scan_id = s.id ${whereClause"
-  },
-  {
     "file": "advisor/functions/auditLedgerFunctions.ts",
     "fingerprint": "3ff8d29bef96a883",
     "count": 1,
@@ -47,13 +40,6 @@
     "count": 1,
     "table": "projects",
     "sample": "SELECT projects.id, projects.uc_id, projects.project_title, projects.status, projects.ai_risk_classification, projects.o"
-  },
-  {
-    "file": "advisor/functions/shareLinkFunctions.ts",
-    "fingerprint": "ece63546a1ff75cb",
-    "count": 1,
-    "table": "share_links",
-    "sample": "SELECT id, resource_type, resource_id, token, permissions, expires_at, is_active, created_at FROM share_links WHERE ${co"
   },
   {
     "file": "advisor/functions/userFunctions.ts",
@@ -560,13 +546,6 @@
     "sample": "SELECT * FROM mrm_thresholds WHERE ${clauses.join(\" AND \")} ORDER BY created_at DESC, id DESC"
   },
   {
-    "file": "utils/notification.utils.ts",
-    "fingerprint": "d429e44f11eaac6b",
-    "count": 1,
-    "table": "notifications",
-    "sample": "SELECT * FROM notifications WHERE ${whereConditions.join(\" AND \")} ORDER BY created_at DESC LIMIT :limit OFFSET :offset"
-  },
-  {
     "file": "utils/readiness.utils.ts",
     "fingerprint": "2dae5dd39e884c0b",
     "count": 1,
@@ -579,13 +558,6 @@
     "count": 1,
     "table": "control_readiness_scores",
     "sample": "DELETE FROM control_readiness_scores WHERE ${sameScope}"
-  },
-  {
-    "file": "utils/refreshToken.utils.ts",
-    "fingerprint": "4585d9fc84b8b37b",
-    "count": 1,
-    "table": "refresh_tokens",
-    "sample": "UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = :userId AND revoked_at IS NULL"
   },
   {
     "file": "utils/refreshToken.utils.ts",
@@ -721,13 +693,6 @@
     "sample": "SELECT COUNT(*) as total FROM shadow_ai_tools ${whereClause}"
   },
   {
-    "file": "utils/ssoConfig.utils.ts",
-    "fingerprint": "a34b7a9c05743711",
-    "count": 1,
-    "table": "sso_configurations",
-    "sample": "SELECT * FROM sso_configurations WHERE provider = :provider AND is_enabled = TRUE ORDER BY id ASC LIMIT 1"
-  },
-  {
     "file": "utils/useCaseLifecycle.utils.ts",
     "fingerprint": "00e440a81c135a05",
     "count": 1,
@@ -831,13 +796,6 @@
     "count": 1,
     "table": "nist_ai_rmf_subcategories",
     "sample": "SELECT pf.project_id FROM nist_ai_rmf_subcategories r ${joinProjectFramework}"
-  },
-  {
-    "file": "utils/user.utils.ts",
-    "fingerprint": "398a0a44adf77ab8",
-    "count": 1,
-    "table": "assessments",
-    "sample": "SELECT id FROM assessments WHERE project_id = :project_id"
   },
   {
     "file": "utils/userPreference.utils.ts",

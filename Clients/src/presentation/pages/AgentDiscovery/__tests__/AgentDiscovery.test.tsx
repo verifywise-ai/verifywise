@@ -97,6 +97,14 @@ describe("AgentDiscovery Page", () => {
     expect(container).toBeInTheDocument();
   });
 
+  it("shows the Agents tab next to Skills", async () => {
+    renderWithProviders(<AgentDiscovery />, { route: "/agent-discovery" });
+    await screen.findByText("review-42");
+
+    expect(screen.getByRole("tab", { name: "Agents" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Skills" })).toBeInTheDocument();
+  });
+
   it("opens the review drawer from the row's Review action", async () => {
     renderWithProviders(<AgentDiscovery />, { route: "/agent-discovery" });
 

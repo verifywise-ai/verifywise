@@ -296,9 +296,9 @@ export class NotesService {
         );
       }
 
-      // Update content
+      // Checks the new content. The entity type is not checked again: notes the
+      // Advisor created can carry one outside the enum.
       await note.updateContent(sanitizedContent);
-      await note.validateNoteData();
 
       // Save to database
       const updatedNote = await updateNoteContentQuery(noteId, note, organizationId);

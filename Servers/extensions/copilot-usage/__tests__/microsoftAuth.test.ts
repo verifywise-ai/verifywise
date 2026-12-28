@@ -1,4 +1,6 @@
 import { X509Certificate, createHash } from "crypto";
+import { readFileSync } from "fs";
+import { join } from "path";
 
 const mockAcquireByCode = jest.fn();
 const mockGetAuthCodeUrl = jest.fn();
@@ -39,8 +41,12 @@ jest.mock("@azure/msal-node", () => {
   };
 });
 
-const mockEnv = jest.fn();
-jest.mock("../copilotUsage.availability", () => ({ getCopilotUsageEnv: () => mockEnv() }));
+const mockResolve = jest.fn();
+jest.mock("../../../database/db", () => ({ sequelize: {} }));
+jest.mock("../credentials.service", () => ({
+  ...jest.requireActual("../credentials.service"),
+  resolveCredentials: (orgId: number) => mockResolve(orgId),
+}));
 
 import { ClientAuthError, ServerError as RealServerError } from "@azure/msal-node";
 import {
@@ -89,6 +95,7 @@ const CODE = "auth-code-secret-1";
 const VERIFIER = "verifier-secret-1";
 const NONCE = "nonce-value-1";
 const REDIRECT = "https://app.example.test/callback";
+const ORG = 7;
 
 function signIn(claims: Record<string, unknown>) {
   mockAcquireByCode.mockResolvedValueOnce({
@@ -102,7 +109,13 @@ function signIn(claims: Record<string, unknown>) {
   });
 }
 const run = () =>
-  verifyAdminSignIn({ code: CODE, codeVerifier: VERIFIER, nonce: NONCE, redirectUri: REDIRECT });
+  verifyAdminSignIn({
+    orgId: ORG,
+    code: CODE,
+    codeVerifier: VERIFIER,
+    nonce: NONCE,
+    redirectUri: REDIRECT,
+  });
 const failure = async (p: Promise<unknown>) => {
   try {
     await p;
@@ -114,11 +127,11 @@ const failure = async (p: Promise<unknown>) => {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockEnv.mockReturnValue({
+  mockResolve.mockResolvedValue({
     clientId: "client-1",
     certificate: CERT,
     privateKey: KEY,
-    hashKey: "h",
+    source: "deployment",
   });
 });
 
@@ -208,11 +221,17 @@ describe("verifyAdminSignIn", () => {
   });
 
   it("throws a typed error with a fixed message when credentials are missing", async () => {
-    mockEnv.mockReturnValue(null);
+    mockResolve.mockResolvedValue(null);
     const err = await failure(run());
     expect(err).toBeInstanceOf(MicrosoftAuthError);
     expect(err.code).toBe("not_configured");
     expect(mockAcquireByCode).not.toHaveBeenCalled();
+  });
+
+  it("reads the credentials of the organization that signs in", async () => {
+    signIn({});
+    await run();
+    expect(mockResolve).toHaveBeenCalledWith(ORG);
   });
 });
 
@@ -229,7 +248,7 @@ describe("transient Microsoft failures", () => {
     ["a server error with status 429", () => new ServerError("x", "d", 429)],
   ])("maps %s to unavailable in getAppToken", async (_n, make) => {
     mockAcquireByClientCredential.mockRejectedValueOnce(make());
-    const err = await failure(getAppToken(T));
+    const err = await failure(getAppToken(ORG, T));
     expect(err.code).toBe("unavailable");
     expect(err.message).not.toContain("secret");
   });
@@ -240,7 +259,7 @@ describe("transient Microsoft failures", () => {
     ["a server error without status", () => new ServerError("invalid_client", "d")],
   ])("keeps %s as exchange_failed", async (_n, make) => {
     mockAcquireByClientCredential.mockRejectedValueOnce(make());
-    expect((await failure(getAppToken(T))).code).toBe("exchange_failed");
+    expect((await failure(getAppToken(ORG, T))).code).toBe("exchange_failed");
   });
 
   it("maps a transient failure in the sign-in code exchange to unavailable", async () => {
@@ -257,7 +276,7 @@ describe("transient Microsoft failures", () => {
 });
 
 describe("buildSignInUrl failures", () => {
-  const args = { state: "s", nonce: "n", codeChallenge: "c", redirectUri: REDIRECT };
+  const args = { orgId: ORG, state: "s", nonce: "n", codeChallenge: "c", redirectUri: REDIRECT };
 
   it("reports a transient failure as unavailable", async () => {
     mockGetAuthCodeUrl.mockRejectedValueOnce(new ServerError("x", "d", 503));
@@ -278,6 +297,7 @@ describe("buildSignInUrl", () => {
   it("asks MSAL for a PKCE URL on organizations with select_account", async () => {
     mockGetAuthCodeUrl.mockResolvedValueOnce("https://login.microsoftonline.com/x");
     const url = await buildSignInUrl({
+      orgId: ORG,
       state: "s",
       nonce: "n",
       codeChallenge: "c",
@@ -300,9 +320,14 @@ describe("buildSignInUrl", () => {
 });
 
 describe("buildAdminConsentUrl", () => {
-  it("puts the exact tenant in the path and requests the Graph default scope", () => {
+  it("puts the exact tenant in the path and requests the Graph default scope", async () => {
     const url = new URL(
-      buildAdminConsentUrl({ tenantId: TENANT, state: "st", redirectUri: REDIRECT }),
+      await buildAdminConsentUrl({
+        orgId: ORG,
+        tenantId: TENANT,
+        state: "st",
+        redirectUri: REDIRECT,
+      }),
     );
     expect(url.origin).toBe("https://login.microsoftonline.com");
     expect(url.pathname).toBe(`/${TENANT}/v2.0/adminconsent`);
@@ -312,10 +337,76 @@ describe("buildAdminConsentUrl", () => {
     expect(url.searchParams.get("redirect_uri")).toBe(REDIRECT);
   });
 
-  it("refuses a tenant that is not a UUID", () => {
-    expect(() =>
-      buildAdminConsentUrl({ tenantId: "../evil", state: "s", redirectUri: REDIRECT }),
-    ).toThrow(MicrosoftAuthError);
+  it("refuses a tenant that is not a UUID", async () => {
+    const err = await failure(
+      buildAdminConsentUrl({ orgId: ORG, tenantId: "../evil", state: "s", redirectUri: REDIRECT }),
+    );
+    expect(err).toBeInstanceOf(MicrosoftAuthError);
+  });
+
+  it("uses the organization's own client ID in the consent URL when env credentials also exist", async () => {
+    const saved = { ...process.env };
+    try {
+      Object.assign(process.env, {
+        COPILOT_USAGE_CLIENT_ID: "client-env",
+        COPILOT_USAGE_CERTIFICATE: CERT,
+        COPILOT_USAGE_PRIVATE_KEY: KEY,
+      });
+      mockResolve.mockResolvedValue({
+        clientId: "client-org",
+        certificate: CERT,
+        privateKey: KEY,
+        source: "organization",
+      });
+      const url = new URL(
+        await buildAdminConsentUrl({
+          orgId: ORG,
+          tenantId: TENANT,
+          state: "st",
+          redirectUri: REDIRECT,
+        }),
+      );
+      expect(url.searchParams.get("client_id")).toBe("client-org");
+      expect(mockResolve).toHaveBeenCalledWith(ORG);
+
+      mockGetAuthCodeUrl.mockResolvedValueOnce("https://login.microsoftonline.com/x");
+      await buildSignInUrl({
+        orgId: ORG,
+        state: "s",
+        nonce: "n",
+        codeChallenge: "c",
+        redirectUri: REDIRECT,
+      });
+      expect(mockCtor.mock.calls[0][0].auth.clientId).toBe("client-org");
+    } finally {
+      process.env = saved;
+    }
+  });
+
+  it("not_configured when the organization has no credentials", async () => {
+    mockResolve.mockResolvedValue(null);
+    const err = await failure(
+      buildAdminConsentUrl({ orgId: ORG, tenantId: TENANT, state: "s", redirectUri: REDIRECT }),
+    );
+    expect(err).toBeInstanceOf(MicrosoftAuthError);
+    expect(err.code).toBe("not_configured");
+    expect(err.message).toBe("Add a Microsoft app registration before you connect");
+    expect((await failure(getAppToken(ORG, TENANT))).code).toBe("not_configured");
+    const signInArgs = {
+      orgId: ORG,
+      state: "s",
+      nonce: "n",
+      codeChallenge: "c",
+      redirectUri: REDIRECT,
+    };
+    expect((await failure(buildSignInUrl(signInArgs))).code).toBe("not_configured");
+  });
+
+  it("not_configured when the stored credentials cannot be read", async () => {
+    mockResolve.mockRejectedValue(new Error("Unsupported state or unable to authenticate data"));
+    const err = await failure(getAppToken(ORG, TENANT));
+    expect(err.code).toBe("not_configured");
+    expect(err.message).not.toContain("Unsupported");
   });
 });
 
@@ -325,7 +416,7 @@ describe("getAppToken", () => {
 
   it("uses the tenant authority and the cache by default", async () => {
     mockAcquireByClientCredential.mockResolvedValue({ accessToken: "tok-1" });
-    await expect(getAppToken(T1)).resolves.toBe("tok-1");
+    await expect(getAppToken(ORG, T1)).resolves.toBe("tok-1");
     const call = mockCtor.mock.calls.find((c) => c[0].auth.authority.endsWith(T1))!;
     expect(call[0].auth.clientSecret).toBeUndefined();
     expect(mockAcquireByClientCredential).toHaveBeenLastCalledWith({
@@ -336,8 +427,8 @@ describe("getAppToken", () => {
 
   it("reuses the application per tenant so MSAL's cache works", async () => {
     mockAcquireByClientCredential.mockResolvedValue({ accessToken: "t" });
-    await getAppToken(T2);
-    await getAppToken(T2);
+    await getAppToken(ORG, T2);
+    await getAppToken(ORG, T2);
     expect(mockCtor.mock.calls.filter((c) => c[0].auth.authority.endsWith(T2))).toHaveLength(1);
   });
 
@@ -346,17 +437,82 @@ describe("getAppToken", () => {
     mockAcquireByClientCredential.mockResolvedValue({ accessToken: "t" });
     const built = () =>
       mockCtor.mock.calls.filter((c) => c[0].auth.authority.endsWith(tenant)).length;
-    await getAppToken(tenant);
-    await getAppToken(tenant.toUpperCase());
+    await getAppToken(ORG, tenant);
+    await getAppToken(ORG, tenant.toUpperCase());
     expect(built()).toBe(1);
     evictAppToken(tenant.toUpperCase());
-    await getAppToken(tenant);
+    await getAppToken(ORG, tenant);
     expect(built()).toBe(2);
+  });
+
+  it("caches tokens per client ID and tenant", async () => {
+    const tenant = "aaaaaaaa-0000-0000-0000-000000000004";
+    const other = "aaaaaaaa-0000-0000-0000-000000000005";
+    const as = (clientId: string) => ({
+      clientId,
+      certificate: CERT,
+      privateKey: KEY,
+      source: "organization",
+    });
+    mockResolve.mockImplementation(async (orgId: number) => as(`client-${orgId}`));
+    mockAcquireByClientCredential.mockResolvedValue({ accessToken: "t" });
+    const built = (clientId: string, t: string) =>
+      mockCtor.mock.calls.filter(
+        (c) => c[0].auth.clientId === clientId && c[0].auth.authority.endsWith(t),
+      ).length;
+
+    await getAppToken(1, tenant);
+    await getAppToken(1, tenant);
+    await getAppToken(2, tenant);
+    await getAppToken(1, other);
+    expect([
+      built("client-1", tenant),
+      built("client-2", tenant),
+      built("client-1", other),
+    ]).toEqual([1, 1, 1]);
+
+    // Evicting the tenant forgets every client of it, and no other tenant's.
+    evictAppToken(tenant);
+    await getAppToken(1, tenant);
+    await getAppToken(2, tenant);
+    await getAppToken(1, other);
+    expect([
+      built("client-1", tenant),
+      built("client-2", tenant),
+      built("client-1", other),
+    ]).toEqual([2, 2, 1]);
+  });
+
+  it("builds a new client when the certificate changes under the same client ID", async () => {
+    const tenant = "aaaaaaaa-0000-0000-0000-000000000006";
+    const other = readFileSync(join(__dirname, "fixtures", "test-app.cert.pem"), "utf8");
+    const as = (certificate: string) => ({
+      clientId: "client-1",
+      certificate,
+      privateKey: KEY,
+      source: "organization",
+    });
+    mockAcquireByClientCredential.mockResolvedValue({ accessToken: "t" });
+    const built = () =>
+      mockCtor.mock.calls.filter((c) => c[0].auth.authority.endsWith(tenant)).map((c) => c[0]);
+
+    mockResolve.mockResolvedValue(as(CERT));
+    await getAppToken(ORG, tenant);
+    await getAppToken(ORG, tenant);
+    expect(built()).toHaveLength(1);
+
+    // Replaced without this process evicting anything, as in the sync worker.
+    mockResolve.mockResolvedValue(as(other));
+    await getAppToken(ORG, tenant);
+    expect(built()).toHaveLength(2);
+    expect(built()[1].auth.clientCertificate.thumbprintSha256).toBe(
+      createHash("sha256").update(new X509Certificate(other).raw).digest("hex"),
+    );
   });
 
   it("skips the cache when fresh is set", async () => {
     mockAcquireByClientCredential.mockResolvedValue({ accessToken: "t" });
-    await getAppToken(T1, { fresh: true });
+    await getAppToken(ORG, T1, { fresh: true });
     expect(mockAcquireByClientCredential).toHaveBeenLastCalledWith({
       scopes: ["https://graph.microsoft.com/.default"],
       skipCache: true,
@@ -367,7 +523,7 @@ describe("getAppToken", () => {
     mockAcquireByClientCredential.mockRejectedValueOnce(
       new ServerError("invalid_client", "AADSTS7000229 secret-detail"),
     );
-    const err = await failure(getAppToken(T1));
+    const err = await failure(getAppToken(ORG, T1));
     expect(err.code).toBe("consent_missing");
     expect(err.message).not.toContain("secret-detail");
     expect((err as { cause?: unknown }).cause).toBeUndefined();
@@ -375,12 +531,12 @@ describe("getAppToken", () => {
 
   it("maps other failures to exchange_failed", async () => {
     mockAcquireByClientCredential.mockRejectedValueOnce(new Error("boom tok-secret"));
-    const err = await failure(getAppToken(T1));
+    const err = await failure(getAppToken(ORG, T1));
     expect(err.code).toBe("exchange_failed");
     expect(err.message).not.toContain("tok-secret");
   });
 
   it("refuses a tenant that is not a UUID", async () => {
-    expect((await failure(getAppToken("x/../y"))).code).toBe("no_tenant");
+    expect((await failure(getAppToken(ORG, "x/../y"))).code).toBe("no_tenant");
   });
 });

@@ -78,7 +78,10 @@ import {
   getLatestRunForSubmissionQuery,
   insertClassificationRunQuery,
 } from "../utils/euAiActClassification.utils";
-import { recordMultipleFieldChanges } from "../utils/useCaseChangeHistory.utils";
+import {
+  recordMultipleFieldChanges,
+  recordUseCaseCreation,
+} from "../utils/useCaseChangeHistory.utils";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import {
   NotFoundException,
@@ -437,6 +440,7 @@ function startIntakeAssessment(params: {
         lang,
         undefined,
         laneText,
+        organizationId,
       );
     } catch (err) {
       logger.error("Failed to send admin notification:", err);
@@ -2708,6 +2712,29 @@ async function approve(
         transaction,
       );
       entityId = createdProject.id!;
+      await recordUseCaseCreation(
+        entityId,
+        req.userId!,
+        req.organizationId!,
+        {
+          project_title: createdProject.project_title,
+          owner: createdProject.owner,
+          start_date: createdProject.start_date,
+          geography: createdProject.geography,
+          // A classification run records the level below, with its reason.
+          ai_risk_classification: classification
+            ? undefined
+            : createdProject.ai_risk_classification,
+          // An empty list is no value, so creation records no roles line.
+          high_risk_roles: createdProject.high_risk_roles?.length
+            ? createdProject.high_risk_roles
+            : undefined,
+          goal: createdProject.goal,
+          description: createdProject.description,
+          status: createdProject.status,
+        },
+        transaction,
+      );
       // The organization's default frameworks, except the EU AI Act when the
       // run above already brought it. Each is added in its own savepoint: one
       // that no longer applies, or whose setup fails, is skipped and the
@@ -2894,6 +2921,7 @@ async function approve(
         submissionId,
         submission.entityType,
         req.lang,
+        req.organizationId!,
       ).catch((err) => logger.error("Failed to send approval email:", err));
     }
 
@@ -3105,6 +3133,7 @@ export async function rejectSubmission(req: Request, res: Response) {
           tenantSlug || "",
           formSlug,
           req.lang,
+          req.organizationId!,
         ).catch((err) => logger.error("Failed to send rejection email:", err));
       } else {
         logger.warn(

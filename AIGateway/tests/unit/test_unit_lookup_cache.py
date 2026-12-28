@@ -470,10 +470,12 @@ CACHED_TABLE_WRITE = re.compile(
 
 # Writes that change nothing the cache holds: spend counters. A key with a
 # budget is never cached, and the cached copy of a key without one is not
-# used for its spend.
+# used for its spend. And the number of original prompts that were not stored,
+# which get_guardrail_config does not read.
 NOT_CACHED = {
     ("routers/virtual_keys.py", "reset_all_virtual_key_budgets"),
     ("services/proxy_service.py", "log_spend"),
+    ("services/raw_prompt_writer.py", "_save_count"),
     ("services/spend_writer.py", "_write_together"),
 }
 
@@ -538,6 +540,17 @@ def test_every_function_that_writes_a_cached_table_invalidates_the_cache():
         if not decorated and (path, name) not in NOT_CACHED
     ]
     assert missing == []
+
+
+async def test_the_cached_guardrail_settings_leave_out_the_prompts_not_stored(monkeypatch):
+    """Why raw_prompt_writer._save_count is in NOT_CACHED."""
+    session = FakeSession()
+    monkeypatch.setattr(proxy_service, "get_db", make_get_db(session))
+    await proxy_service.get_guardrail_config(1)
+    (query,) = [sql for sql, _params in session.queries if "ai_gateway_guardrail_settings" in sql]
+    assert "store_raw_prompts" in query  # the columns are named one by one
+    assert "*" not in query
+    assert "raw_prompts_not_stored" not in query  # nor raw_prompts_not_stored_at
 
 
 def test_the_scan_sees_lowercase_and_schema_qualified_statements():

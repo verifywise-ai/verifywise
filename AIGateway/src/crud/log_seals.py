@@ -1,49 +1,40 @@
 """Sealed batches of AI Gateway logs: sealing, verification and retention.
 
-The hashes, the sealing itself and the guards live in the database (migration
-a0022); this module drives them. See docs/technical/domains/data-retention.md,
+The hashes, the sealing itself and the guards live in the database (migrations
+a0022 and a0030); this module drives them. See docs/technical/domains/data-retention.md,
 "Tamper-evident AI Gateway logs".
 """
 
 import logging
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import text
 
-from crud import log_seal_anchor
+from config import settings
+from crud import log_export, log_seal_anchor, log_types
 from crud.purge import PartialPurgeError
 from database.db import get_db
 
 logger = logging.getLogger(__name__)
 
-# Log types and how long a row has to settle before it is sealed. An Agent
-# Control row is still completed after it is written (its tool result comes
-# from the agent's PostToolUse hook, after an approval if one is needed, and
-# approvals expire after 15 minutes), so it waits a day.
-SETTLE = {
-    "spend": timedelta(hours=1),
-    "guardrail": timedelta(hours=1),
-    "agent_control": timedelta(hours=24),
-}
+SETTLE = {log_type: spec.settle for log_type, spec in log_types.LOG_TYPES.items()}
 LOG_TYPES = tuple(SETTLE)
 
-# Rows per seal, and seals per organization and log type in one run. A seal
-# holds the organization's log lock exclusively while it hashes its rows, so
-# writers of those logs wait for at most one seal. Spend rows can carry whole
-# prompts and responses (the /v1 path stores them untruncated), so their
-# seals are smallest.
-SEAL_MAX_ROWS = {
-    "spend": 1_000,
-    "guardrail": 5_000,
-    "agent_control": 2_000,
-}
+# Rows per seal (why they differ: crud/log_types.py), and seals per
+# organization and log type in one run.
+SEAL_MAX_ROWS = {log_type: spec.seal_max_rows for log_type, spec in log_types.LOG_TYPES.items()}
 SEAL_MAX_CALLS = 500
 
 # A purge seals at most this many batches itself (it runs inside a request the
 # backend proxy times out after 30 s); the job seals the rest.
 PRUNE_SEAL_MAX_CALLS = 4
+
+# Types whose committed delete is limited in bytes as well as in rows: an
+# original prompt can hold tens of megabytes, and 100 of those would take
+# minutes to delete. A batch ends with the row that reaches the limit.
+_PRUNE_MAX_BATCH_BYTES = {"raw_prompt": 256 * 1024 * 1024}
 
 # Seals recomputed per query in verify: one, so the time budget is checked
 # after every seal (at most SEAL_MAX_ROWS rows of hashing).
@@ -88,6 +79,16 @@ _ORGS_WITH_UNSEALED_SQL = {
                 ORDER BY s.seq DESC LIMIT 1), 0))
         ORDER BY o.id
     """,
+    "raw_prompt": """
+        SELECT o.id FROM organizations o
+        WHERE EXISTS (
+            SELECT 1 FROM ai_gateway_raw_prompts t
+            WHERE t.organization_id = o.id AND t.id > COALESCE((
+                SELECT s.through_id FROM ai_gateway_log_seals s
+                WHERE s.organization_id = o.id AND s.log_type = 'raw_prompt'
+                ORDER BY s.seq DESC LIMIT 1), 0))
+        ORDER BY o.id
+    """,
 }
 
 _UNSEALED_COUNT_SQL = {
@@ -101,6 +102,10 @@ _UNSEALED_COUNT_SQL = {
     """,
     "agent_control": """
         SELECT count(*) FROM ai_gateway_mcp_audit_logs
+        WHERE organization_id = :org_id AND id > :after
+    """,
+    "raw_prompt": """
+        SELECT count(*) FROM ai_gateway_raw_prompts
         WHERE organization_id = :org_id AND id > :after
     """,
 }
@@ -121,6 +126,19 @@ _PRUNE_DELETE_SQL = {
             SELECT id FROM ai_gateway_mcp_audit_logs
             WHERE organization_id = :org_id AND id <= :bound LIMIT :batch_size)
     """,
+    # octet_length reads the size of a stored value without fetching it.
+    "raw_prompt": """
+        DELETE FROM ai_gateway_raw_prompts WHERE id IN (
+            SELECT id FROM (
+                SELECT id, sum(size) OVER (ORDER BY id) - size AS bytes_before
+                FROM (
+                    SELECT id, octet_length(content) AS size FROM ai_gateway_raw_prompts
+                    WHERE organization_id = :org_id AND id <= :bound
+                    ORDER BY id LIMIT :batch_size
+                ) AS next_rows
+            ) AS sized
+            WHERE bytes_before < :max_batch_bytes)
+    """,
 }
 
 _PRUNE_REMAIN_SQL = {
@@ -134,6 +152,10 @@ _PRUNE_REMAIN_SQL = {
     """,
     "agent_control": """
         SELECT EXISTS (SELECT 1 FROM ai_gateway_mcp_audit_logs
+                       WHERE organization_id = :org_id AND id <= :bound)
+    """,
+    "raw_prompt": """
+        SELECT EXISTS (SELECT 1 FROM ai_gateway_raw_prompts
                        WHERE organization_id = :org_id AND id <= :bound)
     """,
 }
@@ -225,6 +247,7 @@ async def prune_sealed_logs(
     cutoff: datetime,
     max_batches: int,
     batch_size: int = 1000,
+    deadline: Optional[float] = None,
 ) -> dict:
     """Delete one organization's rows of whole seals older than `cutoff`.
 
@@ -234,21 +257,31 @@ async def prune_sealed_logs(
     up to that seal are deleted in batches, each committed on its own with
     the 'retention' delete setting the guard trigger checks. A row older than
     the cutoff in a seal that also holds newer rows stays until the whole seal
-    is old enough.
+    is old enough. With LOG_EXPORT_ENABLED, no checkpoint goes past the last
+    seal the locked copy holds (crud/log_export.py): rows wait for the copy.
+    No new seal or batch starts after `deadline` (a time.monotonic() value),
+    but one batch always runs, so that a backlog shrinks with every call.
 
     Returns {"deleted", "batches", "capped"}; raises PartialPurgeError after a failure
     with the rows already deleted.
     """
     _check_type(log_type)
-    await seal_org(org_id, log_type, max_calls=PRUNE_SEAL_MAX_CALLS)
+    stop = {} if deadline is None else {"deadline": deadline}
+    await seal_org(org_id, log_type, max_calls=PRUNE_SEAL_MAX_CALLS, **stop)
 
     async with get_db() as db:
+        max_seq = (
+            await log_export.exported_through(db, org_id, log_type)
+            if settings.log_export_enabled
+            else 2147483647
+        )
         target = (
             await db.execute(
                 text(
                     """
                     SELECT seq, through_id FROM ai_gateway_log_seals
                     WHERE organization_id = :org_id AND log_type = :log_type
+                      AND seq <= :max_seq
                       AND seq < COALESCE((
                           SELECT min(seq) FROM ai_gateway_log_seals
                           WHERE organization_id = :org_id AND log_type = :log_type
@@ -256,7 +289,7 @@ async def prune_sealed_logs(
                     ORDER BY seq DESC LIMIT 1
                     """
                 ),
-                {"org_id": org_id, "log_type": log_type, "cutoff": cutoff},
+                {"org_id": org_id, "log_type": log_type, "cutoff": cutoff, "max_seq": max_seq},
             )
         ).mappings().first()
         latest = (
@@ -300,8 +333,11 @@ async def prune_sealed_logs(
 
     total = 0
     batches = 0
-    full_last_batch = False
+    rows_may_remain = False
     params = {"org_id": org_id, "bound": bound, "batch_size": batch_size}
+    max_batch_bytes = _PRUNE_MAX_BATCH_BYTES.get(log_type)
+    if max_batch_bytes is not None:
+        params["max_batch_bytes"] = max_batch_bytes
     try:
         async with get_db() as db:
             for _ in range(max_batches):
@@ -313,14 +349,15 @@ async def prune_sealed_logs(
                 batches += 1
                 deleted = result.rowcount or 0
                 total += deleted
-                full_last_batch = deleted == batch_size
-                if not full_last_batch:
+                # A batch cut short by its bytes says nothing about what is left.
+                rows_may_remain = deleted == batch_size or (max_batch_bytes is not None and deleted > 0)
+                if not rows_may_remain or (deadline is not None and time.monotonic() > deadline):
                     break
     except Exception as error:
         raise PartialPurgeError(total, error) from error
 
     capped = False
-    if full_last_batch:
+    if rows_may_remain:
         try:
             async with get_db() as db:
                 capped = bool(
@@ -357,8 +394,10 @@ async def _latest_checkpoint(db, org_id: int, log_type: str):
 
 
 async def get_status(org_id: int) -> dict:
-    """What is sealed per log type, without recomputing any hash, and how far
-    the copy in the second database reaches (see crud/log_seal_anchor.py)."""
+    """What is sealed per log type, without recomputing any hash, how far
+    the copy in the second database reaches (see crud/log_seal_anchor.py), and
+    how far the locked copy in the customer's bucket reaches
+    (crud/log_export.py)."""
     out = []
     async with get_db() as db:
         local_latest = {
@@ -375,9 +414,9 @@ async def get_status(org_id: int) -> dict:
                 )
             ).mappings().all()
         }
-        anchor = await log_seal_anchor.get_status(
-            org_id, {t: local_latest.get(t, 0) for t in LOG_TYPES}
-        )
+        latest_seq = {t: local_latest.get(t, 0) for t in LOG_TYPES}
+        anchor = await log_seal_anchor.get_status(org_id, latest_seq)
+        export = await log_export.export_status(org_id, latest_seq)
         for log_type in LOG_TYPES:
             last = (
                 await db.execute(
@@ -419,7 +458,7 @@ async def get_status(org_id: int) -> dict:
                     "copies_beyond": copied["beyond"] if copied else 0,
                 }
             )
-    return {"log_types": out, "copy": anchor["status"]}
+    return {"log_types": out, "copy": anchor["status"], "export": export}
 
 
 async def _removals(db, org_id: int, log_type: str) -> list[dict]:

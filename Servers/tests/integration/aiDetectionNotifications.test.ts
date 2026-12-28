@@ -157,19 +157,24 @@ describe("AI Detection scan notifications (database)", () => {
     await cleanupDatabase();
   });
 
-  it("seeds the three triggers, each linked to send_email", async () => {
+  it("seeds the three triggers, each linked to send_email and send_teams_message", async () => {
     const rows = await sequelize.query<{ key: string; action: string }>(
       `SELECT t.key, a.key AS action FROM automation_triggers t
          JOIN automation_triggers_actions ta ON ta.trigger_id = t.id
          JOIN automation_actions a ON a.id = ta.action_id
-        WHERE t.key LIKE 'ai_detection_%' ORDER BY t.key`,
+        WHERE t.key LIKE 'ai_detection_%' ORDER BY t.key, a.key`,
       { type: QueryTypes.SELECT },
     );
-    expect(rows).toEqual([
-      { key: "ai_detection_high_risk_finding", action: "send_email" },
-      { key: "ai_detection_scan_completed", action: "send_email" },
-      { key: "ai_detection_scan_failed", action: "send_email" },
-    ]);
+    expect(rows).toEqual(
+      [
+        "ai_detection_high_risk_finding",
+        "ai_detection_scan_completed",
+        "ai_detection_scan_failed",
+      ].flatMap((key) => [
+        { key, action: "send_email" },
+        { key, action: "send_teams_message" },
+      ]),
+    );
   });
 
   it("finds the previous scan in the same organization only", async () => {

@@ -377,10 +377,10 @@ def test_query_pages_by_id_oldest_first(monkeypatch):
     assert "ORDER BY al.id" in sql
     assert "OFFSET" not in sql
     assert "al.organization_id = :org_id" in sql
-    assert "al.tool_name = :tool_name" in sql
+    assert "al.tool_name = ANY(:tool_names)" in sql
     assert "s.log_type = 'agent_control'" in sql
     assert "result_response" not in sql
-    assert params["org_id"] == 7 and params["tool_name"] == "Bash"
+    assert params["org_id"] == 7 and params["tool_names"] == ["Bash", "Bash"]
     assert params["batch_size"] == 2
 
 

@@ -1406,6 +1406,8 @@ export const deleteProjectFrameworkISO27001Query = async (
       transaction,
     },
   )) as [{ id: number }[], number];
+  // Another removal got there first.
+  if (projectFrameworkId[0].length === 0) return false;
   const subClausesDeleted = await deleteSubClausesISO27001ByProjectIdQuery(
     projectFrameworkId[0][0].id,
     organizationId,

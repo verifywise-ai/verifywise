@@ -15,6 +15,10 @@ import { setLanguage, getLanguage } from "../../../../i18n/domTranslator";
 import type { Lang } from "../../../../i18n/translations";
 import { textStyles } from "../../../themes/typography";
 import { getUiStyle, setUiStyle, type UiStyle } from "../../../themes/uiStyle";
+import SettingsCard, {
+  SettingsCardStack,
+  SETTINGS_FIELD_MAX_WIDTH,
+} from "../../../components/SettingsCard";
 
 const PARALLEL_AGENTS_DESCRIPTION =
   "When enabled, the Advisor runs independent sub-tasks in parallel for faster answers; disable if responses seem inconsistent.";
@@ -139,17 +143,7 @@ const Preferences: React.FC = () => {
   };
 
   return (
-    <Box sx={{ mt: 3, width: { xs: "90%", md: "70%" }, position: "relative" }}>
-      {loading && (
-        <CustomizableSkeleton
-          variant="rectangular"
-          width="100%"
-          height="300px"
-          minWidth={"100%"}
-          minHeight={300}
-          sx={{ borderRadius: radiusPx.sm }}
-        />
-      )}
+    <Box sx={{ position: "relative" }}>
       {alert.visible && (
         <Alert
           variant={alert.variant}
@@ -160,71 +154,75 @@ const Preferences: React.FC = () => {
         />
       )}
       {showToast && <CustomizableToast />} {/* Show CustomizableToast when showToast is true */}
-      {!loading && (
-        <Box sx={{ width: "100%", maxWidth: 600 }}>
-          <Stack sx={{ marginTop: theme.spacing(20) }}>
-            <Select
-              id="risk-classification-input"
-              label="Date format"
-              placeholder="Select an option"
-              value={dateFormat}
-              onChange={handleOnSelectChange}
-              items={[
-                ...Object.values(UserDateFormat).map((item) => ({
-                  _id: item,
-                  name: item,
-                })),
-              ]}
-              isRequired
-            />
-            <Box sx={{ mt: theme.spacing(8) }}>
-              <Select
-                id="language-input"
-                label="Language"
-                placeholder="Select a language"
-                value={language}
-                onChange={handleLanguageChange}
-                items={LANGUAGE_OPTIONS}
-              />
-            </Box>
-            <Box sx={{ mt: theme.spacing(8) }}>
-              {/* Browser-only preference: applies at once and reloads, separate from Save. */}
-              <Select
-                id="interface-style-input"
-                label="Interface style"
-                placeholder="Select a style"
-                value={getUiStyle()}
-                onChange={(event) => {
-                  if (!setUiStyle(event.target.value as UiStyle)) {
-                    setAlert({
-                      variant: "error",
-                      title: "Error",
-                      body: INTERFACE_STYLE_STORAGE_ERROR,
-                      isToast: true,
-                      visible: true,
-                    });
-                  }
-                }}
-                items={INTERFACE_STYLE_OPTIONS}
-              />
-              <Typography
-                sx={{ ...textStyles.bodySmall, color: text.tertiary, mt: theme.spacing(2) }}
-              >
-                {INTERFACE_STYLE_DESCRIPTION}
-              </Typography>
-            </Box>
-            <Box sx={{ mt: theme.spacing(8) }}>
-              <Typography
-                sx={{ ...textStyles.cardTitle, color: text.primary, mb: theme.spacing(4) }}
-              >
-                Advisor
-              </Typography>
+      <SettingsCardStack>
+        {loading ? (
+          <CustomizableSkeleton
+            variant="rectangular"
+            width="100%"
+            height="300px"
+            minWidth={"100%"}
+            minHeight={300}
+            sx={{ borderRadius: radiusPx.sm }}
+          />
+        ) : (
+          <>
+            <SettingsCard title="Display" testId="preferences-display-card">
+              <Stack sx={{ maxWidth: SETTINGS_FIELD_MAX_WIDTH }}>
+                <Select
+                  id="risk-classification-input"
+                  label="Date format"
+                  placeholder="Select an option"
+                  value={dateFormat}
+                  onChange={handleOnSelectChange}
+                  items={[
+                    ...Object.values(UserDateFormat).map((item) => ({
+                      _id: item,
+                      name: item,
+                    })),
+                  ]}
+                  isRequired
+                />
+                <Box sx={{ mt: theme.spacing(8) }}>
+                  <Select
+                    id="language-input"
+                    label="Language"
+                    placeholder="Select a language"
+                    value={language}
+                    onChange={handleLanguageChange}
+                    items={LANGUAGE_OPTIONS}
+                  />
+                </Box>
+                <Box sx={{ mt: theme.spacing(8) }}>
+                  {/* Browser-only preference: applies at once and reloads, separate from Save. */}
+                  <Select
+                    id="interface-style-input"
+                    label="Interface style"
+                    placeholder="Select a style"
+                    value={getUiStyle()}
+                    onChange={(event) => {
+                      if (!setUiStyle(event.target.value as UiStyle)) {
+                        setAlert({
+                          variant: "error",
+                          title: "Error",
+                          body: INTERFACE_STYLE_STORAGE_ERROR,
+                          isToast: true,
+                          visible: true,
+                        });
+                      }
+                    }}
+                    items={INTERFACE_STYLE_OPTIONS}
+                  />
+                  <Typography
+                    sx={{ ...textStyles.bodySmall, color: text.tertiary, mt: theme.spacing(2) }}
+                  >
+                    {INTERFACE_STYLE_DESCRIPTION}
+                  </Typography>
+                </Box>
+              </Stack>
+            </SettingsCard>
+            <SettingsCard title="Advisor" testId="preferences-advisor-card">
               <Box
                 sx={{
-                  border: `1px solid ${theme.palette.border.light}`,
-                  borderRadius: radiusPx.sm,
-                  p: theme.spacing(8),
-                  backgroundColor: theme.palette.background.main,
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
@@ -248,17 +246,8 @@ const Preferences: React.FC = () => {
                   ariaLabel="Parallel agents"
                 />
               </Box>
-            </Box>
-            <Stack
-              sx={{
-                display: "flex",
-                flexDirection: "row",
-                justifyContent: "flex-end",
-                alignItems: "center",
-                paddingTop: theme.spacing(5),
-                marginTop: theme.spacing(10),
-              }}
-            >
+            </SettingsCard>
+            <Stack direction="row" justifyContent="flex-end" alignItems="center">
               <CustomizableButton
                 variant="contained"
                 text="Save"
@@ -274,9 +263,9 @@ const Preferences: React.FC = () => {
                 isDisabled={isSaveDisabled}
               />
             </Stack>
-          </Stack>
-        </Box>
-      )}
+          </>
+        )}
+      </SettingsCardStack>
     </Box>
   );
 };

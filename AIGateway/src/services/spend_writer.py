@@ -40,6 +40,8 @@ from services.proxy_service import (
     spend_params,
 )
 from services.spend_quota import active_quota_tiers, reconcile_org_quota
+from utils.error_text import error_for_log
+from utils.pg_text import error_name
 
 logger = logging.getLogger("uvicorn")
 
@@ -63,8 +65,11 @@ class Settlement:
     def body_chars(self) -> int:
         """Rough size of the captured bodies this settlement keeps in memory."""
         size = len(self.spend.get("response_text") or "")
-        for message in self.spend.get("request_messages") or ():
-            content = message.get("content") if isinstance(message, dict) else None
+        messages = self.spend.get("request_messages") or ()
+        if isinstance(messages, str):  # stands for all of them (services/prompt_log.py)
+            messages = (messages,)
+        for message in messages:
+            content = message.get("content") if isinstance(message, dict) else message
             size += len(content) if isinstance(content, str) else len(str(content))
         return size
 
@@ -79,6 +84,9 @@ _STOP = object()
 _queue: Optional[asyncio.Queue] = None
 _task: Optional[asyncio.Task] = None
 _queued_body_chars = 0
+# Calls whose settlement waits for its redacted text, and the size of their bodies.
+_waiting = 0
+_waiting_body_chars = 0
 
 
 def start() -> None:
@@ -92,15 +100,46 @@ def start() -> None:
     _task = asyncio.create_task(_run(_queue))
 
 
+def _running() -> bool:
+    return _queue is not None and _task is not None and not _task.done()
+
+
+def has_room() -> bool:
+    """Whether a call may answer now and submit() its settlement later. The
+    calls that wait to do so count like the queued ones, and half of the queue
+    is kept free."""
+    return (
+        _running()
+        and _queue.qsize() + _waiting < MAX_QUEUED / 2
+        and _queued_body_chars + _waiting_body_chars < MAX_QUEUED_BODY_CHARS / 2
+    )
+
+
+def hold_room(body_chars: int) -> None:
+    """Keep room in the queue for a call that waits for its redacted text."""
+    global _waiting, _waiting_body_chars
+    _waiting += 1
+    _waiting_body_chars += body_chars
+
+
+def release_room(body_chars: int) -> None:
+    """Give back what hold_room() was given, right before the call submits."""
+    global _waiting, _waiting_body_chars
+    _waiting -= 1
+    _waiting_body_chars -= body_chars
+
+
 def submit(settlement: Settlement) -> bool:
     """Queue a settlement. False when the caller has to write it itself: the
     writer is not running (never started, stopping, or its task ended), or
-    its queue is full."""
+    its queue is full, with the room held for calls that wait."""
     global _queued_body_chars
-    if _queue is None or _task is None or _task.done():
+    if not _running():
         return False
     size = settlement.body_chars()
-    if _queued_body_chars + size > MAX_QUEUED_BODY_CHARS:
+    if _queued_body_chars + _waiting_body_chars + size > MAX_QUEUED_BODY_CHARS:
+        return False
+    if _queue.qsize() + _waiting >= MAX_QUEUED:
         return False
     try:
         _queue.put_nowait(settlement)
@@ -148,7 +187,7 @@ async def _run(queue: asyncio.Queue) -> None:
             try:
                 await write(batch)
             except Exception as e:
-                logger.error(f"Spend writer failed on a batch of {len(batch)}: {e}")
+                logger.error(f"Spend writer failed on a batch of {len(batch)}: {error_name(e)}")
             _check_alerts(batch)
         if stopping:
             return
@@ -179,7 +218,7 @@ async def write(batch: list[Settlement]) -> None:
             logger.error(f"Spend batch of {len(batch)} may not have been stored, commit failed: {e.__cause__}")
             return
         except Exception as e:
-            logger.warning(f"Spend batch of {len(batch)} failed, writing its calls one by one: {e}")
+            logger.warning(f"Spend batch of {len(batch)} failed, writing its calls one by one: {error_name(e)}")
     for settlement in batch:
         # log_spend logs its own failures. One call's budget write failing
         # must not cost the calls after it theirs.
@@ -189,7 +228,10 @@ async def write(batch: list[Settlement]) -> None:
                 settlement.spend["organization_id"], settlement.estimated_cost, settlement.spend["cost_usd"],
             )
         except Exception as e:
-            logger.error(f"Failed to settle the budget of a call: {e}")
+            spend = settlement.spend
+            kept = bool((spend.get("metadata") or {}).get("raw_prompt_ref"))
+            about = error_for_log(e, kept, organization_id=spend["organization_id"])
+            logger.error(f"Failed to settle the budget of a call: {about}")
 
 
 async def _write_together(batch: list[Settlement]) -> None:

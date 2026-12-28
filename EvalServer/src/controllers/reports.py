@@ -85,12 +85,13 @@ async def _get_best_api_key(db, organization_id: int) -> Optional[Tuple[str, str
     Returns (provider, decrypted_key) or None. Provider is normalized for report
     summarizer (gemini → google).
     Prefers providers in PREFERRED_PROVIDERS order.
+    Custom servers and Google Vertex AI are left out: report summaries cannot call them.
     """
     result = await db.execute(
         text(
             "SELECT provider, encrypted_key FROM ai_gateway_api_keys "
             "WHERE organization_id = :org_id AND is_active = true "
-            "AND LOWER(provider) <> 'custom_openai' "
+            "AND LOWER(provider) NOT IN ('custom_openai', 'vertex_ai') "
             "ORDER BY updated_at DESC NULLS LAST, id DESC"
         ),
         {"org_id": organization_id},

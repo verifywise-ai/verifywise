@@ -20,6 +20,11 @@ const COUNT_GROUPS: { part: CountPart; heading: string; counts: CountDefinition[
     counts: [
       { id: "intakeWaiting", label: "Intake waiting", path: "/intake-forms/submissions" },
       { id: "agentsToReview", label: "Agents to review", path: "/agent-discovery" },
+      {
+        id: "skillsToReview",
+        label: "Skills waiting for review",
+        path: "/agent-discovery/skills?status=in_review",
+      },
       { id: "aiOnRecord", label: "AI on the record", path: "/overview" },
     ],
   },

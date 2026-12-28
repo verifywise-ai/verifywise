@@ -65,7 +65,7 @@ def test_hook_denies_command_with_pii():
     assert any(d["action"] in ("block", "mask") for d in body["detections"])
 
 
-def test_hook_rejects_malformed_body():
+def test_hook_denies_malformed_body():
     key = get_state("hook_agent_key")
     if not key:
         pytest.skip("no agent key")
@@ -74,7 +74,8 @@ def test_hook_rejects_malformed_body():
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         json={"arguments": {"command": "ls"}},  # missing tool_name
     )
-    assert res.status_code == 400, res.text
+    assert res.status_code == 200, res.text
+    assert res.json()["decision"] == "deny"
 
 
 def test_cleanup(api):

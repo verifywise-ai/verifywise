@@ -25,21 +25,16 @@ export function useFeatureSettings() {
     fetchSettings();
   }, [fetchSettings]);
 
-  const update = useCallback(
-    async (
-      updates: Partial<Pick<FeatureSettings, "lifecycle_enabled" | "audit_ledger_enabled">>,
-    ) => {
-      try {
-        const updated = await updateFeatureSettings(updates);
-        setSettings(updated);
-        return updated;
-      } catch (error) {
-        console.error("Failed to update feature settings:", error);
-        throw error;
-      }
-    },
-    [],
-  );
+  const update = useCallback(async (...args: Parameters<typeof updateFeatureSettings>) => {
+    try {
+      const updated = await updateFeatureSettings(...args);
+      setSettings(updated);
+      return updated;
+    } catch (error) {
+      console.error("Failed to update feature settings:", error);
+      throw error;
+    }
+  }, []);
 
   return { settings, isLoading, update, refetch: fetchSettings };
 }

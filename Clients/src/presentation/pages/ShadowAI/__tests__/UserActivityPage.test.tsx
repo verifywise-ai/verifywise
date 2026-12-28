@@ -1,4 +1,5 @@
 import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { Route, Routes } from "react-router";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 import {
   ShadowAiUserActivity,
@@ -19,6 +20,11 @@ vi.mock("../../../../application/repository/shadowAi.repository", () => ({
   getUsers: (...args: any[]) => mockGetUsers(...args),
   getUserDetail: (...args: any[]) => mockGetUserDetail(...args),
   getDepartmentActivity: (...args: any[]) => mockGetDepartmentActivity(...args),
+}));
+
+const mockGetMyPermissions = vi.fn();
+vi.mock("../../../../application/repository/role.repository", () => ({
+  getMyPermissions: (...args: any[]) => mockGetMyPermissions(...args),
 }));
 
 vi.mock("../../../components/Layout/PageHeaderExtended", () => ({
@@ -42,21 +48,54 @@ const departments: ShadowAiDepartmentActivity[] = [
   { department: "Finance", users: 3, total_prompts: 50, top_tool: "Claude", risk_score: 30 },
 ];
 
+/** The page as a user with `roleName` opens it, next to the page it may send them to. */
+function renderPage({ route, roleName = "Admin" }: { route: string; roleName?: string }) {
+  return renderWithProviders(
+    <Routes>
+      <Route path="/shadow-ai/insights" element={<div>insights page</div>} />
+      <Route path="*" element={<UserActivityPage />} />
+    </Routes>,
+    { route, preloadedAuth: { session: { id: 1, organizationId: 1, roleName } as any } },
+  );
+}
+
 describe("ShadowAI - UserActivityPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockGetUsers.mockResolvedValue({ users, total: 2, page: 1, limit: 20 });
     mockGetDepartmentActivity.mockResolvedValue(departments);
+    // Still loading: a built-in role answers from its own matrix.
+    mockGetMyPermissions.mockReturnValue(new Promise(() => {}));
+  });
+
+  it("sends a role that does not manage the organization to Insights, loading nothing", () => {
+    renderPage({ route: "/shadow-ai/user-activity/users", roleName: "Editor" });
+    expect(screen.getByText("insights page")).toBeInTheDocument();
+    expect(mockGetUsers).not.toHaveBeenCalled();
+    expect(mockGetDepartmentActivity).not.toHaveBeenCalled();
+  });
+
+  it("keeps a custom role waiting while its permissions load", () => {
+    renderPage({ route: "/shadow-ai/user-activity/users", roleName: "Compliance lead" });
+    expect(screen.queryByText("insights page")).not.toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+    expect(mockGetUsers).not.toHaveBeenCalled();
+  });
+
+  it("opens for a custom role that was given organization.admin", async () => {
+    mockGetMyPermissions.mockResolvedValue(["organization.admin"]);
+    renderPage({ route: "/shadow-ai/user-activity/users", roleName: "Compliance lead" });
+    expect(await screen.findByText("alice@example.com")).toBeInTheDocument();
   });
 
   it("renders without crashing", () => {
-    renderWithProviders(<UserActivityPage />, { route: "/shadow-ai/user-activity/users" });
+    renderPage({ route: "/shadow-ai/user-activity/users" });
     expect(screen.getByTestId("page-header")).toBeInTheDocument();
   });
 
   it("shows an empty state when there is no user activity", async () => {
     mockGetUsers.mockResolvedValue({ users: [], total: 0, page: 1, limit: 20 });
-    renderWithProviders(<UserActivityPage />, { route: "/shadow-ai/user-activity/users" });
+    renderPage({ route: "/shadow-ai/user-activity/users" });
 
     await waitFor(() => {
       expect(screen.getByText(/No AI tool activity in the last 30 days/)).toBeInTheDocument();
@@ -64,7 +103,7 @@ describe("ShadowAI - UserActivityPage", () => {
   });
 
   it("renders the users table", async () => {
-    renderWithProviders(<UserActivityPage />, { route: "/shadow-ai/user-activity/users" });
+    renderPage({ route: "/shadow-ai/user-activity/users" });
 
     await waitFor(() => {
       expect(screen.getByText("alice@example.com")).toBeInTheDocument();
@@ -74,7 +113,7 @@ describe("ShadowAI - UserActivityPage", () => {
   });
 
   it("shows the departments tab and switches to it", async () => {
-    renderWithProviders(<UserActivityPage />, { route: "/shadow-ai/user-activity/users" });
+    renderPage({ route: "/shadow-ai/user-activity/users" });
 
     await waitFor(() => {
       expect(screen.getByText("alice@example.com")).toBeInTheDocument();
@@ -85,7 +124,7 @@ describe("ShadowAI - UserActivityPage", () => {
   });
 
   it("renders the departments table on the departments route", async () => {
-    renderWithProviders(<UserActivityPage />, { route: "/shadow-ai/user-activity/departments" });
+    renderPage({ route: "/shadow-ai/user-activity/departments" });
 
     await waitFor(() => {
       expect(mockGetDepartmentActivity).toHaveBeenCalled();
@@ -104,7 +143,7 @@ describe("ShadowAI - UserActivityPage", () => {
       total_prompts: 40,
     });
 
-    renderWithProviders(<UserActivityPage />, { route: "/shadow-ai/user-activity/users" });
+    renderPage({ route: "/shadow-ai/user-activity/users" });
 
     await waitFor(() => {
       expect(screen.getByText("alice@example.com")).toBeInTheDocument();
@@ -128,7 +167,7 @@ describe("ShadowAI - UserActivityPage", () => {
       total_prompts: 0,
     });
 
-    renderWithProviders(<UserActivityPage />, { route: "/shadow-ai/user-activity/users" });
+    renderPage({ route: "/shadow-ai/user-activity/users" });
 
     await waitFor(() => {
       expect(screen.getByText("alice@example.com")).toBeInTheDocument();
@@ -148,7 +187,7 @@ describe("ShadowAI - UserActivityPage", () => {
       total_prompts: 0,
     });
 
-    renderWithProviders(<UserActivityPage />, { route: "/shadow-ai/user-activity/users" });
+    renderPage({ route: "/shadow-ai/user-activity/users" });
 
     await waitFor(() => {
       expect(screen.getByText("alice@example.com")).toBeInTheDocument();
@@ -163,7 +202,7 @@ describe("ShadowAI - UserActivityPage", () => {
   });
 
   it("reloads data when the period selector changes", async () => {
-    renderWithProviders(<UserActivityPage />, { route: "/shadow-ai/user-activity/users" });
+    renderPage({ route: "/shadow-ai/user-activity/users" });
 
     await waitFor(() => {
       expect(mockGetUsers).toHaveBeenCalledWith(
@@ -180,7 +219,7 @@ describe("ShadowAI - UserActivityPage", () => {
   });
 
   it("sorts the users table by a column", async () => {
-    renderWithProviders(<UserActivityPage />, { route: "/shadow-ai/user-activity/users" });
+    renderPage({ route: "/shadow-ai/user-activity/users" });
 
     await waitFor(() => {
       expect(screen.getByText("alice@example.com")).toBeInTheDocument();
@@ -197,7 +236,7 @@ describe("ShadowAI - UserActivityPage", () => {
     mockGetUsers.mockRejectedValue(new Error("network error"));
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    renderWithProviders(<UserActivityPage />, { route: "/shadow-ai/user-activity/users" });
+    renderPage({ route: "/shadow-ai/user-activity/users" });
 
     await waitFor(() => {
       expect(screen.getByTestId("page-header")).toBeInTheDocument();

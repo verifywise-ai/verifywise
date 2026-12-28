@@ -49,6 +49,8 @@ export interface ShareViewDropdownProps {
   onRefreshLink?: () => void;
   /** Callback when opening the link in a new tab */
   onOpenLink?: (link: string) => void;
+  /** Callback when a link is switched or revoked in the list (null = revoked) */
+  onLinkChanged?: (id: number, isEnabled: boolean | null) => void;
 }
 
 const defaultSettings: ShareViewSettings = {
@@ -75,6 +77,7 @@ const ShareViewDropdown: React.FC<ShareViewDropdownProps> = ({
   onCopyLink,
   onRefreshLink,
   onOpenLink,
+  onLinkChanged,
 }) => {
   const [isEnabled, setIsEnabled] = useState(enabled);
   const [shareableLink, setShareableLink] = useState(initialLink || "");
@@ -84,17 +87,22 @@ const ShareViewDropdown: React.FC<ShareViewDropdownProps> = ({
   });
   const [copySuccess, setCopySuccess] = useState(false);
 
-  // Sync shareableLink prop with internal state
+  // Sync the parent's state with the internal one
   useEffect(() => {
-    if (initialLink) {
-      setShareableLink(initialLink);
-    }
+    setShareableLink(initialLink || "");
   }, [initialLink]);
+  useEffect(() => {
+    setIsEnabled(enabled);
+  }, [enabled]);
 
   const handleToggleEnabled = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const newEnabled = event.target.checked;
     setIsEnabled(newEnabled);
-    onEnabledChange?.(newEnabled);
+    // The parent creates or re-enables the link itself; generating here too would leave two.
+    if (onEnabledChange) {
+      onEnabledChange(newEnabled);
+      return;
+    }
 
     // Generate link when enabled
     if (newEnabled && !shareableLink && onGenerateLink) {
@@ -165,9 +173,9 @@ const ShareViewDropdown: React.FC<ShareViewDropdownProps> = ({
         "& .MuiPopover-paper": {
           borderRadius: radiusPx.lg,
           boxShadow: "0 8px 24px rgba(0, 0, 0, 0.15)",
-          overflow: "visible",
           backgroundColor: `${background.main}`,
           width: "420px",
+          overflow: "auto",
         },
       }}
     >
@@ -374,24 +382,20 @@ const ShareViewDropdown: React.FC<ShareViewDropdownProps> = ({
                 />
               </Box>
             </Box>
-
-            {/* Existing Share Links Section */}
-            {modelId && (
-              <>
-                <Box
-                  sx={{
-                    marginTop: "16px",
-                  }}
-                />
-                <ManageShareLinks
-                  resourceType="model"
-                  resourceId={typeof modelId === "number" ? modelId : parseInt(String(modelId))}
-                  onCopyLink={onCopyLink}
-                  onOpenLink={onOpenLink}
-                />
-              </>
-            )}
           </>
+        )}
+
+        {/* Existing links, also while the switch is off, so older ones can be turned off */}
+        {modelId !== undefined && (
+          <Box sx={{ marginTop: "16px" }}>
+            <ManageShareLinks
+              resourceType="model"
+              resourceId={Number(modelId)}
+              onCopyLink={onCopyLink}
+              onOpenLink={onOpenLink}
+              onLinkChanged={onLinkChanged}
+            />
+          </Box>
         )}
       </Box>
     </Popover>

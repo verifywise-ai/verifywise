@@ -28,6 +28,7 @@ jest.mock("../../utils/user.utils", () => ({
   getUserByIdQuery: jest.fn(),
 }));
 jest.mock("../../utils/shadowAiRules.utils", () => ({
+  ...(jest.requireActual("../../utils/shadowAiRules.utils") as object),
   getAllRulesQuery: jest.fn(),
   createRuleQuery: jest.fn(),
   updateRuleQuery: jest.fn(),
@@ -77,6 +78,10 @@ jest.mock("../../utils/retentionAudit.utils", () => ({
   canChangeRetentionPeriods: jest.fn(
     async (_orgId: number, role: string) => role === "Compliance lead",
   ),
+}));
+// Stands for the permission matrix: only the built-in Admin manages the organization.
+jest.mock("../../utils/rolePermissions.utils", () => ({
+  requestHasPermission: jest.fn(async (req: any) => req.role === "Admin"),
 }));
 jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,
@@ -540,6 +545,21 @@ describe("shadowAi.ctrl", () => {
       const res = createRes();
       await getToolById(req, res);
       expect(res.status).toHaveBeenCalledWith(500);
+    });
+  });
+
+  describe("getToolById per-person usage", () => {
+    it("names no user to a role that does not manage the organization", async () => {
+      mockGetToolById.mockResolvedValue({ id: 1, name: "ChatGPT" });
+      (getToolDepartmentsQuery as jest.MockedFunction<any>).mockResolvedValue([]);
+      const req = createReq({ role: "Auditor", params: { id: "1" } });
+      const res = createRes();
+      await getToolById(req, res);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect((res.json as jest.Mock).mock.calls[0][0]).toMatchObject({
+        data: { id: 1, top_users: [] },
+      });
+      expect(getToolTopUsersQuery).not.toHaveBeenCalled();
     });
   });
 
@@ -1097,6 +1117,39 @@ describe("shadowAi.ctrl", () => {
       const res = createRes();
       await getAlertHistory(req, res);
       expect(res.status).toHaveBeenCalledWith(500);
+    });
+  });
+
+  describe("getAlertHistory per-person usage", () => {
+    const history = () => ({
+      total: 2,
+      alerts: [
+        { id: 1, trigger_data: { user_email: "a@x.test", tool_name: "ChatGPT" } },
+        { id: 2, trigger_data: { first_user: "b@x.test", tool_name: "Cursor" } },
+      ],
+    });
+
+    it("drops the users' addresses for a role that does not manage the organization", async () => {
+      mockGetAlertHistory.mockResolvedValue(history());
+      const res = createRes();
+      await getAlertHistory(createReq({ role: "Editor" }), res);
+      expect((res.json as jest.Mock).mock.calls[0][0]).toMatchObject({
+        data: {
+          total: 2,
+          alerts: [
+            { id: 1, trigger_data: { tool_name: "ChatGPT" } },
+            { id: 2, trigger_data: { tool_name: "Cursor" } },
+          ],
+        },
+      });
+      expect(JSON.stringify((res.json as jest.Mock).mock.calls[0][0])).not.toContain("@x.test");
+    });
+
+    it("keeps them for an Admin", async () => {
+      mockGetAlertHistory.mockResolvedValue(history());
+      const res = createRes();
+      await getAlertHistory(createReq({ role: "Admin" }), res);
+      expect((res.json as jest.Mock).mock.calls[0][0]).toMatchObject({ data: history() });
     });
   });
 

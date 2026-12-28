@@ -42,7 +42,7 @@ export const automationsContent: ArticleContent = {
         { text: 'Click **Create new automation**.' },
         { text: 'Enter a name under **Automation name**. If you leave the default name, VerifyWise renames it after the trigger you pick.' },
         { text: 'Click **Add trigger** and pick the event.' },
-        { text: 'Configure the trigger if it has settings, for example how many days before a vendor review date to notify, or the schedule and scope of a scheduled report.' },
+        { text: 'Configure the trigger if it has settings, for example how many days before a vendor review date to notify, or the schedule and scope of a scheduled report. An organization-level report covers every use case, so only an Admin can save one. It is sent only if an Admin also created the automation; otherwise create a new one.' },
         { text: 'Click **Add action**, pick **Send Email Notification** and fill in the recipients, subject and body, or pick **Send Teams message** and fill in the Teams webhook URL, title and message.' },
         { text: 'Click **Save this automation**. The automation is active as soon as it is saved. Use its switch in the list to turn it off.' },
       ],

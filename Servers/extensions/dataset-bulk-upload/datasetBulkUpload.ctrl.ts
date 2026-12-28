@@ -3,6 +3,7 @@ import { Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { DatasetModel } from "../../domain.layer/models/dataset/dataset.model";
 import { createNewDatasetQuery } from "../../utils/dataset.utils";
+import { validatePiiTypes } from "../../utils/validations/datasetValidation.utils";
 import { recordDatasetCreation } from "../../utils/datasetChangeHistory.utils";
 import { uploadOrganizationFile, createFileEntityLink } from "../../utils/files/file.utils";
 import { STATUS_CODE } from "../../utils/statusCode.utils";
@@ -41,6 +42,11 @@ export async function uploadDatasetFile(req: Request, res: Response) {
         : req.body.metadata || {};
   } catch {
     return res.status(400).json(STATUS_CODE[400](req.t!("Invalid metadata JSON in request body")));
+  }
+
+  const piiTypes = validatePiiTypes(metadata?.pii_types);
+  if (!piiTypes.isValid) {
+    return res.status(400).json(STATUS_CODE[400](piiTypes.message));
   }
 
   let transaction: Transaction | null = null;

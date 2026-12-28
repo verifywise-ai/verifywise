@@ -52,7 +52,10 @@ describe("OIDC sign-in callback", () => {
       codeVerifier: attempt.codeVerifier,
       nonce: attempt.nonce,
     });
-    expect(mockStartSession).toHaveBeenCalledWith(expect.any(Function), "jwt");
+    expect(mockStartSession).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.objectContaining({ id: 1, organizationId: 1 }),
+    );
   });
 
   it("goes back to the pending MCP authorization after success", async () => {

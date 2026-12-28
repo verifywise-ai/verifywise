@@ -240,6 +240,7 @@ router.get(
  * @returns {400} Validation error
  * @returns {403} Access denied
  * @returns {404} File not found
+ * @returns {409} review_status is controlled by the file's approval workflow or request
  * @returns {500} Server error
  */
 router.patch(

@@ -1,12 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback, ChangeEvent } from "react";
-import {
-  Box,
-  CircularProgress,
-  Divider,
-  Stack,
-  Typography,
-  Button as MUIButton,
-} from "@mui/material";
+import { Box, CircularProgress, Stack, Typography, Button as MUIButton } from "@mui/material";
 import { useTheme } from "@mui/material";
 import { useDispatch } from "react-redux";
 import Field from "../../../components/Inputs/Field";
@@ -16,8 +9,6 @@ import isEmail from "validator/lib/isEmail";
 import { logEngine } from "../../../../application/tools/log.engine";
 import ConfirmationModal from "../../../components/Dialogs/ConfirmationModal";
 import Alert from "../../../components/Alert";
-import { store } from "../../../../application/redux/store";
-import { extractUserToken } from "../../../../application/tools/extractToken";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import { Save as SaveIcon, Trash2 as DeleteIcon } from "lucide-react";
 import CustomizableSkeleton from "../../../components/Skeletons";
@@ -36,6 +27,10 @@ import { bumpPhotoRefresh } from "../../../../application/redux/ui/uiSlice";
 import { useProfilePhotoFetch } from "../../../../application/hooks/useProfilePhotoFetch";
 import Avatar from "../../../components/Avatar/VWAvatar";
 import { palette, radiusPx } from "../../../themes/palette";
+import SettingsCard, {
+  SettingsCardStack,
+  SETTINGS_FIELD_MAX_WIDTH,
+} from "../../../components/SettingsCard";
 
 /**
  * ProfileForm component for managing user profile information.
@@ -48,10 +43,7 @@ import { palette, radiusPx } from "../../../themes/palette";
  * @returns {JSX.Element} The rendered component.
  */
 const ProfileForm: React.FC = () => {
-  const state = store.getState();
-  const userData = extractUserToken(state.auth.authToken);
-  const { id } = userData || {};
-  const { userRoleName } = useAuth();
+  const { userId: id, userRoleName } = useAuth();
   const isAdmin = userRoleName === "Admin";
 
   // State management
@@ -326,9 +318,7 @@ const ProfileForm: React.FC = () => {
       const response = await deleteUserById({ userId: Number(id) });
 
       if (response?.status === 202) {
-        // Auth tokens live in redux-persist (persist:root). Use the logout
-        // flow to clear application state rather than removing non-existent
-        // localStorage keys.
+        // Revoke the session cookie and clear in-memory and cached state.
         logout();
 
         showAlert("success", "Success", "Account deleted successfully.");
@@ -470,23 +460,21 @@ const ProfileForm: React.FC = () => {
   }, [id, imageUrl, clearImagePreview, showAlert]);
 
   return (
-    <Box
-      sx={{
-        display: "flex",
-        gap: 10,
-      }}
-    >
-      <Box
-        sx={{
-          position: "relative",
-          mt: 3,
-          width: { xs: "90%", md: "70%" },
-          maxWidth: "600px",
-        }}
-      >
-        {showToast && <CustomizableToast />}
+    <Box sx={{ position: "relative" }}>
+      {showToast && <CustomizableToast />}
 
-        {loading && (
+      {alert && (
+        <Alert
+          variant={alert.variant}
+          title={alert.title}
+          body={alert.body}
+          isToast={alert.isToast}
+          onClick={() => setAlert(null)}
+        />
+      )}
+
+      <SettingsCardStack>
+        {loading ? (
           <CustomizableSkeleton
             variant="rectangular"
             width="100%"
@@ -495,148 +483,220 @@ const ProfileForm: React.FC = () => {
             minHeight={300}
             sx={{ borderRadius: radiusPx.sm }}
           />
-        )}
-
-        {alert && (
-          <Alert
-            variant={alert.variant}
-            title={alert.title}
-            body={alert.body}
-            isToast={alert.isToast}
-            onClick={() => setAlert(null)}
-          />
-        )}
-
-        {!loading && (
-          <Box
-            sx={{
-              display: "flex",
-              justifyContent: "space-between",
-              flexDirection: { xs: "column", md: "row" },
-              mb: 3,
-              width: "100%",
-              mt: 20,
-            }}
-          >
-            <Box sx={{ width: { xs: "100%", md: "100%" } }}>
-              <Field
-                id="First name"
-                label="Name"
-                value={firstname}
-                onChange={handleFirstnameChange}
-                sx={{ mb: 5, backgroundColor: "background.main", maxWidth: "600px" }}
-                disabled={saving}
-              />
-              {firstnameError && (
-                <Typography color="error" variant="caption">
-                  {firstnameError}
-                </Typography>
-              )}
-
-              <Field
-                id="Last name"
-                label="Surname"
-                value={lastname}
-                onChange={handleLastnameChange}
-                sx={{ mb: 5, backgroundColor: "background.main", maxWidth: "600px" }}
-                disabled={saving}
-              />
-              {lastnameError && (
-                <Typography color="error" variant="caption">
-                  {lastnameError}
-                </Typography>
-              )}
-
-              <Field
-                id="Email"
-                label="Email"
-                value={email}
-                onChange={handleEmailChange}
-                sx={{ mb: 5, backgroundColor: "background.main", maxWidth: "600px" }}
-                disabled // Email is always disabled as mentioned in the original code
-              />
-              {emailError && (
-                <Typography color="error" variant="caption">
-                  {emailError}
-                </Typography>
-              )}
-
-              <Typography
-                variant="caption"
-                sx={{
-                  mt: 1,
-                  mb: { xs: 5, md: 0 },
-                  display: "block",
-                  color: "text.icon",
-                }}
-              >
-                This is your current email address — it cannot be changed.
-              </Typography>
-            </Box>
-          </Box>
-        )}
-
-        {!loading && (
-          <Stack
-            sx={{
-              display: "flex",
-              flexDirection: "row",
-              justifyContent: "flex-end",
-              alignItems: "center",
-            }}
-          >
-            <CustomizableButton
-              variant="contained"
-              text={saving ? "Saving..." : "Save"}
-              sx={{
-                backgroundColor: "brand.primary",
-                border: isSaveDisabled
-                  ? "1px solid rgba(0, 0, 0, 0.26)"
-                  : "1px solid brand.primary",
-                gap: 2,
-              }}
-              icon={<SaveIcon size={16} />}
-              onClick={handleSave}
-              isDisabled={isSaveDisabled}
-            />
-          </Stack>
-        )}
-
-        <Divider sx={{ borderColor: palette.border.dark, mt: theme.spacing(3) }} />
-
-        {loading && (
-          <CustomizableSkeleton
-            variant="rectangular"
-            width="100%"
-            height="200px"
-            minWidth={"100%"}
-            minHeight={200}
-            sx={{ borderRadius: radiusPx.sm }}
-          />
-        )}
-
-        {!loading && (
-          <Box>
-            <Stack>
-              <Typography fontWeight={"600"} gutterBottom sx={{ mb: 2, mt: 10 }}>
-                Delete account
-              </Typography>
-              <Typography
-                fontWeight={"400"}
-                variant="body2"
-                sx={{ mb: 8, mt: 4, color: "text.icon" }}
-              >
-                Note that deleting your account will remove all data from our system. This is
-                permanent and non-recoverable.
-              </Typography>
-              <Stack
+        ) : (
+          <>
+            <SettingsCard
+              title="Personal details"
+              testId="profile-details-card"
+              footer={
+                <CustomizableButton
+                  variant="contained"
+                  text={saving ? "Saving..." : "Save"}
+                  sx={{
+                    backgroundColor: "brand.primary",
+                    border: isSaveDisabled
+                      ? "1px solid rgba(0, 0, 0, 0.26)"
+                      : "1px solid brand.primary",
+                    gap: 2,
+                  }}
+                  icon={<SaveIcon size={16} />}
+                  onClick={handleSave}
+                  isDisabled={isSaveDisabled}
+                />
+              }
+            >
+              <Box
                 sx={{
                   display: "flex",
-                  flexDirection: "row",
-                  justifyContent: "flex-end",
-                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexDirection: { xs: "column", md: "row" },
+                  gap: "24px",
                 }}
               >
+                <Box sx={{ width: "100%", maxWidth: SETTINGS_FIELD_MAX_WIDTH }}>
+                  <Field
+                    id="First name"
+                    label="Name"
+                    value={firstname}
+                    onChange={handleFirstnameChange}
+                    sx={{ mb: 5, backgroundColor: "background.main" }}
+                    disabled={saving}
+                  />
+                  {firstnameError && (
+                    <Typography color="error" variant="caption">
+                      {firstnameError}
+                    </Typography>
+                  )}
+
+                  <Field
+                    id="Last name"
+                    label="Surname"
+                    value={lastname}
+                    onChange={handleLastnameChange}
+                    sx={{ mb: 5, backgroundColor: "background.main" }}
+                    disabled={saving}
+                  />
+                  {lastnameError && (
+                    <Typography color="error" variant="caption">
+                      {lastnameError}
+                    </Typography>
+                  )}
+
+                  <Field
+                    id="Email"
+                    label="Email"
+                    value={email}
+                    onChange={handleEmailChange}
+                    sx={{ mb: 5, backgroundColor: "background.main" }}
+                    disabled // Email is always disabled as mentioned in the original code
+                  />
+                  {emailError && (
+                    <Typography color="error" variant="caption">
+                      {emailError}
+                    </Typography>
+                  )}
+
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      mt: 1,
+                      display: "block",
+                      color: "text.icon",
+                    }}
+                  >
+                    This is your current email address — it cannot be changed.
+                  </Typography>
+                </Box>
+                {/* Profile Image Upload Section */}
+                <Stack sx={{ alignItems: "center", flexShrink: 0, maxWidth: 240 }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 2, mb: 2 }}>
+                    <Box
+                      sx={{
+                        "width": 100,
+                        "height": 100,
+                        "display": "flex",
+                        "alignItems": "center",
+                        "justifyContent": "center",
+                        "borderRadius": "50%",
+                        "border": `2px dashed ${palette.border.light}`,
+                        "backgroundColor": palette.background.alt,
+                        "position": "relative",
+                        "overflow": "hidden",
+                        "&:hover": {
+                          borderColor: palette.border.dark,
+                          backgroundColor: "background.surface",
+                        },
+                      }}
+                    >
+                      {imageUploading || imageLoading ? (
+                        <CircularProgress size={24} />
+                      ) : (
+                        <Box
+                          sx={{
+                            display: "flex",
+                            flexDirection: "column",
+                            alignItems: "center",
+                            gap: 1,
+                          }}
+                        >
+                          <Avatar
+                            user={{
+                              firstname,
+                              lastname,
+                              pathToImage: !imageLoadError
+                                ? (selectedImagePreview ?? imageUrl ?? "")
+                                : undefined,
+                            }}
+                            size="medium"
+                            sx={{ width: 84, height: 84 }}
+                          />
+                        </Box>
+                      )}
+                    </Box>
+                  </Box>
+                  <Box sx={{ display: "flex", gap: 1 }}>
+                    <MUIButton
+                      variant="text"
+                      sx={{
+                        "fontSize": 12,
+                        "textTransform": "none",
+                        "color": imageUrl ? palette.text.tertiary : palette.border.dark,
+                        "&:hover": {
+                          backgroundColor: imageUrl ? "rgba(102, 102, 102, 0.04)" : "transparent",
+                        },
+                      }}
+                      onClick={handleRemoveImage}
+                      disabled={!imageUrl || imageRemoving || imageUploading || imageLoading}
+                    >
+                      {imageRemoving ? (
+                        <>
+                          <CircularProgress size={16} sx={{ mr: 1 }} />
+                          Removing...
+                        </>
+                      ) : (
+                        "Delete"
+                      )}
+                    </MUIButton>
+                    <MUIButton
+                      variant="text"
+                      component="label"
+                      disableRipple
+                      sx={{
+                        "fontSize": 12,
+                        "textTransform": "none",
+                        "color": "brand.primary",
+                        "&:hover": {
+                          backgroundColor: "transparent !important",
+                        },
+                        "&:active": {
+                          backgroundColor: "transparent !important",
+                        },
+                      }}
+                      disabled={imageUploading || imageLoading}
+                    >
+                      {imageUploading ? (
+                        <>
+                          <CircularProgress size={16} sx={{ mr: 1 }} />
+                          Uploading...
+                        </>
+                      ) : imageLoading ? (
+                        <>
+                          <CircularProgress size={16} sx={{ mr: 1 }} />
+                          Loading...
+                        </>
+                      ) : (
+                        "Change"
+                      )}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/jpg,image/gif,image/svg+xml"
+                        hidden
+                        ref={fileInputRef}
+                        onChange={handleImageChange}
+                      />
+                    </MUIButton>
+                  </Box>
+                  {/* Profile Image requirements info */}
+                  <Typography
+                    sx={{
+                      fontSize: 11,
+                      color: palette.text.tertiary,
+                      textAlign: "center",
+                      mt: 1,
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    Recommended: 200×200px • Max size: 5MB • Formats: PNG, JPG, GIF, SVG
+                  </Typography>
+                </Stack>
+              </Box>
+            </SettingsCard>
+
+            <SettingsCard
+              title="Delete account"
+              description="Note that deleting your account will remove all data from our system. This is permanent and non-recoverable."
+              testId="profile-delete-card"
+              footer={
                 <CustomizableButton
                   sx={{
                     width: { xs: "100%", sm: theme.spacing(80) },
@@ -652,151 +712,29 @@ const ProfileForm: React.FC = () => {
                   text="Delete account"
                   isDisabled={isAdmin}
                 />
-              </Stack>
-            </Stack>
-          </Box>
-        )}
-
-        {isDeleteModalOpen && (
-          <ConfirmationModal
-            title="Confirm delete"
-            body={
-              <Typography fontSize={13}>
-                Are you sure you want to delete your account? This action is permanent and cannot be
-                undone.
-              </Typography>
-            }
-            cancelText="Cancel"
-            proceedText="Delete"
-            onCancel={handleCloseDeleteDialog}
-            onProceed={handleDeleteAccount}
-            proceedButtonColor="error"
-            proceedButtonVariant="contained"
-          />
-        )}
-      </Box>
-      {/* Profile Image Upload Section */}
-      <Stack sx={{ width: { xs: "100%", md: "40%" }, alignItems: "center", mt: 32 }}>
-        <Box sx={{ display: "flex", alignItems: "center", gap: 2, mb: 2 }}>
-          <Box
-            sx={{
-              "width": 100,
-              "height": 100,
-              "display": "flex",
-              "alignItems": "center",
-              "justifyContent": "center",
-              "borderRadius": "50%",
-              "border": `2px dashed ${palette.border.light}`,
-              "backgroundColor": palette.background.alt,
-              "position": "relative",
-              "overflow": "hidden",
-              "&:hover": {
-                borderColor: palette.border.dark,
-                backgroundColor: "background.surface",
-              },
-            }}
-          >
-            {imageUploading || imageLoading ? (
-              <CircularProgress size={24} />
-            ) : (
-              <Box
-                sx={{
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  gap: 1,
-                }}
-              >
-                <Avatar
-                  user={{
-                    firstname,
-                    lastname,
-                    pathToImage: !imageLoadError
-                      ? (selectedImagePreview ?? imageUrl ?? "")
-                      : undefined,
-                  }}
-                  size="medium"
-                  sx={{ width: 84, height: 84 }}
-                />
-              </Box>
-            )}
-          </Box>
-        </Box>
-        <Box sx={{ display: "flex", gap: 1 }}>
-          <MUIButton
-            variant="text"
-            sx={{
-              "fontSize": 12,
-              "textTransform": "none",
-              "color": imageUrl ? palette.text.tertiary : palette.border.dark,
-              "&:hover": {
-                backgroundColor: imageUrl ? "rgba(102, 102, 102, 0.04)" : "transparent",
-              },
-            }}
-            onClick={handleRemoveImage}
-            disabled={!imageUrl || imageRemoving || imageUploading || imageLoading}
-          >
-            {imageRemoving ? (
-              <>
-                <CircularProgress size={16} sx={{ mr: 1 }} />
-                Removing...
-              </>
-            ) : (
-              "Delete"
-            )}
-          </MUIButton>
-          <MUIButton
-            variant="text"
-            component="label"
-            disableRipple
-            sx={{
-              "fontSize": 12,
-              "textTransform": "none",
-              "color": "brand.primary",
-              "&:hover": {
-                backgroundColor: "transparent !important",
-              },
-              "&:active": {
-                backgroundColor: "transparent !important",
-              },
-            }}
-            disabled={imageUploading || imageLoading}
-          >
-            {imageUploading ? (
-              <>
-                <CircularProgress size={16} sx={{ mr: 1 }} />
-                Uploading...
-              </>
-            ) : imageLoading ? (
-              <>
-                <CircularProgress size={16} sx={{ mr: 1 }} />
-                Loading...
-              </>
-            ) : (
-              "Change"
-            )}
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/jpg,image/gif,image/svg+xml"
-              hidden
-              ref={fileInputRef}
-              onChange={handleImageChange}
+              }
             />
-          </MUIButton>
-        </Box>
-        {/* Profile Image requirements info */}
-        <Typography
-          sx={{
-            fontSize: 11,
-            color: palette.text.tertiary,
-            textAlign: "center",
-            mt: 1,
-            lineHeight: 1.4,
-          }}
-        >
-          Recommended: 200×200px • Max size: 5MB • Formats: PNG, JPG, GIF, SVG
-        </Typography>
-      </Stack>
+          </>
+        )}
+      </SettingsCardStack>
+
+      {isDeleteModalOpen && (
+        <ConfirmationModal
+          title="Confirm delete"
+          body={
+            <Typography fontSize={13}>
+              Are you sure you want to delete your account? This action is permanent and cannot be
+              undone.
+            </Typography>
+          }
+          cancelText="Cancel"
+          proceedText="Delete"
+          onCancel={handleCloseDeleteDialog}
+          onProceed={handleDeleteAccount}
+          proceedButtonColor="error"
+          proceedButtonVariant="contained"
+        />
+      )}
       {isRemoveImageModalOpen && (
         <ConfirmationModal
           title="Remove profile photo"

@@ -133,6 +133,11 @@ export const toolsDefinition: any[] = [
             description:
               "The ID of the trigger type (from fetch_automation_triggers) that starts this automation.",
           },
+          params: {
+            type: "object",
+            description:
+              "Settings of the trigger. Scheduled report: reportType (array of report names), frequency (daily, weekly or monthly), projectId, or reportLevel 'organization' (Admins only) with an optional framework id; hour, minute, dayOfWeek (0 is Sunday), dayOfMonth. Vendor review date: daysBefore.",
+          },
           actions: {
             type: "array",
             items: {
@@ -179,6 +184,11 @@ export const toolsDefinition: any[] = [
           trigger_id: {
             type: "number",
             description: "Updated trigger type ID.",
+          },
+          params: {
+            type: "object",
+            description:
+              "Settings of the trigger; replaces the saved ones. Scheduled report: reportType (array of report names), frequency (daily, weekly or monthly), projectId, or reportLevel 'organization' (Admins only) with an optional framework id; hour, minute, dayOfWeek (0 is Sunday), dayOfMonth. Vendor review date: daysBefore.",
           },
           actions: {
             type: "array",

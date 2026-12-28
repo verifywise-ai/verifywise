@@ -256,6 +256,7 @@ describe("NAV_GROUPS: item map", () => {
       "Approvals /ai-gateway/mcp/approvals",
       "Guardrails /ai-gateway/mcp/guardrails",
       "Agent keys /ai-gateway/mcp/agent-keys",
+      "Tool roles /ai-gateway/mcp/tool-roles",
       "MCP servers /ai-gateway/mcp/servers",
       "MCP tools /ai-gateway/mcp/tools",
     ]);
@@ -272,6 +273,9 @@ describe("NAV_GROUPS: item map", () => {
       permission: "approvalWorkflow.admin",
     });
     expect(findItem("intake").gate).toEqual({ permission: "intakeForm.edit" });
+    expect(findSub("ai-detection", "user-activity").gate).toEqual({
+      permission: "organization.admin",
+    });
     expect(findSub("ai-trust-index", "ati-settings").gate).toEqual({
       permission: "aiTrustIndex.admin",
     });

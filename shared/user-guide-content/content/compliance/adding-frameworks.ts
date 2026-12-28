@@ -10,7 +10,7 @@ export const addingFrameworksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'VerifyWise comes with 29 compliance frameworks: EU AI Act, ISO 42001, ISO 27001 and NIST AI RMF, plus 25 more bundled frameworks covering privacy, security, sector rules and AI ethics. Every framework is available to every organization. There is nothing to enable or install; you add the ones you need.',
+      text: 'VerifyWise comes with 30 compliance frameworks: EU AI Act, ISO 42001, ISO 27001 and NIST AI RMF, plus 26 more bundled frameworks covering privacy, security, sector rules and AI ethics. Every framework is available to every organization. There is nothing to enable or install; you add the ones you need.',
     },
     {
       type: 'paragraph',
@@ -52,6 +52,7 @@ export const addingFrameworksContent: ArticleContent = {
         { name: 'Qatar Personal Data Privacy Law' },
         { name: 'Bahrain Personal Data Protection Law' },
         { name: 'Quebec Law 25 Compliance Framework' },
+        { name: 'Alberta Protection of Privacy Act (POPA)' },
         { name: 'OSFI E-23 Model Risk Management' },
       ],
     },
@@ -131,6 +132,42 @@ export const addingFrameworksContent: ArticleContent = {
       variant: 'info',
       title: "SDAIA's questions and evidence",
       text: "Each domain's drawer shows SDAIA's assessment question with its ID (for example AI.AQ.ST.1), what levels 3, 4 and 5 require, and the evidence SDAIA accepts for those levels with its evidence codes (for example ST.1.3.1). Development and deployment has four questions and one adoption level, so pick the level that fits the domain as a whole; its evidence codes AP.1 to AP.4 follow questions AP.1.1 to AP.1.4, and Privacy and security and Operation and management use AP.5 and AP.6. Attach the evidence to each domain so it is ready for the assessment.",
+    },
+    {
+      type: 'heading',
+      id: 'alberta-popa',
+      level: 2,
+      text: 'Alberta Protection of Privacy Act (POPA)',
+    },
+    {
+      type: 'paragraph',
+      text: "Alberta's Protection of Privacy Act (SA 2024, c P-28.5) and its Ministerial Regulation (AR 143/2025) came into force on 11 June 2025. They set how Alberta public bodies collect, use, disclose and protect personal information. In VerifyWise POPA is an organization-level framework with 7 groups and 29 requirements. Each requirement's title starts with the section of the Act (\"s. 5(2)\") or of the regulation (\"Reg. s. 6(1)(d)\") it covers:",
+    },
+    {
+      type: 'table',
+      columns: [
+        { key: 'group', label: 'Group', width: '40%' },
+        { key: 'covers', label: 'Covers', width: '60%' },
+      ],
+      rows: [
+        { group: 'Part 1, Division 1: Collection, accuracy and protection', covers: 'Authority to collect, direct collection, notice, accuracy for decisions, correction, security, breach notification' },
+        { group: 'Part 1, Division 2: Use and disclosure', covers: 'No sale, use, disclosure, research disclosure' },
+        { group: 'Part 3, Division 1: Data matching and data derived from personal information', covers: 'Data matching, retention, disclosure and protection of derived data, human oversight' },
+        { group: 'Part 3, Division 2: Non-personal data', covers: 'Creation and quality assurance, records, re-identification assessment, protection' },
+        { group: 'Part 4: Privacy management program', covers: 'Program and privacy officer, policies, classification, training, review, extra content for high-volume or highly sensitive data' },
+        { group: 'Part 4: Privacy impact assessments', covers: 'Preparing an assessment, submitting it to the Commissioner' },
+        { group: 'Parts 5 to 7: Oversight, complaints and offences', covers: 'Commissioner reviews and orders, complaints, offences and foreign demands' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: "Several requirements cover AI directly: telling individuals when their information will go into an automated system that generates content or makes decisions, recommendations or predictions (s. 5(2)), keeping information used in automated decisions accurate and for at least a year (s. 6), human oversight and validation of systems that create derived or non-personal data (Reg. s. 3(2)), checking non-personal data for bias (Reg. s. 5(1)), and policies on automated systems and AI in the privacy management program (Reg. s. 6(1)(b) and 6(2)).",
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: 'Questions and evidence',
+      text: "Neither the Government of Alberta nor the Information and Privacy Commissioner publishes an assessment questionnaire for POPA. The questions and evidence examples in each requirement's drawer are VerifyWise guidance, not official text.",
     },
     {
       type: 'heading',
@@ -261,7 +298,7 @@ export const addingFrameworksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'In any of the 25 bundled frameworks, click a requirement to open its drawer. The drawer has four tabs:',
+      text: 'In any of the 26 bundled frameworks, click a requirement to open its drawer. The drawer has four tabs:',
     },
     {
       type: 'bullet-list',
@@ -285,7 +322,7 @@ export const addingFrameworksContent: ArticleContent = {
     {
       type: 'callout',
       variant: 'info',
-      text: 'Generated reports include the 25 bundled frameworks through the Framework requirements section, alongside EU AI Act, ISO 42001, ISO 27001 and NIST AI RMF. See Generating reports for how to select it.',
+      text: 'Generated reports include the 26 bundled frameworks through the Framework requirements section, alongside EU AI Act, ISO 42001, ISO 27001 and NIST AI RMF. See Generating reports for how to select it.',
     },
     {
       type: 'heading',

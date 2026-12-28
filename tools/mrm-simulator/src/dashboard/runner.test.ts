@@ -107,15 +107,15 @@ describe("runDashboardSimulation", () => {
   const breachesOf = (events: DashboardEvent[]) =>
     events.filter((e): e is Extract<DashboardEvent, { type: "breach" }> => e.type === "breach");
 
-  it("gte breaches at the boundary and stays ok below it", async () => {
+  it("gte is a floor: breaches below the boundary and stays ok at it", async () => {
     const fleet = [withThresholds([spec({ op: "gte" })])];
-    const at = await runDay(fleet, () => ({ psi: 0.2 }));
-    expect(metricsOf(at)[0]).toMatchObject({ segment: "overall", status: "breach", value: 0.2 });
-    expect(breachesOf(at)).toHaveLength(1);
-
     const below = await runDay(fleet, () => ({ psi: 0.1999 }));
-    expect(metricsOf(below)[0]).toMatchObject({ status: "ok" });
-    expect(breachesOf(below)).toHaveLength(0);
+    expect(metricsOf(below)[0]).toMatchObject({ segment: "overall", status: "breach", value: 0.1999 });
+    expect(breachesOf(below)).toHaveLength(1);
+
+    const at = await runDay(fleet, () => ({ psi: 0.2 }));
+    expect(metricsOf(at)[0]).toMatchObject({ status: "ok" });
+    expect(breachesOf(at)).toHaveLength(0);
   });
 
   it("lt breaches below the boundary and stays ok at it", async () => {
@@ -129,15 +129,15 @@ describe("runDashboardSimulation", () => {
     expect(breachesOf(at)).toHaveLength(0);
   });
 
-  it("lte breaches at the boundary and stays ok above it", async () => {
+  it("lte is a ceiling: breaches above the boundary and stays ok at it", async () => {
     const fleet = [withThresholds([spec({ op: "lte" })])];
-    const at = await runDay(fleet, () => ({ psi: 0.2 }));
-    expect(metricsOf(at)[0]).toMatchObject({ status: "breach", value: 0.2 });
-    expect(breachesOf(at)).toHaveLength(1);
-
     const above = await runDay(fleet, () => ({ psi: 0.2001 }));
-    expect(metricsOf(above)[0]).toMatchObject({ status: "ok" });
-    expect(breachesOf(above)).toHaveLength(0);
+    expect(metricsOf(above)[0]).toMatchObject({ status: "breach", value: 0.2001 });
+    expect(breachesOf(above)).toHaveLength(1);
+
+    const at = await runDay(fleet, () => ({ psi: 0.2 }));
+    expect(metricsOf(at)[0]).toMatchObject({ status: "ok" });
+    expect(breachesOf(at)).toHaveLength(0);
   });
 
   it("outside stays ok inside the band and breaches below lo or above hi", async () => {

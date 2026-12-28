@@ -58,12 +58,14 @@ async def test_agent_activity_binds_every_value(monkeypatch):
             "akid",
             "days",
             "circuit_breaker",
+            "non_call_statuses",
         }
         assert params == {
             "org_id": 7,
             "akid": 3,
             "days": 30,
             "circuit_breaker": audit_crud.CIRCUIT_BREAKER_SUMMARY,
+            "non_call_statuses": list(audit_crud.NON_CALL_STATUSES),
         }
 
 

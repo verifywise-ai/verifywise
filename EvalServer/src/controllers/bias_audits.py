@@ -30,6 +30,7 @@ from crud.bias_audits import (
     create_bias_audit_result_rows,
     get_bias_audit_result_rows,
 )
+from crud.model_links import model_in_organization
 
 import sys
 from pathlib import Path
@@ -110,6 +111,16 @@ async def create_bias_audit_controller(
     if not effective_org_id:
         raise HTTPException(status_code=400, detail="org_id is required")
 
+    model_id = config_data.get("modelInventoryId")
+    if model_id is not None:
+        try:
+            model_id = int(model_id)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid modelInventoryId")
+        async with get_db() as db:
+            if not await model_in_organization(db, organization_id, model_id):
+                raise HTTPException(status_code=400, detail="Model not found in your model inventory")
+
     # Save to DB
     try:
         async with get_db() as db:
@@ -123,7 +134,7 @@ async def create_bias_audit_controller(
                 mode=mode,
                 config=config_data,
                 created_by=user_id,
-                model_inventory_id=config_data.get("modelInventoryId"),
+                model_inventory_id=model_id,
             )
             await db.commit()
     except Exception as e:

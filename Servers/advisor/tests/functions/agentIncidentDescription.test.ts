@@ -2,6 +2,10 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 // The real incident write queries run; only the database and queue are mocked,
 // so these tests cover the shared write path every writer goes through.
+// The fake database below cannot answer the capture's statements.
+jest.mock("../../../services/webhooks/captureWebhookEvents", () => ({
+  captureWebhookEvents: jest.fn(),
+}));
 jest.mock("../../../database/db", () => ({
   sequelize: { query: jest.fn(), transaction: jest.fn() },
 }));

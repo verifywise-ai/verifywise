@@ -150,6 +150,19 @@ describe("validateAITrustCentreVisibility middleware", () => {
       expect(mockGetUserByIdQuery).toHaveBeenCalledWith(7, null, 1);
     });
 
+    it("lets a member preview it with the browser session's cookie and no header", async () => {
+      mockGetTokenPayload.mockReturnValue({ id: 5, organizationId: 1, expire: Date.now() + 60000 });
+      mockGetUserByIdQuery.mockResolvedValue({ id: 5 });
+      const req = { ...createMockReq("abcdefghij"), cookies: { access_token: "cookie-jwt" } };
+      const res = createMockRes();
+      const next = jest.fn();
+
+      await validateVisibility(req as Request, res as Response, next);
+
+      expect(mockGetTokenPayload).toHaveBeenCalledWith("cookie-jwt");
+      expect(next).toHaveBeenCalled();
+    });
+
     it("returns 404 to a signed-in user of another organization", async () => {
       mockGetTokenPayload.mockReturnValue(session({ organizationId: 2 }));
       const res = createMockRes();

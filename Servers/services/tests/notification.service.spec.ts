@@ -193,6 +193,42 @@ describe("notification.service", () => {
       expect(mockSendInApp).toHaveBeenCalledTimes(2);
     });
 
+    it("joins the requester through approval_requests.requested_by", async () => {
+      mockQuery
+        .mockResolvedValueOnce([{ approver_id: 10, approver_name: "Alice" }] as any)
+        .mockResolvedValueOnce([] as any);
+
+      await notifyStepApprovers(1, 100, 1, "AI Model Review");
+
+      // approval_requests has no requester_id column: a join on it fails in
+      // Postgres and drops every notice that needs the approval context.
+      const contextSql = String(mockQuery.mock.calls[1][0]);
+      expect(contextSql).toContain("ON ar.requested_by = u.id");
+      expect(contextSql).not.toContain("ar.requester_id");
+    });
+
+    it("does not notify the requester when they also approve the step", async () => {
+      mockQuery
+        .mockResolvedValueOnce([
+          { approver_id: 10, approver_name: "Alice" },
+          { approver_id: 20, approver_name: "Bob" },
+        ] as any)
+        .mockResolvedValueOnce([
+          {
+            requester_id: 10,
+            requester_name: "Alice",
+            workflow_name: "Review Flow",
+            total_steps: 1,
+            use_case_name: "Model card",
+          },
+        ] as any);
+
+      await notifyStepApprovers(1, 100, 1, "Model card");
+
+      expect(mockSendInApp).toHaveBeenCalledTimes(1);
+      expect(mockSendInApp.mock.calls[0][1]).toEqual(expect.objectContaining({ user_id: 20 }));
+    });
+
     it("should propagate errors from approver query", async () => {
       mockQuery.mockRejectedValue(new Error("DB error"));
 

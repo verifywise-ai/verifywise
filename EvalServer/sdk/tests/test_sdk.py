@@ -199,6 +199,10 @@ class TestModels(unittest.TestCase):
         self.assertFalse(results.passed)
         self.assertFalse(results.metrics[0].passed)
 
+    def test_no_scored_metric_is_not_a_pass(self):
+        exp = Experiment(id="e", name="T", status="completed", config={}, results={"avg_scores": {}})
+        self.assertFalse(EvalResults.from_experiment(exp).passed)
+
     def test_eval_results_per_metric_threshold(self):
         exp = Experiment.from_dict({
             "id": "exp_4",

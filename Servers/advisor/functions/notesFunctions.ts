@@ -3,9 +3,11 @@ import {
   getNoteByIdQuery,
   getNotesByAuthorQuery,
   createNewNoteQuery,
-  updateNoteContentQuery,
-  deleteNoteByIdQuery,
 } from "../../utils/notes.utils";
+import { NotesService } from "../../services/notesService";
+import { getUserRoleInOrganization } from "../../utils/userPermission.utils";
+import { actingRequesterId } from "./actingRequester";
+import { sanitizeUserHtml } from "../../utils/sanitization.utils";
 import { NotesModel } from "../../domain.layer/models/notes/notes.model";
 import { sequelize } from "../../database/db";
 import { QueryTypes } from "sequelize";
@@ -215,7 +217,7 @@ const agentCreateNote = createWriteToolFn({
   executeFn: async (params, organizationId) => {
     const noteData = NotesModel.build({
       content: params.content as string,
-      author_id: (params._userId as number) || 0,
+      author_id: actingRequesterId(params) ?? 0,
       attached_to: params.entity_type as string,
       attached_to_id: params.entity_id as string,
       organization_id: organizationId,
@@ -235,24 +237,56 @@ const agentCreateNote = createWriteToolFn({
   },
 });
 
+/** The requester with their role here; null for a non-member, who may not write even as author. */
+const noteActor = async (params: Record<string, unknown>, organizationId: number) => {
+  const userId = actingRequesterId(params);
+  const role = await getUserRoleInOrganization(organizationId, userId);
+  return userId && role ? { userId, role: role.name } : null;
+};
+
+const authorOrAdminOnly = (verb: "update" | "delete") =>
+  `Only the note author or admins can ${verb} this note`;
+
+/** NotesService's refusals, checked before an approval is asked for. */
+const noteRefusal =
+  (verb: "update" | "delete") =>
+  async (params: Record<string, unknown>, organizationId: number): Promise<string | null> => {
+    const note = await getNoteByIdQuery(Number(params.note_id), organizationId);
+    if (!note) return `Note with ID ${params.note_id} not found`;
+    const actor = await noteActor(params, organizationId);
+    if (!actor || (actor.role !== "Admin" && !note.isAuthoredBy(actor.userId))) {
+      return authorOrAdminOnly(verb);
+    }
+    if (verb === "delete") return null;
+    const content = String(params.content ?? "");
+    if (content.length > 5000) return "Note content cannot exceed 5000 characters";
+    // The service's other content checks, on this unsaved copy.
+    try {
+      await note.updateContent(sanitizeUserHtml(content));
+      return null;
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+
 const agentUpdateNote = createWriteToolFn({
   toolName: "agent_update_note",
   warningLevel: "warning",
   descriptionFn: (params) => `Update content of note #${params.note_id}`,
+  precheckFn: noteRefusal("update"),
   executeFn: async (params, organizationId) => {
-    const noteId = params.note_id as number;
+    const actor = await noteActor(params, organizationId);
+    if (!actor) return { success: false, message: authorOrAdminOnly("update") };
 
-    // Build a partial model with updated content
-    const noteData = NotesModel.build({
-      content: params.content as string,
-      is_edited: true,
-      updated_at: new Date(),
-    } as any);
-
-    const result = await updateNoteContentQuery(noteId, noteData, organizationId);
-    const data = (result as any).dataValues || result;
+    const note = await NotesService.updateNote(
+      params.note_id as number,
+      params.content as string,
+      actor.userId,
+      actor.role,
+      organizationId,
+    );
     return {
-      id: data.id,
+      id: note.id,
       updated: true,
       message: "Note updated successfully",
     };
@@ -263,14 +297,13 @@ const agentDeleteNote = createWriteToolFn({
   toolName: "agent_delete_note",
   warningLevel: "danger",
   descriptionFn: (params) => `Delete note #${params.note_id}`,
+  precheckFn: noteRefusal("delete"),
   executeFn: async (params, organizationId) => {
     const noteId = params.note_id as number;
-    const rowsAffected = await deleteNoteByIdQuery(noteId, organizationId);
+    const actor = await noteActor(params, organizationId);
+    if (!actor) return { success: false, message: authorOrAdminOnly("delete") };
 
-    if (rowsAffected === 0) {
-      throw new Error(`Note #${noteId} not found or already deleted`);
-    }
-
+    await NotesService.deleteNote(noteId, actor.userId, actor.role, organizationId);
     return {
       id: noteId,
       deleted: true,

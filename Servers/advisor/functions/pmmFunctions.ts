@@ -159,7 +159,7 @@ const getPmmAnalytics = async (_params: Record<string, unknown>, organizationId:
         COUNT(*) FILTER (WHERE status = 'pending')::INTEGER as pending_cycles,
         COUNT(*) FILTER (WHERE status = 'in_progress')::INTEGER as in_progress_cycles,
         COUNT(*) FILTER (WHERE status = 'completed')::INTEGER as completed_cycles,
-        COUNT(*) FILTER (WHERE status = 'overdue')::INTEGER as overdue_cycles
+        COUNT(*) FILTER (WHERE status <> 'completed' AND due_at < NOW())::INTEGER as overdue_cycles
       FROM post_market_monitoring_cycles
       WHERE organization_id = :organizationId`,
       { replacements: { organizationId } },
@@ -207,13 +207,13 @@ const getPmmExecutiveSummary = async (_params: Record<string, unknown>, organiza
       `SELECT
         (SELECT COUNT(*)::INTEGER FROM post_market_monitoring_configs WHERE organization_id = :organizationId AND is_active = true) as active_monitors,
         (SELECT COUNT(*)::INTEGER FROM post_market_monitoring_cycles WHERE organization_id = :organizationId AND status = 'pending') as pending_cycles,
-        (SELECT COUNT(*)::INTEGER FROM post_market_monitoring_cycles WHERE organization_id = :organizationId AND status = 'overdue') as overdue_cycles,
+        (SELECT COUNT(*)::INTEGER FROM post_market_monitoring_cycles WHERE organization_id = :organizationId AND status <> 'completed' AND due_at < NOW()) as overdue_cycles,
         (SELECT COUNT(*)::INTEGER FROM post_market_monitoring_responses WHERE organization_id = :organizationId AND is_flagged = true) as total_flagged_concerns`,
       { replacements: { organizationId } },
     )) as [any[], number];
 
     const [recentCycles] = (await sequelize.query(
-      `SELECT c.id, c.cycle_number, c.status, c.due_date, cfg.project_id, p.project_title
+      `SELECT c.id, c.cycle_number, c.status, c.due_at, cfg.project_id, p.project_title
       FROM post_market_monitoring_cycles c
       JOIN post_market_monitoring_configs cfg ON c.config_id = cfg.id AND cfg.organization_id = :organizationId
       LEFT JOIN projects p ON cfg.project_id = p.id AND p.organization_id = :organizationId
@@ -224,12 +224,12 @@ const getPmmExecutiveSummary = async (_params: Record<string, unknown>, organiza
     )) as [any[], number];
 
     const [overdueCycleDetails] = (await sequelize.query(
-      `SELECT c.id, c.cycle_number, c.due_date, cfg.project_id, p.project_title
+      `SELECT c.id, c.cycle_number, c.due_at, cfg.project_id, p.project_title
       FROM post_market_monitoring_cycles c
       JOIN post_market_monitoring_configs cfg ON c.config_id = cfg.id AND cfg.organization_id = :organizationId
       LEFT JOIN projects p ON cfg.project_id = p.id AND p.organization_id = :organizationId
-      WHERE c.organization_id = :organizationId AND c.status = 'overdue'
-      ORDER BY c.due_date ASC
+      WHERE c.organization_id = :organizationId AND c.status <> 'completed' AND c.due_at < NOW()
+      ORDER BY c.due_at ASC
       LIMIT 5`,
       { replacements: { organizationId } },
     )) as [any[], number];

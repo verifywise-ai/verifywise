@@ -42,5 +42,26 @@ export function createMockUserProfile(overrides: Partial<MockUserProfile> = {}):
   };
 }
 
+export interface MockSessionClaims {
+  id: number;
+  roleName: string;
+  organizationId: number | null;
+  tenantId: string | null;
+  isSuperAdmin: boolean;
+}
+
+export const createMockSessionClaims = (
+  overrides: Partial<MockSessionClaims> = {},
+): MockSessionClaims => ({
+  id: 1,
+  roleName: "Admin",
+  organizationId: 1,
+  tenantId: "tenant-1",
+  isSuperAdmin: false,
+  ...overrides,
+});
+
+export const mockSessionClaims: MockSessionClaims = createMockSessionClaims();
+
 export const mockLoginResponse: MockLoginResponse = createMockLoginResponse();
 export const mockUserProfile: MockUserProfile = createMockUserProfile();

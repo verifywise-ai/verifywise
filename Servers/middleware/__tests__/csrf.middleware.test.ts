@@ -202,5 +202,97 @@ describe("csrf.middleware", () => {
       expect(next).toHaveBeenCalledTimes(1);
       spy.mockRestore();
     });
+
+    it("should reject access_token-only state-changing requests missing the CSRF header", () => {
+      const req = createReq({
+        method: "POST",
+        cookies: { access_token: "jwt", [CSRF_COOKIE_NAME]: "token-123" },
+        headers: {},
+      });
+      const res = createRes();
+
+      csrfProtection(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(403);
+    });
+
+    it("should reject access_token-only state-changing requests with a mismatched CSRF token", () => {
+      const spy = jest.spyOn(crypto, "timingSafeEqual");
+      const req = createReq({
+        method: "DELETE",
+        cookies: { access_token: "jwt", [CSRF_COOKIE_NAME]: "a".repeat(64) },
+        headers: { [CSRF_HEADER_NAME]: "b".repeat(64) },
+      });
+      const res = createRes();
+
+      csrfProtection(req, res, next);
+
+      expect(spy).toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(403);
+      spy.mockRestore();
+    });
+
+    it("should pass access_token-only state-changing requests with a matching CSRF token", () => {
+      const token = crypto.randomBytes(32).toString("hex");
+      const req = createReq({
+        method: "POST",
+        cookies: { access_token: "jwt", [CSRF_COOKIE_NAME]: token },
+        headers: { [CSRF_HEADER_NAME]: token },
+      });
+      const res = createRes();
+
+      csrfProtection(req, res, next);
+
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(res.status).not.toHaveBeenCalled();
+    });
+
+    it("should pass a Bearer request that also carries the access_token cookie", () => {
+      const req = createReq({
+        method: "POST",
+        cookies: { access_token: "jwt" },
+        headers: { authorization: "Bearer api-token" },
+      });
+      const res = createRes();
+
+      csrfProtection(req, res, next);
+
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["an empty Bearer header", { access_token: "jwt" }, "Bearer "],
+      ["the refresh_token cookie", { refresh_token: "jwt" }, "Bearer anything"],
+    ])("should not let %s skip the check", (_name, cookies, authorization) => {
+      const req = createReq({ method: "POST", cookies, headers: { authorization } });
+      const res = createRes();
+
+      csrfProtection(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(403);
+    });
+
+    it.each([
+      "/api/users/login/mfa",
+      "/api/users/login/mfa-setup/enroll",
+      "/api/users/login/mfa-setup/verify",
+      "/api/users/login-oidc",
+    ])("should exempt pre-session login step %s from CSRF", (path) => {
+      const req = createReq({
+        method: "POST",
+        path,
+        cookies: { refresh_token: "stale", access_token: "stale", [CSRF_COOKIE_NAME]: "stale" },
+        headers: {},
+      });
+      const res = createRes();
+
+      csrfProtection(req, res, next);
+
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(res.status).not.toHaveBeenCalled();
+    });
   });
 });

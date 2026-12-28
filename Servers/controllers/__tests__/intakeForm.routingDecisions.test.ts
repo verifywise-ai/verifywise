@@ -54,6 +54,7 @@ jest.mock("../../domain.layer/models/modelInventory/modelInventory.model", () =>
 }));
 jest.mock("../../utils/useCaseChangeHistory.utils", () => ({
   recordMultipleFieldChanges: jest.fn<any>().mockResolvedValue(undefined),
+  recordUseCaseCreation: jest.fn<any>().mockResolvedValue(undefined),
 }));
 jest.mock("../../services/risk.service", () => ({ createRiskService: jest.fn() }));
 jest.mock("../../utils/modelRisk.utils", () => ({ createNewModelRiskQuery: jest.fn() }));

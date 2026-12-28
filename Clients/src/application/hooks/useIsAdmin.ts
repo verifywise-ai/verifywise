@@ -6,7 +6,7 @@
  */
 
 import { useSelector } from "react-redux";
-import { extractUserToken } from "../tools/extractToken";
+import type { RootState } from "../redux/store";
 
 /**
  * Returns true if the current user has the Admin role
@@ -15,14 +15,8 @@ import { extractUserToken } from "../tools/extractToken";
  * Backend enforces actual authorization.
  */
 export const useIsAdmin = (): boolean => {
-  const authToken = useSelector((state: { auth: { authToken: string } }) => state.auth.authToken);
-
-  if (!authToken) {
-    return false;
-  }
-
-  const user = extractUserToken(authToken);
-  return user?.roleName === "Admin";
+  const roleName = useSelector((state: RootState) => state.auth?.session?.roleName);
+  return roleName === "Admin";
 };
 
 /**
@@ -32,12 +26,6 @@ export const useIsAdmin = (): boolean => {
  * Backend enforces actual authorization.
  */
 export const useUserRole = (): string | null => {
-  const authToken = useSelector((state: { auth: { authToken: string } }) => state.auth.authToken);
-
-  if (!authToken) {
-    return null;
-  }
-
-  const user = extractUserToken(authToken);
-  return user?.roleName || null;
+  const roleName = useSelector((state: RootState) => state.auth?.session?.roleName);
+  return roleName || null;
 };

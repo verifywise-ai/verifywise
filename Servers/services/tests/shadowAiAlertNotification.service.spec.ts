@@ -296,12 +296,22 @@ describe("shadowAiAlertNotification.service", () => {
       expect(mockSendInApp).toHaveBeenCalledWith(
         1,
         expect.objectContaining({
-          message: expect.stringContaining("newuser@test.com"),
+          message: "A new user was detected using AI tools in Engineering.",
         }),
         true,
         expect.any(Object),
       );
     });
+
+    it.each(["sensitive_department", "blocked_attempt", "new_user_detected"])(
+      "should not name the person for %s",
+      async (trigger) => {
+        await processTriggeredRules(1, [makeRule(trigger)], { userEmail: "person@test.com" });
+
+        expect(mockSendInApp).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(mockSendInApp.mock.calls)).not.toContain("person@test.com");
+      },
+    );
   });
 
   describe("alert context building", () => {
@@ -373,7 +383,7 @@ describe("shadowAiAlertNotification.service", () => {
       newToolIds: [],
       newToolNames: new Map<number, string>(),
       toolEventCounts: new Map(blockedAttempts.map((a) => [a.toolId, 1])),
-      toolDepartments: new Map<number, Set<string>>(),
+      userDepartments: new Map<string, string>(),
       toolEmails: new Map<number, Set<string>>(),
       blockedAttempts,
       allDepartments: new Set<string>(),
@@ -406,6 +416,28 @@ describe("shadowAiAlertNotification.service", () => {
       expect(mockInsertAlert).toHaveBeenCalledTimes(2);
       const toolIds = mockInsertAlert.mock.calls.map((c) => (c[1] as any).trigger_data.tool_id);
       expect(toolIds.sort()).toEqual([7, 8]);
+    });
+
+    it("names each new user's own department", async () => {
+      (getActiveRulesQuery as jest.Mock).mockResolvedValue([
+        { ...blockedRule, trigger_type: "new_user_detected" },
+      ]);
+      (sequelize.query as jest.Mock).mockResolvedValue([[]]);
+      await evaluateRulesForBatch(1, {
+        ...batchWith([]),
+        userDepartments: new Map([
+          ["a@corp.com", "Sales"],
+          ["b@corp.com", "Finance"],
+        ]),
+        allEmails: new Set(["a@corp.com", "b@corp.com", "c@corp.com"]),
+        firstEventId: 1,
+      } as any);
+
+      expect(mockInsertAlert.mock.calls.map((c) => (c[1] as any).trigger_data)).toEqual([
+        expect.objectContaining({ user_email: "a@corp.com", department: "Sales" }),
+        expect.objectContaining({ user_email: "b@corp.com", department: "Finance" }),
+        expect.objectContaining({ user_email: "c@corp.com", department: undefined }),
+      ]);
     });
 
     it("sends nothing for a tool still in its cooldown from an earlier batch", async () => {

@@ -18,6 +18,10 @@ import {
   IPMMConfigWithDetails,
   IPMMCycleWithDetails,
 } from "../domain.layer/interfaces/i.postMarketMonitoring";
+import { assertOrganizationMember } from "./modelReferences.utils";
+import { QueryTypes } from "sequelize";
+
+const NOT_A_MEMBER = "User must be a member of this organization";
 
 // ============================================================================
 // Configuration Queries
@@ -46,7 +50,7 @@ export const getPMMConfigByProjectIdQuery = async (
       (SELECT COUNT(*) FROM post_market_monitoring_questions WHERE organization_id = :organizationId AND config_id = c.id) as questions_count
     FROM post_market_monitoring_configs c
     LEFT JOIN projects p ON c.project_id = p.id AND p.organization_id = :organizationId
-    LEFT JOIN users u ON c.escalation_contact_id = u.id
+    LEFT JOIN users u ON c.escalation_contact_id = u.id AND EXISTS (SELECT 1 FROM organization_members om WHERE om.user_id = u.id AND om.organization_id = :organizationId)
     WHERE c.organization_id = :organizationId AND c.project_id = :projectId;`,
     {
       replacements: { projectId, organizationId },
@@ -70,6 +74,13 @@ export const createPMMConfigQuery = async (
   organizationId: number,
   transaction?: Transaction,
 ): Promise<IPMMConfig> => {
+  await assertOrganizationMember(
+    configData.escalation_contact_id || null,
+    organizationId,
+    "escalation_contact_id",
+    NOT_A_MEMBER,
+    transaction ?? null,
+  );
   const result = (await sequelize.query(
     `INSERT INTO post_market_monitoring_configs (
       organization_id, project_id, is_active, frequency_value, frequency_unit, start_date,
@@ -111,6 +122,24 @@ export const updatePMMConfigQuery = async (
   organizationId: number,
   transaction?: Transaction,
 ): Promise<IPMMConfig | null> => {
+  // Only a new contact is checked, so a stored one who left does not block other edits.
+  if (updateData.escalation_contact_id !== undefined) {
+    const current = (await sequelize.query(
+      `SELECT escalation_contact_id FROM post_market_monitoring_configs
+        WHERE organization_id = :organizationId AND id = :configId`,
+      { replacements: { configId, organizationId }, type: QueryTypes.SELECT, transaction },
+    )) as { escalation_contact_id: number | null }[];
+    if (updateData.escalation_contact_id !== current[0]?.escalation_contact_id) {
+      await assertOrganizationMember(
+        updateData.escalation_contact_id,
+        organizationId,
+        "escalation_contact_id",
+        NOT_A_MEMBER,
+        transaction ?? null,
+      );
+    }
+  }
+
   const setClauses: string[] = [];
   const replacements: Record<string, any> = { configId, organizationId };
 
@@ -193,7 +222,7 @@ export const getActiveConfigsForNotificationHourQuery = async (
       u.email as escalation_contact_email
     FROM post_market_monitoring_configs c
     LEFT JOIN projects p ON c.project_id = p.id AND p.organization_id = :organizationId
-    LEFT JOIN users u ON c.escalation_contact_id = u.id
+    LEFT JOIN users u ON c.escalation_contact_id = u.id AND EXISTS (SELECT 1 FROM organization_members om WHERE om.user_id = u.id AND om.organization_id = :organizationId)
     WHERE c.organization_id = :organizationId AND c.is_active = true AND c.notification_hour = :hour;`,
     { replacements: { hour, organizationId } },
   )) as [IPMMConfigWithDetails[], number];
@@ -416,7 +445,7 @@ export const getActiveCycleByConfigIdQuery = async (
     FROM post_market_monitoring_cycles c
     LEFT JOIN post_market_monitoring_configs cfg ON c.config_id = cfg.id AND cfg.organization_id = :organizationId
     LEFT JOIN projects p ON cfg.project_id = p.id AND p.organization_id = :organizationId
-    LEFT JOIN users u ON c.assigned_stakeholder_id = u.id
+    LEFT JOIN users u ON c.assigned_stakeholder_id = u.id AND EXISTS (SELECT 1 FROM organization_members om WHERE om.user_id = u.id AND om.organization_id = :organizationId)
     LEFT JOIN users cu ON c.completed_by = cu.id
     WHERE c.organization_id = :organizationId AND c.config_id = :configId AND c.status IN ('pending', 'in_progress', 'escalated')
     ORDER BY c.cycle_number DESC
@@ -444,7 +473,7 @@ export const getActiveCycleByProjectIdQuery = async (
     FROM post_market_monitoring_cycles c
     LEFT JOIN post_market_monitoring_configs cfg ON c.config_id = cfg.id AND cfg.organization_id = :organizationId
     LEFT JOIN projects p ON cfg.project_id = p.id AND p.organization_id = :organizationId
-    LEFT JOIN users u ON c.assigned_stakeholder_id = u.id
+    LEFT JOIN users u ON c.assigned_stakeholder_id = u.id AND EXISTS (SELECT 1 FROM organization_members om WHERE om.user_id = u.id AND om.organization_id = :organizationId)
     WHERE c.organization_id = :organizationId AND cfg.project_id = :projectId AND c.status IN ('pending', 'in_progress', 'escalated')
     ORDER BY c.cycle_number DESC
     LIMIT 1;`,
@@ -473,7 +502,7 @@ export const getCycleByIdQuery = async (
     FROM post_market_monitoring_cycles c
     LEFT JOIN post_market_monitoring_configs cfg ON c.config_id = cfg.id AND cfg.organization_id = :organizationId
     LEFT JOIN projects p ON cfg.project_id = p.id AND p.organization_id = :organizationId
-    LEFT JOIN users u ON c.assigned_stakeholder_id = u.id
+    LEFT JOIN users u ON c.assigned_stakeholder_id = u.id AND EXISTS (SELECT 1 FROM organization_members om WHERE om.user_id = u.id AND om.organization_id = :organizationId)
     LEFT JOIN users cu ON c.completed_by = cu.id
     WHERE c.organization_id = :organizationId AND c.id = :cycleId;`,
     { replacements: { cycleId, organizationId } },
@@ -500,8 +529,8 @@ export const getPendingCyclesForProcessingQuery = async (
     FROM post_market_monitoring_cycles c
     JOIN post_market_monitoring_configs cfg ON c.config_id = cfg.id AND cfg.organization_id = :organizationId
     LEFT JOIN projects p ON cfg.project_id = p.id AND p.organization_id = :organizationId
-    LEFT JOIN users u ON c.assigned_stakeholder_id = u.id
-    LEFT JOIN users eu ON cfg.escalation_contact_id = eu.id
+    LEFT JOIN users u ON c.assigned_stakeholder_id = u.id AND EXISTS (SELECT 1 FROM organization_members om WHERE om.user_id = u.id AND om.organization_id = :organizationId)
+    LEFT JOIN users eu ON cfg.escalation_contact_id = eu.id AND EXISTS (SELECT 1 FROM organization_members om WHERE om.user_id = eu.id AND om.organization_id = :organizationId)
     WHERE c.organization_id = :organizationId AND cfg.is_active = true
       AND c.status IN ('pending', 'in_progress', 'escalated');`,
     { replacements: { organizationId } },
@@ -1023,8 +1052,9 @@ export const getAssignedStakeholderQuery = async (
     `SELECT u.id, u.name, u.email
      FROM users u
      JOIN projects_members pm ON u.id = pm.user_id AND pm.organization_id = :organizationId
+     JOIN organization_members om ON om.user_id = u.id AND om.organization_id = :organizationId
      WHERE pm.project_id = :projectId
-     ORDER BY pm.id ASC
+     ORDER BY pm.user_id ASC
      LIMIT 1;`,
     { replacements: { projectId, organizationId } },
   )) as [{ id: number; name: string; email: string }[], number];
@@ -1038,6 +1068,7 @@ export const getAssignedStakeholderQuery = async (
     `SELECT u.id, u.name, u.email
      FROM users u
      JOIN projects p ON u.id = p.owner AND p.organization_id = :organizationId
+     JOIN organization_members om ON om.user_id = u.id AND om.organization_id = :organizationId
      WHERE p.id = :projectId;`,
     { replacements: { projectId, organizationId } },
   )) as [{ id: number; name: string; email: string }[], number];

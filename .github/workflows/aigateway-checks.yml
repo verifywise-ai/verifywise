@@ -12,11 +12,15 @@ on:
     branches: ['master', 'develop']
     paths:
       - 'AIGateway/**'
+      - 'Servers/services/logExport/types.ts' # its log types are tested with the gateway's
+      - 'scripts/vw-tool-hook.sh' # run by the two test files of the script
       - '.github/workflows/aigateway-checks.yml'
   push:
     branches: ['master', 'develop']
     paths:
       - 'AIGateway/**'
+      - 'Servers/services/logExport/types.ts' # its log types are tested with the gateway's
+      - 'scripts/vw-tool-hook.sh' # run by the two test files of the script
       - '.github/workflows/aigateway-checks.yml'
 
 jobs:
@@ -108,6 +112,9 @@ jobs:
             tests/test_spend_log_body_route.py \
             tests/test_mcp_run_detail_bodies.py \
             tests/test_guardrail_scan_offload.py \
+            tests/test_presidio_long_text.py \
+            tests/test_presidio_fast_paths.py \
+            tests/test_eu_phone_rule.py \
             tests/test_spend_by_day_sql.py \
             tests/test_model_catalog_contract.py \
             tests/test_internal_completion_errors.py \
@@ -122,6 +129,7 @@ jobs:
             tests/test_18_mcp_credentials.py \
             tests/test_19_mcp_discovery.py \
             tests/test_20_mcp_servers_router.py \
+            tests/test_mcp_tool_roles_router.py \
             tests/test_21_safe_outbound_url.py \
             tests/test_22_monitor_mode.py \
             tests/test_23_mcp_token_service.py \
@@ -129,9 +137,14 @@ jobs:
             tests/test_25_mcp_token_proxy.py \
             tests/test_26_mcp_client_compat.py \
             tests/test_mcp_hook_tool_acls.py \
+            tests/test_mcp_block_over_rate_limit.py \
+            tests/unit/test_unit_mcp_tool_access.py \
             tests/test_mcp_hook_result_outcome.py \
             tests/test_mcp_hook_request_validation.py \
             tests/test_mcp_proxy_guardrail_mask.py \
+            tests/test_mcp_tool_roles_proxy.py \
+            tests/test_mcp_server_approval.py \
+            tests/test_mcp_approval_decision_audit.py \
             tests/test_config_change_notifications.py \
             tests/test_endpoint_role_visibility.py \
             tests/test_invalid_unicode_body.py \
@@ -141,10 +154,19 @@ jobs:
             tests/test_endpoint_model_prefix.py \
             tests/test_endpoint_custom_provider.py \
             tests/test_llm_service_api_base.py \
+            tests/test_vertex_config.py \
+            tests/test_api_key_vertex_router.py \
+            tests/test_tckn_rule.py \
+            tests/test_tool_hook_script.py \
+            tests/test_endpoint_vertex_provider.py \
+            tests/test_llm_service_vertex.py \
+            tests/test_vertex_storage_links.py \
+            tests/test_vertex_gemini_embeddings.py \
             tests/test_change_history_columns.py \
             tests/test_proxy_auth.py \
             tests/test_proxy_stream_abort.py \
             tests/test_provider_timeout.py \
             tests/test_db_pool_settings.py \
             tests/test_proxy_embeddings_shape.py \
+            tests/test_verify_log_copy.py \
             -v

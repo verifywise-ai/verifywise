@@ -7,7 +7,6 @@ directly with virtual keys — no VerifyWise account required.
 """
 
 import hashlib
-import json
 import logging
 import time
 from contextvars import ContextVar
@@ -21,18 +20,24 @@ from config import settings
 from database.db import get_db
 from services import lookup_cache
 from services.cost_service import _safe_cost
-from services.guardrail_service import scan_text_async
+from services.guardrail_service import replacement_for, scan_text_async
 from services.spend_quota import (
     OrgSpendQuotaExceeded,
     active_quota_tiers,
     reconcile_org_quota,
     reserve_org_quota,
 )
+from utils.agent_run_id import storable_run_id
 from utils.encryption import decrypt as decrypt_api_key  # noqa: F401 — re-export
 from utils.redis import get_redis as _get_redis
+from utils.error_text import error_for_log, prompts_kept
+from utils.pg_text import error_name, refused_for_its_data, storable_json, storable_text
 from utils.rate_limit import check_rate_limit
+from utils.vertex import VERTEX_PROVIDER, VertexConfigError, service_account_email
 
 logger = logging.getLogger("uvicorn")
+
+VIRTUAL_KEY_PREFIX = "sk-vw-"
 
 
 # ─── Virtual Key Authentication ──────────────────────────────────────────────
@@ -85,7 +90,7 @@ async def authenticate_virtual_key(bearer_token: str) -> dict:
     is read from the database every time: its spend decides whether it may
     be used, and that changes with each call.
     """
-    if not bearer_token.startswith("sk-vw-"):
+    if not bearer_token.startswith(VIRTUAL_KEY_PREFIX):
         raise ValueError("Invalid virtual key format")
 
     key_hash = hash_virtual_key(bearer_token)
@@ -148,6 +153,55 @@ def decrypt_endpoint_key(encrypted_key: Optional[str]) -> str:
     return decrypt_api_key(encrypted_key) if encrypted_key else ""
 
 
+def _vertex_credentials(encrypted_key: Optional[str]) -> Optional[str]:
+    """The service account key of a Vertex key row; None means the gateway's
+    own Google Cloud identity.
+
+    Only a NULL column means that. An empty or unreadable value is an error,
+    so a damaged key never falls back to the gateway's identity.
+    """
+    if encrypted_key is None:
+        if not settings.vertex_server_identity_enabled:
+            raise VertexConfigError(
+                "This deployment does not allow the gateway's own Google Cloud identity."
+            )
+        return None
+    try:
+        stored = decrypt_api_key(encrypted_key)
+        service_account_email(stored)
+        return stored
+    except Exception:
+        raise VertexConfigError("The stored service account key cannot be read.") from None
+
+
+def provider_access(row) -> dict:
+    """The credentials part of a resolved endpoint, from its provider key row:
+    `decrypted_key`, and `vertex`, which is None for every other provider.
+
+    Raises VertexConfigError (a ValueError) for a Vertex key that cannot be used.
+    """
+    if row.get("key_provider") != VERTEX_PROVIDER:
+        return {"decrypted_key": decrypt_endpoint_key(row["encrypted_key"]), "vertex": None}
+    return {
+        "decrypted_key": "",
+        "vertex": {
+            "project": row["vertex_project"],
+            "location": row["vertex_location"],
+            "credentials": _vertex_credentials(row["encrypted_key"]),
+        },
+    }
+
+
+def fallback_endpoint(row) -> Optional[dict]:
+    """A fallback endpoint with its credentials, or None to skip it: a Vertex
+    key that cannot be used counts like an inactive one."""
+    try:
+        return {**dict(row), **provider_access(row)}
+    except VertexConfigError as error:
+        logger.warning("Fallback endpoint %s skipped: %s", row["slug"], error)
+        return None
+
+
 async def _load_endpoint(organization_id: int, endpoint_slug: str) -> dict:
     """Read an active endpoint and its provider key row. Raises ValueError if
     it does not exist or is not active."""
@@ -159,7 +213,8 @@ async def _load_endpoint(organization_id: int, endpoint_slug: str) -> dict:
                        e.rate_limit_rpm, e.prompt_id, e.prompt_label,
                        e.fallback_endpoint_id, e.is_active,
                        e.cache_enabled, e.cache_ttl_seconds,
-                       k.encrypted_key, k.api_base, k.is_active AS key_is_active
+                       k.encrypted_key, k.api_base, k.is_active AS key_is_active,
+                       k.provider AS key_provider, k.vertex_project, k.vertex_location
                 FROM ai_gateway_endpoints e
                 JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id AND e.slug = :slug
@@ -192,7 +247,7 @@ async def resolve_endpoint_for_key(
     )
     if allowed_endpoint_ids and row["id"] not in allowed_endpoint_ids:
         raise ValueError(f"Virtual key does not have access to endpoint: {endpoint_slug}")
-    return {**row, "decrypted_key": decrypt_endpoint_key(row["encrypted_key"])}
+    return {**row, **provider_access(row)}
 
 
 async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Optional[dict]:
@@ -203,7 +258,8 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
                 SELECT e.id, e.slug, e.display_name, e.provider, e.model,
                        e.is_active, e.fallback_endpoint_id,
                        e.cache_enabled, e.cache_ttl_seconds,
-                       k.encrypted_key, k.api_base, k.is_active AS key_is_active
+                       k.encrypted_key, k.api_base, k.is_active AS key_is_active,
+                       k.provider AS key_provider, k.vertex_project, k.vertex_location
                 FROM ai_gateway_endpoints e
                 JOIN ai_gateway_api_keys k ON e.api_key_id = k.id AND k.organization_id = e.organization_id
                 WHERE e.organization_id = :org_id AND e.id = :id
@@ -213,7 +269,7 @@ async def resolve_endpoint_by_id(organization_id: int, endpoint_id: int) -> Opti
         row = result.mappings().fetchone()
         if not row or not row["is_active"] or not row["key_is_active"]:
             return None
-        return {**dict(row), "decrypted_key": decrypt_endpoint_key(row["encrypted_key"])}
+        return fallback_endpoint(row)
 
 
 # ─── Budget Enforcement ──────────────────────────────────────────────────────
@@ -316,6 +372,9 @@ async def enforce_rate_limits(endpoint: dict, vk: dict):
 
 # ─── Spend Logging ───────────────────────────────────────────────────────────
 
+MODEL_CHARS = 255  # of the columns
+PROVIDER_CHARS = 100
+
 # The endpoint and the virtual key are looked up as the row is written: one
 # deleted since the call was made is stored as NULL, as ON DELETE SET NULL
 # leaves the rows written before the delete. Inserting the id would violate
@@ -329,7 +388,7 @@ SPEND_INSERT = text("""
         (organization_id, endpoint_id, provider, model,
          prompt_tokens, completion_tokens, total_tokens,
          cost_usd, latency_ms, status_code, metadata, virtual_key_id,
-         agent_run_id, request_messages, response_text, created_at)
+         agent_run_id, agent_run_path, request_messages, response_text, created_at)
     VALUES
         (:org_id,
          (SELECT id FROM ai_gateway_endpoints WHERE id = :endpoint_id),
@@ -337,7 +396,7 @@ SPEND_INSERT = text("""
          :prompt_tokens, :completion_tokens, :total_tokens,
          :cost_usd, :latency_ms, :status_code, CAST(:metadata AS jsonb),
          (SELECT id FROM ai_gateway_virtual_keys WHERE id = :vk_id),
-         :agent_run_id, CAST(:request_messages AS jsonb), :response_text,
+         :agent_run_id, :agent_run_path, CAST(:request_messages AS jsonb), :response_text,
          COALESCE(CAST(:created_at AS timestamptz), NOW()))
 """)
 
@@ -368,6 +427,7 @@ def spend_params(
     status_code: int = 200,
     metadata: Optional[dict] = None,
     agent_run_id: Optional[str] = None,
+    agent_run_path: Optional[str] = None,
     request_messages: Optional[list] = None,
     response_text: Optional[str] = None,
     created_at: Optional[datetime] = None,
@@ -380,23 +440,27 @@ def spend_params(
     models it can't price. A NaN persisted to cost_usd breaks the spend
     dashboards and, via the virtual-key/budget counters, silently defeats
     budget enforcement.
+
+    So is what the caller and the provider filled in: PostgreSQL refuses some
+    characters and numbers, and text too long for a column or an index.
     """
     return {
         "org_id": organization_id,
         "endpoint_id": endpoint_id,
-        "provider": provider,
-        "model": model,
+        "provider": storable_text(provider)[:PROVIDER_CHARS],
+        "model": storable_text(model)[:MODEL_CHARS],
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "total_tokens": total_tokens,
         "cost_usd": _safe_cost(cost_usd),
         "latency_ms": latency_ms,
         "status_code": status_code,
-        "metadata": json.dumps(metadata or {}),
+        "metadata": storable_json(metadata or {}),
         "vk_id": virtual_key_id,
-        "agent_run_id": agent_run_id,
-        "request_messages": json.dumps(request_messages) if request_messages is not None else None,
-        "response_text": response_text,
+        "agent_run_id": storable_run_id(agent_run_id),
+        "agent_run_path": agent_run_path,
+        "request_messages": storable_json(request_messages) if request_messages is not None else None,
+        "response_text": storable_text(response_text),
         "created_at": created_at,
     }
 
@@ -416,18 +480,41 @@ def budget_adjustment(estimated_cost: float, actual_cost: float) -> float:
 
 async def log_spend(**spend):
     """Insert a spend log entry and update virtual key spend. Takes
-    spend_params' arguments. A failure is logged, never raised."""
-    try:
-        params = spend_params(**spend)
-        async with get_db() as db:
-            await db.execute(SPEND_INSERT, params)
-            if params["cost_usd"] > 0:
-                await db.execute(
-                    VIRTUAL_KEY_SPEND_UPDATE, {"cost": params["cost_usd"], "vk_id": params["vk_id"]},
-                )
-            await db.commit()
-    except Exception as e:
-        logger.error(f"Failed to log spend: {e}")
+    spend_params' arguments. A failure is logged, never raised.
+
+    A row refused for the values in it does not take the spend with it: it is
+    stored without the content of the call, and if that is refused too, the key
+    is charged without a row."""
+    for attempt in (_as_it_is, _without_content, None):
+        try:
+            params = spend_params(**attempt(spend)) if attempt else None
+            cost = _safe_cost(spend["cost_usd"])
+            async with get_db() as db:
+                if params:
+                    await db.execute(SPEND_INSERT, params)
+                if cost > 0:
+                    await db.execute(VIRTUAL_KEY_SPEND_UPDATE, {"cost": cost, "vk_id": spend["virtual_key_id"]})
+                await db.commit()
+            return
+        except Exception as e:
+            if attempt is None or not refused_for_its_data(e):
+                logger.error(f"Failed to log spend: {error_name(e)}")
+                return
+            instead = "storing it without its content" if attempt is _as_it_is else "counting only its spend"
+            logger.warning(f"Spend row refused ({error_name(e)}), {instead}")
+
+
+def _as_it_is(spend: dict) -> dict:
+    return spend
+
+
+def _without_content(spend: dict) -> dict:
+    """The row without what the caller and the provider wrote: of the metadata
+    only the gateway's own fields stay."""
+    from routers.proxy import GATEWAY_FIELDS  # that module imports this one
+
+    metadata = {key: value for key, value in (spend.get("metadata") or {}).items() if key in GATEWAY_FIELDS}
+    return {**spend, "metadata": metadata, "request_messages": None, "response_text": None}
 
 
 # ─── Guardrail Scanning ─────────────────────────────────────────────────────
@@ -458,7 +545,8 @@ async def _load_guardrail_config(organization_id: int) -> tuple[list, dict]:
             text("""
                 SELECT pii_on_error, content_filter_on_error,
                        pii_replacement_format, content_filter_replacement,
-                       log_retention_days, log_request_body, log_response_body
+                       log_retention_days, log_request_body, log_response_body,
+                       store_raw_prompts
                 FROM ai_gateway_guardrail_settings
                 WHERE organization_id = :org_id
             """),
@@ -466,6 +554,16 @@ async def _load_guardrail_config(organization_id: int) -> tuple[list, dict]:
         )
         settings_row = settings_result.mappings().fetchone()
         return rules, dict(settings_row) if settings_row else {}
+
+
+async def prompt_text_hidden(organization_id: int) -> bool:
+    """Whether the application log may not quote what an organization sent: it
+    keeps its original prompts in the restricted store, or that is not known."""
+    try:
+        _rules, guardrail_settings = await get_guardrail_config(organization_id)
+        return prompts_kept(guardrail_settings)
+    except Exception:
+        return True
 
 
 async def _log_guardrail_detection(
@@ -477,8 +575,10 @@ async def _log_guardrail_detection(
     matched_text: str,
     entity_type: str,
     execution_time_ms: int,
+    prompt_kept: bool = False,
 ):
-    """Log a single guardrail detection."""
+    """Log a single guardrail detection. prompt_kept: of an organization with the
+    restricted store on, whose matched_text is a placeholder."""
     try:
         async with get_db() as db:
             await db.execute(
@@ -505,11 +605,13 @@ async def _log_guardrail_detection(
             )
             await db.commit()
     except Exception as e:
-        logger.error(f"Failed to log guardrail detection: {e}")
+        about = error_for_log(e, prompt_kept, organization_id=organization_id, endpoint_id=endpoint_id)
+        logger.error(f"Failed to log guardrail detection: {about}")
 
 
-# "function" is the deprecated functions API's equivalent of a tool result.
-_SCANNED_ROLES = ("user", "tool", "function")
+# The one role that is not scanned: the model's own output. Every other role,
+# known or not, is text the caller wrote or a tool returned.
+_UNSCANNED_ROLE = "assistant"
 
 # A detection's rule action ("block" | "mask") as stored in action_taken, the
 # values the guardrail stats count. A blocked message is never masked, so every
@@ -528,12 +630,14 @@ async def run_guardrails(
     messages: list[dict],
     endpoint_id: int,
     config: Optional[tuple] = None,
+    within: Optional[list[list[tuple[int, int]]]] = None,
 ) -> list[dict]:
     """
-    Scan user messages and tool results through guardrails. Returns
+    Scan every message but the assistant's through guardrails. Returns
     possibly-masked messages. Raises HTTPException(400) if any message is blocked.
 
-    Tool results (role "tool", or "function" from the deprecated functions API)
+    System and developer messages are scanned because the caller writes them and
+    often fills them with customer data. Tool results (role "tool", or "function" from the deprecated functions API)
     are scanned because that is where an agent's tools bring customer data into
     the conversation. Content may be a string or a list of content parts; each
     text part is scanned. Assistant turns, including their tool_calls, are the
@@ -541,6 +645,9 @@ async def run_guardrails(
 
     `config` is an optional pre-fetched (rules, settings) tuple so the caller can
     avoid a redundant get_guardrail_config fetch.
+
+    `within`, one list of (start, end) spans per message (string content), marks
+    values filled into a trusted text: only what they cause counts.
     """
     rules, guardrail_settings = config if config is not None else await get_guardrail_config(organization_id)
     if not rules:
@@ -552,9 +659,18 @@ async def run_guardrails(
         for r in rules
     ]
 
-    async def scan(text: str) -> str:
+    prompt_kept = prompts_kept(guardrail_settings)
+
+    def logged_match(detection) -> str:
+        """The match, or what the redacted log shows in its place. An error's text
+        is the gateway's own."""
+        if prompt_kept and not getattr(detection, "error", False):
+            return replacement_for(detection.guardrail_type, detection.entity_type, guardrail_settings)
+        return getattr(detection, "matched_text", "")
+
+    async def scan(text: str, **options) -> str:
         """Scan one text; log detections, raise on block, return the text to send."""
-        result = await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=guardrail_settings)
+        result = await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=guardrail_settings, **options)
 
         for detection in (result.detections or []):
             await _log_guardrail_detection(
@@ -563,9 +679,10 @@ async def run_guardrails(
                 endpoint_id=endpoint_id,
                 guardrail_type=getattr(detection, "guardrail_type", ""),
                 action_taken=_action_taken(getattr(detection, "action", ""), result.blocked),
-                matched_text=getattr(detection, "matched_text", ""),
+                matched_text=logged_match(detection),
                 entity_type=getattr(detection, "entity_type", ""),
                 execution_time_ms=result.execution_time_ms or 0,
+                prompt_kept=prompt_kept,
             )
 
         if result.blocked:
@@ -578,12 +695,12 @@ async def run_guardrails(
 
     updated = list(messages)
     for i, msg in enumerate(updated):
-        if msg.get("role") not in _SCANNED_ROLES:
+        if msg.get("role") == _UNSCANNED_ROLE:
             continue
         content = msg.get("content")
 
         if isinstance(content, str):
-            scanned = await scan(content)
+            scanned = await (scan(content) if within is None else scan(content, within=within[i]))
             if scanned != content:
                 updated[i] = {**msg, "content": scanned}
         elif isinstance(content, list):

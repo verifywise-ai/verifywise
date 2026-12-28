@@ -208,7 +208,7 @@ Model 1 ───────┬───── Dataset A (Training)
 
 When `contains_pii` is `true`:
 
-1. Document specific PII types in `pii_types` field
+1. Document specific PII types in `pii_types` field (text; a list or any other type is a 400)
 2. Common PII types to document:
    - Names, email addresses, phone numbers
    - Social security numbers, government IDs

@@ -34,18 +34,20 @@ const TOOL = "test_requester_tool";
 /** The approval row the gateway reads back, plus nothing for every other query. */
 function arrange(record: Record<string, unknown>) {
   mockQuery.mockImplementation(async (sql: string) =>
-    String(sql).includes("SELECT * FROM ai_action_approvals")
-      ? [
-          {
-            id: "appr-1",
-            organization_id: 42,
-            tool_name: TOOL,
-            state: "pending_approval",
-            state_history: [],
-            ...record,
-          },
-        ]
-      : [],
+    String(sql).includes("state = :claim")
+      ? [{ id: "appr-1" }]
+      : String(sql).includes("SELECT * FROM ai_action_approvals")
+        ? [
+            {
+              id: "appr-1",
+              organization_id: 42,
+              tool_name: TOOL,
+              state: "pending_approval",
+              state_history: [],
+              ...record,
+            },
+          ]
+        : [],
   );
 }
 

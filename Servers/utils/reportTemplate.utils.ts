@@ -116,6 +116,19 @@ export function freeCopyName(name: string, takenSlugs: Set<string>): string | nu
   return null;
 }
 
+function assertSupportedScopes(scopes: unknown): void {
+  if (
+    scopes !== undefined &&
+    !(Array.isArray(scopes) && scopes.every((s) => s === "project" || s === "organization"))
+  ) {
+    throw new ValidationException(
+      "supported_scopes must be a list of 'project' and 'organization'",
+      "supported_scopes",
+      scopes,
+    );
+  }
+}
+
 // Custom templates are always org-owned and never system templates: the
 // literal false is in the SQL rather than the replacements so a caller cannot
 // promote its own template by sending is_system_template: true.
@@ -135,6 +148,7 @@ export async function createTemplateQuery(
       input.default_scope,
     );
   }
+  assertSupportedScopes(input.supported_scopes ?? undefined);
   const rows: any = await sequelize.query(
     `INSERT INTO report_templates
        (organization_id, name, slug, description, category, default_scope,
@@ -186,12 +200,15 @@ export async function updateTemplateQuery(
     "recommended_frequency",
     "is_active",
   ];
+  assertSupportedScopes(input.supported_scopes);
   const sets: string[] = [];
   const replacements: any = { id, organization_id };
   for (const field of allowed) {
     if (input[field] !== undefined) {
       sets.push(`${field} = :${field}`);
-      replacements[field] = input[field];
+      // A JSONB column: an array replacement would expand to a comma list.
+      replacements[field] =
+        field === "supported_scopes" ? JSON.stringify(input[field]) : input[field];
     }
   }
   if (input.name !== undefined) {

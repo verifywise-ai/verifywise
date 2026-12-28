@@ -82,10 +82,20 @@ export async function createApiContext(credentials?: Credentials): Promise<ApiCo
   };
 }
 
+async function authHeaders(ctx: ApiContext): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${ctx.token}` };
+  // The login response also sets the session cookies; echo csrfToken so the
+  // double-submit CSRF middleware accepts mutating requests.
+  const { cookies } = await ctx.request.storageState();
+  const csrfToken = cookies.find((c) => c.name === "csrfToken")?.value;
+  if (csrfToken) headers["x-csrf-token"] = csrfToken;
+  return headers;
+}
+
 async function apiPost<T = any>(ctx: ApiContext, path: string, data: unknown): Promise<T> {
   const response = await ctx.request.post(path, {
     data,
-    headers: { Authorization: `Bearer ${ctx.token}` },
+    headers: await authHeaders(ctx),
   });
   if (!response.ok()) {
     const body = await response.text();
@@ -107,7 +117,7 @@ async function apiGet<T = any>(ctx: ApiContext, path: string): Promise<T> {
 
 async function apiDelete<T = any>(ctx: ApiContext, path: string): Promise<T> {
   const response = await ctx.request.delete(path, {
-    headers: { Authorization: `Bearer ${ctx.token}` },
+    headers: await authHeaders(ctx),
   });
   if (!response.ok()) {
     const body = await response.text();

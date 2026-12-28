@@ -267,7 +267,7 @@ def test_engine_is_built_from_the_default_config_with_only_english_md(monkeypatc
 
     _FakeProvider.built_with = []
     monkeypatch.setattr(nlp_engine_module, "NlpEngineProvider", _FakeProvider)
-    monkeypatch.setattr(presidio_analyzer, "AnalyzerEngine", lambda **_kw: type("A", (), {"registry": type("R", (), {"add_recognizer": lambda *_: None})()})())
+    monkeypatch.setattr(presidio_analyzer, "AnalyzerEngine", lambda **_kw: type("A", (), {"registry": type("R", (), {"add_recognizer": lambda *_: None, "recognizers": []})()})())
     monkeypatch.setattr(presidio_engine, "_initialized", False)
     monkeypatch.setattr(presidio_engine, "_analyzer", None)
     monkeypatch.setattr(presidio_engine, "_anonymizer", None)

@@ -91,8 +91,8 @@ client.datasets.upload(
     turn_type="single-turn",
 )
 
-# Read dataset contents
-prompts = client.datasets.read("data/uploads/org1/my_dataset.json")
+# Read a built-in dataset or one of your own uploads (1 = your organization id)
+prompts = client.datasets.read("data/uploads/1/my_dataset.json")
 ```
 
 ## Reports

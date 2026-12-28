@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from crud import evaluation_logs as crud
+from crud.model_links import model_in_organization
 from database.db import get_db
 
 
@@ -149,7 +150,16 @@ async def create_experiment_controller(
         print(f"   User ID: {user_id}")
         print(f"   Data keys: {list(data.keys())}")
         
+        model_id = data.get("model_inventory_id")
+        if model_id is not None:
+            try:
+                model_id = int(model_id)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="Invalid model_inventory_id")
+
         async with get_db() as db:
+            if model_id is not None and not await model_in_organization(db, organization_id, model_id):
+                raise HTTPException(status_code=400, detail="Model not found in your model inventory")
             experiment = await crud.create_experiment(
                 db=db,
                 project_id=data.get("project_id"),
@@ -159,10 +169,12 @@ async def create_experiment_controller(
                 description=data.get("description"),
                 baseline_experiment_id=data.get("baseline_experiment_id"),
                 created_by=user_id,
-                model_inventory_id=data.get("model_inventory_id"),
+                model_inventory_id=model_id,
             )
             print(f"✅ Controller - Experiment created successfully")
             return {"experiment": experiment}
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"❌ Controller ERROR: {str(e)}")
         import traceback

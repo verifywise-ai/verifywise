@@ -120,7 +120,7 @@ Supported frameworks:
 2. ISO 42001 (framework_id: 2)
 3. ISO 27001 (framework_id: 3)
 4. NIST AI RMF (framework_id: 4)
-5. The 25 bundled frameworks (framework_id: 5–28 and 30), see [Compliance frameworks](./compliance-frameworks.md#bundled-frameworks-ids-528-and-30)
+5. The 26 bundled frameworks (framework_id: 5–28, 30 and 31), see [Compliance frameworks](./compliance-frameworks.md#bundled-frameworks-ids-528-30-and-31)
 
 ## Status Workflow
 
@@ -638,7 +638,7 @@ All project modifications are tracked in `use_case_change_history`:
 - Field modifications (old → new value), including use case category, purpose, audience and deployment context
 - Status changes
 - Member additions/removals
-- Framework additions
+- Framework additions and removals, except linking or unlinking an imported framework
 - Project deletion
 
 An update is diffed against what the UPDATE stored (`writtenValues` of its `RETURNING` row), not against the request. Keys the update does not write, such as `framework` and `monitored_regulations_and_standards`, are never compared, so a save cannot log a framework change, and a value sent unchanged records nothing.

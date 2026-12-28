@@ -58,6 +58,42 @@ async def create_user_dataset(
     }
 
 
+async def replace_user_dataset(
+    organization_id: int,
+    db: AsyncSession,
+    *,
+    old_path: str,
+    name: str,
+    path: str,
+    size: int,
+    prompt_count: int,
+    dataset_type: str,
+    turn_type: str,
+) -> bool:
+    """Point an edited dataset's row at its new content, keeping its id. False when there is none."""
+    res = await db.execute(
+        text(
+            '''
+            UPDATE llm_evals_datasets
+            SET name = :name, path = :path, size = :size, prompt_count = :prompt_count,
+                dataset_type = :dataset_type, turn_type = :turn_type
+            WHERE organization_id = :organization_id AND path = :old_path
+            '''
+        ),
+        {
+            "organization_id": organization_id,
+            "old_path": old_path,
+            "name": name,
+            "path": path,
+            "size": int(size),
+            "prompt_count": int(prompt_count),
+            "dataset_type": dataset_type,
+            "turn_type": turn_type,
+        },
+    )
+    return res.rowcount > 0
+
+
 async def list_user_datasets(
     organization_id: int,
     db: AsyncSession,

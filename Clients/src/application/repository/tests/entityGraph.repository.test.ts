@@ -172,7 +172,7 @@ describe("Test EntityGraph Repository", () => {
         id: 3,
         risk_name: "Compliance Risk",
         current_risk_level: "medium",
-        project_id: 7,
+        projects: [7],
       };
       makeGetMock({ projectRisks: [projectRisk] });
 
@@ -184,7 +184,7 @@ describe("Test EntityGraph Repository", () => {
         risk_name: "Compliance Risk",
         risk_level: "medium",
         model_id: null,
-        project_id: 7,
+        project_ids: [7],
         source: "project",
       });
     });
@@ -251,7 +251,7 @@ describe("Test EntityGraph Repository", () => {
             id: 2,
             risk_name: "P",
             current_risk_level: "medium",
-            project_id: 1,
+            projects: [1],
           },
         ],
         vendorRisks: [

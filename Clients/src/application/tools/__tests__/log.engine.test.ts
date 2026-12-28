@@ -1,9 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("../extractToken", () => ({
-  extractUserToken: vi.fn(),
-}));
-
 vi.mock("../../redux/store", () => ({
   store: {
     getState: vi.fn(),
@@ -11,16 +7,15 @@ vi.mock("../../redux/store", () => ({
 }));
 
 import { logEngine } from "../log.engine";
-import { extractUserToken } from "../extractToken";
 import { store } from "../../redux/store";
+import { fakeSession } from "../../../test/mocks/crossOrgGuard";
 
 const mockStore = vi.mocked(store);
-const mockExtractToken = vi.mocked(extractUserToken);
 
 describe("logEngine", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockStore.getState.mockReturnValue({ auth: { authToken: null } } as any);
+    mockStore.getState.mockReturnValue({ auth: { session: null } } as any);
   });
 
   it("logs info messages with console.info", () => {
@@ -48,29 +43,32 @@ describe("logEngine", () => {
     spy.mockRestore();
   });
 
-  it("includes user details from token when available", () => {
-    mockStore.getState.mockReturnValue({ auth: { authToken: "some-token" } } as any);
-    mockExtractToken.mockReturnValue({
-      id: "5",
-      email: "user@test.com",
-      name: "Alice",
-      surname: "Wonder",
-      roleId: "1",
-      expire: "99999",
-      iat: "11111",
-      roleName: "Admin",
-      organizationId: "1",
-      tenantId: "t1",
+  it("includes user details from the session when available", () => {
+    mockStore.getState.mockReturnValue({ auth: { session: fakeSession(1, 5) } } as any);
+
+    const spy = vi.spyOn(console, "info").mockImplementation(() => {});
+    logEngine({
+      type: "info",
+      message: "check user",
+      users: [{ id: 5, email: "user@test.com", name: "Alice", surname: "Wonder" }],
     });
+    expect(spy.mock.calls[0][0]).toContain("ID: 5");
+    expect(spy.mock.calls[0][0]).toContain("EMAIL: user@test.com");
+    expect(spy.mock.calls[0][0]).toContain("NAME: Alice");
+    spy.mockRestore();
+  });
+
+  it("uses the session user id when the user list is not loaded", () => {
+    mockStore.getState.mockReturnValue({ auth: { session: fakeSession(1, 5) } } as any);
 
     const spy = vi.spyOn(console, "info").mockImplementation(() => {});
     logEngine({ type: "info", message: "check user" });
     expect(spy.mock.calls[0][0]).toContain("ID: 5");
-    expect(spy.mock.calls[0][0]).toContain("EMAIL: user@test.com");
+    expect(spy.mock.calls[0][0]).toContain("EMAIL: N/A");
     spy.mockRestore();
   });
 
-  it("shows N/A for user fields when no token", () => {
+  it("shows N/A for user fields when signed out", () => {
     const spy = vi.spyOn(console, "info").mockImplementation(() => {});
     logEngine({ type: "info", message: "no user" });
     expect(spy.mock.calls[0][0]).toContain("ID: N/A");

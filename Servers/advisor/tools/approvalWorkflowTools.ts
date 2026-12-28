@@ -51,7 +51,7 @@ export const toolsDefinition: any[] = [
           user_id: {
             type: "number",
             description:
-              "The user ID to check pending approvals for. If not provided, returns all pending approvals in the organization.",
+              "The user ID to check pending approvals for, used for approval admins only; without it they get all pending approvals in the organization. Everyone else gets their own.",
           },
           limit: {
             type: "number",
@@ -67,7 +67,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "fetch_my_approval_requests",
       description:
-        "Retrieve approval requests submitted by the current user or filtered by status. Use this to check the progress of submitted requests or find requests in a specific state.",
+        "Retrieve approval requests submitted by the current user, optionally filtered by status. Use this to check the progress of submitted requests or find requests in a specific state.",
       parameters: {
         type: "object",
         properties: {

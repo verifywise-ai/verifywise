@@ -11,7 +11,7 @@
  * Integrates with the existing Alert system to display notifications to users.
  *
  * Features:
- * - Authorization header (uses existing JWT, no cookies!)
+ * - httpOnly session cookie (credentials: "include")
  * - fetch() with ReadableStream (manual SSE parsing for full header control)
  * - Automatic reconnection on connection loss
  * - Multi-tenant safe
@@ -21,7 +21,7 @@
  * - Tracks unread count for bell icon
  *
  * How it works:
- * 1. Uses fetch() instead of EventSource to send Authorization header
+ * 1. Uses fetch() instead of EventSource with credentials: "include"
  * 2. Manually parses SSE data from ReadableStream
  * 3. Receives real-time notifications and fetches stored ones
  *
@@ -29,8 +29,6 @@
  */
 
 import { useEffect, useRef, useCallback, useState } from "react";
-import { useSelector } from "react-redux";
-import { RootState } from "../redux/store";
 import { ENV_VARs } from "../../../env.vars";
 import { showAlert } from "../../infrastructure/api/customAxios";
 import { apiServices } from "../../infrastructure/api/networkServices";
@@ -180,10 +178,9 @@ export const useNotifications = (options: UseNotificationsOptions = {}): UseNoti
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
 
-  const authToken = useSelector((state: RootState) => state.auth.authToken);
   // Notifications are org-scoped. Bootstrap SuperAdmin (organizationId=null)
   // has no org context and every /notifications/* endpoint 401s. Skip.
-  const { organizationId } = useAuth();
+  const { isAuthenticated, organizationId } = useAuth();
   const abortControllerRef = useRef<AbortController | null>(null);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const isManuallyDisconnectedRef = useRef(false);
@@ -192,7 +189,7 @@ export const useNotifications = (options: UseNotificationsOptions = {}): UseNoti
    * Fetch notification summary from server
    */
   const fetchNotifications = useCallback(async () => {
-    if (!authToken || !organizationId) return;
+    if (!isAuthenticated || !organizationId) return;
 
     setIsLoading(true);
     try {
@@ -208,13 +205,13 @@ export const useNotifications = (options: UseNotificationsOptions = {}): UseNoti
     } finally {
       setIsLoading(false);
     }
-  }, [authToken, organizationId]);
+  }, [isAuthenticated, organizationId]);
 
   /**
    * Load more notifications (pagination)
    */
   const loadMore = useCallback(async () => {
-    if (!authToken || !organizationId || isLoadingMore) return;
+    if (!isAuthenticated || !organizationId || isLoadingMore) return;
 
     const currentOffset = notifications.length;
 
@@ -223,10 +220,10 @@ export const useNotifications = (options: UseNotificationsOptions = {}): UseNoti
 
     setIsLoadingMore(true);
     try {
-      const response = await apiServices.get<{ data: Notification[] }>(
-        `/notifications?limit=${PAGE_SIZE}&offset=${currentOffset}`,
-      );
-      const moreNotifications: Notification[] = response.data.data;
+      const response = await apiServices.get<{
+        data: { notifications: Notification[]; total: number; hasMore: boolean };
+      }>(`/v1/notifications?limit=${PAGE_SIZE}&offset=${currentOffset}`);
+      const { notifications: moreNotifications, total } = response.data.data;
 
       // Append to existing notifications, avoiding duplicates
       setNotifications((prev) => {
@@ -234,12 +231,13 @@ export const useNotifications = (options: UseNotificationsOptions = {}): UseNoti
         const newNotifications = moreNotifications.filter((n) => !existingIds.has(n.id));
         return [...prev, ...newNotifications];
       });
+      setTotalCount(total);
     } catch (error) {
       console.error("Failed to load more notifications:", error);
     } finally {
       setIsLoadingMore(false);
     }
-  }, [authToken, isLoadingMore, notifications.length, totalCount]);
+  }, [isAuthenticated, isLoadingMore, notifications.length, totalCount]);
 
   /**
    * Mark a notification as read
@@ -371,12 +369,12 @@ export const useNotifications = (options: UseNotificationsOptions = {}): UseNoti
   );
 
   /**
-   * Connect to SSE endpoint using fetch() with Authorization header
+   * Connect to SSE endpoint using fetch() with the session cookie
    */
   const connect = useCallback(async () => {
-    // Don't connect if disabled, no auth token, or no org (bootstrap
+    // Don't connect if disabled, signed out, or no org (bootstrap
     // SuperAdmin has no org — the SSE endpoint 401s without organizationId).
-    if (!enabled || !authToken || !organizationId) {
+    if (!enabled || !isAuthenticated || !organizationId) {
       return;
     }
 
@@ -398,15 +396,15 @@ export const useNotifications = (options: UseNotificationsOptions = {}): UseNoti
       abortControllerRef.current = abortController;
       isManuallyDisconnectedRef.current = false;
 
-      // Use fetch() instead of EventSource to send custom headers
+      // Use fetch() with credentials so the httpOnly session cookie is sent
       const headers: Record<string, string> = {
-        Authorization: `Bearer ${authToken}`,
         Accept: "text/event-stream",
       };
 
       const response = await fetch(url, {
         method: "GET",
         headers,
+        credentials: "include",
         signal: abortController.signal,
       });
 
@@ -489,7 +487,14 @@ export const useNotifications = (options: UseNotificationsOptions = {}): UseNoti
         }, reconnectDelay);
       }
     }
-  }, [enabled, authToken, organizationId, autoReconnect, reconnectDelay, displayNotification]);
+  }, [
+    enabled,
+    isAuthenticated,
+    organizationId,
+    autoReconnect,
+    reconnectDelay,
+    displayNotification,
+  ]);
 
   /**
    * Disconnect from SSE endpoint
@@ -561,10 +566,10 @@ export const useNotifications = (options: UseNotificationsOptions = {}): UseNoti
 
   // Fetch stored notifications on mount
   useEffect(() => {
-    if (fetchOnMount && authToken && organizationId) {
+    if (fetchOnMount && isAuthenticated && organizationId) {
       fetchNotifications();
     }
-  }, [fetchOnMount, authToken, organizationId, fetchNotifications]);
+  }, [fetchOnMount, isAuthenticated, organizationId, fetchNotifications]);
 
   // Calculate if there are more notifications to load
   const hasMore = notifications.length < totalCount;

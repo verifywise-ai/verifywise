@@ -23,29 +23,13 @@ vi.mock("../../../infrastructure/api/customAxios", () => ({
   showAlert: vi.fn(),
 }));
 
-// The hook now gates every fetch on `organizationId` from useAuth (added
-// so bootstrap SuperAdmin — org=null — doesn't spam org-scoped endpoints).
-// The test store uses "mock-token" as the JWT string, which decodes to
-// null. Stub useAuth so tests see a fully-authenticated org user; the
-// gate itself has its own coverage in the extension test suite.
-vi.mock("../useAuth", () => ({
-  useAuth: () => ({
-    token: "mock-token",
-    userToken: { organizationId: "1", id: "1", roleName: "Admin" },
-    userRoleName: "Admin",
-    userId: 1,
-    organizationId: 1,
-    isAuthenticated: true,
-    isSuperAdmin: false,
-  }),
-}));
-
 import { useNotifications } from "../useNotifications";
 import authReducer from "../../redux/auth/authSlice";
 import uiSlice from "../../redux/ui/uiSlice";
 import fileSlice from "../../redux/file/fileSlice";
 import { apiServices } from "../../../infrastructure/api/networkServices";
 import { showAlert } from "../../../infrastructure/api/customAxios";
+import { fakeSession } from "../../../test/mocks/crossOrgGuard";
 
 // ---- Helpers ----
 
@@ -55,7 +39,8 @@ function createTestStore(authToken = "mock-token") {
     preloadedState: {
       auth: {
         isLoading: false,
-        authToken,
+        session: authToken ? fakeSession(1, 1, "Admin") : null,
+        isSessionChecked: true,
         user: "test@test.com",
         userExists: true,
         success: null,
@@ -352,12 +337,20 @@ describe("useNotifications", () => {
         { ...mockNotification, id: 3, title: "Third" },
       ];
       vi.mocked(apiServices.get).mockResolvedValueOnce({
-        data: { data: pageNotifications },
+        data: {
+          data: {
+            notifications: pageNotifications,
+            total: 3,
+            limit: 10,
+            offset: 1,
+            hasMore: false,
+          },
+        },
       } as any);
 
       await act(() => result.current.loadMore());
 
-      expect(apiServices.get).toHaveBeenCalledWith("/notifications?limit=10&offset=1");
+      expect(apiServices.get).toHaveBeenCalledWith("/v1/notifications?limit=10&offset=1");
       await waitFor(() => {
         expect(result.current.notifications).toHaveLength(3);
         expect(result.current.hasMore).toBe(false);
@@ -406,7 +399,15 @@ describe("useNotifications", () => {
       });
 
       vi.mocked(apiServices.get).mockResolvedValueOnce({
-        data: { data: [mockNotification, { ...mockNotification, id: 2 }] },
+        data: {
+          data: {
+            notifications: [mockNotification, { ...mockNotification, id: 2 }],
+            total: 2,
+            limit: 10,
+            offset: 1,
+            hasMore: false,
+          },
+        },
       } as any);
 
       await act(() => result.current.loadMore());
@@ -429,8 +430,8 @@ describe("useNotifications", () => {
           "http://test-api.example.com/api/notifications/stream",
           expect.objectContaining({
             method: "GET",
+            credentials: "include",
             headers: expect.objectContaining({
-              Authorization: "Bearer mock-token",
               Accept: "text/event-stream",
             }),
           }),

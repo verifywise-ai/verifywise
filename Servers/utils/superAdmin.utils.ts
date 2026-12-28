@@ -1,5 +1,6 @@
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
+import { invalidateAuthContextAfterCommit } from "./authContext.utils";
 
 export interface SuperAdminRow {
   user_id: number;
@@ -167,6 +168,7 @@ export async function grantSuperAdmin(userId: number, transaction?: Transaction)
     `INSERT INTO super_admins (user_id) VALUES (:userId) ON CONFLICT DO NOTHING`,
     { replacements: { userId }, transaction },
   );
+  await invalidateAuthContextAfterCommit(transaction, [userId]);
 }
 
 export async function revokeSuperAdmin(userId: number, transaction?: Transaction): Promise<void> {
@@ -174,4 +176,5 @@ export async function revokeSuperAdmin(userId: number, transaction?: Transaction
     replacements: { userId },
     transaction,
   });
+  await invalidateAuthContextAfterCommit(transaction, [userId]);
 }

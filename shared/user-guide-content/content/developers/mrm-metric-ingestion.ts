@@ -161,7 +161,7 @@ export const mrmMetricIngestionContent: ArticleContent = {
     },
     {
       type: "paragraph",
-      text: "When a threshold matched, the result carries a frozen snapshot of it: op is one of gt, gte, lt, lte or outside; scalar operators carry value_num, while outside carries value_lo and value_hi; severity is warn, high or critical. For no_threshold and duplicate results the threshold key is omitted entirely — check for its presence before reading it. pointId is the stored point’s id, or null for duplicates.",
+      text: "When a threshold matched, the result carries a frozen snapshot of it: op is one of gt, gte, lt, lte or outside (gte is a floor and breaches below value_num, lte is a ceiling and breaches above it); scalar operators carry value_num, while outside carries value_lo and value_hi; severity is warn, high or critical. For no_threshold and duplicate results the threshold key is omitted entirely — check for its presence before reading it. pointId is the stored point’s id, or null for duplicates.",
     },
     {
       type: "heading",

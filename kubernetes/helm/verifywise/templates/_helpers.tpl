@@ -40,3 +40,34 @@ chart then automatically upgrades the images, no --set required.
 {{- define "verifywise.imageTag" -}}
 {{- default .Chart.AppVersion .Values.images.tag -}}
 {{- end -}}
+
+{{/*
+Database and encryption env the log export job needs, same sources as the
+backend deployment.
+*/}}
+{{- define "verifywise.logExportDbEnv" -}}
+- name: NODE_ENV
+  valueFrom:
+    configMapKeyRef: { name: verifywise-config, key: NODE_ENV }
+- name: DB_HOST
+  valueFrom:
+    configMapKeyRef: { name: verifywise-config, key: DB_HOST }
+- name: DB_PORT
+  valueFrom:
+    configMapKeyRef: { name: verifywise-config, key: DB_PORT }
+- name: DB_SSL
+  valueFrom:
+    configMapKeyRef: { name: verifywise-config, key: DB_SSL }
+- name: DB_USER
+  valueFrom:
+    secretKeyRef: { name: {{ include "verifywise.secretName" . }}, key: DB_USER }
+- name: DB_PASSWORD
+  valueFrom:
+    secretKeyRef: { name: {{ include "verifywise.secretName" . }}, key: DB_PASSWORD }
+- name: DB_NAME
+  valueFrom:
+    secretKeyRef: { name: {{ include "verifywise.secretName" . }}, key: DB_NAME }
+- name: ENCRYPTION_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ include "verifywise.secretName" . }}, key: ENCRYPTION_KEY }
+{{- end }}

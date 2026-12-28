@@ -378,8 +378,14 @@ def failing_tenant(monkeypatch):
     async def noop(*a, **kw):
         return None
 
+    async def build(_org, _endpoint, msgs, _metadata, **_kw):
+        return msgs, {}
+
     async def ok(*a, **kw):
         return True
+
+    async def no_config(_org):
+        return [], {}
 
     async def fail(*a, **kw):
         raise RuntimeError(SERVER_ERROR)
@@ -390,7 +396,8 @@ def failing_tenant(monkeypatch):
 
     monkeypatch.setattr(tenant_proxy, "resolve_endpoint", resolve)
     monkeypatch.setattr(tenant_proxy, "run_guardrails", passthrough)
-    monkeypatch.setattr(tenant_proxy, "build_final_messages", lambda org, ep, msgs, md: passthrough(org, msgs))
+    monkeypatch.setattr(tenant_proxy, "get_guardrail_config", no_config)
+    monkeypatch.setattr(tenant_proxy, "build_final_messages", build)
     monkeypatch.setattr(tenant_proxy, "estimate_endpoint_prompt_cost", lambda *a, **kw: 0.0)
     monkeypatch.setattr(tenant_proxy, "check_org_budget", ok)
     monkeypatch.setattr(tenant_proxy, "_finalize_spend", noop)

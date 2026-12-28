@@ -55,7 +55,17 @@ jobs:
         working-directory: EvalServer
         run: |
           python -m pip install pip-audit
-          python -m pip_audit -r requirements.txt
+          # CVE-2026-145808: transformers <5.25.0. The fixed release (5.25.0)
+          # requires huggingface-hub>=2.4.0, which requires click>=8.4.2 — but
+          # deepeval==4.3.7 (latest) pins click<8.4.0, so the fix is not
+          # installable (same hold as dependabot PRs #5799/#5800/#5820).
+          # TODO: remove --ignore-vuln once deepeval supports click>=8.4.2.
+          # CVE-2026-137940: pillow 13.0.0 is the latest release upstream;
+          # no fixed version exists yet.
+          # TODO: remove --ignore-vuln once pillow ships a fix.
+          python -m pip_audit -r requirements.txt \
+            --ignore-vuln CVE-2026-145808 \
+            --ignore-vuln CVE-2026-137940
 
       - name: Run EvalServer tests (excluding integration smoke tests)
         working-directory: EvalServer
@@ -117,7 +127,15 @@ jobs:
           # pathsec sandbox. Unfixed upstream — 3.10.3 (latest) is still marked last_affected. We pin
           # nltk>=3.10.3 in requirements.txt and suppress until a patched release exists.
           # TODO: remove --ignore-vuln once nltk ships a fix (see nltk/nltk#3813).
-          .venv/bin/python -m pip_audit -r requirements.txt --ignore-vuln PYSEC-2026-3740
+          # CVE-2026-145808: transformers resolves to 5.17.0 (capped by the
+          # huggingface-hub<1.16.3 pin, itself held by deepeval==4.3.7's
+          # click<8.4.0 — see requirements.txt). The fix (5.25.0) requires
+          # huggingface-hub>=2.4.0 → click>=8.4.2 and is not installable until
+          # deepeval supports click>=8.4.2.
+          # TODO: remove --ignore-vuln once deepeval supports click>=8.4.2.
+          .venv/bin/python -m pip_audit -r requirements.txt \
+            --ignore-vuln PYSEC-2026-3740 \
+            --ignore-vuln CVE-2026-145808
 
       - name: Install EvaluationModule test mocks
         run: .venv/bin/python -m pip install respx

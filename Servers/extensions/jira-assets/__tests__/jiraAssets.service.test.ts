@@ -42,6 +42,7 @@ import {
   withdrawApprovalRequestQuery,
 } from "../../../utils/approvalRequest.utils";
 import { recordUseCaseDeletion } from "../../../utils/useCaseChangeHistory.utils";
+import { recordEntityCreation, recordUpdateChanges } from "../../../utils/changeHistory.base.utils";
 
 // afterCommit runs at once: the mocked transaction always commits.
 const FAKE_TX = { id: "tx", afterCommit: (fn: () => void) => fn() };
@@ -101,6 +102,10 @@ jest.mock("../../../utils/approvalRequest.utils", () => ({
 jest.mock("../../../utils/useCaseChangeHistory.utils", () => ({
   recordUseCaseDeletion: jest.fn(),
 }));
+jest.mock("../../../utils/changeHistory.base.utils", () => ({
+  recordEntityCreation: jest.fn(),
+  recordUpdateChanges: jest.fn(),
+}));
 jest.mock("../../../utils/logger/fileLogger", () => ({
   __esModule: true,
   default: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -116,6 +121,8 @@ const mockLockProject = lockProjectForDelete as jest.Mock;
 const mockPendingApproval = getPendingApprovalRequestIdQuery as jest.Mock;
 const mockWithdrawApproval = withdrawApprovalRequestQuery as jest.Mock;
 const mockRecordDeletion = recordUseCaseDeletion as jest.Mock;
+const mockRecordCreation = recordEntityCreation as jest.Mock;
+const mockRecordUpdate = recordUpdateChanges as jest.Mock;
 
 const CONFIG_ROW = {
   id: 1,
@@ -192,6 +199,9 @@ function fakeDb({
     if (sql.includes("WITH link AS")) {
       const isOwned = owned.length > 0;
       return [{ owned: isOwned, links: isOwned && linkExists ? 1 : 0 }];
+    }
+    if (sql.includes("FOR UPDATE OF p")) {
+      return linkExists ? [{ id: 101, project_title: "Old title", goal: "Old goal" }] : [];
     }
     if (sql.includes("SET missing_in_jira_since = (NOW()")) return [flagged, {}];
     if (sql.includes("FOR SHARE")) return owned;
@@ -412,6 +422,17 @@ describe("runJiraSync — never deletes, flags missing objects", () => {
     expect(projectInsert.transaction).toBe(FAKE_TX);
     expect(sqlCalls("INSERT INTO jira_assets_use_cases")[0][1].transaction).toBe(FAKE_TX);
     expect(sqlCalls("FOR SHARE").some(([, o]) => o?.transaction === FAKE_TX)).toBe(true);
+    // The values come from Jira, so a manual sync is recorded as the system's too.
+    expect(mockRecordCreation).toHaveBeenCalledTimes(1);
+    expect(mockRecordCreation).toHaveBeenCalledWith(
+      "use_case",
+      500,
+      null,
+      5,
+      expect.objectContaining({ id: 500 }),
+      FAKE_TX,
+      true,
+    );
   });
 
   it("walks Jira under the run's deadline signal and heartbeats per page", async () => {
@@ -444,18 +465,36 @@ describe("runJiraSync — never deletes, flags missing objects", () => {
     expect(sqlCalls("UPDATE jira_assets_config")).toHaveLength(0);
   });
 
-  it("updates each linked object in one statement that locks and checks the claim", async () => {
+  it("updates each linked object in its own transaction: claim, use case, update, history", async () => {
     fakeDb({ existing: [link("1", 101), link("2", 102)] });
     clientReturning([jiraObject("1"), jiraObject("2")]);
 
     const result = await run();
 
     expect(result.counts.updated).toBe(2);
-    // One round trip per object: no separate ownership query or transaction.
     const updates = sqlCalls("WITH link AS");
     expect(updates).toHaveLength(2);
-    // The only transactions are the heartbeats' own (lock_timeout) ones.
-    expect(mockTransaction).toHaveBeenCalledTimes(sqlCalls("SET heartbeat_at").length);
+    // One transaction per object, besides the heartbeats' own (lock_timeout) ones.
+    expect(mockTransaction).toHaveBeenCalledTimes(sqlCalls("SET heartbeat_at").length + 2);
+    // The run row is locked before the use case, as when creating one.
+    const steps = mockQuery.mock.calls
+      .map(([sql]) => String(sql).trim())
+      .flatMap((sql) => {
+        if (sql.startsWith("WITH link AS")) return ["update"];
+        if (sql.includes("FOR UPDATE OF p")) return ["use case"];
+        return sql.startsWith("SELECT id FROM extension_sync_runs") ? ["claim"] : [];
+      });
+    expect(steps).toEqual(["claim", "use case", "update", "claim", "use case", "update"]);
+    expect(mockRecordUpdate).toHaveBeenCalledTimes(2);
+    expect(mockRecordUpdate).toHaveBeenCalledWith(
+      "use_case",
+      101,
+      { id: 101, project_title: "Old title", goal: "Old goal" },
+      { project_title: "System 1", goal: "Imported from JIRA Assets" },
+      undefined,
+      5,
+      FAKE_TX,
+    );
     const [sql, options] = updates[0];
     expect(sql).toContain("UPDATE jira_assets_use_cases");
     expect(sql).toContain("UPDATE projects p");
@@ -476,6 +515,7 @@ describe("runJiraSync — never deletes, flags missing objects", () => {
     const result = await run();
 
     expect(result.counts.updated).toBe(0);
+    expect(mockRecordUpdate).not.toHaveBeenCalled();
   });
 
   it("stops at the next object, writing nothing, once another claim closed the run", async () => {
@@ -484,7 +524,8 @@ describe("runJiraSync — never deletes, flags missing objects", () => {
     clientReturning([jiraObject("1"), jiraObject("2"), jiraObject("3")]);
 
     await expect(run()).rejects.toBeInstanceOf(RunSupersededError);
-    expect(sqlCalls("WITH link AS")).toHaveLength(1);
+    expect(sqlCalls("WITH link AS")).toHaveLength(0);
+    expect(mockRecordUpdate).not.toHaveBeenCalled();
     expect(sqlCalls("INSERT INTO projects")).toHaveLength(0);
   });
 
@@ -671,7 +712,7 @@ describe("removeMissingUseCases", () => {
     expect(sqlCalls("DELETE FROM projects")).toHaveLength(0);
     expect(mockDeleteProject).toHaveBeenCalledTimes(1);
     expect(mockDeleteProject).toHaveBeenCalledWith(111, 5, FAKE_TX);
-    expect(mockRecordDeletion).toHaveBeenCalledWith(111, 8, 5, FAKE_TX);
+    expect(mockRecordDeletion).toHaveBeenCalledWith(111, 8, 5, FAKE_TX, false);
     expect(sqlCalls("DELETE FROM jira_assets_use_cases")[0][1]).toMatchObject({
       replacements: { organizationId: 5, linkIds: [12] },
       transaction: FAKE_TX,
@@ -879,7 +920,10 @@ describe("removeMissingUseCases", () => {
     expect(result).toMatchObject({ removed: 1, unlinked: 1, skipped: 0 });
     expect(mockPendingApproval).toHaveBeenCalledTimes(1);
     expect(mockPendingApproval).toHaveBeenCalledWith(111, "use_case", 5, FAKE_TX);
-    expect(mockWithdrawApproval).toHaveBeenCalledWith(900, 5, FAKE_TX, { releaseUseCase: false });
+    expect(mockWithdrawApproval).toHaveBeenCalledWith(900, 5, FAKE_TX, {
+      changedBy: 8,
+      releaseUseCase: false,
+    });
     expect(mockDeleteProject).toHaveBeenCalledTimes(1);
     expect(mockRecordDeletion).toHaveBeenCalledTimes(1);
     expect(sqlCalls("DELETE FROM jira_assets_use_cases")[0][1].replacements).toMatchObject({
@@ -1008,7 +1052,7 @@ describe("deleteUseCaseByProjectId", () => {
     const [lockSql] = sqlCalls("SELECT id, project_id, missing_in_jira_since")[0];
     expect(lockSql).toContain("project_id IN (:ids)");
     expect(mockDeleteProject).toHaveBeenCalledWith(111, 5, FAKE_TX);
-    expect(mockRecordDeletion).toHaveBeenCalledWith(111, 8, 5, FAKE_TX);
+    expect(mockRecordDeletion).toHaveBeenCalledWith(111, 8, 5, FAKE_TX, false);
     const [, completed] = sqlCalls("SET status = 'completed'")[0];
     expect(JSON.parse(completed.replacements.counts)).toMatchObject({ deleted: 1 });
   });
@@ -1130,6 +1174,11 @@ describe("importObjects", () => {
 
     expect(result).toMatchObject({ imported: 2, skipped: 0, failed_ids: ["2"] });
     expect(result.errors).toEqual(["Failed to import 2: not found"]);
+    // Recorded under the person who picked the objects.
+    expect(mockRecordCreation.mock.calls.map((c) => [c[1], c[2], c[6]])).toEqual([
+      [500, 8, false],
+      [500, 8, false],
+    ]);
   });
 
   it("heartbeats while skipping objects that are already linked", async () => {

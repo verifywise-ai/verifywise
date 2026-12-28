@@ -54,9 +54,10 @@ describe("agent_delete_risk executor", () => {
     expect(result).toEqual({ id: 7, deleted: true, message: "Risk deleted successfully" });
   });
 
-  it("checks visibility as the requester after an approval", async () => {
+  it("archives as the requester after an approval, not as the approver", async () => {
     await execute({ risk_id: 7, _userId: 9, _requesterId: 5 }, 4);
     expect(visibility.riskViewerForUserQuery).toHaveBeenCalledWith(5, 4);
+    expect(mockArchive.mock.calls[0][2]).toBe(5);
   });
 
   it("fails closed with no user when the gateway set none", async () => {

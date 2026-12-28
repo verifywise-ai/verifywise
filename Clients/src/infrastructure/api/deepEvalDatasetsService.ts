@@ -66,6 +66,7 @@ class DeepEvalDatasetsService {
     datasetType: DatasetType = "chatbot",
     turnType: TurnType = "single-turn",
     orgId?: string,
+    replacePath?: string,
   ): Promise<UploadDatasetResponse> {
     // org_id is required by the backend - fetch current org if not provided
     let finalOrgId = orgId;
@@ -94,9 +95,11 @@ class DeepEvalDatasetsService {
     form.append("dataset_type", datasetType);
     form.append("turn_type", turnType);
     form.append("org_id", finalOrgId);
-    const res = await CustomAxios.post("/deepeval/datasets/upload", form, {
-      headers: { "Content-Type": "multipart/form-data" },
-    });
+    const config = { headers: { "Content-Type": "multipart/form-data" } };
+    if (replacePath) form.append("replace_path", replacePath);
+    const res = replacePath
+      ? await CustomAxios.put("/deepeval/datasets/user", form, config)
+      : await CustomAxios.post("/deepeval/datasets/upload", form, config);
     return res.data as UploadDatasetResponse;
   }
 

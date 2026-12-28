@@ -18,6 +18,19 @@ vi.mock("../../../../../application/hooks/useFeatureSettings", () => ({
   }),
 }));
 
+let mockTranslate: ((text: string) => string) | null = null;
+vi.mock("../../../../../application/hooks/useTranslation", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../../../application/hooks/useTranslation")>();
+  return {
+    ...actual,
+    useTranslation: () => {
+      const translation = actual.useTranslation();
+      return mockTranslate ? { ...translation, t: mockTranslate } : translation;
+    },
+  };
+});
+
 const mockUpdateFilters = vi.fn();
 const mockHandleChangePage = vi.fn();
 const mockHandleChangeRowsPerPage = vi.fn();
@@ -34,12 +47,18 @@ vi.mock("../../../../../application/repository/auditLedger.repository", () => ({
   exportAuditLedger: (...args: unknown[]) => mockExportAuditLedger(...args),
 }));
 
+const mockStoreStatus = vi.fn();
+vi.mock("../../../../../application/repository/rawPrompts.repository", () => ({
+  getRawPromptStoreStatus: () => mockStoreStatus(),
+}));
+
 const mockTriggerBrowserDownload = vi.fn();
 vi.mock("../../../../utils/browserDownload.utils", () => ({
   triggerBrowserDownload: (...args: unknown[]) => mockTriggerBrowserDownload(...args),
 }));
 
 import AuditLedger from "../index";
+import palette from "../../../../themes/palette";
 
 const buildEntry = (overrides: Partial<AuditLedgerEntry> = {}): AuditLedgerEntry => ({
   id: 1,
@@ -82,13 +101,22 @@ describe("AuditLedger", () => {
     mockIsSuperAdmin = false;
     mockFeatureLoading = false;
     mockAuditLedgerEnabled = true;
+    mockTranslate = null;
     mockHookState = { ...defaultHookState };
+    mockStoreStatus.mockResolvedValue({ enabled: false });
+    mockUpdateFeature.mockResolvedValue({});
   });
 
   it("renders the enable/disable toggle and info box when enabled", async () => {
     renderWithProviders(<AuditLedger />);
     expect(screen.getByText("Audit ledger")).toBeInTheDocument();
     expect(screen.getByText("Tamper-proof audit ledger")).toBeInTheDocument();
+  });
+
+  it("translates the name of the toggle", () => {
+    mockTranslate = (text) => `translated ${text}`;
+    renderWithProviders(<AuditLedger />);
+    expect(screen.getByRole("switch", { name: "translated Audit ledger" })).toBeInTheDocument();
   });
 
   it("shows the disabled message and hides ledger content when disabled", () => {
@@ -160,6 +188,16 @@ describe("AuditLedger", () => {
     expect(screen.getByText(/All entries verified/)).toBeInTheDocument();
   });
 
+  it("says which entries were not checked when the check stopped early", () => {
+    mockHookState = {
+      ...defaultHookState,
+      verifyResult: { status: "partial", totalEntries: 100000 },
+    };
+    renderWithProviders(<AuditLedger />);
+    expect(screen.getByText(/Newer entries were not checked/)).toBeInTheDocument();
+    expect(screen.queryByText(/All entries verified/)).not.toBeInTheDocument();
+  });
+
   it("shows an empty ledger banner when verifyResult status is empty", () => {
     mockHookState = {
       ...defaultHookState,
@@ -211,6 +249,104 @@ describe("AuditLedger", () => {
     expect(screen.queryByTestId("ledger-pruned-note")).not.toBeInTheDocument();
   });
 
+  describe("locked copy", () => {
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3600 * 1000).toISOString();
+    const copy = (overrides: Record<string, unknown> = {}) => ({
+      enabled: true,
+      exportedThrough: 40,
+      copiedThroughTime: "2025-03-15T10:00:00Z",
+      copiedEntryPruned: false,
+      lastSuccessAt: hoursAgo(2),
+      lastAttemptAt: hoursAgo(2),
+      lastError: null,
+      ...overrides,
+    });
+    const withCopy = (c: Record<string, unknown>) => {
+      mockHookState = {
+        ...defaultHookState,
+        verifyResult: { status: "intact", totalEntries: 5, copy: c },
+      };
+    };
+
+    it("says how far the copy in the locked bucket reaches", () => {
+      withCopy(copy());
+      renderWithProviders(<AuditLedger />);
+      expect(screen.getByTestId("ledger-locked-copy")).toHaveTextContent(
+        /^Copied to your locked bucket through .*2025.*\.$/,
+      );
+      expect(screen.queryByText(/Database cleanup waits/)).not.toBeInTheDocument();
+    });
+
+    it("says nothing was copied yet when the copy is on but has no progress", () => {
+      withCopy(
+        copy({
+          exportedThrough: 0,
+          copiedThroughTime: null,
+          lastSuccessAt: null,
+          lastAttemptAt: null,
+        }),
+      );
+      renderWithProviders(<AuditLedger />);
+      expect(screen.getByTestId("ledger-locked-copy")).toHaveTextContent("Nothing copied yet.");
+      expect(screen.queryByText(/Database cleanup waits/)).not.toBeInTheDocument();
+    });
+
+    it("says retention removed the newest copied entry, without guessing a time", () => {
+      withCopy(copy({ copiedThroughTime: null, copiedEntryPruned: true }));
+      renderWithProviders(<AuditLedger />);
+      expect(screen.getByTestId("ledger-locked-copy")).toHaveTextContent(
+        "Copied to your locked bucket. Retention has since removed the newest copied entry.",
+      );
+      expect(screen.getByTestId("ledger-locked-copy")).not.toHaveTextContent("Nothing copied yet.");
+    });
+
+    it("shows nothing when the copy is off", () => {
+      withCopy(copy({ enabled: false }));
+      renderWithProviders(<AuditLedger />);
+      expect(screen.queryByTestId("ledger-locked-copy")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Database cleanup waits/)).not.toBeInTheDocument();
+    });
+
+    it("warns when no copy succeeded in the last 36 hours", () => {
+      withCopy(copy({ lastSuccessAt: hoursAgo(40) }));
+      renderWithProviders(<AuditLedger />);
+      expect(
+        screen.getByText(
+          "No copy in the last 36 hours. Database cleanup waits until the copy catches up.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId("ledger-locked-copy")).not.toBeInTheDocument();
+    });
+
+    it("shows the last failure as stored", () => {
+      withCopy(copy({ lastError: "upload to the bucket failed" }));
+      renderWithProviders(<AuditLedger />);
+      expect(
+        screen.getByText(
+          "The last copy failed: upload to the bucket failed. Database cleanup waits until the copy catches up.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("says only that the status could not be read, without a failed-copy warning", () => {
+      withCopy(
+        copy({
+          exportedThrough: 0,
+          copiedThroughTime: null,
+          lastSuccessAt: null,
+          lastAttemptAt: null,
+          statusUnavailable: true,
+        }),
+      );
+      renderWithProviders(<AuditLedger />);
+      expect(screen.getByTestId("ledger-locked-copy")).toHaveTextContent(
+        /^Could not read the copy status\.$/,
+      );
+      expect(screen.queryByText(/The last copy failed/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Database cleanup waits/)).not.toBeInTheDocument();
+    });
+  });
+
   it("calls verify when the Verify chain button is clicked", () => {
     renderWithProviders(<AuditLedger />);
     fireEvent.click(screen.getByText("Verify chain"));
@@ -256,5 +392,75 @@ describe("AuditLedger", () => {
       expect(screen.getByText("Export CSV").closest("button")).not.toBeDisabled();
     });
     expect(mockTriggerBrowserDownload).not.toHaveBeenCalled();
+  });
+
+  it("labels notification entries with a Notification chip", () => {
+    mockHookState = {
+      ...defaultHookState,
+      entries: [buildEntry({ entry_type: "notification", event_type: "email", action: "sent" })],
+    };
+    renderWithProviders(<AuditLedger />);
+    expect(screen.getByText("Notification")).toBeInTheDocument();
+  });
+
+  it("offers Notification in the entry type filter", () => {
+    mockHookState = {
+      ...defaultHookState,
+      filters: { ...defaultHookState.filters, entry_type: "notification" },
+    };
+    renderWithProviders(<AuditLedger />);
+    expect(screen.getAllByText("Notification").length).toBeGreaterThan(0);
+  });
+
+  it("shows an unknown entry type as its raw name instead of crashing", () => {
+    mockHookState = {
+      ...defaultHookState,
+      entries: [buildEntry({ entry_type: "future_type" as AuditLedgerEntry["entry_type"] })],
+    };
+    renderWithProviders(<AuditLedger />);
+    expect(screen.getByText("future_type")).toBeInTheDocument();
+  });
+
+  describe("with the store of original prompts", () => {
+    const toggle = () => screen.getByRole("switch", { name: "Audit ledger" });
+    const REASON =
+      "The audit ledger cannot be turned off while original AI Gateway prompts are kept. Switch that store off first.";
+
+    it("disables the switch and says why while the store is on", async () => {
+      mockStoreStatus.mockResolvedValue({ enabled: true });
+      renderWithProviders(<AuditLedger />);
+      expect(await screen.findByText(REASON)).toBeInTheDocument();
+      expect(toggle()).toBeDisabled();
+      const link = screen.getByRole("link", { name: "Open guardrail settings" });
+      expect(link).toHaveAttribute("href", "/ai-gateway/settings/guardrails");
+      expect(link).toHaveStyle({ color: palette.brand.primary });
+    });
+
+    it("leaves the switch usable when the store cannot be read", async () => {
+      mockStoreStatus.mockRejectedValue(new Error("403"));
+      renderWithProviders(<AuditLedger />);
+      await waitFor(() => expect(mockStoreStatus).toHaveBeenCalled());
+      expect(toggle()).toBeEnabled();
+      expect(screen.queryByText(REASON)).not.toBeInTheDocument();
+    });
+
+    it("can still turn the ledger on", async () => {
+      mockAuditLedgerEnabled = false;
+      mockStoreStatus.mockResolvedValue({ enabled: true });
+      renderWithProviders(<AuditLedger />);
+      await waitFor(() => expect(mockStoreStatus).toHaveBeenCalled());
+      expect(toggle()).toBeEnabled();
+    });
+
+    it("reads the store again after a refused change and shows the reason", async () => {
+      mockStoreStatus.mockResolvedValueOnce({ enabled: false });
+      mockStoreStatus.mockResolvedValue({ enabled: true });
+      mockUpdateFeature.mockRejectedValue(new Error("409"));
+      renderWithProviders(<AuditLedger />);
+      await waitFor(() => expect(mockStoreStatus).toHaveBeenCalled());
+      fireEvent.click(toggle());
+      expect(await screen.findByText(REASON)).toBeInTheDocument();
+      expect(toggle()).toBeDisabled();
+    });
   });
 });

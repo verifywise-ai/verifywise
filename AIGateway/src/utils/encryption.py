@@ -8,18 +8,12 @@ Legacy AES-256-CBC values in the old hex(IV):hex(ciphertext) format are still
 accepted by decrypt() so existing secrets keep working.
 """
 
-import os
-
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives import padding as crypto_padding
 
 from config import settings
-
-
-GCM_NONCE_SIZE = 12
-GCM_AUTH_TAG_SIZE = 16
+from utils.aes_gcm import NONCE_SIZE, TAG_SIZE, decrypt_bytes, encrypt_bytes
 
 
 def _get_key() -> bytes:
@@ -53,13 +47,10 @@ def encrypt(plaintext: str) -> str:
     if not plaintext:
         raise ValueError("Text to encrypt cannot be empty")
 
-    key = _get_key()
-    nonce = os.urandom(GCM_NONCE_SIZE)
-    aesgcm = AESGCM(key)
-    ciphertext_with_tag = aesgcm.encrypt(nonce, plaintext.encode("utf-8"), None)
-
-    ciphertext = ciphertext_with_tag[:-GCM_AUTH_TAG_SIZE]
-    tag = ciphertext_with_tag[-GCM_AUTH_TAG_SIZE:]
+    data = encrypt_bytes(_get_key(), plaintext.encode("utf-8"), None)
+    nonce = data[:NONCE_SIZE]
+    ciphertext = data[NONCE_SIZE:-TAG_SIZE]
+    tag = data[-TAG_SIZE:]
     return f"{nonce.hex()}:{tag.hex()}:{ciphertext.hex()}"
 
 
@@ -82,10 +73,12 @@ def decrypt(encrypted_text: str) -> str:
         key = _get_key()
         nonce = bytes.fromhex(iv_hex)
         tag = bytes.fromhex(tag_hex)
+        # Both writers (here and the Node backend) use these lengths; decrypt_bytes
+        # would split a value with others in the wrong place.
+        if len(nonce) != NONCE_SIZE or len(tag) != TAG_SIZE:
+            raise ValueError("Invalid encrypted format")
         ct = bytes.fromhex(data_hex)
-        aesgcm = AESGCM(key)
-        plaintext = aesgcm.decrypt(nonce, ct + tag, None)
-        return plaintext.decode("utf-8")
+        return decrypt_bytes(key, nonce + ct + tag, None).decode("utf-8")
 
     raise ValueError("Invalid encrypted format")
 

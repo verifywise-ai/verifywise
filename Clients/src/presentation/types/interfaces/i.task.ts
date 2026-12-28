@@ -24,7 +24,8 @@ export interface ICreateTaskProps {
   setIsOpen: (isOpen: boolean) => void;
   /**
    * On create, return `{ id }` of the newly-created task so the modal can
-   * persist staged custom field values against it. Return void on edit.
+   * persist staged custom field values against it. Return void on edit, where
+   * `data` holds only the changed fields and the linked items.
    */
   onSuccess?: (
     data: ICreateTaskFormValues,

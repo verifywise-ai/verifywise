@@ -158,7 +158,8 @@ export const uploadDataset = (
   datasetType?: DatasetType,
   turnType?: TurnType,
   orgId?: string,
-) => deepEvalDatasetsService.uploadDataset(file, datasetType, turnType, orgId);
+  replacePath?: string,
+) => deepEvalDatasetsService.uploadDataset(file, datasetType, turnType, orgId, replacePath);
 
 export const listDatasets = () => deepEvalDatasetsService.list();
 

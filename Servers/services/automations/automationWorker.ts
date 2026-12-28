@@ -6,6 +6,10 @@ import sendTeamsMessage from "./actions/sendTeamsMessage";
 import { withoutTeamsSecrets } from "../../utils/automation/teamsActionParams.utils";
 import { resolveProjectOwnerName } from "../../utils/project.utils";
 import logger from "../../utils/logger/fileLogger";
+import { readSiemConfig } from "../siemExport/config";
+import { createOutputs, SiemOutput } from "../siemExport/outputs";
+import { runSiemExport } from "../siemExport/runSiemExport.service";
+import { getDeploymentName } from "../../observability/otel";
 import { getAllOrganizationsQuery } from "../../utils/organization.utils";
 import { inOrganizationScope } from "../../utils/rlsScope.utils";
 import { sequelize } from "../../database/db";
@@ -22,6 +26,9 @@ import { mapReportTypeToFileSource } from "../../controllers/reporting.ctrl";
 import { buildReportingReplacements } from "../../utils/automation/reporting.automation.utils";
 import { logAutomationExecution } from "../../utils/automationExecutionLog.utils";
 import { generateReport } from "../reporting";
+import { reportScopeErrors } from "../reporting/reportAuthorization";
+import { getUserRoleInOrganization } from "../../utils/userPermission.utils";
+import type { ReportGenerationRequest } from "../../domain.layer/interfaces/i.reportGeneration";
 import { processPMMHourlyCheck } from "../postMarketMonitoring/pmmScheduler";
 import {
   runDailyRollup,
@@ -71,6 +78,8 @@ import {
 // AI Gateway budget/risk/cleanup jobs call the gateway's internal API. These
 // can run for a while, so they get a longer timeout than request-path calls.
 const AI_GATEWAY_JOB_TIMEOUT_MS = 120_000;
+// The gateway starts no new server after 4 minutes of an MCP tool check.
+const AI_GATEWAY_TOOL_CHECK_TIMEOUT_MS = 300_000;
 
 function callAIGatewayJob(method: string, path: string): Promise<any> {
   return aiGatewayRequest(method, path, { timeoutMs: AI_GATEWAY_JOB_TIMEOUT_MS });
@@ -138,9 +147,10 @@ function actionResultData(name: string, data: Record<string, any>) {
 async function generateAndUploadReport(
   reportType: string,
   userId: number,
-  projectId: number,
-  frameworkId: number,
-  projectFrameworkId: number,
+  target: Pick<
+    ReportGenerationRequest,
+    "projectId" | "frameworkId" | "projectFrameworkId" | "scope" | "frameworkIds"
+  >,
   organizationId: number,
   organizationName: string,
 ) {
@@ -148,9 +158,7 @@ async function generateAndUploadReport(
     // Use the new v2 reporting system
     const result = await generateReport(
       {
-        projectId,
-        frameworkId,
-        projectFrameworkId,
+        ...target,
         reportType,
         format: "docx",
         branding: {
@@ -180,7 +188,7 @@ async function generateAndUploadReport(
     const uploadedFile = await uploadFile(
       docFile,
       userId,
-      projectId,
+      target.projectId || null,
       mapReportTypeToFileSource(reportType),
       organizationId,
     );
@@ -199,7 +207,21 @@ async function generateAndUploadReport(
   }
 }
 
-async function sendReportNotification() {
+/** An organization-level report covers every use case, as a report schedule's does. */
+function organizationReportTarget(framework: unknown) {
+  const id = Number(framework);
+  return {
+    projectId: 0,
+    frameworkId: 0,
+    projectFrameworkId: 0,
+    scope: "organization" as const,
+    // 1 (EU AI Act) is the screen's unset default, not an organization framework.
+    frameworkIds: id > 1 ? [`native:${id}`] : undefined,
+  };
+}
+
+// Exported for tests.
+export async function sendReportNotification() {
   const organizations = await getAllOrganizationsQuery();
   for (let org of organizations) {
     const organizationId = org.id!;
@@ -230,6 +252,8 @@ async function sendReportNotification() {
           automation_id: number;
           automation_params: {
             projectId: string;
+            reportLevel?: string;
+            framework?: number;
             reportType: string[];
             frequency: string;
             hour?: number;
@@ -249,8 +273,36 @@ async function sendReportNotification() {
         const today = new Date();
         const frequency = params.frequency || "daily";
 
-        const projectDetails = (await sequelize.query(
-          `SELECT
+        // Rows with empty params exist (the on/off switch used to erase them).
+        const isOrganizationReport = params.reportLevel === "organization";
+        if (
+          !Array.isArray(params.reportType) ||
+          (!isOrganizationReport && !parseInt(params.projectId))
+        ) {
+          logger.warn(
+            `Scheduled report automation ${automation.automation_id} has no project or report type. Skipping.`,
+          );
+          continue;
+        }
+
+        let project = null;
+        let full_name = "Unknown";
+        if (isOrganizationReport) {
+          // As for report schedules, the whole organization is for Admins only.
+          const creator = await getUserRoleInOrganization(organizationId, automation.user_id);
+          const role = creator?.name ?? null;
+          if (
+            reportScopeErrors({ role, scope: "organization", projectId: null, isMember: false })
+              .length
+          ) {
+            logger.warn(
+              `Scheduled report automation ${automation.automation_id}: its creator is not an Admin. Skipping.`,
+            );
+            continue;
+          }
+        } else {
+          const projectDetails = (await sequelize.query(
+            `SELECT
             p.project_title AS project_title,
             p.owner AS owner,
             p.external_owner_name AS external_owner_name,
@@ -259,26 +311,29 @@ async function sendReportNotification() {
           FROM projects AS p
           INNER JOIN projects_frameworks AS pf ON p.id = pf.project_id AND pf.organization_id = :organizationId
           WHERE p.organization_id = :organizationId AND p.id = :projectId;`,
-          {
-            replacements: { organizationId, projectId: parseInt(params.projectId) },
-          },
-        )) as [
-          {
-            project_title: string;
-            owner: number | null;
-            external_owner_name: string | null;
-            framework_id: number;
-            project_framework_id: number;
-          }[],
-          number,
-        ];
-        const full_name = await resolveProjectOwnerName(projectDetails[0][0], "Unknown");
-        const [[{ organization_name }]] = (await sequelize.query(
-          `SELECT name FROM organizations WHERE id = :orgId;`,
-          {
-            replacements: { orgId: org.id },
-          },
-        )) as [{ organization_name: string }[], number];
+            {
+              replacements: { organizationId, projectId: parseInt(params.projectId) },
+            },
+          )) as [
+            {
+              project_title: string;
+              owner: number | null;
+              external_owner_name: string | null;
+              framework_id: number;
+              project_framework_id: number;
+            }[],
+            number,
+          ];
+          if (!projectDetails[0][0]) {
+            logger.warn(
+              `Scheduled report automation ${automation.automation_id}: project ${params.projectId} is gone or has no framework. Skipping.`,
+            );
+            continue;
+          }
+          project = projectDetails[0][0];
+          full_name = await resolveProjectOwnerName(project, "Unknown");
+        }
+        const organization_name = org.name;
 
         if (frequency === "daily") {
           await enqueueAutomationAction(
@@ -286,7 +341,7 @@ async function sendReportNotification() {
             {
               automation,
               organizationId,
-              projectDetails: projectDetails[0][0],
+              projectDetails: project,
               full_name,
               organization_name,
             },
@@ -308,20 +363,20 @@ async function sendReportNotification() {
           );
           continue;
         } else if (frequency === "monthly") {
-          // if (today.getMonth() === 1 && params.dayOfMonth! > 28 && today.getDate() === 28) {
-          // }
-          if (today.getMonth() !== params.dayOfMonth! - 1) {
+          // A month shorter than the chosen day sends on its last day.
+          const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+          if (today.getDate() !== Math.min(Number(params.dayOfMonth) || 1, lastDay)) {
             continue;
           }
         } else if (frequency === "weekly") {
-          if (today.getDay() !== params.dayOfWeek) {
+          if (today.getDay() !== Number(params.dayOfWeek ?? 1)) {
             continue;
           }
         }
         await sendReportNotificationEmail({
           automation,
           organizationId,
-          projectDetails: projectDetails[0][0],
+          projectDetails: project,
           full_name,
           organization_name,
         });
@@ -350,14 +405,21 @@ export async function sendReportNotificationEmail(jobData: any) {
     contentType: string;
   }[] = [];
 
+  const target =
+    automation_params.reportLevel === "organization"
+      ? organizationReportTarget(automation_params.framework)
+      : {
+          projectId: parseInt(automation_params.projectId),
+          frameworkId: projectDetails.framework_id,
+          projectFrameworkId: projectDetails.project_framework_id,
+        };
+
   for (let reportType of automation_params.reportType) {
     // Use the new v2 reporting system
     const report = await generateAndUploadReport(
       reportType,
       automation.user_id,
-      parseInt(automation_params.projectId),
-      projectDetails.framework_id,
-      projectDetails.project_framework_id,
+      target,
       organizationId,
       organization_name,
     );
@@ -377,12 +439,12 @@ export async function sendReportNotificationEmail(jobData: any) {
   // Build reporting replacements for email template
   const replacements = await buildReportingReplacements({
     reportType: automation_params.reportType,
-    frequency: automation_params.frequency,
+    frequency: automation_params.frequency || "daily",
     organizationId,
     reportLevel: automation_params.reportLevel,
     projectDetails: { ...projectDetails, owner_name: full_name },
   });
-  const params = automation.params!;
+  const params = automation.params || {};
   // Replace variables in subject and body
   const processedParams = {
     ...params,
@@ -542,6 +604,25 @@ export async function handleWeeklyDigestJob() {
     } catch (error) {
       console.error(`Weekly digest failed for org ${organizationId}:`, error);
     }
+  }
+}
+
+// Built once per process and reused: the OTLP output keeps an exporter open.
+let siemOutputs: SiemOutput[] | null = null;
+
+async function handleSiemExportJob(): Promise<void> {
+  try {
+    const config = readSiemConfig();
+    if (!config.enabled) return;
+    if (!siemOutputs) siemOutputs = createOutputs(config);
+    const result = await runSiemExport(config, siemOutputs, getDeploymentName());
+    // Runs every minute: log only a run that sent something or recorded an error.
+    const sent = Object.values(result.sent).reduce((sum, n) => sum + n, 0);
+    if (sent > 0 || result.errors > 0) {
+      logger.info(`SIEM export: sent ${JSON.stringify(result.sent)}, ${result.errors} errors`);
+    }
+  } catch (err) {
+    logger.error(`SIEM export failed: ${err instanceof Error ? err.message : "unexpected error"}`);
   }
 }
 
@@ -707,6 +788,25 @@ export const createAutomationWorker = () => {
           } catch (err) {
             logger.error(`AI Gateway log seal failed: ${err}`);
           }
+        } else if (name === "ai_gateway_mcp_tool_check") {
+          try {
+            const result = await aiGatewayRequest("POST", "/internal/mcp/tool-check", {
+              timeoutMs: AI_GATEWAY_TOOL_CHECK_TIMEOUT_MS,
+            });
+            if (
+              result?.status === "busy" ||
+              result?.checked ||
+              result?.failed ||
+              result?.skipped_example ||
+              result?.notices
+            ) {
+              logger.info(`AI Gateway MCP tool check: ${JSON.stringify(result)}`);
+            }
+          } catch (err) {
+            logger.error(`AI Gateway MCP tool check failed: ${err}`);
+          }
+        } else if (name === "siem_export") {
+          await handleSiemExportJob();
         } else if (name === "proactive_risk_anomaly_detection") {
           await handleRiskAnomalyJob();
         } else if (name === "proactive_compliance_score_check") {
@@ -773,6 +873,7 @@ export const createAutomationWorker = () => {
                 to: [recipientEmail],
                 subject,
                 body: htmlBody,
+                organizationId: job.data.organizationId,
               });
             }
           }

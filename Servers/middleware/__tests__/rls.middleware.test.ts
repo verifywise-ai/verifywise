@@ -25,7 +25,12 @@ jest.mock("../../database/db", () => ({
   },
 }));
 
-import { enableRlsQueryScoping, isRlsEnforcementEnabled, rlsEnforcement } from "../rls.middleware";
+import {
+  enableRlsQueryScoping,
+  inRequestSavepoint,
+  isRlsEnforcementEnabled,
+  rlsEnforcement,
+} from "../rls.middleware";
 import { asyncLocalStorage } from "../../utils/context/context";
 
 const buildRes = () => {
@@ -334,6 +339,262 @@ describe("rls.middleware", () => {
 
       expect(openTransaction).not.toHaveBeenCalled();
       expect(original).toHaveBeenCalledWith("WRITE", { transaction: mockTransaction });
+    });
+
+    describe("inRequestSavepoint", () => {
+      const own = { tx: "own" };
+      const order: string[] = [];
+      const nameOf = (transaction: unknown) =>
+        transaction === mockTransaction ? "request" : transaction === own ? "own" : "none";
+
+      beforeEach(() => {
+        order.length = 0;
+        mockSequelizeQuery.mockImplementation((async (sql: string, options: any) => {
+          const statement = sql.replace(/_\d+$/, "");
+          if (!sql.startsWith("SET LOCAL")) {
+            order.push(`${statement}:${nameOf(options?.transaction)}`);
+          }
+        }) as any);
+        // The first transaction is the request's own (rlsEnforcement).
+        mockSequelizeTransaction.mockImplementation((async (work?: any) => {
+          if (!work) return mockTransaction;
+          const result = await work(own);
+          order.push("OWN COMMIT");
+          return result;
+        }) as any);
+        mockTransaction.commit.mockImplementation(async () => {
+          order.push("COMMIT");
+        });
+        mockTransaction.rollback.mockImplementation(async () => {
+          order.push("ROLLBACK");
+        });
+      });
+
+      afterEach(() => {
+        mockSequelizeQuery.mockReset();
+        mockSequelizeQuery.mockResolvedValue(undefined);
+        mockSequelizeTransaction.mockReset();
+        mockSequelizeTransaction.mockResolvedValue(mockTransaction);
+        for (const end of [mockTransaction.commit, mockTransaction.rollback]) {
+          end.mockReset();
+          end.mockResolvedValue(undefined);
+        }
+      });
+
+      const work = async (transaction: unknown) => {
+        order.push(`WORK:${nameOf(transaction)}`);
+        return "done";
+      };
+      const afterCommit = async () => {
+        order.push("AFTER");
+      };
+      const SAVEPOINT = "SAVEPOINT request_work:request";
+      const RELEASE = "RELEASE SAVEPOINT request_work:request";
+      const UNDO = "ROLLBACK TO SAVEPOINT request_work:request";
+
+      it("without a request scope opens a transaction of its own", async () => {
+        expect(await inRequestSavepoint(work, afterCommit)).toBe("done");
+        // A job scope holds a transaction that no request settles.
+        const job = { organizationId: 7, transaction: { tx: "job" } as any };
+        await asyncLocalStorage.run(job, () => inRequestSavepoint(work, afterCommit));
+        const once = ["WORK:own", "OWN COMMIT", "AFTER"];
+        expect(order).toEqual([...once, ...once]);
+      });
+
+      it("without a request scope passes a failure on and skips what follows the commit", async () => {
+        await expect(
+          inRequestSavepoint(async () => {
+            throw new Error("boom");
+          }, afterCommit),
+        ).rejects.toThrow("boom");
+        expect(order).toEqual([]);
+      });
+
+      it("works in a savepoint and runs what follows after the commit, before the answer", async () => {
+        const r = await request(
+          appWith(async (_req, res) => {
+            expect(await inRequestSavepoint(work, afterCommit)).toBe("done");
+            res.json({ ok: true });
+          }),
+        ).get("/");
+        order.push("ANSWERED");
+        expect(r.status).toBe(200);
+        expect(order).toEqual([SAVEPOINT, "WORK:request", RELEASE, "COMMIT", "AFTER", "ANSWERED"]);
+      });
+
+      it("undoes only its own work on a failure, and the request still commits", async () => {
+        const r = await request(
+          appWith(async (_req, res) => {
+            await expect(
+              inRequestSavepoint(async () => {
+                throw new Error("boom");
+              }, afterCommit),
+            ).rejects.toThrow("boom");
+            res.json({ ok: true });
+          }),
+        ).get("/");
+        expect(r.status).toBe(200);
+        expect(order).toEqual([SAVEPOINT, UNDO, RELEASE, "COMMIT"]);
+      });
+
+      it.each([
+        ["the request answers with an error", 500, async () => undefined],
+        [
+          "the commit fails",
+          200,
+          async () => {
+            mockTransaction.commit.mockRejectedValueOnce(new Error("commit failed"));
+          },
+        ],
+      ])("skips what follows the commit when %s", async (_case, status, prepare) => {
+        await prepare();
+        const r = await request(
+          appWith(async (_req, res) => {
+            await inRequestSavepoint(work, afterCommit);
+            res.status(status).json({});
+          }),
+        ).get("/");
+        expect(r.status).toBe(500);
+        expect(order).not.toContain("AFTER");
+      });
+
+      it("still answers when what follows the commit fails", async () => {
+        const r = await request(
+          appWith(async (_req, res) => {
+            await inRequestSavepoint(work, async () => {
+              throw new Error("ledger down");
+            });
+            res.json({ ok: true });
+          }),
+        ).get("/");
+        expect(r.status).toBe(200);
+      });
+
+      it("holds the commit until work that is still running is done", async () => {
+        const running = gate();
+        await request(
+          appWith((_req, res) => {
+            void inRequestSavepoint(async (transaction) => {
+              await running.opened;
+              return work(transaction);
+            }, afterCommit);
+            res.json({ ok: true });
+            setTimeout(running.open, 20);
+          }),
+        ).get("/");
+        expect(order).toEqual([SAVEPOINT, "WORK:request", RELEASE, "COMMIT", "AFTER"]);
+      });
+
+      it("holds the rollback of a closed connection too, and refuses work after it", async () => {
+        const running = gate();
+        const res = buildRes();
+        let late: unknown;
+        await asyncLocalStorage.run({ organizationId: 7 }, async () => {
+          await rlsEnforcement({ organizationId: 7 } as unknown as Request, res, next as any);
+          await asyncLocalStorage.run(
+            { organizationId: 7, transaction: mockTransaction as any },
+            async () => {
+              const run = inRequestSavepoint(async (transaction) => {
+                await running.opened;
+                return work(transaction);
+              }, afterCommit);
+              res.emit("close");
+              await flush();
+              expect(order).toEqual([SAVEPOINT]);
+              running.open();
+              await run;
+              late = await inRequestSavepoint(work, afterCommit).catch((error) => error);
+            },
+          );
+        });
+        expect(late).toBeInstanceOf(Error);
+        expect(order).toEqual([SAVEPOINT, "WORK:request", RELEASE, "ROLLBACK"]);
+      });
+
+      it("runs two at once one after the other, also when the first fails", async () => {
+        await request(
+          appWith(async (_req, res) => {
+            await Promise.allSettled([
+              inRequestSavepoint(async () => {
+                await flush();
+                throw new Error("boom");
+              }),
+              inRequestSavepoint(work),
+            ]);
+            res.json({ ok: true });
+          }),
+        ).get("/");
+        expect(order).toEqual([
+          SAVEPOINT,
+          UNDO,
+          RELEASE,
+          SAVEPOINT,
+          "WORK:request",
+          RELEASE,
+          "COMMIT",
+        ]);
+      });
+
+      it.each([
+        [200, ["COMMIT", "WORK:own", "OWN COMMIT", "AFTER"], "done"],
+        [400, ["ROLLBACK"], "refused"],
+      ])("after a %i answer: %j", async (status, expected, outcome) => {
+        let late!: Promise<string>;
+        await request(
+          appWith((_req, res) => {
+            res.status(status as number).json({});
+            late = inRequestSavepoint(work, afterCommit).catch(() => "refused");
+          }),
+        ).get("/");
+        expect(await late).toBe(outcome);
+        expect(order).toEqual(expected);
+      });
+
+      it("lets later queries of the request go on while what follows the commit runs", async () => {
+        const original = jest.fn(async (..._args: unknown[]) => undefined);
+        const instance: any = {
+          query: original,
+          transaction: jest.fn(async (callback: any) => callback(own)),
+        };
+        enableRlsQueryScoping(instance);
+        let late!: Promise<unknown>;
+        const r = await request(
+          appWith(async (_req, res) => {
+            // As a ledger append does that waits for a lock the late query's caller holds.
+            await inRequestSavepoint(work, async () => {
+              await late;
+            });
+            res.json({ ok: true });
+            late = instance.query("LATE");
+          }),
+        )
+          .get("/")
+          .timeout(2000);
+        expect(r.status).toBe(200);
+        expect(original).toHaveBeenCalledWith("LATE", { transaction: own });
+      });
+
+      it("does not wait for its own request when the work sends an unbound query", async () => {
+        const running = gate();
+        const original = jest.fn(async (..._args: unknown[]) => undefined);
+        const instance: any = {
+          query: original,
+          transaction: jest.fn(async (callback: any) => callback(own)),
+        };
+        enableRlsQueryScoping(instance);
+        const r = await request(
+          appWith((_req, res) => {
+            void inRequestSavepoint(async () => {
+              await running.opened;
+              await instance.query("UNBOUND");
+            });
+            res.json({ ok: true });
+            setTimeout(running.open, 20);
+          }),
+        ).get("/");
+        expect(r.status).toBe(200);
+        expect(original).toHaveBeenCalledWith("UNBOUND", { transaction: own });
+      });
     });
   });
 

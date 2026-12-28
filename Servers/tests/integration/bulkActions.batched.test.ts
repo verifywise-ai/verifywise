@@ -141,15 +141,25 @@ describe("bulk risk archive", () => {
     ]);
   });
 
-  it("writes no history without a user and nothing for an already archived risk", async () => {
+  it("records the system without a user and nothing for an already archived risk", async () => {
     const { orgA, risksA } = await setup(2);
     await archive([risksA[0]], orgA, undefined);
 
     const { rows } = await archive([risksA[0], risksA[1]], orgA, undefined);
 
     expect(rows.map((row) => Number(row.id))).toEqual([risksA[1]]);
-    const history = await q(`SELECT 1 FROM project_risk_change_history`);
-    expect(history).toHaveLength(0);
+    const history = await q(
+      `SELECT project_risk_id, action, changed_by_user_id, changed_by_system
+         FROM project_risk_change_history ORDER BY project_risk_id`,
+    );
+    expect(history).toEqual(
+      risksA.map((id) => ({
+        project_risk_id: id,
+        action: "deleted",
+        changed_by_user_id: null,
+        changed_by_system: true,
+      })),
+    );
   });
 
   it("runs the same number of statements for 3 risks as for 30", async () => {
@@ -164,7 +174,8 @@ describe("bulk risk archive", () => {
     expect(many.statements).toBe(few.statements);
     // begin, update, history, unlink, 12 for the history snapshots (once per
     // batch, as before), automation lookup, commit. Before: 4 more per risk.
-    expect(many.statements).toBe(18);
+    // Then 3 for one webhook capture: savepoint, endpoint lookup, release.
+    expect(many.statements).toBe(21);
   });
 });
 

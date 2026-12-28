@@ -291,10 +291,11 @@ export const uploadCompanyLogoQuery = async (
   // zero rows and return undefined, which the controller reports as a 503
   // "failed to upload company logo". Insert the row when it is missing so the
   // first logo upload for an org succeeds, and update it otherwise.
+  // A logo upload must not publish the page, so the new row is not visible.
   const result = (
     existingRow === undefined
       ? await sequelize.query(
-          `INSERT INTO ai_trust_center (organization_id, logo) VALUES (:organizationId, :fileId) RETURNING logo;`,
+          `INSERT INTO ai_trust_center (organization_id, logo, visible) VALUES (:organizationId, :fileId, FALSE) RETURNING logo;`,
           { replacements: { organizationId, fileId: file }, transaction },
         )
       : await sequelize.query(

@@ -5,6 +5,7 @@ rows on screen and never offered a second page. No live services."""
 import os
 import sys
 
+import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
@@ -13,7 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 import routers.guardrails_crud as crud_router  # noqa: E402
 
 
-def _client(monkeypatch, rows, total):
+def _client(monkeypatch, rows, total, role="Admin"):
     seen = {}
 
     async def fake_logs(org_id, limit=50, offset=0):
@@ -31,6 +32,7 @@ def _client(monkeypatch, rows, total):
     @app.middleware("http")
     async def org(request: Request, call_next):
         request.state.organization_id = 7
+        request.state.role = role
         return await call_next(request)
 
     app.include_router(crud_router.router)
@@ -60,3 +62,24 @@ def test_total_is_zero_for_an_org_with_no_logs(monkeypatch):
 
     assert body["total"] == 0
     assert body["logs"] == []
+
+
+def test_an_admin_sees_the_matched_text(monkeypatch):
+    client = _client(monkeypatch, [{"id": 1, "matched_text": "ada@example.com"}], total=1)
+
+    body = client.get("/guardrails/logs").json()
+
+    assert body["logs"] == [{"id": 1, "matched_text": "ada@example.com"}]
+    assert body["matched_text_hidden"] is False
+
+
+@pytest.mark.parametrize("role", ["Editor", "Reviewer", "Auditor", "A custom role", ""])
+def test_other_roles_do_not(monkeypatch, role):
+    row = {"id": 1, "entity_type": "EMAIL_ADDRESS", "matched_text": "ada@example.com"}
+    client = _client(monkeypatch, [row], total=1, role=role)
+
+    r = client.get("/guardrails/logs")
+
+    assert "ada@example.com" not in r.text
+    assert r.json()["logs"] == [{"id": 1, "entity_type": "EMAIL_ADDRESS", "matched_text": None}]
+    assert r.json()["matched_text_hidden"] is True

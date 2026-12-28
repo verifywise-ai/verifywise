@@ -44,7 +44,7 @@ export const rulesContent: ArticleContent = {
         { bold: 'Trigger type', text: 'The condition that fires the alert (see below)' },
         { bold: 'Configuration', text: 'Threshold or parameters specific to the trigger type' },
         { bold: 'Cooldown period', text: 'How long the rule stays quiet for the same tool, department or user after it fires (see below).' },
-        { bold: 'Notify me', text: 'On by default. Sends you an in-app notification and an email when the rule fires. Only the person who creates the rule is notified; with this off, alerts appear in the alert history only' },
+        { bold: 'Notify me', text: 'On by default. Sends you an in-app notification and an email when the rule fires. Only the person who creates the rule is notified; with this off, alerts appear in the alert history only. The message names the tool or department, never the person: an Admin finds people on the User activity page' },
         { bold: 'Active', text: 'Whether the rule is checked from the moment it is created' },
       ],
     },

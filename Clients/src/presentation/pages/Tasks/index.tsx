@@ -412,6 +412,7 @@ const Tasks: React.FC = () => {
   const handleUpdateTask = async (formData: any) => {
     if (!editingTask) return;
 
+    // formData holds only the fields changed in the form, plus the linked items.
     try {
       // Extract entity_links - we'll pass them to the API for notification purposes
       // but also sync them separately after the update
@@ -475,7 +476,9 @@ const Tasks: React.FC = () => {
       }
     } catch (error) {
       // Global error toast handled by the mutation hook / axios interceptor.
+      // Rethrown so the form stays open and keeps the user's edits.
       console.error("Error updating task:", error);
+      throw error;
     }
   };
 

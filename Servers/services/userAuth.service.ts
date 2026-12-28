@@ -27,6 +27,7 @@ import type {
   SsoRoleName,
 } from "../domain.layer/interfaces/i.ssoConfig";
 import { UserModel } from "../domain.layer/models/user/user.model";
+import { ValidationException } from "../domain.layer/exceptions/custom.exception";
 import {
   createNewUserQuery,
   getUserByEmailQuery,
@@ -1164,15 +1165,18 @@ export type ChangePasswordForUserResult =
 /**
  * Authenticated password change: verifies the current password and hashes the
  * new one on the model (updatePassword throws ValidationException /
- * BusinessLogicException on refusal), then persists the hash in the same
- * transaction. Rolled back on any thrown error.
+ * BusinessLogicException on refusal), then persists the hash and closes the
+ * user's other sessions in the same transaction. The session of
+ * currentRefreshToken stays signed in; without a live token of this user, every
+ * session is closed. Rolled back on any thrown error.
  */
 export async function changePasswordForUser(params: {
   id: number;
   currentPassword: string;
   newPassword: string;
+  currentRefreshToken?: string;
 }): Promise<ChangePasswordForUserResult> {
-  const { id, currentPassword, newPassword } = params;
+  const { id, currentPassword, newPassword, currentRefreshToken } = params;
   const transaction = await sequelize.transaction();
 
   try {
@@ -1183,6 +1187,12 @@ export async function changePasswordForUser(params: {
       return { status: "user_not_found" };
     }
 
+    // updatePassword checks the current password only when given one; here it is required.
+    // An account without a password (SSO) has nothing to match.
+    if (typeof currentPassword !== "string" || !currentPassword || !user.password_hash) {
+      throw new ValidationException("Current password is incorrect", "currentPassword");
+    }
+
     await user.updatePassword(newPassword, currentPassword);
 
     const updatedUser = (await resetPasswordQuery(
@@ -1190,6 +1200,10 @@ export async function changePasswordForUser(params: {
       user.password_hash,
       transaction,
     )) as UserModel;
+
+    const current = currentRefreshToken ? await findRefreshToken(currentRefreshToken) : null;
+    const keep = current && current.user_id === user.id && !current.revoked_at;
+    await revokeAllUserTokens(user.id!, transaction, keep ? current.family_id : null);
 
     await transaction.commit();
     return { status: "changed", user: updatedUser };

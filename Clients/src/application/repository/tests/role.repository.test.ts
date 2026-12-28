@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiServices } from "../../../infrastructure/api/networkServices";
-import { createRole, deleteRole, getAllRoles, getRoleById, updateRole } from "../role.repository";
+import {
+  createRole,
+  deleteRole,
+  getAllRoles,
+  getRoleById,
+  getRolePermissions,
+  updateRole,
+} from "../role.repository";
 
 vi.mock("../../../infrastructure/api/networkServices", () => {
   return {
@@ -192,6 +199,24 @@ describe("Test Role Repository", () => {
       vi.mocked(apiServices.delete).mockRejectedValue(mockError);
 
       await expect(deleteRole({ id: 4 })).rejects.toThrow("Forbidden");
+    });
+  });
+
+  describe("getRolePermissions", () => {
+    beforeEach(vi.clearAllMocks);
+
+    it("should read the permission keys the server returns as granted rows", async () => {
+      vi.mocked(apiServices.get).mockResolvedValue({
+        data: { message: "OK", data: ["risks.edit", "roles.manage"] },
+        status: 200,
+        statusText: "OK",
+      });
+
+      await expect(getRolePermissions({ id: 10 })).resolves.toEqual([
+        { permission_key: "risks.edit", allowed: true },
+        { permission_key: "roles.manage", allowed: true },
+      ]);
+      expect(apiServices.get).toHaveBeenCalledWith("/roles/10/permissions", { signal: undefined });
     });
   });
 });

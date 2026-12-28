@@ -3,6 +3,7 @@ import secrets
 import hashlib
 from typing import Any, Optional
 from sqlalchemy import bindparam, text
+from crud.mcp_tool_roles import set_key_roles
 from database.db import get_db
 
 
@@ -69,6 +70,13 @@ async def get_all_agent_keys(org_id: int) -> list[dict]:
                     ak.enforcement_mode_changed_at,
                     ak.enforcement_mode_changed_by,
                     ak.apply_tool_lists_to_hook,
+                    ak.block_over_rate_limit,
+                    ARRAY(
+                        SELECT akr.role_id FROM ai_gateway_mcp_agent_key_roles akr
+                        WHERE akr.agent_key_id = ak.id
+                          AND akr.organization_id = ak.organization_id
+                        ORDER BY akr.role_id
+                    ) AS role_ids,
                     ak.created_by,
                     ak.created_at,
                     ak.updated_at,
@@ -87,7 +95,12 @@ async def get_all_agent_keys(org_id: int) -> list[dict]:
     return []
 
 
-async def create_agent_key(org_id: int, data: dict) -> Optional[dict]:
+async def create_agent_key(
+    org_id: int, data: dict, role_ids: Optional[list[int]] = None
+) -> Optional[dict]:
+    """Insert a key, and give it role_ids in the same transaction. Raises
+    ValueError (from set_key_roles) when a role is not the organization's;
+    nothing is saved then."""
     key_data = generate_agent_key()
 
     allowed_server_ids = data.get("allowed_server_ids") or []
@@ -102,6 +115,7 @@ async def create_agent_key(org_id: int, data: dict) -> Optional[dict]:
     blocked_tools = data.get("blocked_tools") or []
     enforcement_mode = data.get("enforcement_mode") or "enforce"
     apply_tool_lists_to_hook = bool(data.get("apply_tool_lists_to_hook", False))
+    block_over_rate_limit = bool(data.get("block_over_rate_limit", True))
     # A key created in a non-default mode records who chose it and when; a
     # default key has no mode change to record.
     mode_changed = enforcement_mode != "enforce"
@@ -125,6 +139,7 @@ async def create_agent_key(org_id: int, data: dict) -> Optional[dict]:
                     enforcement_mode_changed_at,
                     enforcement_mode_changed_by,
                     apply_tool_lists_to_hook,
+                    block_over_rate_limit,
                     created_by
                 ) VALUES (
                     :org_id,
@@ -142,6 +157,7 @@ async def create_agent_key(org_id: int, data: dict) -> Optional[dict]:
                     CASE WHEN :mode_changed THEN NOW() ELSE NULL END,
                     :enforcement_mode_changed_by,
                     :apply_tool_lists_to_hook,
+                    :block_over_rate_limit,
                     :created_by
                 )
                 RETURNING
@@ -161,6 +177,7 @@ async def create_agent_key(org_id: int, data: dict) -> Optional[dict]:
                     enforcement_mode_changed_at,
                     enforcement_mode_changed_by,
                     apply_tool_lists_to_hook,
+                    block_over_rate_limit,
                     created_by,
                     created_at,
                     updated_at
@@ -183,20 +200,35 @@ async def create_agent_key(org_id: int, data: dict) -> Optional[dict]:
                     data.get("enforcement_mode_changed_by") if mode_changed else None
                 ),
                 "apply_tool_lists_to_hook": apply_tool_lists_to_hook,
+                "block_over_rate_limit": block_over_rate_limit,
                 "created_by": created_by,
             },
         )
-        await db.commit()
         row = result.mappings().first()
         if row is None:
+            await db.rollback()
             return None
         record = dict(row)
+        if role_ids:
+            try:
+                await set_key_roles(org_id, record["id"], role_ids, db=db)
+            except (LookupError, ValueError):
+                await db.rollback()
+                raise
+        await db.commit()
         record["plain_key"] = key_data["plain_key"]
         return record
     return None
 
 
-async def update_agent_key(org_id: int, key_id: int, data: dict) -> Optional[dict]:
+async def update_agent_key(
+    org_id: int, key_id: int, data: dict, role_ids: Optional[list[int]] = None
+) -> Optional[dict]:
+    """Update the given fields and, when role_ids is given, replace the key's
+    tool roles in the same transaction (a role change alone still bumps
+    updated_at). None when the key does not exist or there is nothing to
+    update. Raises ValueError (from set_key_roles) when a role is not the
+    organization's; nothing is saved then."""
     set_clauses = []
     params: dict[str, Any] = {"org_id": org_id, "key_id": key_id}
 
@@ -246,11 +278,12 @@ async def update_agent_key(org_id: int, key_id: int, data: dict) -> Optional[dic
         params["enforcement_mode"] = data["enforcement_mode"]
         params["enforcement_mode_changed_by"] = data.get("enforcement_mode_changed_by")
 
-    if "apply_tool_lists_to_hook" in data:
-        set_clauses.append("apply_tool_lists_to_hook = :apply_tool_lists_to_hook")
-        params["apply_tool_lists_to_hook"] = bool(data["apply_tool_lists_to_hook"])
+    for field in ("apply_tool_lists_to_hook", "block_over_rate_limit"):
+        if field in data:
+            set_clauses.append(f"{field} = :{field}")
+            params[field] = bool(data[field])
 
-    if not set_clauses:
+    if not set_clauses and role_ids is None:
         return None
 
     set_clauses.append("updated_at = NOW()")
@@ -280,6 +313,7 @@ async def update_agent_key(org_id: int, key_id: int, data: dict) -> Optional[dic
             -- this UPDATE stamped enforcement_mode_changed_at (the mode changed).
             enforcement_mode_changed_at IS NOT DISTINCT FROM NOW() AS enforcement_mode_changed,
             apply_tool_lists_to_hook,
+            block_over_rate_limit,
             created_by,
             created_at,
             updated_at
@@ -289,10 +323,17 @@ async def update_agent_key(org_id: int, key_id: int, data: dict) -> Optional[dic
         # Column list is static; all user values are bound via params.
         # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
         result = await db.execute(text(sql), params)
-        await db.commit()
         row = result.mappings().first()
         if row is None:
+            await db.rollback()
             return None
+        if role_ids is not None:
+            try:
+                await set_key_roles(org_id, key_id, role_ids, db=db)
+            except ValueError:  # the UPDATE above locked the key, so it exists
+                await db.rollback()
+                raise
+        await db.commit()
         return dict(row)
     return None
 

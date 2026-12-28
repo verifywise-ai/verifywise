@@ -25,8 +25,8 @@ def result_fakes(monkeypatch):
     async def extract(_request):
         return {"id": 5, "organization_id": 9}
 
-    async def scan(_org_id, blob, agent_key_id=None):
-        return blob
+    async def scan(_org_id, blob, max_bytes, **_kwargs):
+        return blob[:max_bytes]
 
     monkeypatch.setattr(hook_router, "extract_agent_key", extract)
     monkeypatch.setattr(hook_router, "mask_result_text", scan)
@@ -67,9 +67,38 @@ async def test_other_responses_are_completed(result_fakes, response):
     assert _outcome(result_fakes) == "completed"
 
 
-async def test_existing_claude_code_shapes_are_unchanged(result_fakes):
-    await _report("Bash", {"interrupted": True})
+@pytest.mark.parametrize("tool_name", ["Bash", "mcp__workspace__bash"])
+async def test_an_interrupted_command_is_recorded_as_interrupted(result_fakes, tool_name):
+    await _report(tool_name, {"interrupted": True})
     assert _outcome(result_fakes) == "interrupted"
 
+    await _report(tool_name, {"interrupted": False, "stdout": "ok"})
+    assert _outcome(result_fakes) == "completed"
+
+
+async def test_a_failed_file_write_is_recorded_as_failed(result_fakes):
     await _report("Edit", {"success": False})
     assert _outcome(result_fakes) == "failed"
+
+
+async def test_an_agent_that_works_in_the_background_has_only_started(result_fakes):
+    for tool_name in ("Agent", "Task"):
+        await _report(tool_name, {"status": "async_launched", "agentId": "a1"})
+        assert _outcome(result_fakes) == "started"
+
+    await _report("Agent", {"status": "completed", "content": [{"type": "text", "text": "done"}]})
+    assert _outcome(result_fakes) == "completed"
+
+
+async def test_a_long_answer_of_an_agent_is_stored_as_text(result_fakes):
+    answer = {"status": "completed", "prompt": "p" * 20_000, "content": [{"type": "text", "text": 'Say "hi"\n' * 3000}]}
+    await _report("Agent", answer)
+
+    stored = result_fakes.update.await_args.kwargs
+    assert stored["result_response"].startswith('Say "hi"\nSay') and stored["result_truncated"]
+
+    await _report("Agent", {**answer, "content": [{"type": "text", "text": "Short"}]})
+
+    stored = result_fakes.update.await_args.kwargs
+    assert stored["result_response"] == {"status": "completed", "content": [{"type": "text", "text": "Short"}]}
+    assert not stored["result_truncated"]

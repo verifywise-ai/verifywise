@@ -2,7 +2,19 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 
 vi.mock("react-redux", () => ({
-  useSelector: vi.fn((fn: any) => fn({ auth: { authToken: "mock-token" } })),
+  useSelector: vi.fn((fn: any) =>
+    fn({
+      auth: {
+        session: {
+          id: 1,
+          roleName: "Admin",
+          organizationId: 1,
+          tenantId: "tenant-1",
+          isSuperAdmin: false,
+        },
+      },
+    }),
+  ),
 }));
 
 vi.mock("../../repository/project.repository", () => ({

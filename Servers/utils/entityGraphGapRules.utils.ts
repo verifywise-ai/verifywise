@@ -67,7 +67,7 @@ export async function createGapRulesQuery(
 /**
  * Fetch gap rules for a user
  *
- * Since each user can only have one set of rules (UNIQUE constraint on user_id),
+ * Since each user has one set of rules per organization (unique index),
  * this returns a single record or null.
  *
  * @async
@@ -196,7 +196,7 @@ export async function updateGapRulesQuery(
 /**
  * Upsert gap rules - create or update
  *
- * Since we have a unique constraint on user_id, this function will
+ * Since (organization_id, user_id) is unique, this function will
  * update if exists or create if not.
  *
  * @async
@@ -214,7 +214,7 @@ export async function upsertGapRulesQuery(
       `INSERT INTO entity_graph_gap_rules
         (user_id, organization_id, rules, created_at, updated_at)
        VALUES (:user_id, :organization_id, :rules, :created_at, :updated_at)
-       ON CONFLICT (user_id)
+       ON CONFLICT (organization_id, user_id)
        DO UPDATE SET rules = EXCLUDED.rules, updated_at = EXCLUDED.updated_at
        RETURNING id, user_id, organization_id, rules, created_at, updated_at`,
       {

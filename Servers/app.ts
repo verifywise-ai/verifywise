@@ -29,42 +29,37 @@ import {
 } from "./middleware/rateLimit.middleware";
 import { sequelize } from "./database/db";
 import redisClient from "./database/redis";
+import { noStore } from "./middleware/noStore.middleware";
 import { requestMetricsMiddleware } from "./middleware/requestMetrics.middleware";
 import { getGatewayUrl } from "./utils/aiGatewayConfig";
+import { allowedCorsHostnames, checkCorsOrigin } from "./utils/corsOrigin.utils";
 
 const swaggerDoc = YAML.load("./swagger.yaml");
 
-const DEFAULT_HOST = "localhost";
+/** Mount path of routes/v1/rawPrompts.route.ts. */
+const RAW_PROMPTS_PATH = "/api/v1/ai-gateway/raw-prompts";
 
 export function createApp(preRoutesMiddleware?: RequestHandler[]): express.Application {
   const app = express();
-  const host = process.env.HOST || DEFAULT_HOST;
+  // Read once: which hostnames' pages may call the API with the session cookies.
+  const corsHostnames = allowedCorsHostnames(process.env);
 
   // Trust the first reverse proxy (nginx) so req.ip, req.secure and
   // X-Forwarded-Proto are honored for rate limiting and cookie logic.
   app.set("trust proxy", 1);
 
+  // First, so that also the answers given before the routes are reached (CORS,
+  // a body that is not JSON, the rate limiter) are never stored.
+  app.use(RAW_PROMPTS_PATH, noStore);
+
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin) {
-          return callback(null, true);
-        }
-
-        try {
-          const originUrl = new URL(origin);
-          const requestHost = originUrl.hostname;
-
-          const allowedHosts = [host, "localhost", "127.0.0.1", "::1"];
-
-          if (allowedHosts.includes(requestHost)) {
-            return callback(null, true);
-          }
-
-          return callback(new Error("Not allowed by CORS"));
-        } catch (error) {
-          return callback(new Error("Invalid origin"));
-        }
+        const verdict = checkCorsOrigin(origin, corsHostnames);
+        if (verdict === "allowed") return callback(null, true);
+        return callback(
+          new Error(verdict === "invalid" ? "Invalid origin" : "Not allowed by CORS"),
+        );
       },
       credentials: true,
       allowedHeaders: [

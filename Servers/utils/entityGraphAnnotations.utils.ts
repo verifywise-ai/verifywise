@@ -254,7 +254,7 @@ export async function updateAnnotationContentQuery(
 /**
  * Upsert annotation - create or update
  *
- * Since we have a unique constraint on (user_id, entity_type, entity_id),
+ * Since we have a unique index on (organization_id, user_id, entity_type, entity_id),
  * this function will update if exists or create if not.
  *
  * @async
@@ -272,7 +272,7 @@ export async function upsertAnnotationQuery(
       `INSERT INTO entity_graph_annotations
         (content, user_id, entity_type, entity_id, organization_id, created_at, updated_at)
        VALUES (:content, :user_id, :entity_type, :entity_id, :organization_id, :created_at, :updated_at)
-       ON CONFLICT (user_id, entity_type, entity_id)
+       ON CONFLICT (organization_id, user_id, entity_type, entity_id)
        DO UPDATE SET content = EXCLUDED.content, updated_at = EXCLUDED.updated_at
        RETURNING id, content, user_id, entity_type, entity_id, organization_id, created_at, updated_at`,
       {

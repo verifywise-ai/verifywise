@@ -67,7 +67,7 @@ All endpoints require `authenticateJWT` middleware.
 |--------|------|------|-------------|
 | `GET` | `/:friaId/risk-items` | JWT | List risk items for assessment |
 | `POST` | `/:friaId/risk-items` | JWT + Admin/Editor | Add risk item |
-| `PUT` | `/:friaId/risk-items/:itemId` | JWT + Admin/Editor | Update risk item |
+| `PATCH` | `/:friaId/risk-items/:itemId` | JWT + Admin/Editor | Update risk item |
 | `DELETE` | `/:friaId/risk-items/:itemId` | JWT + Admin/Editor | Delete risk item |
 
 ### Model Links
@@ -77,6 +77,8 @@ All endpoints require `authenticateJWT` middleware.
 | `GET` | `/:friaId/models` | JWT | List linked models |
 | `POST` | `/:friaId/models/:modelId` | JWT + Admin/Editor | Link model to FRIA |
 | `DELETE` | `/:friaId/models/:modelId` | JWT + Admin/Editor | Unlink model from FRIA |
+
+A linked model or risk (`linked_project_risk_id`) must belong to the organization; another id is a 400, and reads join names only from the organization's own rows. A member can link only a risk they can see (`riskVisibilitySql`).
 
 ### Evidence
 

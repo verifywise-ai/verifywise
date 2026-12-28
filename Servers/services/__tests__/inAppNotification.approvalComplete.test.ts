@@ -32,6 +32,7 @@ import {
   notifyApprovalAutoApproved,
   notifyApprovalComplete,
   notifyApprovalRequested,
+  notifyApprovalStepOverdueEscalation,
 } from "../inAppNotification.service";
 import { EMAIL_TEMPLATES } from "../../constants/emailTemplates";
 import { NotificationEntityType } from "../../domain.layer/interfaces/i.notification";
@@ -111,6 +112,7 @@ describe("notifyApprovalComplete", () => {
       expect.any(String),
       EMAIL_TEMPLATES.APPROVAL_COMPLETE,
       expect.objectContaining({ use_case_url: "https://app.test/project-view?projectId=9" }),
+      expect.objectContaining({ organizationId: 2 }),
     );
   });
 
@@ -207,6 +209,7 @@ describe("notifyApprovalRequested", () => {
       expect.any(String),
       EMAIL_TEMPLATES.APPROVAL_REQUESTED,
       expect.objectContaining({ approval_url: "https://app.test/approval-workflows?request=7" }),
+      expect.objectContaining({ organizationId: 2 }),
     );
   });
 
@@ -240,6 +243,29 @@ describe("notifyApprovalRequested", () => {
   });
 });
 
+describe("approval notices and membership", () => {
+  it("sends neither an approval request nor an escalation to a non-member", async () => {
+    mockQuery.mockResolvedValue([]);
+    await notifyApprovalRequested(
+      2,
+      9,
+      { id: 7, name: "r", workflowName: "w", stepNumber: 1, totalSteps: 1 },
+      "Ada L",
+      "https://app.test",
+    );
+    await notifyApprovalStepOverdueEscalation(
+      2,
+      9,
+      { id: 7, name: "r", stepName: "s", stepNumber: 1, dueAt: new Date() },
+      "https://app.test",
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockSendTemplate).not.toHaveBeenCalled();
+  });
+});
+
 describe("notifyApprovalAutoApproved", () => {
   const request = { id: 7, name: "Use Case: Chatbot" };
 
@@ -268,6 +294,7 @@ describe("notifyApprovalAutoApproved", () => {
       expect.any(String),
       EMAIL_TEMPLATES.APPROVAL_COMPLETE,
       expect.objectContaining({ use_case_url: "https://app.test/project-view?projectId=58" }),
+      expect.objectContaining({ organizationId: 2 }),
     );
   });
 

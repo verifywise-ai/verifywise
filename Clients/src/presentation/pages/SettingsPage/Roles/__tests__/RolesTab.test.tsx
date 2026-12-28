@@ -35,8 +35,10 @@ import {
   deleteRole,
   getPermissionCatalog,
   getRolePermissions,
+  replaceRolePermissions,
   updateRole,
 } from "../../../../../application/repository/role.repository";
+import { apiServices } from "../../../../../infrastructure/api/networkServices";
 
 const BUILT_INS = [
   { id: 1, name: "Admin", description: "Full access", organization_id: null },
@@ -81,6 +83,63 @@ describe("RolesTab", () => {
     expect(screen.queryByRole("button", { name: "Admin" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("roles-edit-role")).not.toBeInTheDocument();
     expect(screen.queryByTestId("roles-delete-role")).not.toBeInTheDocument();
+  });
+
+  it("opens with the granted permissions on and keeps them on save", async () => {
+    serverRoles = [...BUILT_INS, VALIDATOR];
+    vi.mocked(getPermissionCatalog).mockResolvedValue([
+      { key: "models.read", module: "Models", description: "See models" },
+      { key: "risks.edit", module: "Risks", description: "Edit risks" },
+    ]);
+    const actual = await vi.importActual<
+      typeof import("../../../../../application/repository/role.repository")
+    >("../../../../../application/repository/role.repository");
+    vi.mocked(getRolePermissions).mockImplementation(actual.getRolePermissions);
+    vi.spyOn(apiServices, "get").mockResolvedValue({
+      data: { message: "OK", data: ["risks.edit"] },
+      status: 200,
+      statusText: "OK",
+    });
+    renderWithProviders(<RolesTab />);
+
+    const risks = await screen.findByRole("group", { name: "risks.edit" });
+    await waitFor(() =>
+      expect(within(risks).getByRole("button", { name: "Allow" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+    const models = screen.getByRole("group", { name: "models.read" });
+    fireEvent.click(within(models).getByRole("button", { name: "Allow" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save permissions" }));
+
+    await waitFor(() =>
+      expect(replaceRolePermissions).toHaveBeenCalledWith({
+        id: 10,
+        permissions: [
+          { permission_key: "models.read", allowed: true },
+          { permission_key: "risks.edit", allowed: true },
+        ],
+      }),
+    );
+  });
+
+  it("says why the server refused the permissions", async () => {
+    serverRoles = [...BUILT_INS, VALIDATOR];
+    vi.mocked(replaceRolePermissions).mockRejectedValue(
+      Object.assign(new Error("You cannot grant a permission that you do not have"), {
+        status: 403,
+      }),
+    );
+    renderWithProviders(<RolesTab />);
+
+    const models = await screen.findByRole("group", { name: "models.read" });
+    fireEvent.click(within(models).getByRole("button", { name: "Allow" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save permissions" }));
+
+    expect(
+      await screen.findByText("You cannot grant a permission that you do not have"),
+    ).toBeInTheDocument();
   });
 
   it("creates a role and selects it so its permissions can be set", async () => {

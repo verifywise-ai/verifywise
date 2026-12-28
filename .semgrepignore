@@ -6,3 +6,9 @@
 # yaml.kubernetes.security.secrets-in-config-file. The real secrets file
 # (kubernetes/*/secrets.yaml) is gitignored and never committed.
 kubernetes/.k8s/secrets-example.yaml
+
+# Test-only certificate keys made with openssl for the Copilot usage credentials tests.
+# They sign no real certificate and are flagged by
+# generic.secrets.security.detected-private-key. Node cannot make a certificate without
+# a library this package does not depend on, so the pairs are committed fixtures.
+Servers/extensions/copilot-usage/__tests__/fixtures/test-*.key.pem

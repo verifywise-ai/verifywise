@@ -47,7 +47,7 @@ export class GraphError extends Error {
 
 type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 type SleepFn = (ms: number, signal?: AbortSignal) => Promise<void>;
-type TokenFn = (tenantId: string, options?: { fresh?: boolean }) => Promise<string>;
+type TokenFn = (orgId: number, tenantId: string, options?: { fresh?: boolean }) => Promise<string>;
 
 /** Something a person typed into Copilot. Held in memory only: never log or store `text`. */
 export interface CopilotPrompt {
@@ -164,7 +164,9 @@ function rolesOf(token: string): string[] {
   }
 }
 
+/** A Graph client for the organization's tenant, signed in with the organization's credentials. */
 export function createGraphClient(
+  orgId: number,
   tenantId: string,
   deps: { fetch?: FetchFn; sleep?: SleepFn; getToken?: TokenFn } = {},
 ): GraphClient {
@@ -185,7 +187,7 @@ export function createGraphClient(
   async function token(sig: AbortSignal, options?: { fresh?: boolean }): Promise<string> {
     try {
       return await raceAbort(
-        Promise.resolve().then(() => getToken(tenantId, options)),
+        Promise.resolve().then(() => getToken(orgId, tenantId, options)),
         sig,
       );
     } catch (error) {

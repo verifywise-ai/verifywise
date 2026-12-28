@@ -260,7 +260,8 @@ def parse_results(
         config = json.loads(config)
 
     metrics_out = []
-    all_passed = True
+    # A run that scored nothing has not passed anything
+    all_passed = bool(avg_scores)
 
     for name, score in avg_scores.items():
         score = float(score)
@@ -573,7 +574,10 @@ def main():
                 delta = f" ({sign}{pp:.1f}pp)"
             print(f"  [{icon}] {m['name']}: {m['score']*100:.1f}%{delta} (threshold: {m['threshold']*100:.0f}%)")
 
-        if not results["passed"]:
+        if not results["metrics"]:
+            print("\nERROR: no metric was scored, so nothing was checked")
+            sys.exit(2)
+        elif not results["passed"]:
             print("\nEvaluation FAILED -- one or more metrics below threshold")
             sys.exit(1)
         else:

@@ -3,6 +3,8 @@
 
 from sqlalchemy import text
 from database.db import get_db
+from utils.agent_run_id import storable_run_id
+from utils.pg_text import storable_text
 
 
 async def list_runs(org_id: int, limit: int = 50, offset: int = 0) -> dict:
@@ -113,17 +115,23 @@ async def list_runs(org_id: int, limit: int = 50, offset: int = 0) -> dict:
 
 
 async def get_run(org_id: int, run_id: str) -> dict:
-    """Interleaved entries (model + tool) for one run, ordered by created_at."""
-    params = {"org_id": org_id, "run_id": run_id}
+    """Interleaved entries (model + tool) for one run, ordered by created_at.
+    A call that hands work to another agent has its name and answer.
+    run_id: as the agent sent it, or as the rows store it."""
+    stored_id = storable_run_id(run_id)
+    run_id = storable_text(run_id)
+    params = {"org_id": org_id, "run_ids": [run_id, stored_id]}
 
     model_sql = """
         SELECT 'model' AS kind, created_at, model, provider,
                prompt_tokens, completion_tokens, total_tokens,
                CASE WHEN cost_usd = 'NaN'::numeric THEN 0 ELSE cost_usd END AS cost_usd,
                latency_ms, status_code, request_messages, response_text,
-               NULL::int AS agent_key_id
+               NULL::int AS agent_key_id, agent_run_path AS agent_path,
+               NULL AS called_agent, NULL::jsonb AS answer,
+               false AS answer_cut, NULL AS result_status
         FROM ai_gateway_spend_logs
-        WHERE organization_id = :org_id AND agent_run_id = :run_id
+        WHERE organization_id = :org_id AND agent_run_id = ANY(:run_ids)
     """
     tool_sql = """
         SELECT 'tool' AS kind, created_at, tool_name AS model, NULL AS provider,
@@ -131,9 +139,13 @@ async def get_run(org_id: int, run_id: str) -> dict:
                NULL::int AS total_tokens, NULL::numeric AS cost_usd,
                latency_ms, NULL::int AS status_code,
                arguments AS request_messages, result_summary AS response_text,
-               agent_key_id
+               agent_key_id, agent_run_path AS agent_path,
+               metadata->>'called_agent' AS called_agent,
+               CASE WHEN metadata->>'called_agent' IS NOT NULL THEN result_response END AS answer,
+               metadata->>'called_agent' IS NOT NULL AND COALESCE(result_truncated, false) AS answer_cut,
+               result_status
         FROM ai_gateway_mcp_audit_logs
-        WHERE organization_id = :org_id AND agent_run_id = :run_id
+        WHERE organization_id = :org_id AND agent_run_id = ANY(:run_ids)
     """
 
     async with get_db() as db:

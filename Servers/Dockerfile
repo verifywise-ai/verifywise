@@ -7,6 +7,8 @@ ENV NODE_ENV=production
 
 WORKDIR /app
 COPY ./Servers/package.json ./Servers/package-lock.json ./
+# The postinstall step (patch-package) needs these before npm install runs.
+COPY ./Servers/patches ./patches
 
 # Increase timeout and use cache for cross-platform builds.
 # --include=dev is required even though NODE_ENV=production: devDependencies

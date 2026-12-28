@@ -10,6 +10,7 @@ import {
   getAuditRetentionMonths,
   getGatewayAutoPurgeOrgIds,
   getOrgsWithAuditRetention,
+  hasRawPromptRetentionPeriod,
   pruneRetentionRunHistory,
   safeRecordRetentionRun,
 } from "../../../utils/dataRetention.utils";
@@ -186,6 +187,10 @@ interface GatewayPurgeResult {
   spend_deleted?: number;
   spend_capped?: boolean;
   spend_error?: string;
+  /** Sent only for an organization with a period, and not by an older gateway. */
+  raw_prompt_deleted?: number;
+  raw_prompt_capped?: boolean;
+  raw_prompt_error?: string;
 }
 
 interface GatewayTypeTotal {
@@ -233,12 +238,14 @@ async function purgeGatewayLogs(): Promise<void> {
       );
     }
     for (const orgId of remaining) {
-      await recordGatewayRuns(orgId, {
+      const refused: GatewayTypeTotal = {
         deleted: 0,
         capped: false,
         error: GATEWAY_PURGE_REFUSALS[refusal],
         errorCode: refusal,
-      });
+      };
+      const rawPrompts = (await hasRawPromptPeriod(orgId)) ? refused : null;
+      await recordGatewayRuns(orgId, refused, refused, rawPrompts);
     }
     return;
   }
@@ -259,11 +266,25 @@ async function stillOptedIn(orgIds: number[]): Promise<number[]> {
   }
 }
 
-/** Record one run per gateway log type with the same outcome. */
+/**
+ * Whether a failed call should also leave a run for original prompts. Without
+ * a period no later run would replace it. Never fails the job.
+ */
+async function hasRawPromptPeriod(orgId: number): Promise<boolean> {
+  try {
+    return await hasRawPromptRetentionPeriod(orgId);
+  } catch (error) {
+    logger.error(`Reading the original prompt period failed for org ${orgId}:`, error);
+    return false;
+  }
+}
+
+/** Record one run per gateway log type; none for original prompts when `rawPrompts` is null. */
 async function recordGatewayRuns(
   orgId: number,
   guardrail: GatewayTypeTotal,
-  spend: GatewayTypeTotal = guardrail,
+  spend: GatewayTypeTotal,
+  rawPrompts: GatewayTypeTotal | null,
 ): Promise<void> {
   await safeRecordRetentionRun({
     organizationId: orgId,
@@ -283,6 +304,16 @@ async function recordGatewayRuns(
     error: spend.error,
     errorCode: spend.errorCode,
   });
+  if (!rawPrompts) return;
+  await safeRecordRetentionRun({
+    organizationId: orgId,
+    recordType: "ai_gateway_raw_prompts",
+    cutoff: null,
+    deletedCount: rawPrompts.deleted,
+    status: gatewayRunStatus(rawPrompts),
+    error: rawPrompts.error,
+    errorCode: rawPrompts.errorCode,
+  });
 }
 
 /**
@@ -294,7 +325,10 @@ async function recordGatewayRuns(
 async function purgeGatewayLogsForOrg(orgId: number): Promise<GatewayPurgeRefusal | null> {
   const guardrail: GatewayTypeTotal = { deleted: 0, capped: false };
   const spend: GatewayTypeTotal = { deleted: 0, capped: false };
+  let rawPrompts: GatewayTypeTotal | null = null;
   let answered = false;
+  /** The gateway itself answered for this org, not only an error. */
+  let reported = false;
   let refused: GatewayPurgeRefusal | null = null;
 
   for (let call = 0; call < GATEWAY_PURGE_MAX_CALLS; call++) {
@@ -329,24 +363,45 @@ async function purgeGatewayLogsForOrg(orgId: number): Promise<GatewayPurgeRefusa
       if (spend.error === undefined && refusal) spend.errorCode = refusal;
       guardrail.error ??= message;
       spend.error ??= message;
+      if (!rawPrompts && (await hasRawPromptPeriod(orgId))) {
+        rawPrompts = { deleted: 0, capped: false };
+      }
+      if (rawPrompts) {
+        if (rawPrompts.error === undefined && refusal) rawPrompts.errorCode = refusal;
+        rawPrompts.error ??= message;
+      }
       answered = true;
       break;
     }
     // The org turned automatic deletion off since it was read: nothing to record.
     if (!result) break;
     answered = true;
+    reported = true;
     guardrail.deleted += result.guardrail_deleted ?? 0;
     guardrail.capped = Boolean(result.guardrail_capped);
     if (result.guardrail_error) guardrail.error ??= result.guardrail_error;
     spend.deleted += result.spend_deleted ?? 0;
     spend.capped = Boolean(result.spend_capped);
     if (result.spend_error) spend.error ??= result.spend_error;
+    if (result.raw_prompt_deleted !== undefined) {
+      rawPrompts ??= { deleted: 0, capped: false };
+      rawPrompts.deleted += result.raw_prompt_deleted;
+      rawPrompts.capped = Boolean(result.raw_prompt_capped);
+      if (result.raw_prompt_error) rawPrompts.error ??= result.raw_prompt_error;
+    }
 
     const more = (t: GatewayTypeTotal) => t.capped && !t.error;
-    if (!more(guardrail) && !more(spend)) break;
+    if (!more(guardrail) && !more(spend) && !(rawPrompts && more(rawPrompts))) break;
   }
   if (!answered) return refused;
+  if (reported && !rawPrompts && (await hasRawPromptPeriod(orgId))) {
+    // An older gateway, or one that dropped the period: nothing was purged.
+    logger.warn(
+      `AI Gateway reported nothing about original prompts for org ${orgId}, ` +
+        "which has a retention period for them.",
+    );
+  }
 
-  await recordGatewayRuns(orgId, guardrail, spend);
+  await recordGatewayRuns(orgId, guardrail, spend, rawPrompts);
   return refused;
 }

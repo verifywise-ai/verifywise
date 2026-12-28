@@ -52,7 +52,6 @@ Tokens are obtained via `/api/users/login` and refreshed via `/api/users/refresh
 | GET | `/` | Get all users in org | JWT |
 | GET | `/:id` | Get user by ID | JWT |
 | GET | `/:id/profile-photo` | Get profile photo | JWT |
-| GET | `/:id/calculate-progress` | Get user progress | JWT |
 | GET | `/check/exists` | Check if users exist | JWT |
 | POST | `/:id/profile-photo` | Upload profile photo | JWT |
 | PATCH | `/:id` | Update user | JWT |
@@ -242,9 +241,9 @@ The legacy `POST /api/vendors` and `PATCH /api/vendors/:id` are frozen (ADR 0001
 | POST | `/toProject` | Add to project | JWT |
 | DELETE | `/fromProject` | Remove from project | JWT |
 
-### Bundled frameworks (ids 5–28 and 30)
+### Bundled frameworks (ids 5–28, 30 and 31)
 
-Generic implementation endpoints for the frameworks declared in `Servers/structures/` (`frameworkImpl.route.ts`). `:level` is `l2` or `l3`. See [Compliance Frameworks](../domains/compliance-frameworks.md#bundled-frameworks-ids-528-and-30).
+Generic implementation endpoints for the frameworks declared in `Servers/structures/` (`frameworkImpl.route.ts`). `:level` is `l2` or `l3`. See [Compliance Frameworks](../domains/compliance-frameworks.md#bundled-frameworks-ids-528-30-and-31).
 
 | Method | Endpoint | Description | Auth |
 |--------|----------|-------------|------|

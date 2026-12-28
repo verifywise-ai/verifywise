@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
-import { Box, Typography, Stack, IconButton } from "@mui/material";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Box, ButtonBase, Typography, Stack, IconButton } from "@mui/material";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import {
   ArrowLeft,
@@ -11,6 +11,7 @@ import {
   RotateCcw,
   SearchX,
 } from "lucide-react";
+import Alert from "../../../components/Alert";
 import Toggle from "../../../components/Inputs/Toggle";
 import { EmptyState } from "../../../components/EmptyState";
 import EmptyStateTip from "../../../components/EmptyState/EmptyStateTip";
@@ -20,26 +21,21 @@ import { PageHeaderExtended } from "../../../components/Layout/PageHeaderExtende
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import { apiServices } from "../../../../infrastructure/api/networkServices";
 import { getGatewayErrorText } from "../../../../application/utils/apiErrorReason";
+import { useIsAdmin } from "../../../../application/hooks/useIsAdmin";
+import { useTranslation } from "../../../../application/hooks/useTranslation";
+import { fill, pluralKey } from "../../../../i18n/fill";
 import palette from "../../../themes/palette";
-import { palette as vwPalette, radiusPx } from "../../../themes/palette";
+import { palette as vwPalette, radiusPx, risk as riskTokens } from "../../../themes/palette";
 import { cameFromMcpServers, useCardSx } from "../shared";
 import MCPTable from "../MCPTable";
 import CustomizableSkeleton from "../../../components/Skeletons";
+import ApproveAllModal from "./ApproveAllModal";
+import ReviewStateChip from "./ReviewStateChip";
+import ToolReviewDrawer from "./ToolReviewDrawer";
+import { showHidden } from "../showHidden";
+import { RISK_LEVEL_ITEMS, reviewChip, type MCPTool } from "./toolReview";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
-
-interface MCPTool {
-  id: number;
-  server_id: number;
-  server_name?: string;
-  tool_name: string;
-  description: string | null;
-  risk_level: "low" | "medium" | "high";
-  requires_approval: boolean;
-  input_schema: Record<string, any> | null;
-  is_active: boolean;
-  created_at: string;
-}
 
 interface EditForm {
   risk_level: string;
@@ -51,34 +47,19 @@ const EMPTY_FORM: EditForm = {
   requires_approval: false,
 };
 
-const RISK_LEVEL_ITEMS = [
-  { _id: "low", name: "Low" },
-  { _id: "medium", name: "Medium" },
-  { _id: "high", name: "High" },
-];
-
 const RISK_COLORS: Record<string, { bg: string; text: string; border: string }> = {
-  low: {
-    bg: vwPalette.status.success.bg,
-    text: vwPalette.status.success.text,
-    border: vwPalette.status.success.border,
-  },
-  medium: {
-    bg: vwPalette.status.warning.bg,
-    text: vwPalette.risk.high.text,
-    border: vwPalette.status.warning.border,
-  },
-  high: {
-    bg: vwPalette.accent.red.bg,
-    text: vwPalette.status.error.text,
-    border: vwPalette.status.error.border,
-  },
+  low: riskTokens.low,
+  medium: riskTokens.medium,
+  high: riskTokens.high,
+  critical: riskTokens.critical,
 };
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export default function MCPToolCatalogPage() {
   const cardSx = useCardSx();
+  const { t, lang } = useTranslation();
+  const isAdmin = useIsAdmin();
   const navigate = useNavigate();
   const location = useLocation();
   // Only the MCP servers page sends this state, so the back link never points
@@ -89,16 +70,16 @@ export default function MCPToolCatalogPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Filters. The server filter lives in the URL (?server=<id>) so the
-  // MCP servers page can link straight to one server's tools.
+  // Filters. The server filter (?server=<id>) and the review filter (?review=1)
+  // live in the URL so the MCP servers page can link straight to them.
   const [searchParams, setSearchParams] = useSearchParams();
   const serverParam = searchParams.get("server") ?? "";
-  const setFilterServer = (value: string) =>
+  const setUrlFilter = (name: "server" | "review", value: string) =>
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        if (value) next.set("server", value);
-        else next.delete("server");
+        if (value) next.set(name, value);
+        else next.delete(name);
         return next;
       },
       { replace: true, state: location.state },
@@ -111,6 +92,17 @@ export default function MCPToolCatalogPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
   const [form, setForm] = useState<EditForm>({ ...EMPTY_FORM });
+
+  // Definition review. Both hold the tools as listed when they were opened, so
+  // the hash that is sent always belongs to the definition that was shown.
+  const [reviewTool, setReviewTool] = useState<MCPTool | null>(null);
+  const [approveAllTools, setApproveAllTools] = useState<MCPTool[] | null>(null);
+  const [alert, setAlert] = useState<{
+    variant: "success" | "warning";
+    title: string;
+  } | null>(null);
+  const alertTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(alertTimer.current), []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -162,16 +154,22 @@ export default function MCPToolCatalogPage() {
   // An id that matches no server (deleted, or a typo in the URL) means "All servers".
   const filterServer = servers.some((s) => String(s.id) === serverParam) ? serverParam : "";
 
+  const serverTools = useMemo(
+    () => (filterServer ? tools.filter((tool) => String(tool.server_id) === filterServer) : tools),
+    [tools, filterServer],
+  );
+  const toReview = useMemo(() => serverTools.filter((tool) => tool.needs_review), [serverTools]);
+  const approvable = toReview.filter((tool) => tool.offered_hash);
+  // With nothing left to review, ?review=1 shows every tool instead of an empty page.
+  const reviewOnly = searchParams.get("review") === "1" && toReview.length > 0;
+
   const filteredTools = useMemo(() => {
-    let result = tools;
-    if (filterServer) {
-      result = result.filter((t) => String(t.server_id) === filterServer);
-    }
+    let result = reviewOnly ? toReview : serverTools;
     if (filterRisk) {
-      result = result.filter((t) => t.risk_level === filterRisk);
+      result = result.filter((tool) => tool.risk_level === filterRisk);
     }
-    return result;
-  }, [tools, filterServer, filterRisk]);
+    return [...result].sort((a, b) => Number(!!b.needs_review) - Number(!!a.needs_review));
+  }, [reviewOnly, toReview, serverTools, filterRisk]);
 
   // Group tools by server
   const groupedTools = useMemo(() => {
@@ -228,6 +226,23 @@ export default function MCPToolCatalogPage() {
     }
   };
 
+  const finishReview = (variant: "success" | "warning", title: string) => {
+    setReviewTool(null);
+    setApproveAllTools(null);
+    clearTimeout(alertTimer.current);
+    setAlert({ variant, title });
+    alertTimer.current = setTimeout(() => setAlert(null), 6000);
+    loadData();
+  };
+
+  // Tool names go in the title: Alert translates its body and turns links in it
+  // into a copy button, and the names are text from outside.
+  const handleStale = (toolNames: string[]) => {
+    const message = t("The definition changed. Reload and review it again");
+    const names = showHidden(toolNames.join(", "));
+    finishReview("warning", names ? `${message}: ${names}` : message);
+  };
+
   // ─── Render helpers ────────────────────────────────────────────────────────
 
   const renderRiskBadge = (level: string) => {
@@ -256,6 +271,33 @@ export default function MCPToolCatalogPage() {
     );
   };
 
+  const renderReviewState = (tool: MCPTool) => {
+    const chip = reviewChip(t, tool);
+    if (!chip) return null;
+    // An approved tool has nothing to decide, so its chip is not a button.
+    if (!isAdmin || tool.accepted_at_upgrade) return <ReviewStateChip tool={tool} />;
+    return (
+      <ButtonBase
+        disableRipple
+        onClick={(e) => {
+          e.stopPropagation();
+          setReviewTool(tool);
+        }}
+        aria-label={fill(t("{state}, review {tool}"), {
+          state: chip.label,
+          tool: showHidden(tool.tool_name),
+        })}
+        data-testid={`review-tool-${tool.id}`}
+        sx={{
+          "borderRadius": radiusPx.pill,
+          "&:focus-visible": { outline: `2px solid ${palette.brand.primary}` },
+        }}
+      >
+        <ReviewStateChip tool={tool} />
+      </ButtonBase>
+    );
+  };
+
   const renderToolTable = (serverTools: MCPTool[]) => (
     <MCPTable
       id={`mcp-tools-table-${serverTools[0]?.server_id ?? "x"}`}
@@ -264,43 +306,66 @@ export default function MCPToolCatalogPage() {
         { label: "Risk", width: 90 },
         { label: "Description" },
         { label: "Approval", width: 110, align: "center" },
-        { label: "", width: 50, align: "right" },
+        ...(isAdmin ? [{ label: "", width: 50, align: "right" as const }] : []),
       ]}
       rows={serverTools}
       rowKey={(tool) => tool.id}
-      onRowClick={(tool) => openEditModal(tool)}
+      onRowClick={isAdmin ? openEditModal : undefined}
       renderRow={(tool) => [
-        <Stack direction="row" alignItems="center" gap="8px">
-          <Wrench size={14} strokeWidth={1.5} color={palette.text.tertiary} />
-          <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{tool.tool_name}</Typography>
-        </Stack>,
+        <Box>
+          <Stack direction="row" alignItems="center" gap="8px">
+            <Wrench size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+            <Typography data-vw-no-translate="true" sx={{ fontSize: 13, fontWeight: 500 }}>
+              {showHidden(tool.tool_name)}
+            </Typography>
+            {renderReviewState(tool)}
+          </Stack>
+          {tool.agent_name && (
+            <Typography
+              data-vw-no-translate="true"
+              sx={{ fontSize: 12, color: palette.text.tertiary, mt: "2px", ml: "22px" }}
+            >
+              {showHidden(tool.agent_name)}
+            </Typography>
+          )}
+        </Box>,
         renderRiskBadge(tool.risk_level),
-        <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
-          {tool.description || "—"}
+        <Typography data-vw-no-translate="true" sx={{ fontSize: 12, color: palette.text.tertiary }}>
+          {tool.description ? showHidden(tool.description) : "—"}
         </Typography>,
         <Box
           sx={{ display: "flex", justifyContent: "center" }}
           onClick={(e) => e.stopPropagation()}
         >
-          <Toggle
-            checked={tool.requires_approval}
-            onChange={() => handleToggleApproval(tool)}
-            size="small"
-          />
+          {isAdmin ? (
+            <Toggle
+              checked={tool.requires_approval}
+              onChange={() => handleToggleApproval(tool)}
+              size="small"
+            />
+          ) : (
+            <Typography sx={{ fontSize: 12 }}>
+              {tool.requires_approval ? t("Yes") : t("No")}
+            </Typography>
+          )}
         </Box>,
-        <Box
-          sx={{ display: "flex", justifyContent: "flex-end" }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <IconButton
-            size="small"
-            onClick={() => openEditModal(tool)}
-            sx={{ p: 0.5 }}
-            aria-label="Edit tool"
-          >
-            <Pencil size={14} strokeWidth={1.5} color={palette.text.tertiary} />
-          </IconButton>
-        </Box>,
+        ...(isAdmin
+          ? [
+              <Box
+                sx={{ display: "flex", justifyContent: "flex-end" }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <IconButton
+                  size="small"
+                  onClick={() => openEditModal(tool)}
+                  sx={{ p: 0.5 }}
+                  aria-label="Edit tool"
+                >
+                  <Pencil size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+                </IconButton>
+              </Box>,
+            ]
+          : []),
       ]}
     />
   );
@@ -325,6 +390,61 @@ export default function MCPToolCatalogPage() {
         ) : undefined
       }
     >
+      {alert && (
+        <Alert
+          variant={alert.variant}
+          title={alert.title}
+          body=""
+          isToast
+          onClick={() => setAlert(null)}
+        />
+      )}
+
+      {!loading && !loadError && toReview.length > 0 && (
+        <Stack
+          direction="row"
+          alignItems="center"
+          gap="12px"
+          data-testid="mcp-tools-review-banner"
+          sx={{
+            mb: "16px",
+            p: "8px 16px",
+            bgcolor: palette.status.warning.bg,
+            border: `1px solid ${palette.status.warning.border}`,
+            borderRadius: radiusPx.sm,
+          }}
+        >
+          <Typography
+            sx={{ fontSize: 13, fontWeight: 500, color: palette.status.warning.text, mr: "auto" }}
+          >
+            {fill(
+              t(
+                pluralKey(
+                  lang,
+                  toReview.length,
+                  "{count} tool needs review",
+                  "{count} tools need review",
+                ),
+              ),
+              { count: toReview.length },
+            )}
+          </Typography>
+          <CustomizableButton
+            variant="outlined"
+            text={reviewOnly ? t("Show all") : t("Review")}
+            onClick={() => setUrlFilter("review", reviewOnly ? "" : "1")}
+            testId="mcp-tools-review-filter"
+          />
+          {isAdmin && filterServer && approvable.length > 1 && (
+            <CustomizableButton
+              text={t("Approve all")}
+              onClick={() => setApproveAllTools(approvable)}
+              testId="mcp-tools-approve-all"
+            />
+          )}
+        </Stack>
+      )}
+
       {/* Filters */}
       {!loading && tools.length > 0 && (
         <Stack direction="row" gap="12px" sx={{ mb: "16px" }}>
@@ -335,7 +455,7 @@ export default function MCPToolCatalogPage() {
               placeholder="Filter by server"
               value={filterServer}
               items={serverFilterItems}
-              onChange={(e) => setFilterServer(e.target.value as string)}
+              onChange={(e) => setUrlFilter("server", e.target.value as string)}
               getOptionValue={(item) => item._id}
             />
           </Box>
@@ -406,13 +526,42 @@ export default function MCPToolCatalogPage() {
         </Stack>
       )}
 
+      <ToolReviewDrawer
+        tool={reviewTool}
+        onClose={() => setReviewTool(null)}
+        onDecided={(decision) =>
+          finishReview(
+            "success",
+            fill(
+              decision === "approve"
+                ? t("Definition approved: {tool}")
+                : t("Definition rejected: {tool}"),
+              { tool: showHidden(reviewTool?.tool_name ?? "") },
+            ),
+          )
+        }
+        onStale={handleStale}
+      />
+      {approveAllTools && (
+        <ApproveAllModal
+          serverId={approveAllTools[0].server_id}
+          serverName={serverMap[approveAllTools[0].server_id]}
+          tools={approveAllTools}
+          onClose={() => setApproveAllTools(null)}
+          onApproved={() => finishReview("success", t("Definitions approved"))}
+          onStale={handleStale}
+        />
+      )}
+
       {/* Edit Tool Modal */}
       <StandardModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title="Edit tool settings"
         description={
-          editingTool ? `Configure risk level and approval for "${editingTool.tool_name}"` : ""
+          editingTool
+            ? `Configure risk level and approval for "${showHidden(editingTool.tool_name)}"`
+            : ""
         }
         onSubmit={handleSubmit}
         submitButtonText="Save changes"
@@ -429,12 +578,15 @@ export default function MCPToolCatalogPage() {
                 border: `1px solid ${palette.border.light}`,
               }}
             >
-              <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
-                {editingTool.tool_name}
+              <Typography data-vw-no-translate="true" sx={{ fontSize: 13, fontWeight: 500 }}>
+                {showHidden(editingTool.tool_name)}
               </Typography>
               {editingTool.description && (
-                <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mt: "4px" }}>
-                  {editingTool.description}
+                <Typography
+                  data-vw-no-translate="true"
+                  sx={{ fontSize: 12, color: palette.text.tertiary, mt: "4px" }}
+                >
+                  {showHidden(editingTool.description)}
                 </Typography>
               )}
               <Typography sx={{ fontSize: 11, color: palette.text.disabled, mt: "4px" }}>
@@ -446,15 +598,20 @@ export default function MCPToolCatalogPage() {
             </Box>
           )}
 
-          <Select
-            id="risk-level"
-            label="Risk level"
-            placeholder="Select risk level"
-            value={form.risk_level}
-            items={RISK_LEVEL_ITEMS}
-            onChange={(e) => setForm((p) => ({ ...p, risk_level: e.target.value as string }))}
-            getOptionValue={(item) => item._id}
-          />
+          <Box>
+            <Select
+              id="risk-level"
+              label="Risk level"
+              placeholder="Select risk level"
+              value={form.risk_level}
+              items={RISK_LEVEL_ITEMS}
+              onChange={(e) => setForm((p) => ({ ...p, risk_level: e.target.value as string }))}
+              getOptionValue={(item) => item._id}
+            />
+            <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mt: "6px" }}>
+              Tool roles reach this tool only when their highest risk level is at or above this one.
+            </Typography>
+          </Box>
 
           <Stack direction="row" justifyContent="space-between" alignItems="center">
             <Box>

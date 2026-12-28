@@ -2,7 +2,8 @@ import { ReactNode } from "react";
 import { BreadcrumbItem } from "../../../domain/types/breadcrumbs.types";
 
 export interface PageHeaderExtendedProps {
-  title: string;
+  /** Text, or an element when the title is a name people typed. */
+  title: ReactNode;
   /** Text, or an element when the description has to be more than one string. */
   description?: ReactNode;
   helpArticlePath?: string;

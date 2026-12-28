@@ -28,6 +28,7 @@ import Toggle from "../../../components/Inputs/Toggle";
 import TabBar from "../../../components/TabBar";
 import { PageHeaderExtended } from "../../../components/Layout/PageHeaderExtended";
 import { apiServices } from "../../../../infrastructure/api/networkServices";
+import { useAuth } from "../../../../application/hooks/useAuth";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
 import palette from "../../../themes/palette";
@@ -38,13 +39,18 @@ import {
   ProviderIcon,
   API_KEY_PROVIDERS,
   CUSTOM_OPENAI_PROVIDER,
+  VERTEX_PROVIDER,
 } from "../shared";
 import CustomizableSkeleton from "../../../components/Skeletons";
 import Alert from "../../../components/Alert";
 import VirtualKeysTab from "../VirtualKeys/index";
 import SpendLimits from "./SpendLimits";
 import LogIntegrity from "./LogIntegrity";
-import { validateApiKeyFormat } from "../../../../application/utils/apiKeyValidation";
+import RawPromptStoreSection from "../RawPrompts/RawPromptStoreSection";
+import {
+  serviceAccountProjectId,
+  validateApiKeyFormat,
+} from "../../../../application/utils/apiKeyValidation";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import { getGatewayErrorText } from "../../../../application/utils/apiErrorReason";
 import {
@@ -64,32 +70,94 @@ const TABS = [
 ];
 
 /**
- * Verify messages for a custom server that saved but could not be confirmed.
+ * Verify messages for a key that saved but could not be confirmed, per provider.
  * They match the gateway's UNREACHABLE_MESSAGE and NOT_COMPATIBLE_MESSAGE
- * (AIGateway/src/routers/api_keys.py) exactly; any other message shows nothing.
+ * (AIGateway/src/routers/api_keys.py) and the UNREACHABLE_MESSAGE of
+ * services/vertex_auth.py exactly; any other message shows nothing.
  */
 const UNREACHABLE_MESSAGE = "Could not reach the server at this address. The key was not checked.";
 const NOT_COMPATIBLE_MESSAGE =
   "The server answered, but not as an OpenAI-compatible API. Check the base URL, which usually ends in /v1.";
-const CUSTOM_KEY_NOTICES = new Set([UNREACHABLE_MESSAGE, NOT_COMPATIBLE_MESSAGE]);
+const GOOGLE_UNREACHABLE_MESSAGE = "Could not reach Google. The key was not checked.";
+const KEY_NOTICES: Record<string, string[]> = {
+  [CUSTOM_OPENAI_PROVIDER]: [UNREACHABLE_MESSAGE, NOT_COMPATIBLE_MESSAGE],
+  [VERTEX_PROVIDER]: [GOOGLE_UNREACHABLE_MESSAGE],
+};
 
-const EMPTY_KEY_FORM = { key_name: "", provider: "", api_key: "", api_base: "" };
+const EMPTY_KEY_FORM = {
+  key_name: "",
+  provider: "",
+  api_key: "",
+  api_base: "",
+  vertex_project: "",
+  vertex_location: "",
+};
+type KeyForm = typeof EMPTY_KEY_FORM;
+
+/**
+ * The form after a provider change. A service account key is dropped, so it is
+ * never sent to another provider's server, and so is another provider's key.
+ */
+function withProvider(form: KeyForm, provider: string): KeyForm {
+  const vertexChanged = (form.provider === VERTEX_PROVIDER) !== (provider === VERTEX_PROVIDER);
+  return { ...form, provider, ...(vertexChanged ? { api_key: "" } : {}) };
+}
+
+/**
+ * The form after a service account key change. The project ID follows the key
+ * while it is empty or still the previous key's; one the user typed stays.
+ */
+function withServiceAccountKey(form: KeyForm, apiKey: string): KeyForm {
+  const project = form.vertex_project.trim();
+  const followsKey = !project || project === serviceAccountProjectId(form.api_key);
+  return {
+    ...form,
+    api_key: apiKey,
+    vertex_project: followsKey ? serviceAccountProjectId(apiKey) : form.vertex_project,
+  };
+}
+
+/** What is missing before the key can be checked, or "" when the form is complete. */
+function missingKeyFields(form: KeyForm): string {
+  if (form.provider === VERTEX_PROVIDER) {
+    const complete = form.key_name && form.vertex_project.trim() && form.vertex_location.trim();
+    return complete ? "" : "Key name, project ID and region are required";
+  }
+  const secret = form.provider === CUSTOM_OPENAI_PROVIDER ? form.api_base.trim() : form.api_key;
+  return form.key_name && form.provider && secret ? "" : "All fields are required";
+}
 
 /**
  * Request bodies for verifying and saving a key. A custom server sends its base
- * URL and, only when one was entered, its key; hosted providers never send a
- * base URL.
+ * URL and a Vertex AI key its project and region, both with a key only when one
+ * was entered; other providers send just their key.
  */
-function buildKeyRequest(form: typeof EMPTY_KEY_FORM) {
-  if (form.provider !== CUSTOM_OPENAI_PROVIDER) {
-    return { provider: form.provider, api_key: form.api_key };
-  }
+function buildKeyRequest(form: KeyForm) {
   const apiKey = form.api_key.trim();
-  return {
-    provider: form.provider,
-    api_base: form.api_base.trim(),
-    ...(apiKey ? { api_key: apiKey } : {}),
-  };
+  const optionalKey = apiKey ? { api_key: apiKey } : {};
+  if (form.provider === CUSTOM_OPENAI_PROVIDER) {
+    return { provider: form.provider, api_base: form.api_base.trim(), ...optionalKey };
+  }
+  if (form.provider === VERTEX_PROVIDER) {
+    return {
+      provider: form.provider,
+      vertex_project: form.vertex_project.trim(),
+      vertex_location: form.vertex_location.trim(),
+      ...optionalKey,
+    };
+  }
+  return { provider: form.provider, api_key: form.api_key };
+}
+
+/**
+ * Sends a key request. The form shows a failure itself, so there is no toast, and
+ * the development request log leaves out a service account key.
+ */
+function postKey(path: string, body: { provider: string; key_name?: string }) {
+  return apiServices.post<Record<string, any>>(path, body, {
+    suppressGlobalErrorToast: true,
+    ...(body.provider === VERTEX_PROVIDER ? { omitBodyFromLog: true } : {}),
+  });
 }
 
 const SEVERITY_COLORS: Record<string, string> = {
@@ -98,6 +166,14 @@ const SEVERITY_COLORS: Record<string, string> = {
   medium: vwPalette.riskMark.medium,
   low: vwPalette.riskMark.low,
 };
+
+/** Typed text as a number, or NaN ("1,000" can mean one or a thousand). Stored values pass as they are. */
+function thresholdNumber(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const typed = value.trim();
+  const number = Number(/^\d+,\d{1,2}$/.test(typed) ? typed.replace(",", ".") : typed);
+  return typed !== "" && number >= 0 && Number.isFinite(number) ? number : NaN;
+}
 
 /** Metadata for each risk condition — description + human-readable threshold labels */
 const CONDITION_META: Record<
@@ -179,6 +255,8 @@ export default function AIGatewaySettingsPage() {
   const cardSx = useCardSx();
   const { tab: urlTab } = useParams<{ tab: string }>();
   const navigate = useNavigate();
+  // The gateway checks the role itself for these actions, not a permission.
+  const canManageRisks = useAuth().userRoleName === "Admin";
   const VALID_TABS = TABS.map((t) => t.value);
   const activeTab = urlTab && VALID_TABS.includes(urlTab) ? urlTab : "api-keys";
   const [apiKeys, setApiKeys] = useState<any[]>([]);
@@ -190,7 +268,7 @@ export default function AIGatewaySettingsPage() {
   const [isKeyModalOpen, setIsKeyModalOpen] = useState(false);
   const [keyForm, setKeyForm] = useState({ ...EMPTY_KEY_FORM });
   const [keyError, setKeyError] = useState("");
-  // Shown after a custom key is saved without being checked (server unreachable).
+  // Shown after a key is saved that could not be confirmed (KEY_NOTICES).
   const [keyNotice, setKeyNotice] = useState("");
   const [keySubmitting, setKeySubmitting] = useState(false);
   const [keyDeleteTarget, setKeyDeleteTarget] = useState<any>(null);
@@ -310,8 +388,8 @@ export default function AIGatewaySettingsPage() {
     setRiskError(null);
     try {
       const [settingsRes, suggestionsRes] = await Promise.all([
-        apiServices.get<Record<string, any>>("/ai-gateway/risk-settings").catch(() => null),
-        apiServices.get<Record<string, any>>("/ai-gateway/risk-suggestions").catch(() => null),
+        apiServices.get<Record<string, any>>("/ai-gateway/risk/settings").catch(() => null),
+        apiServices.get<Record<string, any>>("/ai-gateway/risk/suggestions").catch(() => null),
       ]);
       if (settingsRes?.data) {
         setRiskSettings(settingsRes.data?.settings || settingsRes.data);
@@ -335,10 +413,9 @@ export default function AIGatewaySettingsPage() {
   }, [activeTab, loadRiskData]);
 
   const handleCreateKey = async () => {
-    const isCustom = keyForm.provider === CUSTOM_OPENAI_PROVIDER;
-    const missingSecret = isCustom ? !keyForm.api_base.trim() : !keyForm.api_key;
-    if (!keyForm.key_name || !keyForm.provider || missingSecret) {
-      setKeyError("All fields are required");
+    const missing = missingKeyFields(keyForm);
+    if (missing) {
+      setKeyError(missing);
       return;
     }
 
@@ -354,10 +431,7 @@ export default function AIGatewaySettingsPage() {
     try {
       // Step 2: Live provider verification
       const keyRequest = buildKeyRequest(keyForm);
-      const verifyRes = await apiServices.post<Record<string, any>>(
-        "/ai-gateway/keys/verify",
-        keyRequest,
-      );
+      const verifyRes = await postKey("/ai-gateway/keys/verify", keyRequest);
       if (verifyRes?.data?.data?.valid === false) {
         setKeyError(verifyRes.data.data.message || "API key verification failed");
         setKeySubmitting(false);
@@ -365,9 +439,9 @@ export default function AIGatewaySettingsPage() {
       }
 
       // Step 3: Save
-      await apiServices.post("/ai-gateway/keys", { key_name: keyForm.key_name, ...keyRequest });
+      await postKey("/ai-gateway/keys", { key_name: keyForm.key_name, ...keyRequest });
       const verifyMessage = verifyRes?.data?.data?.message;
-      setKeyNotice(isCustom && CUSTOM_KEY_NOTICES.has(verifyMessage) ? verifyMessage : "");
+      setKeyNotice(KEY_NOTICES[keyForm.provider]?.includes(verifyMessage) ? verifyMessage : "");
       setIsKeyModalOpen(false);
       setKeyForm({ ...EMPTY_KEY_FORM });
       await loadData();
@@ -515,19 +589,31 @@ export default function AIGatewaySettingsPage() {
     setRiskSettings((prev) =>
       prev.map((s) =>
         s.condition_id === conditionId
-          ? { ...s, threshold: { ...s.threshold, [key]: Number(value) || 0 } }
+          ? // Kept as typed until saved, so a decimal point survives.
+            { ...s, threshold: { ...s.threshold, [key]: value } }
           : s,
       ),
     );
     setRiskSettingsDirty(true);
   };
 
+  const hasBadThreshold = riskSettings.some((s) =>
+    Object.values(s.threshold).some((value) => Number.isNaN(thresholdNumber(value))),
+  );
+
   const handleSaveRiskSettings = async () => {
     setRiskSettingsSaving(true);
+    const toSave = riskSettings.map((s) => ({
+      ...s,
+      threshold: Object.fromEntries(
+        Object.entries(s.threshold).map(([key, value]) => [key, thresholdNumber(value)]),
+      ),
+    }));
+    setRiskSettings(toSave);
     try {
       await Promise.all(
-        riskSettings.map((s) =>
-          apiServices.put(`/ai-gateway/risk-settings/${s.condition_id}`, {
+        toSave.map((s) =>
+          apiServices.put(`/ai-gateway/risk/settings/${s.condition_id}`, {
             is_enabled: s.is_enabled,
             threshold: s.threshold,
             severity_override: s.severity_override,
@@ -546,14 +632,15 @@ export default function AIGatewaySettingsPage() {
     setDetecting(true);
     setDetectResult("");
     try {
-      const res = await apiServices.post<Record<string, any>>(
-        "/ai-gateway/risk-suggestions/detect",
-      );
+      const res = await apiServices.post<Record<string, any>>("/ai-gateway/risk/detect");
       const count = res?.data?.new_suggestions_count ?? res?.data?.data?.new_suggestions ?? 0;
+      const failed = res?.data?.results?.some((r: { error?: string }) => r.error);
       setDetectResult(
-        count > 0
-          ? `${count} new suggestion${count > 1 ? "s" : ""} found`
-          : "No new risks detected",
+        failed
+          ? "Some risk conditions could not be checked"
+          : count > 0
+            ? `${count} new suggestion${count > 1 ? "s" : ""} found`
+            : "No new risks detected",
       );
       await loadRiskData();
       setTimeout(() => setDetectResult(""), 5000);
@@ -580,7 +667,7 @@ export default function AIGatewaySettingsPage() {
     if (!acceptTarget) return;
     setAcceptSubmitting(true);
     try {
-      await apiServices.post(`/ai-gateway/risk-suggestions/${acceptTarget.id}/accept`, {
+      await apiServices.post(`/ai-gateway/risk/suggestions/${acceptTarget.id}/accept`, {
         risk_name: acceptForm.risk_name,
         risk_description: acceptForm.risk_description,
         severity: acceptForm.severity,
@@ -607,7 +694,7 @@ export default function AIGatewaySettingsPage() {
     if (!dismissTarget) return;
     setDismissSubmitting(true);
     try {
-      await apiServices.post(`/ai-gateway/risk-suggestions/${dismissTarget.id}/dismiss`, {
+      await apiServices.post(`/ai-gateway/risk/suggestions/${dismissTarget.id}/dismiss`, {
         dismiss_reason: dismissReason,
       });
       setDismissModalOpen(false);
@@ -714,8 +801,16 @@ export default function AIGatewaySettingsPage() {
                               </Typography>
                               <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
                                 {key.provider}
-                                {key.api_base ? <> &middot; {key.api_base}</> : null} &middot;{" "}
-                                {key.masked_key || "No key"}
+                                {key.api_base ? <> &middot; {key.api_base}</> : null}
+                                {key.vertex_project ? <> &middot; {key.vertex_project}</> : null}
+                                {key.vertex_location ? (
+                                  <> &middot; {key.vertex_location}</>
+                                ) : null}{" "}
+                                &middot;{" "}
+                                {key.masked_key ||
+                                  (key.provider === VERTEX_PROVIDER
+                                    ? "Gateway identity"
+                                    : "No key")}
                               </Typography>
                             </Box>
                           </Stack>
@@ -1023,9 +1118,9 @@ export default function AIGatewaySettingsPage() {
                   <Stack gap="8px">
                     <Typography sx={sectionTitleSx}>Request body logging</Typography>
                     <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
-                      When enabled, full request prompts and LLM responses are stored in the spend
-                      logs. Disabled by default for privacy. Bodies are truncated to 2,048
-                      characters.
+                      {t(
+                        "When enabled, request prompts and model responses are stored in the spend logs. Disabled by default for privacy. In-app chat keeps only the last 3 messages and cuts long text to 2,048 characters. API calls are not cut.",
+                      )}
                     </Typography>
                     <Stack gap="12px" mt="8px">
                       <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -1051,6 +1146,8 @@ export default function AIGatewaySettingsPage() {
                     </Stack>
                   </Stack>
                 </Box>
+
+                <RawPromptStoreSection />
 
                 {/* Spend log cleanup card */}
                 <Box sx={cardSx}>
@@ -1203,12 +1300,17 @@ export default function AIGatewaySettingsPage() {
                           variant="outlined"
                           icon={<Play size={14} strokeWidth={1.5} />}
                           onClick={handleRunDetection}
-                          isDisabled={detecting}
+                          isDisabled={detecting || !canManageRisks}
                         />
                         <CustomizableButton
                           text={riskSettingsSaving ? "Saving..." : "Save settings"}
                           onClick={handleSaveRiskSettings}
-                          isDisabled={riskSettingsSaving || !riskSettingsDirty}
+                          isDisabled={
+                            riskSettingsSaving ||
+                            !riskSettingsDirty ||
+                            !canManageRisks ||
+                            hasBadThreshold
+                          }
                         />
                       </Stack>
                     </Stack>
@@ -1267,6 +1369,17 @@ export default function AIGatewaySettingsPage() {
                                         )}
                                         onChange={(e) =>
                                           handleThresholdChange(s.condition_id, key, e.target.value)
+                                        }
+                                        error={
+                                          Number.isNaN(
+                                            thresholdNumber(
+                                              s.threshold[key] ?? s.default_threshold[key],
+                                            ),
+                                          )
+                                            ? fill(t("Enter a number of at least {min}"), {
+                                                min: 0,
+                                              })
+                                            : undefined
                                         }
                                         sx={{ minWidth: "unset", width: "100%" }}
                                       />
@@ -1336,7 +1449,7 @@ export default function AIGatewaySettingsPage() {
                                   .slice(0, 4)
                                   .map(
                                     ([k, v]) =>
-                                      `${k.replace(/_/g, " ")}: ${Array.isArray(v) ? v.join(", ") : v}`,
+                                      `${k.replace(/_/g, " ")}: ${Array.isArray(v) ? v.map((x) => x?.name ?? x?.provider ?? x).join(", ") : v}`,
                                   )
                                   .join(" \u00b7 ")}
                               </Typography>
@@ -1348,11 +1461,13 @@ export default function AIGatewaySettingsPage() {
                                 variant="outlined"
                                 icon={<X size={14} strokeWidth={1.5} />}
                                 onClick={() => openDismissModal(s)}
+                                isDisabled={!canManageRisks}
                               />
                               <CustomizableButton
                                 text="Accept as risk"
                                 icon={<Check size={14} strokeWidth={1.5} />}
                                 onClick={() => openAcceptModal(s)}
+                                isDisabled={!canManageRisks}
                               />
                             </Stack>
                           </Stack>
@@ -1493,7 +1608,7 @@ export default function AIGatewaySettingsPage() {
             placeholder="Select provider"
             value={keyForm.provider}
             items={API_KEY_PROVIDERS}
-            onChange={(e) => setKeyForm((p) => ({ ...p, provider: e.target.value as string }))}
+            onChange={(e) => setKeyForm((p) => withProvider(p, e.target.value as string))}
             getOptionValue={(item) => item._id}
             isRequired
           />
@@ -1508,14 +1623,48 @@ export default function AIGatewaySettingsPage() {
               isRequired
             />
           )}
-          <Field
-            label={keyForm.provider === CUSTOM_OPENAI_PROVIDER ? "API key (optional)" : "API key"}
-            placeholder="sk-..."
-            value={keyForm.api_key}
-            onChange={(e) => setKeyForm((p) => ({ ...p, api_key: e.target.value }))}
-            autoComplete="off"
-            isRequired={keyForm.provider !== CUSTOM_OPENAI_PROVIDER}
-          />
+          {keyForm.provider === VERTEX_PROVIDER ? (
+            <>
+              <Field
+                label="Project ID"
+                placeholder="my-project-123"
+                value={keyForm.vertex_project}
+                onChange={(e) => setKeyForm((p) => ({ ...p, vertex_project: e.target.value }))}
+                autoComplete="off"
+                isRequired
+              />
+              <Field
+                label="Region"
+                placeholder="us-central1"
+                value={keyForm.vertex_location}
+                onChange={(e) => setKeyForm((p) => ({ ...p, vertex_location: e.target.value }))}
+                autoComplete="off"
+                isRequired
+              />
+              <Field
+                label="Service account key (JSON)"
+                helperText={t(
+                  "Leave empty to use the gateway's own Google Cloud identity, if your deployment allows it.",
+                )}
+                value={keyForm.api_key}
+                onChange={(e) => setKeyForm((p) => withServiceAccountKey(p, e.target.value))}
+                autoComplete="off"
+                spellCheck={false}
+                multiline
+                minRows={4}
+                maxRows={8}
+              />
+            </>
+          ) : (
+            <Field
+              label={keyForm.provider === CUSTOM_OPENAI_PROVIDER ? "API key (optional)" : "API key"}
+              placeholder="sk-..."
+              value={keyForm.api_key}
+              onChange={(e) => setKeyForm((p) => ({ ...p, api_key: e.target.value }))}
+              autoComplete="off"
+              isRequired={keyForm.provider !== CUSTOM_OPENAI_PROVIDER}
+            />
+          )}
           {keyError && (
             <Typography sx={{ fontSize: 12, color: palette.status.error.text }}>
               {keyError}
@@ -1528,7 +1677,7 @@ export default function AIGatewaySettingsPage() {
         isOpen={pendingGsSave !== null}
         onClose={() => setPendingGsSave(null)}
         title={t("Confirm automatic deletion")}
-        description={t("This setting applies to both AI Gateway log types.")}
+        description={t("This setting applies to guardrail logs, spend logs and original prompts.")}
         onSubmit={() => handleSaveGuardrailSettings(true)}
         submitButtonText={t("Delete records")}
         submitButtonColor={theme.palette.error.main}
@@ -1539,6 +1688,7 @@ export default function AIGatewaySettingsPage() {
           <GatewayPurgeWarning
             guardrailDays={pendingGsSave.guardrailDays}
             spendDays={pendingGsSave.spendDays}
+            rawPromptDays={guardrailSettings?.raw_prompt_retention_days}
           />
         )}
       </StandardModal>

@@ -13,6 +13,11 @@ vi.mock("react-router", async () => {
   };
 });
 
+const authState = vi.hoisted(() => ({ role: "Admin" }));
+vi.mock("../../../../application/hooks/useAuth", () => ({
+  useAuth: () => ({ userRoleName: authState.role }),
+}));
+
 vi.mock("../../../../infrastructure/api/networkServices", () => ({
   apiServices: {
     get: vi.fn(),
@@ -44,6 +49,9 @@ import AIGatewaySettingsPage from "./index";
 
 const mockGet = apiServices.get as unknown as ReturnType<typeof vi.fn>;
 const mockPost = apiServices.post as unknown as ReturnType<typeof vi.fn>;
+
+// The key form shows a failure itself, so there is no toast
+const shownInForm = { suppressGlobalErrorToast: true };
 const mockPut = apiServices.put as unknown as ReturnType<typeof vi.fn>;
 const mockDelete = apiServices.delete as unknown as ReturnType<typeof vi.fn>;
 
@@ -79,6 +87,7 @@ function mockLoad(overrides: { keys?: any[]; budget?: any; gs?: any } = {}) {
 describe("AIGateway - Settings", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authState.role = "Admin";
     mockParams = {};
     mockLoad();
     mockPost.mockResolvedValue({ data: {} });
@@ -193,15 +202,17 @@ describe("AIGateway - Settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add key" }));
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys/verify", {
-        provider: "openai",
-        api_key: "sk-abcdefghijklmnopqrstuvwxyz",
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys/verify",
+        { provider: "openai", api_key: "sk-abcdefghijklmnopqrstuvwxyz" },
+        shownInForm,
+      );
     });
     await waitFor(() => {
       expect(mockPost).toHaveBeenCalledWith(
         "/ai-gateway/keys",
         expect.objectContaining({ provider: "openai" }),
+        shownInForm,
       );
     });
   });
@@ -233,7 +244,33 @@ describe("AIGateway - Settings", () => {
     await waitFor(() => {
       expect(screen.getByText("Key rejected by provider")).toBeInTheDocument();
     });
-    expect(mockPost).not.toHaveBeenCalledWith("/ai-gateway/keys", expect.anything());
+    expect(mockPost.mock.calls.map(([url]) => url)).toEqual(["/ai-gateway/keys/verify"]);
+  });
+
+  it.each([
+    ["a client error", new CustomException("x", 400, { detail: "Bad key" }), "Bad key"],
+    ["a server error", new CustomException("x", 500, {}), "Failed to create API key"],
+    ["an expired session", new CustomException("x", 401, {}), "Failed to create API key"],
+    ["a network error", new Error("Network Error"), "Failed to create API key"],
+  ])("shows %s in the form, for the check and for the save", async (_name, error, text) => {
+    mockPost.mockRejectedValue(error);
+    renderWithProviders(<AIGatewaySettingsPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add key" }));
+    fireEvent.change(screen.getByLabelText(/^Key name/), { target: { value: "Test key" } });
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+    fireEvent.click(screen.getByRole("option", { name: "OpenAI" }));
+    fireEvent.change(screen.getByLabelText(/^API key/), {
+      target: { value: "sk-abcdefghijklmnopqrstuvwxyz" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+
+    mockPost.mockResolvedValueOnce({ data: { data: { valid: true } } });
+    fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+    await waitFor(() => {
+      expect(mockPost).toHaveBeenLastCalledWith("/ai-gateway/keys", expect.anything(), shownInForm);
+    });
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it("shows base URL field and optional key for custom provider", async () => {
@@ -265,17 +302,22 @@ describe("AIGateway - Settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add key" }));
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys/verify", {
-        provider: "custom_openai",
-        api_base: "http://10.0.0.5:8000/v1",
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys/verify",
+        { provider: "custom_openai", api_base: "http://10.0.0.5:8000/v1" },
+        shownInForm,
+      );
     });
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys", {
-        key_name: "Lab vLLM",
-        provider: "custom_openai",
-        api_base: "http://10.0.0.5:8000/v1",
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys",
+        {
+          key_name: "Lab vLLM",
+          provider: "custom_openai",
+          api_base: "http://10.0.0.5:8000/v1",
+        },
+        shownInForm,
+      );
     });
   });
 
@@ -306,6 +348,7 @@ describe("AIGateway - Settings", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/ai-gateway/keys",
         expect.objectContaining({ provider: "custom_openai" }),
+        shownInForm,
       );
     });
     await waitFor(() => {
@@ -340,6 +383,7 @@ describe("AIGateway - Settings", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/ai-gateway/keys",
         expect.objectContaining({ provider: "openai" }),
+        shownInForm,
       );
     });
     await waitFor(() => {
@@ -373,6 +417,7 @@ describe("AIGateway - Settings", () => {
       expect(mockPost).toHaveBeenCalledWith(
         "/ai-gateway/keys",
         expect.objectContaining({ provider: "custom_openai" }),
+        shownInForm,
       );
     });
     await waitFor(() => {
@@ -442,11 +487,15 @@ describe("AIGateway - Settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add key" }));
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys", {
-        key_name: "Test key",
-        provider: "openai",
-        api_key: "sk-abcdefghijklmnopqrstuvwxyz",
-      });
+      expect(mockPost).toHaveBeenCalledWith(
+        "/ai-gateway/keys",
+        {
+          key_name: "Test key",
+          provider: "openai",
+          api_key: "sk-abcdefghijklmnopqrstuvwxyz",
+        },
+        shownInForm,
+      );
     });
   });
 
@@ -469,6 +518,237 @@ describe("AIGateway - Settings", () => {
     });
     expect(screen.getByText(/http:\/\/10\.0\.0\.5:8000\/v1/)).toBeInTheDocument();
     expect(screen.getByText(/No key/)).toBeInTheDocument();
+  });
+
+  describe("Google Vertex AI key", () => {
+    const accountType = "service_account";
+    const serviceAccount = JSON.stringify({
+      type: accountType,
+      project_id: "pasted-project",
+      client_email: "gateway@pasted-project.iam.gserviceaccount.com",
+      private_key: "-----BEGIN PRIVATE KEY-----\nSECRET\n-----END PRIVATE KEY-----\n",
+    });
+
+    // The development request log must not print a private key
+    const unlogged = { ...shownInForm, omitBodyFromLog: true };
+
+    function mockVerify(result: Record<string, unknown>) {
+      mockPost.mockImplementation((url: string) =>
+        Promise.resolve({ data: url.includes("/keys/verify") ? { data: result } : {} }),
+      );
+    }
+
+    function selectProvider(name: string) {
+      fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+      fireEvent.click(screen.getByRole("option", { name }));
+    }
+
+    function type(label: RegExp, value: string) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+
+    const submit = () => fireEvent.click(screen.getByRole("button", { name: "Add key" }));
+
+    async function openVertexForm() {
+      renderWithProviders(<AIGatewaySettingsPage />);
+      fireEvent.click(await screen.findByRole("button", { name: "Add key" }));
+      type(/^Key name/, "Vertex key");
+      selectProvider("Google Vertex AI");
+    }
+
+    it("sends the trimmed project and region with the key, to verify and to save", async () => {
+      mockVerify({ valid: true, message: "Google accepted the key." });
+      await openVertexForm();
+      expect(screen.queryByLabelText(/^API key/)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Base URL/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText(/^Service account key \(JSON\)/).tagName).toBe("TEXTAREA");
+
+      type(/^Project ID/, " my-project ");
+      type(/^Region/, " us-central1 ");
+      type(/^Service account key/, `\n${serviceAccount}\n`);
+      submit();
+
+      const request = {
+        provider: "vertex_ai",
+        vertex_project: "my-project",
+        vertex_location: "us-central1",
+        api_key: serviceAccount,
+      };
+      await waitFor(() => {
+        expect(mockPost).toHaveBeenCalledWith(
+          "/ai-gateway/keys",
+          { key_name: "Vertex key", ...request },
+          unlogged,
+        );
+      });
+      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/keys/verify", request, unlogged);
+      await waitFor(() => {
+        expect(screen.queryByLabelText(/^Project ID/)).not.toBeInTheDocument();
+      });
+      expect(screen.queryByText("Google accepted the key.")).not.toBeInTheDocument();
+    });
+
+    it("keeps the browser's spellcheck and autofill away from the private key", async () => {
+      await openVertexForm();
+      const key = screen.getByLabelText(/^Service account key/);
+      expect(key).toHaveAttribute("spellcheck", "false");
+      expect(key).toHaveAttribute("autocomplete", "off");
+      expect(screen.getByLabelText(/^Project ID/)).not.toHaveAttribute("spellcheck");
+    });
+
+    it("fills an empty project ID from the pasted key", async () => {
+      await openVertexForm();
+      type(/^Service account key/, serviceAccount);
+      expect(screen.getByLabelText(/^Project ID/)).toHaveValue("pasted-project");
+    });
+
+    it("keeps a project ID the user entered", async () => {
+      await openVertexForm();
+      type(/^Project ID/, "my-project");
+      type(/^Service account key/, serviceAccount);
+      expect(screen.getByLabelText(/^Project ID/)).toHaveValue("my-project");
+    });
+
+    it("replaces the project ID of the key that was pasted before", async () => {
+      await openVertexForm();
+      type(/^Service account key/, serviceAccount);
+      const other = serviceAccount.replace(/pasted-project/g, "other-project");
+      type(/^Service account key/, other);
+      expect(screen.getByLabelText(/^Project ID/)).toHaveValue("other-project");
+      // Also when the field is emptied first
+      type(/^Service account key/, "");
+      type(/^Service account key/, serviceAccount);
+      expect(screen.getByLabelText(/^Project ID/)).toHaveValue("pasted-project");
+    });
+
+    it("keeps a project ID typed after a key was pasted", async () => {
+      await openVertexForm();
+      type(/^Service account key/, serviceAccount);
+      type(/^Project ID/, "my-project");
+      type(/^Service account key/, serviceAccount.replace(/pasted-project/g, "other-project"));
+      expect(screen.getByLabelText(/^Project ID/)).toHaveValue("my-project");
+    });
+
+    it("sends no api_key at all when the key is left empty", async () => {
+      mockVerify({ valid: true });
+      await openVertexForm();
+      expect(
+        screen.getByText(
+          "Leave empty to use the gateway's own Google Cloud identity, if your deployment allows it.",
+        ),
+      ).toBeInTheDocument();
+      type(/^Project ID/, "my-project");
+      type(/^Region/, "global");
+      type(/^Service account key/, "  ");
+      submit();
+
+      await waitFor(() => {
+        expect(mockPost).toHaveBeenCalledWith(
+          "/ai-gateway/keys",
+          {
+            key_name: "Vertex key",
+            provider: "vertex_ai",
+            vertex_project: "my-project",
+            vertex_location: "global",
+          },
+          unlogged,
+        );
+      });
+    });
+
+    it("shows why the gateway's own identity is refused and saves nothing", async () => {
+      const refused =
+        "Enter a service account key. This deployment does not allow the gateway's own Google Cloud identity.";
+      mockPost.mockRejectedValue(
+        new CustomException("Request failed with status code 400", 400, { detail: refused }),
+      );
+      await openVertexForm();
+      type(/^Project ID/, "my-project");
+      type(/^Region/, "global");
+      submit();
+
+      expect(await screen.findByText(refused)).toBeInTheDocument();
+      expect(mockPost).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["project ID", /^Region/, "global"],
+      ["region", /^Project ID/, "my-project"],
+    ])("requires a %s", async (_name, filledLabel, value) => {
+      await openVertexForm();
+      type(filledLabel, value);
+      submit();
+      expect(
+        await screen.findByText("Key name, project ID and region are required"),
+      ).toBeInTheDocument();
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("refuses another kind of key without calling the gateway or quoting it", async () => {
+      await openVertexForm();
+      type(/^Project ID/, "my-project");
+      type(/^Region/, "global");
+      type(/^Service account key/, "AIzaSECRET");
+      submit();
+      const error = await screen.findByText(/This is not a service account key/);
+      expect(error.textContent).not.toContain("SECRET");
+      expect(mockPost).not.toHaveBeenCalled();
+    });
+
+    it("tells the user when Google could not be reached", async () => {
+      const unreachable = "Could not reach Google. The key was not checked.";
+      mockVerify({ valid: true, message: unreachable });
+      await openVertexForm();
+      type(/^Region/, "us-central1");
+      type(/^Service account key/, serviceAccount);
+      submit();
+      expect(await screen.findByText(unreachable)).toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Project ID/)).not.toBeInTheDocument();
+    });
+
+    it("drops the pasted key when the provider changes", async () => {
+      // A custom server takes any key: a private key left in the form would be sent to it
+      await openVertexForm();
+      type(/^Service account key/, serviceAccount);
+      selectProvider("Custom (OpenAI-compatible)");
+      expect(screen.getByLabelText(/^API key/)).toHaveValue("");
+
+      type(/^API key/, "server-token");
+      selectProvider("Google Vertex AI");
+      expect(screen.getByLabelText(/^Service account key/)).toHaveValue("");
+    });
+
+    it("lists the project, the region and whose identity the key uses", async () => {
+      const vertexRow = { provider: "vertex_ai", vertex_project: "my-project" };
+      mockLoad({
+        keys: [
+          makeApiKey({
+            ...vertexRow,
+            id: 4,
+            key_name: "With key",
+            vertex_location: "us-central1",
+            masked_key: "gateway@my-project.iam.gserviceaccount.com",
+          }),
+          makeApiKey({
+            ...vertexRow,
+            id: 5,
+            key_name: "Without key",
+            vertex_location: "global",
+            masked_key: "",
+          }),
+        ],
+      });
+      renderWithProviders(<AIGatewaySettingsPage />);
+
+      const withKey = (await screen.findByText("With key")).parentElement;
+      expect(withKey).toHaveTextContent(
+        "vertex_ai · my-project · us-central1 · gateway@my-project.iam.gserviceaccount.com",
+      );
+      expect(screen.getByText("Without key").parentElement).toHaveTextContent(
+        "vertex_ai · my-project · global · Gateway identity",
+      );
+      expect(screen.queryByText(/No key/)).not.toBeInTheDocument();
+    });
   });
 
   it("deletes an API key after confirming", async () => {
@@ -556,6 +836,36 @@ describe("AIGateway - Settings", () => {
         expect.objectContaining({ pii_replacement_format: "<REDACTED>" }),
       );
     });
+  });
+
+  it("shows the original prompts card and counts originals in the deletion confirmation", async () => {
+    mockParams = { tab: "guardrails" };
+    mockLoad({ gs: { raw_prompt_retention_days: 30 } });
+    const load = mockGet.getMockImplementation() as (url: string) => Promise<unknown>;
+    mockGet.mockImplementation((url: string) =>
+      url === "/ai-gateway/raw-prompts/status"
+        ? Promise.resolve({ data: { enabled: false, key_problem: null, not_stored: 0 } })
+        : load(url),
+    );
+    renderWithProviders(<AIGatewaySettingsPage />);
+
+    expect(
+      await screen.findByRole("switch", { name: "Keep original prompts in a restricted store" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Original prompts")).toBeInTheDocument();
+    expect(
+      screen.getByText(/cuts long text to 2,048 characters\. API calls are not cut\./),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("switch", { name: "Delete automatically" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(
+      await screen.findByText("Original prompts older than 30 days are deleted too."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("This setting applies to guardrail logs, spend logs and original prompts."),
+    ).toBeInTheDocument();
   });
 
   it("asks for confirmation before purging guardrail logs and shows the deleted count", async () => {
@@ -891,7 +1201,7 @@ describe("AIGateway - Settings", () => {
   it("shows a risks loading skeleton then renders risk conditions", async () => {
     mockParams = { tab: "risks" };
     mockGet.mockImplementation((url: string) => {
-      if (url.includes("/ai-gateway/risk-settings")) {
+      if (url.includes("/ai-gateway/risk/settings")) {
         return Promise.resolve({
           data: {
             settings: [
@@ -908,7 +1218,7 @@ describe("AIGateway - Settings", () => {
           },
         });
       }
-      if (url.includes("/ai-gateway/risk-suggestions")) {
+      if (url.includes("/ai-gateway/risk/suggestions")) {
         return Promise.resolve({ data: { suggestions: [] } });
       }
       if (url.includes("/ai-gateway/keys")) return Promise.resolve({ data: { data: [] } });
@@ -926,7 +1236,7 @@ describe("AIGateway - Settings", () => {
   it("toggles a risk condition and saves settings", async () => {
     mockParams = { tab: "risks" };
     mockGet.mockImplementation((url: string) => {
-      if (url.includes("/ai-gateway/risk-settings")) {
+      if (url.includes("/ai-gateway/risk/settings")) {
         return Promise.resolve({
           data: {
             settings: [
@@ -943,7 +1253,7 @@ describe("AIGateway - Settings", () => {
           },
         });
       }
-      if (url.includes("/ai-gateway/risk-suggestions")) {
+      if (url.includes("/ai-gateway/risk/suggestions")) {
         return Promise.resolve({ data: { suggestions: [] } });
       }
       return Promise.resolve({ data: { data: [] } });
@@ -964,7 +1274,7 @@ describe("AIGateway - Settings", () => {
 
     await waitFor(() => {
       expect(mockPut).toHaveBeenCalledWith(
-        "/ai-gateway/risk-settings/no_guardrails",
+        "/ai-gateway/risk/settings/no_guardrails",
         expect.objectContaining({ is_enabled: false }),
       );
     });
@@ -973,14 +1283,14 @@ describe("AIGateway - Settings", () => {
   it("runs risk detection and shows the result message", async () => {
     mockParams = { tab: "risks" };
     mockGet.mockImplementation((url: string) => {
-      if (url.includes("/ai-gateway/risk-settings"))
+      if (url.includes("/ai-gateway/risk/settings"))
         return Promise.resolve({ data: { settings: [] } });
-      if (url.includes("/ai-gateway/risk-suggestions"))
+      if (url.includes("/ai-gateway/risk/suggestions"))
         return Promise.resolve({ data: { suggestions: [] } });
       return Promise.resolve({ data: { data: [] } });
     });
     mockPost.mockImplementation((url: string) => {
-      if (url.includes("/risk-suggestions/detect")) {
+      if (url === "/ai-gateway/risk/detect") {
         return Promise.resolve({ data: { new_suggestions_count: 2 } });
       }
       return Promise.resolve({ data: {} });
@@ -1001,9 +1311,9 @@ describe("AIGateway - Settings", () => {
   it("accepts a pending risk suggestion", async () => {
     mockParams = { tab: "risks" };
     mockGet.mockImplementation((url: string) => {
-      if (url.includes("/ai-gateway/risk-settings"))
+      if (url.includes("/ai-gateway/risk/settings"))
         return Promise.resolve({ data: { settings: [] } });
-      if (url.includes("/ai-gateway/risk-suggestions")) {
+      if (url.includes("/ai-gateway/risk/suggestions")) {
         return Promise.resolve({
           data: {
             suggestions: [
@@ -1038,7 +1348,7 @@ describe("AIGateway - Settings", () => {
 
     await waitFor(() => {
       expect(mockPost).toHaveBeenCalledWith(
-        "/ai-gateway/risk-suggestions/9/accept",
+        "/ai-gateway/risk/suggestions/9/accept",
         expect.objectContaining({ risk_name: "Budget nearly exhausted", severity: "high" }),
       );
     });
@@ -1047,9 +1357,9 @@ describe("AIGateway - Settings", () => {
   it("dismisses a pending risk suggestion with a reason", async () => {
     mockParams = { tab: "risks" };
     mockGet.mockImplementation((url: string) => {
-      if (url.includes("/ai-gateway/risk-settings"))
+      if (url.includes("/ai-gateway/risk/settings"))
         return Promise.resolve({ data: { settings: [] } });
-      if (url.includes("/ai-gateway/risk-suggestions")) {
+      if (url.includes("/ai-gateway/risk/suggestions")) {
         return Promise.resolve({
           data: {
             suggestions: [
@@ -1084,18 +1394,70 @@ describe("AIGateway - Settings", () => {
     fireEvent.click(dismissButtons[dismissButtons.length - 1]);
 
     await waitFor(() => {
-      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/risk-suggestions/9/dismiss", {
+      expect(mockPost).toHaveBeenCalledWith("/ai-gateway/risk/suggestions/9/dismiss", {
         dismiss_reason: "Already handled",
       });
     });
   });
 
+  it("lets only an Admin act on risks, as the gateway does", async () => {
+    authState.role = "Editor";
+    mockParams = { tab: "risks" };
+    mockGet.mockImplementation((url: string) => {
+      if (url === "/ai-gateway/risk/settings") {
+        return Promise.resolve({
+          data: {
+            settings: [
+              {
+                condition_id: "no_guardrails",
+                label: "No guardrails",
+                default_threshold: {},
+                default_severity: "medium",
+                is_enabled: true,
+                threshold: {},
+                severity_override: null,
+              },
+            ],
+          },
+        });
+      }
+      if (url === "/ai-gateway/risk/suggestions") {
+        return Promise.resolve({
+          data: {
+            suggestions: [
+              {
+                id: 9,
+                condition_id: "budget_exhaustion",
+                title: "Budget nearly exhausted",
+                description: "Spend is at 90%.",
+                severity: "high",
+                evidence: {},
+                compliance_tags: [],
+                suggested_mitigation: null,
+                status: "pending",
+                created_at: "2025-01-01T00:00:00Z",
+              },
+            ],
+          },
+        });
+      }
+      return Promise.resolve({ data: { data: [] } });
+    });
+    renderWithProviders(<AIGatewaySettingsPage />);
+
+    expect(await screen.findByText("Budget nearly exhausted")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch"));
+    for (const name of ["Run detection now", "Save settings", "Dismiss", "Accept as risk"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+  });
+
   it("expands the history section for reviewed suggestions", async () => {
     mockParams = { tab: "risks" };
     mockGet.mockImplementation((url: string) => {
-      if (url.includes("/ai-gateway/risk-settings"))
+      if (url.includes("/ai-gateway/risk/settings"))
         return Promise.resolve({ data: { settings: [] } });
-      if (url.includes("/ai-gateway/risk-suggestions")) {
+      if (url.includes("/ai-gateway/risk/suggestions")) {
         return Promise.resolve({
           data: {
             suggestions: [
@@ -1130,6 +1492,42 @@ describe("AIGateway - Settings", () => {
     expect(screen.getByText(/Jane Doe/)).toBeInTheDocument();
   });
 
+  it("names the things listed in a suggestion's evidence", async () => {
+    mockParams = { tab: "risks" };
+    mockGet.mockImplementation((url: string) => {
+      if (url === "/ai-gateway/risk/settings") return Promise.resolve({ data: { settings: [] } });
+      if (url === "/ai-gateway/risk/suggestions") {
+        return Promise.resolve({
+          data: {
+            suggestions: [
+              {
+                id: 4,
+                condition_id: "no_guardrails",
+                title: "Active Endpoints Without Guardrails",
+                description: "desc",
+                severity: "medium",
+                evidence: {
+                  unprotected_endpoints: [{ id: 1, name: "Support bot" }],
+                  breakdown: [{ provider: "openai", spend_usd: 2 }],
+                },
+                compliance_tags: [],
+                suggested_mitigation: null,
+                status: "pending",
+                created_at: "2025-01-01T00:00:00Z",
+              },
+            ],
+          },
+        });
+      }
+      return Promise.resolve({ data: { data: [] } });
+    });
+    renderWithProviders(<AIGatewaySettingsPage />);
+
+    expect(
+      await screen.findByText(/unprotected endpoints: Support bot · breakdown: openai/),
+    ).toBeInTheDocument();
+  });
+
   it("tolerates risk-settings/risk-suggestions fetch failures without crashing", async () => {
     // Both requests are individually `.catch(() => null)`-guarded in the
     // component, so a rejection here resolves to an empty risks view rather
@@ -1137,8 +1535,8 @@ describe("AIGateway - Settings", () => {
     mockParams = { tab: "risks" };
     mockGet.mockImplementation((url: string) => {
       if (
-        url.includes("/ai-gateway/risk-settings") ||
-        url.includes("/ai-gateway/risk-suggestions")
+        url.includes("/ai-gateway/risk/settings") ||
+        url.includes("/ai-gateway/risk/suggestions")
       ) {
         return Promise.reject(new Error("boom"));
       }
@@ -1149,5 +1547,124 @@ describe("AIGateway - Settings", () => {
     await waitFor(() => {
       expect(screen.getByText(/No pending risk suggestions/)).toBeInTheDocument();
     });
+  });
+});
+
+describe("AIGateway - Settings - risk detection", () => {
+  const setting = {
+    condition_id: "cost_anomaly",
+    label: "Cost anomaly",
+    is_enabled: true,
+    default_threshold: { multiplier: 2 },
+    default_severity: "medium",
+    threshold: { multiplier: 2 },
+    severity_override: null,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authState.role = "Admin";
+    mockParams = { tab: "risks" };
+    mockGet.mockImplementation((url: string) => {
+      if (url.includes("/ai-gateway/risk/settings"))
+        return Promise.resolve({ data: { settings: [setting] } });
+      if (url.includes("/ai-gateway/risk/suggestions"))
+        return Promise.resolve({ data: { suggestions: [] } });
+      return Promise.resolve({ data: { data: [] } });
+    });
+    mockPut.mockResolvedValue({ data: {} });
+  });
+
+  it("does not report a clean run when a condition could not be checked", async () => {
+    mockPost.mockResolvedValue({
+      data: { results: [{ error: "Evaluation failed" }], new_suggestions_count: 0 },
+    });
+    renderWithProviders(<AIGatewaySettingsPage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Run detection now/ }));
+
+    expect(
+      await screen.findByText("Some risk conditions could not be checked"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No new risks detected")).not.toBeInTheDocument();
+  });
+
+  it("takes a decimal threshold and saves it as a number", async () => {
+    renderWithProviders(<AIGatewaySettingsPage />);
+    const box = await screen.findByDisplayValue("2");
+
+    fireEvent.change(box, { target: { value: "2." } });
+    expect(box).toHaveValue("2.");
+    fireEvent.change(box, { target: { value: "2.5" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+
+    await waitFor(() =>
+      expect(mockPut).toHaveBeenCalledWith("/ai-gateway/risk/settings/cost_anomaly", {
+        is_enabled: true,
+        threshold: { multiplier: 2.5 },
+        severity_override: null,
+      }),
+    );
+  });
+
+  it("reads a decimal comma as a decimal point", async () => {
+    renderWithProviders(<AIGatewaySettingsPage />);
+    fireEvent.change(await screen.findByDisplayValue("2"), { target: { value: "1,5" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+
+    await waitFor(() =>
+      expect(mockPut).toHaveBeenCalledWith("/ai-gateway/risk/settings/cost_anomaly", {
+        is_enabled: true,
+        threshold: { multiplier: 1.5 },
+        severity_override: null,
+      }),
+    );
+  });
+
+  it.each(["1,000", "abc", ""])("does not save %j as some other number", async (value) => {
+    renderWithProviders(<AIGatewaySettingsPage />);
+    const box = await screen.findByDisplayValue("2");
+    fireEvent.change(box, { target: { value } });
+
+    expect(box).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Enter a number of at least 0")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Save settings/ })).toBeDisabled();
+  });
+
+  it("still saves when a stored threshold is not a number", async () => {
+    mockGet.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: url.includes("/ai-gateway/risk/settings")
+          ? { settings: [{ ...setting, threshold: { multiplier: null } }] }
+          : { suggestions: [], data: [] },
+      }),
+    );
+    renderWithProviders(<AIGatewaySettingsPage />);
+    await screen.findByDisplayValue("2");
+    fireEvent.click(screen.getByRole("switch"));
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+
+    await waitFor(() => expect(mockPut).toHaveBeenCalled());
+  });
+
+  it("leaves a stored threshold without a box as it is", async () => {
+    mockGet.mockImplementation((url: string) =>
+      Promise.resolve({
+        data: url.includes("/ai-gateway/risk/settings")
+          ? { settings: [{ ...setting, threshold: { multiplier: 2, old_key: null } }] }
+          : { suggestions: [], data: [] },
+      }),
+    );
+    renderWithProviders(<AIGatewaySettingsPage />);
+    fireEvent.change(await screen.findByDisplayValue("2"), { target: { value: "4" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save settings/ }));
+
+    await waitFor(() =>
+      expect(mockPut).toHaveBeenCalledWith("/ai-gateway/risk/settings/cost_anomaly", {
+        is_enabled: true,
+        threshold: { multiplier: 4, old_key: null },
+        severity_override: null,
+      }),
+    );
   });
 });

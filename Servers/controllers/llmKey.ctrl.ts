@@ -451,7 +451,7 @@ const updateLLMKeyWith = async (req: Request, res: Response, { verify }: WriteOp
   const urlOnly = !name && userUrl !== undefined;
 
   let stored: Awaited<ReturnType<typeof getLLMKeyWithKeyByIdQuery>> = null;
-  if (mustCheck || urlOnly) {
+  if (mustCheck || name || urlOnly) {
     try {
       stored = await getLLMKeyWithKeyByIdQuery(id, req.organizationId!);
     } catch (error) {
@@ -483,7 +483,7 @@ const updateLLMKeyWith = async (req: Request, res: Response, { verify }: WriteOp
   // has to be sent again, and stored headers are dropped unless resent.
   const urlChanged = !!stored && url !== undefined && url !== stored.url;
   const destinationChanged = !!stored && ((!!name && name !== stored.name) || urlChanged);
-  if (verify && destinationChanged && !key) {
+  if (destinationChanged && !key) {
     return res
       .status(400)
       .json(
@@ -493,7 +493,7 @@ const updateLLMKeyWith = async (req: Request, res: Response, { verify }: WriteOp
       );
   }
   const headersToSave =
-    custom_headers !== undefined ? custom_headers || null : verify && urlChanged ? null : undefined;
+    custom_headers !== undefined ? custom_headers || null : urlChanged ? null : undefined;
 
   if (mustCheck && stored) {
     try {

@@ -10,11 +10,9 @@ jest.mock("../user.utils", () => ({
   findUsersNotInOrganization: jest.fn().mockResolvedValue([]),
   parseReferencedIds: jest.fn().mockReturnValue([]),
 }));
-jest.mock("../projectRiskChangeHistory.utils", () => ({
-  recordProjectRiskDeletion: jest.fn().mockResolvedValue(undefined),
-}));
 jest.mock("../changeHistory.base.utils", () => ({
   ...jest.requireActual("../changeHistory.base.utils"),
+  recordEntityDeletion: jest.fn().mockResolvedValue(undefined),
   recordEntityDeletionBulk: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("../logger/fileLogger", () => ({
@@ -25,8 +23,7 @@ jest.mock("../logger/fileLogger", () => ({
 import { sequelize } from "../../database/db";
 import logger from "../logger/fileLogger";
 import { recordSnapshotIfChanged } from "../history/riskHistory.utils";
-import { recordProjectRiskDeletion } from "../projectRiskChangeHistory.utils";
-import { recordEntityDeletionBulk } from "../changeHistory.base.utils";
+import { recordEntityDeletion, recordEntityDeletionBulk } from "../changeHistory.base.utils";
 import { enqueueAutomationAction } from "../../services/automations/automationProducer";
 import {
   archiveRiskQuery,
@@ -48,7 +45,7 @@ import { SYSTEM_RISK_VIEWER } from "../riskVisibility.utils";
 
 const mockQuery = sequelize.query as jest.Mock;
 const mockSnapshot = recordSnapshotIfChanged as jest.Mock;
-const mockRecordDeletion = recordProjectRiskDeletion as jest.Mock;
+const mockRecordDeletion = recordEntityDeletion as jest.Mock;
 const mockRecordDeletionBulk = recordEntityDeletionBulk as jest.Mock;
 const mockEnqueue = enqueueAutomationAction as jest.Mock;
 const TX = { id: "tx" } as never;
@@ -91,7 +88,7 @@ describe("archiveRiskQuery", () => {
       risk_approval: 3,
     });
 
-    expect(mockRecordDeletion).toHaveBeenCalledWith(5, 9, 4, TX);
+    expect(mockRecordDeletion).toHaveBeenCalledWith("risk", 5, 9, 4, TX, false);
     const unlink = deletesFrom("policy_linked_objects");
     expect(unlink).toHaveLength(1);
     expect(unlink[0][0]).toContain("organization_id = :organizationId");
@@ -128,12 +125,12 @@ describe("archiveRiskQuery", () => {
     expect(mockSnapshot).not.toHaveBeenCalled();
   });
 
-  it("records no change history without a user", async () => {
+  it("records the deletion as the system's without a user", async () => {
     arrange(true);
 
     await archiveRiskQuery(5, 4, undefined, TX, { viewer: SYSTEM_RISK_VIEWER });
 
-    expect(mockRecordDeletion).not.toHaveBeenCalled();
+    expect(mockRecordDeletion).toHaveBeenCalledWith("risk", 5, null, 4, TX, true);
     expect(deletesFrom("policy_linked_objects")).toHaveLength(1);
   });
 });
@@ -184,18 +181,18 @@ describe("archiveRisksInBulkQuery", () => {
 
     expect(mockRecordDeletion).not.toHaveBeenCalled();
     expect(mockRecordDeletionBulk).toHaveBeenCalledTimes(1);
-    expect(mockRecordDeletionBulk).toHaveBeenCalledWith("risk", [10, 12], 9, 4, TX);
+    expect(mockRecordDeletionBulk).toHaveBeenCalledWith("risk", [10, 12], 9, 4, TX, false);
     const unlinks = deletesFrom("policy_linked_objects");
     expect(unlinks).toHaveLength(1);
     expect((unlinks[0][1] as any).replacements).toEqual({ organizationId: 4, riskIds: [10, 12] });
   });
 
-  it("records no history without a user", async () => {
+  it("records the deletions as the system's without a user", async () => {
     arrange([10]);
 
     await archiveRisksInBulkQuery([10], 4, undefined, TX);
 
-    expect(mockRecordDeletionBulk).not.toHaveBeenCalled();
+    expect(mockRecordDeletionBulk).toHaveBeenCalledWith("risk", [10], null, 4, TX, true);
     expect(deletesFrom("policy_linked_objects")).toHaveLength(1);
   });
 

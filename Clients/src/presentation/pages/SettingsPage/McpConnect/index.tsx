@@ -23,6 +23,8 @@ import { radiusPx } from "../../../themes/palette";
 import { fontFamily } from "../../../themes/typography";
 import type { McpCallLogScope } from "../../../../domain/types/McpCallLog";
 import McpCallLog from "./McpCallLog";
+import TabContext from "@mui/lab/TabContext";
+import TabBar from "../../../components/TabBar";
 
 const SERVER_NAME = "verifywise";
 /** Tokens this tab issues are named with this prefix, so it can clean up its own. */
@@ -193,6 +195,9 @@ const McpConnect: React.FC<McpConnectProps> = ({
   const { data: connections, isLoading: connectionsLoading } = useMcpConnections();
   const revokeConnection = useRevokeMcpConnection();
 
+  // Setup instructions and the call log are separate views; the token state below
+  // lives here, so switching views keeps a freshly created command on screen.
+  const [view, setView] = useState<"connect" | "call-log">("connect");
   const [expiryDays, setExpiryDays] = useState<number>(90);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -281,320 +286,340 @@ const McpConnect: React.FC<McpConnectProps> = ({
 
   return (
     <Stack gap={theme.spacing(8)} sx={{ pt: 4 }}>
-      {disabledReason && <Alert variant="info" body={t(disabledReason)} isToast={false} inline />}
+      {/* TabList needs a TabContext ancestor — see style guide § Tabs. */}
+      <TabContext value={view}>
+        <TabBar
+          tabs={[
+            { label: t("Connect"), value: "connect", icon: "Plug" },
+            { label: t("Call log"), value: "call-log", icon: "ScrollText" },
+          ]}
+          activeTab={view}
+          onChange={(_event, value) => setView(value as "connect" | "call-log")}
+        />
+      </TabContext>
 
-      <Stack
-        direction={{ xs: "column", lg: "row" }}
-        alignItems="flex-start"
-        gap={theme.spacing(12)}
-      >
-        <Stack sx={{ flex: 1, minWidth: 0, maxWidth: 640 }} gap={theme.spacing(8)}>
-          <Typography sx={{ fontSize: 13, color: theme.palette.text.secondary }}>
-            {t(
-              "Use VerifyWise from Claude Code, Claude, ChatGPT or any MCP client, with the tools listed on the right. The server runs here — nothing is installed on your machine.",
-            )}
-          </Typography>
+      {view === "call-log" && <McpCallLog scope={callLogScope} />}
 
-          <Step number={1} title={t("Add VerifyWise to Claude Code")}>
-            <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+      {view === "connect" && disabledReason && (
+        <Alert variant="info" body={t(disabledReason)} isToast={false} inline />
+      )}
+
+      {view === "connect" && (
+        <Stack
+          direction={{ xs: "column", lg: "row" }}
+          alignItems="flex-start"
+          gap={theme.spacing(12)}
+        >
+          <Stack sx={{ flex: 1, minWidth: 0, maxWidth: 640 }} gap={theme.spacing(8)}>
+            <Typography sx={{ fontSize: 13, color: theme.palette.text.secondary }}>
               {t(
-                "Run this in a terminal. It adds VerifyWise for your user account, so it works in every project.",
+                "Use VerifyWise from Claude Code, Claude, ChatGPT or any MCP client, with the tools listed on the right. The server runs here — nothing is installed on your machine.",
               )}
             </Typography>
-            <Snippet
-              value={addCommand}
-              copyLabel={t("Copy the sign-in command")}
-              testId="mcp-sign-in-command"
-            />
-            <Typography
-              sx={{ fontSize: 12, color: theme.palette.text.secondary }}
-              data-vw-no-translate="true"
-            >
-              {fillNodes(
-                t(
-                  "Added VerifyWise to Claude Code before? If it says {message}, run this, then the command above again.",
-                ),
-                { message: <Code>already exists in user config</Code> },
-              )}
-            </Typography>
-            <Snippet
-              value={removeCommand}
-              copyLabel={t("Copy the remove command")}
-              testId="mcp-remove-command"
-            />
-          </Step>
 
-          <Step number={2} title={t("Sign in")}>
-            <Typography
-              sx={{ fontSize: 12, color: theme.palette.text.secondary }}
-              data-vw-no-translate="true"
-            >
-              {fillNodes(
-                t(
-                  "In Claude Code, run {command}, choose {server} and authenticate. Your browser opens VerifyWise: check the organization and allow Claude Code. It stays signed in until you disconnect it under Connected clients.",
-                ),
-                { command: <Code>/mcp</Code>, server: <Code>{SERVER_NAME}</Code> },
-              )}
-            </Typography>
-          </Step>
-
-          <Step number={3} title={t("Check it worked")}>
-            <Typography
-              sx={{ fontSize: 12, color: theme.palette.text.secondary }}
-              data-vw-no-translate="true"
-            >
-              {fillNodes(
-                t(
-                  "{command} should list {server} as connected, with the tools shown under Tools it adds.",
-                ),
-                { command: <Code>/mcp</Code>, server: <Code>{SERVER_NAME}</Code> },
-              )}
-            </Typography>
-          </Step>
-
-          <Typography
-            sx={{ fontSize: 12, color: theme.palette.text.tertiary }}
-            data-vw-no-translate="true"
-          >
-            {fillNodes(
-              t(
-                "To administer more than one deployment, repeat this on each and change {server} in both commands to a different name per deployment, for example {test} and {prod}.",
-              ),
-              {
-                server: <Code>{SERVER_NAME}</Code>,
-                test: <Code>verifywise-test</Code>,
-                prod: <Code>verifywise-prod</Code>,
-              },
-            )}
-          </Typography>
-
-          <Stack gap={theme.spacing(4)}>
-            <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
-              {t("Connect from Claude or ChatGPT")}
-            </Typography>
-            <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
-              {t(
-                "Add VerifyWise as a connector with this server URL. You sign in to VerifyWise in the browser, the same way as above; there is no token to paste.",
-              )}
-            </Typography>
-            {!reachableFromInternet && (
-              <Alert
-                variant="warning"
-                body={fill(
+            <Step number={1} title={t("Add VerifyWise to Claude Code")}>
+              <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+                {t(
+                  "Run this in a terminal. It adds VerifyWise for your user account, so it works in every project.",
+                )}
+              </Typography>
+              <Snippet
+                value={addCommand}
+                copyLabel={t("Copy the sign-in command")}
+                testId="mcp-sign-in-command"
+              />
+              <Typography
+                sx={{ fontSize: 12, color: theme.palette.text.secondary }}
+                data-vw-no-translate="true"
+              >
+                {fillNodes(
                   t(
-                    "Claude and ChatGPT connect from their own servers, so they need a public https address. {origin} is not one: open this page on the deployment's public address to get a URL they can reach.",
+                    "Added VerifyWise to Claude Code before? If it says {message}, run this, then the command above again.",
                   ),
-                  { origin: window.location.origin },
+                  { message: <Code>already exists in user config</Code> },
+                )}
+              </Typography>
+              <Snippet
+                value={removeCommand}
+                copyLabel={t("Copy the remove command")}
+                testId="mcp-remove-command"
+              />
+            </Step>
+
+            <Step number={2} title={t("Sign in")}>
+              <Typography
+                sx={{ fontSize: 12, color: theme.palette.text.secondary }}
+                data-vw-no-translate="true"
+              >
+                {fillNodes(
+                  t(
+                    "In Claude Code, run {command}, choose {server} and authenticate. Your browser opens VerifyWise: check the organization and allow Claude Code. It stays signed in until you disconnect it under Connected clients.",
+                  ),
+                  { command: <Code>/mcp</Code>, server: <Code>{SERVER_NAME}</Code> },
+                )}
+              </Typography>
+            </Step>
+
+            <Step number={3} title={t("Check it worked")}>
+              <Typography
+                sx={{ fontSize: 12, color: theme.palette.text.secondary }}
+                data-vw-no-translate="true"
+              >
+                {fillNodes(
+                  t(
+                    "{command} should list {server} as connected, with the tools shown under Tools it adds.",
+                  ),
+                  { command: <Code>/mcp</Code>, server: <Code>{SERVER_NAME}</Code> },
+                )}
+              </Typography>
+            </Step>
+
+            <Typography
+              sx={{ fontSize: 12, color: theme.palette.text.tertiary }}
+              data-vw-no-translate="true"
+            >
+              {fillNodes(
+                t(
+                  "To administer more than one deployment, repeat this on each and change {server} in both commands to a different name per deployment, for example {test} and {prod}.",
+                ),
+                {
+                  server: <Code>{SERVER_NAME}</Code>,
+                  test: <Code>verifywise-test</Code>,
+                  prod: <Code>verifywise-prod</Code>,
+                },
+              )}
+            </Typography>
+
+            <Stack gap={theme.spacing(4)}>
+              <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
+                {t("Connect from Claude or ChatGPT")}
+              </Typography>
+              <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+                {t(
+                  "Add VerifyWise as a connector with this server URL. You sign in to VerifyWise in the browser, the same way as above; there is no token to paste.",
+                )}
+              </Typography>
+              {!reachableFromInternet && (
+                <Alert
+                  variant="warning"
+                  body={fill(
+                    t(
+                      "Claude and ChatGPT connect from their own servers, so they need a public https address. {origin} is not one: open this page on the deployment's public address to get a URL they can reach.",
+                    ),
+                    { origin: window.location.origin },
+                  )}
+                  isToast={false}
+                  inline
+                />
+              )}
+              <Snippet
+                value={endpoint}
+                copyLabel={t("Copy the server URL")}
+                testId="mcp-server-url"
+              />
+              {CONNECTOR_STEPS.map(({ product, steps }) => (
+                <Stack key={product} gap="2px">
+                  <Typography sx={{ fontSize: 12, fontWeight: 500 }} translate="no">
+                    {product}
+                  </Typography>
+                  <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+                    {t(steps)}
+                  </Typography>
+                </Stack>
+              ))}
+              <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+                {t(
+                  "Either way your browser opens VerifyWise: check the organization and allow the connection. It appears under Connected clients, where you can disconnect it.",
+                )}
+              </Typography>
+            </Stack>
+
+            <Stack gap={theme.spacing(4)}>
+              <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
+                {t("Connect with a token instead")}
+              </Typography>
+              <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+                {t(
+                  "For an MCP client without browser sign-in. This creates an API token for you and puts it into a command already pointed at this deployment. The token is shown only here and only until you leave this tab. Anyone who has the command can do everything those tools allow, as you, so don't share it. Your shell keeps the command in its history, token included.",
+                )}
+              </Typography>
+
+              {error && (
+                <Box sx={{ mb: 2 }}>
+                  <Alert
+                    variant="error"
+                    body={error}
+                    isToast={false}
+                    onClick={() => setError(null)}
+                    inline
+                  />
+                </Box>
+              )}
+
+              <Alert
+                variant="info"
+                body={t(
+                  "Creating a command revokes the token issued to you here last time. Anything set up with the previous command, on this machine or another, stops working immediately.",
                 )}
                 isToast={false}
                 inline
               />
-            )}
-            <Snippet
-              value={endpoint}
-              copyLabel={t("Copy the server URL")}
-              testId="mcp-server-url"
-            />
-            {CONNECTOR_STEPS.map(({ product, steps }) => (
-              <Stack key={product} gap="2px">
-                <Typography sx={{ fontSize: 12, fontWeight: 500 }} translate="no">
-                  {product}
-                </Typography>
-                <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
-                  {t(steps)}
-                </Typography>
-              </Stack>
-            ))}
-            <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
-              {t(
-                "Either way your browser opens VerifyWise: check the organization and allow the connection. It appears under Connected clients, where you can disconnect it.",
-              )}
-            </Typography>
-          </Stack>
-
-          <Stack gap={theme.spacing(4)}>
-            <Typography sx={{ fontSize: 13, fontWeight: 500 }}>
-              {t("Connect with a token instead")}
-            </Typography>
-            <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
-              {t(
-                "For an MCP client without browser sign-in. This creates an API token for you and puts it into a command already pointed at this deployment. The token is shown only here and only until you leave this tab. Anyone who has the command can do everything those tools allow, as you, so don't share it. Your shell keeps the command in its history, token included.",
-              )}
-            </Typography>
-
-            {error && (
-              <Box sx={{ mb: 2 }}>
-                <Alert
-                  variant="error"
-                  body={error}
-                  isToast={false}
-                  onClick={() => setError(null)}
-                  inline
+              <Box sx={{ maxWidth: 200 }}>
+                <Select
+                  id="mcp-token-expiry"
+                  label={t("Token expires in")}
+                  value={expiryDays}
+                  items={EXPIRY_DAYS.map((days) => ({
+                    _id: days,
+                    name: fill(t(pluralKey(lang, days, "{count} day", "{count} days")), {
+                      count: days,
+                    }),
+                  }))}
+                  onChange={(e) => setExpiryDays(Number(e.target.value))}
+                  disabled={Boolean(disabledReason)}
                 />
               </Box>
-            )}
-
-            <Alert
-              variant="info"
-              body={t(
-                "Creating a command revokes the token issued to you here last time. Anything set up with the previous command, on this machine or another, stops working immediately.",
-              )}
-              isToast={false}
-              inline
-            />
-            <Box sx={{ maxWidth: 200 }}>
-              <Select
-                id="mcp-token-expiry"
-                label={t("Token expires in")}
-                value={expiryDays}
-                items={EXPIRY_DAYS.map((days) => ({
-                  _id: days,
-                  name: fill(t(pluralKey(lang, days, "{count} day", "{count} days")), {
-                    count: days,
-                  }),
-                }))}
-                onChange={(e) => setExpiryDays(Number(e.target.value))}
-                disabled={Boolean(disabledReason)}
-              />
-            </Box>
-            <Box>
-              <CustomizableButton
-                variant="contained"
-                text={isGenerating ? t("Preparing...") : t("Create command")}
-                icon={<KeyIcon size={16} />}
-                onClick={handleGenerate}
-                isDisabled={isGenerating || Boolean(disabledReason)}
-              />
-            </Box>
-            {token ? (
-              <>
-                <Snippet
-                  value={commandFor(token)}
-                  copyLabel={t("Copy the add command")}
-                  testId="mcp-add-command"
+              <Box>
+                <CustomizableButton
+                  variant="contained"
+                  text={isGenerating ? t("Preparing...") : t("Create command")}
+                  icon={<KeyIcon size={16} />}
+                  onClick={handleGenerate}
+                  isDisabled={isGenerating || Boolean(disabledReason)}
                 />
-                <Typography
-                  sx={{ fontSize: 12, color: theme.palette.text.secondary }}
-                  data-vw-no-translate="true"
-                >
-                  {fillNodes(
-                    t(
-                      "Added VerifyWise to Claude Code before? If it says {message}, run this, then the command above again.",
-                    ),
-                    { message: <Code>already exists in user config</Code> },
-                  )}
+              </Box>
+              {token ? (
+                <>
+                  <Snippet
+                    value={commandFor(token)}
+                    copyLabel={t("Copy the add command")}
+                    testId="mcp-add-command"
+                  />
+                  <Typography
+                    sx={{ fontSize: 12, color: theme.palette.text.secondary }}
+                    data-vw-no-translate="true"
+                  >
+                    {fillNodes(
+                      t(
+                        "Added VerifyWise to Claude Code before? If it says {message}, run this, then the command above again.",
+                      ),
+                      { message: <Code>already exists in user config</Code> },
+                    )}
+                  </Typography>
+                  <Snippet
+                    value={removeCommand}
+                    copyLabel={t("Copy the remove command")}
+                    testId="mcp-token-remove-command"
+                  />
+                </>
+              ) : (
+                <Typography sx={{ fontSize: 12, color: theme.palette.text.tertiary }}>
+                  {t("Your command appears here once it is created.")}
                 </Typography>
-                <Snippet
-                  value={removeCommand}
-                  copyLabel={t("Copy the remove command")}
-                  testId="mcp-token-remove-command"
-                />
-              </>
-            ) : (
-              <Typography sx={{ fontSize: 12, color: theme.palette.text.tertiary }}>
-                {t("Your command appears here once it is created.")}
-              </Typography>
-            )}
+              )}
+            </Stack>
+          </Stack>
+
+          <Stack gap={theme.spacing(8)} sx={{ width: { xs: "100%", lg: 380 }, flexShrink: 0 }}>
+            <Panel title={t("Tools it adds")}>
+              {toolsLoading ? (
+                <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+                  {t("Loading the tools…")}
+                </Typography>
+              ) : toolsFailed || !tools ? (
+                <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+                  {t("Couldn't load the tool list. Reload the page to try again.")}
+                </Typography>
+              ) : (
+                <Stack gap="6px">
+                  <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+                    {fill(
+                      t(
+                        pluralKey(
+                          lang,
+                          tools.length,
+                          "{count} tool for your account",
+                          "{count} tools for your account",
+                        ),
+                      ),
+                      { count: tools.length },
+                    )}
+                  </Typography>
+                  {tools.map((tool) => (
+                    <Typography
+                      key={tool.name}
+                      sx={{
+                        fontSize: 12,
+                        fontFamily: fontFamily.mono,
+                        color: theme.palette.text.secondary,
+                      }}
+                    >
+                      {tool.name}
+                    </Typography>
+                  ))}
+                </Stack>
+              )}
+            </Panel>
+
+            <Panel title={t("Connected clients")}>
+              {connectionsLoading ? (
+                <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+                  {t("Loading…")}
+                </Typography>
+              ) : !connections?.length ? (
+                <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+                  {t("No clients signed in yet.")}
+                </Typography>
+              ) : (
+                <Stack gap={theme.spacing(4)}>
+                  {connections.map((connection) => (
+                    <Stack
+                      key={connection.id}
+                      direction="row"
+                      alignItems="center"
+                      justifyContent="space-between"
+                      gap={theme.spacing(4)}
+                    >
+                      <Stack sx={{ minWidth: 0 }}>
+                        <Typography sx={{ fontSize: 12, fontWeight: 500 }}>
+                          {connection.client_name || t("MCP client")}
+                        </Typography>
+                        <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
+                          {fill(
+                            t(
+                              connection.last_used_at
+                                ? "{organization} · signed in {signedIn} · last used {lastUsed}"
+                                : "{organization} · signed in {signedIn}",
+                            ),
+                            {
+                              organization: connection.organization_name ?? t("No organization"),
+                              signedIn: formatRelativeDate(
+                                connection.created_at,
+                                lang,
+                                t("Unknown"),
+                              ),
+                              lastUsed: connection.last_used_at
+                                ? formatRelativeDate(connection.last_used_at, lang, t("Unknown"))
+                                : "",
+                            },
+                          )}
+                        </Typography>
+                      </Stack>
+                      <CustomizableButton
+                        variant="outlined"
+                        size="small"
+                        text={t("Disconnect")}
+                        onClick={() => revokeConnection.mutate(connection.id)}
+                        isDisabled={revokeConnection.isPending}
+                      />
+                    </Stack>
+                  ))}
+                </Stack>
+              )}
+            </Panel>
           </Stack>
         </Stack>
-
-        <Stack gap={theme.spacing(8)} sx={{ width: { xs: "100%", lg: 380 }, flexShrink: 0 }}>
-          <Panel title={t("Tools it adds")}>
-            {toolsLoading ? (
-              <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
-                {t("Loading the tools…")}
-              </Typography>
-            ) : toolsFailed || !tools ? (
-              <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
-                {t("Couldn't load the tool list. Reload the page to try again.")}
-              </Typography>
-            ) : (
-              <Stack gap="6px">
-                <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
-                  {fill(
-                    t(
-                      pluralKey(
-                        lang,
-                        tools.length,
-                        "{count} tool for your account",
-                        "{count} tools for your account",
-                      ),
-                    ),
-                    { count: tools.length },
-                  )}
-                </Typography>
-                {tools.map((tool) => (
-                  <Typography
-                    key={tool.name}
-                    sx={{
-                      fontSize: 12,
-                      fontFamily: fontFamily.mono,
-                      color: theme.palette.text.secondary,
-                    }}
-                  >
-                    {tool.name}
-                  </Typography>
-                ))}
-              </Stack>
-            )}
-          </Panel>
-
-          <Panel title={t("Connected clients")}>
-            {connectionsLoading ? (
-              <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
-                {t("Loading…")}
-              </Typography>
-            ) : !connections?.length ? (
-              <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
-                {t("No clients signed in yet.")}
-              </Typography>
-            ) : (
-              <Stack gap={theme.spacing(4)}>
-                {connections.map((connection) => (
-                  <Stack
-                    key={connection.id}
-                    direction="row"
-                    alignItems="center"
-                    justifyContent="space-between"
-                    gap={theme.spacing(4)}
-                  >
-                    <Stack sx={{ minWidth: 0 }}>
-                      <Typography sx={{ fontSize: 12, fontWeight: 500 }}>
-                        {connection.client_name || t("MCP client")}
-                      </Typography>
-                      <Typography sx={{ fontSize: 12, color: theme.palette.text.secondary }}>
-                        {fill(
-                          t(
-                            connection.last_used_at
-                              ? "{organization} · signed in {signedIn} · last used {lastUsed}"
-                              : "{organization} · signed in {signedIn}",
-                          ),
-                          {
-                            organization: connection.organization_name ?? t("No organization"),
-                            signedIn: formatRelativeDate(connection.created_at, lang, t("Unknown")),
-                            lastUsed: connection.last_used_at
-                              ? formatRelativeDate(connection.last_used_at, lang, t("Unknown"))
-                              : "",
-                          },
-                        )}
-                      </Typography>
-                    </Stack>
-                    <CustomizableButton
-                      variant="outlined"
-                      size="small"
-                      text={t("Disconnect")}
-                      onClick={() => revokeConnection.mutate(connection.id)}
-                      isDisabled={revokeConnection.isPending}
-                    />
-                  </Stack>
-                ))}
-              </Stack>
-            )}
-          </Panel>
-        </Stack>
-      </Stack>
-
-      <McpCallLog scope={callLogScope} />
+      )}
     </Stack>
   );
 };

@@ -4,8 +4,12 @@ import {
   confirmCopilotUsageNotice,
   disconnectCopilotUsage,
   getCopilotUsage,
+  getCopilotUsageAppRegistration,
+  removeCopilotUsageAppRegistration,
+  saveCopilotUsageAppRegistration,
   saveCopilotUsageSettings,
   saveCopilotUsageTeams,
+  type CopilotUsageAppRegistration,
   type CopilotUsageConnection,
   type CopilotUsageOverview,
 } from "../repository/copilotUsage.repository";
@@ -77,3 +81,42 @@ export const useDisconnectCopilotUsage = () =>
     connection,
     teams: [],
   }));
+
+/**
+ * The Microsoft app registration, as its own cached answer: it is under the overview's key, so
+ * a refresh of the overview reads it again too. Needs extension.admin.
+ */
+export function useCopilotUsageAppRegistration() {
+  const { organizationId } = useAuth();
+  return useQuery({
+    queryKey: [...COPILOT_USAGE_QUERY_KEY, organizationId, "app-registration"],
+    queryFn: getCopilotUsageAppRegistration,
+  });
+}
+
+/** The server answers with the registration as it is now; a refusal reads it again. */
+function useAppRegistrationWrite<Input>(
+  write: (input: Input) => Promise<CopilotUsageAppRegistration>,
+) {
+  const queryClient = useQueryClient();
+  const { organizationId } = useAuth();
+  const overviewKey = [...COPILOT_USAGE_QUERY_KEY, organizationId];
+  const queryKey = [...overviewKey, "app-registration"];
+  return useMutation({
+    mutationFn: write,
+    onSuccess: async (registration) => {
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, registration);
+      void queryClient.invalidateQueries({ queryKey: overviewKey, exact: true });
+    },
+    // A refusal may mean the connection changed elsewhere: read both again.
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: overviewKey });
+    },
+  });
+}
+
+export const useSaveCopilotUsageAppRegistration = () =>
+  useAppRegistrationWrite(saveCopilotUsageAppRegistration);
+export const useRemoveCopilotUsageAppRegistration = () =>
+  useAppRegistrationWrite<void>(removeCopilotUsageAppRegistration);

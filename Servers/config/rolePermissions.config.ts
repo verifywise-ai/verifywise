@@ -21,7 +21,8 @@ export interface PermissionMeta {
   description: string;
   /**
    * The exact role-name allowlist this permission replaces. Used only by the
-   * parity test to prove the built-in matrix equals the old behavior.
+   * parity test to prove the built-in matrix equals the old behavior. Empty
+   * only for the keys in CUSTOM_ROLE_ONLY_PERMISSIONS.
    */
   legacyRoles: readonly string[];
 }
@@ -35,6 +36,10 @@ const SUPER = ["Admin", "SuperAdmin"] as const;
 const AUDIT = ["Admin", "Editor", "Auditor"] as const;
 /** Admins plus Reviewers, who sign off without editing (incident approval). */
 const APPROVER = ["Admin", "Reviewer"] as const;
+/** Admins plus Auditors, who read what is hidden from other roles. */
+const AUDITOR = ["Admin", "Auditor"] as const;
+/** No built-in role, not even Admin: see CUSTOM_ROLE_ONLY_PERMISSIONS. */
+const CUSTOM_ONLY = [] as const;
 
 export const ROLE_PERMISSIONS = {
   // ── Admin tier (was authorize(["Admin"])) ────────────────────────────────
@@ -248,7 +253,7 @@ export const ROLE_PERMISSIONS = {
   "vendor.edit": {
     module: "Vendors",
     description:
-      "Create, update and delete vendors and vendor risks; start vendor research and accept or dismiss its findings",
+      "Create, update and delete vendors and vendor risks; start vendor research and accept or dismiss its findings; track AI Trust Index apps",
     legacyRoles: EDITOR,
   },
   "model.edit": {
@@ -417,7 +422,8 @@ export const ROLE_PERMISSIONS = {
   },
   "framework.edit": {
     module: "Frameworks",
-    description: "Edit framework controls and answers, and add or remove frameworks",
+    description:
+      "Edit framework controls and answers, add or remove frameworks, and calculate readiness",
     legacyRoles: EDITOR,
   },
   "framework.audit": {
@@ -453,11 +459,44 @@ export const ROLE_PERMISSIONS = {
     description: "Approve or reject AI incidents",
     legacyRoles: APPROVER,
   },
+
+  // ── Agent skills (2026-12) ───────────────────────────────────────────────
+  // New keys, no legacy allowlist. Approving, retiring and changing the owner
+  // of a skill use agentDiscovery.admin.
+  "agentSkill.write": {
+    module: "Agent skills",
+    description: "Create agent skills, and edit and submit the ones you own or created",
+    legacyRoles: EDITOR,
+  },
+  "agentSkill.audit": {
+    module: "Agent skills",
+    description: "View every agent skill's drafts, reviews and change history",
+    legacyRoles: AUDITOR,
+  },
+
+  // ── Original AI Gateway prompts (2026-12) ────────────────────────────────
+  // New key, no legacy allowlist, and no built-in role holds it.
+  "gatewayRawPrompts.read": {
+    module: "AI Gateway",
+    description: "Read original AI Gateway prompts",
+    legacyRoles: CUSTOM_ONLY,
+  },
 } satisfies Record<string, PermissionMeta>;
 
 export type PermissionKey = keyof typeof ROLE_PERMISSIONS;
 
 export const ALL_PERMISSION_KEYS = Object.keys(ROLE_PERMISSIONS) as PermissionKey[];
+
+/**
+ * Permissions no built-in role holds, not even Admin: only a custom role can be
+ * given one. Giving one to a role or taking it away is written to the audit
+ * ledger (utils/rolePermissionAudit.utils.ts), so every write to
+ * `role_permissions` has to go through replaceRolePermissionsQuery or
+ * deleteRolePermissionsForRoleQuery, and no migration may grant one.
+ */
+export const CUSTOM_ROLE_ONLY_PERMISSIONS: ReadonlySet<PermissionKey> = new Set<PermissionKey>([
+  "gatewayRawPrompts.read",
+]);
 
 /** Permissions granted to each built-in role — mirrors the legacy allowlists. */
 function buildBuiltinMatrix(): Record<string, ReadonlySet<PermissionKey>> {

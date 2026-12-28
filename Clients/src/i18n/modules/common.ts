@@ -747,6 +747,10 @@ export const de: Record<string, string> = {
   "Create new LLM key": "Neuen LLM-Schlüssel erstellen",
   "Create treatment plans": "Behandlungspläne erstellen",
   "Delete account": "Konto löschen",
+  "Personal details": "Persönliche Daten",
+  "Change password": "Passwort ändern",
+  "Note that deleting your account will remove all data from our system. This is permanent and non-recoverable.":
+    "Beachten Sie, dass beim Löschen Ihres Kontos alle Daten aus unserem System entfernt werden. Dies ist dauerhaft und kann nicht rückgängig gemacht werden.",
   "Delete API key": "API-Schlüssel löschen",
   "Delete chat": "Chat löschen",
   "Delete demo data": "Demodaten löschen",
@@ -1334,6 +1338,8 @@ export const de: Record<string, string> = {
   "Select approval status": "Genehmigungsstatus auswählen",
   "Select approver": "Genehmiger auswählen",
   "Select approvers": "Genehmiger auswählen",
+  "The task creator or an admin can change the locked fields.":
+    "Die gesperrten Felder können vom Ersteller der Aufgabe oder einem Administrator geändert werden.",
   "Select assignees": "Zugewiesene auswählen",
   "Select auth type": "Authentifizierungstyp auswählen",
   "Select business criticality": "Geschäftskritikalität auswählen",
@@ -2357,8 +2363,6 @@ export const de: Record<string, string> = {
   'What happens when the guardrail scanner itself fails. "Fail-closed" blocks all requests for safety. "Fail-open" allows requests through.':
     'Was passiert, wenn der Guardrail-Scanner selbst fehlschlägt. "Fail-closed" blockiert alle Anfragen aus Sicherheitsgründen. "Fail-open" lässt Anfragen durch.',
   "What's new": "Was ist neu",
-  "When enabled, full request prompts and LLM responses are stored in the spend logs. Disabled by default for privacy. Bodies are truncated to 2,048 characters.":
-    "Wenn aktiviert, werden vollständige Anfrage-Prompts und LLM-Antworten in den Ausgabenprotokollen gespeichert. Aus Datenschutzgründen standardmäßig deaktiviert. Inhalte werden auf 2.048 Zeichen gekürzt.",
   "Why VerifyWise?": "Warum VerifyWise?",
   "Withdraw": "Zurückziehen",
   "Word (.docx)": "Word (.docx)",
@@ -4493,8 +4497,10 @@ export const de: Record<string, string> = {
   "No records are old enough to delete yet. From now on, records older than {period} will be deleted permanently. Deleted records cannot be restored.":
     "Es sind noch keine Datensätze alt genug zum Löschen. Ab jetzt werden Datensätze, die älter als {period} sind, dauerhaft gelöscht. Gelöschte Datensätze können nicht wiederhergestellt werden.",
   "Export CSV first": "Zuerst CSV exportieren",
-  "Guardrail logs older than {guardrailDays} days and spend logs older than {spendDays} days will be deleted permanently every day. Deleted logs cannot be restored.":
-    "Guardrail-Protokolle, die älter als {guardrailDays} Tage sind, und Kostenprotokolle, die älter als {spendDays} Tage sind, werden täglich dauerhaft gelöscht. Gelöschte Protokolle können nicht wiederhergestellt werden.",
+  "{count} day": "{count} Tag",
+  "{count} days": "{count} Tage",
+  "Guardrail logs older than {guardrailPeriod} and spend logs older than {spendPeriod} will be deleted permanently every day. Deleted logs cannot be restored.":
+    "Guardrail-Protokolle, die älter als {guardrailPeriod} sind, und Ausgabenprotokolle, die älter als {spendPeriod} sind, werden täglich dauerhaft gelöscht. Gelöschte Protokolle können nicht wiederhergestellt werden.",
   "No evidence": "Keine Nachweise",
   "Adequate evidence": "Ausreichende Nachweise",
   "Low-quality evidence": "Nachweise von geringer Qualität",
@@ -4602,6 +4608,8 @@ export const de: Record<string, string> = {
     "Lieferantenrecherche, Framework-Anforderungen in Berichten und Freigaben für Anwendungsfälle",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "Die EU-KI-Verordnung für die Organisation, Saudi NAII und MCP-Anmeldung",
+  "Tool roles for agents, a skill registry and audit logs in your own storage":
+    "Tool-Rollen für Agenten, ein Skill-Register und Audit-Protokolle in Ihrem eigenen Speicher",
   "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
     "Zwei-Faktor-Authentifizierung, Prüfung der Copilot-Nutzung und Ausgabenlimits im AI Gateway",
   "OpenID Connect sign-in, use case templates and evidence suggestions":
@@ -5596,6 +5604,10 @@ export const fr: Record<string, string> = {
   "Create new LLM key": "Créer une nouvelle clé LLM",
   "Create treatment plans": "Créer des plans de traitement",
   "Delete account": "Supprimer le compte",
+  "Personal details": "Informations personnelles",
+  "Change password": "Changer le mot de passe",
+  "Note that deleting your account will remove all data from our system. This is permanent and non-recoverable.":
+    "Notez que la suppression de votre compte efface toutes vos données de notre système. Cette action est définitive et irréversible.",
   "Delete API key": "Supprimer la clé API",
   "Delete chat": "Supprimer le chat",
   "Delete demo data": "Supprimer les données de démonstration",
@@ -6184,6 +6196,8 @@ export const fr: Record<string, string> = {
   "Select approval status": "Sélectionner le statut d'approbation",
   "Select approver": "Sélectionner l'approbateur",
   "Select approvers": "Sélectionner les approbateurs",
+  "The task creator or an admin can change the locked fields.":
+    "Les champs verrouillés peuvent être modifiés par le créateur de la tâche ou un administrateur.",
   "Select assignees": "Sélectionner les assignés",
   "Select auth type": "Sélectionner le type d'authentification",
   "Select business criticality": "Sélectionner la criticité métier",
@@ -7209,8 +7223,6 @@ export const fr: Record<string, string> = {
   'What happens when the guardrail scanner itself fails. "Fail-closed" blocks all requests for safety. "Fail-open" allows requests through.':
     'Ce qui se passe lorsque le scanner de garde-fou lui-même échoue. "Fail-closed" bloque toutes les requêtes par sécurité. "Fail-open" laisse passer les requêtes.',
   "What's new": "Quoi de neuf",
-  "When enabled, full request prompts and LLM responses are stored in the spend logs. Disabled by default for privacy. Bodies are truncated to 2,048 characters.":
-    "Lorsqu'activé, les invites de requête complètes et les réponses LLM sont stockées dans les journaux de dépenses. Désactivé par défaut pour la confidentialité. Les corps sont tronqués à 2 048 caractères.",
   "Why VerifyWise?": "Pourquoi VerifyWise ?",
   "Withdraw": "Retirer",
   "Word (.docx)": "Word (.docx)",
@@ -9343,8 +9355,10 @@ export const fr: Record<string, string> = {
   "No records are old enough to delete yet. From now on, records older than {period} will be deleted permanently. Deleted records cannot be restored.":
     "Aucun enregistrement n'est encore assez ancien pour être supprimé. Désormais, les enregistrements de plus de {period} seront supprimés définitivement. Les enregistrements supprimés ne peuvent pas être restaurés.",
   "Export CSV first": "Exporter d'abord en CSV",
-  "Guardrail logs older than {guardrailDays} days and spend logs older than {spendDays} days will be deleted permanently every day. Deleted logs cannot be restored.":
-    "Les journaux des garde-fous de plus de {guardrailDays} jours et les journaux de dépenses de plus de {spendDays} jours seront supprimés définitivement chaque jour. Les journaux supprimés ne peuvent pas être restaurés.",
+  "{count} day": "{count} jour",
+  "{count} days": "{count} jours",
+  "Guardrail logs older than {guardrailPeriod} and spend logs older than {spendPeriod} will be deleted permanently every day. Deleted logs cannot be restored.":
+    "Les journaux des garde-fous de plus de {guardrailPeriod} et les journaux de dépenses de plus de {spendPeriod} seront supprimés définitivement chaque jour. Les journaux supprimés ne peuvent pas être restaurés.",
   "No evidence": "Aucune preuve",
   "Adequate evidence": "Preuves suffisantes",
   "Low-quality evidence": "Preuves de faible qualité",
@@ -9449,6 +9463,8 @@ export const fr: Record<string, string> = {
     "Recherche sur les fournisseurs, exigences des référentiels dans les rapports et approbation des cas d'usage",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "L'AI Act de l'UE pour l'organisation, le NAII saoudien et la connexion MCP",
+  "Tool roles for agents, a skill registry and audit logs in your own storage":
+    "Rôles d'outils pour les agents, registre de skills et journaux d'audit dans votre propre stockage",
   "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
     "Authentification à deux facteurs, contrôle de l'utilisation de Copilot et plafonds de dépenses dans l'AI Gateway",
   "OpenID Connect sign-in, use case templates and evidence suggestions":
@@ -10445,6 +10461,10 @@ export const es: Record<string, string> = {
   "Create new LLM key": "Crear nueva clave de LLM",
   "Create treatment plans": "Crear planes de tratamiento",
   "Delete account": "Eliminar cuenta",
+  "Personal details": "Datos personales",
+  "Change password": "Cambiar contraseña",
+  "Note that deleting your account will remove all data from our system. This is permanent and non-recoverable.":
+    "Tenga en cuenta que eliminar su cuenta borrará todos sus datos de nuestro sistema. Esto es permanente y no se puede recuperar.",
   "Delete API key": "Eliminar clave de API",
   "Delete chat": "Eliminar chat",
   "Delete demo data": "Eliminar datos de demostración",
@@ -11031,6 +11051,8 @@ export const es: Record<string, string> = {
   "Select approval status": "Selecciona el estado de aprobación",
   "Select approver": "Selecciona un aprobador",
   "Select approvers": "Selecciona aprobadores",
+  "The task creator or an admin can change the locked fields.":
+    "Los campos bloqueados puede cambiarlos el creador de la tarea o un administrador.",
   "Select assignees": "Selecciona asignados",
   "Select auth type": "Selecciona el tipo de autenticación",
   "Select business criticality": "Selecciona la criticidad para el negocio",
@@ -12054,8 +12076,6 @@ export const es: Record<string, string> = {
   'What happens when the guardrail scanner itself fails. "Fail-closed" blocks all requests for safety. "Fail-open" allows requests through.':
     'Qué ocurre cuando el propio escáner de barreras de protección falla. "Fallo cerrado" bloquea todas las solicitudes por seguridad. "Fallo abierto" permite que las solicitudes pasen.',
   "What's new": "Novedades",
-  "When enabled, full request prompts and LLM responses are stored in the spend logs. Disabled by default for privacy. Bodies are truncated to 2,048 characters.":
-    "Cuando está activado, los prompts completos de las solicitudes y las respuestas del LLM se almacenan en los registros de gasto. Desactivado de forma predeterminada por privacidad. Los cuerpos se truncan a 2048 caracteres.",
   "Why VerifyWise?": "¿Por qué VerifyWise?",
   "Withdraw": "Retirar",
   "Word (.docx)": "Word (.docx)",
@@ -14189,8 +14209,10 @@ export const es: Record<string, string> = {
   "No records are old enough to delete yet. From now on, records older than {period} will be deleted permanently. Deleted records cannot be restored.":
     "Ningún registro es lo bastante antiguo para eliminarse todavía. A partir de ahora, los registros con más de {period} se eliminarán de forma permanente. Los registros eliminados no se pueden restaurar.",
   "Export CSV first": "Exportar CSV primero",
-  "Guardrail logs older than {guardrailDays} days and spend logs older than {spendDays} days will be deleted permanently every day. Deleted logs cannot be restored.":
-    "Los registros de guardrails con más de {guardrailDays} días y los registros de gasto con más de {spendDays} días se eliminarán de forma permanente cada día. Los registros eliminados no se pueden restaurar.",
+  "{count} day": "{count} día",
+  "{count} days": "{count} días",
+  "Guardrail logs older than {guardrailPeriod} and spend logs older than {spendPeriod} will be deleted permanently every day. Deleted logs cannot be restored.":
+    "Los registros de las barreras de protección con más de {guardrailPeriod} y los registros de gasto con más de {spendPeriod} se eliminarán de forma permanente cada día. Los registros eliminados no se pueden restaurar.",
   "No evidence": "Sin evidencia",
   "Adequate evidence": "Evidencia suficiente",
   "Low-quality evidence": "Evidencia de baja calidad",
@@ -14298,6 +14320,8 @@ export const es: Record<string, string> = {
     "Investigación de proveedores, requisitos de marcos en los informes y aprobación de casos de uso",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "La Ley de IA de la UE para la organización, el NAII saudí y el inicio de sesión de MCP",
+  "Tool roles for agents, a skill registry and audit logs in your own storage":
+    "Roles de herramientas para agentes, un registro de skills y registros de auditoría en su propio almacenamiento",
   "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
     "Autenticación de dos factores, control del uso de Copilot y límites de gasto en el AI Gateway",
   "OpenID Connect sign-in, use case templates and evidence suggestions":

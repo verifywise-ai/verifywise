@@ -32,7 +32,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "agent_create_share_link",
       description:
-        "Create a new share link for a specific entity. This generates a unique URL that can be shared with external users. Requires user confirmation before executing.",
+        "Create a new share link for a specific entity, which external users can open without signing in. The address is not returned here: fetch_share_links gives it to the link's creator and Admins. Requires user confirmation before executing.",
       parameters: {
         type: "object",
         properties: {
@@ -50,11 +50,6 @@ export const toolsDefinition: any[] = [
             description:
               "Optional expiration date in ISO 8601 format. If not provided, the link does not expire.",
           },
-          permissions: {
-            type: "string",
-            enum: ["read", "comment"],
-            description: "Optional permission level for the share link. Default is 'read'.",
-          },
         },
         required: ["entity_type", "entity_id"],
       },
@@ -65,7 +60,7 @@ export const toolsDefinition: any[] = [
     function: {
       name: "agent_revoke_share_link",
       description:
-        "Revoke an existing share link, making it permanently inaccessible. This is a destructive action. Requires user confirmation before executing.",
+        "Turn off an existing share link so it can no longer be opened. Only the link's creator and Admins can. Requires user confirmation before executing.",
       parameters: {
         type: "object",
         properties: {

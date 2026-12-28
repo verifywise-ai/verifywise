@@ -11,6 +11,8 @@
 ansible/secrets.yml
 *.key
 *.pem
+# Test-only certificates and keys for the Copilot usage credentials tests.
+!Servers/extensions/copilot-usage/__tests__/fixtures/test-*.pem
 *.cert
 *.p12
 *.pfx

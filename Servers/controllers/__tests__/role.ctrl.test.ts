@@ -229,6 +229,14 @@ describe("role.ctrl", () => {
       expect(res.status).toHaveBeenCalledWith(400);
     });
 
+    it("should return 400 for a built-in name sent as an array", async () => {
+      const req = createReq({ body: { name: ["SuperAdmin"], description: "Copy" } });
+      const res = createRes();
+      await createRole(req, res);
+      expect(mockCreate).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(400);
+    });
+
     it("should return 400 when a role with the name already exists in the org", async () => {
       mockRoleModel.createRole.mockResolvedValue({
         name: "AI Engineer",
@@ -344,14 +352,18 @@ describe("role.ctrl", () => {
       expect(res.status).toHaveBeenCalledWith(400);
     });
 
-    it("should return 400 when renaming to a built-in role name", async () => {
-      mockGetById.mockResolvedValue(customRole);
-      const req = createReq({ params: { id: "1" }, body: { name: "Admin" } });
-      const res = createRes();
-      await updateRoleById(req, res);
-      expect(mockUpdate).not.toHaveBeenCalled();
-      expect(res.status).toHaveBeenCalledWith(400);
-    });
+    it.each([["Admin"], [["SuperAdmin"]]])(
+      "should return 400 when renaming to the built-in role name %j",
+      async (name) => {
+        mockGetById.mockResolvedValue(customRole);
+        mockGetByName.mockResolvedValue(null);
+        const req = createReq({ params: { id: "1" }, body: { name } });
+        const res = createRes();
+        await updateRoleById(req, res);
+        expect(mockUpdate).not.toHaveBeenCalled();
+        expect(res.status).toHaveBeenCalledWith(400);
+      },
+    );
 
     it("should roll back and return 404 when the update matches no row", async () => {
       mockGetById.mockResolvedValue(customRole);

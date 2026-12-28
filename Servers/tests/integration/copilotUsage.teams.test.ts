@@ -8,7 +8,7 @@
 const mockMembers = jest.fn();
 jest.mock("../../extensions/copilot-usage/graphClient", () => ({
   ...jest.requireActual("../../extensions/copilot-usage/graphClient"),
-  createGraphClient: (tenantId: string) => ({
+  createGraphClient: (_orgId: number, tenantId: string) => ({
     getGroupMembers: (groupId: string) => mockMembers(tenantId, groupId),
   }),
 }));

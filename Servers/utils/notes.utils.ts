@@ -240,14 +240,10 @@ export async function updateNoteContentQuery(
 
     // Fetch the complete updated note with author information
     const updatedNote = await getNoteByIdQuery(noteId, organizationId);
-    if (updatedNote) {
-      return updatedNote;
+    if (!updatedNote) {
+      throw new Error(`Note with ID ${noteId} not found`);
     }
-
-    // Fallback: return note with updated fields if fetch fails
-    note.is_edited = true;
-    note.updated_at = updatedAt;
-    return note;
+    return updatedNote;
   } catch (error) {
     throw new Error(`Failed to update note: ${(error as Error).message}`);
   }

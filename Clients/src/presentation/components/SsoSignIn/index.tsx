@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useDispatch } from "react-redux";
 import { useNavigate } from "react-router";
-import { setExpiration } from "../../../application/redux/auth/authSlice";
+import { setExpiration, type SessionClaims } from "../../../application/redux/auth/authSlice";
 import { startSession } from "../../../application/utils/clearSession";
+import { getAuthSession } from "../../../application/repository/auth.repository";
 import { takeMcpAuthorizationReturn } from "../../../application/utils/mcpAuthorizeReturn";
 import {
+  SSO_LAST_ORG_STORAGE_KEY,
   SSO_MESSAGES,
   clearSsoAttempt,
   createCodeChallenge,
@@ -104,7 +106,7 @@ export const SsoSignIn: React.FC<SsoSignInProps> = ({
   useEffect(() => stopWatchingPopup, [stopWatchingPopup]);
 
   useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
+    const handleMessage = async (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
       // Same origin is not enough: any other window or frame of this app
       // could post a result. Only the popup this button opened counts.
@@ -116,9 +118,12 @@ export const SsoSignIn: React.FC<SsoSignInProps> = ({
         clearSsoAttempt(provider);
       }
       if (event.data?.type === successType) {
-        startSession(dispatch, event.data.token);
+        const session: SessionClaims = event.data.session ?? (await getAuthSession());
+        startSession(dispatch, session);
         dispatch(setExpiration(event.data.expirationDate));
         localStorage.setItem("root_version", __APP_VERSION__);
+        // The login page offers this organization's buttons first next time.
+        if (organizationId) localStorage.setItem(SSO_LAST_ORG_STORAGE_KEY, String(organizationId));
         setIsSubmitting(false);
         navigate(takeMcpAuthorizationReturn() ?? "/");
       } else if (event.data?.type === errorType) {
@@ -137,6 +142,7 @@ export const SsoSignIn: React.FC<SsoSignInProps> = ({
     provider,
     successType,
     errorType,
+    organizationId,
   ]);
 
   const handleClick = () => {

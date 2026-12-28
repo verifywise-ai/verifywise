@@ -2,8 +2,10 @@
 Redact credentials from provider error text before it leaves the gateway.
 
 A copy of EvalServer's redact_secrets (EvalServer/src/utils/error_detection.py); the two
-services deploy separately. Keep them in step: AIGateway/tests/test_redaction.py and
-EvalServer's tests use the same cases.
+services deploy separately. The patterns are the same, the structure is not: here they are
+a list of steps (SECRET_STEPS), because the log redaction has to know where a secret was. A
+change to a pattern goes into both, and what they replace has to stay the same:
+AIGateway/tests/test_redaction.py and EvalServer's tests use the same cases.
 """
 
 import re
@@ -28,8 +30,24 @@ _WEAK_LABEL_VALUE = re.compile(
     r"(?i)" + _LABEL_START + r"(key|token)([\"']?\s*[:=]\s*[\"']?)(" + _TOKEN + r"{12,})"
 )
 _PREFIXED_SECRETS = [
+    # A JWT: three to five parts, the first of them a JSON object. GitHub's installation
+    # tokens can be one behind "ghs_<number>_", so this comes before their own pattern.
+    # The lookbehind and the possessive repeats keep the search linear.
+    re.compile(
+        r"(?<![A-Za-z0-9_-])(?:ghs_[0-9]{1,20}_)?eyJ[A-Za-z0-9_-]{10,}+(?:\.[A-Za-z0-9_-]{10,}+){2,4}"
+    ),
     re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{8,}"),
-    re.compile(r"\b(?:hf|gsk|xox[bpas]|ghp|gho|github_pat)_[A-Za-z0-9_]{10,}"),
+    re.compile(r"\b(?:hf|gsk|gh[pousr]|github_pat)_[A-Za-z0-9_]{10,}"),
+    # Slack: xoxb-, xoxp-, xoxe-, also xoxe.xoxp-, and the app token xapp-1-
+    re.compile(r"\b(?:(?:xoxe\.)?xox[abceprs][-_]|xapp-[0-9]-)[A-Za-z0-9_-]{10,}"),
+    # GitLab, whose newer tokens end in a dotted version and checksum
+    re.compile(r"\bglpat-[A-Za-z0-9_-]{16,}(?:\.[0-9a-z]{2}\.[0-9a-z]{7,})?"),
+    # Stripe. sk_test_mode_enabled is a name, not a key.
+    re.compile(r"\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}"),
+    re.compile(r"\bwhsec_[A-Za-z0-9+/]{16,}={0,2}"),
+    # SendGrid: the first part always has 22 characters, which keeps names in code out
+    re.compile(r"\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{16,}"),
+    re.compile(r"\bnpm_[A-Za-z0-9]{30,}"),
     re.compile(r"\bAIza[0-9A-Za-z_-]{10,}"),
     re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
     re.compile(r"\bxai-[A-Za-z0-9]{8,}"),
@@ -49,20 +67,40 @@ def _looks_like_secret(value: str) -> bool:
     )
 
 
+def _value(group: int, only_like_a_secret: bool = False):
+    def span(match: "re.Match[str]") -> "tuple[int, int] | None":
+        if only_like_a_secret and not _looks_like_secret(match[group]):
+            return None
+        return match.span(group)
+
+    return span
+
+
+# In the order they are applied: a pattern, and which part of a match is the secret
+# (None: this match is not one).
+SECRET_STEPS = [
+    (_QUERY_SECRET, lambda match: (match.end(1), match.end())),
+    (_URL_USERINFO, _value(2)),
+    (_STRONG_LABEL_VALUE, _value(3)),
+    (_SCHEME_VALUE, _value(3, only_like_a_secret=True)),
+    (_WEAK_LABEL_VALUE, _value(3, only_like_a_secret=True)),
+    *((pattern, _value(0)) for pattern in _PREFIXED_SECRETS),
+]
+
+
 def redact_secrets(text: str, known_secret: str = "") -> str:
     """Replace credential-looking values, and known_secret itself, with [redacted]."""
     if len(known_secret) >= MIN_LITERAL_KEY_LENGTH:
         text = text.replace(known_secret, "[redacted]")
 
-    def _keep_label(match: "re.Match[str]") -> str:
-        label, sep, value = match.groups()
-        return f"{label}{sep}[redacted]" if _looks_like_secret(value) else match.group(0)
+    for pattern, secret in SECRET_STEPS:
 
-    text = _QUERY_SECRET.sub(lambda m: f"{m.group(1)}[redacted]", text)
-    text = _URL_USERINFO.sub(lambda m: f"{m.group(1)}[redacted]{m.group(3)}", text)
-    text = _STRONG_LABEL_VALUE.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted]", text)
-    text = _SCHEME_VALUE.sub(_keep_label, text)
-    text = _WEAK_LABEL_VALUE.sub(_keep_label, text)
-    for pattern in _PREFIXED_SECRETS:
-        text = pattern.sub("[redacted]", text)
+        def _redacted(match: "re.Match[str]") -> str:
+            span = secret(match)
+            if span is None:
+                return match[0]
+            start, end = span[0] - match.start(), span[1] - match.start()
+            return f"{match[0][:start]}[redacted]{match[0][end:]}"
+
+        text = pattern.sub(_redacted, text)
     return text

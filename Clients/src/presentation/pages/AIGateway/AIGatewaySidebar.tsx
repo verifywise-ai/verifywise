@@ -141,6 +141,12 @@ export default function AIGatewaySidebar({
           icon: <KeyRound size={16} strokeWidth={1.5} />,
         },
         {
+          id: "mcp-tool-roles",
+          label: "Tool roles",
+          value: "mcp/tool-roles",
+          icon: <ShieldCheck size={16} strokeWidth={1.5} />,
+        },
+        {
           id: "mcp-servers",
           label: "MCP servers",
           value: "mcp/servers",

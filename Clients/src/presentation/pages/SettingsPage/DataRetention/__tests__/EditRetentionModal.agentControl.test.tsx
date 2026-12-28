@@ -123,6 +123,41 @@ describe("EditRetentionModal: Agent Control logs", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
   });
 
+  it("saves 0 to keep indefinitely, without confirming, from an own 30", async () => {
+    open(agentRow({ usesDeploymentDefault: false }));
+    expect(
+      screen.getByText("Enter 0 to keep indefinitely. Minimum 7, maximum 3650."),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Keep for (days)"), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(updateGatewayRetention).toHaveBeenCalledWith({ mcp_audit_retention_days: 0 }),
+    );
+    expect(screen.queryByText(/will be deleted permanently/)).not.toBeInTheDocument();
+  });
+
+  it("pre-fills 0 for an organization that keeps its logs indefinitely", () => {
+    open(agentRow({ period: null, automaticDeletion: "no", usesDeploymentDefault: false }));
+    expect(screen.getByLabelText("Keep for (days)")).toHaveValue("0");
+  });
+
+  it("closes without saving when an own 0 is saved again", async () => {
+    const onClose = open(
+      agentRow({ period: null, automaticDeletion: "no", usesDeploymentDefault: false }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(updateGatewayRetention).not.toHaveBeenCalled();
+  });
+
+  it("confirms before going from 0 to a period", async () => {
+    open(agentRow({ period: null, automaticDeletion: "no", usesDeploymentDefault: false }));
+    fireEvent.change(screen.getByLabelText("Keep for (days)"), { target: { value: "30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/will be deleted permanently/)).toBeInTheDocument();
+    expect(updateGatewayRetention).not.toHaveBeenCalled();
+  });
+
   it("closes without saving when nothing changed", async () => {
     const onClose = open(agentRow());
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

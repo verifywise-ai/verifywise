@@ -3,6 +3,11 @@
  * public share link may ever show.
  */
 import type { PermissionKey } from "../config/rolePermissions.config";
+import { requestHasPermission, type PermissionRequest } from "./rolePermissions.utils";
+import { getProjectAccessQuery } from "./project.utils";
+import { seesAllProjects } from "./projectVisibility.utils";
+import { isRiskVisibleQuery, riskViewer } from "./riskVisibility.utils";
+import { isTableViewLink } from "./shareLinkWarnings.utils";
 
 /** Creating or changing a link takes the edit permission of what it shares. */
 const SHARE_PERMISSION: Record<string, PermissionKey> = {
@@ -162,3 +167,31 @@ export function withApproverName(record: Record<string, unknown>): Record<string
   if (typeof name === "string" && name.trim() !== "") out.approver = name;
   return out;
 }
+
+/**
+ * Whether the caller may create or change a link to this resource: the edit
+ * permission of its type and, for a use case or a risk, the caller's access
+ * to that record (a link to the whole list: a role that sees every use case).
+ */
+export const canShareResource = async (
+  caller: PermissionRequest & { userId?: number },
+  resourceType: string,
+  resourceId: number,
+): Promise<boolean> => {
+  const permission = sharePermissionFor(resourceType);
+  if (!permission || !(await requestHasPermission(caller, permission))) return false;
+  // Models, vendors and policies are visible to the whole organization.
+  // Use cases and risks follow their visibility rules: a list link needs a
+  // role that sees every use case, a single record the caller's access.
+  if (resourceType !== "project" && resourceType !== "risk") return true;
+  if (isTableViewLink(resourceId)) return seesAllProjects(caller.role);
+  if (resourceType === "risk") {
+    return isRiskVisibleQuery(resourceId, caller.organizationId!, riskViewer(caller));
+  }
+  const access = await getProjectAccessQuery(
+    resourceId,
+    { userId: caller.userId!, role: caller.role! },
+    caller.organizationId!,
+  );
+  return access === "allowed";
+};

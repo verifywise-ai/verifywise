@@ -10,6 +10,9 @@
  * When the deployment sets LOG_SEAL_ANCHOR_DATABASE_URL, every seal is also
  * copied to a second database and verification compares the two; "copy" says
  * whether that copy is off, working, writable by the gateway, or unreachable.
+ *
+ * "export" is the nightly locked copy in the customer's bucket (Helm
+ * logExport), shown by LockedCopySection.
  */
 import { useCallback, useEffect, useState } from "react";
 import { Box, IconButton, Stack, Tooltip, Typography } from "@mui/material";
@@ -25,8 +28,10 @@ import { fill } from "../../../../i18n/fill";
 import palette from "../../../themes/palette";
 import { sectionTitleSx, useCardSx } from "../shared";
 import MCPTable from "../MCPTable";
+import LockedCopySection, { type LogExportStatus } from "./LockedCopySection";
+import SiemExportSection, { type SiemStatus } from "./SiemExportSection";
 
-export type LogType = "spend" | "guardrail" | "agent_control";
+export type LogType = "spend" | "guardrail" | "agent_control" | "raw_prompt";
 
 export interface LogTypeStatus {
   log_type: LogType;
@@ -83,6 +88,8 @@ export default function LogIntegrity() {
   const formatDate = useFormattedDate();
   const [status, setStatus] = useState<LogTypeStatus[] | null>(null);
   const [copy, setCopy] = useState<CopyStatus>("off");
+  const [exportStatus, setExportStatus] = useState<LogExportStatus | null>(null);
+  const [siemStatus, setSiemStatus] = useState<SiemStatus | null>(null);
   const [hidden, setHidden] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [verifying, setVerifying] = useState(false);
@@ -93,15 +100,21 @@ export default function LogIntegrity() {
     spend: t("Spend logs (prompts and responses)"),
     guardrail: t("Guardrail logs"),
     agent_control: t("Agent Control logs"),
+    raw_prompt: t("Original prompts (encrypted)"),
   };
 
   const load = useCallback(async () => {
     try {
-      const res = await apiServices.get<{ data: LogTypeStatus[]; copy?: CopyStatus }>(
-        "/ai-gateway/log-integrity",
-      );
+      const res = await apiServices.get<{
+        data: LogTypeStatus[];
+        copy?: CopyStatus;
+        export?: LogExportStatus;
+        siem?: SiemStatus;
+      }>("/ai-gateway/log-integrity");
       setStatus(Array.isArray(res.data?.data) ? res.data.data : []);
       setCopy(res.data?.copy ?? "off");
+      setExportStatus(res.data?.export ?? null);
+      setSiemStatus(res.data?.siem ?? null);
       setLoadError("");
     } catch (err: unknown) {
       const code = (err as { response?: { status?: number } })?.response?.status;
@@ -381,6 +394,10 @@ export default function LogIntegrity() {
             />
           )
         )}
+
+        {exportStatus && <LockedCopySection status={exportStatus} labels={labels} />}
+
+        <SiemExportSection status={siemStatus} />
       </Stack>
     </Box>
   );

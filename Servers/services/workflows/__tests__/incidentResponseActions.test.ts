@@ -475,6 +475,7 @@ describe("notifyAdminsOfCriticalIncident (Decision 9a)", () => {
       "Critical incident: INC-99",
       "incident-critical-escalation.mjml",
       {},
+      { organizationId: 42, entityType: "incident", entityId: 99 },
     );
     expect(db.notices.map((n) => n.sent)).toEqual([true, true]);
     expect(outcome).toEqual({ notified: [9, 10], alreadyNotified: [], inFlight: [], failed: [] });

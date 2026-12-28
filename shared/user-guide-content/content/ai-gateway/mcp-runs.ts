@@ -29,8 +29,8 @@ export const mcpRunsContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Tool calls', text: 'The native tool-call hook uses the agent session id it already sends as the run id automatically.' },
-        { bold: 'Model calls', text: 'The agent sends the run id on its model requests via the `x-vw-agent-run-id` header. The aliases `x-session-id` and `helicone-session-id` are also accepted, so agents already instrumented for other tools can correlate with little or no change.' },
+        { bold: 'Tool calls', text: 'The native tool-call hook uses the agent session id it already sends as the run id automatically. Calls to MCP tools through the gateway use the MCP session id, unless the agent sends the run id in the `x-vw-agent-run-id` header or one of its aliases.' },
+        { bold: 'Model calls', text: 'The agent sends the run id on its model requests via the `x-vw-agent-run-id` header. The aliases `x-session-id`, `helicone-session-id` and `x-litellm-session-id` are also accepted, so agents already instrumented for other tools can correlate with little or no change. Claude Code sends its session id by itself (`x-claude-code-session-id`).' },
       ],
     },
     {
@@ -89,7 +89,18 @@ export const mcpRunsContent: ArticleContent = {
       items: [
         { bold: 'Model call', text: 'Shows the prompt sent and the response received, plus the model used and timing. Only Admins see the prompt and response, because they can hold personal or confidential data; other roles see a note in their place.' },
         { bold: 'Tool call', text: 'Shows the tool name and its arguments. Open the call in Activity to see its result summary.' },
+        { bold: 'Agent call', text: 'A tool call that hands work to another agent. Shows the message to that agent and its answer. A long answer is cut, and the run says so. The answer of an agent that works in the background is not in the log.' },
       ],
+    },
+    {
+      type: 'paragraph',
+      text: 'When the client says which agent made a call, the entry shows it, for example "Made by planner > researcher". The names come from the client, so use them to follow a run and not as proof of identity. An entry without this line was made by the main agent, or by a client that does not send agent names. See [[Connect your agent]](developers/connect-your-agent) and [[Connect Python agents]](developers/connect-python-agents) for the setup.',
+    },
+    {
+      type: 'callout',
+      variant: 'info',
+      title: 'What is not covered',
+      text: 'VerifyWise logs calls between agents that go through the hook script, the Python package or the hook API. It does not proxy the Agent2Agent (A2A) protocol, and there are no rules yet about which agent may call which.',
     },
     {
       type: 'heading',
@@ -105,6 +116,7 @@ export const mcpRunsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { text: 'When the flags are on, the stored prompt is the post-guardrail version, with masked entities still masked. The stored response is the model\'s output as returned; guardrails do not scan responses.' },
+        { text: 'When the [[store of original prompts]](ai-gateway/settings) is on, the prompt shown in a run is redacted automatically, which can miss things. Originals are not opened from a run. Open them on the [[Logs]](ai-gateway/logs) page.' },
         { text: 'When the flags are off, model entries show "(no content captured)" instead of content. The run, its counts, timing and tool activity are still recorded.' },
       ],
     },

@@ -24,6 +24,17 @@ def _quotas_off_unless_a_test_turns_them_on(monkeypatch):
     monkeypatch.setattr(settings, "ai_gateway_default_quota_tier", "")
 
 
+@pytest.fixture(autouse=True)
+def _no_redaction_worker_at_startup(monkeypatch):
+    """The app and the settings route start a process that loads a language model.
+    Tests of that process start it themselves."""
+    from unittest.mock import AsyncMock
+
+    from services import log_redaction
+
+    monkeypatch.setattr(log_redaction, "ensure_started", AsyncMock())
+
+
 class FakeResult:
     """Mimics sqlalchemy.Result: .mappings() returns self, then fetchone/fetchall."""
 
@@ -146,15 +157,21 @@ class FakeRedis:
     def pipeline(self):
         return FakeRedisPipeline(self._store)
 
+    async def zrem(self, key, member):
+        # The pipeline adds "#n" to a member
+        members = self._store.get(key, {})
+        for stored in [m for m in members if m.rsplit("#", 1)[0] == member]:
+            del members[stored]
+
     def window_count(self, key):
         return len(self._store.get(key, {}))
 
 
 @pytest.fixture
 def fake_request():
-    """Minimal stand-in for fastapi.Request (headers only)."""
+    """Minimal stand-in for fastapi.Request (headers and state)."""
 
     def _make(headers=None):
-        return SimpleNamespace(headers=headers or {})
+        return SimpleNamespace(headers=headers or {}, state=SimpleNamespace())
 
     return _make

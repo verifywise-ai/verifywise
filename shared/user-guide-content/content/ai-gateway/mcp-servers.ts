@@ -31,7 +31,8 @@ export const mcpServersContent: ArticleContent = {
       items: [
         { bold: 'Name', text: 'The display name you gave the server.' },
         { bold: 'Health', text: 'A color-coded chip: green for "Healthy", red for "Unhealthy" or blue for "Unknown".' },
-        { bold: 'Tools', text: 'How many of this server\'s tools are currently available, linking to them. Tools the server no longer offers aren\'t counted.' },
+        { bold: 'Tools', text: 'How many tools the server offers, linking to them. Tools the server no longer offers aren\'t counted. New and changed tools show as a link such as "2 to review". Under the count you see "Tools checked" with the time of the last successful check, or "Never checked". "Run Discover tools to approve this server\'s tools" means no tool has been approved yet.' },
+        { bold: 'Alert only', text: 'A label on servers where a changed tool keeps running until you review it.' },
         { bold: 'Endpoint', text: 'The server\'s address, with the auth type ("no auth", "bearer", "api_key", "OAuth" or "AWS IAM") and the slug (e.g., /my-server) underneath.' },
         { bold: 'Added', text: 'The user who registered the server and the date.' },
         { bold: 'Active', text: 'A toggle to switch the server on or off.' },
@@ -60,10 +61,11 @@ export const mcpServersContent: ArticleContent = {
       ],
       rows: [
         { field: 'Server name', required: 'Yes', description: 'A human-readable name (e.g., "Production Search Server").' },
-        { field: 'Slug', required: 'Yes', description: 'Auto-generated from the name. Lowercase letters, digits and hyphens only. Must start with a letter or digit. Can\'t be changed after creation.' },
+        { field: 'Slug', required: 'Yes', description: 'Auto-generated from the name. Lowercase letters, digits and hyphens only. Must start with a letter or digit. It\'s the prefix of the tool names agents see (`<slug>-<tool>`). An Admin can change it while editing, but not while a tool role or agent key list names a tool of this server as `<slug>-<tool>`; update those lists first.' },
         { field: 'URL', required: 'Yes', description: 'The full address of the MCP server (e.g., https://mcp-server.example.com). It must start with http or https and can\'t contain a username or password. Cloud metadata addresses (169.254.169.254) and 0.0.0.0 are blocked. Private network addresses are allowed.' },
         { field: 'Description', required: 'No', description: 'A short note about what this server does (e.g., "Exposes search and retrieval tools").' },
         { field: 'Authentication', required: 'No', description: 'How the gateway authenticates with this server. Options: None (default), Bearer token, API key, OAuth (client credentials) or AWS IAM.' },
+        { field: 'When a tool changes', required: 'No', description: 'Admins only. "Hold the tool until it is approved" (default) or "Alert and keep the approved version".' },
       ],
     },
     {
@@ -145,17 +147,85 @@ export const mcpServersContent: ArticleContent = {
     },
     {
       type: 'heading',
+      id: 'submitting-a-server',
+      level: 2,
+      text: 'Submitting a server for review',
+    },
+    {
+      type: 'paragraph',
+      text: 'Editors see **Submit server** instead of Add server. The form is the same, credentials included. A submitted server shows a "Pending review" chip. It isn\'t checked for tools, listed to agents or callable until an Admin approves it.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'Approve', text: 'An Admin approves a pending or rejected server. It then goes through tool discovery like a newly added server.' },
+        { bold: 'Reject', text: 'An Admin rejects a pending server, with optional notes that show in a tooltip when you hover over the Rejected chip. Rejecting an approved server takes its tools out of use at once. A rejected server can be approved again.' },
+        { bold: 'Withdraw', text: 'The person who submitted a server can withdraw it while it is pending review. Withdrawing deletes the submission. A rejected submission stays until an Admin deletes it.' },
+        { bold: 'Who sees what', text: 'Admins see every server and can filter by status. Other roles see approved servers and their own submissions.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'Servers an Admin adds directly are approved at once, and servers that existed before approval was added remain approved. Other Admins get a notification when a server is submitted, approved, rejected or withdrawn.',
+    },
+    {
+      type: 'heading',
       id: 'editing-a-server',
       level: 2,
       text: 'Editing a server',
     },
     {
       type: 'paragraph',
-      text: 'Click a server row or the pencil icon to open the edit modal. You can change the name, address, description and authentication. The slug can\'t be changed after creation.',
+      text: 'Click a server row or the pencil icon to open the edit modal. You can change the name, slug, address, description and authentication. Changing the slug changes the tool names agents see, so the gateway refuses the change while a tool role or an agent key\'s tool list still names a tool of this server with the old slug. Update those lists first.',
     },
     {
       type: 'paragraph',
       text: 'To update auth credentials, select the auth type and enter new values. Leave the secret field blank to keep the existing one. If you switch to a different auth type, enter the new credentials.',
+    },
+    {
+      type: 'heading',
+      id: 'when-a-tool-changes',
+      level: 2,
+      text: 'Choose what happens when a tool changes',
+    },
+    {
+      type: 'paragraph',
+      text: 'Open a server and set **When a tool changes**.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'Hold the tool until it is approved', text: 'The default. Agents cannot call a changed tool until an Admin approves it.' },
+        { bold: 'Alert and keep the approved version', text: 'Agents keep getting the approved description and parameters. Calls still go to the server as it is now, so the server may already do something else.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'New tools always wait for approval, with either choice. After you reject a change, the tool is held on every later change until you approve one.',
+    },
+    {
+      type: 'paragraph',
+      text: 'A server an Editor submits starts on hold. Only an Admin can change the setting, and the other Admins get an email when it changes.',
+    },
+    {
+      type: 'callout',
+      variant: 'warning',
+      title: 'After the upgrade to tool review',
+      text: 'Every existing server is set to hold. Tools it already had are approved as they were, so they keep working, and no one is named as approver. If a tool\'s description or parameters no longer match, the tool is held. A server with no tools yet has nothing approved: run **Discover tools** once.',
+    },
+    {
+      type: 'heading',
+      id: 'change-notices',
+      level: 3,
+      text: 'Notices about changed tools',
+    },
+    {
+      type: 'paragraph',
+      text: 'When a server offers new or changed tools, Admins get a notification and an email that names up to 10 of them, with a **Review tools** button. The Admin who ran the discovery sees the result on screen and gets no notice.',
+    },
+    {
+      type: 'paragraph',
+      text: 'A change is announced once. After a notice about a server, the next one waits 24 hours, unless an Admin has decided on every new and changed tool there. A notice about a discovery that an Admin started does not start this wait.',
     },
     {
       type: 'heading',
@@ -187,7 +257,7 @@ export const mcpServersContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The health chip next to the server name shows the result of the last tool discovery. It has one of three states:',
+      text: 'The health chip next to the server name shows the result of the last tool discovery, including the regular check. It has one of three states:',
     },
     {
       type: 'bullet-list',
@@ -199,7 +269,7 @@ export const mcpServersContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Health changes when tool discovery runs. For OAuth and AWS IAM servers it also changes when a tool call can or can\'t get a token. There are no periodic health checks yet. Unhealthy servers aren\'t bypassed, so requests to them are still attempted and will likely fail. You can disable an unhealthy server manually.',
+      text: 'Health changes when tool discovery runs. For OAuth and AWS IAM servers it also changes when a tool call can or can\'t get a token. Unhealthy servers aren\'t bypassed, so requests to them are still attempted and will likely fail. You can disable an unhealthy server manually.',
     },
     {
       type: 'heading',
@@ -215,6 +285,7 @@ export const mcpServersContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { text: 'You create a server.' },
+        { text: 'You approve a submitted server.' },
         { text: 'You edit a server\'s address, authentication type or credentials.' },
         { text: 'You switch a server on.' },
       ],
@@ -225,7 +296,7 @@ export const mcpServersContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Admins can also click **Discover tools** on a server to run discovery again. This has a 25-second limit.',
+      text: 'Admins can also click **Discover tools** on a server to run discovery again. This has a 25-second limit. If the tools can\'t be saved in time, nothing is stored and you can try again. The message afterwards says how many tools need review.',
     },
     {
       type: 'paragraph',
@@ -234,6 +305,14 @@ export const mcpServersContent: ArticleContent = {
     {
       type: 'paragraph',
       text: 'If a server stops offering a tool, the tool is deactivated on the next discovery. Its risk level and approval settings are kept, so they apply again if the tool comes back.',
+    },
+    {
+      type: 'paragraph',
+      text: 'The gateway also checks every approved, active server every 10 minutes, once an Admin\'s discovery has succeeded for it (or it had tools before the upgrade). If a check fails, tool states stay as they were and the server shows as Unhealthy. Addresses under example domains such as example.com are not checked.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Discovery fails, and the tools stay as they were, if the server\'s tool list is larger than 5 MB, has more than 1000 tools or has a tool definition larger than 256 KB. If a server suddenly lists no tools, the regular check also leaves its tools as they are until an Admin runs **Discover tools**.',
     },
     {
       type: 'heading',
@@ -290,7 +369,7 @@ export const mcpServersContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Creating, editing and deleting servers requires the Admin role. All authenticated users can view the server list.',
+      text: 'Adding, editing and deleting servers, and approving or rejecting submissions, requires the Admin role. Editors can submit a server for review. Admins see every server. Other roles see approved servers and their own submissions.',
     },
     {
       type: 'article-links',

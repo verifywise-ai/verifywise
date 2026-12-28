@@ -1,7 +1,7 @@
 import { Stack, Typography } from "@mui/material";
 
 interface PageHeaderProps {
-  title: string;
+  title: React.ReactNode;
   description?: React.ReactNode;
   rightContent?: React.ReactNode;
   titleFontFamily?: string;

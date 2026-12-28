@@ -19,6 +19,9 @@ vi.mock("../../../../../application/redux/store", () => ({
 vi.mock("../../../../../application/tools/extractToken", () => ({
   extractUserToken: vi.fn(() => (mockUserId ? { id: mockUserId } : null)),
 }));
+vi.mock("../../../../../application/hooks/useAuth", () => ({
+  useAuth: () => ({ userId: mockUserId }),
+}));
 
 import PasswordForm from "../index";
 

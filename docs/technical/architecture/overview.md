@@ -76,9 +76,9 @@ VerifyWise is a full-stack AI governance platform built with a modern JavaScript
 | Server State | React Query | 5.90.15 |
 | Routing | React Router | 7.11.0 |
 | UI Components | Material-UI (MUI) | 7.3.6 |
-| Styling | Emotion + styled-components | - |
+| Styling | Emotion (MUI `sx` / `styled`) | - |
 | HTTP Client | Axios | 1.13.2 |
-| Charts | Recharts, Plotly | - |
+| Charts | Recharts (`VWCharts` wrappers) | - |
 | Rich Text Editor | Tiptap, Slate, Plate | - |
 | File Upload | Uppy | 4.2.x |
 
@@ -230,7 +230,7 @@ Clients/src/
 - **Routes**: HTTP endpoint definitions
 - **Controllers**: Request handling, validation
 - **Services**: Business logic
-- **Utils**: Database queries (repository pattern)
+- **Utils**: Database queries (data-access layer; the repository pattern is retired per [ADR 0002](../adr/0002-retire-repository-pattern.md))
 - **Models**: Sequelize ORM definitions
 
 ### 4. Event-Driven Jobs

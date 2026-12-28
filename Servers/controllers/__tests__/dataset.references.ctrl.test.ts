@@ -41,6 +41,11 @@ jest.mock("../../utils/validations/datasetValidation.utils", () => ({
   validateCompleteDatasetCreation: jest.fn().mockReturnValue([]),
   validateCompleteDatasetUpdate: jest.fn().mockReturnValue([]),
   validateDatasetIdParam: jest.fn().mockReturnValue({ isValid: true }),
+  validatePiiTypes: jest.fn(
+    jest.requireActual<typeof import("../../utils/validations/datasetValidation.utils")>(
+      "../../utils/validations/datasetValidation.utils",
+    ).validatePiiTypes,
+  ),
 }));
 
 import {
@@ -132,6 +137,33 @@ describe("dataset links outside the organization", () => {
       expect.objectContaining({ data: "Linked models must belong to this organization" }),
     );
     expect(uploadOrganizationFile).not.toHaveBeenCalled();
+    expect(tx.rollback).toHaveBeenCalled();
+  });
+
+  it("answers 400 on bulk upload for pii_types that is not text, before writing", async () => {
+    const res = response();
+
+    await uploadDatasetFile(
+      req({
+        file: { originalname: "claims.csv" },
+        body: { metadata: JSON.stringify({ pii_types: ["Names"] }) },
+      }),
+      res,
+    );
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(createNewDatasetQuery).not.toHaveBeenCalled();
+  });
+
+  it("keeps the JSON answer on bulk upload when metadata is null", async () => {
+    const res = response();
+
+    await uploadDatasetFile(
+      req({ file: { originalname: "claims.csv" }, body: { metadata: "null" } }),
+      res,
+    );
+
+    expect(res.status).toHaveBeenCalledWith(500);
     expect(tx.rollback).toHaveBeenCalled();
   });
 

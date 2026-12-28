@@ -26,6 +26,7 @@ import {
   useTrackApp,
   useUntrackApp,
 } from "../../../../application/hooks/useAiTrustIndex";
+import { useCan } from "../../../../application/hooks/useCan";
 import { useAITrustIndexSidebarContextSafe } from "../../../../application/contexts/AITrustIndexSidebar.context";
 import { gradeVariant, TrustIndexAppData, faviconUrl } from "../shared";
 import { VerdictLine, WatchOuts, ComparisonStrip, RelatedApps } from "./insights";
@@ -73,6 +74,7 @@ export default function AppDetail() {
   const { data: appsData } = useApps({ page: 1, pageSize: 1000 });
   const trackApp = useTrackApp();
   const untrackApp = useUntrackApp();
+  const canTrack = useCan("vendor.edit");
   const { showError, AlertSlot } = useTrustIndexAlert();
 
   const [imgFailed, setImgFailed] = useState(false);
@@ -259,7 +261,7 @@ export default function AppDetail() {
           text={app.is_tracked ? "Untrack" : "Track"}
           variant={app.is_tracked ? "outlined" : "contained"}
           onClick={handleToggleTrack}
-          isDisabled={trackApp.isPending || untrackApp.isPending}
+          isDisabled={!canTrack || trackApp.isPending || untrackApp.isPending}
           // Fixed width so toggling the label "Track" ⇄ "Untrack" doesn't reflow
           // the header row (which would nudge the score meter beside it).
           sx={{ height: 34, minWidth: 96, flexShrink: 0 }}

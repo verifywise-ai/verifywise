@@ -163,6 +163,19 @@ const PROTECTED_ROUTES = [
     path: "/",
     limiter: "slackWorkspaceCreateLimiter",
   },
+  { mount: "/api/ssoConfig", method: "post", path: "/discover", limiter: "ssoDiscoveryLimiter" },
+  {
+    mount: "/api/ssoConfig",
+    method: "post",
+    path: "/send-options",
+    limiter: "ssoSendOptionsLimiter",
+  },
+  {
+    mount: "/api/ssoConfig",
+    method: "post",
+    path: "/domains/:id/verify",
+    limiter: "ssoDomainVerifyLimiter",
+  },
 ] as const;
 
 describe("rate limiter wiring", () => {

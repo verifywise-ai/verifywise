@@ -185,7 +185,7 @@ export const scanningContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'A status is saved for the repository, not just for one scan. When a later scan of the same repository (full or incremental) finds the same finding again, meaning the same finding type, name and provider, ignoring upper and lower case, the finding gets the saved status with the original reviewer and date, before the new scan\'s score is calculated. Only the repository\'s latest scan decides what later scans inherit: changing or clearing a status there updates it. On an older scan a change applies to that scan only; the page says so above the tabs, and the confirmation reads "Status updated on this scan only".',
+      text: 'A status is saved for the repository, not just for one scan. When a later scan of the same repository (full or incremental) finds the same finding again, meaning the same finding type, name and provider, ignoring upper and lower case, the finding gets the saved status with the original reviewer and date, before the new scan\'s score is calculated. Only the repository\'s latest scan (not counting other pull requests\' scans) decides what later scans inherit: changing or clearing a status there updates it. On an older scan a change applies to that scan only; the page says so above the tabs, and the confirmation reads "Status updated on this scan only".',
     },
     {
       type: 'paragraph',
@@ -549,7 +549,7 @@ export const scanningContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Findings that are suppressed or marked as accepted risk in the new scan are left out, and a finding the previous scan already had is not reported again, even if someone accepted it there. Grades are compared before any AI adjustment, so both scans are measured the same way. If the governance score could not be calculated, the notification leaves the grade out. Cancelled scans send nothing. A scan that stops after a server restart is reported as failed.',
+      text: 'Findings that are suppressed or marked as accepted risk in the new scan are left out, and a finding the previous scan already had is not reported again, even if someone accepted it there. Grades are compared before any AI adjustment, so both scans are measured the same way. If the governance score could not be calculated, the notification leaves the grade out. A pull request that is not merged is not part of the repository, so a scan is never compared with another pull request\'s scan. Cancelled scans send nothing. A scan that stops after a server restart is reported as failed.',
     },
     {
       type: 'callout',

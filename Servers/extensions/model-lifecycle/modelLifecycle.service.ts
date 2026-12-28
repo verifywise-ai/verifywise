@@ -608,7 +608,7 @@ export async function getLifecycleForModel(
         `SELECT la.id, la.value_id, la.user_id, la.status, la.decided_at, la.created_at,
                 u.name, u.surname, u.email
            FROM model_lifecycle_item_approvals la
-           JOIN users u ON la.user_id = u.id
+           LEFT JOIN users u ON la.user_id = u.id
           WHERE la.organization_id = :organizationId AND la.value_id IN (:valueIds);`,
         {
           replacements: { organizationId, valueIds },

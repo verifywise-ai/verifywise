@@ -77,7 +77,7 @@ async def test_chat_completion_sends_a_decimal_temperature_as_a_float(monkeypatc
 async def test_stream_chat_completion_sends_a_decimal_temperature_as_a_float(monkeypatch):
     seen = {}
 
-    async def fake_stream_and_bill(_model, _messages, call_kwargs, _api_base, _kwargs):
+    async def fake_stream_and_bill(_model, _messages, call_kwargs, _api_base, _vertex, _kwargs):
         seen.update(call_kwargs)
         yield "data: [DONE]\n\n"
 

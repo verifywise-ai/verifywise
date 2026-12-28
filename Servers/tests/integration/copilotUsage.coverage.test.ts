@@ -7,6 +7,7 @@
 import "./setup";
 import { sequelize } from "../../database/db";
 import { disconnect } from "../../extensions/copilot-usage/connection.service";
+import { hashKeyFor } from "../../extensions/copilot-usage/credentials.service";
 import { refreshPeople } from "../../extensions/copilot-usage/people.service";
 import { getCoverage } from "../../extensions/copilot-usage/stats.service";
 import { listTeams } from "../../extensions/copilot-usage/teams.service";
@@ -589,12 +590,14 @@ describe("copilot usage coverage", () => {
 
     it("wait again after they left every team and came back on the same day", async () => {
       const teams = await listTeams(org);
+      const hashKey = await hashKeyFor(org);
       const refresh = (userIds: string[]) =>
         inOrganizationQueryScope(org, () =>
           sequelize.transaction((transaction) =>
             refreshPeople({
               orgId: org,
               tenantId: TENANT,
+              hashKey,
               members: teams.map((team) => ({ team, userIds })),
               now: NOW,
               transaction,

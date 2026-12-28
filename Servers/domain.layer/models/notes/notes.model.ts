@@ -57,6 +57,7 @@ export enum NotesAttachedToEnum {
   // Generic frameworks (Servers/structures/) — derived as
   // `${framework_type.toUpperCase()}_${entity_type.toUpperCase()}`.
   AI_ETHICS_REQUIREMENT = "AI_ETHICS_REQUIREMENT",
+  ALBERTA_POPA_REQUIREMENT = "ALBERTA_POPA_REQUIREMENT",
   ALTAI_ASSESSMENT_AREA = "ALTAI_ASSESSMENT_AREA",
   BAHRAIN_PDPL_ARTICLE = "BAHRAIN_PDPL_ARTICLE",
   CCPA_REQUIREMENT = "CCPA_REQUIREMENT",

@@ -52,6 +52,9 @@ jobs:
       # streamlit (1.66.0, newest as of 2026-10-20) does not yet allow. Drop
       # these --ignore-vuln flags once streamlit accepts pillow>=13 and the
       # lock is upgraded.
+      # Waived: CVE-2026-137940 affects pillow 13.0.0 itself (the latest
+      # release upstream — no fixed version exists yet). Drop this flag once
+      # pillow ships a fix.
       - name: Audit GRSModule dependencies (pip-audit)
         run: |
           uv export --frozen --no-hashes --no-dev -o requirements-ci.txt
@@ -63,7 +66,8 @@ jobs:
             --ignore-vuln CVE-2026-112895 \
             --ignore-vuln CVE-2026-112896 \
             --ignore-vuln CVE-2026-112897 \
-            --ignore-vuln CVE-2026-112899
+            --ignore-vuln CVE-2026-112899 \
+            --ignore-vuln CVE-2026-137940
 
       # tests/llm/test_bedrock.py requires AWS credentials/region and is
       # excluded; all other tests are self-contained.

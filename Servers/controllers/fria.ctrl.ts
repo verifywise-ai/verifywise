@@ -4,6 +4,7 @@ import { QueryTypes } from "sequelize";
 import { FriaStatus } from "../domain.layer/enums/fria-status.enum";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import { canUserAccessFile } from "../utils/fileUpload.utils";
+import { riskViewer } from "../utils/riskVisibility.utils";
 import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper";
 import { appendToAuditLedger } from "../utils/auditLedger.utils";
 import { translateError } from "../utils/i18n.utils";
@@ -12,7 +13,10 @@ import {
   getEvidenceFilesForEntityTypes,
   createFileEntityLink,
 } from "../utils/files/evidenceFiles.utils";
-import { NotFoundException } from "../domain.layer/exceptions/custom.exception";
+import {
+  NotFoundException,
+  ValidationException,
+} from "../domain.layer/exceptions/custom.exception";
 import {
   deleteFriaEvidenceLinkQuery,
   getFriaByProjectIdQuery,
@@ -405,7 +409,7 @@ export async function addRiskItem(req: Request, res: Response): Promise<Response
         .json(STATUS_CODE[400](req.t!("Invalid FRIA ID or missing risk description")));
     }
 
-    const item = await addFriaRiskItemQuery(friaId, data, organizationId);
+    const item = await addFriaRiskItemQuery(friaId, data, organizationId, riskViewer(req));
 
     await recomputeAndPersistScore(friaId, organizationId, userId);
 
@@ -441,6 +445,9 @@ export async function addRiskItem(req: Request, res: Response): Promise<Response
       userId,
       organizationId,
     });
+    if (error instanceof ValidationException) {
+      return res.status(400).json(STATUS_CODE[400](translateError(req, error)));
+    }
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
   }
 }
@@ -472,6 +479,7 @@ export async function updateRiskItem(req: Request, res: Response): Promise<Respo
       itemId,
       req.body,
       organizationId,
+      riskViewer(req),
       undefined,
       friaId,
     );
@@ -501,6 +509,9 @@ export async function updateRiskItem(req: Request, res: Response): Promise<Respo
       userId,
       organizationId,
     });
+    if (error instanceof ValidationException) {
+      return res.status(400).json(STATUS_CODE[400](translateError(req, error)));
+    }
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
   }
 }
@@ -654,6 +665,9 @@ export async function linkModel(req: Request, res: Response): Promise<Response> 
       userId,
       organizationId,
     });
+    if (error instanceof ValidationException) {
+      return res.status(400).json(STATUS_CODE[400](translateError(req, error)));
+    }
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
   }
 }

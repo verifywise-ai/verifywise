@@ -21,6 +21,7 @@ import Field from "../../../components/Inputs/Field";
 import Select from "../../../components/Inputs/Select";
 import DatePicker from "../../../components/Inputs/Datepicker";
 import Chip from "../../../components/Chip";
+import MultiSelect from "../../../components/Inputs/MultiSelect";
 import Toggle from "../../../components/Inputs/Toggle";
 import StandardModal from "../../../components/Modals/StandardModal";
 import { PageHeaderExtended } from "../../../components/Layout/PageHeaderExtended";
@@ -38,6 +39,7 @@ import {
   ENFORCEMENT_MODE_ITEMS,
   MCP_STATUS_COLORS,
   MONITOR_MODE_HELPER,
+  parseToolList,
   type EnforcementMode,
 } from "../shared";
 import MCPTable from "../MCPTable";
@@ -57,6 +59,13 @@ interface CreateAgentKeyPayload {
   expires_at?: string;
   enforcement_mode?: EnforcementMode;
   apply_tool_lists_to_hook?: boolean;
+  block_over_rate_limit?: boolean;
+  role_ids?: number[];
+}
+
+interface ToolRoleOption {
+  id: number;
+  name: string;
 }
 
 interface AgentKey {
@@ -80,6 +89,10 @@ interface AgentKey {
   enforcement_mode_changed_by_name?: string | null;
   /** Missing on older gateways; treated as off (tool lists apply to the MCP proxy only). */
   apply_tool_lists_to_hook?: boolean;
+  /** Missing on older gateways; treated as off, which is how they behave. */
+  block_over_rate_limit?: boolean;
+  /** Missing on older gateways; treated as no roles. */
+  role_ids?: number[];
 }
 
 const EMPTY_CREATE_FORM = {
@@ -91,23 +104,38 @@ const EMPTY_CREATE_FORM = {
   expires_at: "",
   enforcement_mode: "enforce" as EnforcementMode,
   apply_tool_lists_to_hook: false,
+  block_over_rate_limit: true,
+  role_ids: [] as number[],
 };
+
+const ROLES_HELPER = "No role: the key's own tool lists apply with no risk ceiling.";
 
 const MONITOR_CONFIRM_BODY =
   'Guardrails and approval rules are still checked, and so are the key\'s tool lists for calls through the MCP proxy, and for native tool calls when the key\'s "Also apply tool lists to native tool calls" setting is on. Every match is logged in Activity as "Would block" or "Would need approval". No approval requests are created. Rate limits still apply.';
 
 const keyMode = (key: AgentKey): EnforcementMode => key.enforcement_mode ?? "enforce";
 const appliesToNative = (key: AgentKey): boolean => key.apply_tool_lists_to_hook === true;
+const blocksOverLimit = (key: AgentKey): boolean => key.block_over_rate_limit === true;
 
 const NATIVE_TOOL_LISTS_LABEL = "Also apply tool lists to native tool calls (hooks and SDK)";
 const NATIVE_TOOL_LISTS_HELPER =
   "Off: the allowed and blocked tool lists apply only to MCP server tools called through the proxy. On: they also apply to the agent's own tool calls checked by the hook script or the Python SDK, such as Bash, Edit or your Python functions. Leave it off for keys used by Claude Code or Cursor unless the lists name those tools.";
 
-/** Opt-in for checking the key's tool lists on native tool calls, shared by both modals. */
-function NativeToolListsToggle({
+const BLOCK_OVER_LIMIT_LABEL = "Block calls over the rate limit";
+const BLOCK_OVER_LIMIT_HELPER =
+  "On: native tool calls (hooks and SDK) over the limit are blocked. Off, or in monitor only mode: the agent's fail mode decides, and by default the call runs. Calls through the MCP proxy are refused over the limit either way.";
+
+/** A switch with its label and helper text. */
+function LabeledToggle({
+  label,
+  helper,
+  testId,
   checked,
   onChange,
 }: {
+  label: string;
+  helper: string;
+  testId: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
 }) {
@@ -117,13 +145,67 @@ function NativeToolListsToggle({
         <Toggle
           checked={checked}
           onChange={(_e, value) => onChange(value)}
-          ariaLabel={NATIVE_TOOL_LISTS_LABEL}
-          data-testid="toggle-apply-tool-lists-to-hook"
+          ariaLabel={label}
+          data-testid={testId}
         />
-        <Typography sx={{ fontSize: 13 }}>{NATIVE_TOOL_LISTS_LABEL}</Typography>
+        <Typography sx={{ fontSize: 13 }}>{label}</Typography>
       </Stack>
       <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mt: "6px" }}>
-        {NATIVE_TOOL_LISTS_HELPER}
+        {helper}
+      </Typography>
+    </Box>
+  );
+}
+
+interface SwitchProps {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+/** Opt-in for checking the key's tool lists on native tool calls, shared by both modals. */
+const NativeToolListsToggle = (props: SwitchProps) => (
+  <LabeledToggle
+    label={NATIVE_TOOL_LISTS_LABEL}
+    helper={NATIVE_TOOL_LISTS_HELPER}
+    testId="toggle-apply-tool-lists-to-hook"
+    {...props}
+  />
+);
+
+/** Whether a native tool call over the key's rate limit is denied, shared by both modals. */
+const BlockOverLimitToggle = (props: SwitchProps) => (
+  <LabeledToggle
+    label={BLOCK_OVER_LIMIT_LABEL}
+    helper={BLOCK_OVER_LIMIT_HELPER}
+    testId="toggle-block-over-rate-limit"
+    {...props}
+  />
+);
+
+/** Tool roles picker with its helper, shared by the create and settings modals. */
+function ToolRolesSelect({
+  id,
+  roles,
+  value,
+  onChange,
+}: {
+  id: string;
+  roles: ToolRoleOption[];
+  value: number[];
+  onChange: (ids: number[]) => void;
+}) {
+  return (
+    <Box>
+      <MultiSelect
+        id={id}
+        label="Tool roles"
+        placeholder="No role"
+        items={roles.map((r) => ({ _id: r.id, name: r.name }))}
+        value={value}
+        onChange={(e) => onChange((e.target.value as unknown as number[]).map(Number))}
+      />
+      <Typography sx={{ fontSize: 12, color: palette.text.tertiary, mt: "6px" }}>
+        {ROLES_HELPER}
       </Typography>
     </Box>
   );
@@ -160,6 +242,7 @@ export default function MCPAgentKeysPage() {
   const formatDate = useFormattedDate();
   const { t: tr } = useTranslation();
   const [keys, setKeys] = useState<AgentKey[]>([]);
+  const [roles, setRoles] = useState<ToolRoleOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [activityKey, setActivityKey] = useState<{ id: number; name: string } | null>(null);
@@ -183,7 +266,9 @@ export default function MCPAgentKeysPage() {
   // Change-mode modal for an existing key
   const [modeTarget, setModeTarget] = useState<AgentKey | null>(null);
   const [modeValue, setModeValue] = useState<EnforcementMode>("enforce");
+  const [rolesValue, setRolesValue] = useState<number[]>([]);
   const [nativeListsValue, setNativeListsValue] = useState(false);
+  const [blockOverLimitValue, setBlockOverLimitValue] = useState(false);
   const [modeError, setModeError] = useState("");
   const [modeSubmitting, setModeSubmitting] = useState(false);
 
@@ -218,6 +303,14 @@ export default function MCPAgentKeysPage() {
     loadData();
   }, [loadData]);
 
+  // Roles only label and fill the pickers, so a failure here leaves the keys usable.
+  useEffect(() => {
+    apiServices
+      .get<Record<string, any>>("/ai-gateway/mcp/tool-roles")
+      .then((res) => setRoles(res?.data?.data || []))
+      .catch(() => setRoles([]));
+  }, []);
+
   const handleCreate = () => {
     if (!createForm.name.trim()) {
       setCreateError("Name is required");
@@ -242,19 +335,17 @@ export default function MCPAgentKeysPage() {
       };
       // Sent only when on, so older gateways without the setting accept the request.
       if (createForm.apply_tool_lists_to_hook) payload.apply_tool_lists_to_hook = true;
+      // A new key has this on, so only turning it off is sent.
+      if (!createForm.block_over_rate_limit) payload.block_over_rate_limit = false;
       if (createForm.description.trim()) payload.description = createForm.description.trim();
       if (createForm.rate_limit_rpm) payload.rate_limit_rpm = Number(createForm.rate_limit_rpm);
       if (createForm.expires_at) payload.expires_at = new Date(createForm.expires_at).toISOString();
 
-      const parseList = (v: string) =>
-        v
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
+      if (createForm.role_ids.length > 0) payload.role_ids = createForm.role_ids;
       if (createForm.allowed_tools.trim())
-        payload.allowed_tools = parseList(createForm.allowed_tools);
+        payload.allowed_tools = parseToolList(createForm.allowed_tools);
       if (createForm.blocked_tools.trim())
-        payload.blocked_tools = parseList(createForm.blocked_tools);
+        payload.blocked_tools = parseToolList(createForm.blocked_tools);
 
       const res = await apiServices.post<Record<string, any>>(
         "/ai-gateway/mcp/agent-keys",
@@ -283,15 +374,30 @@ export default function MCPAgentKeysPage() {
     setModeTarget(key);
     setModeValue(keyMode(key));
     setNativeListsValue(appliesToNative(key));
+    setBlockOverLimitValue(blocksOverLimit(key));
+    setRolesValue(key.role_ids ?? []);
     setModeError("");
   };
 
   /** Only the settings that differ from the key's current values. */
   const settingsChanges = (key: AgentKey) => {
-    const changes: { enforcement_mode?: EnforcementMode; apply_tool_lists_to_hook?: boolean } = {};
+    const changes: {
+      enforcement_mode?: EnforcementMode;
+      apply_tool_lists_to_hook?: boolean;
+      block_over_rate_limit?: boolean;
+      role_ids?: number[];
+    } = {};
     if (modeValue !== keyMode(key)) changes.enforcement_mode = modeValue;
     if (nativeListsValue !== appliesToNative(key))
       changes.apply_tool_lists_to_hook = nativeListsValue;
+    if (blockOverLimitValue !== blocksOverLimit(key))
+      changes.block_over_rate_limit = blockOverLimitValue;
+    const currentRoles = key.role_ids ?? [];
+    if (
+      rolesValue.length !== currentRoles.length ||
+      rolesValue.some((id) => !currentRoles.includes(id))
+    )
+      changes.role_ids = rolesValue;
     return changes;
   };
 
@@ -430,6 +536,7 @@ export default function MCPAgentKeysPage() {
               { label: "Prefix", width: 140 },
               { label: "Rate limit", width: 100 },
               { label: "Tools", width: 160 },
+              { label: "Tool roles", width: 160 },
               { label: "Created", width: 200 },
               { label: "", width: 90, align: "right" },
             ]}
@@ -497,6 +604,25 @@ export default function MCPAgentKeysPage() {
                   {(key.allowed_tools?.length > 0 || key.blocked_tools?.length > 0) && (
                     <Typography sx={{ fontSize: 12, color: palette.text.tertiary, width: "100%" }}>
                       {appliesToNative(key) ? "MCP proxy and native calls" : "MCP proxy only"}
+                    </Typography>
+                  )}
+                </Stack>,
+                <Stack direction="row" gap="6px" flexWrap="wrap">
+                  {key.role_ids?.length ? (
+                    key.role_ids.map((id) => (
+                      <Chip
+                        key={id}
+                        label={
+                          roles.find((r) => r.id === id)?.name ??
+                          fill(tr("Role #{id}"), { id: String(id) })
+                        }
+                        size="small"
+                        uppercase={false}
+                      />
+                    ))
+                  ) : (
+                    <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
+                      None
                     </Typography>
                   )}
                 </Stack>,
@@ -595,6 +721,12 @@ export default function MCPAgentKeysPage() {
             onChange={(e) => setCreateForm((p) => ({ ...p, blocked_tools: e.target.value }))}
             helperText="Denylist for MCP server tools called through the proxy: these are always denied, even if also in the allowlist. Comma-separated; leave empty to block none. Applies to native tool calls only when the setting below is on."
           />
+          <ToolRolesSelect
+            id="mcp-agent-key-roles"
+            roles={roles}
+            value={createForm.role_ids}
+            onChange={(ids) => setCreateForm((p) => ({ ...p, role_ids: ids }))}
+          />
           <NativeToolListsToggle
             checked={createForm.apply_tool_lists_to_hook}
             onChange={(checked) =>
@@ -606,6 +738,10 @@ export default function MCPAgentKeysPage() {
             placeholder="e.g., 60 (leave empty for no limit)"
             value={createForm.rate_limit_rpm}
             onChange={(e) => setCreateForm((p) => ({ ...p, rate_limit_rpm: e.target.value }))}
+          />
+          <BlockOverLimitToggle
+            checked={createForm.block_over_rate_limit}
+            onChange={(checked) => setCreateForm((p) => ({ ...p, block_over_rate_limit: checked }))}
           />
           <DatePicker
             label="Expiry date"
@@ -745,7 +881,14 @@ curl -H "Authorization: Bearer ${newKey}" \\
             value={modeValue}
             onChange={setModeValue}
           />
+          <ToolRolesSelect
+            id="mcp-agent-key-roles-edit"
+            roles={roles}
+            value={rolesValue}
+            onChange={setRolesValue}
+          />
           <NativeToolListsToggle checked={nativeListsValue} onChange={setNativeListsValue} />
+          <BlockOverLimitToggle checked={blockOverLimitValue} onChange={setBlockOverLimitValue} />
           {modeError && (
             <Typography sx={{ fontSize: 12, color: palette.status.error.text }}>
               {modeError}

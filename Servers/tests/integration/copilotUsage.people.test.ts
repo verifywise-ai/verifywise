@@ -16,6 +16,7 @@ import {
   refreshPeople,
   storePersonName,
 } from "../../extensions/copilot-usage/people.service";
+import { hashKeyFor } from "../../extensions/copilot-usage/credentials.service";
 import { deletePurpose } from "../../extensions/copilot-usage/purposes.service";
 import { saveSettings } from "../../extensions/copilot-usage/settings.service";
 import { listTeams, saveTeams, type Team } from "../../extensions/copilot-usage/teams.service";
@@ -77,10 +78,12 @@ async function refresh(
     team,
     userIds: groups[team.group_id] === undefined ? [] : groups[team.group_id],
   }));
+  const hashKey = await hashKeyFor(orgId);
   await inTransaction(orgId, (transaction) =>
     refreshPeople({
       orgId,
       tenantId: TENANT,
+      hashKey,
       members,
       now,
       transaction,

@@ -6,6 +6,8 @@ WORKDIR /app
 RUN apk add --no-cache git
 
 COPY ./Servers/package.json ./
+# The postinstall step (patch-package) needs these before npm install runs.
+COPY ./Servers/patches ./patches
 RUN npm install
 
 COPY ./Servers/ ./

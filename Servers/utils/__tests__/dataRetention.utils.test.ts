@@ -17,6 +17,7 @@ import {
   countAuditRecordsBefore,
   deleteAuditRowsBatch,
   getLatestRetentionRuns,
+  hasRawPromptRetentionPeriod,
   recordRetentionRun,
   safeRecordRetentionRun,
   resetErrorCodeColumnCache,
@@ -401,5 +402,19 @@ describe("safeRecordRetentionRun", () => {
       expect.stringContaining("mrm_metrics retention run failed for org 3"),
       expect.objectContaining({ message: "insert failed" }),
     );
+  });
+});
+
+describe("hasRawPromptRetentionPeriod", () => {
+  it.each([
+    [[{ days: "30" }], true],
+    // No period set, or the gateway has not added the column yet.
+    [[{ days: null }], false],
+    [[], false],
+  ])("answers %j with %s for this organization only", async (rows, expected) => {
+    mockQuery.mockResolvedValueOnce(rows);
+    await expect(hasRawPromptRetentionPeriod(7)).resolves.toBe(expected);
+    expect(mockQuery.mock.calls[0][0]).toContain("organization_id = :organizationId");
+    expect(mockQuery.mock.calls[0][1].replacements).toEqual({ organizationId: 7 });
   });
 });

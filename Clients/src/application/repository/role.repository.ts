@@ -97,12 +97,14 @@ export async function getRolePermissions({
   id: number;
   signal?: AbortSignal;
 }): Promise<RolePermissionRow[]> {
-  const response = await apiServices.get<{ data: RolePermissionRow[] }>(
-    `/roles/${id}/permissions`,
-    { signal },
-  );
-  const rows = response.data?.data;
-  return Array.isArray(rows) ? rows : [];
+  // The server sends the granted keys only.
+  const response = await apiServices.get<{ data: string[] }>(`/roles/${id}/permissions`, {
+    signal,
+  });
+  const keys = response.data?.data;
+  return Array.isArray(keys)
+    ? keys.map((permission_key) => ({ permission_key, allowed: true }))
+    : [];
 }
 
 /** Replace a custom role's permission set (grant/revoke matrix save). */

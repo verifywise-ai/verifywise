@@ -207,7 +207,7 @@ export async function getScanWithUserQuery(
  * @param input - Update input
  * @param organizationId - Organization ID for multi-tenancy
  * @param transaction - Optional transaction
- * @returns Updated scan or null
+ * @returns Updated scan, or null when no row matched (also a refused status change)
  */
 export async function updateScanProgressQuery(
   scanId: number,
@@ -263,10 +263,18 @@ export async function updateScanProgressQuery(
     replacements.vulnerability_check_status = input.vulnerability_check_status;
   }
 
+  // A cancelled scan stays cancelled, and a finished one cannot become cancelled.
+  const guard =
+    input.status === undefined
+      ? ""
+      : input.status === "cancelled"
+        ? "AND status NOT IN ('completed', 'failed')"
+        : "AND status <> 'cancelled'";
+
   const query = `
     UPDATE ai_detection_scans
     SET ${setClauses.join(", ")}
-    WHERE id = :scanId AND organization_id = :organizationId
+    WHERE id = :scanId AND organization_id = :organizationId ${guard}
     RETURNING *;
   `;
 
@@ -1363,12 +1371,13 @@ export async function getAIDetectionStatsQuery(organizationId: number): Promise<
     WHERE s.organization_id = :organizationId AND s.status = 'completed';
   `;
 
-  // Security findings count (from model_security_findings table)
+  // Model security findings count
   const securityQuery = `
     SELECT COUNT(*) as security_count
-    FROM ai_detection_model_security_findings msf
-    JOIN ai_detection_scans s ON msf.scan_id = s.id
-    WHERE s.organization_id = :organizationId AND s.status = 'completed';
+    FROM ai_detection_findings f
+    JOIN ai_detection_scans s ON f.scan_id = s.id
+    WHERE s.organization_id = :organizationId AND s.status = 'completed'
+      AND f.finding_type = 'model_security';
   `;
 
   // Top providers (top 5)
@@ -1409,9 +1418,7 @@ export async function getAIDetectionStatsQuery(organizationId: number): Promise<
     sequelize.query(scansQuery, { replacements, type: QueryTypes.SELECT }),
     sequelize.query(reposQuery, { replacements, type: QueryTypes.SELECT }),
     sequelize.query(findingsQuery, { replacements, type: QueryTypes.SELECT }),
-    sequelize
-      .query(securityQuery, { replacements, type: QueryTypes.SELECT })
-      .catch(() => [{ security_count: "0" }]),
+    sequelize.query(securityQuery, { replacements, type: QueryTypes.SELECT }),
     sequelize.query(providersQuery, { replacements, type: QueryTypes.SELECT }),
     sequelize.query(activityQuery, { replacements, type: QueryTypes.SELECT }),
   ]);
@@ -1527,6 +1534,8 @@ export async function getLatestCompletedFullScanQuery(
        AND organization_id = :organizationId
        AND status = 'completed'
        AND scan_mode = 'full'
+       AND pr_number IS NULL
+       AND head_commit_sha IS NULL
      ORDER BY completed_at DESC
      LIMIT 1`,
     {

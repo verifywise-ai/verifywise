@@ -9,21 +9,31 @@ from typing import Optional
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from database.db import get_db
+from utils.agent_run_id import storable_run_id
+from utils.pg_text import error_name, storable_json, storable_text
 
 logger = logging.getLogger("uvicorn")
 
 MAX_ARGUMENTS_SIZE = 10_240  # 10 KB
+SUMMARY_CHARS = 500  # of the column
 
 
 def _cap_arguments(arguments: dict | None) -> str:
     """Serialize arguments to JSON, truncating to MAX_ARGUMENTS_SIZE."""
     if not arguments:
         return "{}"
-    serialized = json.dumps(arguments)
+    serialized = storable_json(arguments)
     if len(serialized) <= MAX_ARGUMENTS_SIZE:
         return serialized
     original_size = len(serialized)
     return json.dumps({"_truncated": True, "_original_size": original_size})
+
+
+def _summary(value: Optional[str]) -> Optional[str]:
+    value = storable_text(value)
+    if value and len(value) > SUMMARY_CHARS:
+        return value[: SUMMARY_CHARS - 3] + "..."
+    return value
 
 
 async def log_tool_call(
@@ -44,19 +54,25 @@ async def log_tool_call(
     events: Optional[list] = None,
     matched_rule_id: Optional[int] = None,
     matched_rule_name: Optional[str] = None,
+    agent_run_id: Optional[str] = None,
+    agent_run_path: Optional[str] = None,
+    raise_errors: bool = False,
 ) -> Optional[int]:
     """Insert an MCP audit log entry. Fire-and-forget with error catch.
-    Returns the new row's id, or None when the insert failed.
+    Returns the new row's id, or None when the insert failed. With raise_errors
+    the error is the caller's to handle and to log.
 
     matched_rule_id / matched_rule_name record which guardrail or require_approval
     rule produced a block / approval decision (decision provenance), so the
     Activity log can show *why* a tool call was stopped.
-    """
-    try:
-        # Truncate result_summary to 500 chars
-        if result_summary and len(result_summary) > 500:
-            result_summary = result_summary[:497] + "..."
 
+    agent_run_id is the run the call is grouped under; the session id when omitted.
+    agent_run_path names the agent that made it (utils/agent_path.py).
+    """
+    session_id = storable_run_id(session_id)
+    tool_use_id = storable_run_id(tool_use_id)
+    agent_run_id = storable_run_id(agent_run_id) or session_id
+    try:
         async with get_db() as db:
             inserted = await db.execute(
                 text("""
@@ -64,13 +80,13 @@ async def log_tool_call(
                         (organization_id, agent_key_id, server_id, tool_name,
                          arguments, result_status, result_summary, is_error,
                          latency_ms, session_id, metadata, tool_use_id, events,
-                         agent_run_id, matched_rule_id, matched_rule_name)
+                         agent_run_id, agent_run_path, matched_rule_id, matched_rule_name)
                     VALUES
                         (:org_id, :agent_key_id, :server_id, :tool_name,
                          CAST(:arguments AS jsonb), :result_status, :result_summary, :is_error,
                          :latency_ms, :session_id, CAST(:metadata AS jsonb),
                          :tool_use_id, CAST(:events AS jsonb),
-                         :agent_run_id, :matched_rule_id, :matched_rule_name)
+                         :agent_run_id, :agent_run_path, :matched_rule_id, :matched_rule_name)
                     RETURNING id
                 """),
                 {
@@ -80,23 +96,26 @@ async def log_tool_call(
                     "tool_name": tool_name,
                     "arguments": _cap_arguments(arguments),
                     "result_status": result_status,
-                    "result_summary": result_summary,
+                    "result_summary": _summary(result_summary),
                     "is_error": is_error,
                     "latency_ms": latency_ms,
                     "session_id": session_id,
-                    "metadata": json.dumps(metadata or {}),
+                    "metadata": storable_json(metadata or {}),
                     "tool_use_id": tool_use_id,
-                    "events": json.dumps(events or []),
-                    "agent_run_id": session_id,
+                    "events": storable_json(events or []),
+                    "agent_run_id": agent_run_id,
+                    "agent_run_path": agent_run_path,
                     "matched_rule_id": matched_rule_id,
-                    "matched_rule_name": matched_rule_name,
+                    "matched_rule_name": storable_text(matched_rule_name),
                 },
             )
             row_id = inserted.scalar()
             await db.commit()
             return row_id
     except Exception as e:
-        logger.error(f"Failed to log MCP tool call: {e}")
+        if raise_errors:
+            raise
+        logger.error(f"Failed to log MCP tool call: {error_name(e)}")
         return None
 
 
@@ -109,8 +128,6 @@ async def update_tool_call_summary(
     writes the row before replying and the masked summary after). Truncated to
     500 characters like log_tool_call. Errors are logged, not raised."""
     try:
-        if result_summary and len(result_summary) > 500:
-            result_summary = result_summary[:497] + "..."
         async with get_db() as db:
             await db.execute(
                 text("""
@@ -118,11 +135,11 @@ async def update_tool_call_summary(
                     SET result_summary = :result_summary
                     WHERE id = :id AND organization_id = :org_id
                 """),
-                {"result_summary": result_summary, "id": audit_id, "org_id": organization_id},
+                {"result_summary": _summary(result_summary), "id": audit_id, "org_id": organization_id},
             )
             await db.commit()
     except Exception as e:
-        logger.error(f"Failed to update MCP audit summary: {e}")
+        logger.error(f"Failed to update MCP audit summary: {error_name(e)}")
 
 
 async def update_tool_result(
@@ -140,6 +157,9 @@ async def update_tool_result(
     stores result_response (JSON null when it is None), appends outcome_event.
     Returns: "ok" | "no_match" | "forbidden" | "sealed" (the row is sealed
     and can no longer change) | "error". Fire-and-forget safe."""
+    # As log_tool_call stored them, or the result would not find its call.
+    session_id = storable_run_id(session_id)
+    tool_use_id = storable_run_id(tool_use_id)
     try:
         async with get_db() as db:
             row = (await db.execute(
@@ -178,10 +198,10 @@ async def update_tool_result(
                 """),
                 {
                     "id": row["id"],
-                    "result_response": json.dumps(result_response),
+                    "result_response": storable_json(result_response),
                     "result_truncated": result_truncated,
                     "new_status": new_status,
-                    "events": json.dumps(new_events),
+                    "events": storable_json(new_events),
                 },
             )
             await db.commit()
@@ -196,8 +216,8 @@ async def update_tool_result(
                 session_id,
             )
             return "sealed"
-        logger.error(f"Failed to update MCP tool result: {e}")
+        logger.error(f"Failed to update MCP tool result: {error_name(e)}")
         return "error"
     except Exception as e:
-        logger.error(f"Failed to update MCP tool result: {e}")
+        logger.error(f"Failed to update MCP tool result: {error_name(e)}")
         return "error"

@@ -191,6 +191,126 @@ describe("OnboardingOverlay", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("does not offer Google Vertex AI in onboarding", async () => {
+    const withoutVertex = mockGet.getMockImplementation() as (url: string) => unknown;
+    mockGet.mockImplementation((url: string) =>
+      url.includes("/ai-gateway/providers")
+        ? Promise.resolve({
+            data: {
+              data: {
+                providers: ["openai", "vertex_ai"],
+                models: {
+                  openai: [{ id: "gpt-4o", provider: "openai", mode: "chat" }],
+                  vertex_ai: [
+                    { id: "vertex_ai/gemini-3.5-flash", provider: "vertex_ai", mode: "chat" },
+                  ],
+                },
+              },
+            },
+          })
+        : withoutVertex(url),
+    );
+    const { unmount } = renderWithProviders(
+      <OnboardingOverlay
+        setupStatus={noneComplete}
+        onGetStarted={onGetStarted}
+        onStepCompleted={onStepCompleted}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Add a provider API key"));
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+    expect(screen.getByRole("option", { name: "OpenAI" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Google Vertex AI" })).not.toBeInTheDocument();
+    unmount();
+
+    renderWithProviders(
+      <OnboardingOverlay
+        setupStatus={noneComplete}
+        onGetStarted={onGetStarted}
+        onStepCompleted={onStepCompleted}
+      />,
+    );
+    fireEvent.click(screen.getByText("Create an endpoint"));
+    fireEvent.mouseDown((await screen.findAllByRole("combobox"))[0]);
+    expect(await screen.findByRole("option", { name: "openai" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Google Vertex AI" })).not.toBeInTheDocument();
+  });
+
+  it("offers no key of a provider set up in Settings while no provider is chosen", async () => {
+    const base = mockGet.getMockImplementation() as (url: string) => unknown;
+    const key = (id: number, key_name: string, provider: string) => ({
+      id,
+      key_name,
+      provider,
+      is_active: true,
+    });
+    mockGet.mockImplementation((url: string) =>
+      url.includes("/ai-gateway/keys")
+        ? Promise.resolve({
+            data: {
+              data: [
+                key(1, "Prod key", "openai"),
+                key(2, "Google Cloud", "vertex_ai"),
+                key(3, "Lab server", "custom_openai"),
+              ],
+            },
+          })
+        : base(url),
+    );
+    renderWithProviders(
+      <OnboardingOverlay
+        setupStatus={noneComplete}
+        onGetStarted={onGetStarted}
+        onStepCompleted={onStepCompleted}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Create an endpoint"));
+    await waitFor(() => {
+      fireEvent.mouseDown(screen.getAllByRole("combobox")[2]);
+      expect(screen.getByRole("option", { name: "Prod key (openai)" })).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole("option", { name: /vertex_ai|custom_openai/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["Google Vertex AI", [{ provider: "vertex_ai", is_active: true }], true],
+    ["custom server", [{ provider: "custom_openai", is_active: true }], true],
+    ["inactive Vertex AI", [{ provider: "vertex_ai", is_active: false }], false],
+  ])("points to the Endpoints page when there is only a %s key", async (_name, rows, pointed) => {
+    const base = mockGet.getMockImplementation() as (url: string) => unknown;
+    const keys = rows.map((row, i) => ({ id: i + 1, key_name: `Key ${i}`, ...row }));
+    mockGet.mockImplementation((url: string) =>
+      url.includes("/ai-gateway/keys") ? Promise.resolve({ data: { data: keys } }) : base(url),
+    );
+    renderWithProviders(
+      <OnboardingOverlay
+        setupStatus={{ ...noneComplete, hasApiKey: true }}
+        onGetStarted={onGetStarted}
+        onStepCompleted={onStepCompleted}
+      />,
+    );
+    fireEvent.click(screen.getByText("Create an endpoint"));
+
+    const stepOne = "No API keys available. Complete step 1 first.";
+    if (!pointed) {
+      expect(await screen.findByText(stepOne)).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Go to Endpoints" })).not.toBeInTheDocument();
+      return;
+    }
+    expect(await screen.findByRole("link", { name: "Go to Endpoints" })).toHaveAttribute(
+      "href",
+      "/ai-gateway/endpoints",
+    );
+    expect(
+      screen.getByText("Create the endpoint for your key on the Endpoints page."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(stepOne)).not.toBeInTheDocument();
+  });
+
   it("creates an API key and calls onStepCompleted", async () => {
     mockPost.mockImplementation((url: string) => {
       if (url.includes("/keys/verify")) return Promise.resolve({ data: { data: { valid: true } } });

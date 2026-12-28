@@ -1,6 +1,7 @@
 import json as _json
 import logging
 import re
+from contextlib import aclosing
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException, Request
@@ -8,9 +9,10 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, field_validator
 
 from crud import prompts as crud
-from services.llm_service import stream_chat_completion
-from services.proxy_service import resolve_endpoint_for_key
-from utils.auth import get_org_id, get_user_id, require_admin
+from services.proxy_service import prompt_text_hidden
+from services.tenant_proxy import check_before_stream, tenant_stream_completion
+from utils.auth import get_org_id, get_role_id, get_user_id, require_admin, require_admin_or_editor
+from utils.error_text import error_for_log
 from utils.notifications import config_event, notify_config_change
 
 
@@ -170,6 +172,7 @@ async def get_prompt(request: Request, prompt_id: int):
 @router.patch("/{prompt_id}")
 async def update_prompt(request: Request, prompt_id: int, body: UpdatePromptRequest):
     """Update a prompt's name or description."""
+    require_admin_or_editor(request)
     org_id = get_org_id(request)
     prompt = await crud.update_prompt(org_id, prompt_id, body.model_dump(exclude_none=True))
     if not prompt:
@@ -200,6 +203,7 @@ async def delete_prompt(request: Request, prompt_id: int):
 @router.post("/{prompt_id}/versions", status_code=201)
 async def create_version(request: Request, prompt_id: int, body: CreateVersionRequest):
     """Create a new draft version for a prompt."""
+    require_admin_or_editor(request)
     org_id = get_org_id(request)
     user_id = get_user_id(request)
 
@@ -276,6 +280,7 @@ async def assign_label(
     body: AssignLabelRequest,
 ):
     """Assign (or update) a label on a prompt version."""
+    require_admin_or_editor(request)
     org_id = get_org_id(request)
     user_id = get_user_id(request)
 
@@ -292,12 +297,15 @@ async def assign_label(
         version_id=body.version_id,
         assigned_by=user_id,
     )
+    if result is None:
+        raise HTTPException(status_code=404, detail="Version not found for this prompt")
     return {"label": result}
 
 
 @router.delete("/{prompt_id}/labels/{label}")
 async def remove_label(request: Request, prompt_id: int, label: str):
     """Remove a label from a prompt."""
+    require_admin_or_editor(request)
     org_id = get_org_id(request)
 
     deleted = await crud.remove_label(org_id, prompt_id, label)
@@ -321,8 +329,12 @@ async def create_test_dataset(
     body: CreateTestDatasetRequest,
 ):
     """Create a new test dataset for a prompt."""
+    require_admin_or_editor(request)
     org_id = get_org_id(request)
     user_id = get_user_id(request)
+
+    if not await crud.get_prompt_by_id(org_id, prompt_id):
+        raise HTTPException(status_code=404, detail="Prompt not found")
 
     dataset = await crud.create_test_dataset(
         org_id=org_id,
@@ -342,6 +354,7 @@ async def update_test_dataset(
     body: UpdateTestDatasetRequest,
 ):
     """Update a test dataset's name or test cases."""
+    require_admin_or_editor(request)
     org_id = get_org_id(request)
 
     dataset = await crud.update_test_dataset(
@@ -362,6 +375,7 @@ async def delete_test_dataset(
     dataset_id: int,
 ):
     """Delete a test dataset."""
+    require_admin_or_editor(request)
     org_id = get_org_id(request)
 
     deleted = await crud.delete_test_dataset(org_id, prompt_id, dataset_id)
@@ -374,9 +388,13 @@ async def delete_test_dataset(
 async def test_prompt(request: Request, body: TestPromptRequest):
     """
     Test a prompt by resolving variables and streaming the LLM response.
+    Goes through the same pipeline as the Playground (role, rate limit,
+    guardrails, budget, spend log), without the endpoint's own prompt.
     Returns an SSE stream compatible with the frontend's streamPromptTest().
     """
     org_id = get_org_id(request)
+    user_id = get_user_id(request)
+    role_id = get_role_id(request)
 
     # Resolve variables in the prompt content
     resolved_content = crud.resolve_variables(
@@ -384,28 +402,33 @@ async def test_prompt(request: Request, body: TestPromptRequest):
         body.variables or {},
     )
 
-    # Resolve the endpoint to get provider, model, and API key
-    try:
-        endpoint = await resolve_endpoint_for_key(
-            organization_id=org_id,
-            endpoint_slug=body.endpoint_slug,
-            allowed_endpoint_ids=[],
-        )
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    await check_before_stream(org_id, body.endpoint_slug, resolved_content, role_id)
 
-    # Stream the LLM response
     async def _stream():
         try:
-            async for chunk_str in stream_chat_completion(
-                model=endpoint["model"],
+            # aclosing: a caller who leaves still has the spend settled.
+            async with aclosing(tenant_stream_completion(
+                organization_id=org_id,
+                endpoint_slug=body.endpoint_slug,
                 messages=resolved_content,
-                api_key=endpoint["decrypted_key"],
-                api_base=endpoint.get("api_base"),
-            ):
-                yield chunk_str
+                user_id=user_id,
+                role_id=role_id,
+                use_endpoint_prompt=False,
+            )) as stream:
+                async for chunk in stream:
+                    yield chunk
+        except HTTPException as e:
+            # A 5xx detail can carry the provider's error text.
+            message = e.detail if e.status_code < 500 else "Stream failed. Please try again."
+            yield f"data: {_json.dumps({'error': message})}\n\n"
+            yield "data: [DONE]\n\n"
         except Exception as e:
-            logging.getLogger("uvicorn").error("prompt test stream failed: %s", e, exc_info=True)
+            hidden = await prompt_text_hidden(org_id)
+            logging.getLogger("uvicorn").error(
+                "prompt test stream failed: %s",
+                error_for_log(e, hidden, organization_id=org_id),
+                exc_info=not hidden,
+            )
             yield f"data: {_json.dumps({'error': 'Stream failed. Please try again.'})}\n\n"
             yield "data: [DONE]\n\n"
 

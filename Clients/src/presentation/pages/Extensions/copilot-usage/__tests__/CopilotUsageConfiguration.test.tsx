@@ -7,7 +7,7 @@ import type { ExtensionSyncStatus } from "../../../../../application/repository/
 import CopilotUsageConfiguration from "../CopilotUsageConfiguration";
 import {
   ACTIVE,
-  ADMIN_TOKEN,
+  ADMIN_SESSION,
   fakeCopilotUsageApi,
   GROUP_A,
   GROUP_B,
@@ -39,7 +39,7 @@ function mount(state: Partial<CopilotUsageOverview> = {}, routes = {}) {
   const calls = fakeCopilotUsageApi({ "GET /settings": () => current, ...routes });
   view = renderWithProviders(<CopilotUsageConfiguration />, {
     route: "/extensions/copilot-usage/settings",
-    preloadedAuth: { authToken: ADMIN_TOKEN },
+    preloadedAuth: { session: ADMIN_SESSION },
   });
   return calls;
 }

@@ -20,6 +20,10 @@ const AUDIT: readonly BuiltinRoleName[] = ["Admin", "Editor", "Auditor"];
 const CONTRIBUTOR: readonly BuiltinRoleName[] = ["Admin", "Editor", "Reviewer"];
 /** Admins plus Reviewers, who sign off without editing (incident approval). */
 const APPROVER: readonly BuiltinRoleName[] = ["Admin", "Reviewer"];
+/** Admins plus Auditors, who read what is hidden from other roles. */
+const AUDITOR: readonly BuiltinRoleName[] = ["Admin", "Auditor"];
+/** No built-in role, not even Admin: only a custom role can be given it. */
+const CUSTOM_ONLY: readonly BuiltinRoleName[] = [];
 /** A pure super admin (no organization) holds these too. */
 const SUPER: readonly BuiltinRoleName[] = ["Admin", "SuperAdmin"];
 
@@ -59,6 +63,8 @@ export const BUILTIN_UI_PERMISSIONS = {
   "policyTemplate.edit": EDITOR,
   "intakeForm.edit": EDITOR,
   "agentDiscovery.admin": ADMIN,
+  "agentSkill.write": EDITOR,
+  "agentSkill.audit": AUDITOR,
   "aiTrustIndex.admin": ADMIN,
   "groups.manage": ADMIN,
   "roles.manage": ADMIN,
@@ -70,6 +76,7 @@ export const BUILTIN_UI_PERMISSIONS = {
   "approvalWorkflow.admin": ADMIN,
   "reporting.admin": ADMIN,
   "aiDetection.edit": EDITOR,
+  "gatewayRawPrompts.read": CUSTOM_ONLY,
 } as const satisfies Record<string, readonly BuiltinRoleName[]>;
 
 export type UiPermissionKey = keyof typeof BUILTIN_UI_PERMISSIONS;

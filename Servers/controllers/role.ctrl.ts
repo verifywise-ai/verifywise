@@ -45,6 +45,7 @@ import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper
 import { invalidateRoleMapCache } from "../utils/roleMap";
 import { BUILTIN_ROLE_NAMES } from "../config/rolePermissions.config";
 import { deleteRolePermissionsForRoleQuery } from "../utils/rolePermissions.utils";
+import { recordCustomRoleOnlyChange } from "../utils/rolePermissionAudit.utils";
 
 /**
  * Retrieves all roles from the system
@@ -235,6 +236,10 @@ export async function createRole(req: Request, res: Response): Promise<any> {
     const newRole = req.body;
     const organizationId = req.organizationId ?? null;
 
+    // An array such as ["SuperAdmin"] would pass the check below and be stored as its element.
+    if (typeof newRole.name !== "string") {
+      throw new ValidationException("name must be a string", "name", newRole.name);
+    }
     // Custom roles cannot shadow a built-in role name (built-in names are
     // global; getRoleByName would otherwise resolve ambiguously).
     if (BUILTIN_ROLE_NAMES.has(newRole.name)) {
@@ -374,6 +379,9 @@ export async function updateRoleById(req: Request, res: Response): Promise<any> 
     }
 
     if (updatedRole.name && updatedRole.name !== existingRole.name) {
+      if (typeof updatedRole.name !== "string") {
+        throw new ValidationException("name must be a string", "name", updatedRole.name);
+      }
       if (BUILTIN_ROLE_NAMES.has(updatedRole.name)) {
         throw new ValidationException(
           "Name is reserved for a built-in role",
@@ -515,10 +523,26 @@ export async function deleteRoleById(req: Request, res: Response): Promise<any> 
     }
 
     // Remove the role's permission matrix rows inside the same transaction.
-    await deleteRolePermissionsForRoleQuery(existingRole.organization_id!, roleId, transaction);
+    const change = await deleteRolePermissionsForRoleQuery(
+      existingRole.organization_id!,
+      roleId,
+      transaction,
+    );
     const deletedRole = await deleteRoleByIdQuery(roleId, transaction);
 
     if (deletedRole) {
+      if (change) {
+        await recordCustomRoleOnlyChange(
+          change,
+          {
+            userId: req.userId!,
+            eventType: "Delete",
+            functionName: "deleteRoleById",
+            fileName: "role.ctrl.ts",
+          },
+          transaction,
+        );
+      }
       await transaction.commit();
       invalidateRoleMapCache();
 

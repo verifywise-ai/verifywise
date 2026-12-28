@@ -1,8 +1,26 @@
 import js from "@eslint/js";
+import jsxA11y from "eslint-plugin-jsx-a11y";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import globals from "globals";
 import tseslint from "typescript-eslint";
+
+// Recommended severities are "error". Rewrite them to "warn" so the existing
+// backlog does not fail CI (`--quiet`) or pre-commit. Raise a rule to "error"
+// only after its findings are fixed. "off" stays off, including option arrays.
+function warnJsxA11yRecommended(rules) {
+  return Object.fromEntries(
+    Object.entries(rules).map(([name, setting]) => {
+      if (Array.isArray(setting)) {
+        const [severity, ...options] = setting;
+        if (severity === "off" || severity === 0) return [name, setting];
+        return [name, options.length > 0 ? ["warn", ...options] : "warn"];
+      }
+      if (setting === "off" || setting === 0) return [name, "off"];
+      return [name, "warn"];
+    }),
+  );
+}
 
 export default tseslint.config(
   { ignores: ["dist"] },
@@ -14,10 +32,12 @@ export default tseslint.config(
       globals: globals.browser,
     },
     plugins: {
+      "jsx-a11y": jsxA11y,
       "react-hooks": reactHooks,
       "react-refresh": reactRefresh,
     },
     rules: {
+      ...warnJsxA11yRecommended(jsxA11y.flatConfigs.recommended.rules),
       ...reactHooks.configs.recommended.rules,
       // React Compiler rules that predate the working lint hook (hundreds of
       // existing findings). Warn so they stay visible without blocking
@@ -35,6 +55,44 @@ export default tseslint.config(
           argsIgnorePattern: "^_",
           varsIgnorePattern: "^_",
           caughtErrorsIgnorePattern: "^_",
+        },
+      ],
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "styled-components",
+              message:
+                "Use Emotion via @mui/material/styles (`styled`) or the MUI `sx` prop (verifywise#4647 item 4).",
+            },
+            {
+              name: "@mui/styled-engine-sc",
+              message: "VerifyWise uses MUI's default Emotion styling engine.",
+            },
+            {
+              name: "@mui/x-charts",
+              message:
+                "Use the shared Recharts wrappers in presentation/components/Charts (verifywise#4647 item 4).",
+            },
+            {
+              name: "react-plotly.js",
+              message:
+                "Use the shared Recharts wrappers in presentation/components/Charts (verifywise#4647 item 4).",
+            },
+            {
+              name: "plotly.js-basic-dist",
+              message:
+                "Use the shared Recharts wrappers in presentation/components/Charts (verifywise#4647 item 4).",
+            },
+          ],
+          patterns: [
+            {
+              group: ["@mui/x-charts/*", "@mui/styled-engine-sc/*"],
+              message:
+                "Use MUI Emotion styling and the shared Recharts chart wrappers (verifywise#4647 item 4).",
+            },
+          ],
         },
       ],
       "no-restricted-syntax": [

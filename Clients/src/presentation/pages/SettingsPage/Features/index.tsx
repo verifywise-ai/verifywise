@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import Toggle from "../../../components/Inputs/Toggle";
 import { useRiskAssessmentMode } from "../../../../application/hooks/useRiskAssessmentMode";
 import { useAuth } from "../../../../application/hooks/useAuth";
+import SkillApproverSetting from "./SkillApproverSetting";
 import { text, palette as vwPalette, radiusPx } from "../../../themes/palette";
 
 const Features: React.FC = () => {
@@ -77,10 +78,12 @@ const Features: React.FC = () => {
               <Toggle
                 checked={isQuantitative}
                 onChange={handleToggleMode}
+                ariaLabel="Quantitative Risk Assessment"
                 disabled={!isAdmin || toggling}
               />
             )}
           </Box>
+          {isAdmin && <SkillApproverSetting />}
         </Stack>
       </Stack>
     </Stack>

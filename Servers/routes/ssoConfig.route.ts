@@ -4,12 +4,25 @@ import authorize from "../middleware/accessControl.middleware";
 import {
   checkSSOStatus,
   disableSSO,
+  discoverSSO,
+  sendSSOOptions,
   enableSSO,
   getSSOConfig,
   getSSOFeatureStatus,
-  listSSOOrgs,
+  getSSOLoginMode,
   saveSSOConfig,
 } from "../controllers/ssoConfig.ctrl";
+import {
+  addSsoDomain,
+  deleteSsoDomain,
+  listSsoDomains,
+  verifySsoDomainHandler,
+} from "../controllers/ssoDomain.ctrl";
+import {
+  ssoDiscoveryLimiter,
+  ssoDomainVerifyLimiter,
+  ssoSendOptionsLimiter,
+} from "../middleware/rateLimit.middleware";
 import { isSSOFeatureEnabled } from "../utils/ssoConfig.utils";
 
 const router = express.Router();
@@ -24,7 +37,20 @@ router.use((_req, res, next) => {
 });
 
 router.get("/check-status", checkSSOStatus);
-router.get("/orgs", listSSOOrgs);
+router.get("/login-mode", getSSOLoginMode);
+router.post("/discover", ssoDiscoveryLimiter, discoverSSO);
+router.post("/send-options", ssoSendOptionsLimiter, sendSSOOptions);
+
+router.get("/domains", authenticateJWT, authorize("ssoConfig.admin"), listSsoDomains);
+router.post("/domains", authenticateJWT, authorize("ssoConfig.admin"), addSsoDomain);
+router.post(
+  "/domains/:id/verify",
+  authenticateJWT,
+  authorize("ssoConfig.admin"),
+  ssoDomainVerifyLimiter,
+  verifySsoDomainHandler,
+);
+router.delete("/domains/:id", authenticateJWT, authorize("ssoConfig.admin"), deleteSsoDomain);
 
 router.get("/", authenticateJWT, authorize("ssoConfig.admin"), getSSOConfig);
 router.put("/", authenticateJWT, authorize("ssoConfig.admin"), saveSSOConfig);

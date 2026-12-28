@@ -65,6 +65,8 @@ import {
   deleteProjectFrameworkEN18286AISystemsQuery,
   createSaudiNAIIFrameworkQuery,
   deleteProjectFrameworkSaudiNAIIQuery,
+  createAlbertaPOPAFrameworkQuery,
+  deleteProjectFrameworkAlbertaPOPAQuery,
 } from "../utils/frameworkRegistry.utils";
 
 export const frameworkAdditionMap: Record<
@@ -106,6 +108,7 @@ export const frameworkAdditionMap: Record<
   28: createEN18286AISystemsFrameworkQuery,
   29: createEUAIActOrganizationFrameworkQuery,
   30: createSaudiNAIIFrameworkQuery,
+  31: createAlbertaPOPAFrameworkQuery,
 };
 
 export const frameworkDeletionMap: Record<
@@ -142,6 +145,7 @@ export const frameworkDeletionMap: Record<
   28: deleteProjectFrameworkEN18286AISystemsQuery,
   29: deleteProjectFrameworkEUAIActOrganizationQuery,
   30: deleteProjectFrameworkSaudiNAIIQuery,
+  31: deleteProjectFrameworkAlbertaPOPAQuery,
 };
 
 export const frameworkFilesDeletionSourceMap: Record<number, string[]> = {
@@ -149,7 +153,7 @@ export const frameworkFilesDeletionSourceMap: Record<number, string[]> = {
   2: ["Management system clauses group", "Reference controls group"],
   3: ["Main clauses group", "Annex controls group"],
   4: ["Subcategories group"], // Only subcategories are tenant-based and have files
-  // Frameworks 5-28 and 30 store file links in file_entity_links (not files.source),
+  // Frameworks 5-28, 30 and 31 store file links in file_entity_links (not files.source),
   // so the source-based sweep in framework.utils.ts is a no-op. Their delete
   // functions handle file_entity_links cleanup themselves.
   5: [],
@@ -180,4 +184,5 @@ export const frameworkFilesDeletionSourceMap: Record<number, string[]> = {
   // tables on the organizational project, so its evidence carries their sources.
   29: ["Assessment tracker group", "Compliance tracker group"],
   30: [],
+  31: [],
 };

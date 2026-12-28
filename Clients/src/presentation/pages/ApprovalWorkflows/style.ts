@@ -1,5 +1,5 @@
 import { Theme } from "@mui/material";
-import { CSSProperties } from "styled-components";
+import { CSSProperties } from "react";
 import { brand, background, palette as vwPalette } from "../../themes/palette";
 
 // Main page styles (index.tsx)

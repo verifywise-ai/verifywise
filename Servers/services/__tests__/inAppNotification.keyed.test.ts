@@ -81,6 +81,7 @@ describe("sendInAppNotification with keys", () => {
       de("Metric breach: {metric}", { metric: "auc" }),
       "breach",
       {},
+      expect.objectContaining({ organizationId: 1 }),
     );
   });
 
@@ -94,7 +95,13 @@ describe("sendInAppNotification with keys", () => {
         message: 'Model A — "auc" = 0.5 breached its monitoring threshold.',
       }),
     );
-    expect(mockSendTemplate).toHaveBeenCalledWith("ada@x.io", "Metric breach: auc", "breach", {});
+    expect(mockSendTemplate).toHaveBeenCalledWith(
+      "ada@x.io",
+      "Metric breach: auc",
+      "breach",
+      {},
+      expect.objectContaining({ organizationId: 1 }),
+    );
   });
 
   it("uses a language the caller passes instead of reading it", async () => {
@@ -114,7 +121,13 @@ describe("sendInAppNotification with keys", () => {
 
     expect(mockLanguage).not.toHaveBeenCalled();
     expect(storedAt(0)).toEqual(expect.objectContaining({ title: "Plain", message: "Text" }));
-    expect(mockSendTemplate).toHaveBeenCalledWith("ada@x.io", "Plain subject", "breach", {});
+    expect(mockSendTemplate).toHaveBeenCalledWith(
+      "ada@x.io",
+      "Plain subject",
+      "breach",
+      {},
+      expect.objectContaining({ organizationId: 1 }),
+    );
   });
 });
 
@@ -144,6 +157,7 @@ describe("notifyFileExpiring", () => {
       de("File expiring soon: {name}", { name: "plan.pdf" }),
       expect.anything(),
       expect.objectContaining({ days_remaining: "1 day" }),
+      expect.objectContaining({ organizationId: 1 }),
     );
   });
 });

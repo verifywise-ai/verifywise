@@ -2,7 +2,6 @@ import React, { useEffect, useState, useCallback, useRef } from "react";
 import { NodeViewWrapper, NodeViewProps, ReactNodeViewRenderer } from "@tiptap/react";
 import TipTapImage from "@tiptap/extension-image";
 import { alpha } from "@mui/material";
-import { store } from "../../../../application/redux/store";
 import { palette } from "../../../themes/palette";
 
 const { editor: editorColors, text } = palette;
@@ -25,9 +24,8 @@ const AuthImage: React.FC<NodeViewProps> = ({ node, updateAttributes, selected }
     const controller = new AbortController();
     (async () => {
       try {
-        const token = store.getState().auth.authToken;
         const res = await fetch(src, {
-          headers: { Authorization: `Bearer ${token}` },
+          credentials: "include",
           signal: controller.signal,
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);

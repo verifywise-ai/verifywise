@@ -65,15 +65,23 @@ def require_admin_or_auditor(request: Request) -> None:
 PROXY_HEADER = "x-verifywise-proxy"
 
 
+def came_through_proxy(request: Request) -> bool:
+    """Whether the backend's general proxy passed this request on for a user."""
+    # The header alone counts: .get() would see only the first of several, which
+    # can be empty.
+    return PROXY_HEADER in request.headers
+
+
 def require_internal_job(request: Request) -> None:
-    """Raise 403 unless the request comes from the backend's scheduled jobs.
+    """Raise 403 unless the backend calls on its own, as its scheduled jobs do.
 
     Every /internal route takes the internal key, and the backend proxy adds
     that key to any /api/ai-gateway/* request of a signed-in user. Routes that
-    act across organizations (budget resets, purges, sealing) must therefore
+    act across organizations (budget resets, purges, sealing), or that rely on
+    a check of the backend's own route (original prompts), must therefore
     refuse what came through the proxy.
     """
-    if request.headers.get(PROXY_HEADER):
+    if came_through_proxy(request):
         raise HTTPException(status_code=403, detail="Scheduled job route")
 
 

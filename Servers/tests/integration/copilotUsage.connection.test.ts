@@ -25,7 +25,9 @@ jest.mock("../../extensions/copilot-usage/microsoftAuth", () => {
 });
 jest.mock("../../extensions/copilot-usage/graphClient", () => ({
   ...jest.requireActual("../../extensions/copilot-usage/graphClient"),
-  createGraphClient: (tenantId: string) => ({ checkAccess: () => mockCheckAccess(tenantId) }),
+  createGraphClient: (_orgId: number, tenantId: string) => ({
+    checkAccess: () => mockCheckAccess(tenantId),
+  }),
 }));
 
 import { QueryTypes } from "sequelize";

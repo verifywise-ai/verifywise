@@ -82,7 +82,7 @@ export const aiTrustIndexTrackedContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Any member of your organisation can add or remove apps from the tracking list. Tracking changes take effect immediately. To add more apps, go to the Browse tab and use the Track button on a card or bulk select.',
+      text: 'Admins, Editors and custom roles with the vendor edit permission can add or remove apps from the tracking list; everyone can view it. Tracking changes take effect immediately. To add more apps, go to the Browse tab and use the Track button on a card or bulk select.',
     },
     {
       type: 'article-links',

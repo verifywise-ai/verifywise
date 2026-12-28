@@ -1,30 +1,42 @@
-import { isSameScope, scopeOfToken } from "../sessionScope";
+import { isSameScope, scopeOfSession } from "../sessionScope";
+import { fakeSession } from "../../../test/mocks/crossOrgGuard";
 
-const token = (payload: object) =>
-  `${btoa(JSON.stringify({ alg: "none" }))}.${btoa(JSON.stringify(payload))}.unsigned`;
-
-describe("scopeOfToken", () => {
-  it("reads the user and organization from the token", () => {
-    expect(scopeOfToken(token({ id: 3, organizationId: 9 }))).toEqual({
+describe("scopeOfSession", () => {
+  it("reads the user and organization from the session claims", () => {
+    expect(scopeOfSession(fakeSession(9, 3))).toEqual({
       userId: 3,
       organizationId: 9,
     });
   });
 
   it("accepts ids encoded as strings", () => {
-    expect(scopeOfToken(token({ id: "3", organizationId: "9" }))).toEqual({
+    expect(
+      scopeOfSession({
+        id: "3",
+        organizationId: "9",
+        roleName: "Admin",
+        tenantId: "t",
+        isSuperAdmin: false,
+      } as any),
+    ).toEqual({
       userId: 3,
       organizationId: 9,
     });
   });
 
-  it("is null without a token, an organization or a user", () => {
-    expect(scopeOfToken(undefined)).toBeNull();
-    expect(scopeOfToken("")).toBeNull();
-    expect(scopeOfToken("not-a-jwt")).toBeNull();
-    // A bootstrap super admin's token has no organization.
-    expect(scopeOfToken(token({ id: 3, organizationId: null }))).toBeNull();
-    expect(scopeOfToken(token({ organizationId: 9 }))).toBeNull();
+  it("is null without a session, an organization or a user", () => {
+    expect(scopeOfSession(undefined)).toBeNull();
+    expect(scopeOfSession(null)).toBeNull();
+    // A bootstrap super admin's session has no organization.
+    expect(scopeOfSession(fakeSession(null, 3))).toBeNull();
+    expect(
+      scopeOfSession({
+        organizationId: 9,
+        roleName: "Admin",
+        tenantId: "t",
+        isSuperAdmin: false,
+      } as any),
+    ).toBeNull();
   });
 });
 

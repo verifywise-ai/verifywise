@@ -11,6 +11,7 @@ that must never fail open (the Agent Control hook) passes fail_open=False.
 
 import logging
 import time
+import uuid
 from typing import Optional
 
 from fastapi import HTTPException
@@ -59,12 +60,12 @@ async def check_rate_limit(key: str, rpm: int, *, fail_open: Optional[bool] = No
         pipe = r.pipeline()
         pipe.zremrangebyscore(redis_key, 0, window_start)
         pipe.zcard(redis_key)
-        pipe.zadd(redis_key, {str(now): now})
+        member = f"{now}:{uuid.uuid4().hex}"  # calls of the same moment count one by one
+        pipe.zadd(redis_key, {member: now})
         pipe.expire(redis_key, RATE_LIMIT_WINDOW + 10)
         results = await pipe.execute()
 
-        count = results[1]
-        return count < rpm
+        allowed = results[1] < rpm
     except Exception as e:
         if fail_open is None:
             fail_open = settings.rate_limit_fail_mode == "open"
@@ -73,3 +74,12 @@ async def check_rate_limit(key: str, rpm: int, *, fail_open: Optional[bool] = No
             return True
         log_fail_closed(logger, "Rate limit check", e)
         raise RateLimiterUnavailable() from e
+
+    if not allowed:
+        # A refused call does not count: a caller slightly above its limit still
+        # gets its number of calls a minute, not none.
+        try:
+            await r.zrem(redis_key, member)
+        except Exception as e:
+            logger.warning("Rate limit: a refused call stays counted: %s", type(e).__name__)
+    return allowed

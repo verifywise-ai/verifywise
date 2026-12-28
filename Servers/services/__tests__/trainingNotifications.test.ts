@@ -53,6 +53,7 @@ describe("training notifications", () => {
           training_due_date: "2026-12-01",
           training_url: `${BASE_URL}/training/my-training`,
         }),
+        { organizationId: 3, entityType: "training", entityId: 7 },
       ]);
     });
 
@@ -103,6 +104,7 @@ describe("training notifications", () => {
           reminder_title: title,
           training_url: `${BASE_URL}/training/my-training`,
         }),
+        { organizationId: 3, entityType: "training", entityId: 7 },
       ]);
     });
 

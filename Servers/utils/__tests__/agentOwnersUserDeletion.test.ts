@@ -137,7 +137,7 @@ describe("user removal keeps agent primary owners consistent", () => {
         return [{ user_id: 5 }];
       if (/UPDATE ai_incident_managements SET assignee_id = NULL/.test(text))
         return [{ id: 11 }, { id: 12 }];
-      if (/INSERT INTO "incident_change_history"/.test(text)) throw new Error("history down");
+      if (/INSERT INTO "?incident_change_history"?/.test(text)) throw new Error("history down");
       return [];
     });
 
@@ -146,12 +146,14 @@ describe("user removal keeps agent primary owners consistent", () => {
     expect(result).toEqual({ removed: true, accountDeleted: false });
     // One bulk insert for both incidents, inside a savepoint rolled back on failure.
     const inserts = mockQuery.mock.calls.filter((c) =>
-      /INSERT INTO "incident_change_history"/.test(sqlOf(c)),
+      /INSERT INTO "?incident_change_history"?/.test(sqlOf(c)),
     );
     expect(inserts).toHaveLength(1);
     expect(indexOfCall(/ROLLBACK TO SAVEPOINT/)).toBeGreaterThan(-1);
     expect(indexOfCall(/DELETE FROM organization_members/)).toBeGreaterThan(-1);
-    expect(tx2.afterCommit).not.toHaveBeenCalled();
+    // The rolled-back savepoint registers no afterCommit hook of its own; the
+    // only commit hook is the auth-context cache eviction for the deleted membership.
+    expect(tx2.afterCommit).toHaveBeenCalledTimes(1);
   });
 
   it("deleteUserAccountQuery clears every organization's references before deleting the user", async () => {

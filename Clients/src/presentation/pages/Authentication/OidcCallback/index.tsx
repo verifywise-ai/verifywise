@@ -6,6 +6,7 @@ import { setExpiration } from "../../../../application/redux/auth/authSlice";
 import { startSession } from "../../../../application/utils/clearSession";
 import { takeMcpAuthorizationReturn } from "../../../../application/utils/mcpAuthorizeReturn";
 import { loginOidc } from "../../../../application/repository/user.repository";
+import { getAuthSession } from "../../../../application/repository/auth.repository";
 import { getApiErrorReason, isClientError } from "../../../../application/utils/apiErrorReason";
 import {
   OIDC_SSO_CALLBACK_PATH,
@@ -65,17 +66,19 @@ const OidcCallback: React.FC = () => {
         if (response.status !== 200 && response.status !== 202) {
           return fail(SSO_MESSAGES.failed);
         }
-        const token = response.data.data.token;
+        // The raw access JWT is never posted between windows or stored in
+        // Redux; read the claims of the httpOnly cookie set by the login.
+        const session = await getAuthSession();
         const expirationDate = Date.now() + 30 * 24 * 60 * 60 * 1000;
 
         if (window.opener) {
           window.opener.postMessage(
-            { type: "OIDC_AUTH_SUCCESS", token, expirationDate },
+            { type: "OIDC_AUTH_SUCCESS", session, expirationDate },
             window.location.origin,
           );
           window.close();
         } else {
-          startSession(dispatch, token);
+          startSession(dispatch, session);
           dispatch(setExpiration(expirationDate));
           localStorage.setItem("root_version", __APP_VERSION__);
           navigate(takeMcpAuthorizationReturn() ?? "/");

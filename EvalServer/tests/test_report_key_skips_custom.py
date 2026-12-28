@@ -1,8 +1,9 @@
-"""Report summaries cannot call a customer's own server: its key row is never picked."""
+"""Report summaries cannot use a custom server or Google Vertex AI: those key rows are never picked."""
 
 from __future__ import annotations
 
 import os
+import re
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -13,7 +14,8 @@ from controllers.reports import _get_best_api_key  # noqa: E402
 
 
 @pytest.mark.asyncio
-async def test_best_api_key_query_excludes_custom_openai():
+@pytest.mark.parametrize("provider", ["custom_openai", "vertex_ai"])
+async def test_best_api_key_query_excludes_provider(provider):
     result = MagicMock()
     result.fetchall.return_value = []
     db = MagicMock()
@@ -22,4 +24,5 @@ async def test_best_api_key_query_excludes_custom_openai():
     assert await _get_best_api_key(db, 1) is None
 
     sql = str(db.execute.await_args.args[0]).lower()
-    assert "lower(provider) <> 'custom_openai'" in sql
+    excluded = re.search(r"lower\(provider\) not in \(([^)]*)\)", sql)
+    assert excluded and f"'{provider}'" in excluded.group(1)

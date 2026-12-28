@@ -24,6 +24,8 @@ import { describe, expect, it } from "@jest/globals";
 import { z } from "zod";
 import { modelMessageSchema } from "ai";
 import { bridgeTools, sanitizeToolOutput } from "../toolBridge";
+import { toolsDefinition as automationTools } from "../tools/automationTools";
+import logger from "../../utils/logger/fileLogger";
 
 const toolResultMessageSchema = z.array(modelMessageSchema);
 
@@ -177,5 +179,50 @@ describe("bridgeTools — internal parameters", () => {
     await bridged.execute({ risk_id: 7, _requesterId: 5, _userId: 3, _organizationId: 9 });
 
     expect(received).toEqual({ risk_id: 7, _userId: 42 });
+  });
+});
+
+describe("bridgeTools — free-form objects", () => {
+  it.each(["agent_create_automation", "agent_update_automation"])(
+    "%s keeps the trigger and action params the model sends",
+    async (name) => {
+      const fn = jest.fn().mockResolvedValue({});
+      const def = automationTools.find((tool) => tool.function.name === name)!;
+      const bridged = bridgeTools([def], { [name]: fn }, 1, 42)[name] as any;
+      const input = {
+        automation_id: 1,
+        name: "Weekly",
+        trigger_id: 1,
+        params: { frequency: "weekly", reportType: ["Use case risks report"] },
+        actions: [{ action_type_id: 1, params: { to: ["a@example.com"], subject: "s" } }],
+      };
+
+      await bridged.execute(bridged.inputSchema.parse(input), {});
+
+      expect(fn.mock.calls[0][0]).toMatchObject({
+        params: input.params,
+        actions: input.actions,
+      });
+    },
+  );
+
+  it("leaves a webhook URL out of the log", async () => {
+    const def = automationTools.find((tool) => tool.function.name === "agent_create_automation")!;
+    const bridged = bridgeTools([def], { [def.function.name]: async () => ({}) }, 1, 42);
+    const tool = bridged[def.function.name] as any;
+    const log = jest.spyOn(logger, "info");
+    const url = "https://hooks.example.com/secret-token";
+
+    await tool.execute(
+      tool.inputSchema.parse({
+        name: "n",
+        trigger_id: 1,
+        actions: [{ action_type_id: 1, params: { webhook_url: url } }],
+      }),
+      {},
+    );
+
+    expect(log.mock.calls.join("\n")).toContain("agent_create_automation");
+    expect(log.mock.calls.join("\n")).not.toContain("secret-token");
   });
 });

@@ -247,6 +247,44 @@
             }
           }
         }
+      },
+      "put": {
+        "tags": [
+          "DeepEval"
+        ],
+        "summary": "Replace User Dataset Endpoint",
+        "description": "Replace the content of one of the organization's uploaded datasets.",
+        "operationId": "replace_user_dataset_endpoint_deepeval_datasets_user_put",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_replace_user_dataset_endpoint_deepeval_datasets_user_put"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/deepeval/scorers": {
@@ -2784,6 +2822,40 @@
   },
   "components": {
     "schemas": {
+      "Body_replace_user_dataset_endpoint_deepeval_datasets_user_put": {
+        "properties": {
+          "dataset": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Dataset"
+          },
+          "replace_path": {
+            "type": "string",
+            "title": "Replace Path"
+          },
+          "dataset_type": {
+            "type": "string",
+            "title": "Dataset Type",
+            "default": "chatbot"
+          },
+          "turn_type": {
+            "type": "string",
+            "title": "Turn Type",
+            "default": "single-turn"
+          },
+          "org_id": {
+            "type": "string",
+            "title": "Org Id",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "dataset",
+          "replace_path"
+        ],
+        "title": "Body_replace_user_dataset_endpoint_deepeval_datasets_user_put"
+      },
       "Body_create_bias_audit_deepeval_bias_audits_run_post": {
         "properties": {
           "dataset": {

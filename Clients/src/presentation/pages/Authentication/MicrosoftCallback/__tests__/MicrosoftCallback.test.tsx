@@ -60,7 +60,10 @@ describe("Microsoft sign-in callback", () => {
       codeVerifier: attempt.codeVerifier,
       nonce: attempt.nonce,
     });
-    expect(mockStartSession).toHaveBeenCalledWith(expect.any(Function), "jwt");
+    expect(mockStartSession).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.objectContaining({ id: 1, organizationId: 1 }),
+    );
     expectAttemptCleared();
   });
 

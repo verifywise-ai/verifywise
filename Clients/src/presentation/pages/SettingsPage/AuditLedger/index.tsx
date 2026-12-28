@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
+  Link,
   Typography,
   Table,
   TableBody,
@@ -16,6 +17,7 @@ import {
   useTheme,
   type SelectChangeEvent,
 } from "@mui/material";
+import { Link as RouterLink } from "react-router";
 import {
   ShieldCheck,
   ShieldAlert,
@@ -41,10 +43,13 @@ import singleTheme from "../../../themes/v1SingleTheme";
 import { useAuditLedger } from "./hooks/useAuditLedger";
 import { useFeatureSettings } from "../../../../application/hooks/useFeatureSettings";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
+import { useRawPromptStoreStatus } from "../../../../application/hooks/useRawPromptStore";
 import { exportAuditLedger } from "../../../../application/repository/auditLedger.repository";
 import { triggerBrowserDownload } from "../../../utils/browserDownload.utils";
 import { pageOfLabel } from "../../../components/Table/pageOfLabel";
 import { radiusPx, palette as vwPalette } from "../../../themes/palette";
+import LockedCopyWarning from "../../../components/LockedCopyWarning";
+import { lockedCopyWarning } from "../../../../application/utils/lockedCopyStatus";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const SelectorVertical = (props: any) => <ChevronsUpDown size={16} {...props} />;
@@ -67,7 +72,28 @@ const ENTRY_TYPE_ITEMS = [
   { _id: "", name: "All entry types" },
   { _id: "event_log", name: "Event log" },
   { _id: "change_history", name: "Change history" },
+  { _id: "notification", name: "Notification" },
 ];
+
+const ENTRY_TYPE_CHIPS = {
+  event_log: { label: "Event log", variant: "info" },
+  change_history: { label: "Change history", variant: "warning" },
+  notification: { label: "Notification", variant: "success" },
+} as const;
+
+// An entry type this screen does not know yet (a newer server) shows its raw
+// name on a neutral chip.
+function entryTypeChip(entryType: string): {
+  label: string;
+  variant: "info" | "warning" | "success" | "default";
+} {
+  return (
+    ENTRY_TYPE_CHIPS[entryType as keyof typeof ENTRY_TYPE_CHIPS] ?? {
+      label: entryType,
+      variant: "default",
+    }
+  );
+}
 
 function getUserDisplay(name: string | null, surname: string | null): string {
   if (name || surname) {
@@ -82,11 +108,17 @@ export default function AuditLedger() {
   const { settings, isLoading: featureLoading, update: updateFeature } = useFeatureSettings();
   const isEnabled = settings?.audit_ledger_enabled ?? true;
 
+  // The server refuses to turn the ledger off while original prompts are kept.
+  // A state that cannot be read leaves the switch to the server.
+  const store = useRawPromptStoreStatus();
+  const keptOn = isEnabled && store.data?.enabled === true;
+
   const handleToggle = async (checked: boolean) => {
     try {
       await updateFeature({ audit_ledger_enabled: checked });
     } catch {
-      // error logged in hook
+      // The request interceptor shows the server's text; the store may be on by now.
+      await store.refetch();
     }
   };
 
@@ -106,6 +138,9 @@ export default function AuditLedger() {
   } = useAuditLedger();
 
   const { t } = useTranslation();
+  const lockedCopy = verifyResult?.copy;
+  const copyWarning =
+    lockedCopy?.enabled && !lockedCopy.statusUnavailable ? lockedCopyWarning([lockedCopy]) : null;
   const [isExporting, setIsExporting] = useState(false);
   // Cancels a running export when the page unmounts, so it neither keeps
   // streaming nor downloads a file after the user has left.
@@ -121,6 +156,7 @@ export default function AuditLedger() {
         {
           entity_type: filters.entity_type || undefined,
           entry_type: filters.entry_type || undefined,
+          user_name: filters.searchUser.trim() || undefined,
         },
         controller.signal,
       );
@@ -141,14 +177,21 @@ export default function AuditLedger() {
         bg: theme.palette.background.alt,
       };
     }
-    if (verifyResult.status === "intact" || verifyResult.status === "partial") {
-      const suffix =
-        verifyResult.status === "partial"
-          ? ` (verified ${verifyResult.totalEntries.toLocaleString()} entries)`
-          : ` (${verifyResult.totalEntries.toLocaleString()} entries)`;
+    if (verifyResult.status === "partial") {
+      return {
+        icon: <ShieldQuestion size={18} strokeWidth={1.5} />,
+        label: fill(
+          t("No tampering in the oldest {count} entries. Newer entries were not checked."),
+          { count: verifyResult.totalEntries.toLocaleString() },
+        ),
+        color: theme.palette.status.warning.text,
+        bg: theme.palette.status.warning.bg,
+      };
+    }
+    if (verifyResult.status === "intact") {
       return {
         icon: <ShieldCheck size={18} strokeWidth={1.5} />,
-        label: `All entries verified — no tampering detected${suffix}`,
+        label: `All entries verified — no tampering detected (${verifyResult.totalEntries.toLocaleString()} entries)`,
         color: theme.palette.status.success.text,
         bg: theme.palette.status.success.bg,
       };
@@ -169,7 +212,7 @@ export default function AuditLedger() {
       color: theme.palette.status.error.text,
       bg: theme.palette.status.error.bg,
     };
-  }, [verifyResult, theme]);
+  }, [verifyResult, theme, t]);
 
   return (
     <Stack sx={{ gap: "16px" }}>
@@ -194,9 +237,25 @@ export default function AuditLedger() {
         <Toggle
           checked={isEnabled}
           onChange={(e) => handleToggle(e.target.checked)}
-          disabled={featureLoading}
+          disabled={featureLoading || keptOn}
+          ariaLabel={t("Audit ledger")}
         />
       </Box>
+
+      {keptOn && (
+        <Typography sx={{ fontSize: 13, color: theme.palette.text.secondary }}>
+          {t(
+            "The audit ledger cannot be turned off while original AI Gateway prompts are kept. Switch that store off first.",
+          )}{" "}
+          <Link
+            component={RouterLink}
+            to="/ai-gateway/settings/guardrails"
+            sx={{ color: vwPalette.brand.primary }}
+          >
+            {t("Open guardrail settings")}
+          </Link>
+        </Typography>
+      )}
 
       {/* Status message */}
       {!isEnabled && (
@@ -283,6 +342,31 @@ export default function AuditLedger() {
               />
             </Stack>
           </Stack>
+
+          {/* Locked copy in the customer's bucket: shown after a verify, when switched on */}
+          {lockedCopy?.enabled &&
+            (copyWarning ? (
+              <LockedCopyWarning warning={copyWarning} />
+            ) : (
+              <Typography
+                sx={{ fontSize: 13, color: theme.palette.text.secondary }}
+                data-testid="ledger-locked-copy"
+              >
+                {lockedCopy.statusUnavailable
+                  ? t("Could not read the copy status.")
+                  : lockedCopy.copiedThroughTime
+                    ? fill(t("Copied to your locked bucket through {time}."), {
+                        time: formatDate(new Date(lockedCopy.copiedThroughTime), {
+                          includeTime: true,
+                        }),
+                      })
+                    : lockedCopy.copiedEntryPruned
+                      ? t(
+                          "Copied to your locked bucket. Retention has since removed the newest copied entry.",
+                        )
+                      : t("Nothing copied yet.")}
+              </Typography>
+            ))}
 
           {/* Filters row */}
           <Stack direction="row" justifyContent="space-between" alignItems="center">
@@ -384,8 +468,8 @@ export default function AuditLedger() {
                       </TableCell>
                       <TableCell sx={singleTheme.tableStyles.primary.body.cell}>
                         <Chip
-                          label={entry.entry_type === "event_log" ? "Event log" : "Change history"}
-                          variant={entry.entry_type === "event_log" ? "info" : "warning"}
+                          label={entryTypeChip(entry.entry_type).label}
+                          variant={entryTypeChip(entry.entry_type).variant}
                           uppercase={false}
                         />
                       </TableCell>
@@ -425,7 +509,9 @@ export default function AuditLedger() {
                     >
                       {filters.searchUser ? (
                         <>
-                          Showing {entries.length} matching of {total.toLocaleString()} entries
+                          Showing {Math.min(page * rowsPerPage + 1, total)}–
+                          {Math.min((page + 1) * rowsPerPage, total)} of {total.toLocaleString()}{" "}
+                          matching entries
                         </>
                       ) : (
                         <>

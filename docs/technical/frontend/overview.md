@@ -527,7 +527,7 @@ export const useUsers = () => {
 | Styling | Emotion | 11.13.3 |
 | HTTP Client | Axios | 1.13.2 |
 | Forms | React Hook Form | - |
-| Charts | Recharts, Plotly | - |
+| Charts | Recharts (`VWCharts` wrappers) | - |
 | Rich Text | Tiptap, Slate, Plate | - |
 | File Upload | Uppy | 4.2.x |
 

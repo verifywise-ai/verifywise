@@ -97,8 +97,8 @@ def test_nothing_to_scan_short_circuits():
     assert gs.scan_text("hello", [], {}).blocked is False
 
 
-def test_oversized_text_is_capped_by_redos_guard(monkeypatch):
-    scanned_lengths = []
+def test_one_regex_run_never_reads_more_than_the_redos_cap(monkeypatch):
+    windows = []
     real_get = gs._get_compiled_pattern
 
     class SpyPattern:
@@ -107,9 +107,9 @@ def test_oversized_text_is_capped_by_redos_guard(monkeypatch):
         def __init__(self, compiled):
             self._compiled = compiled
 
-        def finditer(self, text):
-            scanned_lengths.append(len(text))
-            return self._compiled.finditer(text)
+        def finditer(self, text, start, end):
+            windows.append((start, end))
+            return self._compiled.finditer(text, start, end)
 
     def spy_get(pattern_str, filter_type):
         compiled = real_get(pattern_str, filter_type)
@@ -117,7 +117,8 @@ def test_oversized_text_is_capped_by_redos_guard(monkeypatch):
 
     monkeypatch.setattr(gs, "_get_compiled_pattern", spy_get)
     gs.scan_text("x" * (gs.REDOS_SCAN_CAP + 1000), [REGEX_MASK], {})
-    assert scanned_lengths and scanned_lengths[0] == gs.REDOS_SCAN_CAP
+    cap, overlap = gs.REDOS_SCAN_CAP, gs.REDOS_SCAN_OVERLAP
+    assert windows == [(0, cap), (cap - overlap, cap + 1000)]
 
 
 # ─── PII (Presidio mocked) ────────────────────────────────────────────────────

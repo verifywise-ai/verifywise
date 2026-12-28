@@ -238,9 +238,15 @@ const ROLE_NAME_ALLOWLIST: Record<string, { count: number; reason: string }> = {
     count: 1,
     reason: "Lifecycle rule 'never Auditors' on top of the owner/edit check; mirrored in the UI.",
   },
+  "controllers/rolePermissions.ctrl.ts": {
+    count: 1,
+    reason:
+      "Only an Admin may grant what no built-in role holds (CUSTOM_ROLE_ONLY_PERMISSIONS); no key can say so.",
+  },
   "controllers/shadowAi.ctrl.ts": {
-    count: 17,
-    reason: "Shadow AI write/admin checks by role name; no catalog keys yet.",
+    count: 14,
+    reason:
+      "Shadow AI admin checks by role name; no catalog keys yet. Writes use isShadowAiWriteRole, shared with the advisor.",
   },
   "controllers/shadowAiApiKey.ctrl.ts": {
     count: 8,

@@ -13,7 +13,6 @@ import "./index.css";
 import { Provider } from "react-redux";
 import { persistor, store } from "./application/redux/store.ts";
 import { PersistGate } from "redux-persist/integration/react";
-// import { StyledEngineProvider } from "@mui/material";
 import { BrowserRouter as Router } from "react-router";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./application/config/queryClient";

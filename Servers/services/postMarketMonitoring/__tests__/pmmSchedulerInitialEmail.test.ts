@@ -3,7 +3,9 @@
  * to send it on every run of the cycle's start day because nothing recorded
  * it; it is now recorded in initial_notification_sent_at.
  */
-jest.mock("../../../database/db", () => ({ sequelize: {} }));
+jest.mock("../../../database/db", () => ({
+  sequelize: { transaction: async () => ({ commit: jest.fn(), rollback: jest.fn() }) },
+}));
 jest.mock("../../../utils/organization.utils", () => ({ getAllOrganizationsQuery: jest.fn() }));
 
 // Passthrough for the per-org RLS scope wrapper used by processPMMHourlyCheck
@@ -33,6 +35,8 @@ import {
   getActiveConfigsForNotificationHourQuery,
   getPendingCyclesForProcessingQuery,
   markCycleInitialNotificationSentQuery,
+  createPMMCycleQuery,
+  getLatestCycleNumberQuery,
 } from "../../../utils/postMarketMonitoring.utils";
 import { enqueueAutomationAction } from "../../automations/automationProducer";
 import { processPMMHourlyCheck } from "../pmmScheduler";
@@ -118,5 +122,35 @@ describe("PMM initial email", () => {
     await processPMMHourlyCheck();
 
     expect(initialEmails()).toHaveLength(0);
+  });
+});
+
+describe("PMM cycle due date", () => {
+  const period = { id: 4, project_id: 12, frequency_value: 30, frequency_unit: "days" };
+
+  /** Runs the hourly check for one config with no open cycle; returns days until the new due date. */
+  const daysToDue = async (startDate: Date, cyclesSoFar: number) => {
+    jest.clearAllMocks();
+    mockOrgs.mockResolvedValue([{ id: 3, name: "Acme" }]);
+    mockPending.mockResolvedValue([]);
+    mockConfigs.mockResolvedValue([{ ...period, start_date: startDate }]);
+    (getLatestCycleNumberQuery as jest.Mock).mockResolvedValue(cyclesSoFar);
+
+    await processPMMHourlyCheck();
+
+    const dueAt = (createPMMCycleQuery as jest.Mock).mock.calls[0][2] as Date;
+    return Math.round((dueAt.getTime() - Date.now()) / DAY);
+  };
+
+  it("counts the first cycle from the start date", async () => {
+    expect(await daysToDue(new Date(Date.now() - 10 * DAY), 0)).toBe(20);
+  });
+
+  it("gives a full period when the first period is already over", async () => {
+    expect(await daysToDue(new Date(Date.now() - 400 * DAY), 0)).toBe(30);
+  });
+
+  it("counts later cycles from the day they open", async () => {
+    expect(await daysToDue(new Date(Date.now() - 10 * DAY), 1)).toBe(30);
   });
 });

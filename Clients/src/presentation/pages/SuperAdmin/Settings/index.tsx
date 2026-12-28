@@ -82,11 +82,11 @@ export default function SuperAdminSettings() {
           onChange={handleTabChange}
         />
 
-        <TabPanel sx={{ p: 0 }} value="profile">
+        <TabPanel sx={{ p: 0, pt: "24px" }} value="profile">
           <Profile />
         </TabPanel>
 
-        <TabPanel sx={{ p: 0 }} value="password">
+        <TabPanel sx={{ p: 0, pt: "24px" }} value="password">
           <Password />
         </TabPanel>
 

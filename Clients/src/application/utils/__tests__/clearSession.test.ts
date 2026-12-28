@@ -4,10 +4,13 @@ vi.mock("../../../infrastructure/api/inflightGet", () => ({
 }));
 
 import { configureStore } from "@reduxjs/toolkit";
-import authReducer from "../../redux/auth/authSlice";
+import authReducer, { type SessionClaims } from "../../redux/auth/authSlice";
 import { queryClient } from "../../config/queryClient";
 import { clearSession, discardToken, startSession } from "../clearSession";
 import { RAW_KEYS } from "../../../infrastructure/storage";
+import { fakeSession } from "../../../test/mocks/crossOrgGuard";
+
+const initialSession: SessionClaims = fakeSession(1, 1, "Admin");
 
 function createStore() {
   return configureStore({
@@ -15,7 +18,8 @@ function createStore() {
     preloadedState: {
       auth: {
         isLoading: false,
-        authToken: "some-token",
+        session: initialSession,
+        isSessionChecked: true,
         user: "user-data",
         userExists: true,
         success: true,
@@ -41,7 +45,7 @@ describe("clearSession", () => {
 
     clearSession(store.dispatch);
 
-    expect(store.getState().auth.authToken).toBe("");
+    expect(store.getState().auth.session).toBeNull();
     expect(store.getState().auth.user).toBe("");
     expect(queryClient.getQueryData(["projects"])).toBeUndefined();
     expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
@@ -57,16 +61,16 @@ describe("clearSession", () => {
     expect(sessionStorage.getItem("unrelated")).toBe("keep");
   });
 
-  it("clears auth before the cache so a refetch has no token to send", () => {
+  it("clears auth before the cache so a refetch has no session", () => {
     const store = createStore();
-    let tokenWhenCleared: string | undefined;
+    let sessionWhenCleared: SessionClaims | null | undefined;
     vi.spyOn(queryClient, "clear").mockImplementation(() => {
-      tokenWhenCleared = store.getState().auth.authToken;
+      sessionWhenCleared = store.getState().auth.session;
     });
 
     clearSession(store.dispatch);
 
-    expect(tokenWhenCleared).toBe("");
+    expect(sessionWhenCleared).toBeNull();
   });
 
   it("drops the result of a fetch that was in flight when the session was cleared", async () => {
@@ -92,22 +96,23 @@ describe("startSession", () => {
     queryClient.clear();
   });
 
-  it("empties the cache, then stores the new token", () => {
+  it("empties the cache, then stores the new session claims", () => {
     // A tab that never logged out (expired session, another user signing in)
     // must not show the previous session's cached data to the new user.
     const store = createStore();
     queryClient.setQueryData(["projects"], [{ id: 1, name: "Previous user's project" }]);
-    let tokenWhenCleared: string | undefined;
+    let sessionWhenCleared: SessionClaims | null | undefined;
     const clear = queryClient.clear.bind(queryClient);
     vi.spyOn(queryClient, "clear").mockImplementation(() => {
-      tokenWhenCleared = store.getState().auth.authToken;
+      sessionWhenCleared = store.getState().auth.session;
       clear();
     });
+    const nextSession = fakeSession(2, 1, "Editor");
 
-    startSession(store.dispatch, "new-token");
+    startSession(store.dispatch, nextSession);
 
-    expect(tokenWhenCleared).toBe("some-token");
-    expect(store.getState().auth.authToken).toBe("new-token");
+    expect(sessionWhenCleared).toEqual(initialSession);
+    expect(store.getState().auth.session).toEqual(nextSession);
     expect(queryClient.getQueryData(["projects"])).toBeUndefined();
   });
 });
@@ -121,7 +126,7 @@ describe("in-flight GETs", () => {
   it("are dropped when a session ends or starts", () => {
     const store = createStore();
     clearSession(store.dispatch);
-    startSession(store.dispatch, "new-token");
+    startSession(store.dispatch, fakeSession(1, 1));
 
     expect(mockClearInflightGets).toHaveBeenCalledTimes(2);
   });
@@ -133,7 +138,7 @@ describe("discardToken", () => {
     queryClient.clear();
   });
 
-  it("drops the token and cached data but leaves the rest of the auth state", () => {
+  it("drops the session and cached data but leaves the rest of the auth state", () => {
     // Registration pages drop any session without the logout reset
     // (userExists, message, flags), as they did before.
     const store = createStore();
@@ -142,7 +147,7 @@ describe("discardToken", () => {
     discardToken(store.dispatch);
 
     const auth = store.getState().auth;
-    expect(auth.authToken).toBe("");
+    expect(auth.session).toBeNull();
     expect(auth.user).toBe("user-data");
     expect(auth.userExists).toBe(true);
     expect(auth.message).toBeNull();
@@ -191,11 +196,11 @@ describe("localStorage session data", () => {
 
   it("is cleared when a session starts (sign-in, organization choice, another tab's switch)", () => {
     seed();
-    startSession(createStore().dispatch, "new-token");
+    startSession(createStore().dispatch, fakeSession(2, 1));
     expectSessionDataCleared();
   });
 
-  it("is cleared when a registration page discards the token", () => {
+  it("is cleared when a registration page discards the session", () => {
     seed();
     discardToken(createStore().dispatch);
     expectSessionDataCleared();

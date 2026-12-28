@@ -34,8 +34,6 @@ export const mockSsoConfig = createMockSsoConfig();
 
 export const mockSsoStatus = { enabled: false, configured: true };
 
-export const mockSsoOrgs = [{ id: 1, name: "Acme Corp", tenant_id: "acme" }];
-
 export interface MockUserPreferences {
   id: number;
   user_id: number;

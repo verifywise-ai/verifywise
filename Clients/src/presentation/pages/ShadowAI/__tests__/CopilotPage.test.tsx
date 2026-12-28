@@ -8,7 +8,7 @@ import type {
 } from "../../../../application/repository/copilotUsage.repository";
 import {
   ACTIVE,
-  ADMIN_TOKEN,
+  ADMIN_SESSION,
   coverage,
   fakeCopilotUsageApi,
   GROUP_A,
@@ -97,7 +97,7 @@ function mount(
       <CopilotPage />
       <Location />
     </>,
-    { route: `/shadow-ai/copilot${tab}`, preloadedAuth: { authToken: ADMIN_TOKEN } },
+    { route: `/shadow-ai/copilot${tab}`, preloadedAuth: { session: ADMIN_SESSION } },
   );
   return calls;
 }
@@ -170,7 +170,7 @@ describe("who may open the page", () => {
         <CopilotPage />
         <Location />
       </>,
-      { route: "/shadow-ai/copilot", preloadedAuth: { authToken: ADMIN_TOKEN } },
+      { route: "/shadow-ai/copilot", preloadedAuth: { session: ADMIN_SESSION } },
     );
     fireEvent.click(await screen.findByRole("button", { name: "View findings" }));
     expect(await screen.findByText("No findings yet")).toBeInTheDocument();
@@ -282,7 +282,7 @@ describe("the tabs", () => {
     });
     renderWithProviders(<CopilotPage />, {
       route: "/shadow-ai/copilot",
-      preloadedAuth: { authToken: ADMIN_TOKEN },
+      preloadedAuth: { session: ADMIN_SESSION },
     });
     await screen.findByText("Prompts checked");
     fireEvent.click(screen.getByRole("tab", { name: /Prompts/ }));
@@ -319,7 +319,7 @@ it("takes over changed teams on Refresh, with a single new read", async () => {
   });
   renderWithProviders(<CopilotPage />, {
     route: "/shadow-ai/copilot?tab=prompts",
-    preloadedAuth: { authToken: ADMIN_TOKEN },
+    preloadedAuth: { session: ADMIN_SESSION },
   });
   await screen.findByText("Explain an invoice");
   state.teams = [...TEAMS, { ...TEAMS[0], id: 2, name: "Legal", position: 1 }];
@@ -508,7 +508,7 @@ describe("the period", () => {
     });
     renderWithProviders(<CopilotPage />, {
       route: "/shadow-ai/copilot?tab=prompts",
-      preloadedAuth: { authToken: ADMIN_TOKEN },
+      preloadedAuth: { session: ADMIN_SESSION },
     });
     await screen.findByText("Typed in 7d");
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));

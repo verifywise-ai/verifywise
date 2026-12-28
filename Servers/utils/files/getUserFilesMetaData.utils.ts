@@ -33,7 +33,7 @@ const getUserFilesMetaDataQuery = async (
       SELECT f.id, f.filename, f.project_id, f.uploaded_time, f.source, f.review_status,
         p.project_title, u.name AS uploader_name, u.surname AS uploader_surname
       FROM files f JOIN projects p ON p.id = f.project_id AND p.organization_id = :organizationId
-      JOIN users u ON f.uploaded_by = u.id
+      LEFT JOIN users u ON f.uploaded_by = u.id
       WHERE f.organization_id = :organizationId AND f.source::TEXT NOT ILIKE '%report%'
       ORDER BY f.uploaded_time DESC
       ${paginationClause};
@@ -46,7 +46,7 @@ const getUserFilesMetaDataQuery = async (
           p.project_title, u.name AS uploader_name, u.surname AS uploader_surname
         FROM files f
         JOIN projects p ON p.id = f.project_id AND p.organization_id = :organizationId
-        JOIN users u ON f.uploaded_by = u.id
+        LEFT JOIN users u ON f.uploaded_by = u.id
         WHERE f.organization_id = :organizationId AND f.source::TEXT NOT ILIKE '%report%'${visibility.sql}
         ORDER BY f.uploaded_time DESC
       ${paginationClause};`;

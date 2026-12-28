@@ -109,6 +109,7 @@ export const NAV_GROUPS: NavGroup[] = [
             path: "/shadow-ai/user-activity/users",
             section: "Shadow AI",
             matchPrefixes: ["/shadow-ai/user-activity"],
+            gate: { permission: "organization.admin" },
           },
           {
             id: "ai-tools",
@@ -302,6 +303,7 @@ export const NAV_GROUPS: NavGroup[] = [
           { id: "approvals", label: "Approvals", path: "/ai-gateway/mcp/approvals" },
           { id: "guardrails", label: "Guardrails", path: "/ai-gateway/mcp/guardrails" },
           { id: "agent-keys", label: "Agent keys", path: "/ai-gateway/mcp/agent-keys" },
+          { id: "tool-roles", label: "Tool roles", path: "/ai-gateway/mcp/tool-roles" },
           { id: "mcp-servers", label: "MCP servers", path: "/ai-gateway/mcp/servers" },
           { id: "mcp-tools", label: "MCP tools", path: "/ai-gateway/mcp/tools" },
         ],

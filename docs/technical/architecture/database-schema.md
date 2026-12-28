@@ -646,7 +646,7 @@ One row per organization and record type per cleanup run; read by the Data reten
 |--------|------|-------|
 | `id` | BIGSERIAL PK | |
 | `organization_id` | INTEGER NOT NULL | FK `organizations(id)` ON DELETE CASCADE |
-| `record_type` | VARCHAR(40) | `audit_records`, `ai_gateway_guardrail_logs`, `ai_gateway_spend_logs`, `mrm_metrics`, `shadow_ai_events`, `shadow_ai_daily_rollups`, `shadow_ai_alert_history` |
+| `record_type` | VARCHAR(40) | `audit_records`, `ai_gateway_guardrail_logs`, `ai_gateway_spend_logs`, `ai_gateway_raw_prompts` (Servers migration `20261224175946`), `mrm_metrics`, `shadow_ai_events`, `shadow_ai_daily_rollups`, `shadow_ai_alert_history` |
 | `ran_at` | TIMESTAMPTZ | default `now()` |
 | `cutoff` | TIMESTAMPTZ NULL | |
 | `deleted_count` | INTEGER | default 0 |
@@ -682,6 +682,182 @@ Added to `ai_gateway_guardrail_settings`:
 | `auto_purge_enabled` | BOOLEAN NOT NULL | default false |
 
 Also indexes `(organization_id, changed_at)` on `ai_gateway_endpoint_change_history` and `ai_gateway_guardrail_change_history`.
+
+### ai_gateway_raw_prompts (Alembic `a0030`)
+
+The restricted store of original AI Gateway prompts: one row per chat call of an organization that has the store on. Sealed as log type `raw_prompt`, with the guard trigger of the other log tables.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | BIGSERIAL PK | |
+| `organization_id` | INTEGER NOT NULL | FK `organizations(id)` ON DELETE CASCADE; the only foreign key |
+| `ref` | UUID NOT NULL | unique with `organization_id`; spend rows carry it in `metadata.raw_prompt_ref` |
+| `source` | VARCHAR(8) NOT NULL | `api` (`/v1`) or `app` |
+| `endpoint_id`, `virtual_key_id`, `user_id` | INTEGER NULL | |
+| `model` | VARCHAR(255) NULL | |
+| `agent_run_id` | TEXT NULL | |
+| `guardrail_outcome` | VARCHAR(8) NOT NULL | `allowed` or `blocked` |
+| `incomplete` | BOOLEAN NOT NULL | true when embedded files were replaced by type, size and SHA-256 |
+| `key_fingerprint` | VARCHAR(16) NOT NULL | which key encrypted the row |
+| `content` | TEXT NOT NULL | base64 of nonce, AES-256-GCM ciphertext of the compressed JSON, and tag |
+| `requested_at` | TIMESTAMPTZ NOT NULL | time of the request |
+| `created_at` | TIMESTAMPTZ NOT NULL | time of the insert; sealing and retention count from it |
+
+Index `(organization_id, id DESC)`.
+
+The same migration adds to `ai_gateway_guardrail_settings`: `store_raw_prompts` (BOOLEAN, default false), `raw_prompt_retention_days` (INTEGER NULL, 1 to 3650; NULL keeps indefinitely), `raw_prompts_not_stored` (INTEGER, default 0) and `raw_prompts_not_stored_at` (TIMESTAMPTZ NULL). It also adds `raw_prompt` to the `log_type` checks of the seal, checkpoint, removal and export tables. A downgrade refuses to run while the table has rows.
+
+---
+
+## Agent Skill Tables
+
+Migration `20261221200000`. Skills, their versions, the agents that use them and their change history. Rules: `docs/technical/domains/agent-registry.md`. All four tables carry the `tenant_isolation` RLS policy. User columns are FK `users(id)` ON DELETE SET NULL.
+
+The same migration adds `feature_settings.skill_second_approver_required` (BOOLEAN NOT NULL, default false) and the unique index `agent_primitives_id_organization_id_key` on `agent_primitives (id, organization_id)`.
+
+### agent_skills
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | SERIAL PK | UNIQUE with `organization_id`, the target of the composite foreign keys below |
+| `organization_id` | INTEGER NOT NULL | FK `organizations(id)` ON DELETE CASCADE |
+| `name` | VARCHAR(255) NOT NULL | not empty |
+| `owner_id` | INTEGER NULL | FK `users(id)` |
+| `current_version_id` | INTEGER NULL | the approved version everyone sees; `(current_version_id, id)` is an FK to `agent_skill_versions (id, skill_id)`, no ON DELETE action |
+| `retired_at`, `retired_by` | TIMESTAMPTZ / INTEGER NULL | set while the skill is retired |
+| `created_by` | INTEGER NULL | FK `users(id)` |
+| `created_at`, `updated_at` | TIMESTAMPTZ NOT NULL | default `now()` |
+
+Indexes: `idx_agent_skills_org (organization_id)` and unique `uq_agent_skill_approved_name (organization_id, lower(name)) WHERE current_version_id IS NOT NULL`.
+
+### agent_skill_versions
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | SERIAL PK | UNIQUE with `skill_id` |
+| `organization_id` | INTEGER NOT NULL | FK `organizations(id)` ON DELETE CASCADE |
+| `skill_id` | INTEGER NOT NULL | `(skill_id, organization_id)` is an FK to `agent_skills` ON DELETE CASCADE |
+| `version` | INTEGER NOT NULL | CHECK > 0; UNIQUE with `skill_id` |
+| `status` | VARCHAR(20) NOT NULL | `draft` (default), `in_review` or `approved` |
+| `description` | TEXT NOT NULL | 1 to 1,024 characters |
+| `content` | TEXT NOT NULL | the skill text, 1 to 100,000 characters |
+| `source_url` | TEXT NULL | `http` or `https`, up to 2,000 characters |
+| `tools` | TEXT[] NOT NULL | default empty, up to 100 names |
+| `created_by`, `updated_by` | INTEGER NULL | FK `users(id)` |
+| `renamed_by` | INTEGER NULL | FK `users(id)`; who last renamed the skill while this version was a draft or in review |
+| `submitted_by`, `submitted_at` | INTEGER / TIMESTAMPTZ NULL | the latest submission |
+| `decided_by`, `decided_at` | INTEGER / TIMESTAMPTZ NULL | the latest approval or send-back |
+| `decision_note` | TEXT NULL | up to 2,000 characters |
+| `revision` | INTEGER NOT NULL | default 1, raised by every write except renaming the skill while the version is a draft |
+| `created_at`, `updated_at` | TIMESTAMPTZ NOT NULL | default `now()` |
+
+Unique index `uq_agent_skill_open_version (skill_id) WHERE status <> 'approved'`: one version per skill that is not approved.
+
+### agent_skill_links
+
+The agents recorded as using a skill.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `organization_id` | INTEGER NOT NULL | FK `organizations(id)` ON DELETE CASCADE |
+| `skill_id` | INTEGER NOT NULL | `(skill_id, organization_id)` is an FK to `agent_skills` ON DELETE CASCADE |
+| `agent_primitive_id` | INTEGER NOT NULL | `(agent_primitive_id, organization_id)` is an FK to `agent_primitives` ON DELETE CASCADE |
+
+UNIQUE `(skill_id, agent_primitive_id)`; no primary key. Index `idx_agent_skill_links_org_agent (organization_id, agent_primitive_id)`.
+
+### agent_skill_change_history
+
+Pruned with the organization's audit records (`AUDIT_RECORD_TABLES`).
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | SERIAL PK | |
+| `organization_id` | INTEGER NOT NULL | FK `organizations(id)` ON DELETE CASCADE |
+| `agent_skill_id` | INTEGER NOT NULL | `(agent_skill_id, organization_id)` is an FK to `agent_skills` ON DELETE CASCADE |
+| `field_name`, `action` | VARCHAR(255) / VARCHAR(50) NULL | |
+| `old_value`, `new_value` | TEXT NULL | display text; the skill text is never copied here |
+| `changed_by_user_id` | INTEGER NULL | FK `users(id)` |
+| `changed_by_system` | BOOLEAN NOT NULL | default false |
+| `changed_at`, `created_at` | TIMESTAMP NOT NULL | default `now()` |
+
+Index `idx_agent_skill_change_history_org_changed (organization_id, changed_at)`.
+
+---
+
+## Webhook Tables
+
+Outbound webhooks. Events are captured; sending them is not built yet, so nothing writes the other three tables. See [Webhooks](../infrastructure/webhooks.md). All four tables have `organization_id INTEGER NOT NULL` (FK `organizations(id)` ON DELETE CASCADE) and row-level security. Links between them are on (`id`, `organization_id`) with ON DELETE CASCADE, so a row cannot point into another organization. Times are `TIMESTAMP WITH TIME ZONE`. Columns are NOT NULL unless marked NULL.
+
+Error reasons are `timeout`, `connection`, `dns`, `tls`, `redirect`, `blocked_address` and `http_status`.
+
+### webhook_endpoints
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | SERIAL PK | |
+| `name` | VARCHAR(255) | |
+| `url` | TEXT | |
+| `event_types` | TEXT[] | at least one |
+| `status` | TEXT | `enabled` (default), `paused`, `disabled` |
+| `disabled_reason` | TEXT NULL | `failing`, `gone` |
+| `secret` | TEXT | signing secret |
+| `previous_secret`, `previous_secret_expires_at` | TEXT NULL / TIMESTAMPTZ NULL | the replaced secret while it still signs |
+| `header_name`, `header_value` | TEXT NULL | optional extra request header |
+| `failing_since`, `last_attempt_at` | TIMESTAMPTZ NULL | |
+| `last_error_reason` | TEXT NULL | error reason |
+| `created_by` | INTEGER NULL | FK `users(id)` ON DELETE SET NULL |
+| `created_at`, `updated_at` | TIMESTAMPTZ | default `now()` |
+
+Index `idx_webhook_endpoints_org (organization_id)`.
+
+### webhook_events
+
+One row per record and event type in a transaction, written in the transaction of the change, or of its history where that is a separate one (training assignments and risk links with row-level security off). Several changes to a record in one transaction share a row. Holds ids and field keys, never names or values.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | TEXT PK | `evt_` and a ULID |
+| `event_type`, `record_type` | TEXT | |
+| `record_id` | INTEGER NULL | NULL only for `webhook.test` |
+| `source_tx` | TEXT | the database transaction the event was stored in |
+| `changed_fields` | TEXT[] | default `{}` |
+| `actor_type` | TEXT | `user`, `system` |
+| `actor_id` | INTEGER NULL | no FK: kept after the user is deleted |
+| `subject_type`, `subject_id` | TEXT NULL / INTEGER NULL | the record an approval event is about |
+| `body` | TEXT NULL | request body, written at fan-out |
+| `occurred_at` | TIMESTAMPTZ | |
+| `fanned_out_at` | TIMESTAMPTZ NULL | |
+
+UNIQUE `webhook_events_source_key (organization_id, source_tx, event_type, record_type, record_id)`. Indexes: `idx_webhook_events_org_pending (organization_id, occurred_at) WHERE fanned_out_at IS NULL` and `idx_webhook_events_occurred (occurred_at)`.
+
+### webhook_deliveries
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | SERIAL PK | |
+| `event_id` | TEXT | `(event_id, organization_id)` is an FK to `webhook_events` |
+| `endpoint_id` | INTEGER | `(endpoint_id, organization_id)` is an FK to `webhook_endpoints` |
+| `status` | TEXT | `pending` (default), `succeeded`, `failed`, `cancelled` |
+| `attempt_count`, `max_attempts` | INTEGER | default 0 / 10 |
+| `next_attempt_at`, `lease_until` | TIMESTAMPTZ NULL | |
+| `lease_token` | UUID NULL | |
+| `created_at` | TIMESTAMPTZ | default `now()` |
+| `finished_at` | TIMESTAMPTZ NULL | |
+
+UNIQUE `(event_id, endpoint_id)`. Indexes: `idx_webhook_deliveries_org (organization_id)`, `idx_webhook_deliveries_org_due (organization_id, next_attempt_at) WHERE status = 'pending'` and `idx_webhook_deliveries_endpoint_created (endpoint_id, created_at DESC)`.
+
+### webhook_attempts
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | SERIAL PK | |
+| `delivery_id` | INTEGER | `(delivery_id, organization_id)` is an FK to `webhook_deliveries` |
+| `started_at` | TIMESTAMPTZ | |
+| `duration_ms`, `status_code` | INTEGER NULL | |
+| `error_reason` | TEXT NULL | error reason |
+| `manual` | BOOLEAN | default false |
+
+Indexes: `idx_webhook_attempts_org (organization_id)` and `idx_webhook_attempts_delivery (delivery_id)`.
 
 ---
 

@@ -3,9 +3,9 @@ import { useChatRuntime } from "@assistant-ui/react-ai-sdk";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { AdvisorDomain, getWelcomeMessage } from "./advisorConfig";
 import { useAdvisorConversationSafe } from "../../../application/contexts/AdvisorConversation.context";
-import { store } from "../../../application/redux/store";
 import { ENV_VARs } from "../../../../env.vars";
 import { CLIENT_DATE_HEADER, clientDate } from "../../../infrastructure/api/clientDate";
+import { getCsrfHeaders } from "../../../infrastructure/api/csrf";
 
 // Extended UIMessage type with optional createdAt for our use case
 type ExtendedUIMessage = UIMessage & { createdAt?: Date };
@@ -206,17 +206,18 @@ export const useAdvisorRuntime = (
     return [createWelcomeUIMessage(pageContext)];
   }, [pageContext, conversationContext]);
 
-  // Create transport with auth headers and extra body params
+  // Create transport with cookie credentials, CSRF and extra body params
   const transport = useMemo(
     () =>
       new DefaultChatTransport({
         api: getChatApiUrl(),
+        credentials: "include",
         headers: (): Record<string, string> => {
-          const token = store.getState().auth?.authToken;
           // The user's local date, for days the Advisor records for them.
-          const headers: Record<string, string> = { [CLIENT_DATE_HEADER]: clientDate() };
-          if (token) headers.Authorization = `Bearer ${token}`;
-          return headers;
+          return {
+            [CLIENT_DATE_HEADER]: clientDate(),
+            ...getCsrfHeaders("POST"),
+          };
         },
         body: { llmKeyId: selectedLLMKeyId, parallel: parallelAgents ?? false },
         // Every send goes through here, so the chat can clear an old error.

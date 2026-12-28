@@ -9,6 +9,9 @@ import {
   IFriaSnapshotJSON,
   IFriaScoreResult,
 } from "../domain.layer/interfaces/i.fria";
+import { ValidationException } from "../domain.layer/exceptions/custom.exception";
+import { assertModelInOrganization, toPositiveId } from "./modelReferences.utils";
+import { RiskViewer, riskVisibilitySql } from "./riskVisibility.utils";
 
 // The 10 fundamental rights from EU Charter
 export const DEFAULT_RIGHTS = [
@@ -317,6 +320,36 @@ export const bulkUpsertFriaRightsQuery = async (
 // FRIA RISK ITEMS
 // ========================================
 
+async function assertRiskInOrganization(
+  riskId: unknown,
+  organizationId: number,
+  viewer: RiskViewer,
+  transaction: Transaction | null,
+): Promise<void> {
+  if (riskId === undefined || riskId === null || riskId === "") return;
+  const id = toPositiveId(riskId);
+  const visibility = riskVisibilitySql("r", viewer);
+  const rows =
+    id === null
+      ? []
+      : await sequelize.query(
+          `SELECT r.id FROM risks r
+            WHERE r.id = :id AND r.organization_id = :organizationId${visibility.sql}`,
+          {
+            replacements: { id, organizationId, ...visibility.replacements },
+            type: QueryTypes.SELECT,
+            transaction,
+          },
+        );
+  if (rows.length === 0) {
+    throw new ValidationException(
+      "A linked risk was not found in this organization.",
+      "linked_project_risk_id",
+      riskId,
+    );
+  }
+}
+
 export const getFriaRiskItemsQuery = async (
   friaId: number,
   organizationId: number,
@@ -326,7 +359,7 @@ export const getFriaRiskItemsQuery = async (
       r.risk_name as linked_risk_name,
       r.risk_description as linked_risk_description
     FROM fria_risk_items fri
-    LEFT JOIN risks r ON fri.linked_project_risk_id = r.id
+    LEFT JOIN risks r ON fri.linked_project_risk_id = r.id AND r.organization_id = :organizationId
     WHERE fri.fria_id = :friaId AND fri.organization_id = :organizationId
     ORDER BY fri.sort_order, fri.id
   `;
@@ -348,8 +381,15 @@ export const addFriaRiskItemQuery = async (
     sort_order?: number;
   },
   organizationId: number,
+  viewer: RiskViewer,
   transaction?: Transaction,
 ) => {
+  await assertRiskInOrganization(
+    data.linked_project_risk_id,
+    organizationId,
+    viewer,
+    transaction ?? null,
+  );
   const query = `
     INSERT INTO fria_risk_items (
       organization_id, fria_id, risk_description,
@@ -385,6 +425,7 @@ export const updateFriaRiskItemQuery = async (
   itemId: number,
   data: Record<string, any>,
   organizationId: number,
+  viewer: RiskViewer,
   transaction?: Transaction,
   friaId?: number,
 ) => {
@@ -397,6 +438,13 @@ export const updateFriaRiskItemQuery = async (
     "linked_project_risk_id",
     "sort_order",
   ];
+
+  await assertRiskInOrganization(
+    data.linked_project_risk_id,
+    organizationId,
+    viewer,
+    transaction ?? null,
+  );
 
   const setClauses: string[] = [];
   const replacements: Record<string, any> = {
@@ -461,7 +509,7 @@ export const getFriaModelLinksQuery = async (
   const query = `
     SELECT fml.*, mi.provider, mi.model, mi.version, mi.status as model_status
     FROM fria_model_links fml
-    LEFT JOIN model_inventories mi ON fml.model_id = mi.id
+    LEFT JOIN model_inventories mi ON fml.model_id = mi.id AND mi.organization_id = :organizationId
     WHERE fml.fria_id = :friaId AND fml.organization_id = :organizationId
     ORDER BY fml.id
   `;
@@ -477,6 +525,7 @@ export const linkModelToFriaQuery = async (
   organizationId: number,
   transaction?: Transaction,
 ) => {
+  await assertModelInOrganization(modelId, organizationId, transaction ?? null);
   const query = `
     INSERT INTO fria_model_links (organization_id, fria_id, model_id)
     VALUES (:organizationId, :friaId, :modelId)

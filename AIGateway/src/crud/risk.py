@@ -30,6 +30,7 @@ async def upsert_risk_setting(
     is_enabled: bool = True,
     threshold: Optional[Any] = None,
     severity_override: Optional[str] = None,
+    set_severity: bool = False,
 ) -> dict:
     threshold_json = json.dumps(threshold) if threshold is not None else None
 
@@ -40,11 +41,12 @@ async def upsert_risk_setting(
                 INSERT INTO ai_gateway_risk_settings
                     (organization_id, condition_id, is_enabled, threshold, severity_override)
                 VALUES
-                    (:org_id, :condition_id, :is_enabled, :threshold::jsonb, :severity_override)
+                    (:org_id, :condition_id, :is_enabled, CAST(:threshold AS jsonb), :severity_override)
                 ON CONFLICT (organization_id, condition_id) DO UPDATE SET
                     is_enabled       = EXCLUDED.is_enabled,
                     threshold        = COALESCE(EXCLUDED.threshold, ai_gateway_risk_settings.threshold),
-                    severity_override = COALESCE(EXCLUDED.severity_override, ai_gateway_risk_settings.severity_override),
+                    severity_override = CASE WHEN CAST(:set_severity AS boolean)
+                        THEN EXCLUDED.severity_override ELSE ai_gateway_risk_settings.severity_override END,
                     updated_at       = NOW()
                 RETURNING *
                 """
@@ -55,6 +57,7 @@ async def upsert_risk_setting(
                 "is_enabled": is_enabled,
                 "threshold": threshold_json,
                 "severity_override": severity_override,
+                "set_severity": set_severity,
             },
         )
         await db.commit()
@@ -84,7 +87,7 @@ async def create_suggestion(
                      evidence, compliance_tags, suggested_mitigation, status)
                 VALUES
                     (:org_id, :condition_id, :title, :description, :severity,
-                     :evidence::jsonb, CAST(:compliance_tags AS text[]), :suggested_mitigation, 'pending')
+                     CAST(:evidence AS jsonb), CAST(:compliance_tags AS text[]), :suggested_mitigation, 'pending')
                 RETURNING *
                 """
             ),

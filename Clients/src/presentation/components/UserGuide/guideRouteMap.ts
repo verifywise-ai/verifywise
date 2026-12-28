@@ -74,6 +74,7 @@ export const GUIDE_ROUTE_RULES: GuideRouteRule[] = [
   { prefix: "/ai-gateway/mcp/servers", target: "ai-gateway/mcp-servers" },
   { prefix: "/ai-gateway/mcp/tools", target: "ai-gateway/mcp-tools" },
   { prefix: "/ai-gateway/mcp/agent-keys", target: "ai-gateway/mcp-agent-keys" },
+  { prefix: "/ai-gateway/mcp/tool-roles", target: "ai-gateway/mcp-tool-roles" },
   { prefix: "/ai-gateway/mcp/audit", target: "ai-gateway/mcp-audit" },
   { prefix: "/ai-gateway/mcp/runs", target: "ai-gateway/mcp-runs" },
   { prefix: "/ai-gateway/mcp/approvals", target: "ai-gateway/mcp-approvals" },

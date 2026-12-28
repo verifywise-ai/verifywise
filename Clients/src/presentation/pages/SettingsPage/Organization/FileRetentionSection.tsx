@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Box, Typography } from "@mui/material";
+import { Box } from "@mui/material";
+import SettingsCard, { SETTINGS_FIELD_MAX_WIDTH } from "../../../components/SettingsCard";
 import SelectComponent from "../../../components/Inputs/Select";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import {
@@ -53,14 +54,21 @@ const FileRetentionSection = ({ isDisabled, onError, onSuccess }: FileRetentionS
   };
 
   return (
-    <Box sx={{ mt: 6 }}>
-      <Typography sx={{ fontSize: 15, fontWeight: 600, mb: 1 }}>File retention</Typography>
-      <Typography sx={{ fontSize: 13, color: "text.secondary", mb: 3, maxWidth: 560 }}>
-        Applied to every new file upload that doesn't set its own retention or expiry. Uploaders can
-        override this per file from the File Manager metadata editor at any time.
-      </Typography>
-
-      <Box sx={{ maxWidth: "360px", mb: 3 }}>
+    <SettingsCard
+      title="File retention"
+      description="Applied to every new file upload that does not set its own retention or expiry. Uploaders can override this per file from the File Manager metadata editor at any time."
+      testId="file-retention-section"
+      footer={
+        <CustomizableButton
+          variant="contained"
+          text="Save retention settings"
+          onClick={handleSave}
+          isDisabled={isDisabled || saving}
+          testId="file-org-save-retention-btn"
+        />
+      }
+    >
+      <Box sx={{ maxWidth: SETTINGS_FIELD_MAX_WIDTH }}>
         <SelectComponent
           id="file-default-retention"
           label="Default retention policy"
@@ -72,15 +80,7 @@ const FileRetentionSection = ({ isDisabled, onError, onSuccess }: FileRetentionS
           sx={{ width: "100%" }}
         />
       </Box>
-
-      <CustomizableButton
-        variant="contained"
-        text="Save retention settings"
-        onClick={handleSave}
-        isDisabled={isDisabled || saving}
-        testId="file-org-save-retention-btn"
-      />
-    </Box>
+    </SettingsCard>
   );
 };
 

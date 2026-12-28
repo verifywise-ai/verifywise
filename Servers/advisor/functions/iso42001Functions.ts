@@ -9,6 +9,7 @@ import {
   updateAnnexCategoryQuery,
 } from "../../utils/iso42001.utils";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
+import { frameworkSaveRefusal } from "./frameworkSaveRefusal";
 import { sequelize } from "../../database/db";
 import logger from "../../utils/logger/fileLogger";
 
@@ -149,7 +150,11 @@ const agentSaveIso42001Clauses = createWriteToolFn({
   warningLevel: "warning",
   descriptionFn: (params) =>
     `Update ISO 42001 subclause #${params.clause_id} in project #${params.project_id}${params.status ? ` — status: ${params.status}` : ""}`,
+  precheckFn: frameworkSaveRefusal,
   executeFn: async (params, organizationId) => {
+    const refusal = await frameworkSaveRefusal(params, organizationId);
+    if (refusal) return { success: false, message: refusal };
+
     const transaction = await sequelize.transaction();
     try {
       const subClauseId = params.clause_id as number;
@@ -177,7 +182,11 @@ const agentSaveIso42001Annexes = createWriteToolFn({
   warningLevel: "warning",
   descriptionFn: (params) =>
     `Update ISO 42001 annex category #${params.annex_id} in project #${params.project_id}${params.status ? ` — status: ${params.status}` : ""}`,
+  precheckFn: frameworkSaveRefusal,
   executeFn: async (params, organizationId) => {
+    const refusal = await frameworkSaveRefusal(params, organizationId);
+    if (refusal) return { success: false, message: refusal };
+
     const transaction = await sequelize.transaction();
     try {
       const annexCategoryId = params.annex_id as number;

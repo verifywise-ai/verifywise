@@ -1,6 +1,7 @@
 import { Queue } from "bullmq";
 import { REDIS_URL } from "../../database/redis";
 import logger from "../../utils/logger/fileLogger";
+import { readSiemConfig, SiemConfigError } from "../siemExport/config";
 
 const DAY_SECONDS = 24 * 60 * 60;
 
@@ -534,6 +535,61 @@ export async function scheduleAiGatewayLogSeal() {
     {
       name: "ai_gateway_log_seal",
       data: { type: "ai_gateway_log_seal" },
+      opts: {
+        removeOnComplete: true,
+        removeOnFail: FAILED_JOB_RETENTION,
+      },
+    },
+  );
+}
+
+export async function scheduleAiGatewayMcpToolCheck() {
+  logger.info("Adding AI Gateway MCP tool check job to the queue...");
+  // Every 10 minutes: ask every approved MCP server for its tools and compare
+  // them with the approved definitions, so changes are held and announced.
+  await automationQueue.upsertJobScheduler(
+    "ai_gateway_mcp_tool_check",
+    { pattern: "*/10 * * * *" },
+    {
+      name: "ai_gateway_mcp_tool_check",
+      data: { type: "ai_gateway_mcp_tool_check" },
+      opts: {
+        removeOnComplete: true,
+        removeOnFail: FAILED_JOB_RETENTION,
+      },
+    },
+  );
+}
+
+/**
+ * Deployment-level SIEM export of the AI Gateway audit logs. Off unless
+ * SIEM_EXPORT_ENABLED is true: disabled removes any scheduler left from an
+ * earlier run, so nothing is scheduled or written. An invalid config logs the
+ * message (it names the variable only) and schedules nothing.
+ */
+export async function scheduleSiemExport() {
+  let enabled: boolean;
+  try {
+    enabled = readSiemConfig().enabled;
+  } catch (err) {
+    if (err instanceof SiemConfigError) {
+      logger.error(`SIEM export not scheduled: ${err.message}`);
+      return;
+    }
+    throw err;
+  }
+  if (!enabled) {
+    await automationQueue.removeJobScheduler("siem_export");
+    return;
+  }
+  logger.info("Adding SIEM export job to the queue...");
+  // Every minute; the run holds a lock, so a slow run is never doubled up.
+  await automationQueue.upsertJobScheduler(
+    "siem_export",
+    { pattern: "* * * * *" },
+    {
+      name: "siem_export",
+      data: { type: "siem_export" },
       opts: {
         removeOnComplete: true,
         removeOnFail: FAILED_JOB_RETENTION,

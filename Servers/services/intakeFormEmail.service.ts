@@ -14,6 +14,7 @@ import { translate } from "../utils/i18n.utils";
 import type { ClassificationLevel } from "./intakeScoring/scoreMath";
 import { escapeHtml } from "../utils/sanitization.utils";
 import { frontendBaseUrl } from "../utils/frontendUrl.utils";
+import { NotificationAuditContext } from "../utils/notificationAudit.utils";
 
 // `lang?: string` on each helper below currently uses the *requester's* locale
 // (req.lang). For known recipients we should prefer their stored preference via
@@ -35,6 +36,18 @@ function getEntityTypeDisplayName(entityType: IntakeEntityType): string {
       return entityType;
   }
 }
+
+/**
+ * A submission email's audit context: recorded in that organization's ledger
+ * against the submission. Without an organization nothing is recorded.
+ */
+const submissionAudit = (
+  organizationId: number | undefined,
+  submissionId: number,
+): NotificationAuditContext | undefined =>
+  organizationId === undefined
+    ? undefined
+    : { organizationId, entityType: "intake_submission", entityId: submissionId };
 
 /**
  * Get admin users for an organization (fallback when no per-form recipients)
@@ -110,6 +123,7 @@ export async function sendSubmissionReceivedEmail(
   formSlug?: string,
   lang?: string,
   reviewText?: string,
+  organizationId?: number,
 ): Promise<boolean> {
   try {
     const resubmitLink = buildResubmitLink(resubmissionToken, publicId, tenantSlug, formSlug);
@@ -126,6 +140,7 @@ export async function sendSubmissionReceivedEmail(
         resubmitLink,
         reviewHtml: renderReviewHtml(reviewText),
       },
+      submissionAudit(organizationId, submissionId),
     );
 
     logger.info(
@@ -197,6 +212,7 @@ export async function sendNewSubmissionAdminNotification(
   lang?: string,
   results?: IntakeNotificationResults,
   laneText?: string,
+  organizationId?: number,
 ): Promise<void> {
   try {
     let recipients: Array<{ id: number; name: string; email: string }>;
@@ -242,6 +258,10 @@ export async function sendNewSubmissionAdminNotification(
             laneHtml,
             resultsHtml,
           },
+          submissionAudit(
+            organizationId ?? (Array.isArray(recipientsOrOrgId) ? undefined : recipientsOrOrgId),
+            submissionId,
+          ),
         );
         sent += 1;
       } catch (error) {
@@ -267,6 +287,7 @@ export async function sendSubmissionApprovedEmail(
   submissionId: number,
   entityType: IntakeEntityType,
   lang?: string,
+  organizationId?: number,
 ): Promise<void> {
   try {
     const entityTypeDisplay = getEntityTypeDisplayName(entityType);
@@ -282,6 +303,7 @@ export async function sendSubmissionApprovedEmail(
         submissionId: String(submissionId),
         entityType: entityTypeDisplay,
       },
+      submissionAudit(organizationId, submissionId),
     );
 
     logger.info(
@@ -306,6 +328,7 @@ export async function sendSubmissionRejectedEmail(
   tenantSlug?: string,
   formSlug?: string,
   lang?: string,
+  organizationId?: number,
 ): Promise<void> {
   try {
     const resubmitLink = buildResubmitLink(resubmissionToken, publicId, tenantSlug, formSlug);
@@ -322,6 +345,7 @@ export async function sendSubmissionRejectedEmail(
         rejectionReason,
         resubmitLink,
       },
+      submissionAudit(organizationId, submissionId),
     );
 
     logger.info(
@@ -373,6 +397,7 @@ export async function sendSecondReviewRequestEmail(
             approverName,
             reviewLink,
           },
+          submissionAudit(organizationId, submissionId),
         );
         sent += 1;
       } catch (error) {

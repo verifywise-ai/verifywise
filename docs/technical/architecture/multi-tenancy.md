@@ -277,6 +277,12 @@ export const checkMultiTenancy = async (req, res, next) => {
 };
 ```
 
+## Deleting accounts and organizations
+
+**An account.** The organization's records stay and their user reference becomes NULL (`ON DELETE SET NULL`): files and their folder assignments, virtual folders, approval workflows, requests and decided votes, model lifecycle decisions, advisor history and actions, evidence. No foreign key to `users` blocks the delete. Assignments (project and group memberships, step approvers, training assignments) and personal data (conversations, notifications, preferences, tokens) go with the account. A trigger on `users` settles what was still waiting on the person: undecided votes are removed, and an advisor action they requested is rejected, together with its approval request. A workflow gate they started stays pending for someone else to decide. A new table that records something for the organization must declare `ON DELETE SET NULL`, and readers must `LEFT JOIN users`.
+
+**An organization.** Every table that holds `organization_id` references `organizations` with `ON DELETE CASCADE` (backup and snapshot copies made by earlier migrations excepted), so `deleteOrganization` removes its rows, including the audit ledger, the AI Gateway logs and their seals (gateway migration `a0028`). The delete guards of those tables let the rows go once the organization row is gone. Locked copies already in a customer's bucket are not touched. A new table must declare the cascade; `tests/integration/organization-deletion.test.ts` fails on rows left behind in the tables it seeds.
+
 ## Security Considerations
 
 ### Defense in Depth

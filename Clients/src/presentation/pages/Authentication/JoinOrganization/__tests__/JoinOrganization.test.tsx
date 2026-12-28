@@ -60,7 +60,7 @@ describe("Join organization page", () => {
       body: { email: "priya@x.io", password: "Password#1", roleId: 3, organizationId: 4 },
     });
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/"));
-    expect(store.getState().auth.authToken).toBe("acme-token");
+    expect(store.getState().auth.session?.id).toBe(1);
   });
 
   it("sends an account with MFA to the login page without a session", async () => {
@@ -84,7 +84,7 @@ describe("Join organization page", () => {
         },
       }),
     );
-    expect(store.getState().auth.authToken).toBeFalsy();
+    expect(store.getState().auth.session).toBeNull();
   });
 
   it("shows the server's refusal", async () => {

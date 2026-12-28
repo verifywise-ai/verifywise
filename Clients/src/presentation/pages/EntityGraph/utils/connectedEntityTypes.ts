@@ -27,7 +27,7 @@ export function getConnectedEntityTypes(
       const risk = entityData.risks?.find((r) => r.id === numericId);
       if (risk) {
         if (risk.model_id) connectedTypes.add("models");
-        if (risk.project_id) connectedTypes.add("useCases");
+        if (risk.project_ids?.length) connectedTypes.add("useCases");
         if (risk.vendor_id) connectedTypes.add("vendors");
       }
       break;
@@ -63,7 +63,7 @@ export function getConnectedEntityTypes(
       if (entityData.vendors?.some((v) => v.projects?.includes(numericId))) {
         connectedTypes.add("vendors");
       }
-      if (entityData.risks?.some((r) => r.project_id === numericId)) {
+      if (entityData.risks?.some((r) => r.project_ids?.includes(numericId))) {
         connectedTypes.add("risks");
       }
       break;

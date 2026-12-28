@@ -156,19 +156,13 @@ export const toolsDefinition: any[] = [
     function: {
       name: "agent_start_ai_detection_scan",
       description:
-        "Start a new AI Detection scan for a repository. Creates a pending scan record that will be picked up by the scan worker. Requires user confirmation before executing.",
+        "Start a full AI Detection scan of a registered repository. The scan runs in the background. Requires user confirmation before executing.",
       parameters: {
         type: "object",
         properties: {
           repository_id: {
             type: "number",
             description: "The ID of the registered repository to scan.",
-          },
-          scan_type: {
-            type: "string",
-            enum: ["full", "incremental"],
-            description:
-              "Type of scan to perform. 'full' scans the entire codebase, 'incremental' only scans changes. Defaults to 'full'.",
           },
         },
         required: ["repository_id"],

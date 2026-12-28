@@ -1,4 +1,8 @@
 import { getEntityChangeHistory } from "../../utils/changeHistory.base.utils";
+import { isRiskVisibleQuery } from "../../utils/riskVisibility.utils";
+import { isTaskVisibleQuery } from "../../utils/task.utils";
+import { actingRiskViewer } from "./riskFunctions";
+import { actingProjectViewer, ToolParams } from "./useCaseScope";
 import { EntityType } from "../../config/changeHistory.config";
 import logger from "../../utils/logger/fileLogger";
 
@@ -54,7 +58,15 @@ const fetchChangeHistory = async (
   }
 };
 
-const getRiskChangeHistory = async (params: ChangeHistoryParams, organizationId: number) => {
+/** What a record the caller cannot open answers, as a missing one does. */
+const NO_HISTORY = { data: [], hasMore: false, total: 0 };
+
+const getRiskChangeHistory = async (
+  params: ToolParams<ChangeHistoryParams>,
+  organizationId: number,
+) => {
+  const viewer = await actingRiskViewer(params, organizationId);
+  if (!(await isRiskVisibleQuery(params.risk_id!, organizationId, viewer))) return NO_HISTORY;
   return fetchChangeHistory("risk", params.risk_id!, organizationId, params.limit, params.offset);
 };
 
@@ -98,7 +110,12 @@ const getIncidentChangeHistory = async (params: ChangeHistoryParams, organizatio
   );
 };
 
-const getTaskChangeHistory = async (params: ChangeHistoryParams, organizationId: number) => {
+const getTaskChangeHistory = async (
+  params: ToolParams<ChangeHistoryParams>,
+  organizationId: number,
+) => {
+  const viewer = await actingProjectViewer(params, organizationId);
+  if (!(await isTaskVisibleQuery(params.task_id!, viewer, organizationId))) return NO_HISTORY;
   return fetchChangeHistory("task", params.task_id!, organizationId, params.limit, params.offset);
 };
 

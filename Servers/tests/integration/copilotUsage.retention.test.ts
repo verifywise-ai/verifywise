@@ -9,6 +9,7 @@ import "./setup";
 import type { Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { lockConnection } from "../../extensions/copilot-usage/connection.service";
+import { hashKeyFor } from "../../extensions/copilot-usage/credentials.service";
 import { listPeopleToRead, refreshPeople } from "../../extensions/copilot-usage/people.service";
 import { saveStep } from "../../extensions/copilot-usage/saveStep";
 import { listTeams } from "../../extensions/copilot-usage/teams.service";
@@ -456,11 +457,13 @@ describe("copilot usage retention", () => {
 
     it.each(["the save", "the deletion"])("both succeed when %s comes first", async (first) => {
       const [team] = await listTeams(org);
+      const hashKey = await hashKeyFor(org);
       await inOrganizationQueryScope(org, () =>
         sequelize.transaction((transaction) =>
           refreshPeople({
             orgId: org,
             tenantId: TENANT,
+            hashKey,
             members: [{ team, userIds: [user(1)] }],
             now: ago(10),
             transaction,
@@ -473,6 +476,7 @@ describe("copilot usage retention", () => {
       const save = () =>
         saveStep(running, {
           tenantId: TENANT,
+          hashKey,
           person: reader,
           handled: [
             {

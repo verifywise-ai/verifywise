@@ -37,6 +37,7 @@ export type FileSource =
   | "dataset_bulk_upload"
   // Per-framework generic labels (mirror Servers/structures/*.source_labels)
   | "AI Ethics requirements"
+  | "Alberta POPA requirements"
   | "ALTAI assessment areas"
   | "Bahrain PDPL articles"
   | "CCPA requirements"
@@ -252,6 +253,7 @@ export class FileModel extends Model<File> {
       "dataset_bulk_upload",
       // Per-framework generic labels (mirror Servers/structures/*.source_labels)
       "AI Ethics requirements",
+      "Alberta POPA requirements",
       "ALTAI assessment areas",
       "Bahrain PDPL articles",
       "CCPA requirements",

@@ -311,7 +311,7 @@ describe("the period", () => {
   /** Group members read by the real client, over a connection that answers as `fetch` does. */
   const membersOver = (fetch: () => Promise<Response>) => {
     const { createGraphClient } = jest.requireActual("../graphClient");
-    const client = createGraphClient("11111111-2222-3333-4444-555555555555", {
+    const client = createGraphClient(1, "11111111-2222-3333-4444-555555555555", {
       fetch,
       getToken: async () => "token",
     });

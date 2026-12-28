@@ -278,6 +278,15 @@ export async function deleteRuleQuery(
   return (rows as any[]).length > 0;
 }
 
+/** Alerts without the person whose use fired them (first_user in the demo data). */
+export const withoutAlertUsers = (alerts: IShadowAiAlertHistory[]): IShadowAiAlertHistory[] =>
+  alerts.map((alert) => {
+    const trigger_data = { ...alert.trigger_data };
+    delete trigger_data.user_email;
+    delete trigger_data.first_user;
+    return { ...alert, trigger_data };
+  });
+
 /**
  * Get alert history with optional filtering.
  */

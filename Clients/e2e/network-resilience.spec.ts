@@ -34,10 +34,10 @@ test.describe("Network Error Recovery", () => {
       await page.waitForTimeout(5000);
     }
 
-    // Check that auth token was cleared from localStorage
+    // No session token is ever persisted in localStorage; only non-sensitive flags.
     const tokenCleared = await page.evaluate(() => {
-      const token = localStorage.getItem("token");
-      return !token || token === "null" || token === "";
+      const persisted = localStorage.getItem("persist:root") ?? "";
+      return !persisted.includes("authToken") && !persisted.includes("eyJhbGciOi");
     });
 
     // Either token cleared or redirected to login

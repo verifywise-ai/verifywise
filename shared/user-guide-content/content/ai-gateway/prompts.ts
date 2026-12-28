@@ -65,7 +65,7 @@ export const promptsContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'Variable resolution',
-      text: 'When testing in the editor, you fill in variable values manually in the right panel. When a prompt is bound to an endpoint in production, variables are resolved from the request metadata.',
+      text: 'When testing in the editor, you fill in variable values manually in the right panel. When a prompt is bound to an endpoint in production, variables are resolved from the request metadata. Guardrails scan those values like a user message, so a value can be masked or can block the request. Values used in the template are not stored in the request\'s metadata in the logs.',
     },
     {
       type: 'heading',
@@ -99,7 +99,7 @@ export const promptsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Draft', text: 'A saved version that is not yet active. Drafts can be loaded into the editor and tested.' },
-        { bold: 'Published', text: 'The active version used by bound endpoints. Only one version can be published at a time.' },
+        { bold: 'Published', text: 'The active version used by bound endpoints, unless a version carries the endpoint\'s label. Only one version can be published at a time.' },
       ],
     },
     {
@@ -110,7 +110,7 @@ export const promptsContent: ArticleContent = {
       type: 'callout',
       variant: 'tip',
       title: 'Publishing',
-      text: 'When you publish a version, all other versions are automatically set back to draft. The published version is immediately used for Playground requests on endpoints bound to this prompt.',
+      text: 'When you publish a version, all other versions are automatically set back to draft. The published version is immediately used for Playground requests on endpoints bound to this prompt, unless a version carries the endpoint\'s label ("production" by default). That labelled version wins, and publishing does not move labels: move or remove the label to make the new version take effect.',
     },
     {
       type: 'heading',
@@ -135,7 +135,7 @@ export const promptsContent: ArticleContent = {
       type: 'callout',
       variant: 'info',
       title: 'Test requests use real endpoints',
-      text: 'Test requests go straight to the provider using the endpoint\'s API key. They are not scanned by guardrails, not rate limited and not counted in gateway spend or budgets, but the provider still charges for them. Model parameters set in the editor are not applied to test requests.',
+      text: 'Test requests go through the gateway like Playground requests. The endpoint\'s role access and rate limit apply, and guardrails scan the prompt\'s own text as well as your messages (messages with the assistant role are not scanned). Each request that reaches the provider is logged and counted in spend and budgets. The endpoint\'s own prompt template and system prompt are not added: only the prompt you are testing and your chat messages are sent. Model parameters set in the editor are not applied to test requests; the endpoint\'s own settings are.',
     },
     {
       type: 'heading',
@@ -145,7 +145,7 @@ export const promptsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Once you\'ve published a version, you can bind the prompt to an endpoint. The gateway then resolves the published messages and prepends them to Playground requests on that endpoint.',
+      text: 'Once you\'ve published a version, you can bind the prompt to an endpoint. The gateway then prepends the messages of the version carrying the endpoint\'s label, or else of the published version, to Playground requests on that endpoint.',
     },
     {
       type: 'paragraph',
@@ -155,7 +155,7 @@ export const promptsContent: ArticleContent = {
       type: 'ordered-list',
       items: [
         { text: 'If the endpoint has a **prompt_id**, use the version that carries the endpoint\'s label ("production" unless you pick another), or the published version if no version has that label, and prepend its messages (with variables substituted from request metadata).' },
-        { text: 'If no published version exists or resolution fails, fall back to the endpoint\'s **system prompt** field.' },
+        { text: 'If there is neither a labelled nor a published version, or resolution fails, fall back to the endpoint\'s **system prompt** field.' },
         { text: 'If neither is set, use the request messages as-is.' },
       ],
     },
@@ -177,7 +177,7 @@ export const promptsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'All users can view prompts, edit them and save new draft versions. Creating, publishing and deleting prompts requires the **Admin** role.',
+      text: 'All users can view prompts. **Admins** and **Editors** can rename them, save new draft versions, set labels and manage test datasets. Creating, publishing and deleting prompts requires the **Admin** role.',
     },
     {
       type: 'article-links',

@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Box, CircularProgress, Stack } from "@mui/material";
-import { useCopilotUsage } from "../../../../application/hooks/useCopilotUsage";
+import {
+  useCopilotUsage,
+  useCopilotUsageAppRegistration,
+} from "../../../../application/hooks/useCopilotUsage";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import ExtensionSyncPanel from "../../../components/ExtensionSyncPanel";
+import { AppRegistrationSection } from "./AppRegistrationSection";
 import { ConnectionSection } from "./ConnectionSection";
 import { NotificationsSection } from "./NotificationsSection";
 import { FeedbackAlert, Note, Section, type Feedback } from "./parts";
@@ -19,6 +23,8 @@ export default function CopilotUsageConfiguration() {
   const navigate = useNavigate();
   const location = useLocation();
   const { data, isFetching, refetch } = useCopilotUsage();
+  // Without it (a server before it, or a failed read) the page works as it did.
+  const registration = useCopilotUsageAppRegistration().data;
 
   // What the callback page left in the history entry: shown once, so a reload does not repeat it.
   const returned = (location.state as ReturnState)?.copilotUsageFeedback;
@@ -79,7 +85,17 @@ export default function CopilotUsageConfiguration() {
           />
         </Box>
       )}
-      <ConnectionSection connection={data.connection} onAction={() => setFeedback(null)} />
+      {registration?.canEdit && (
+        <AppRegistrationSection
+          registration={registration}
+          connected={data.connection.status !== "not_connected"}
+        />
+      )}
+      <ConnectionSection
+        connection={data.connection}
+        registrationSource={registration?.source}
+        onAction={() => setFeedback(null)}
+      />
       <TeamsSection teams={data.teams} connected={connected} />
       <SettingsSection settings={data.settings} />
       <ChecksSection />

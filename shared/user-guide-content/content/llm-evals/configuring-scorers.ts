@@ -219,6 +219,10 @@ export const configuringScorersContent: ArticleContent = {
       text: 'Click a row to edit the scorer, or use the menu at the end of the row to edit or delete it.',
     },
     {
+      type: 'paragraph',
+      text: 'The API key of a self-hosted judge is never shown again after you save it. Leave the key field empty to keep it, or click **Remove saved key**. If you change the endpoint URL, enter the key again.',
+    },
+    {
       type: 'heading',
       id: 'creating-scorers',
       level: 2,

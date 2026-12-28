@@ -185,6 +185,7 @@ export default function ReadinessDashboard({
   const deleteCalculation = useDeleteReadinessCalculation();
   const { userId } = useAuth();
   const isReadinessAdmin = useCan("readiness.admin");
+  const canCalculate = useCan("framework.edit");
   const [pendingDelete, setPendingDelete] = useState<{ id: number; name: string } | null>(null);
   // Your own calculation, or (for an admin) someone else's public one. The
   // server applies the same rule.
@@ -383,6 +384,7 @@ export default function ReadinessDashboard({
             text={triggerCalculate.isPending ? "Calculating..." : "Calculate readiness"}
             icon={<RefreshCw size={16} />}
             loading={triggerCalculate.isPending}
+            isDisabled={!canCalculate}
             onClick={handleCalculate}
           />
         </Stack>

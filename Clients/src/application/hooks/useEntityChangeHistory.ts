@@ -25,6 +25,10 @@ export interface EntityChangeHistoryEntry {
   user_email?: string;
 }
 
+/** Prefix of the cached histories of one entity type. */
+export const entityChangeHistoryKey = (entityType: EntityType | undefined) =>
+  ["changeHistory", entityType] as const;
+
 /**
  * Hook for fetching entity change history with infinite scroll/pagination support
  *
@@ -37,7 +41,7 @@ export const useEntityChangeHistory = (
   entityId: number | undefined,
 ) => {
   return useInfiniteQuery({
-    queryKey: ["changeHistory", entityType, entityId],
+    queryKey: [...entityChangeHistoryKey(entityType), entityId],
     queryFn: async ({ pageParam = 0 }) => {
       if (!entityId || !entityType) {
         return { data: [], hasMore: false, total: 0 };

@@ -144,7 +144,7 @@ describe("the return from the Microsoft sign-in", () => {
     open("?error=access_denied&error_description=secret-text&state=s", "sign_in");
     await onSettings();
     expect(await screen.findByText("Microsoft sign-in was cancelled.")).toBeInTheDocument();
-    expect(new Set(routesOf(calls))).toEqual(new Set(["GET /settings"]));
+    expect(new Set(routesOf(calls))).toEqual(new Set(["GET /settings", "GET /app-registration"]));
     expect(sessionStorage).toHaveLength(0);
     expect(document.body).not.toHaveTextContent("secret-text");
   });
@@ -325,7 +325,7 @@ describe("the callback page", () => {
     expect(
       await screen.findByText("The Microsoft 365 connection did not finish. Try again."),
     ).toBeInTheDocument();
-    expect(new Set(routesOf(calls))).toEqual(new Set(["GET /settings"]));
+    expect(new Set(routesOf(calls))).toEqual(new Set(["GET /settings", "GET /app-registration"]));
   });
 
   it("goes back when the browser restores it from its page cache", async () => {

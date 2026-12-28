@@ -15,9 +15,19 @@ import {
   ledgerRowValues,
 } from "../utils/auditLedgerExport.utils";
 import { redactRowText } from "../utils/logger/redact";
+import {
+  getLedgerCopyStatus,
+  type LedgerCopyStatus,
+} from "../services/logExport/copyStatus.service";
+import logger from "../utils/logger/fileLogger";
 import { logProcessing, logSuccess, logFailure } from "../utils/logger/logHelper";
 
 import { translateError } from "../utils/i18n.utils";
+import { parseLimitOffset } from "../utils/pagination.utils";
+/** The user name search of the list and the export; anything but one string is no filter. */
+const ledgerUserNameParam = (value: unknown): string =>
+  typeof value === "string" ? value.trim().slice(0, 100) : "";
+
 const INVALID_ENTRY_TYPE = `entry_type must be one of: ${LEDGER_ENTRY_TYPES.join(", ")}`;
 
 export async function getAuditLedger(req: Request, res: Response): Promise<any> {
@@ -31,8 +41,7 @@ export async function getAuditLedger(req: Request, res: Response): Promise<any> 
 
   try {
     const organizationId = req.organizationId!;
-    const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 50, 1), 200);
-    const offset = Math.max(parseInt(req.query.offset as string) || 0, 0);
+    const { limit, offset } = parseLimitOffset(req.query);
 
     // A repeated param (an array) counts as no filter.
     const entryType = typeof req.query.entry_type === "string" ? req.query.entry_type : "";
@@ -43,6 +52,7 @@ export async function getAuditLedger(req: Request, res: Response): Promise<any> 
       ...ledgerFilterReplacements(organizationId, {
         entityType: typeof req.query.entity_type === "string" ? req.query.entity_type : "",
         entryType,
+        userName: ledgerUserNameParam(req.query.user_name),
       }),
       limit,
       offset,
@@ -101,6 +111,32 @@ export async function getAuditLedger(req: Request, res: Response): Promise<any> 
   }
 }
 
+// A status read that fails never hides the chain result. The page says only
+// that the status could not be read: nothing is known about the copy itself.
+const COPY_STATUS_UNREADABLE: LedgerCopyStatus = {
+  enabled: true,
+  exportedThrough: 0,
+  copiedThroughTime: null,
+  copiedEntryPruned: false,
+  lastSuccessAt: null,
+  lastAttemptAt: null,
+  lastError: null,
+  statusUnavailable: true,
+};
+
+async function readLedgerCopyStatus(organizationId: number): Promise<LedgerCopyStatus> {
+  try {
+    return await getLedgerCopyStatus(organizationId);
+  } catch (error) {
+    logger.error(
+      `Could not read the locked copy status for organization ${organizationId}: ${
+        (error as Error)?.message ?? error
+      }`,
+    );
+    return COPY_STATUS_UNREADABLE;
+  }
+}
+
 export async function verifyAuditLedger(req: Request, res: Response): Promise<any> {
   logProcessing({
     description: "starting verifyAuditLedger",
@@ -112,7 +148,10 @@ export async function verifyAuditLedger(req: Request, res: Response): Promise<an
 
   try {
     const organizationId = req.organizationId!;
-    const result = await verifyChain(organizationId);
+    const [result, copy] = await Promise.all([
+      verifyChain(organizationId),
+      readLedgerCopyStatus(organizationId),
+    ]);
 
     await logSuccess({
       eventType: "Read",
@@ -123,7 +162,7 @@ export async function verifyAuditLedger(req: Request, res: Response): Promise<an
       organizationId: req.organizationId!,
     });
 
-    return res.status(200).json(STATUS_CODE[200](result));
+    return res.status(200).json(STATUS_CODE[200]({ ...result, copy }));
   } catch (error) {
     await logFailure({
       eventType: "Read",
@@ -169,6 +208,7 @@ export async function exportAuditLedger(req: Request, res: Response): Promise<an
   // A repeated param arrives as an array; treat anything but one string as no filter.
   const entityType = typeof req.query.entity_type === "string" ? req.query.entity_type : "";
   const entryType = typeof req.query.entry_type === "string" ? req.query.entry_type : "";
+  const userName = ledgerUserNameParam(req.query.user_name);
 
   if (entryType && !isLedgerEntryType(entryType)) {
     return res.status(400).json(STATUS_CODE[400](INVALID_ENTRY_TYPE));
@@ -183,7 +223,7 @@ export async function exportAuditLedger(req: Request, res: Response): Promise<an
 
   try {
     const organizationId = req.organizationId!;
-    const filters = { entityType, entryType };
+    const filters = { entityType, entryType, userName };
     let started = false;
     let afterId = 0;
     let count = 0;
@@ -223,6 +263,7 @@ export async function exportAuditLedger(req: Request, res: Response): Promise<an
       const filterNote = [
         entityType && `entity_type=${entityType.slice(0, 100)}`,
         entryType && `entry_type=${entryType}`,
+        userName && `user_name=${userName}`,
       ]
         .filter(Boolean)
         .join(", ");

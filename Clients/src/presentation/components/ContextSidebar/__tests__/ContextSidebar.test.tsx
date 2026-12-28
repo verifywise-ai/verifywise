@@ -51,11 +51,12 @@ vi.mock("../../../pages/AIDetection/AIDetectionSidebar", () => ({
   default: () => <div data-testid="ai-detection-sidebar" />,
 }));
 vi.mock("../../../pages/ShadowAI/ShadowAISidebar", () => ({
-  default: (props: { activeTab: string; showCopilot?: boolean }) => (
+  default: (props: { activeTab: string; showCopilot?: boolean; showUsers?: boolean }) => (
     <div
       data-testid="shadow-ai-sidebar"
       data-active={props.activeTab}
       data-copilot={String(props.showCopilot)}
+      data-users={String(props.showUsers)}
     />
   ),
 }));
@@ -196,6 +197,18 @@ describe("ContextSidebar in the classic look", () => {
     } finally {
       vi.doUnmock("../../../../application/hooks/useCopilotAccess");
     }
+  });
+
+  it.each([
+    ["Admin", "true"],
+    ["Editor", "false"],
+  ])("links user activity for an %s: %s", async (userRoleName, shown) => {
+    useAuthMock.mockReturnValue({ isSuperAdmin: false, userRoleName });
+    const { renderWithProviders, ContextSidebar } = await load("classic");
+    renderWithProviders(<ContextSidebar activeModule="shadow-ai" />, {
+      route: "/shadow-ai/insights",
+    });
+    expect(screen.getByTestId("shadow-ai-sidebar")).toHaveAttribute("data-users", shown);
   });
 
   describe("on a global page (Settings, Event tracker)", () => {

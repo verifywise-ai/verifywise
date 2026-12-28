@@ -170,6 +170,23 @@ describe("ShadowAI - InsightsPage", () => {
     expect(mockNavigate).toHaveBeenCalledWith("/shadow-ai/tools");
   });
 
+  it.each([
+    ["Admin", true],
+    ["Editor", false],
+  ])("links the user activity cards for an %s: %s", async (roleName, linked) => {
+    renderWithProviders(<InsightsPage />, {
+      preloadedAuth: { session: { id: 1, organizationId: 1, roleName } as any },
+    });
+    await screen.findByText("48");
+
+    fireEvent.click(screen.getByText("AI users"));
+    fireEvent.click(screen.getByText("Most active department"));
+
+    expect(mockNavigate.mock.calls).toEqual(
+      linked ? [["/shadow-ai/user-activity"], ["/shadow-ai/user-activity/departments"]] : [],
+    );
+  });
+
   it("reloads data when the period selector changes", async () => {
     renderWithProviders(<InsightsPage />);
 

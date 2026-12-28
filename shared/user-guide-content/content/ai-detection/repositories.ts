@@ -70,7 +70,7 @@ export const repositoriesContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Turn on **CI/CD integration** to scan the repository from GitHub. A push to the default branch starts a full scan. Opening, reopening or updating a pull request starts a scan of the files the pull request changes. If the repository has no completed full scan yet, VerifyWise scans the whole repository instead. Other branches and other pull request actions are ignored.',
+      text: 'Turn on **CI/CD integration** to scan the repository from GitHub. A push to the default branch starts a full scan. Opening, reopening or updating a pull request starts a scan of the files the pull request changes. If the repository has no completed full scan yet, or the pull request adds or changes a model file, VerifyWise scans the whole pull request commit instead. Other branches and other pull request actions are ignored.',
     },
     {
       type: 'heading',

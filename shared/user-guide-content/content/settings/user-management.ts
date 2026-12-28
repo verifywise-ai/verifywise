@@ -130,7 +130,7 @@ export const userManagementContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Password section lets you update your account password.',
+      text: 'The Password section lets you update your account password. Changing it signs you out on your other devices and browsers, and disconnects the MCP clients you connected.',
     },
     {
       type: 'ordered-list',
@@ -180,7 +180,7 @@ export const userManagementContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'To turn it off, click **Disable MFA** and confirm with your password and a code from the app or a recovery code.',
+      text: 'To turn it off, click **Disable MFA** and confirm with your password and a code from the app or a recovery code. To move to a new authenticator app, turn it off first, then enable it again.',
     },
     {
       type: 'callout',
@@ -301,6 +301,10 @@ export const userManagementContent: ArticleContent = {
     {
       type: 'paragraph',
       text: 'Removed users lose access to your organization right away. If they belong to other organizations, they keep access to those; if this was their only one, their account is deleted. You can\'t delete your own account from the Team section, and you can\'t remove the organization\'s last Admin.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Use cases, vendors, risks, vendor risks, incidents and agent skills owned by or assigned to the user are left with no one in that role. The history of each one records the change.',
     },
     {
       type: 'heading',

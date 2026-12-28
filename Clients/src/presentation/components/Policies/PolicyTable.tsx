@@ -16,7 +16,7 @@ import BulkActionsToolbar, { type BulkAction } from "../Table/BulkActionsToolbar
 import { useBulkSelection } from "../../../application/hooks/useBulkSelection";
 import { useBulkUpdatePolicies } from "../../../application/hooks/useBulkUpdatePolicies";
 import { POLICY_TAGS } from "../../../domain/models/Common/policy/policyManager.model";
-import { store } from "../../../application/redux/store";
+import CustomAxios from "../../../infrastructure/api/customAxios";
 import { useCustomFieldDefinitions } from "../../../application/hooks/useCustomFields";
 import { formatCustomFieldValue } from "../CustomFieldsSection/formatCustomFieldValue";
 import useFormattedDate from "../../../application/hooks/useFormattedDate";
@@ -195,25 +195,16 @@ const PolicyTable: React.FC<PolicyTableProps> = ({
   // Download handlers for policy export
   const handleDownloadPDF = async (policyId: number, title: string) => {
     try {
-      const token = store.getState().auth.authToken;
-      const response = await fetch(`/api/policies/${policyId}/export/pdf`, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+      const response = await CustomAxios.get<Blob>(`/policies/${policyId}/export/pdf`, {
+        responseType: "blob",
       });
 
-      if (!response.ok) {
-        throw new Error("Failed to export PDF");
-      }
-
-      const blob = await response.blob();
-      const contentDisposition = response.headers.get("Content-Disposition");
+      const contentDisposition = response.headers["content-disposition"] as string | undefined;
       const filename = filenameFromContentDisposition(
         contentDisposition,
         policyDownloadFallbackName(title, "pdf"),
       );
-      triggerBrowserDownload(blob, filename);
+      triggerBrowserDownload(response.data, filename);
     } catch (error) {
       console.error("Failed to export PDF:", error);
     }
@@ -221,25 +212,16 @@ const PolicyTable: React.FC<PolicyTableProps> = ({
 
   const handleDownloadDOCX = async (policyId: number, title: string) => {
     try {
-      const token = store.getState().auth.authToken;
-      const response = await fetch(`/api/policies/${policyId}/export/docx`, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+      const response = await CustomAxios.get<Blob>(`/policies/${policyId}/export/docx`, {
+        responseType: "blob",
       });
 
-      if (!response.ok) {
-        throw new Error("Failed to export DOCX");
-      }
-
-      const blob = await response.blob();
-      const contentDisposition = response.headers.get("Content-Disposition");
+      const contentDisposition = response.headers["content-disposition"] as string | undefined;
       const filename = filenameFromContentDisposition(
         contentDisposition,
         policyDownloadFallbackName(title, "docx"),
       );
-      triggerBrowserDownload(blob, filename);
+      triggerBrowserDownload(response.data, filename);
     } catch (error) {
       console.error("Failed to export DOCX:", error);
     }

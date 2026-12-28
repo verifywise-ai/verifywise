@@ -25,6 +25,7 @@ import {
   useUntrackApp,
   useTrackAppsBulk,
 } from "../../../../application/hooks/useAiTrustIndex";
+import { useCan } from "../../../../application/hooks/useCan";
 import { useAITrustIndexSidebarContextSafe } from "../../../../application/contexts/AITrustIndexSidebar.context";
 import { TrustIndexRow } from "../shared";
 import AppCard from "../components/AppCard";
@@ -75,6 +76,7 @@ export default function Browse() {
   const trackApp = useTrackApp();
   const untrackApp = useUntrackApp();
   const trackBulk = useTrackAppsBulk();
+  const canTrack = useCan("vendor.edit");
 
   const payload = data?.data;
   const rows: TrustIndexRow[] = useMemo(() => payload?.apps ?? [], [payload]);
@@ -258,7 +260,7 @@ export default function Browse() {
         <CustomizableButton
           text={`Track selected (${selected.length})`}
           onClick={handleTrackSelected}
-          isDisabled={selected.length === 0 || trackBulk.isPending}
+          isDisabled={!canTrack || selected.length === 0 || trackBulk.isPending}
           sx={{ height: 34 }}
         />
       </Stack>
@@ -312,6 +314,7 @@ export default function Browse() {
                     // Disable only the row whose track/untrack is in flight, not
                     // every card in the grid.
                     isDisabled={
+                      !canTrack ||
                       (trackApp.isPending && trackApp.variables === row.slug) ||
                       (untrackApp.isPending && untrackApp.variables === row.slug)
                     }

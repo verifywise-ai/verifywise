@@ -239,6 +239,8 @@ URL below; Custom uses the URL the user enters.
 | POST | `/v1/llm-keys/models` | Chat models a key that is not saved yet can use (body: name, key, url, custom_headers) |
 | GET | `/v1/llm-keys/:id/models` | Chat models a saved key can use, with its stored key, URL and headers |
 
+Both update routes answer 400 when the provider or endpoint changes without the key being sent again, and drop the stored custom headers on an endpoint change unless they are sent too.
+
 The two models endpoints answer `{ models, defaultModel, complete }`. A refused
 key is a 400 with `data.code` `invalid_key`; a list that could not be read is a
 409 with `data.code` `unreachable`. All four v1 endpoints need `llmKeys.admin`.

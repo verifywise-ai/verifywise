@@ -10,7 +10,7 @@ export const guardrailsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Guardrails scan every AI request before it reaches the LLM provider. They catch personal data (PII detection) and prohibited content (content filter). Rules apply globally to all endpoints. Scanning runs within your gateway infrastructure (the AI Gateway FastAPI service) using a local Presidio install; the gateway code makes no external API calls to scan request content. Guardrails check what users send and what an agent\'s tools return (tool results); the model\'s responses are not scanned.',
+      text: 'Guardrails scan every AI request before it reaches the LLM provider. They catch personal data (PII detection) and prohibited content (content filter). Rules apply globally to all endpoints. Scanning runs within your gateway infrastructure (the AI Gateway FastAPI service) using a local Presidio install; the gateway code makes no external API calls to scan request content. Guardrails check the messages an app sends: user, system and developer messages, and what an agent\'s tools return (tool results). Long messages are checked to the end. If the content filters need more than 5 seconds for one long message, the request is blocked. When a PII rule is active, a message over 1,000,000 characters is also blocked, and so is a message that takes too long to check, such as a long one that needs more than 30 seconds. The "PII scan on error" setting does not change this. In the Playground they also check the metadata values that fill a prompt template. The model\'s responses are not scanned, and neither are earlier assistant messages an app sends back as history.',
     },
     {
       type: 'heading',
@@ -35,7 +35,7 @@ export const guardrailsContent: ArticleContent = {
         { entity: 'Credit card', example: '4111-1111-1111-1111', coverage: 'Visa, Mastercard, Amex' },
         { entity: 'Person name', example: 'John Smith', coverage: 'English names (NLP-based)' },
         { entity: 'IBAN', example: 'DE89370400440532013000', coverage: 'All countries' },
-        { entity: 'Turkish TCKN', example: '10000000146', coverage: '11-digit number not starting with 0 (no checksum). Detection currently scores below the rule threshold, so TCKN rules do not trigger.' },
+        { entity: 'Turkish TCKN', example: '10000000146', coverage: '11-digit number not starting with 0. A number with valid check digits gets the full score. One that fails the check is caught only by rules with a threshold of 0.6 or lower.' },
         { entity: 'EU phone', example: '+33 1 42 68 53 00', coverage: 'FR, DE, UK, TR and more' },
         { entity: 'US SSN', example: '536-22-1234', coverage: 'Standard format (well-known sample numbers such as 123-45-6789 are ignored)' },
         { entity: 'IP address', example: '192.168.1.1', coverage: 'IPv4 and IPv6' },
@@ -183,7 +183,7 @@ export const guardrailsContent: ArticleContent = {
       items: [
         { bold: 'EU AI Act Art. 9', text: 'Guardrails are risk mitigation measures that identify and control risks per request.' },
         { bold: 'EU AI Act Art. 10', text: 'PII scanning blocks personal data before it reaches the model (data minimization).' },
-        { bold: 'EU AI Act Art. 12', text: 'Every detection is logged with timestamp, entity type, action and matched text.' },
+        { bold: 'EU AI Act Art. 12', text: 'Every detection is logged with timestamp, entity type, action and matched text. Only Admins see the matched text on the Logs page.' },
         { bold: 'ISO 42001 A.2', text: 'Guardrail rules are AI policies that are enforced, not just documented.' },
       ],
     },

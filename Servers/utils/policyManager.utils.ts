@@ -648,18 +648,14 @@ export const deletePolicyByIdQuery = async (
   );
 
   // Best-effort and savepointed: a failed history write never fails the delete.
-  // No acting user means no entry: recordEntityDeletion takes a user id and has
-  // no system flag, so a null actor would read as an anonymous user's change
-  // rather than a system one.
-  if (userId) {
-    try {
-      await runInSavepoint(
-        () => recordEntityDeletion("policy", id, userId, organizationId, transaction),
-        transaction,
-      );
-    } catch (error) {
-      logger.error(`Error recording policy deletion history: ${error}`);
-    }
+  // Without an acting user the deletion is recorded as the system's.
+  try {
+    await runInSavepoint(
+      () => recordEntityDeletion("policy", id, userId, organizationId, transaction, !userId),
+      transaction,
+    );
+  } catch (error) {
+    logger.error(`Error recording policy deletion history: ${error}`);
   }
 
   // Every action of every active automation (legacy ones: the first only), after commit (P-L12).

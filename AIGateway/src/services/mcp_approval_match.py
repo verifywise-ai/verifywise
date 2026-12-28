@@ -3,14 +3,12 @@ Hook-only matcher for require_approval guardrail rules.
 
 Imported ONLY by mcp_hook.py — never by the shared scan_text / scan_tool_input.
 Matches the serialized command string against active require_approval rules
-(regex or keyword). The pattern compilation (with cache) and the ReDoS length
-guard are SHARED with the content-filter scanner
-(guardrail_service._get_compiled_pattern / _run_regex_safe / REDOS_SCAN_CAP) so
-the two matchers can never diverge on what a pattern means or how far into a
-command they scan.
+(regex or keyword). The pattern compilation (with cache) and the windowed scan
+are SHARED with the content-filter scanner
+(guardrail_service._get_compiled_pattern / _run_regex_safe) so the two matchers
+can never diverge on what a pattern means or how they read a long command.
 """
 
-import json
 import logging
 from typing import Optional
 
@@ -18,25 +16,15 @@ from sqlalchemy import text
 
 from database.db import get_db
 from services.guardrail_service import (
+    ScanTimeout,
     _get_compiled_pattern,
     _run_regex_safe,
-    REDOS_SCAN_CAP,
+    run_on_scan_thread,
 )
-from utils.mcp_tool_content import extract_scannable_content
+from services.mcp_guardrail_service import scanned_forms
+from utils.agent_run_id import matched_tool_names
 
 logger = logging.getLogger("uvicorn")
-
-
-def _serialize(arguments: dict) -> str:
-    """Flatten tool arguments to scannable text. Mirrors scan_tool_input so the
-    approval matcher and the guardrail scanner see the same string."""
-    parts: list[str] = []
-    for value in arguments.values():
-        if isinstance(value, str):
-            parts.append(value)
-        elif isinstance(value, (dict, list)):
-            parts.append(json.dumps(value))
-    return "\n".join(parts)
 
 
 def _matches(config: dict, text_in: str) -> bool:
@@ -44,20 +32,20 @@ def _matches(config: dict, text_in: str) -> bool:
     pattern_str = config.get("pattern", "")
     if not pattern_str:
         return False
-    # A command longer than the ReDoS cap is scanned only up to the cap, exactly
-    # like the content filter. Log it so a require_approval bypass via length
-    # padding is observable rather than silent.
-    if len(text_in) > REDOS_SCAN_CAP:
-        logger.warning(
-            "require_approval scan truncated to %d chars (command is %d) — "
-            "a matching token past the cap will not be detected",
-            REDOS_SCAN_CAP,
-            len(text_in),
-        )
     compiled = _get_compiled_pattern(pattern_str, filter_type)
     if compiled is None:  # invalid pattern — already logged by the shared helper
         return False
-    return bool(_run_regex_safe(compiled, text_in))
+    try:
+        return bool(_run_regex_safe(compiled, text_in))
+    except ScanTimeout:
+        logger.warning("require_approval rule ran out of time on %d characters: asking for approval", len(text_in))
+        return True
+
+
+def _first_match(rules: list[dict], forms: list[str]) -> Optional[dict]:
+    return next(
+        (rule for rule in rules if any(_matches(rule.get("config") or {}, form) for form in forms)), None
+    )
 
 
 async def check_require_approval(
@@ -74,8 +62,9 @@ async def check_require_approval(
     'all' means every agent, 'selected' means the calling agent_key_id must be in
     applies_to_agent_keys.
     """
-    input_text = _serialize(extract_scannable_content(tool_name, arguments))
-    if not input_text.strip():
+    # The same text as the guardrail scanner reads.
+    forms = scanned_forms(tool_name, arguments, field_aware=True)
+    if not any(form.strip() for form in forms):
         return None
 
     async with get_db() as db:
@@ -89,7 +78,7 @@ async def check_require_approval(
                   AND (
                       applies_to_tools IS NULL
                       OR array_length(applies_to_tools, 1) IS NULL
-                      OR :tool_name = ANY(applies_to_tools)
+                      OR applies_to_tools && CAST(:tool_names AS text[])
                   )
                   AND (
                       agent_scope = 'all'
@@ -97,11 +86,8 @@ async def check_require_approval(
                   )
                 ORDER BY created_at
             """),
-            {"org_id": org_id, "tool_name": tool_name, "agent_key_id": agent_key_id},
+            {"org_id": org_id, "tool_names": matched_tool_names(tool_name), "agent_key_id": agent_key_id},
         )
         rules = [dict(r) for r in result.mappings().fetchall()]
 
-    for rule in rules:
-        if _matches(rule.get("config") or {}, input_text):
-            return rule
-    return None
+    return await run_on_scan_thread(_first_match, rules, forms) if rules else None

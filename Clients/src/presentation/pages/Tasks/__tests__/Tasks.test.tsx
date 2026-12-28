@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 
 // Mock HelperIcon to avoid UserGuideSidebarProvider dependency
@@ -65,8 +65,12 @@ vi.mock("../TasksSteps", () => ({
   default: [],
 }));
 
+const editForm = vi.hoisted(() => ({ onSuccess: null as null | ((data: any) => Promise<any>) }));
 vi.mock("../../../components/Modals/CreateTask", () => ({
-  default: () => null,
+  default: ({ mode, onSuccess }: any) => {
+    if (mode === "edit") editForm.onSuccess = onSuccess;
+    return null;
+  },
 }));
 
 vi.mock("../TaskSummaryCards", () => ({
@@ -74,7 +78,13 @@ vi.mock("../TaskSummaryCards", () => ({
 }));
 
 vi.mock("../../../components/Table/TasksTable", () => ({
-  default: () => <div data-testid="tasks-table" />,
+  default: ({ tasks, onEdit }: any) => (
+    <div data-testid="tasks-table">
+      {tasks.map((task: any) => (
+        <button key={task.id} onClick={() => onEdit(task)}>{`Edit ${task.title}`}</button>
+      ))}
+    </div>
+  ),
 }));
 
 vi.mock("../../../components/Table/FilterBy", () => ({
@@ -104,7 +114,7 @@ vi.mock("../../../components/TabBar", () => ({
 }));
 
 import Tasks from "../index";
-import { getAllTasks } from "../../../../application/repository/task.repository";
+import { getAllTasks, updateTask } from "../../../../application/repository/task.repository";
 
 describe("Tasks", () => {
   beforeEach(() => {
@@ -152,5 +162,20 @@ describe("Tasks", () => {
     expect(getAllTasks).toHaveBeenCalledWith(
       expect.objectContaining({ suppressGlobalErrorToast: true }),
     );
+  });
+
+  it("passes a refused update back to the edit form, so it stays open", async () => {
+    vi.mocked(getAllTasks).mockResolvedValue({
+      data: { tasks: [{ id: 5, title: "Task 5", creator_id: 9 }] },
+    } as never);
+    vi.mocked(updateTask).mockRejectedValue(new Error("refused"));
+    renderWithProviders(<Tasks />, { route: "/tasks" });
+    fireEvent.click(await screen.findByText("Edit Task 5"));
+
+    await act(async () => {
+      await expect(editForm.onSuccess!({ title: "New", entity_links: [] })).rejects.toThrow(
+        "refused",
+      );
+    });
   });
 });

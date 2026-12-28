@@ -18,6 +18,7 @@ import {
   ALL_PERMISSION_KEYS,
   BUILTIN_ROLE_NAMES,
   BUILTIN_ROLE_PERMISSIONS,
+  CUSTOM_ROLE_ONLY_PERMISSIONS,
   ROLE_PERMISSIONS,
   type PermissionKey,
 } from "../rolePermissions.config";
@@ -34,12 +35,15 @@ function keysFor(role: string): Set<PermissionKey> {
 }
 
 describe("ROLE_PERMISSIONS catalog", () => {
-  it("has entries with module, description and a non-empty legacy allowlist", () => {
+  it("has entries with module, description and, unless custom roles only, a legacy allowlist", () => {
     for (const key of ALL_PERMISSION_KEYS) {
       const meta = ROLE_PERMISSIONS[key];
       expect(meta.module.length).toBeGreaterThan(0);
       expect(meta.description.length).toBeGreaterThan(0);
-      expect(meta.legacyRoles.length).toBeGreaterThan(0);
+      expect({ key, noBuiltinRole: meta.legacyRoles.length === 0 }).toEqual({
+        key,
+        noBuiltinRole: CUSTOM_ROLE_ONLY_PERMISSIONS.has(key),
+      });
     }
   });
 
@@ -63,8 +67,10 @@ describe("BUILTIN_ROLE_PERMISSIONS — legacy parity", () => {
     }
   });
 
-  it("Admin holds every permission", () => {
-    expect(BUILTIN_ROLE_PERMISSIONS["Admin"]).toEqual(new Set(ALL_PERMISSION_KEYS));
+  it("Admin holds every permission outside the custom-role-only set", () => {
+    expect(BUILTIN_ROLE_PERMISSIONS["Admin"]).toEqual(
+      new Set(ALL_PERMISSION_KEYS.filter((key) => !CUSTOM_ROLE_ONLY_PERMISSIONS.has(key))),
+    );
   });
 
   it("Editor holds exactly the edit, contributor and reader tiers", () => {
@@ -170,6 +176,40 @@ describe("incident approval split out of incident.edit", () => {
     for (const role of ["Auditor", "SuperAdmin"]) {
       expect(BUILTIN_ROLE_PERMISSIONS[role].has("incident.edit")).toBe(false);
       expect(BUILTIN_ROLE_PERMISSIONS[role].has("incident.approve")).toBe(false);
+    }
+  });
+});
+
+// New keys, no legacy allowlist. Reviewers hold neither, Editors cannot read
+// other people's drafts, and Auditors read without writing.
+describe("agent skill permissions", () => {
+  it.each([
+    ["agentSkill.write", ["Admin", "Editor"]],
+    ["agentSkill.audit", ["Admin", "Auditor"]],
+  ])("%s is held by exactly %j", (key, roles) => {
+    const holders = BUILTIN_ROLES.filter((role) =>
+      BUILTIN_ROLE_PERMISSIONS[role].has(key as PermissionKey),
+    );
+    expect([...holders].sort()).toEqual(roles);
+    expect(ROLE_PERMISSIONS[key as PermissionKey]?.module).toBe("Agent skills");
+  });
+});
+
+describe("permissions only a custom role can hold", () => {
+  // Exactly one. Adding another takes Admins out of something, so it has to be
+  // decided, here as well as in the catalog.
+  it("is the reading of original AI Gateway prompts and nothing else", () => {
+    expect([...CUSTOM_ROLE_ONLY_PERMISSIONS]).toEqual(["gatewayRawPrompts.read"]);
+    expect(ROLE_PERMISSIONS["gatewayRawPrompts.read"]).toEqual({
+      module: "AI Gateway",
+      description: "Read original AI Gateway prompts",
+      legacyRoles: [],
+    });
+  });
+
+  it.each(BUILTIN_ROLES)("%s does not hold it", (role) => {
+    for (const key of CUSTOM_ROLE_ONLY_PERMISSIONS) {
+      expect(BUILTIN_ROLE_PERMISSIONS[role].has(key)).toBe(false);
     }
   });
 });

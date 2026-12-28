@@ -13,6 +13,7 @@
 
 import { QueryTypes, type Transaction } from "sequelize";
 import { sequelize } from "../database/db";
+import { emailValidation } from "../domain.layer/validations/email.valid";
 import { OrganizationModel } from "../domain.layer/models/organization/organization.model";
 import { createOrganizationQuery } from "../utils/organization.utils";
 import { createNewUserWrapper } from "../controllers/user.ctrl";
@@ -464,9 +465,25 @@ export async function updateUserDetails(
     updates.push("surname = :surname");
     replacements.surname = input.surname;
   }
-  if (input.email !== undefined) {
+  let email = input.email;
+  // An unchanged address is left as stored, so an old one does not block other edits.
+  if (email !== undefined && email !== user.email) {
+    email = typeof email === "string" ? email.trim() : "";
+    if (!emailValidation(email)) {
+      throw new ValidationException(t("Valid email is required"), "email");
+    }
+    // Not getUserByEmailQuery: with case variants stored it can answer with this user.
+    const taken = await sequelize.query(
+      "SELECT 1 FROM users WHERE LOWER(TRIM(email)) = LOWER(:email) AND id <> :userId LIMIT 1",
+      { replacements: { email, userId }, type: QueryTypes.SELECT },
+    );
+    if (taken.length > 0) {
+      throw new ConflictException(t("User with this email already exists"));
+    }
+  }
+  if (email !== undefined) {
     updates.push("email = :email");
-    replacements.email = input.email;
+    replacements.email = email;
   }
 
   // The edit form sends the current role back; only a change is checked and saved.
@@ -533,7 +550,7 @@ export async function updateUserDetails(
         activity,
         userId,
         user,
-        input,
+        { ...input, email },
         roleChange,
         organizations,
         transaction,

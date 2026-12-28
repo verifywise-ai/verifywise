@@ -259,18 +259,32 @@ describe("ProjectDatasets", () => {
 
       fireEvent.click(await screen.findByRole("button", { name: "Save" }));
 
-      await waitFor(() =>
-        expect(deepEvalMocks.deleteDatasets).toHaveBeenCalledWith([USER_DATASET.path]),
-      );
+      await waitFor(() => expect(deepEvalMocks.uploadDataset).toHaveBeenCalled());
       expect(deepEvalMocks.uploadDataset).toHaveBeenCalledWith(
         expect.any(File),
         "chatbot",
         "single-turn",
         "org-1",
+        USER_DATASET.path,
       );
+      // The server replaces the file; nothing is deleted on its own
+      expect(deepEvalMocks.deleteDatasets).not.toHaveBeenCalled();
       expect(
         await screen.findByText('Dataset "My Renamed Dataset" saved successfully!'),
       ).toBeInTheDocument();
+    });
+
+    it("keeps the dataset when saving the edit fails", async () => {
+      mockUserDatasets();
+      deepEvalMocks.readDataset.mockResolvedValue({ prompts: samplePrompts });
+      deepEvalMocks.uploadDataset.mockRejectedValue(new Error("Upload failed"));
+
+      renderDatasets();
+      fireEvent.click(await screen.findByText(USER_DATASET.name));
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+
+      expect(await screen.findByText("Upload failed")).toBeInTheDocument();
+      expect(deepEvalMocks.deleteDatasets).not.toHaveBeenCalled();
     });
 
     it("edits and saves a multi-turn dataset as multi-turn", async () => {
@@ -300,15 +314,16 @@ describe("ProjectDatasets", () => {
 
       fireEvent.click(await screen.findByRole("button", { name: "Save" }));
 
-      await waitFor(() =>
-        expect(deepEvalMocks.deleteDatasets).toHaveBeenCalledWith(["uploads/multi.json"]),
-      );
+      await waitFor(() => expect(deepEvalMocks.uploadDataset).toHaveBeenCalled());
       expect(deepEvalMocks.uploadDataset).toHaveBeenCalledWith(
         expect.any(File),
         "chatbot",
         "multi-turn",
         "org-1",
+        "uploads/multi.json",
       );
+      // The server replaces the file; nothing is deleted on its own
+      expect(deepEvalMocks.deleteDatasets).not.toHaveBeenCalled();
     });
 
     it("copies the dataset JSON to the clipboard and downloads it", async () => {

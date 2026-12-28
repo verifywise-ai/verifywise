@@ -60,6 +60,9 @@ export const EMAIL_TEMPLATES = {
   // Risk deadline templates
   RISK_DEADLINE_DUE: "risk-deadline-due.mjml",
 
+  // Model templates
+  MODEL_DEPLOYED_RISK_ASSESSMENT: "model-deployed-risk-assessment.mjml",
+
   // Shadow AI templates
   SHADOW_AI_ALERT: "shadow-ai-alert.mjml",
 
@@ -87,6 +90,7 @@ export const EMAIL_TEMPLATES = {
   AI_GATEWAY_BUDGET_EXHAUSTED: "ai-gateway-budget-exhausted.mjml",
   AI_GATEWAY_GUARDRAIL_SPIKE: "ai-gateway-guardrail-spike.mjml",
   AI_GATEWAY_CONFIG_CHANGE: "ai-gateway-config-change.mjml",
+  AI_GATEWAY_TOOLS_CHANGED: "ai-gateway-tools-changed.mjml",
   AI_GATEWAY_VIRTUAL_KEY_BUDGET_EXHAUSTED: "ai-gateway-virtual-key-budget-exhausted.mjml",
 
   // Intake form templates

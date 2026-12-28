@@ -1,56 +1,49 @@
 import {
   getAnnotationsByUserQuery,
   getAnnotationByEntityQuery,
-  deleteAnnotationByIdQuery,
 } from "../../utils/entityGraphAnnotations.utils";
 import { getViewsByUserQuery } from "../../utils/entityGraphViews.utils";
 import { getGapRulesByUserQuery, getDefaultGapRules } from "../../utils/entityGraphGapRules.utils";
+import { EntityGraphAnnotationsService } from "../../services/entityGraphAnnotationsService";
+import { EntityGraphViewsService } from "../../services/entityGraphViewsService";
+import { EntityGraphGapRulesService } from "../../services/entityGraphGapRulesService";
+import type { EntityGraphViewConfig } from "../../domain.layer/models/entityGraphViews/entityGraphViews.model";
+import type { GapRule } from "../../domain.layer/models/entityGraphGapRules/entityGraphGapRules.model";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
-import { sequelize } from "../../database/db";
+import { actingUserId, ToolParams } from "./useCaseScope";
 import logger from "../../utils/logger/fileLogger";
 
-// --- Read Tools ---
+// Notes, views and gap rules are private: every tool reads and writes only the
+// acting user's own, as the /api/entity-graph routes do.
+
+/** The graph's node id ("model-5") for an id the model may send as "5". A risk's is offset by its source, so stays as sent. */
+const nodeId = (entityType: unknown, entityId: unknown): string =>
+  entityType !== "risk" && /^\d+$/.test(String(entityId))
+    ? `${entityType}-${entityId}`
+    : String(entityId);
+
+const toAnnotation = (a: any) => ({
+  id: a.id,
+  entity_type: a.entity_type,
+  entity_id: a.entity_id,
+  content: a.content,
+  user_id: a.user_id,
+  updated_at: a.updated_at,
+});
 
 export interface FetchEntityAnnotationsParams {
-  user_id?: number;
   entity_type?: string;
   limit?: number;
 }
 
 const fetchEntityAnnotations = async (
-  params: FetchEntityAnnotationsParams,
+  params: ToolParams<FetchEntityAnnotationsParams>,
   organizationId: number,
 ): Promise<any[]> => {
   try {
-    if (!params.user_id) {
-      // Fetch all annotations for the organization via raw SQL
-      const [rows] = await sequelize.query(
-        `SELECT id, content, user_id, entity_type, entity_id, created_at, updated_at
-         FROM entity_graph_annotations
-         WHERE organization_id = :organization_id
-         ORDER BY updated_at DESC`,
-        { replacements: { organization_id: organizationId } },
-      );
-      let annotations = rows as any[];
-
-      if (params.entity_type) {
-        annotations = annotations.filter((a: any) => a.entity_type === params.entity_type);
-      }
-      if (params.limit && params.limit > 0) {
-        annotations = annotations.slice(0, params.limit);
-      }
-
-      return annotations.map((a: any) => ({
-        id: a.id,
-        entity_type: a.entity_type,
-        entity_id: a.entity_id,
-        content: a.content,
-        user_id: a.user_id,
-        updated_at: a.updated_at,
-      }));
-    }
-
-    let annotations = await getAnnotationsByUserQuery(params.user_id, organizationId);
+    const userId = actingUserId(params);
+    if (!userId) return [];
+    let annotations = await getAnnotationsByUserQuery(userId, organizationId);
 
     if (params.entity_type) {
       annotations = annotations.filter((a) => a.entity_type === params.entity_type);
@@ -59,14 +52,7 @@ const fetchEntityAnnotations = async (
       annotations = annotations.slice(0, params.limit);
     }
 
-    return annotations.map((a) => ({
-      id: a.id,
-      entity_type: a.entity_type,
-      entity_id: a.entity_id,
-      content: a.content,
-      user_id: a.user_id,
-      updated_at: a.updated_at,
-    }));
+    return annotations.map(toAnnotation);
   } catch (error) {
     logger.error("Error fetching entity annotations:", error);
     throw new Error(
@@ -81,55 +67,19 @@ export interface GetEntityAnnotationParams {
 }
 
 const getEntityAnnotation = async (
-  params: GetEntityAnnotationParams,
+  params: ToolParams<GetEntityAnnotationParams>,
   organizationId: number,
 ): Promise<any> => {
   try {
+    const userId = actingUserId(params);
+    if (!userId) return null;
     const annotation = await getAnnotationByEntityQuery(
-      0, // userId=0 — we search by entity across all users
+      userId,
       params.entity_type,
-      params.entity_id,
+      nodeId(params.entity_type, params.entity_id),
       organizationId,
     );
-
-    if (!annotation) {
-      // Try a broader search: find any annotation for this entity
-      const [rows] = await sequelize.query(
-        `SELECT id, content, user_id, entity_type, entity_id, created_at, updated_at
-         FROM entity_graph_annotations
-         WHERE entity_type = :entity_type AND entity_id = :entity_id
-           AND organization_id = :organization_id
-         LIMIT 1`,
-        {
-          replacements: {
-            entity_type: params.entity_type,
-            entity_id: params.entity_id,
-            organization_id: organizationId,
-          },
-        },
-      );
-      if ((rows as any[]).length > 0) {
-        const row = (rows as any[])[0];
-        return {
-          id: row.id,
-          entity_type: row.entity_type,
-          entity_id: row.entity_id,
-          content: row.content,
-          user_id: row.user_id,
-          updated_at: row.updated_at,
-        };
-      }
-      return null;
-    }
-
-    return {
-      id: annotation.id,
-      entity_type: annotation.entity_type,
-      entity_id: annotation.entity_id,
-      content: annotation.content,
-      user_id: annotation.user_id,
-      updated_at: annotation.updated_at,
-    };
+    return annotation ? toAnnotation(annotation) : null;
   } catch (error) {
     logger.error("Error getting entity annotation:", error);
     throw new Error(
@@ -139,39 +89,17 @@ const getEntityAnnotation = async (
 };
 
 export interface FetchEntityGraphViewsParams {
-  user_id?: number;
   limit?: number;
 }
 
 const fetchEntityGraphViews = async (
-  params: FetchEntityGraphViewsParams,
+  params: ToolParams<FetchEntityGraphViewsParams>,
   organizationId: number,
 ): Promise<any[]> => {
   try {
-    if (!params.user_id) {
-      const [rows] = await sequelize.query(
-        `SELECT id, name, user_id, config, created_at, updated_at
-         FROM entity_graph_views
-         WHERE organization_id = :organization_id
-         ORDER BY updated_at DESC`,
-        { replacements: { organization_id: organizationId } },
-      );
-      let views = rows as any[];
-
-      if (params.limit && params.limit > 0) {
-        views = views.slice(0, params.limit);
-      }
-
-      return views.map((v: any) => ({
-        id: v.id,
-        name: v.name,
-        user_id: v.user_id,
-        config: typeof v.config === "string" ? JSON.parse(v.config) : v.config,
-        updated_at: v.updated_at,
-      }));
-    }
-
-    let views = await getViewsByUserQuery(params.user_id, organizationId);
+    const userId = actingUserId(params);
+    if (!userId) return [];
+    let views = await getViewsByUserQuery(userId, organizationId);
 
     if (params.limit && params.limit > 0) {
       views = views.slice(0, params.limit);
@@ -192,34 +120,11 @@ const fetchEntityGraphViews = async (
   }
 };
 
-export interface GetGapRulesParams {
-  user_id?: number;
-}
-
-const getGapRules = async (params: GetGapRulesParams, organizationId: number): Promise<any> => {
+const getGapRules = async (params: ToolParams, organizationId: number): Promise<any> => {
   try {
-    if (!params.user_id) {
-      // Return all gap rules for the organization
-      const [rows] = await sequelize.query(
-        `SELECT id, user_id, rules, created_at, updated_at
-         FROM entity_graph_gap_rules
-         WHERE organization_id = :organization_id
-         LIMIT 1`,
-        { replacements: { organization_id: organizationId } },
-      );
-      if ((rows as any[]).length > 0) {
-        const row = (rows as any[])[0];
-        return {
-          id: row.id,
-          user_id: row.user_id,
-          rules: typeof row.rules === "string" ? JSON.parse(row.rules) : row.rules,
-          updated_at: row.updated_at,
-        };
-      }
-      return null;
-    }
-
-    const gapRules = await getGapRulesByUserQuery(params.user_id, organizationId);
+    const userId = actingUserId(params);
+    if (!userId) return null;
+    const gapRules = await getGapRulesByUserQuery(userId, organizationId);
 
     if (!gapRules) return null;
 
@@ -253,28 +158,21 @@ const getDefaultGapRulesHandler = async (
 
 // --- Write Tools (Human Confirmation Flow) ---
 
+// The writes go through the services of the REST routes, so they are validated
+// and owned the same way. The user is the one who asked (0 is refused there).
+
 const agentCreateEntityAnnotation = createWriteToolFn({
   toolName: "agent_create_entity_annotation",
   warningLevel: "warning",
   descriptionFn: (params) => `Create annotation on ${params.entity_type} #${params.entity_id}`,
   executeFn: async (params, organizationId) => {
-    const [rows] = await sequelize.query(
-      `INSERT INTO entity_graph_annotations
-        (content, user_id, entity_type, entity_id, organization_id, created_at, updated_at)
-       VALUES (:content, 0, :entity_type, :entity_id, :organization_id, NOW(), NOW())
-       ON CONFLICT (user_id, entity_type, entity_id)
-       DO UPDATE SET content = EXCLUDED.content, updated_at = NOW()
-       RETURNING id, entity_type, entity_id, content`,
-      {
-        replacements: {
-          content: params.content as string,
-          entity_type: params.entity_type as string,
-          entity_id: params.entity_id as string,
-          organization_id: organizationId,
-        },
-      },
+    const row = await EntityGraphAnnotationsService.saveAnnotation(
+      params.content as string,
+      actingUserId(params) ?? 0,
+      params.entity_type as string,
+      nodeId(params.entity_type, params.entity_id),
+      organizationId,
     );
-    const row = (rows as any[])[0];
     return {
       id: row.id,
       entity_type: row.entity_type,
@@ -290,10 +188,11 @@ const agentDeleteEntityAnnotation = createWriteToolFn({
   descriptionFn: (params) => `Delete annotation #${params.annotation_id}`,
   executeFn: async (params, organizationId) => {
     const annotationId = params.annotation_id as number;
-    const affected = await deleteAnnotationByIdQuery(annotationId, organizationId);
-    if (affected === 0) {
-      throw new Error(`Annotation #${annotationId} not found or already deleted`);
-    }
+    await EntityGraphAnnotationsService.deleteAnnotation(
+      annotationId,
+      actingUserId(params) ?? 0,
+      organizationId,
+    );
     return { id: annotationId, deleted: true, message: "Annotation deleted successfully" };
   },
 });
@@ -303,21 +202,13 @@ const agentSaveEntityGraphView = createWriteToolFn({
   warningLevel: "warning",
   descriptionFn: (params) => `Save entity graph view "${params.name}"`,
   executeFn: async (params, organizationId) => {
-    const [rows] = await sequelize.query(
-      `INSERT INTO entity_graph_views
-        (name, user_id, organization_id, config, created_at, updated_at)
-       VALUES (:name, 0, :organization_id, :config, NOW(), NOW())
-       RETURNING id, name`,
-      {
-        replacements: {
-          name: params.name as string,
-          organization_id: organizationId,
-          config: JSON.stringify(params.config),
-        },
-      },
+    const view = await EntityGraphViewsService.createView(
+      params.name as string,
+      params.config as EntityGraphViewConfig,
+      actingUserId(params) ?? 0,
+      organizationId,
     );
-    const row = (rows as any[])[0];
-    return { id: row.id, name: row.name, message: "View saved successfully" };
+    return { id: view.id, name: view.name, message: "View saved successfully" };
   },
 });
 
@@ -326,23 +217,12 @@ const agentSaveGapRules = createWriteToolFn({
   warningLevel: "warning",
   descriptionFn: (_params) => `Save custom gap detection rules`,
   executeFn: async (params, organizationId) => {
-    const rules = params.rules;
-    const [rows] = await sequelize.query(
-      `INSERT INTO entity_graph_gap_rules
-        (user_id, organization_id, rules, created_at, updated_at)
-       VALUES (0, :organization_id, :rules, NOW(), NOW())
-       ON CONFLICT (user_id)
-       DO UPDATE SET rules = EXCLUDED.rules, updated_at = NOW()
-       RETURNING id`,
-      {
-        replacements: {
-          organization_id: organizationId,
-          rules: JSON.stringify(rules),
-        },
-      },
+    const saved = await EntityGraphGapRulesService.saveGapRules(
+      params.rules as GapRule[],
+      actingUserId(params) ?? 0,
+      organizationId,
     );
-    const row = (rows as any[])[0];
-    return { id: row.id, message: "Gap rules saved successfully" };
+    return { id: saved.id, message: "Gap rules saved successfully" };
   },
 });
 

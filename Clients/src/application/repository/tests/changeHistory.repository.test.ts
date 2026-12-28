@@ -64,6 +64,20 @@ describe("Test Change History Repository", () => {
       );
     });
 
+    it("reads a skill's history from the skill's own route", async () => {
+      vi.mocked(apiServices.get).mockResolvedValue({
+        data: { message: "OK", data: { data: [], hasMore: false, total: 0 } },
+        status: 200,
+        statusText: "OK",
+      });
+
+      await getEntityChangeHistory("agent_skill", 7, 50, 100);
+
+      expect(apiServices.get).toHaveBeenCalledWith(
+        "/v1/agent-skills/7/history?limit=50&offset=100",
+      );
+    });
+
     it("should use custom limit and offset when provided", async () => {
       const mockPayload = {
         data: [{ id: 2, field_name: "owner" }],

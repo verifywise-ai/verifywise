@@ -20,7 +20,7 @@ export const insightsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Four cards sit at the top of the page. Click a card to open the page behind it.',
+      text: 'Four cards sit at the top of the page. Click a card to open the page behind it. The AI users and Most active department cards open User activity, so they are clickable only for an Admin or a custom role with permission to manage the organization.',
     },
     {
       type: 'bullet-list',

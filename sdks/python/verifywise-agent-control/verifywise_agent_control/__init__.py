@@ -12,7 +12,7 @@ from .client import AgentControlClient, AsyncAgentControlClient
 from .config import Settings
 from .decision import Decision, VerifyWiseDenied
 from .governed import govern_tool, governed
-from .session import current_session_id, vw_session
+from .session import current_agent_path, current_session_id, vw_agent, vw_session
 
 logging.getLogger("verifywise_agent_control").addHandler(logging.NullHandler())
 
@@ -23,8 +23,10 @@ __all__ = [
     "Settings",
     "VerifyWiseDenied",
     "__version__",
+    "current_agent_path",
     "current_session_id",
     "govern_tool",
     "governed",
+    "vw_agent",
     "vw_session",
 ]

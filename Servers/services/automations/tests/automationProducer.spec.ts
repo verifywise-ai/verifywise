@@ -52,6 +52,7 @@ import {
   scheduleAiGatewayCacheCleanup,
   scheduleMcpGatewayCleanup,
   scheduleAiGatewayLogSeal,
+  scheduleAiGatewayMcpToolCheck,
   scheduleFileExpirySweep,
   scheduleIntakeConfirmationSweep,
   scheduleDataRetentionPrune,
@@ -245,6 +246,19 @@ describe("automationProducer", () => {
       await scheduleMcpGatewayCleanup();
 
       expectSchedulerCall("mcp_audit_cleanup", { type: "mcp_gateway" }, "0 3 * * *");
+    });
+  });
+
+  describe("scheduleAiGatewayMcpToolCheck", () => {
+    it("checks MCP tool definitions every 10 minutes", async () => {
+      await scheduleAiGatewayMcpToolCheck();
+
+      expect(mockObliterate).not.toHaveBeenCalled();
+      expectSchedulerCall(
+        "ai_gateway_mcp_tool_check",
+        { type: "ai_gateway_mcp_tool_check" },
+        "*/10 * * * *",
+      );
     });
   });
 

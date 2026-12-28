@@ -265,4 +265,33 @@ describe("updateVendorRiskById: the action owner", () => {
     expect(transaction.commit).not.toHaveBeenCalled();
     expect(transaction.rollback).toHaveBeenCalledTimes(1);
   });
+
+  it("answers 400 for an id that is not a positive integer, before any write", async () => {
+    const res = makeRes();
+
+    await updateVendorRiskById({ ...makeReq({}), params: { id: "abc" } } as Request, res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith({
+      message: "Bad Request",
+      data: "Invalid vendor risk ID",
+    });
+    expect(sequelize.transaction).not.toHaveBeenCalled();
+    expect(updateVendorRiskByIdQuery).not.toHaveBeenCalled();
+  });
+
+  it("answers 400 for an empty risk description before opening a transaction", async () => {
+    const res = makeRes();
+
+    await updateVendorRiskById(makeReq({ risk_description: "" }), res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith({
+      message: "Bad Request",
+      data: "risk_description is required",
+    });
+    expect(sequelize.transaction).not.toHaveBeenCalled();
+    expect(getVendorRiskByIdQuery).not.toHaveBeenCalled();
+    expect(updateVendorRiskByIdQuery).not.toHaveBeenCalled();
+  });
 });

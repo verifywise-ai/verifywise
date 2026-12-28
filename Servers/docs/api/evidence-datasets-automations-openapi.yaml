@@ -1177,8 +1177,7 @@ components:
           type: integer
         params:
           type: string
-          description: JSON-encoded trigger parameters
-          default: "{}"
+          description: JSON-encoded trigger parameters. Omitted or null keeps the saved value.
         is_active:
           type: boolean
         actions:

@@ -628,7 +628,7 @@ export async function getOrganizationFiles(
       u.name AS uploader_name,
       u.surname AS uploader_surname
     FROM files f
-    JOIN users u ON f.uploaded_by = u.id${FILE_LINK_GROUPS_JOIN_SQL}
+    LEFT JOIN users u ON f.uploaded_by = u.id${FILE_LINK_GROUPS_JOIN_SQL}
     WHERE f.organization_id = :organizationId
       AND (f.source IS NULL OR f.source != 'policy_editor')
       ${access.clause}
@@ -934,6 +934,7 @@ export async function getFileWithMetadata(
       f.review_status,
       f.version,
       f.expiry_date,
+      f.retention_policy,
       f.last_modified_by,
       f.description,
       f.file_group_id,
@@ -944,7 +945,7 @@ export async function getFileWithMetadata(
       m.name AS last_modifier_name,
       m.surname AS last_modifier_surname
     FROM files f
-    JOIN users u ON f.uploaded_by = u.id
+    LEFT JOIN users u ON f.uploaded_by = u.id
     LEFT JOIN users m ON f.last_modified_by = m.id
     LEFT JOIN approval_workflows aw ON aw.organization_id = f.organization_id AND f.approval_workflow_id = aw.id${FILE_LINK_GROUPS_JOIN_SQL}
     WHERE f.organization_id = :organizationId AND f.id = :fileId`;
@@ -1001,6 +1002,7 @@ export async function getOrganizationFilesWithMetadata(
       f.review_status,
       f.version,
       f.expiry_date,
+      f.retention_policy,
       f.last_modified_by,
       f.description,
       f.file_group_id,
@@ -1024,7 +1026,7 @@ export async function getOrganizationFilesWithMetadata(
         AND f.updated_at >= CURRENT_DATE - (:recentDays || ' days')::INTERVAL
       ) AS is_recently_modified
     FROM files f
-    JOIN users u ON f.uploaded_by = u.id
+    LEFT JOIN users u ON f.uploaded_by = u.id
     LEFT JOIN users m ON f.last_modified_by = m.id
     LEFT JOIN approval_workflows aw ON aw.organization_id = f.organization_id AND f.approval_workflow_id = aw.id${FILE_LINK_GROUPS_JOIN_SQL}
     WHERE f.organization_id = :organizationId
@@ -1202,7 +1204,7 @@ export async function getFileVersionHistory(
       u.name AS uploader_name,
       u.surname AS uploader_surname
     FROM files f
-    JOIN users u ON f.uploaded_by = u.id
+    LEFT JOIN users u ON f.uploaded_by = u.id
     WHERE f.organization_id = :organizationId AND f.file_group_id = :fileGroupId
       ${access.clause}
     ORDER BY f.uploaded_time DESC, f.id DESC
@@ -1506,7 +1508,7 @@ export async function getFilesWithMetadataForEntity(
       u.surname AS uploader_surname
     FROM file_entity_links fel
     JOIN files f ON f.organization_id = fel.organization_id AND fel.file_id = f.id
-    JOIN users u ON f.uploaded_by = u.id
+    LEFT JOIN users u ON f.uploaded_by = u.id
     WHERE fel.organization_id = :organizationId
       AND fel.framework_type = :frameworkType
       AND fel.entity_type = :entityType

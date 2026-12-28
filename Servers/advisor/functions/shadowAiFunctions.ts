@@ -12,14 +12,32 @@ import {
   getToolTopUsersQuery,
   updateToolStatusQuery,
 } from "../../utils/shadowAiTools.utils";
-import { getAlertHistoryQuery, createRuleQuery } from "../../utils/shadowAiRules.utils";
+import {
+  getAlertHistoryQuery,
+  createRuleQuery,
+  withoutAlertUsers,
+} from "../../utils/shadowAiRules.utils";
 import { createWriteToolFn } from "../confirmation/createWriteTool";
-import { sequelize } from "../../database/db";
+import { actingRequesterId } from "./actingRequester";
+import { getUserRoleInOrganization, userHasPermission } from "../../utils/userPermission.utils";
+import {
+  isShadowAiWriteRole,
+  SHADOW_AI_TRIGGER_TYPES,
+  ShadowAiTriggerType,
+} from "../../domain.layer/interfaces/i.shadowAi";
 import logger from "../../utils/logger/fileLogger";
 
 // ============================================================================
 // Read Tools
 // ============================================================================
+
+// Per-person usage, under the same rule as the REST routes.
+const mayViewUsers = (params: object, organizationId: number) =>
+  userHasPermission(
+    organizationId,
+    actingRequesterId(params as Record<string, unknown>),
+    "organization.admin",
+  );
 
 const getShadowAiSummary = async (
   _params: Record<string, unknown>,
@@ -118,14 +136,17 @@ const getShadowAiUserActivity = async (
   organizationId: number,
 ): Promise<unknown> => {
   try {
-    const result = await getUserActivityQuery(organizationId, {
-      department: undefined,
-    });
+    if (!(await mayViewUsers(params, organizationId))) {
+      return { message: "Your role does not allow viewing Shadow AI user activity" };
+    }
+    // Without an address the query would answer with the most active person.
+    if (!params.user_id) {
+      return { message: "Give the email address of the user to look up" };
+    }
 
-    // Find the specific user in the results
-    const user = result.users.find(
-      (u) => u.user_email.toLowerCase() === params.user_id.toLowerCase(),
-    );
+    const {
+      users: [user],
+    } = await getUserActivityQuery(organizationId, { email: params.user_id });
 
     if (!user) {
       return { message: `No activity found for user: ${params.user_id}` };
@@ -154,7 +175,9 @@ const getShadowAiToolDetail = async (
     // Fetch additional details
     const [departments, topUsers] = await Promise.all([
       getToolDepartmentsQuery(organizationId, params.tool_id),
-      getToolTopUsersQuery(organizationId, params.tool_id),
+      (await mayViewUsers(params, organizationId))
+        ? getToolTopUsersQuery(organizationId, params.tool_id)
+        : [],
     ]);
 
     return {
@@ -179,6 +202,9 @@ const getShadowAiAlertHistory = async (
       limit: params.limit || 20,
       ruleId: params.rule_id,
     });
+    if (!(await mayViewUsers(params, organizationId))) {
+      result.alerts = withoutAlertUsers(result.alerts);
+    }
     return result;
   } catch (error) {
     logger.error("Error fetching Shadow AI alert history:", error);
@@ -192,12 +218,27 @@ const getShadowAiAlertHistory = async (
 // Write Tools
 // ============================================================================
 
+/** The role rule of the REST write routes. */
+const shadowAiWriteRefusal = async (
+  params: Record<string, unknown>,
+  organizationId: number,
+): Promise<string | null> => {
+  const role = await getUserRoleInOrganization(organizationId, actingRequesterId(params));
+  return role && isShadowAiWriteRole(role.name)
+    ? null
+    : "Your role does not allow changing Shadow AI";
+};
+
 const agentUpdateShadowAiToolStatus = createWriteToolFn({
   toolName: "agent_update_shadow_ai_tool_status",
   warningLevel: "warning",
   descriptionFn: (params) =>
     `Update Shadow AI tool #${params.tool_id} status to "${params.status}"`,
+  precheckFn: shadowAiWriteRefusal,
   executeFn: async (params, organizationId) => {
+    const refusal = await shadowAiWriteRefusal(params, organizationId);
+    if (refusal) return { success: false, message: refusal };
+
     const toolId = params.tool_id as number;
     const status = params.status as "approved" | "blocked" | "under_review";
     const result = await updateToolStatusQuery(organizationId, toolId, status);
@@ -211,11 +252,13 @@ const agentUpdateShadowAiToolStatus = createWriteToolFn({
 const agentStartShadowAiGovernance = createWriteToolFn({
   toolName: "agent_start_shadow_ai_governance",
   warningLevel: "warning",
-  descriptionFn: (params) =>
-    `Start governance review for Shadow AI tool #${params.tool_id}${params.governance_notes ? ` with notes` : ""}`,
+  descriptionFn: (params) => `Start governance review for Shadow AI tool #${params.tool_id}`,
+  precheckFn: shadowAiWriteRefusal,
   executeFn: async (params, organizationId) => {
+    const refusal = await shadowAiWriteRefusal(params, organizationId);
+    if (refusal) return { success: false, message: refusal };
+
     const toolId = params.tool_id as number;
-    const governanceNotes = params.governance_notes as string | undefined;
 
     // Set tool to under_review status
     const result = await updateToolStatusQuery(organizationId, toolId, "under_review");
@@ -223,61 +266,82 @@ const agentStartShadowAiGovernance = createWriteToolFn({
       throw new Error(`Tool with ID ${toolId} not found`);
     }
 
-    // If governance notes provided, store them
-    if (governanceNotes) {
-      await sequelize.query(
-        `UPDATE shadow_ai_tools
-         SET governance_notes = :governance_notes, updated_at = NOW()
-         WHERE organization_id = :organizationId AND id = :toolId`,
-        {
-          replacements: { organizationId, toolId, governance_notes: governanceNotes },
-        },
-      );
-    }
-
     return {
       id: toolId,
       status: "under_review",
-      governance_notes: governanceNotes || null,
       message: "Governance review started successfully",
     };
   },
 });
 
+/**
+ * The rule the tool asks for, shaped as the evaluator reads it, or why it
+ * cannot be created. The person who asked is its creator and recipient.
+ */
+function ruleRequest(params: Record<string, unknown>) {
+  const refused = (message: string) => ({ ok: false as const, message });
+  const name = typeof params.name === "string" ? params.name.trim() : "";
+  if (!name) return refused("name is required");
+  const type = params.condition as ShadowAiTriggerType;
+  if (!SHADOW_AI_TRIGGER_TYPES.includes(type)) {
+    return refused(`condition must be one of: ${SHADOW_AI_TRIGGER_TYPES.join(", ")}`);
+  }
+  const userId = actingRequesterId(params);
+  if (!userId) return refused("Alert rule was not created: the requesting user is unknown");
+
+  // The model can send numbers as text.
+  const threshold = params.threshold === undefined ? undefined : Number(params.threshold);
+  let config: Record<string, unknown> = {};
+  if (type === "usage_threshold_exceeded") {
+    const events = threshold ?? 100;
+    if (!Number.isInteger(events) || events < 1) {
+      return refused("threshold must be a positive whole number");
+    }
+    config = { event_count_threshold: events };
+  } else if (type === "risk_score_exceeded") {
+    const score = threshold ?? 70;
+    if (!Number.isInteger(score) || score < 1 || score > 100) {
+      return refused("threshold must be a whole number between 1 and 100");
+    }
+    config = { risk_score_min: score };
+  } else if (type === "sensitive_department") {
+    const departments = (Array.isArray(params.departments) ? params.departments : [])
+      .filter((d): d is string => typeof d === "string")
+      .map((d) => d.trim())
+      .filter(Boolean);
+    if (departments.length === 0) return refused("Enter at least one department");
+    config = { departments };
+  }
+  return { ok: true as const, name, type, config, userId };
+}
+
 const agentCreateShadowAiAlertRule = createWriteToolFn({
   toolName: "agent_create_shadow_ai_alert_rule",
   warningLevel: "warning",
   descriptionFn: (params) =>
-    `Create Shadow AI alert rule "${params.name}" with condition "${params.condition}"`,
+    `Create Shadow AI alert rule "${params.name}" with condition "${params.condition}" that notifies the requester`,
+  precheckFn: async (params, organizationId) => {
+    const refusal = await shadowAiWriteRefusal(params, organizationId);
+    if (refusal) return refusal;
+    const request = ruleRequest(params);
+    return request.ok ? null : request.message;
+  },
   executeFn: async (params, organizationId) => {
-    const name = params.name as string;
-    const condition = params.condition as string;
-    const threshold = params.threshold as number | undefined;
-    const notificationChannels = params.notification_channels as string[] | undefined;
-
-    const triggerConfig: Record<string, unknown> = {};
-    if (threshold !== undefined) {
-      triggerConfig.threshold = threshold;
-    }
-
-    const actions: Array<{ type: string }> = [];
-    if (notificationChannels && notificationChannels.length > 0) {
-      for (const channel of notificationChannels) {
-        actions.push({ type: channel });
-      }
-    } else {
-      actions.push({ type: "in_app" });
-    }
+    const refusal = await shadowAiWriteRefusal(params, organizationId);
+    if (refusal) return { success: false, message: refusal };
+    const request = ruleRequest(params);
+    if (!request.ok) return { success: false, message: request.message };
 
     const result = await createRuleQuery(organizationId, {
-      name,
-      description: `Auto-created rule: ${name}`,
+      name: request.name,
+      description: `Auto-created rule: ${request.name}`,
       is_active: true,
-      trigger_type: condition,
-      trigger_config: triggerConfig,
-      actions,
+      trigger_type: request.type,
+      trigger_config: request.config,
+      actions: [{ type: "send_alert" }],
       cooldown_minutes: 1440,
-      created_by: (params._userId as number) || 0,
+      created_by: request.userId,
+      notification_user_ids: [request.userId],
     });
 
     return {

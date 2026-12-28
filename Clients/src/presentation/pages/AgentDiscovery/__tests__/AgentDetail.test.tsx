@@ -1,6 +1,7 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { Route, Routes, useNavigate } from "react-router";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
+import { listItem } from "../Skills/__tests__/skillFixtures";
 import AgentDetail from "../AgentDetail";
 
 const mockGetAllEntities = vi.fn();
@@ -129,14 +130,20 @@ let auditHandler: () => Promise<unknown> = () => Promise.resolve({ data: { data:
 const auditCalls = () =>
   mockApiGet.mock.calls.filter((c: any[]) => String(c[0]).startsWith("/agent-primitives"));
 
+let skillsHandler: (filters: { agent?: number }) => Promise<unknown> = () =>
+  Promise.resolve({ data: { data: [] } });
+
 beforeEach(() => {
+  skillsHandler = () => Promise.resolve({ data: { data: [] } });
   vi.clearAllMocks();
   permissionState.canManage = true;
   mockUsers = [];
   auditHandler = () => Promise.resolve({ data: { data: [] } });
-  mockApiGet.mockImplementation((url: string) =>
-    url.startsWith("/agent-primitives") ? auditHandler() : Promise.resolve({ data: { data: [] } }),
-  );
+  mockApiGet.mockImplementation((url: string, params: { agent?: number }) => {
+    if (url.startsWith("/agent-primitives")) return auditHandler();
+    if (url === "/v1/agent-skills") return skillsHandler(params);
+    return Promise.resolve({ data: { data: [] } });
+  });
 });
 
 describe("AgentDetail", () => {
@@ -429,5 +436,52 @@ describe("AgentDetail", () => {
     });
     expect(screen.getAllByText("Second bot").length).toBeGreaterThan(0);
     expect(screen.queryByText("Invoice bot")).not.toBeInTheDocument();
+  });
+
+  it("lists the linked skills and marks the retired ones", async () => {
+    serve(agent);
+    skillsHandler = async ({ agent: id }) => ({
+      data: {
+        data:
+          id === 5
+            ? [
+                listItem({ id: 7, name: "Invoice check" }),
+                listItem({ id: 8, name: "Old check", status: "retired" }),
+              ]
+            : [],
+      },
+    });
+    renderAt("5");
+    const retired = await screen.findByRole("link", { name: "Old check" });
+    expect(retired).toHaveAttribute("href", "/agent-discovery/skills/8");
+    expect(within(retired.closest("li")!).getByText("Retired")).toBeInTheDocument();
+    const current = screen.getByRole("link", { name: "Invoice check" });
+    expect(within(current.closest("li")!).queryByText("Retired")).toBeNull();
+
+    // The next agent must not show this one's skills while its own load.
+    serve({ ...agent, id: 6 });
+    skillsHandler = () => new Promise(() => {});
+    fireEvent.click(screen.getByText("go to /agent-discovery/6"));
+    await vi.waitFor(() =>
+      expect(mockApiGet).toHaveBeenCalledWith(
+        "/v1/agent-skills",
+        expect.objectContaining({ agent: 6 }),
+      ),
+    );
+    expect(screen.queryByRole("link", { name: "Invoice check" })).toBeNull();
+  });
+
+  it("says when no skill is linked", async () => {
+    serve(agent);
+    renderAt("5");
+    expect(await screen.findByText("No skills linked")).toBeInTheDocument();
+  });
+
+  it("still renders the agent when the skills fail to load", async () => {
+    serve(agent);
+    skillsHandler = () => Promise.reject(httpError(500));
+    renderAt("5");
+    expect(await screen.findByText("Could not load the skills.")).toBeInTheDocument();
+    expect(screen.getAllByText("Invoice bot").length).toBeGreaterThan(0);
   });
 });

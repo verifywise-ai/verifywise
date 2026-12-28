@@ -248,10 +248,12 @@ import { buttonStyles, modalStyles, tableStyles, formStyles } from "@/presentati
 <TextField sx={formStyles.inputField} />
 ```
 
-### 4. Styled Components (Secondary)
+### 4. Styled Components (MUI Emotion)
+
+Use MUI's Emotion-backed `styled` from `@mui/material/styles` when the `sx` prop is not enough. `styled-components` is deprecated and blocked by ESLint (`no-restricted-imports`, verifywise#4647 item 4).
 
 ```tsx
-import styled from "styled-components";
+import { styled } from "@mui/material/styles";
 
 const BpIcon = styled("span")(({ theme }) => ({
   borderRadius: 3,

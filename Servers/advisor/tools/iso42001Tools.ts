@@ -98,7 +98,16 @@ export const toolsDefinition: any[] = [
           },
           status: {
             type: "string",
-            enum: ["Not started", "Draft", "In progress", "In review", "Implemented"],
+            enum: [
+              "Not started",
+              "Draft",
+              "In progress",
+              "Awaiting review",
+              "Awaiting approval",
+              "Implemented",
+              "Audited",
+              "Needs rework",
+            ],
             description: "The new status for the subclause.",
           },
           evidence: {
@@ -133,7 +142,16 @@ export const toolsDefinition: any[] = [
           },
           status: {
             type: "string",
-            enum: ["Not started", "Draft", "In progress", "In review", "Implemented"],
+            enum: [
+              "Not started",
+              "Draft",
+              "In progress",
+              "Awaiting review",
+              "Awaiting approval",
+              "Implemented",
+              "Audited",
+              "Needs rework",
+            ],
             description: "The new status for the annex category.",
           },
           evidence: {

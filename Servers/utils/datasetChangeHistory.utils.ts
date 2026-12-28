@@ -2,6 +2,28 @@ import { sequelize } from "../database/db";
 import { Transaction } from "sequelize";
 import { DatasetChangeHistoryModel } from "../domain.layer/models/dataset/datasetChangeHistory.model";
 import { DatasetModel } from "../domain.layer/models/dataset/dataset.model";
+import { WebhookAction } from "../services/webhooks/webhookEvents";
+import { captureWebhookEvents } from "../services/webhooks/captureWebhookEvents";
+
+/** Stores the webhook event of history just written. Without a user, the system did it. */
+const captureDatasetEvent = (
+  datasetId: number,
+  action: WebhookAction,
+  userId: number | undefined,
+  organizationId: number,
+  transaction?: Transaction,
+  fieldNames: string[] = [],
+): Promise<void> =>
+  captureWebhookEvents(
+    {
+      entityType: "dataset",
+      action,
+      changes: [{ recordId: datasetId, fieldNames }],
+      actor: { userId: userId || null, system: !userId },
+      organizationId,
+    },
+    transaction,
+  );
 
 /**
  * Record dataset creation in change history
@@ -15,13 +37,14 @@ export const recordDatasetCreation = async (
   try {
     await sequelize.query(
       `INSERT INTO dataset_change_histories
-        (organization_id, dataset_id, action, changed_by_user_id, changed_at)
-       VALUES (:organization_id, :dataset_id, 'created', :user_id, NOW())`,
+        (organization_id, dataset_id, action, changed_by_user_id, changed_by_system, changed_at)
+       VALUES (:organization_id, :dataset_id, 'created', :user_id, :by_system, NOW())`,
       {
         replacements: {
           organization_id: organizationId,
           dataset_id: datasetId,
           user_id: userId || null,
+          by_system: !userId,
         },
         transaction,
       },
@@ -30,6 +53,7 @@ export const recordDatasetCreation = async (
     console.error("Error recording dataset creation:", error);
     throw error;
   }
+  await captureDatasetEvent(datasetId, "created", userId, organizationId, transaction);
 };
 
 /**
@@ -44,13 +68,14 @@ export const recordDatasetDeletion = async (
   try {
     await sequelize.query(
       `INSERT INTO dataset_change_histories
-        (organization_id, dataset_id, action, changed_by_user_id, changed_at)
-       VALUES (:organization_id, :dataset_id, 'deleted', :user_id, NOW())`,
+        (organization_id, dataset_id, action, changed_by_user_id, changed_by_system, changed_at)
+       VALUES (:organization_id, :dataset_id, 'deleted', :user_id, :by_system, NOW())`,
       {
         replacements: {
           organization_id: organizationId,
           dataset_id: datasetId,
           user_id: userId || null,
+          by_system: !userId,
         },
         transaction,
       },
@@ -59,6 +84,7 @@ export const recordDatasetDeletion = async (
     console.error("Error recording dataset deletion:", error);
     throw error;
   }
+  await captureDatasetEvent(datasetId, "deleted", userId, organizationId, transaction);
 };
 
 /**
@@ -121,8 +147,8 @@ export const recordDatasetFieldChanges = async (
     for (const change of changes) {
       await sequelize.query(
         `INSERT INTO dataset_change_histories
-          (organization_id, dataset_id, action, field_name, old_value, new_value, changed_by_user_id, changed_at)
-         VALUES (:organization_id, :dataset_id, 'updated', :field_name, :old_value, :new_value, :user_id, NOW())`,
+          (organization_id, dataset_id, action, field_name, old_value, new_value, changed_by_user_id, changed_by_system, changed_at)
+         VALUES (:organization_id, :dataset_id, 'updated', :field_name, :old_value, :new_value, :user_id, :by_system, NOW())`,
         {
           replacements: {
             organization_id: organizationId,
@@ -131,6 +157,7 @@ export const recordDatasetFieldChanges = async (
             old_value: change.oldValue,
             new_value: change.newValue,
             user_id: userId || null,
+            by_system: !userId,
           },
           transaction,
         },
@@ -140,6 +167,15 @@ export const recordDatasetFieldChanges = async (
     console.error("Error recording dataset field changes:", error);
     throw error;
   }
+  if (changes.length === 0) return;
+  await captureDatasetEvent(
+    datasetId,
+    "updated",
+    userId,
+    organizationId,
+    transaction,
+    changes.map(({ field }) => field),
+  );
 };
 
 /**

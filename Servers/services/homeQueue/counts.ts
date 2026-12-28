@@ -5,6 +5,7 @@ import logger from "../../utils/logger/fileLogger";
 import { aiGatewayRequest } from "../../utils/aiGatewayInternal.utils";
 import { isGatewayInternalKeyConfigured } from "../../utils/aiGatewayConfig";
 import { getAgentStatsQuery } from "../../utils/agentDiscovery.utils";
+import { countSkillsInReview } from "../agentSkills/agentSkill.service";
 import {
   POLICY_REVIEW_DUE_CONDITION,
   policyReviewDueReplacements,
@@ -55,6 +56,9 @@ const intakeWaiting: CountLoader = (ctx) =>
 /** Agents nobody has confirmed or rejected yet (the Agent discovery stats card). */
 const agentsToReview: CountLoader = async (ctx) =>
   (await getAgentStatsQuery(ctx.organizationId)).unreviewed;
+
+/** Agent skill versions waiting for a decision, org-wide. */
+const skillsToReview: CountLoader = (ctx) => countSkillsInReview(ctx.organizationId);
 
 /** Use cases (not the organizational project) + models + AI apps + agents (rejected ones left out). */
 const aiOnRecord: CountLoader = async (ctx) => {
@@ -119,6 +123,12 @@ interface CountDefinition {
 const COUNTS: CountDefinition[] = [
   { id: "intakeWaiting", isVisible: (ctx) => ctx.can("intakeForm.edit"), load: intakeWaiting },
   { id: "agentsToReview", isVisible: () => true, load: agentsToReview },
+  // Counts drafts most people may not see, so only for those who may approve them.
+  {
+    id: "skillsToReview",
+    isVisible: (ctx) => ctx.can("agentDiscovery.admin"),
+    load: skillsToReview,
+  },
   { id: "aiOnRecord", isVisible: () => true, load: aiOnRecord },
   { id: "untreatedRisks", isVisible: () => true, load: untreatedRisks },
   { id: "vendorReviewsDue", isVisible: () => true, load: vendorReviewsDue },

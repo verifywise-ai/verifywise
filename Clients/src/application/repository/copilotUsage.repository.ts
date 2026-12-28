@@ -359,6 +359,38 @@ export const completeCopilotUsageConsent = (input: { state: string; error?: stri
 
 export const checkCopilotUsageConnection = () => post<CopilotUsageConnection>("/connection/check");
 
+/** Which Microsoft app Copilot usage signs in with (camelCase, as the server sends it). */
+export interface CopilotUsageAppRegistration {
+  /** `organization`: saved by this organization. `deployment`: the server's own. */
+  source: "organization" | "deployment" | "none";
+  clientId: string | null;
+  certificateThumbprint: string | null;
+  certificateExpiresAt: string | null;
+  /** The address the app registration must list as a redirect URI. */
+  redirectUri: string;
+  canEdit: boolean;
+}
+
+export interface CopilotUsageAppRegistrationInput {
+  clientId: string;
+  certificate: string;
+  privateKey: string;
+}
+
+export async function getCopilotUsageAppRegistration(): Promise<CopilotUsageAppRegistration> {
+  return payload(await apiServices.get(`${BASE}/app-registration`, QUIET));
+}
+
+/** Refused (409 disconnect_first) while Microsoft 365 is connected. */
+export const saveCopilotUsageAppRegistration = (input: CopilotUsageAppRegistrationInput) =>
+  put<CopilotUsageAppRegistration>("/app-registration", input);
+
+export async function removeCopilotUsageAppRegistration(): Promise<CopilotUsageAppRegistration> {
+  // apiServices.delete has already unwrapped the envelope.
+  return (await apiServices.delete<CopilotUsageAppRegistration>(`${BASE}/app-registration`, QUIET))
+    .data;
+}
+
 export async function disconnectCopilotUsage(): Promise<CopilotUsageConnection> {
   // apiServices.delete has already unwrapped the envelope.
   return (await apiServices.delete<CopilotUsageConnection>(`${BASE}/connection`, QUIET)).data;

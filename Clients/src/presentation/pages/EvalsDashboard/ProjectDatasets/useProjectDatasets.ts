@@ -385,20 +385,15 @@ export function useProjectDatasets({ orgId }: UseProjectDatasetsArgs) {
       const file = new File([blob], finalName, { type: "application/json" });
       const datasetType = editingDataset?.datasetType || "chatbot";
 
-      // If editing an existing user dataset, delete the old one first
-      if (editingDataset?.isUserDataset && editingDataset?.path) {
-        try {
-          await deleteDatasets([editingDataset.path]);
-        } catch (deleteErr) {
-          console.warn("Could not delete old dataset, proceeding with save:", deleteErr);
-        }
-      }
+      // An edit replaces the dataset on the server; without that permission it saves a copy
+      const replacePath =
+        canDeleteDataset && editingDataset?.isUserDataset ? editingDataset.path : undefined;
 
       const turnType =
         editablePrompts.length > 0 && !isSingleTurnPrompt(editablePrompts[0])
           ? "multi-turn"
           : "single-turn";
-      await uploadDataset(file, datasetType, turnType, orgId || undefined);
+      await uploadDataset(file, datasetType, turnType, orgId || undefined, replacePath);
       setAlert({ variant: "success", body: `Dataset "${editDatasetName}" saved successfully!` });
       setTimeout(() => setAlert(null), 3000);
       handleCloseEditor();

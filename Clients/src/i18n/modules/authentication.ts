@@ -102,6 +102,11 @@ export const de: Record<string, string> = {
     "Nur Admins und Super-Admins können einen MCP-Client verbinden. Melden Sie sich mit einem solchen Konto an oder brechen Sie ab.",
   "Allowing...": "Wird erlaubt...",
   "Allow": "Erlauben",
+  "Continue with SSO": "Weiter mit SSO",
+  "If you have access, we've sent your sign-in options to that address. You can also sign in with your password.":
+    "Wenn Sie Zugriff haben, haben wir Ihre Anmeldeoptionen an diese Adresse gesendet. Sie können sich auch mit Ihrem Passwort anmelden.",
+  "Use a different email": "Andere E-Mail-Adresse verwenden",
+  "Choose your organization from a list": "Organisation aus einer Liste auswählen",
 };
 
 export const fr: Record<string, string> = {
@@ -205,6 +210,11 @@ export const fr: Record<string, string> = {
     "Seuls les administrateurs et les super administrateurs peuvent connecter un client MCP. Connectez-vous avec un tel compte ou annulez.",
   "Allowing...": "Autorisation...",
   "Allow": "Autoriser",
+  "Continue with SSO": "Continuer avec le SSO",
+  "If you have access, we've sent your sign-in options to that address. You can also sign in with your password.":
+    "Si vous avez accès, nous avons envoyé vos options de connexion à cette adresse. Vous pouvez aussi vous connecter avec votre mot de passe.",
+  "Use a different email": "Utiliser une autre adresse e-mail",
+  "Choose your organization from a list": "Choisir votre organisation dans une liste",
 };
 
 export const es: Record<string, string> = {
@@ -308,4 +318,9 @@ export const es: Record<string, string> = {
     "Solo los administradores y superadministradores pueden conectar un cliente MCP. Inicia sesión con una cuenta así o cancela.",
   "Allowing...": "Permitiendo...",
   "Allow": "Permitir",
+  "Continue with SSO": "Continuar con SSO",
+  "If you have access, we've sent your sign-in options to that address. You can also sign in with your password.":
+    "Si tienes acceso, hemos enviado tus opciones de inicio de sesión a esa dirección. También puedes iniciar sesión con tu contraseña.",
+  "Use a different email": "Usar otro correo electrónico",
+  "Choose your organization from a list": "Elegir tu organización de una lista",
 };

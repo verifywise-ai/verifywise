@@ -313,7 +313,7 @@ pipeline, sent via `sendAutomationEmail`).
 ## 8. REST API
 
 Base path: `/api/ai-trust-index`
-Auth: all routes behind `authenticateJWT`.
+Auth: all routes behind `authenticateJWT`. Tracking and untracking take `vendor.edit` (the pages disable the buttons without it); reading stays open.
 Pattern: thin controller (`aiTrustIndex.ctrl.ts`) → utils (`aiTrustIndex.utils.ts`).
 Response envelope: `STATUS_CODE[200](data)`.
 Logging: `logProcessing / logSuccess / logFailure`.

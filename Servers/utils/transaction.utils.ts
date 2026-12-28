@@ -13,6 +13,19 @@ export interface TransactionContext {
 }
 
 /**
+ * The transaction that commits everything `transaction` belongs to. A nested
+ * Sequelize transaction (a savepoint) runs its afterCommit hooks when it is
+ * released, before the outer one commits, so a hook that must wait for the
+ * real commit goes on this one. Rolling back the savepoint alone does not
+ * remove that hook: register it once nothing in the savepoint can fail.
+ */
+export const outermostTransaction = (transaction: Transaction): Transaction => {
+  let outermost = transaction as Transaction & { parent?: Transaction };
+  while (outermost.parent) outermost = outermost.parent;
+  return outermost;
+};
+
+/**
  * Run `work` in the caller's transaction, or in a new one that is committed
  * here (rolled back on error). Lets a service take an optional transaction:
  * hooks registered with `tx.afterCommit` run once whichever transaction it

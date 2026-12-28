@@ -3,12 +3,27 @@ from typing import AsyncIterator, Optional
 
 from sqlalchemy import text
 from database.db import get_db
+from utils.agent_run_id import approval_tool_name
+from utils.pg_text import storable_text
 
 logger = logging.getLogger(__name__)
 
 # The proxy logs an open circuit breaker as "blocked" with this summary. It is
 # an upstream outage, not a policy denial, so per-agent "denied" counts skip it.
 CIRCUIT_BREAKER_SUMMARY = "Circuit breaker open: upstream MCP server unavailable"
+
+# A person's approve or deny of an agent action is logged as its own row
+# (written by crud/mcp_approvals.decide_approval).
+DECISION_STATUSES = ("approval_approved", "approval_denied")
+
+# Rows about a tool's definition: what a discovery found and what an Admin
+# decided (written by crud/mcp_tool_definitions.insert_tool_log).
+DEFINITION_STATUSES = (
+    "tool_new", "tool_changed", "tool_restored", "tool_approved", "tool_rejected", "tool_removed",
+)
+
+# Neither kind is a tool call, so the call counts below leave both out.
+NON_CALL_STATUSES = DECISION_STATUSES + DEFINITION_STATUSES
 
 
 def _audit_logs_where(org_id: int, filters: Optional[dict]) -> tuple[str, dict]:
@@ -25,8 +40,10 @@ def _audit_logs_where(org_id: int, filters: Optional[dict]) -> tuple[str, dict]:
         params["agent_key_id"] = int(filters["agent_key_id"])
 
     if filters.get("tool_name"):
-        where_clauses.append("al.tool_name = :tool_name")
-        params["tool_name"] = filters["tool_name"]
+        # As the log shows it, or as the agent sent it.
+        name = filters["tool_name"]
+        where_clauses.append("al.tool_name = ANY(:tool_names)")
+        params["tool_names"] = [storable_text(name), approval_tool_name(name)]
 
     if filters.get("result_status"):
         where_clauses.append("al.result_status = :result_status")
@@ -174,10 +191,11 @@ async def get_audit_stats(org_id: int, days: int = 7) -> dict:
         FROM ai_gateway_mcp_audit_logs
         WHERE organization_id = :org_id
           AND created_at >= NOW() - INTERVAL '1 day' * :days
+          AND result_status <> ALL(:non_call_statuses)
     """
 
     async with get_db() as db:
-        result = await db.execute(text(sql), {"org_id": org_id, "days": int(days)})
+        result = await db.execute(text(sql), {"org_id": org_id, "days": int(days), "non_call_statuses": list(NON_CALL_STATUSES)})
         row = result.mappings().first()
         if row is None:
             return {
@@ -207,12 +225,13 @@ async def get_audit_stats_by_tool(org_id: int, days: int = 7) -> list[dict]:
         FROM ai_gateway_mcp_audit_logs
         WHERE organization_id = :org_id
           AND created_at >= NOW() - INTERVAL '1 day' * :days
+          AND result_status <> ALL(:non_call_statuses)
         GROUP BY tool_name
         ORDER BY count DESC
     """
 
     async with get_db() as db:
-        result = await db.execute(text(sql), {"org_id": org_id, "days": int(days)})
+        result = await db.execute(text(sql), {"org_id": org_id, "days": int(days), "non_call_statuses": list(NON_CALL_STATUSES)})
         rows = result.mappings().all()
         return [
             {
@@ -238,12 +257,13 @@ async def get_audit_stats_by_agent(org_id: int, days: int = 7) -> list[dict]:
         LEFT JOIN ai_gateway_mcp_agent_keys ak ON ak.id = al.agent_key_id
         WHERE al.organization_id = :org_id
           AND al.created_at >= NOW() - INTERVAL '1 day' * :days
+          AND al.result_status <> ALL(:non_call_statuses)
         GROUP BY al.agent_key_id, ak.name
         ORDER BY count DESC
     """
 
     async with get_db() as db:
-        result = await db.execute(text(sql), {"org_id": org_id, "days": int(days)})
+        result = await db.execute(text(sql), {"org_id": org_id, "days": int(days), "non_call_statuses": list(NON_CALL_STATUSES)})
         rows = result.mappings().all()
         return [
             {
@@ -267,6 +287,7 @@ async def get_agent_activity(org_id: int, agent_key_id: int, days: int = 30) -> 
         "akid": agent_key_id,
         "days": int(days),
         "circuit_breaker": CIRCUIT_BREAKER_SUMMARY,
+        "non_call_statuses": list(NON_CALL_STATUSES),
     }
 
     async with get_db() as db:
@@ -292,6 +313,7 @@ async def get_agent_activity(org_id: int, agent_key_id: int, days: int = 30) -> 
                 FROM ai_gateway_mcp_audit_logs
                 WHERE organization_id = :org_id AND agent_key_id = :akid
                   AND created_at >= NOW() - INTERVAL '1 day' * :days
+                  AND result_status <> ALL(:non_call_statuses)
             """),
             params,
         )).mappings().fetchone()
@@ -309,6 +331,7 @@ async def get_agent_activity(org_id: int, agent_key_id: int, days: int = 30) -> 
                 FROM ai_gateway_mcp_audit_logs
                 WHERE organization_id = :org_id AND agent_key_id = :akid
                   AND created_at >= NOW() - INTERVAL '1 day' * :days
+                  AND result_status <> ALL(:non_call_statuses)
                 GROUP BY tool_name ORDER BY count DESC
             """),
             params,
@@ -321,6 +344,7 @@ async def get_agent_activity(org_id: int, agent_key_id: int, days: int = 30) -> 
                 FROM ai_gateway_mcp_audit_logs
                 WHERE organization_id = :org_id AND agent_key_id = :akid
                   AND created_at >= NOW() - INTERVAL '1 day' * :days
+                  AND result_status <> ALL(:non_call_statuses)
                 ORDER BY created_at DESC LIMIT 50
             """),
             params,
@@ -351,7 +375,8 @@ async def get_audit_log_by_id(org_id: int, log_id: int) -> dict | None:
                 SELECT al.id, al.agent_key_id, al.server_id, al.tool_name, al.arguments,
                        al.result_status, al.result_summary, al.is_error, al.latency_ms,
                        al.session_id, al.tool_use_id, al.result_response, al.result_truncated,
-                       al.events, al.created_at,
+                       al.events, al.created_at, al.agent_run_path AS agent_path,
+                       al.metadata->>'called_agent' AS called_agent,
                        al.matched_rule_id, al.matched_rule_name,
                        ak.name AS agent_key_name
                 FROM ai_gateway_mcp_audit_logs al
@@ -365,7 +390,8 @@ async def get_audit_log_by_id(org_id: int, log_id: int) -> dict | None:
 
 # Organizations with Agent Control logs and the period each is cut at: its
 # own value raised to the floor, or the deployment default. With a default of
-# 0 or less, organizations without their own period keep everything.
+# 0 or less, organizations without their own period keep everything; an
+# organization whose own period is 0 keeps everything too.
 _AUDIT_RETENTION_ORGS_SQL = """
     SELECT o.id AS organization_id,
            CASE WHEN s.mcp_audit_retention_days IS NULL THEN :default_days
@@ -373,6 +399,7 @@ _AUDIT_RETENTION_ORGS_SQL = """
     FROM organizations o
     LEFT JOIN ai_gateway_guardrail_settings s ON s.organization_id = o.id
     WHERE (s.mcp_audit_retention_days IS NOT NULL OR :default_days > 0)
+      AND s.mcp_audit_retention_days IS DISTINCT FROM 0
       AND EXISTS (SELECT 1 FROM ai_gateway_mcp_audit_logs l WHERE l.organization_id = o.id)
     ORDER BY o.id
 """

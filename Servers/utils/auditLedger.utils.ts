@@ -8,9 +8,9 @@ import { redactSensitiveInfo } from "./logger/redact";
 
 export { AUDIT_LEDGER_LOCK_NS, GENESIS_HASH };
 
-interface AuditLedgerEntry {
+export interface AuditLedgerEntry {
   organizationId: number;
-  entryType: "event_log" | "change_history";
+  entryType: "event_log" | "change_history" | "notification";
   userId: number | null;
   eventType?: string | null;
   entityType?: string | null;
@@ -22,7 +22,7 @@ interface AuditLedgerEntry {
   description?: string | null;
 }
 
-interface AuditLedgerHashPayload {
+export interface AuditLedgerHashPayload {
   id: number;
   entry_type: string;
   user_id: number | null;
@@ -39,16 +39,47 @@ interface AuditLedgerHashPayload {
 }
 
 /**
- * Compute a deterministic SHA-256 hash for an audit ledger entry.
- * Keys are sorted alphabetically for canonical form.
+ * The canonical text an audit ledger entry's hash covers: the payload as JSON
+ * with its keys sorted alphabetically. The locked copy exports this text, so a
+ * reader can check entry_hash = sha256(text) without the database.
  */
-export function computeEntryHash(payload: AuditLedgerHashPayload): string {
+export function entryHashText(payload: AuditLedgerHashPayload): string {
   const sorted: Record<string, unknown> = {};
   const payloadRecord = payload as unknown as Record<string, unknown>;
   for (const key of Object.keys(payloadRecord).sort()) {
     sorted[key] = payloadRecord[key];
   }
-  return createHash("sha256").update(JSON.stringify(sorted)).digest("hex");
+  return JSON.stringify(sorted);
+}
+
+/** Compute a deterministic SHA-256 hash for an audit ledger entry. */
+export function computeEntryHash(payload: AuditLedgerHashPayload): string {
+  return createHash("sha256").update(entryHashText(payload)).digest("hex");
+}
+
+/**
+ * The hash payload of a stored audit_ledger row, built the way verification
+ * reads it: values as the driver returns them, occurred_at as an ISO string,
+ * prev_hash without CHAR(64) padding.
+ */
+export function ledgerRowHashPayload(row: Record<string, any>): AuditLedgerHashPayload {
+  const occurredAt =
+    row.occurred_at instanceof Date ? row.occurred_at.toISOString() : String(row.occurred_at);
+  return {
+    id: row.id,
+    entry_type: row.entry_type,
+    user_id: row.user_id,
+    occurred_at: occurredAt,
+    event_type: row.event_type,
+    entity_type: row.entity_type,
+    entity_id: row.entity_id,
+    action: row.action,
+    field_name: row.field_name,
+    old_value: row.old_value,
+    new_value: row.new_value,
+    description: row.description,
+    prev_hash: row.prev_hash?.trim() ?? "",
+  };
 }
 
 /**
@@ -102,12 +133,22 @@ export async function isAuditLedgerEnabled(organizationId: number): Promise<bool
  *
  * Answers whether an entry was written: false when the organization turned its
  * ledger off. A caller that must not act without a record has to check it.
+ *
+ * With `transaction` the entry belongs to the caller's transaction and is kept
+ * or undone with it. It is written in a savepoint, so a failed append throws
+ * and leaves the transaction usable. The ledger's setting is then read from the
+ * database, not from the 30 second cache, and a setting that cannot be read
+ * throws too: false always means off. The ledger stays locked for the
+ * organization until the caller's transaction ends, so append last.
  */
-export async function appendToAuditLedger(entry: AuditLedgerEntry): Promise<boolean> {
+export async function appendToAuditLedger(
+  entry: AuditLedgerEntry,
+  transaction?: Transaction,
+): Promise<boolean> {
   const organizationId = entry.organizationId;
 
   // Skip if audit ledger is disabled for this organization
-  if (!(await isAuditLedgerEnabled(organizationId))) return false;
+  if (!transaction && !(await isAuditLedgerEnabled(organizationId))) return false;
 
   // Redact before hashing, so the chain covers the stored text. Custom
   // field and retention audits append descriptions directly, not through
@@ -116,9 +157,21 @@ export async function appendToAuditLedger(entry: AuditLedgerEntry): Promise<bool
   // ledger readers (list, advisor tools) redact them on the way out.
   const description = entry.description ? redactSensitiveInfo(entry.description) : null;
 
-  const txn: Transaction = await sequelize.transaction();
+  // With a parent this is a savepoint: its commit does nothing, its rollback
+  // undoes the append alone.
+  const txn: Transaction = await (transaction
+    ? sequelize.transaction({ transaction })
+    : sequelize.transaction());
 
   try {
+    if (transaction) {
+      const settings = await getFeatureSettingsQuery(organizationId, txn);
+      if (settings.audit_ledger_enabled === false) {
+        await txn.commit();
+        return false;
+      }
+    }
+
     // Step 0: Serialize appends per-org. Released when the txn ends.
     await sequelize.query(`SELECT pg_advisory_xact_lock(:ns, :organizationId)`, {
       replacements: { ns: AUDIT_LEDGER_LOCK_NS, organizationId },
@@ -261,6 +314,7 @@ async function walkChain(
   options?: VerifyChainOptions,
 ): Promise<VerifyChainResult> {
   const batchSize = options?.batchSize || 1000;
+  // Caps the CPU one request can use.
   const maxEntries = options?.maxEntries || 100000;
   const checkpoint = await getLatestLedgerCheckpoint(organizationId, transaction);
   const prunedThroughId = checkpoint ? checkpoint.pruned_through_id : 0;
@@ -311,6 +365,10 @@ async function walkChain(
     );
 
     if (rows.length === 0) break;
+    // Checked here, so "partial" means that rows really were left unchecked.
+    if (totalEntries >= maxEntries) {
+      return { status: "partial", totalEntries, prunedThrough };
+    }
 
     for (const row of rows) {
       totalEntries++;
@@ -332,23 +390,7 @@ async function walkChain(
       }
 
       // Recompute hash from row data — canonicalize occurred_at to ISO string
-      const occurredAt =
-        row.occurred_at instanceof Date ? row.occurred_at.toISOString() : String(row.occurred_at);
-      const expectedHash = computeEntryHash({
-        id: row.id,
-        entry_type: row.entry_type,
-        user_id: row.user_id,
-        occurred_at: occurredAt,
-        event_type: row.event_type,
-        entity_type: row.entity_type,
-        entity_id: row.entity_id,
-        action: row.action,
-        field_name: row.field_name,
-        old_value: row.old_value,
-        new_value: row.new_value,
-        description: row.description,
-        prev_hash: rowPrevHash,
-      });
+      const expectedHash = computeEntryHash(ledgerRowHashPayload(row));
 
       if (rowEntryHash !== expectedHash) {
         return {
@@ -362,11 +404,6 @@ async function walkChain(
       }
 
       prevHash = rowEntryHash;
-    }
-
-    // Cap the number of entries verified to prevent unbounded CPU usage
-    if (totalEntries >= maxEntries) {
-      return { status: "partial", totalEntries, prunedThrough };
     }
 
     afterId = rows[rows.length - 1].id;

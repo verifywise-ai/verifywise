@@ -38,6 +38,7 @@ export const mcpAgentKeysContent: ArticleContent = {
         { bold: 'Prefix', text: 'The first characters of the key in monospace font. The full key is never shown again after creation.' },
         { bold: 'Rate limit', text: 'Shown as RPM (requests per minute) if configured.' },
         { bold: 'Tools', text: 'The number of allowed or blocked tools, or "All" when the key has no lists.' },
+        { bold: 'Tool roles', text: 'The roles the key holds, or none.' },
         { bold: 'Created', text: 'The user who created the key and the creation date.' },
         { text: 'Under the name: the key\'s description, if it has one.' },
       ],
@@ -62,10 +63,12 @@ export const mcpAgentKeysContent: ArticleContent = {
       rows: [
         { field: 'Name', required: 'Yes', description: 'A name to identify this key (e.g., "Production agent key"). Max 255 characters.' },
         { field: 'Description', required: 'No', description: 'What this key is used for (e.g., "Used by the backend orchestration agent"). Max 1000 characters.' },
-        { field: 'Allowed tools', required: 'No', description: 'Comma-separated list of MCP server tool names the agent can call through the proxy. Leave empty to allow all tools.' },
+        { field: 'Tool roles', required: 'No', description: 'The tool roles this key holds. A tool is allowed when any role grants it, and the lists below can only narrow that. Leave empty for no risk ceiling.' },
+        { field: 'Allowed tools', required: 'No', description: 'Comma-separated list of MCP server tool names the agent can call through the proxy. Leave empty to allow all tools. Write a bare name (`search`) for every server, or `<server slug>-<tool>` for one server.' },
         { field: 'Blocked tools', required: 'No', description: 'Comma-separated list of MCP server tool names the agent can\'t call through the proxy (e.g., "delete_record, drop_table").' },
         { field: 'Also apply tool lists to native tool calls (hooks and SDK)', required: 'No', description: 'Off by default. When on, the allowed and blocked lists also apply to the agent\'s own tool calls checked by the hook script or the Python SDK (for example Bash, Edit or your Python functions). Leave it off for keys used by Claude Code or Cursor unless the lists name those tools.' },
         { field: 'Rate limit (requests per minute)', required: 'No', description: 'Maximum requests per minute. Leave empty for no limit.' },
+        { field: 'Block calls over the rate limit', required: 'No', description: 'On by default. When on, the agent\'s own tool calls (checked by the hook script or the Python SDK) are blocked once the key is over its rate limit. See Rate limiting below.' },
         { field: 'Expiry date', required: 'No', description: 'Date when the key stops working. Uses a date picker. Leave empty for no expiry.' },
         { field: 'Mode', required: 'No', description: 'Enforce (the default) or Monitor only. Choosing Monitor only asks you to confirm before the key is created.' },
       ],
@@ -78,11 +81,11 @@ export const mcpAgentKeysContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'In monitor only mode, rules are checked and logged but never block or pause calls. Guardrails and approval rules are still evaluated, and so are the key\'s tool lists for calls through the MCP proxy, and for native tool calls when the key\'s "Also apply tool lists to native tool calls" setting is on. Each match shows in Activity as "Would block" or "Would need approval". No approval requests are created. Rate limits still apply, as does the circuit breaker on the MCP proxy.',
+      text: 'In monitor only mode, rules are checked and logged but never block or pause calls. Guardrails and approval rules are still evaluated, and so are the key\'s tool roles, its argument checks and its tool lists for calls through the MCP proxy, and for native tool calls when the key\'s "Also apply tool lists to native tool calls" setting is on. Each match shows in Activity as "Would block" or "Would need approval". No approval requests are created. Rate limits still apply, as does the circuit breaker on the MCP proxy.',
     },
     {
       type: 'paragraph',
-      text: 'To change the mode of an existing key, click the sliders icon on its row (Enforcement settings), pick a mode and click **Save**. The same window has the "Also apply tool lists to native tool calls" setting. Switching to Monitor only asks you to confirm; switching back to Enforce does not. Other admins get a notification whenever a key\'s mode changes.',
+      text: 'To change the mode of an existing key, click the sliders icon on its row (Enforcement settings), pick a mode and click **Save**. The same window has the "Also apply tool lists to native tool calls" and "Block calls over the rate limit" settings. Switching to Monitor only asks you to confirm; switching back to Enforce does not. Other admins get a notification whenever a key\'s mode changes.',
     },
     {
       type: 'callout',
@@ -109,7 +112,11 @@ export const mcpAgentKeysContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'If both lists are empty, the agent can access all tools. If both are set, a tool must be in the allowed list and not in the blocked list. A tool on both lists is blocked.',
+      text: 'If both lists are empty, the lists add no limit of their own. If both are set, a tool must be in the allowed list and not in the blocked list. A tool on both lists is blocked.',
+    },
+    {
+      type: 'paragraph',
+      text: 'Entries can be a bare tool name, which covers that tool on every server, or `<server slug>-<tool>`, which covers one server. The lists work together with the key\'s tool roles: a tool must be granted by a role (when the key has any) and also pass these lists. The lists can only narrow what roles grant, and a blocked tool is refused whatever a role grants. A key with no role has no risk ceiling, so only the lists apply. See the tool roles article.',
     },
     {
       type: 'paragraph',
@@ -185,6 +192,20 @@ curl -X POST https://your-verifywise-host/v1/mcp \\
       "arguments": {"query": "quarterly revenue"}
     }
   }'`,
+    },
+    {
+      type: 'paragraph',
+      text: '`tools/list` returns each tool as `<server slug>-<tool name>`, for example `github-search`. Use that name in `tools/call`. A plain name such as `search` works while only one server the key can reach has that tool. If two do, the call is refused with the names to choose from.',
+    },
+    {
+      type: 'callout',
+      variant: 'warning',
+      title: 'Update permission lists in your MCP client',
+      text: 'Because tool names now carry the server slug, a permission list in your client (for example `mcp__verifywise__search_issues` in Claude Code) must be changed to the new name, such as `mcp__verifywise__github-search_issues`.',
+    },
+    {
+      type: 'paragraph',
+      text: 'When a call is refused because of the key\'s allowed or blocked tools or its tool roles, the gateway answers with JSON-RPC error `-32003` and a message that starts with "Tool not allowed:". A call whose arguments don\'t match the tool\'s schema gets `-32602` "Invalid arguments:". Argument checks run on every proxied call; on a monitor only key they are recorded in Activity instead of refusing the call.',
     },
     {
       type: 'heading',
@@ -312,7 +333,22 @@ curl -X POST https://your-verifywise-host/v1/mcp \\
     },
     {
       type: 'paragraph',
-      text: 'Each key can have a limit on tool calls per minute. When the limit is hit, the gateway returns HTTP 429. The agent should back off and retry.',
+      text: 'Each key can have a limit on tool calls per minute. A call through the MCP proxy that is over the limit is always refused with HTTP 429. The agent should back off and retry.',
+    },
+    {
+      type: 'paragraph',
+      text: 'For the agent\'s own tool calls, checked by the hook script or the Python SDK, the **Block calls over the rate limit** setting of the key decides:',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'On', text: 'A call over the limit is blocked with the reason "rate limit exceeded".' },
+        { bold: 'Off', text: 'The agent\'s `VW_FAIL_MODE` setting decides. By default the call runs.' },
+      ],
+    },
+    {
+      type: 'paragraph',
+      text: 'The setting is on for new keys. Keys created before the update that added it have it off, so they work as before. To turn it on, click the sliders icon on the key\'s row (Enforcement settings). Both kinds of call show in Activity as "rate limited". A call that a person approved runs even when the key is over its limit. The setting has no effect on a monitor only key, which behaves as if it were off.',
     },
     {
       type: 'paragraph',
@@ -326,7 +362,7 @@ curl -X POST https://your-verifywise-host/v1/mcp \\
     },
     {
       type: 'paragraph',
-      text: 'Creating, revoking and deleting agent keys, and changing their mode, requires the Admin role. All authenticated users can view the key list (but not the key values, which are only shown once at creation).',
+      text: 'Creating, revoking and deleting agent keys, and changing their mode or settings, requires the Admin role. All authenticated users can view the key list (but not the key values, which are only shown once at creation).',
     },
     {
       type: 'article-links',
@@ -349,6 +385,12 @@ curl -X POST https://your-verifywise-host/v1/mcp \\
           articleId: 'mcp-tools',
           title: 'MCP Tools',
           description: 'View the tools that agent keys grant access to.',
+        },
+        {
+          collectionId: 'ai-gateway',
+          articleId: 'mcp-tool-roles',
+          title: 'MCP tool roles',
+          description: 'Group tools into roles with a risk ceiling and give them to keys.',
         },
       ],
     },

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateApiKeyFormat } from "../apiKeyValidation";
+import { serviceAccountProjectId, validateApiKeyFormat } from "../apiKeyValidation";
 
 describe("validateApiKeyFormat", () => {
   it("returns error for empty key", () => {
@@ -95,5 +95,42 @@ describe("validateApiKeyFormat", () => {
     expect(validateApiKeyFormat("custom_openai", "")).toEqual({ valid: true });
     expect(validateApiKeyFormat("custom_openai", "   ")).toEqual({ valid: true });
     expect(validateApiKeyFormat("custom_openai", "any-token")).toEqual({ valid: true });
+  });
+
+  describe("Google Vertex AI", () => {
+    const accountType = "service_account";
+    const account = { type: accountType, project_id: "my-project", private_key: "SECRET" };
+
+    it("accepts an empty key, which means the gateway's own identity", () => {
+      expect(validateApiKeyFormat("vertex_ai", "")).toEqual({ valid: true });
+      expect(validateApiKeyFormat("vertex_ai", " \n ")).toEqual({ valid: true });
+    });
+
+    it("accepts a service account key", () => {
+      const pasted = `\n${JSON.stringify(account, null, 2)}\n`;
+      expect(validateApiKeyFormat("vertex_ai", pasted)).toEqual({ valid: true });
+    });
+
+    it.each([
+      ["text that is not JSON", "SECRET"],
+      ["cut off JSON", JSON.stringify(account).slice(0, -1)],
+      ["another credential type", JSON.stringify({ ...account, type: "external_account" })],
+      ["a JSON null", "null"],
+      ["a JSON array", "[]"],
+      ["a file path", "/etc/SECRET.json"],
+    ])("refuses %s without quoting it", (_name, key) => {
+      const result = validateApiKeyFormat("vertex_ai", key);
+      expect(result.valid).toBe(false);
+      expect(result.error).toBe(
+        "This is not a service account key. Paste the whole content of the JSON key file.",
+      );
+    });
+
+    it("reads the project ID of a service account key only", () => {
+      expect(serviceAccountProjectId(JSON.stringify(account))).toBe("my-project");
+      expect(serviceAccountProjectId(JSON.stringify({ ...account, project_id: 7 }))).toBe("");
+      expect(serviceAccountProjectId(JSON.stringify({ ...account, type: "other" }))).toBe("");
+      expect(serviceAccountProjectId("{")).toBe("");
+    });
   });
 });

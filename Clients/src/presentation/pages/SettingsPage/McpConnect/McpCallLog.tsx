@@ -305,7 +305,6 @@ const McpCallLog: React.FC<McpCallLogProps> = ({ scope }) => {
   return (
     <Stack gap="12px">
       <Stack gap="4px">
-        <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{t("Call log")}</Typography>
         <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
           {scope === "deployment"
             ? t(

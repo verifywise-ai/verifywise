@@ -7,7 +7,7 @@ import { CustomizableButton } from "../button/customizable-button";
 import MfaEnrollmentDialog from "./MfaEnrollmentDialog";
 import RecoveryCodeList from "./RecoveryCodeList";
 import { status as statusPalette } from "../../themes/palette";
-import { useStyles } from "../../pages/ProjectView/ProjectSettings/styles";
+import SettingsCard from "../SettingsCard";
 import {
   confirmMfaEnrollment,
   disableMfa,
@@ -22,7 +22,6 @@ import {
  * view remaining recovery codes, regenerate recovery codes, or disable MFA.
  */
 const MfaSettingsCard: React.FC = () => {
-  const styles = useStyles();
   const [status, setStatus] = useState<MfaStatus | null>(null);
   const [enrollOpen, setEnrollOpen] = useState(false);
   const [action, setAction] = useState<"disable" | "rotate" | null>(null);
@@ -73,10 +72,7 @@ const MfaSettingsCard: React.FC = () => {
   };
 
   return (
-    <Box sx={{ ...styles.card, maxWidth: 600, mt: "32px" }}>
-      <Typography sx={{ ...styles.sectionTitle, mb: "8px" }}>
-        Two-factor authentication (TOTP)
-      </Typography>
+    <SettingsCard title="Two-factor authentication (TOTP)" testId="mfa-settings-card">
       <Stack gap="12px">
         <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
           Add an extra layer of security with a 6-digit code from your authenticator app.
@@ -183,7 +179,7 @@ const MfaSettingsCard: React.FC = () => {
           notice="Your previous recovery codes no longer work. Save these new codes in a safe place."
         />
       </StandardModal>
-    </Box>
+    </SettingsCard>
   );
 };
 

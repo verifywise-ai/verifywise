@@ -14,6 +14,7 @@ const FRAMEWORK_BADGE_SLUGS: Record<string, string> = {
   "HIPAA Security Rule Framework": "hipaa",
   "CCPA Compliance Framework": "ccpa",
   "AI Ethics & Governance Framework": "ai_ethics",
+  "Alberta Protection of Privacy Act (POPA)": "alberta_popa",
   "ALTAI - Assessment List for Trustworthy AI": "altai",
   "Bahrain Personal Data Protection Law": "bahrain_pdpl",
   "CIS Controls v8": "cis_controls",

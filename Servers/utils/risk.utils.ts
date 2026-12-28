@@ -24,13 +24,12 @@ import {
 } from "../domain.layer/exceptions/custom.exception";
 import { toRiskCalendarDate } from "./riskCalendarDate.utils";
 import { storedRiskCategories } from "./riskCategory.utils";
-import { recordProjectRiskDeletion } from "./projectRiskChangeHistory.utils";
 import { EU_AI_ACT_ORGANIZATION_FRAMEWORK_ID, getStructureById } from "../structures";
 import {
   unlinkRiskFromAllPoliciesQuery,
   unlinkRisksFromAllPoliciesQuery,
 } from "./policyLinkedObject.utils";
-import { recordEntityDeletionBulk } from "./changeHistory.base.utils";
+import { recordEntityDeletion, recordEntityDeletionBulk } from "./changeHistory.base.utils";
 import {
   accessibleProjectIdSql,
   getAccessibleProjectIdsQuery,
@@ -1385,6 +1384,31 @@ export const lockRiskApprovalQuery = async (
 };
 
 /**
+ * A risk's stored row, locked until the transaction ends, or null when it is
+ * missing, archived or hidden from the viewer. For an update that derives
+ * values from the stored ones, so a concurrent edit cannot change them first.
+ */
+export const lockVisibleRiskQuery = async (
+  riskId: number,
+  organizationId: number,
+  viewer: RiskViewer,
+  transaction: Transaction,
+): Promise<IRisk | null> => {
+  const visibility = riskVisibilitySql("risks", viewer);
+  const rows = await sequelize.query<IRisk>(
+    `SELECT * FROM risks
+      WHERE id = :riskId AND organization_id = :organizationId AND is_deleted = false${visibility.sql}
+      FOR UPDATE`,
+    {
+      replacements: { riskId, organizationId, ...visibility.replacements },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
+  );
+  return rows[0] ?? null;
+};
+
+/**
  * Record the four risk history snapshots. A bulk archive or edit records them
  * once after its loop. Failures are logged, never thrown: history must not
  * block the change.
@@ -1472,9 +1496,8 @@ export const archiveRiskQuery = async (
   });
   if (!archived) return null;
 
-  if (userId) {
-    await recordProjectRiskDeletion(id, userId, organizationId, transaction);
-  }
+  // Without a user the deletion is recorded as the system's.
+  await recordEntityDeletion("risk", id, userId || null, organizationId, transaction, !userId);
 
   // An archived risk is no longer linked to any policy (R-M8).
   await unlinkRiskFromAllPoliciesQuery(id, organizationId, transaction);
@@ -1529,9 +1552,15 @@ export const archiveRisksInBulkQuery = async (
   if (archivedRows.length === 0) return [];
 
   const archivedIds = archivedRows.map((row) => Number(row.id));
-  if (userId) {
-    await recordEntityDeletionBulk("risk", archivedIds, userId, organizationId, transaction);
-  }
+  // Without a user the deletions are recorded as the system's.
+  await recordEntityDeletionBulk(
+    "risk",
+    archivedIds,
+    userId || null,
+    organizationId,
+    transaction,
+    !userId,
+  );
   // An archived risk is no longer linked to any policy (R-M8).
   await unlinkRisksFromAllPoliciesQuery(archivedIds, organizationId, transaction);
 

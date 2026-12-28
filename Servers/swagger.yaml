@@ -578,39 +578,6 @@ components:
         data:
           type: string
           description: 'Error detail message'
-    ProgressResponse:
-      type: object
-      properties:
-        assessmentsMetadata:
-          type: array
-          items:
-            type: object
-            properties:
-              projectId:
-                type: integer
-              totalAssessments:
-                type: integer
-              doneAssessments:
-                type: integer
-        controlsMetadata:
-          type: array
-          items:
-            type: object
-            properties:
-              projectId:
-                type: integer
-              totalSubControls:
-                type: integer
-              doneSubControls:
-                type: integer
-        allTotalAssessments:
-          type: integer
-        allDoneAssessments:
-          type: integer
-        allTotalSubControls:
-          type: integer
-        allDoneSubControls:
-          type: integer
     Vendor:
       type: object
       properties:
@@ -956,6 +923,7 @@ components:
           description: 'ISO 8601 upload timestamp'
         uploaded_by:
           type: integer
+          nullable: true
           description: 'User ID who uploaded the file'
       required:
         - id
@@ -2080,6 +2048,7 @@ components:
           type: string
         uploaded_by:
           type: integer
+          nullable: true
         upload_date:
           type: string
     EvidenceCreateRequest:
@@ -2583,8 +2552,7 @@ components:
           type: integer
         params:
           type: string
-          description: 'JSON-encoded trigger parameters'
-          default: '{}'
+          description: 'JSON-encoded trigger parameters. Omitted or null keeps the saved value.'
         is_active:
           type: boolean
         actions:
@@ -2740,15 +2708,18 @@ components:
           description: 'GitHub repository URL'
           example: 'https://github.com/owner/repo'
         scan_mode:
-          $ref: '#/components/schemas/ScanMode'
+          allOf:
+            -
+              $ref: '#/components/schemas/ScanMode'
+          description: 'An incremental scan reads the whole head commit when the repository has no completed full scan of its default branch, when more than 500 files changed, when a model file was added or changed, or when the two commits share no history.'
         base_commit_sha:
           type: string
           pattern: '^[0-9a-fA-F]{7,40}$'
-          description: 'Required for incremental scans'
+          description: 'Required for incremental scans. A short SHA must match one commit on a branch; a commit on no branch needs its full SHA. A commit that cannot be resolved fails the scan.'
         head_commit_sha:
           type: string
           pattern: '^[0-9a-fA-F]{7,40}$'
-          description: 'Required for incremental scans'
+          description: 'Required for incremental scans. A short SHA must match one commit on a branch; a commit on no branch needs its full SHA. A commit that cannot be resolved fails the scan.'
     ScanStatusResponse:
       type: object
       properties:
@@ -5465,10 +5436,13 @@ components:
           format: date-time
         uploaded_by:
           type: integer
+          nullable: true
         uploader_name:
           type: string
+          nullable: true
         uploader_surname:
           type: string
+          nullable: true
         review_status:
           type: string
         approval_workflow_id:
@@ -5966,10 +5940,19 @@ components:
           type: integer
         retention_events_days:
           type: integer
+          minimum: 0
+          maximum: 3650
+          description: '0 keeps the data indefinitely'
         retention_daily_rollups_days:
           type: integer
+          minimum: 0
+          maximum: 3650
+          description: '0 keeps the data indefinitely'
         retention_alert_history_days:
           type: integer
+          minimum: 0
+          maximum: 3650
+          description: '0 keeps the data indefinitely'
     PMMConfig:
       type: object
       properties:
@@ -6906,6 +6889,7 @@ components:
         - user
         - shadow_ai_tool
         - ai_gateway
+        - agent_skill
     NotificationJSON:
       type: object
       required:
@@ -8048,6 +8032,8 @@ tags:
   -
     name: Webhooks
   -
+    name: 'v1: Agent skills'
+  -
     name: 'v1: Change History'
   -
     name: 'v1: Extensions'
@@ -8056,6 +8042,8 @@ tags:
   -
     name: 'v1: Intake submissions'
   -
+    name: 'v1: Notifications'
+  -
     name: 'v1: Policies'
   -
     name: 'v1: Risk import'
@@ -8063,6 +8051,8 @@ tags:
     name: 'v1: Shadow AI'
   -
     name: 'v1: Super Admin'
+  -
+    name: 'v1: System'
   -
     name: 'v1: Use Case Settings'
   -
@@ -8075,6 +8065,10 @@ tags:
     name: 'v1: V1/Ai Detection'
   -
     name: 'v1: V1/Ai Detection Repositories'
+  -
+    name: 'v1: V1/Ai Gateway/Raw Prompts'
+  -
+    name: 'v1: V1/Auth'
   -
     name: 'v1: V1/Change Notices'
   -
@@ -8883,39 +8877,6 @@ paths:
                 properties:
                   message: {type: string, example: 'Internal server error'}
       operationId: checkUserExists
-  '/users/{id}/calculate-progress':
-    get:
-      summary: 'Calculate user project progress'
-      description: "Computes completion metrics across all projects the user is a member of.\nCalculates subcontrol completion (status=\"Done\") and assessment question\ncompletion (has answer) per project and as aggregated totals.\n"
-      tags:
-        - Users
-      security:
-        -
-          bearerAuth: []
-      parameters:
-        -
-          in: path
-          name: id
-          required: true
-          schema:
-            type: integer
-          description: 'User ID to calculate progress for'
-      responses:
-        '200':
-          description: 'Progress calculated'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ProgressResponse'
-        '500':
-          description: 'Internal server error'
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  message: {type: string, example: 'Internal server error'}
-      operationId: calculateProgress
   '/users/{id}/profile-photo':
     post:
       summary: 'Upload profile photo'
@@ -10422,7 +10383,7 @@ paths:
       security:
         -
           bearerAuth: []
-      description: 'Requires role: Admin'
+      description: 'Requires role: Admin. Removes what the demo data created; real Shadow AI data stays.'
       responses:
         '200':
           description: 'Deleted successfully'
@@ -11254,6 +11215,10 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'Unknown permission key, or allowed is not a boolean'
+        '403':
+          description: 'Turns on a permission the caller does not have'
         '500':
           description: 'Internal server error'
       tags:
@@ -11738,7 +11703,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11772,7 +11737,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11806,7 +11771,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11849,7 +11814,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -11924,7 +11889,7 @@ paths:
           name: frameworkId
           in: path
           required: true
-          description: 'Framework id (the bundled frameworks use ids 5-28 and 30)'
+          description: 'Framework id (the bundled frameworks use ids 5-28, 30 and 31)'
           schema:
             type: integer
         -
@@ -13721,13 +13686,41 @@ paths:
       security:
         -
           bearerAuth: []
+      parameters:
+        -
+          in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 1000
+            minimum: 1
+            maximum: 1000
+          description: 'Number of events to return (default and max 1000)'
+        -
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: 'Number of rows to skip'
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: array, items: {type: object}}
         '401':
           description: Unauthorized
         '500':
           description: 'Internal server error'
+      description: 'Legacy list: a plain array, newest first, of at most 1000 events per request. Use GET /v1/event-logs for pages with a total and sorting.'
   /logger/logs:
     get:
       tags:
@@ -15939,6 +15932,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'User must be a member of this organization'
         '500':
           description: 'Internal server error'
       tags:
@@ -15953,6 +15948,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'User must be a member of this organization'
         '500':
           description: 'Internal server error'
       tags:
@@ -15995,6 +15992,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'User must be a member of this organization'
         '500':
           description: 'Internal server error'
       tags:
@@ -16009,6 +16008,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'User must be a member of this organization'
         '500':
           description: 'Internal server error'
       tags:
@@ -16036,6 +16037,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'User must be a member of this organization'
         '500':
           description: 'Internal server error'
       tags:
@@ -16116,6 +16119,7 @@ paths:
   '/mrm/models/{modelId}/thresholds':
     post:
       summary: 'Create Threshold'
+      description: 'op: gte is a floor (breach below value_num), lte a ceiling (breach above it), gt breaches above value_num and lt below it.'
       responses:
         '200':
           description: Success
@@ -16130,6 +16134,7 @@ paths:
   '/mrm/thresholds/{id}':
     patch:
       summary: 'Update Threshold'
+      description: 'op: gte is a floor (breach below value_num), lte a ceiling (breach above it), gt breaches above value_num and lt below it.'
       responses:
         '200':
           description: Success
@@ -16765,6 +16770,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'supported_scopes must be a list of ''project'' and ''organization'''
         '500':
           description: 'Internal server error'
       tags:
@@ -16793,6 +16800,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'supported_scopes must be a list of ''project'' and ''organization'''
         '500':
           description: 'Internal server error'
       tags:
@@ -17266,8 +17275,12 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'Validation error, for example an unknown status'
         '401':
           description: Unauthorized
+        '403':
+          description: 'Only the task creator or an Admin can set the status to Deleted'
         '500':
           description: 'Internal server error'
     delete:
@@ -18235,6 +18248,7 @@ paths:
       tags:
         - 'Share Links'
       summary: 'Get Share Links For Resource'
+      description: 'share_token and shareable_url are returned only to the creator of the link or with the organization.admin permission'
       operationId: getShareLinksForResource
       security:
         -
@@ -18327,6 +18341,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'Invalid file or approval workflow ID, or the workflow was deleted'
         '401':
           description: Unauthorized
         '403':
@@ -18509,6 +18525,8 @@ paths:
           description: Unauthorized
         '403':
           description: 'Forbidden - insufficient role'
+        '409':
+          description: 'review_status is controlled by the approval workflow of the file or by a request for it'
         '500':
           description: 'Internal server error'
   '/file-manager/{id}/versions':
@@ -18591,7 +18609,7 @@ paths:
         '201':
           description: 'Created successfully'
         '400':
-          description: 'Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)'
+          description: 'Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`); Organization-level report automations require the Admin role'
         '401':
           description: Unauthorized
         '500':
@@ -18709,7 +18727,7 @@ paths:
       tags:
         - Automations
       summary: 'Update Automation'
-      description: 'A Send Teams message action (`send_teams_message`) takes `webhook_url`, a Teams Workflows webhook URL (https on logic.azure.com, api.powerplatform.com or logic.azure.us). It is stored encrypted and never returned. On update, an empty `webhook_url` keeps the saved one.'
+      description: 'A Send Teams message action (`send_teams_message`) takes `webhook_url`, a Teams Workflows webhook URL (https on logic.azure.com, api.powerplatform.com or logic.azure.us). It is stored encrypted and never returned. On update, an empty `webhook_url` keeps the saved one. `params` left out or null keeps the saved trigger settings; an object replaces them.'
       operationId: updateAutomation
       security:
         -
@@ -18730,7 +18748,7 @@ paths:
         '200':
           description: Success
         '400':
-          description: 'Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`)'
+          description: 'Invalid body, an action the trigger does not offer, or a Teams action with a missing or unusable webhook URL (field error on `actions`); Organization-level report automations require the Admin role, and the automation must have been created by an Admin'
         '401':
           description: Unauthorized
         '500':
@@ -19471,6 +19489,8 @@ paths:
       responses:
         '200':
           description: Success
+        '403':
+          description: 'Access denied (needs framework.edit)'
         '500':
           description: 'Internal server error'
       tags:
@@ -19485,6 +19505,8 @@ paths:
       responses:
         '200':
           description: Success
+        '403':
+          description: 'Access denied (needs framework.edit)'
         '500':
           description: 'Internal server error'
       tags:
@@ -21476,6 +21498,7 @@ paths:
       tags:
         - 'Change History'
       summary: 'Get Task Change History By Id'
+      description: 'Returns an empty history for a task the caller cannot see (not its creator, an assignee or an Admin). After a task is permanently deleted, only an Admin still gets its history.'
       operationId: getTaskChangeHistoryById
       security:
         -
@@ -21596,6 +21619,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'Step approvers must be members of this organization'
         '401':
           description: Unauthorized
         '403':
@@ -21649,6 +21674,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'Step approvers must be members of this organization'
         '401':
           description: Unauthorized
         '403':
@@ -21697,8 +21724,14 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'Validation error, or an entity_type that cannot be requested here (policy, ai_action); entity_id is not a positive integer, the workflow entity type does not match entity_type, or the record has its own approval workflow and another one was named'
         '401':
           description: Unauthorized
+        '403':
+          description: 'No edit right on the record, or the record is not in the organization'
+        '404':
+          description: 'Workflow not found or deleted'
         '500':
           description: 'Internal server error'
   /approval-requests/my-requests:
@@ -21757,6 +21790,7 @@ paths:
       tags:
         - 'Approval Workflows'
       summary: 'Get Approval Request By Id'
+      description: 'Readable by the requester, a step approver or escalation user, and by roles with approvalRequest.admin.'
       operationId: getApprovalRequestById
       security:
         -
@@ -21773,6 +21807,8 @@ paths:
           description: Success
         '401':
           description: Unauthorized
+        '404':
+          description: 'Request not found, or the caller may not read it'
         '500':
           description: 'Internal server error'
   '/approval-requests/{id}/approve':
@@ -21801,6 +21837,8 @@ paths:
           description: 'Created successfully'
         '401':
           description: Unauthorized
+        '409':
+          description: 'The request copies an AI action, which is approved on its own card'
         '500':
           description: 'Internal server error'
   '/approval-requests/{id}/reject':
@@ -21829,6 +21867,8 @@ paths:
           description: 'Created successfully'
         '401':
           description: Unauthorized
+        '409':
+          description: 'The AI action has already run'
         '500':
           description: 'Internal server error'
   '/approval-requests/{id}/withdraw':
@@ -22630,13 +22670,55 @@ paths:
       security:
         -
           bearerAuth: []
+      parameters:
+        -
+          in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 1000
+          description: 'Number of notifications to return (default 50, max 1000)'
+        -
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: 'Number of rows to skip'
+        -
+          in: query
+          name: is_read
+          required: false
+          schema:
+            type: boolean
+          description: 'Filter by read state'
+        -
+          in: query
+          name: type
+          required: false
+          schema:
+            type: string
+          description: 'Filter by notification type'
       responses:
         '200':
           description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: array, items: {type: object}}
         '401':
           description: Unauthorized
         '500':
           description: 'Internal server error'
+      description: 'Legacy list: a plain array, newest first. Use GET /v1/notifications for pages with a total.'
   /notifications/summary:
     get:
       tags:
@@ -22781,6 +22863,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'User must be a member of this organization'
         '401':
           description: Unauthorized
         '500':
@@ -22809,6 +22893,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'User must be a member of this organization'
         '401':
           description: Unauthorized
         '500':
@@ -23187,6 +23273,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'User must be a member of this organization'
         '401':
           description: Unauthorized
         '500':
@@ -23833,6 +23921,8 @@ paths:
           description: Success
         '401':
           description: Unauthorized
+        '403':
+          description: 'Requires the organization.admin permission'
         '500':
           description: 'Internal server error'
   '/shadow-ai/users/{email}/activity':
@@ -23856,6 +23946,8 @@ paths:
           description: Success
         '401':
           description: Unauthorized
+        '403':
+          description: 'Requires the organization.admin permission'
         '500':
           description: 'Internal server error'
   /shadow-ai/departments:
@@ -23872,6 +23964,8 @@ paths:
           description: Success
         '401':
           description: Unauthorized
+        '403':
+          description: 'Requires the organization.admin permission'
         '500':
           description: 'Internal server error'
   /shadow-ai/tools:
@@ -23895,6 +23989,7 @@ paths:
       tags:
         - 'Shadow AI'
       summary: 'Get Tool By Id'
+      description: 'top_users is empty unless the caller has the organization.admin permission'
       operationId: getToolById
       security:
         -
@@ -24062,6 +24157,7 @@ paths:
       tags:
         - 'Shadow AI'
       summary: 'Get Alert History'
+      description: 'trigger_data names no user unless the caller has the organization.admin permission'
       operationId: getAlertHistory
       security:
         -
@@ -25684,6 +25780,51 @@ paths:
         -
           bearerAuth: []
       description: 'Requires role: Admin or SuperAdmin'
+      parameters:
+        -
+          in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 200
+          description: 'Page size (default 50, max 200)'
+        -
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: 'Number of rows to skip'
+        -
+          in: query
+          name: entity_type
+          required: false
+          schema:
+            type: string
+          description: 'Filter by entity type'
+        -
+          in: query
+          name: entry_type
+          required: false
+          schema:
+            type: string
+            enum:
+              - event_log
+              - change_history
+              - notification
+          description: 'Filter by ledger entry type'
+        -
+          in: query
+          name: user_name
+          required: false
+          schema:
+            type: string
+          description: 'Filter entries by user first or last name across the whole ledger'
       responses:
         '200':
           description: Success
@@ -25734,6 +25875,13 @@ paths:
               - event_log
               - change_history
           description: 'Only entries of this kind'
+        -
+          name: user_name
+          in: query
+          required: false
+          schema:
+            type: string
+          description: 'Only entries of users whose first or last name contains this text'
       responses:
         '200':
           description: 'CSV file attachment (audit-ledger-YYYY-MM-DD.csv)'
@@ -25924,6 +26072,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'The linked risk was not found in this organization, or the caller cannot see it'
         '401':
           description: Unauthorized
         '403':
@@ -25961,6 +26111,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'The linked risk was not found in this organization, or the caller cannot see it'
         '401':
           description: Unauthorized
         '403':
@@ -26052,6 +26204,8 @@ paths:
       responses:
         '201':
           description: 'Created successfully'
+        '400':
+          description: 'The model was not found in this organization'
         '401':
           description: Unauthorized
         '403':
@@ -27349,6 +27503,8 @@ paths:
           description: 'A pure super admin, who has no organization role'
         '404':
           description: 'No such user, or not a member of organizationId'
+        '409':
+          description: 'Another user already has this email address'
         '500':
           description: 'Internal server error'
       tags:
@@ -27570,17 +27726,6 @@ paths:
       tags:
         - 'SSO Config'
       operationId: checkSSOStatus
-  /ssoConfig/orgs:
-    get:
-      summary: 'List S S O Orgs'
-      responses:
-        '200':
-          description: Success
-        '500':
-          description: 'Internal server error'
-      tags:
-        - 'SSO Config'
-      operationId: listSSOOrgs
   /ssoConfig:
     get:
       summary: 'Get S S O Config'
@@ -27601,6 +27746,10 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'Invalid configuration, or the client secret must be entered again because the tenant ID, client ID or cloud environment changed'
+        '403':
+          description: 'OIDC: a mapped or default role has permissions the caller does not have. AzureAD: setting the tenant ID, client ID or cloud environment needs every Admin permission'
         '500':
           description: 'Internal server error'
       tags:
@@ -27687,6 +27836,8 @@ paths:
       responses:
         '200':
           description: Success
+        '403':
+          description: 'Access denied (needs vendor.edit)'
         '500':
           description: 'Internal server error'
       tags:
@@ -27701,6 +27852,8 @@ paths:
       responses:
         '200':
           description: Success
+        '403':
+          description: 'Access denied (needs vendor.edit)'
         '500':
           description: 'Internal server error'
       tags:
@@ -27715,6 +27868,8 @@ paths:
       responses:
         '200':
           description: Success
+        '403':
+          description: 'Access denied (needs vendor.edit)'
         '500':
           description: 'Internal server error'
       tags:
@@ -29805,7 +29960,7 @@ paths:
         '201':
           description: 'Created: the template with latestVersion'
         '400':
-          description: 'Validation error (missing name or category, bad default_scope, invalid parameters_config)'
+          description: 'Validation error (missing name or category, bad default_scope, invalid parameters_config); supported_scopes must be a list of ''project'' and ''organization'''
         '401':
           description: Unauthorized
         '403':
@@ -29871,7 +30026,7 @@ paths:
         '200':
           description: 'Updated: the template with latestVersion (null when only metadata changed)'
         '400':
-          description: 'No updatable fields supplied, or invalid parameters_config'
+          description: 'No updatable fields supplied, or invalid parameters_config; supported_scopes must be a list of ''project'' and ''organization'''
         '401':
           description: Unauthorized
         '403':
@@ -31879,7 +32034,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization, or Microsoft 365 has no such group: data is { message, code } with code group_not_found'
         '409':
-          description: 'data is { message, code } with code not_connected'
+          description: 'data is { message, code } with code not_connected or app_registration_missing'
         '500':
           description: 'Internal server error'
         '502':
@@ -31926,7 +32081,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization, or data is { message, code } with code prompt_preview_off or group_not_found'
         '409':
-          description: 'data is { message, code } with code not_connected, no_teams, audit_ledger_off or permission_missing'
+          description: 'data is { message, code } with code not_connected, no_teams, audit_ledger_off, permission_missing or app_registration_missing'
         '500':
           description: 'Internal server error'
         '502':
@@ -31987,6 +32142,8 @@ paths:
           description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
         '404':
           description: 'Copilot usage is not available to the organization'
+        '409':
+          description: 'data is { message, code } with code app_registration_missing (no Microsoft app registration)'
         '500':
           description: 'Internal server error'
         '502':
@@ -32035,7 +32192,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization'
         '409':
-          description: 'data is { message, code } with code disconnect_first'
+          description: 'data is { message, code } with code disconnect_first or app_registration_missing (no Microsoft app registration)'
         '500':
           description: 'Internal server error'
         '502':
@@ -32083,7 +32240,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization'
         '409':
-          description: 'data is { message, code } with code tenant_in_use or disconnect_first'
+          description: 'data is { message, code } with code tenant_in_use, disconnect_first or app_registration_missing (no Microsoft app registration)'
         '500':
           description: 'Internal server error'
         '502':
@@ -32115,7 +32272,7 @@ paths:
         '404':
           description: 'Copilot usage is not available to the organization'
         '409':
-          description: 'data is { message, code } with code not_connected'
+          description: 'data is { message, code } with code not_connected or app_registration_missing (no Microsoft app registration)'
         '500':
           description: 'Internal server error'
         '502':
@@ -32153,6 +32310,118 @@ paths:
       tags:
         - 'v1: V1/Copilot Usage'
       operationId: disconnectCopilotUsage
+      security:
+        -
+          bearerAuth: []
+  /v1/copilot-usage/app-registration:
+    get:
+      summary: 'Get the Microsoft app registration of Copilot usage'
+      description: 'Answers which app registration applies (the organization''s own wins over the deployment''s), its client ID, certificate thumbprint and expiry, and the redirect URI. Never the certificate, the private key or the hash key.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {source: {type: string, enum: [organization, deployment, none], description: 'Whose registration applies: the organization''s own, the deployment''s, or none'}, clientId: {type: string, format: uuid, nullable: true}, certificateThumbprint: {type: string, nullable: true, description: 'SHA-256 of the certificate, lowercase hex', example: 3f2a...}, certificateExpiresAt: {type: string, format: date-time, nullable: true}, redirectUri: {type: string, description: 'The redirect URI to add to the app registration'}, canEdit: {type: boolean, description: 'Whether the organization may save or remove its own registration'}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: getCopilotUsageAppRegistration
+      security:
+        -
+          bearerAuth: []
+    put:
+      summary: 'Save the organization''s own Microsoft app registration'
+      description: 'Saves or replaces the organization''s own app registration, checked first: a GUID client ID, a PEM certificate that has not expired and the unencrypted PEM private key that belongs to it. The certificate and the key are stored encrypted and never returned. While Microsoft 365 is connected, only a new certificate and key for the organization''s own saved registration with the same client ID are accepted. Answers the registration as GET does.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - clientId
+                - certificate
+                - privateKey
+              properties:
+                clientId:
+                  type: string
+                  maxLength: 20000
+                  description: 'Application (client) ID of the app registration'
+                  example: 00000000-0000-0000-0000-000000000000
+                certificate:
+                  type: string
+                  maxLength: 20000
+                  description: 'The certificate in PEM format'
+                privateKey:
+                  type: string
+                  maxLength: 20000
+                  description: 'The unencrypted private key of the certificate in PEM format'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {source: {type: string, enum: [organization, deployment, none], description: 'Whose registration applies: the organization''s own, the deployment''s, or none'}, clientId: {type: string, format: uuid, nullable: true}, certificateThumbprint: {type: string, nullable: true, description: 'SHA-256 of the certificate, lowercase hex', example: 3f2a...}, certificateExpiresAt: {type: string, format: date-time, nullable: true}, redirectUri: {type: string, description: 'The redirect URI to add to the app registration'}, canEdit: {type: boolean, description: 'Whether the organization may save or remove its own registration'}}}
+        '400':
+          description: 'data is { message, code } with code invalid_app_registration (a field missing, not text or over 20,000 characters), invalid_client_id, invalid_certificate, certificate_expired, invalid_private_key or key_mismatch'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '409':
+          description: 'data is { message, code } with code disconnect_first (Microsoft 365 is connected and the client ID differs or the organization has no saved registration of its own)'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: saveCopilotUsageAppRegistration
+      security:
+        -
+          bearerAuth: []
+    delete:
+      summary: 'Remove the organization''s own Microsoft app registration'
+      description: 'Removes the organization''s own app registration; the deployment''s, if any, applies again. The hash key stays. Refused while Microsoft 365 is connected. Answers the registration as GET does.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {source: {type: string, enum: [organization, deployment, none], description: 'Whose registration applies: the organization''s own, the deployment''s, or none'}, clientId: {type: string, format: uuid, nullable: true}, certificateThumbprint: {type: string, nullable: true, description: 'SHA-256 of the certificate, lowercase hex', example: 3f2a...}, certificateExpiresAt: {type: string, format: date-time, nullable: true}, redirectUri: {type: string, description: 'The redirect URI to add to the app registration'}, canEdit: {type: boolean, description: 'Whether the organization may save or remove its own registration'}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - requires the extension.admin permission (Admin by default), and the extension enabled'
+        '404':
+          description: 'Copilot usage is not available to the organization'
+        '409':
+          description: 'data is { message, code } with code disconnect_first (Microsoft 365 is connected)'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Copilot Usage'
+      operationId: removeCopilotUsageAppRegistration
       security:
         -
           bearerAuth: []
@@ -32783,6 +33052,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'MFA is already enabled'
         '500':
           description: 'Internal server error'
       tags:
@@ -32797,6 +33068,8 @@ paths:
       responses:
         '200':
           description: Success
+        '400':
+          description: 'MFA is already enabled, enrollment was not started, or the code is wrong'
         '500':
           description: 'Internal server error'
       tags:
@@ -32830,6 +33103,1048 @@ paths:
       tags:
         - Users
       operationId: rotateRecoveryCodesHandler
+      security:
+        -
+          bearerAuth: []
+  /ssoConfig/domains:
+    get:
+      summary: 'List Sso Domains'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: listSsoDomains
+      security:
+        -
+          bearerAuth: []
+    post:
+      summary: 'Add Sso Domain'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: addSsoDomain
+      security:
+        -
+          bearerAuth: []
+  '/ssoConfig/domains/{id}/verify':
+    post:
+      summary: 'Verify Sso Domain Handler'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: verifySsoDomainHandler
+      security:
+        -
+          bearerAuth: []
+  '/ssoConfig/domains/{id}':
+    delete:
+      summary: 'Delete Sso Domain'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: deleteSsoDomain
+      security:
+        -
+          bearerAuth: []
+  /ssoConfig/login-mode:
+    get:
+      summary: 'Get S S O Login Mode'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: getSSOLoginMode
+  /ssoConfig/discover:
+    post:
+      summary: 'Discover S S O'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: discoverSSO
+  /ssoConfig/send-options:
+    post:
+      summary: 'Send S S O Options'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'SSO Config'
+      operationId: sendSSOOptions
+  /v1/agent-skills:
+    get:
+      summary: 'List agent skills'
+      description: 'The skills the caller may see, by name, each as { id, name, owner, status, description, current_version, open_version, agent_count, retired_at, updated_at }. status is approved, in_review, draft or retired. open_version is the skill''s draft or version in review, and null when there is none or the caller may not see it. Drafts are listed for their owner, their creator, agentDiscovery.admin and agentSkill.audit only. Retired skills are left out unless status is retired or agent is given.'
+      parameters:
+        -
+          name: search
+          in: query
+          required: false
+          description: 'Text in the name or description'
+          schema:
+            type: string
+        -
+          name: status
+          in: query
+          required: false
+          description: 'Only skills in this state'
+          schema:
+            type: string
+            enum:
+              - approved
+              - in_review
+              - draft
+              - retired
+        -
+          name: owner
+          in: query
+          required: false
+          description: 'User id of the owner'
+          schema:
+            type: integer
+        -
+          name: agent
+          in: query
+          required: false
+          description: 'Id of an agent that uses the skill'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid filter'
+        '401':
+          description: Unauthorized
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: listAgentSkills
+      security:
+        -
+          bearerAuth: []
+    post:
+      summary: 'Create an agent skill'
+      description: 'Creates a skill, owned by the caller, with version 1 as a draft. tools holds up to 100 names of up to 255 characters; blank ones and repeats are dropped. source_url takes http and https only. Needs agentSkill.write or agentDiscovery.admin. Returns the skill, as GET /v1/agent-skills/{id} does.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - description
+                - content
+              properties:
+                name:
+                  type: string
+                  maxLength: 255
+                description:
+                  type: string
+                  maxLength: 1024
+                content:
+                  type: string
+                  maxLength: 100000
+                source_url:
+                  type: string
+                  maxLength: 2000
+                  nullable: true
+                tools:
+                  type: array
+                  items: {type: string, maxLength: 255}
+                  maxItems: 100
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: 'A field error ({ message, errors: [{ field, message }] })'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '409':
+          description: 'An approved or retired skill already uses the name'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: createAgentSkill
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}':
+    get:
+      summary: 'Get an agent skill'
+      description: 'The skill as { id, name, owner, created_by, created_at, updated_at, current_version_id, retired_at, retired_by, versions, agents, allowed, approve_blocked_reason? }. People are { id, name } or null, agents are { id, display_name }. versions is newest first; each has id, version, status, description, content, source_url, tools, decided_by and decided_at. The skill''s owner, its creator, agentDiscovery.admin and agentSkill.audit also get the draft or version in review, and revision, decision_note, created_by, created_at, updated_by, updated_at, submitted_by and submitted_at on each version; everyone else gets the approved versions only. allowed lists what the caller may do now: edit, submit, withdraw, discard, approve, send_back, new_version, rename, change_owner, set_agents, retire, restore, view_history. approve_blocked_reason is second_person when only the second approver setting stops the caller. 404 is the same for a hidden skill and a missing one.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid skill or version ID'
+        '401':
+          description: Unauthorized
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: getAgentSkill
+      security:
+        -
+          bearerAuth: []
+    patch:
+      summary: 'Rename an agent skill or change its owner'
+      description: 'Send name, owner_id or both. The owner or creator may rename until the first approval; after that, and for the owner, agentDiscovery.admin is needed. The new owner must be a member of the organization. A rename raises the revision of a version in review.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 255
+                owner_id:
+                  type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'A field error, or the owner is not a member'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'The skill is retired, or an approved or retired skill already uses the name'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: updateAgentSkill
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/history':
+    get:
+      summary: 'Get the change history of an agent skill'
+      description: 'One page of changes, newest first, as { data, hasMore, total }. For the skill''s owner, its creator, agentDiscovery.admin and agentSkill.audit; everyone else gets 404.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+        -
+          name: limit
+          in: query
+          required: false
+          description: 'Entries per page, up to 500 (default 100)'
+          schema:
+            type: integer
+        -
+          name: offset
+          in: query
+          required: false
+          description: 'Entries to skip'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid skill or version ID'
+        '401':
+          description: Unauthorized
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: getAgentSkillHistory
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/agents':
+    put:
+      summary: 'Set the agents that use a skill'
+      description: 'Replaces the whole list. The skill needs an approved version and must not be retired. A record of what is in use: it changes nothing on the agents. For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - agent_ids
+              properties:
+                agent_ids:
+                  type: array
+                  items: {type: integer}
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'An id is not an agent of the organization'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'The skill is retired or has no approved version'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: setAgentSkillAgents
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/versions':
+    post:
+      summary: 'Start a new version'
+      description: 'Adds a draft copied from the approved version, which stays current until the draft is approved. For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+      responses:
+        '201':
+          description: Created
+        '400':
+          description: 'Invalid skill or version ID'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'The skill is retired or already has a version that is not approved'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: startAgentSkillVersion
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/versions/{versionId}':
+    patch:
+      summary: 'Edit a draft'
+      description: 'Changes the fields that are sent. revision is the one the caller read. A save that changes nothing keeps the revision and the last editor. tools holds up to 100 names of up to 255 characters; blank ones and repeats are dropped. source_url takes http and https only. For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+        -
+          name: versionId
+          in: path
+          required: true
+          description: 'The version id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - revision
+              properties:
+                revision:
+                  type: integer
+                description:
+                  type: string
+                  maxLength: 1024
+                content:
+                  type: string
+                  maxLength: 100000
+                source_url:
+                  type: string
+                  maxLength: 2000
+                  nullable: true
+                tools:
+                  type: array
+                  items: {type: string, maxLength: 255}
+                  maxItems: 100
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'A field error'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'Not possible in the current state, or the version changed since the revision was read'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: updateAgentSkillDraft
+      security:
+        -
+          bearerAuth: []
+    delete:
+      summary: 'Discard a draft'
+      description: 'Deletes the draft, and the skill with it when that was its only version. revision is the one the caller read. Returns { skill_deleted }. For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+        -
+          name: versionId
+          in: path
+          required: true
+          description: 'The version id'
+          schema:
+            type: integer
+        -
+          name: revision
+          in: query
+          required: true
+          description: 'The revision of the draft the caller read'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid skill or version ID, or a missing or invalid revision'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'Not a draft, the skill is retired, or the draft changed since the revision was read'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: discardAgentSkillDraft
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/versions/{versionId}/submit':
+    post:
+      summary: 'Submit a draft for review'
+      description: 'For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+        -
+          name: versionId
+          in: path
+          required: true
+          description: 'The version id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - revision
+              properties:
+                revision:
+                  type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'revision is missing'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'Not possible in the current state, or the version changed since the revision was read'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: submitAgentSkillVersion
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/versions/{versionId}/withdraw':
+    post:
+      summary: 'Withdraw a version from review'
+      description: 'The version becomes a draft again. For the skill''s owner or creator with agentSkill.write, or agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+        -
+          name: versionId
+          in: path
+          required: true
+          description: 'The version id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - revision
+              properties:
+                revision:
+                  type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'revision is missing'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'Not possible in the current state, or the version changed since the revision was read'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: withdrawAgentSkillVersion
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/versions/{versionId}/approve':
+    post:
+      summary: 'Approve a version'
+      description: 'Makes a version in review the current one. Needs agentDiscovery.admin. With the skill_second_approver_required setting on, whoever created, last edited, last renamed or submitted the version gets 403.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+        -
+          name: versionId
+          in: path
+          required: true
+          description: 'The version id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - revision
+              properties:
+                revision:
+                  type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'revision is missing'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller, or a second person has to approve'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'Not possible in the current state, or the version changed since the revision was read, or another approved or retired skill uses the name'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: approveAgentSkillVersion
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/versions/{versionId}/send-back':
+    post:
+      summary: 'Send a version back'
+      description: 'Returns a version in review to its author as a draft, with a note. Needs agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+        -
+          name: versionId
+          in: path
+          required: true
+          description: 'The version id'
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - revision
+                - note
+              properties:
+                revision:
+                  type: integer
+                note:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'revision or note is missing'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'Not possible in the current state, or the version changed since the revision was read'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: sendBackAgentSkillVersion
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/retire':
+    post:
+      summary: 'Retire an agent skill'
+      description: 'Hides an approved skill from the default list and blocks every change until it is restored. Its versions and agents are kept, and a version in review becomes a draft. Needs agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid skill or version ID'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'The skill is retired or has no approved version'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: retireAgentSkill
+      security:
+        -
+          bearerAuth: []
+  '/v1/agent-skills/{id}/restore':
+    post:
+      summary: 'Restore a retired agent skill'
+      description: 'Needs agentDiscovery.admin.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          description: 'The skill id'
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid skill or version ID'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Not allowed for the caller'
+        '404':
+          description: 'Skill or version not found, or not visible to the caller'
+        '409':
+          description: 'The skill is not retired'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Agent skills'
+      operationId: restoreAgentSkill
+      security:
+        -
+          bearerAuth: []
+  /v1/event-logs:
+    get:
+      summary: 'Get one page of event logs'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {events: {type: array, items: {type: object}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}, hasMore: {type: boolean}}}
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: System'
+      operationId: getEventsPage
+      security:
+        -
+          bearerAuth: []
+      description: 'One page of the organization''s event logs with the total. The server sorts, so a sort covers every event; without one the newest come first.'
+      parameters:
+        -
+          in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 200
+          description: 'Page size (default 50, max 200)'
+        -
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: 'Number of rows to skip'
+        -
+          in: query
+          name: sort_by
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+              - event_type
+              - description
+              - user
+              - timestamp
+            default: timestamp
+          description: 'Column to sort by; user sorts by the user''s name'
+        -
+          in: query
+          name: sort_dir
+          required: false
+          schema:
+            type: string
+            enum:
+              - asc
+              - desc
+            default: desc
+          description: 'Sort direction'
+  /v1/notifications:
+    get:
+      summary: 'Get one page of notifications'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string}
+                  data: {type: object, properties: {notifications: {type: array, items: {type: object}}, total: {type: integer}, limit: {type: integer}, offset: {type: integer}, hasMore: {type: boolean}}}
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Notifications'
+      operationId: getNotificationsPage
+      security:
+        -
+          bearerAuth: []
+      description: 'One page of the signed-in user''s notifications with the total, newest first.'
+      parameters:
+        -
+          in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 100
+          description: 'Page size (default 50, max 100)'
+        -
+          in: query
+          name: offset
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: 'Number of rows to skip'
+        -
+          in: query
+          name: is_read
+          required: false
+          schema:
+            type: boolean
+          description: 'Filter by read state'
+        -
+          in: query
+          name: type
+          required: false
+          schema:
+            type: string
+          description: 'Filter by notification type'
+  /v1/auth/session:
+    get:
+      summary: 'Get Auth Session'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: V1/Auth'
+      operationId: getAuthSession
+      security:
+        -
+          bearerAuth: []
+  /v1/ai-gateway/raw-prompts:
+    get:
+      summary: 'List the original AI Gateway prompts that are kept'
+      description: 'Newest first, without their text. Needs the gatewayRawPrompts.read permission, which only a custom role can hold. Every answer has Cache-Control: no-store.'
+      parameters:
+        -
+          name: endpoint_id
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        -
+          name: outcome
+          in: query
+          schema:
+            type: string
+            enum:
+              - allowed
+              - blocked
+          description: 'What the guardrails decided'
+        -
+          name: from
+          in: query
+          schema:
+            type: string
+          description: 'ISO date or date and time'
+        -
+          name: to
+          in: query
+          schema:
+            type: string
+          description: 'ISO date (the whole day) or date and time'
+        -
+          name: before_id
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+          description: 'next_before_id of the page before'
+        -
+          name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {rows: {type: array, items: {type: object, properties: {id: {type: integer}, ref: {type: string, format: uuid}, requested_at: {type: string, format: date-time}, source: {type: string, enum: [api, app]}, model: {type: string, nullable: true}, agent_run_id: {type: string, nullable: true}, guardrail_outcome: {type: string, enum: [allowed, blocked]}, incomplete: {type: boolean, description: 'Part of the prompt was not kept'}, endpoint_id: {type: integer, nullable: true}, endpoint_name: {type: string, nullable: true, description: 'Null once the endpoint is deleted'}, virtual_key_id: {type: integer, nullable: true}, virtual_key_name: {type: string, nullable: true}, user_id: {type: integer, nullable: true}, user_name: {type: string, nullable: true}}}}, next_before_id: {type: integer, nullable: true, description: 'Null on the last page'}, endpoints: {type: array, description: 'Every endpoint of the organization, to filter by. On the first page only', items: {type: object, properties: {id: {type: integer}, name: {type: string}}}}}}
+        '400':
+          description: 'data is { message, code } with code invalid_filter'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - the role does not hold gatewayRawPrompts.read'
+        '500':
+          description: 'Internal server error'
+        '502':
+          description: 'error is { message, code } with code ai_gateway_unavailable or ai_gateway_error'
+        '503':
+          description: 'error is { message, code } with code permission_check_failed'
+        '504':
+          description: 'error is { message, code } with code ai_gateway_timeout'
+      tags:
+        - 'v1: V1/Ai Gateway/Raw Prompts'
+      operationId: listRawPrompts
+      security:
+        -
+          bearerAuth: []
+  '/v1/ai-gateway/raw-prompts/{ref}/read':
+    post:
+      summary: 'Read one original AI Gateway prompt'
+      description: 'Every reading is recorded in the audit ledger before the prompt is answered; without that entry there is no prompt. Needs the gatewayRawPrompts.read permission. Every answer has Cache-Control: no-store. Can take up to 60 seconds for a very large prompt.'
+      parameters:
+        -
+          name: ref
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                logId:
+                  type: integer
+                  minimum: 1
+                  maximum: 2147483647
+                  description: 'Id of the call in the request log. With it a missing original is told apart: never stored, or removed by retention'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {id: {type: integer}, ref: {type: string, format: uuid}, requested_at: {type: string, format: date-time}, endpoint_id: {type: integer, nullable: true, description: 'Stays after the endpoint is deleted'}, endpoint_name: {type: string, nullable: true, description: 'Null once the endpoint is deleted'}, incomplete: {type: boolean, description: 'Part of the prompt was not kept'}, guardrail_outcome: {type: string, enum: [allowed, blocked]}, messages: {type: array, items: {type: object}}, template_values: {type: object, nullable: true}}}
+        '400':
+          description: 'data is { message, code } with code invalid_reference or invalid_log_id'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - the role does not hold gatewayRawPrompts.read'
+        '404':
+          description: 'data is { message, code } with code not_stored or removed_by_retention'
+        '409':
+          description: 'data is { message, code } with code audit_ledger_off, store_off or unreadable'
+        '500':
+          description: 'Internal server error'
+        '502':
+          description: 'error is { message, code } with code ai_gateway_unavailable or ai_gateway_error'
+        '503':
+          description: 'error is { message, code } with code audit_ledger_unavailable or permission_check_failed'
+        '504':
+          description: 'error is { message, code } with code ai_gateway_timeout'
+      tags:
+        - 'v1: V1/Ai Gateway/Raw Prompts'
+      operationId: readRawPrompt
       security:
         -
           bearerAuth: []

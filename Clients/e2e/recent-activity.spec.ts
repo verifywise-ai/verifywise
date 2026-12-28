@@ -15,14 +15,14 @@ import { test } from "./fixtures/project.fixture";
  * far more stable than CSS class chains.
  */
 
-/** Pull the JWT out of the Redux-persisted auth slice (same pattern as critical-journey.spec.ts). */
-async function readAuthToken(page: import("@playwright/test").Page): Promise<string> {
-  return page.evaluate(() => {
-    const raw = localStorage.getItem("persist:root");
-    if (!raw) throw new Error("No persist:root in localStorage");
-    const auth = JSON.parse(JSON.parse(raw).auth);
-    return auth.authToken as string;
-  });
+/** Resolve the isolated fixture project's id via the cookie-authenticated API context. */
+async function findProjectId(page: import("@playwright/test").Page, name: string): Promise<number> {
+  const res = await page.request.get("/api/projects");
+  const body = await res.json();
+  const projects = body?.data?.projects ?? body?.data ?? [];
+  const project = projects.find((p: { project_title: string }) => p.project_title === name);
+  if (!project) throw new Error(`Project "${name}" not found via API`);
+  return project.id as number;
 }
 
 /**
@@ -52,46 +52,26 @@ test.describe("Dashboard recent activity navigation", () => {
     projectPage: page,
     projectName,
   }) => {
-    const token = await readAuthToken(page);
-
-    // Resolve the isolated project's id.
-    const projectId = await page.evaluate(
-      async ({ token, name }) => {
-        const res = await fetch("/api/projects", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const body = await res.json();
-        const projects = body?.data?.projects ?? body?.data ?? [];
-        const project = projects.find((p: { project_title: string }) => p.project_title === name);
-        if (!project) throw new Error(`Project "${name}" not found via API`);
-        return project.id as number;
-      },
-      { token, name: projectName },
-    );
+    // Resolve the isolated project's id and the current user's id from the cookie session.
+    const projectId = await findProjectId(page, projectName);
+    const sessionRes = await page.request.get("/api/v1/auth/session");
+    const userId = (await sessionRes.json()).data.id as number;
+    const csrfToken = (await page.context().cookies()).find((c) => c.name === "csrfToken")?.value;
 
     // Seed a risk so the risk row shows up in recent activity.
     const riskName = `E2E Activity Risk ${Date.now()}`;
-    const riskResponse = await page.evaluate(
-      async ({ token, projectId, riskName }) => {
-        const res = await fetch("/api/projectRisks", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            risk_name: riskName,
-            risk_owner: JSON.parse(atob(token.split(".")[1])).id,
-            risk_description: "E2E recent-activity navigation risk",
-            projects: [projectId],
-            risk_level_autocalculated: "Medium risk",
-          }),
-        });
-        if (!res.ok) throw new Error(`Risk creation failed: ${res.status}`);
-        return res.json();
+    const res = await page.request.post("/api/projectRisks", {
+      headers: csrfToken ? { "x-csrf-token": csrfToken } : undefined,
+      data: {
+        risk_name: riskName,
+        risk_owner: userId,
+        risk_description: "E2E recent-activity navigation risk",
+        projects: [projectId],
+        risk_level_autocalculated: "Medium risk",
       },
-      { token, projectId, riskName },
-    );
+    });
+    if (!res.ok()) throw new Error(`Risk creation failed: ${res.status()}`);
+    const riskResponse = await res.json();
     const riskId = riskResponse?.data?.id as number;
     expect(riskId).toBeGreaterThan(0);
 
@@ -153,20 +133,7 @@ test.describe("Dashboard recent activity navigation", () => {
     await expect(rowLink).toBeVisible();
 
     // Resolve the project id to assert the exact deep link target.
-    const token = await readAuthToken(page);
-    const projectId = await page.evaluate(
-      async ({ token, name }) => {
-        const res = await fetch("/api/projects", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const body = await res.json();
-        const projects = body?.data?.projects ?? body?.data ?? [];
-        const project = projects.find((p: { project_title: string }) => p.project_title === name);
-        if (!project) throw new Error(`Project "${name}" not found via API`);
-        return project.id as number;
-      },
-      { token, name: projectName },
-    );
+    const projectId = await findProjectId(page, projectName);
 
     await rowLink.click();
     await expect(page).toHaveURL(new RegExp(`/project-view\\?projectId=${projectId}`), {

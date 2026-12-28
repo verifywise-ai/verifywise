@@ -9,6 +9,7 @@
  */
 
 import { sequelize } from "../../database/db";
+import { ValidationException } from "../../domain.layer/exceptions/custom.exception";
 import {
   addPMMQuestionQuery,
   createPMMConfigQuery,
@@ -47,6 +48,9 @@ export async function createPMMConfigWithDefaults(
     await transaction.commit();
   } catch (error) {
     await transaction.rollback();
+    if (error instanceof ValidationException) {
+      return { status: "invalid", message: error.message };
+    }
     throw error;
   }
 

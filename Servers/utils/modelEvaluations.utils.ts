@@ -12,6 +12,7 @@ export async function getAllLinkedEvaluations(organizationId: number) {
               'experiment' AS eval_type
        FROM llm_evals_experiments e
        LEFT JOIN model_inventories m ON m.id = e.model_inventory_id
+         AND m.organization_id = e.organization_id
        WHERE e.model_inventory_id IS NOT NULL
          AND e.organization_id = :organizationId
        ORDER BY e.created_at DESC`,
@@ -28,6 +29,7 @@ export async function getAllLinkedEvaluations(organizationId: number) {
               'bias_audit' AS eval_type
        FROM llm_evals_bias_audits b
        LEFT JOIN model_inventories m ON m.id = b.model_inventory_id
+         AND m.organization_id = b.organization_id
        WHERE b.model_inventory_id IS NOT NULL
          AND b.organization_id = :organizationId
        ORDER BY b.created_at DESC`,

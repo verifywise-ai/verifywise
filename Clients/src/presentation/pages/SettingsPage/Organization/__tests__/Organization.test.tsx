@@ -1,4 +1,4 @@
-import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { screen, fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import { buildOrganization } from "../../../../../test/factories/organization.factory";
@@ -38,7 +38,7 @@ vi.mock("../../../../../application/repository/useCaseLifecycle.repository", () 
 let mockUserRoleName = "Admin";
 
 vi.mock("../../../../../application/hooks/useAuth", () => ({
-  useAuth: () => ({ userRoleName: mockUserRoleName, organizationId: 1 }),
+  useAuth: () => ({ userRoleName: mockUserRoleName, organizationId: 1, tenantId: "tenant-1" }),
 }));
 
 // --- Logo fetch mock ---
@@ -63,10 +63,6 @@ vi.mock("../../../../../application/tools/extractToken", () => ({
   })),
 }));
 
-vi.mock("../../../../../application/redux/auth/getAuthToken", () => ({
-  getAuthToken: vi.fn(() => "fake-jwt-token"),
-}));
-
 import Organization from "../index";
 
 describe("Organization Settings", () => {
@@ -88,9 +84,16 @@ describe("Organization Settings", () => {
   it("renders name field, logo section, and save button", async () => {
     renderWithProviders(<Organization />);
     expect(screen.getByPlaceholderText("e.g. My Organization")).toBeInTheDocument();
-    expect(screen.getByText("Organization Logo")).toBeInTheDocument();
+    expect(screen.getByText("Organization logo")).toBeInTheDocument();
     expect(screen.getByText("Save")).toBeInTheDocument();
     expect(screen.getByText("Change")).toBeInTheDocument();
+  });
+
+  it("groups the name and logo in an organization details card", () => {
+    renderWithProviders(<Organization />);
+    const card = screen.getByRole("region", { name: "Organization details" });
+    expect(within(card).getByPlaceholderText("e.g. My Organization")).toBeInTheDocument();
+    expect(within(card).getByText("Organization logo")).toBeInTheDocument();
   });
 
   // --- Data loading ---

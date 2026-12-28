@@ -15,6 +15,9 @@ import {
 import { MrmValidationReport } from "../domain.layer/interfaces/i.mrmValidation";
 import { ConflictException, DatabaseException } from "../domain.layer/exceptions/custom.exception";
 import { computeNextReviewDue } from "./mrmCadence.utils";
+import { assertOrganizationMember } from "./modelReferences.utils";
+
+const NOT_A_MEMBER = "User must be a member of this organization";
 
 // Pure and free of the database, so report renderers can read the cadence too.
 export { REVALIDATION_CADENCE_MONTHS, computeNextReviewDue } from "./mrmCadence.utils";
@@ -210,6 +213,13 @@ export const createValidationQuery = async (
   input: CreateValidationInput,
   transaction?: Transaction,
 ): Promise<MrmValidationModel> => {
+  await assertOrganizationMember(
+    input.validator_id,
+    organizationId,
+    "validator_id",
+    NOT_A_MEMBER,
+    transaction ?? null,
+  );
   try {
     const rows = (await sequelize.query(
       `INSERT INTO mrm_validations
@@ -269,6 +279,19 @@ export const updateValidationQuery = async (
   organizationId: number,
   input: UpdateValidationInput,
 ): Promise<MrmValidationModel | null> => {
+  // Only a new person is checked, so a stored one who left does not block other edits.
+  if (input.validator_id !== undefined) {
+    const current = await getValidationByIdQuery(id, organizationId);
+    if (input.validator_id !== current?.validator_id) {
+      await assertOrganizationMember(
+        input.validator_id,
+        organizationId,
+        "validator_id",
+        NOT_A_MEMBER,
+        null,
+      );
+    }
+  }
   try {
     const rows = (await sequelize.query(
       `UPDATE mrm_validations
@@ -505,6 +528,7 @@ export const createFindingQuery = async (
   organizationId: number,
   input: CreateFindingInput,
 ): Promise<MrmFindingModel> => {
+  await assertOrganizationMember(input.owner_id, organizationId, "owner_id", NOT_A_MEMBER, null);
   const now = new Date();
   const rows = (await sequelize.query(
     `INSERT INTO mrm_findings
@@ -563,6 +587,22 @@ export const updateFindingQuery = async (
     // Leaving/never-in the closed state — clear any stale close timestamp.
     closedAtProvided = true;
     closedAt = null;
+  }
+
+  if (input.owner_id !== undefined) {
+    const current = (await sequelize.query(
+      `SELECT owner_id FROM mrm_findings WHERE organization_id = :organizationId AND id = :id`,
+      { replacements: { organizationId, id }, type: QueryTypes.SELECT },
+    )) as { owner_id: number | null }[];
+    if (input.owner_id !== current[0]?.owner_id) {
+      await assertOrganizationMember(
+        input.owner_id,
+        organizationId,
+        "owner_id",
+        NOT_A_MEMBER,
+        null,
+      );
+    }
   }
 
   const rows = (await sequelize.query(
@@ -638,6 +678,25 @@ export const setModelRolesQuery = async (
 ): Promise<MrmModelRoleModel[]> => {
   const transaction = await sequelize.transaction();
   try {
+    const stored = (await sequelize.query(
+      `SELECT role, user_id FROM mrm_model_roles
+        WHERE organization_id = :organizationId AND model_inventory_id = :modelId`,
+      { replacements: { organizationId, modelId }, type: QueryTypes.SELECT, transaction },
+    )) as RoleAssignmentInput[];
+    for (const assignment of assignments) {
+      // The save replaces the whole set, so a stored pair is kept as it is.
+      if (stored.some((s) => s.role === assignment.role && s.user_id === assignment.user_id)) {
+        continue;
+      }
+      await assertOrganizationMember(
+        assignment.user_id,
+        organizationId,
+        "user_id",
+        NOT_A_MEMBER,
+        transaction,
+      );
+    }
+
     await sequelize.query(
       `DELETE FROM mrm_model_roles
         WHERE organization_id = :organizationId AND model_inventory_id = :modelId`,

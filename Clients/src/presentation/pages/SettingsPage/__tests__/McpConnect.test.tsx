@@ -93,12 +93,24 @@ describe("McpConnect", () => {
     expect(screen.getByText(/choose OAuth for authentication/)).toBeInTheDocument();
   });
 
+  it("keeps the call log on its own tab, apart from the setup instructions", () => {
+    mockTools = { data: [], isLoading: false, isError: false };
+    renderWithProviders(<McpConnect />);
+    expect(screen.queryByTestId("mcp-call-log")).not.toBeInTheDocument();
+    expect(screen.getByTestId("mcp-sign-in-command")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /call log/i }));
+    expect(screen.getByTestId("mcp-call-log")).toBeInTheDocument();
+    expect(screen.queryByTestId("mcp-sign-in-command")).not.toBeInTheDocument();
+  });
+
   it("shows the organization's call log, or the deployment's when asked", () => {
     mockTools = { data: [], isLoading: false, isError: false };
     const { unmount } = renderWithProviders(<McpConnect />);
+    fireEvent.click(screen.getByRole("tab", { name: /call log/i }));
     expect(screen.getByTestId("mcp-call-log")).toHaveTextContent("organization");
     unmount();
     renderWithProviders(<McpConnect callLogScope="deployment" />);
+    fireEvent.click(screen.getByRole("tab", { name: /call log/i }));
     expect(screen.getByTestId("mcp-call-log")).toHaveTextContent("deployment");
   });
 

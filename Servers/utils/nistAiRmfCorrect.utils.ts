@@ -560,6 +560,8 @@ export const deleteProjectFrameworkNISTQuery = async (
     {
       replacements: { organizationId, project_id: projectId },
       transaction,
+      // Without a type the result is [rows, metadata], never empty.
+      type: QueryTypes.SELECT,
     },
   );
   return result.length > 0;

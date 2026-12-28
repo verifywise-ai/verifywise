@@ -5,6 +5,7 @@ import { STATUS_CODE } from "../utils/statusCode.utils";
 import { getTokenPayload } from "../utils/jwt.utils";
 import { getUserByIdQuery } from "../utils/user.utils";
 import logger from "../utils/logger/fileLogger";
+import { requestTokenOf } from "../utils/requestToken.utils";
 
 type PreviewAccess = "granted" | "expired" | "denied";
 
@@ -12,14 +13,15 @@ type PreviewAccess = "granted" | "expired" | "denied";
  * Whether the request carries a session token of a current member of the
  * organization. This is how the organization's own people preview a hidden
  * trust centre (Preview opens the public page in a new tab and sends the
- * signed-in user's token) and how Settings loads the logo. API tokens and
+ * signed-in user's session cookie) and how Settings loads the logo. API tokens and
  * other typed tokens do not count.
  *
  * "expired" is a member's session token past its expiry: the client can
  * refresh it and try again.
  */
 async function previewAccess(req: Request, organizationId: number): Promise<PreviewAccess> {
-  const token = req.headers.authorization?.split(" ")[1];
+  // The browser session's token is an httpOnly cookie; API clients send a header.
+  const token = requestTokenOf(req);
   if (!token) return "denied";
   const decoded = getTokenPayload(token);
   if (!decoded || decoded.type !== undefined) return "denied";

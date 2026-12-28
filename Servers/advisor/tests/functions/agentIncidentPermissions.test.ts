@@ -6,6 +6,10 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 const mockTransaction = { commit: jest.fn(), rollback: jest.fn(), afterCommit: jest.fn() };
 
+// The fake database below cannot answer the capture's statements.
+jest.mock("../../../services/webhooks/captureWebhookEvents", () => ({
+  captureWebhookEvents: jest.fn(),
+}));
 jest.mock("../../../database/db", () => ({
   sequelize: { transaction: jest.fn(async () => mockTransaction), query: jest.fn() },
 }));

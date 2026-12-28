@@ -10,6 +10,9 @@ import {
   Activity,
   AlertTriangle,
   RotateCcw,
+  Check,
+  X,
+  Undo2,
 } from "lucide-react";
 import Toggle from "../../../components/Inputs/Toggle";
 import { EmptyState } from "../../../components/EmptyState";
@@ -34,8 +37,12 @@ import CustomizableSkeleton from "../../../components/Skeletons";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
+import type { Lang } from "../../../../i18n/translations";
+import { useIsAdmin } from "../../../../application/hooks/useIsAdmin";
+import { useAuth } from "../../../../application/hooks/useAuth";
 import { VWLink } from "../../../components/Link/VWLink";
-import MCPServerAuthFields, { ServerForm } from "./MCPServerAuthFields";
+import { formatRelativeDate } from "../../../../application/utils/dateFormatter";
+import MCPServerAuthFields, { ServerForm, ToolChangeMode } from "./MCPServerAuthFields";
 
 const EMPTY_FORM: ServerForm = {
   name: "",
@@ -56,7 +63,13 @@ const EMPTY_FORM: ServerForm = {
   aws_access_key_id: "",
   aws_secret_access_key: "",
   description: "",
+  on_tool_change: "hold",
 };
+
+const TOOL_CHANGE_ITEMS: { _id: ToolChangeMode; name: string }[] = [
+  { _id: "hold", name: "Hold the tool until it is approved" },
+  { _id: "alert", name: "Alert and keep the approved version" },
+];
 
 const AUTH_TYPE_ITEMS = [
   { _id: "none", name: "None" },
@@ -100,14 +113,40 @@ interface MCPServer {
   oauth_resource?: string;
   created_by_name: string;
   created_at: string;
+  approval_status?: ApprovalStatus;
+  submitted_by?: number | null;
+  review_notes?: string | null;
+  on_tool_change?: ToolChangeMode;
+  /** When the server's tools were first approved; null before that. */
+  baseline_at?: string | null;
+  last_tool_check_at?: string | null;
+  tools_to_review?: number;
 }
 
+type ApprovalStatus = "active" | "pending_review" | "rejected";
+
+const REVIEW_NOTES_MAX = 1000;
+const SERVERS_PATH = "/ai-gateway/mcp/servers";
+
+const APPROVAL_FILTER_ITEMS = [
+  { _id: "all", name: "All" },
+  { _id: "pending_review", name: "Pending review" },
+  { _id: "rejected", name: "Rejected" },
+  { _id: "active", name: "Active" },
+];
+
+// A row from before the approval flow has no status and counts as active.
+const approvalOf = (srv: MCPServer): ApprovalStatus => srv.approval_status ?? "active";
+
 type DiscoveryChanges = { added: number; removed: number; changed: number; unchanged: number };
+
+type DiscoveryReview = { needs_review: number };
 
 type Discovery = {
   status: "success" | "failed" | "skipped";
   tools_discovered: number;
   changes?: DiscoveryChanges | null;
+  review?: DiscoveryReview | null;
   error: string | null;
 };
 
@@ -133,21 +172,81 @@ const changeSummary = (t: Translate, c: DiscoveryChanges) =>
     .filter(Boolean)
     .join(", ");
 
+// "3 tools need review", or null when the discovery left nothing to review.
+const reviewSummary = (t: Translate, review?: DiscoveryReview | null) => {
+  const count = review?.needs_review ?? 0;
+  if (count <= 0) return null;
+  return fill(count === 1 ? t("{count} tool needs review") : t("{count} tools need review"), {
+    count,
+  });
+};
+
 // One wording for every successful discovery, whether it ran on save or from
 // the Discover button. With no active tools stored before the run (a new
 // server, or one whose tools had all gone) there is nothing to compare, so
-// only the total means anything.
-const discoveryBody = (t: Translate, total: number, c?: DiscoveryChanges | null) =>
-  c && c.removed + c.changed + c.unchanged > 0 && hasChanges(c)
-    ? changeSummary(t, c)
-    : toolsFound(t, total);
+// only the total means anything. Tools left to review are named last.
+const discoveryBody = (
+  t: Translate,
+  total: number,
+  c?: DiscoveryChanges | null,
+  review?: DiscoveryReview | null,
+) =>
+  [
+    c && c.removed + c.changed + c.unchanged > 0 && hasChanges(c)
+      ? changeSummary(t, c)
+      : toolsFound(t, total),
+    reviewSummary(t, review),
+  ]
+    .filter(Boolean)
+    .join(". ");
 
 const toolsCatalogPath = (serverId: number) => `/ai-gateway/mcp/tools?server=${serverId}`;
+const toolsToReviewPath = (serverId: number) => `${toolsCatalogPath(serverId)}&review=1`;
+
+// The line under the tool count: when the tools were last checked, or what is
+// missing before checks can start. Null for a server that is off or not approved
+// and was never checked.
+const toolCheckText = (
+  t: Translate,
+  lang: Lang,
+  srv: MCPServer,
+  isAdmin: boolean,
+): string | null => {
+  // A discovery that found no tools counts as a check but approves nothing, and
+  // the regular check still waits for one that does.
+  const waitsForDiscovery =
+    srv.baseline_at === null && srv.is_active && approvalOf(srv) === "active";
+  if (srv.last_tool_check_at && !waitsForDiscovery) {
+    return fill(t("Tools checked {time}"), {
+      time: formatRelativeDate(srv.last_tool_check_at, lang),
+    });
+  }
+  if (srv.baseline_at) return t("Never checked");
+  if (!waitsForDiscovery) return null;
+  return isAdmin
+    ? t("Run Discover tools to approve this server's tools")
+    : t("Waiting for an Admin to run Discover tools");
+};
+
+function ToolCheckNote({ server }: { server: MCPServer }) {
+  const { t, lang } = useTranslation();
+  const text = toolCheckText(t, lang, server, useIsAdmin());
+  return (
+    text && <Typography sx={{ fontSize: 11, color: palette.text.tertiary }}>{text}</Typography>
+  );
+}
 
 export default function MCPServersPage() {
   const formatDate = useFormattedDate();
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const isAdmin = useIsAdmin();
+  const { userRoleName, userId } = useAuth();
+  const isEditor = userRoleName === "Editor";
+  const [approvalFilter, setApprovalFilter] = useState("all");
+  const [rejectTarget, setRejectTarget] = useState<{ id: number; name: string } | null>(null);
+  const [rejectNotes, setRejectNotes] = useState("");
+  const [rejecting, setRejecting] = useState(false);
   const [servers, setServers] = useState<MCPServer[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -159,6 +258,9 @@ export default function MCPServersPage() {
   const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
 
   const [form, setForm] = useState<ServerForm>({ ...EMPTY_FORM });
+  // The mode the edit form opened with. An unchanged one is not sent, so saving
+  // another field never undoes a mode someone else set in the meantime.
+  const openedToolChange = useRef<ToolChangeMode>(EMPTY_FORM.on_tool_change);
   const [findingTokenUrl, setFindingTokenUrl] = useState(false);
   const [tokenUrlNote, setTokenUrlNote] = useState("");
   // The (OAuth, URL) pair discovery last ran for, so it fires once per URL.
@@ -213,7 +315,7 @@ export default function MCPServersPage() {
       showAlert(
         "success",
         prefix,
-        discoveryBody(t, total, discovery.changes),
+        discoveryBody(t, total, discovery.changes, discovery.review),
         total > 0 ? serverId : undefined,
       );
     } else {
@@ -232,7 +334,7 @@ export default function MCPServersPage() {
     if (showSkeleton) setLoading(true);
     setLoadError(null);
     try {
-      const res = await apiServices.get<Record<string, any>>("/ai-gateway/mcp/servers");
+      const res = await apiServices.get<Record<string, any>>(SERVERS_PATH);
       if (seq === loadSeq.current) setServers(res?.data?.servers || []);
     } catch {
       if (seq === loadSeq.current) setLoadError("Failed to load MCP servers. Please try again.");
@@ -356,6 +458,7 @@ export default function MCPServersPage() {
   };
 
   const openEditModal = (srv: MCPServer) => {
+    openedToolChange.current = srv.on_tool_change ?? "hold";
     setEditingId(srv.id);
     setForm({
       name: srv.name || "",
@@ -376,18 +479,25 @@ export default function MCPServersPage() {
       aws_access_key_id: srv.aws_access_key_id || "",
       aws_secret_access_key: "",
       description: srv.description || "",
+      on_tool_change: openedToolChange.current,
     });
     resetDiscovery();
     setFormError("");
     setIsModalOpen(true);
   };
 
+  const handleSlugChange = (value: string) => {
+    setForm((p) => ({ ...p, slug: value.toLowerCase().replace(/[^a-z0-9-]/g, "") }));
+  };
+
+  const slugChanged = isEditing && !!editingServer && form.slug !== editingServer.slug;
+
   const handleSubmit = async () => {
     if (!form.name.trim() || !form.url.trim()) {
       setFormError("Name and URL are required");
       return;
     }
-    if (editingId === null && !form.slug) {
+    if ((editingId === null || slugChanged) && !form.slug) {
       setFormError("Could not generate a valid slug from the name provided");
       return;
     }
@@ -400,6 +510,11 @@ export default function MCPServersPage() {
       auth_type: form.auth_type,
       description: form.description.trim() || null,
     };
+
+    // Only an Admin chooses this; a submission always starts on hold.
+    if (isAdmin && (!isEditing || form.on_tool_change !== openedToolChange.current)) {
+      payload.on_tool_change = form.on_tool_change;
+    }
 
     // Build auth_config based on auth_type
     if (form.auth_type === "bearer" && form.auth_token.trim()) {
@@ -439,12 +554,24 @@ export default function MCPServersPage() {
       let res: { data?: Record<string, any> } | undefined;
       if (editingId === null) {
         payload.slug = form.slug;
-        res = await apiServices.post("/ai-gateway/mcp/servers", payload);
+        res = await apiServices.post(
+          isAdmin ? SERVERS_PATH : `${SERVERS_PATH}/submissions`,
+          payload,
+        );
       } else {
-        res = await apiServices.patch(`/ai-gateway/mcp/servers/${editingId}`, payload);
+        if (slugChanged) payload.slug = form.slug;
+        res = await apiServices.patch(`${SERVERS_PATH}/${editingId}`, payload);
       }
       setIsModalOpen(false);
       setForm({ ...EMPTY_FORM });
+      if (!isAdmin) {
+        showAlert(
+          "success",
+          "Submitted for review. An Admin must approve it before agents can use it.",
+        );
+        await loadData();
+        return;
+      }
       reportDiscovery(
         "Server saved",
         res?.data?.server?.id ?? editingId ?? undefined,
@@ -456,6 +583,76 @@ export default function MCPServersPage() {
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const runReviewAction = async (
+    request: () => Promise<{ data?: Record<string, any> } | undefined>,
+    successTitle: string,
+    failureTitle: string,
+  ) => {
+    try {
+      const res = await request();
+      // Approving a server discovers its tools; some may need review.
+      const discovery: Discovery | undefined = res?.data?.discovery;
+      if (discovery?.status === "failed") {
+        // Only the reply to an approval has a discovery.
+        const message = t(
+          "Server approved. Its tools could not be read: {error}. Run Discover tools to try again.",
+        );
+        showAlert(
+          "warning",
+          "",
+          fill(message, { error: discovery.error || t("Discovery failed") }),
+        );
+      } else {
+        showAlert(
+          "success",
+          successTitle,
+          discovery && reviewSummary(t, discovery.review)
+            ? discoveryBody(t, discovery.tools_discovered, discovery.changes, discovery.review)
+            : undefined,
+        );
+      }
+    } catch (err: any) {
+      showAlert("error", failureTitle, getGatewayErrorText(err, failureTitle));
+    }
+    await loadData();
+  };
+
+  const handleApprove = (id: number) =>
+    runReviewAction(
+      () => apiServices.post(`${SERVERS_PATH}/${id}/approve`),
+      "Server approved",
+      "Could not approve the server",
+    );
+
+  const handleWithdraw = (id: number) =>
+    runReviewAction(
+      () => apiServices.delete(`${SERVERS_PATH}/submissions/${id}`),
+      "Submission withdrawn",
+      "Could not withdraw the submission",
+    );
+
+  const openRejectModal = (srv: MCPServer) => {
+    setRejectNotes("");
+    setRejectTarget({ id: srv.id, name: srv.name });
+  };
+
+  const handleReject = async () => {
+    if (!rejectTarget) return;
+    setRejecting(true);
+    const notes = rejectNotes.trim();
+    await runReviewAction(
+      () =>
+        apiServices.post(
+          `${SERVERS_PATH}/${rejectTarget.id}/reject`,
+          notes ? { notes } : undefined,
+        ),
+      "Server rejected",
+      "Could not reject the server",
+    );
+    setRejecting(false);
+    setRejectTarget(null);
   };
 
   const handleDelete = async () => {
@@ -477,16 +674,17 @@ export default function MCPServersPage() {
       );
       const total: number = res?.data?.tools_discovered ?? 0;
       const changes: DiscoveryChanges | null | undefined = res?.data?.changes;
+      const review: DiscoveryReview | null | undefined = res?.data?.review;
       // A run that only removed tools leaves nothing to view.
       const viewFor = total > 0 ? id : undefined;
       if (!changes) {
         // No change data to go on: report the total only.
-        showAlert("success", toolsFound(t, total), undefined, viewFor);
+        showAlert("success", toolsFound(t, total), reviewSummary(t, review) ?? undefined, viewFor);
       } else {
         showAlert(
           "success",
           hasChanges(changes) ? "Tools updated" : "No changes",
-          discoveryBody(t, total, changes),
+          discoveryBody(t, total, changes, review),
           viewFor,
         );
       }
@@ -531,6 +729,9 @@ export default function MCPServersPage() {
     return "Unknown";
   };
 
+  const visibleServers =
+    approvalFilter === "all" ? servers : servers.filter((s) => approvalOf(s) === approvalFilter);
+
   return (
     <PageHeaderExtended
       title="MCP Servers"
@@ -538,11 +739,13 @@ export default function MCPServersPage() {
       tipBoxEntity="mcp-servers"
       helpArticlePath="ai-gateway/mcp-servers"
       actionButton={
-        <CustomizableButton
-          text="Add server"
-          icon={<CirclePlus size={14} strokeWidth={1.5} />}
-          onClick={openCreateModal}
-        />
+        isAdmin || isEditor ? (
+          <CustomizableButton
+            text={isAdmin ? "Add server" : "Submit server"}
+            icon={<CirclePlus size={14} strokeWidth={1.5} />}
+            onClick={openCreateModal}
+          />
+        ) : undefined
       }
     >
       {alert && (
@@ -585,60 +788,103 @@ export default function MCPServersPage() {
         </EmptyState>
       ) : (
         <Box sx={{ px: 3, pb: 3 }}>
+          <Box sx={{ width: "200px", mb: "16px" }}>
+            <Select
+              id="mcp-approval-filter"
+              label="Approval"
+              value={approvalFilter}
+              items={APPROVAL_FILTER_ITEMS}
+              onChange={(e) => setApprovalFilter(e.target.value as string)}
+              getOptionValue={(item) => item._id}
+            />
+          </Box>
           <MCPTable
             id="mcp-servers-table"
             columns={[
               { label: "Name", width: 220 },
-              { label: "Health", width: 110 },
-              { label: "Tools", width: 90 },
+              { label: "Health", width: 170 },
+              { label: "Tools", width: 180 },
               { label: "Endpoint" },
-              { label: "Added", width: 200 },
+              { label: "Added", width: 110 },
               { label: "Active", width: 80, align: "center" },
               { label: "", width: 90, align: "right" },
             ]}
-            rows={servers}
+            rows={visibleServers}
             rowKey={(srv) => srv.id}
-            onRowClick={(srv) => openEditModal(srv)}
+            onRowClick={isAdmin ? (srv) => openEditModal(srv) : undefined}
             renderRow={(srv) => [
               <Stack direction="row" alignItems="center" gap="8px">
                 <Server size={14} strokeWidth={1.5} color={palette.text.tertiary} />
                 <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{srv.name}</Typography>
               </Stack>,
-              <Tooltip
-                title={
-                  srv.health_status === "unhealthy" && srv.last_discovery_error
-                    ? srv.last_discovery_error
-                    : ""
-                }
-                arrow
-              >
-                <span>
-                  <Chip
-                    label={getHealthLabel(srv.health_status)}
-                    variant={getHealthChipVariant(srv.health_status)}
-                    size="small"
-                    uppercase={false}
-                  />
-                </span>
-              </Tooltip>,
-              srv.tool_count > 0 ? (
-                <VWLink
-                  ariaLabel={
-                    srv.tool_count === 1
-                      ? t("View one tool")
-                      : fill(t("View {count} tools"), { count: srv.tool_count })
+              <Stack direction="row" alignItems="center" gap="4px" flexWrap="wrap">
+                <Tooltip
+                  title={
+                    srv.health_status === "unhealthy" && srv.last_discovery_error
+                      ? srv.last_discovery_error
+                      : ""
                   }
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    navigate(toolsCatalogPath(srv.id), { state: FROM_MCP_SERVERS });
-                  }}
-                  sx={{ fontSize: 12 }}
+                  arrow
                 >
-                  {srv.tool_count}
-                </VWLink>
-              ) : (
-                <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>—</Typography>
-              ),
+                  <span>
+                    <Chip
+                      label={getHealthLabel(srv.health_status)}
+                      variant={getHealthChipVariant(srv.health_status)}
+                      size="small"
+                      uppercase={false}
+                    />
+                  </span>
+                </Tooltip>
+                {approvalOf(srv) !== "active" && (
+                  <Tooltip title={srv.review_notes || ""} arrow>
+                    <span>
+                      <Chip
+                        label={approvalOf(srv) === "rejected" ? "Rejected" : "Pending review"}
+                        variant={approvalOf(srv) === "rejected" ? "error" : "warning"}
+                        size="small"
+                        uppercase={false}
+                      />
+                    </span>
+                  </Tooltip>
+                )}
+              </Stack>,
+              <Stack gap="4px" alignItems="flex-start">
+                <Stack direction="row" alignItems="center" gap="8px" flexWrap="wrap">
+                  {srv.tool_count > 0 ? (
+                    <VWLink
+                      ariaLabel={
+                        srv.tool_count === 1
+                          ? t("View one tool")
+                          : fill(t("View {count} tools"), { count: srv.tool_count })
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(toolsCatalogPath(srv.id), { state: FROM_MCP_SERVERS });
+                      }}
+                      sx={{ fontSize: 12 }}
+                    >
+                      {srv.tool_count}
+                    </VWLink>
+                  ) : (
+                    <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>—</Typography>
+                  )}
+                  {(srv.tools_to_review ?? 0) > 0 && (
+                    <VWLink
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        navigate(toolsToReviewPath(srv.id), { state: FROM_MCP_SERVERS });
+                      }}
+                      sx={{ fontSize: 12 }}
+                    >
+                      {fill(t("{count} to review"), { count: srv.tools_to_review ?? 0 })}
+                    </VWLink>
+                  )}
+                  {srv.on_tool_change === "alert" && (
+                    <Chip label="Alert only" variant="warning" size="small" uppercase={false} />
+                  )}
+                </Stack>
+                <ToolCheckNote server={srv} />
+              </Stack>,
               <Box>
                 <Typography sx={{ fontSize: 12, color: palette.text.secondary }}>
                   {srv.url}
@@ -660,6 +906,7 @@ export default function MCPServersPage() {
                   checked={srv.is_active}
                   onChange={() => handleToggleActive(srv.id, srv.is_active)}
                   size="small"
+                  disabled={!isAdmin}
                 />
               </Box>,
               <Stack
@@ -669,40 +916,83 @@ export default function MCPServersPage() {
                 gap="2px"
                 onClick={(e) => e.stopPropagation()}
               >
-                <Tooltip title="Discover tools" arrow>
-                  <span>
+                {isAdmin && approvalOf(srv) !== "active" && (
+                  <Tooltip title="Approve" arrow>
                     <IconButton
                       size="small"
-                      onClick={() => handleDiscover(srv.id)}
-                      disabled={discoveringIds.has(srv.id)}
+                      onClick={() => handleApprove(srv.id)}
                       sx={{ p: 0.5 }}
-                      aria-label="Discover tools"
-                      aria-busy={discoveringIds.has(srv.id)}
+                      aria-label="Approve"
                     >
-                      {discoveringIds.has(srv.id) ? (
-                        <CircularProgress size={14} sx={{ color: palette.text.tertiary }} />
-                      ) : (
-                        <Search size={14} strokeWidth={1.5} color={palette.text.tertiary} />
-                      )}
+                      <Check size={14} strokeWidth={1.5} color={palette.text.tertiary} />
                     </IconButton>
-                  </span>
-                </Tooltip>
-                <IconButton
-                  size="small"
-                  onClick={() => openEditModal(srv)}
-                  sx={{ p: 0.5 }}
-                  aria-label="Edit server"
-                >
-                  <Pencil size={14} strokeWidth={1.5} color={palette.text.tertiary} />
-                </IconButton>
-                <IconButton
-                  size="small"
-                  onClick={() => setDeleteTarget({ id: srv.id, name: srv.name })}
-                  sx={{ p: 0.5 }}
-                  aria-label="Delete server"
-                >
-                  <Trash2 size={14} strokeWidth={1.5} color={palette.text.tertiary} />
-                </IconButton>
+                  </Tooltip>
+                )}
+                {isAdmin && approvalOf(srv) !== "rejected" && (
+                  <Tooltip title="Reject" arrow>
+                    <IconButton
+                      size="small"
+                      onClick={() => openRejectModal(srv)}
+                      sx={{ p: 0.5 }}
+                      aria-label="Reject"
+                    >
+                      <X size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+                    </IconButton>
+                  </Tooltip>
+                )}
+                {isEditor &&
+                  approvalOf(srv) === "pending_review" &&
+                  userId !== null &&
+                  srv.submitted_by === userId && (
+                    <Tooltip title="Withdraw" arrow>
+                      <IconButton
+                        size="small"
+                        onClick={() => handleWithdraw(srv.id)}
+                        sx={{ p: 0.5 }}
+                        aria-label="Withdraw"
+                      >
+                        <Undo2 size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                {isAdmin && (
+                  <>
+                    <Tooltip title="Discover tools" arrow>
+                      <span>
+                        <IconButton
+                          size="small"
+                          onClick={() => handleDiscover(srv.id)}
+                          disabled={discoveringIds.has(srv.id)}
+                          sx={{ p: 0.5 }}
+                          aria-label="Discover tools"
+                          aria-busy={discoveringIds.has(srv.id)}
+                        >
+                          {discoveringIds.has(srv.id) ? (
+                            <CircularProgress size={14} sx={{ color: palette.text.tertiary }} />
+                          ) : (
+                            <Search size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+                          )}
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                    <IconButton
+                      size="small"
+                      onClick={() => openEditModal(srv)}
+                      sx={{ p: 0.5 }}
+                      aria-label="Edit server"
+                    >
+                      <Pencil size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+                    </IconButton>
+                    <IconButton
+                      size="small"
+                      onClick={() => setDeleteTarget({ id: srv.id, name: srv.name })}
+                      sx={{ p: 0.5 }}
+                      aria-label="Delete server"
+                    >
+                      <Trash2 size={14} strokeWidth={1.5} color={palette.text.tertiary} />
+                    </IconButton>
+                  </>
+                )}
               </Stack>,
             ]}
           />
@@ -713,14 +1003,16 @@ export default function MCPServersPage() {
       <StandardModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title={isEditing ? "Edit server" : "Add MCP server"}
+        title={isEditing ? "Edit server" : isAdmin ? "Add MCP server" : "Submit MCP server"}
         description={
           isEditing
             ? "Update this server's configuration."
-            : "Register a new MCP-compatible tool server."
+            : isAdmin
+              ? "Register a new MCP-compatible tool server."
+              : "An Admin reviews the server before agents can use it."
         }
         onSubmit={handleSubmit}
-        submitButtonText={isEditing ? "Save changes" : "Add server"}
+        submitButtonText={isEditing ? "Save changes" : isAdmin ? "Add server" : "Submit server"}
         isSubmitting={isSubmitting}
         maxWidth="480px"
       >
@@ -734,9 +1026,23 @@ export default function MCPServersPage() {
           />
 
           {isEditing ? (
-            <Typography sx={{ fontSize: 11, color: palette.text.tertiary }}>
-              Slug: <strong>{form.slug}</strong> (cannot be changed)
-            </Typography>
+            <>
+              <Field
+                label="Slug"
+                value={form.slug}
+                onChange={(e) => handleSlugChange(e.target.value)}
+              />
+              {slugChanged && (
+                <Typography sx={{ fontSize: 12, color: palette.status.warning.text }}>
+                  {fill(
+                    t(
+                      "Agents see this server's tools as {slug}-<tool>. Changing the slug renames them for every connected agent.",
+                    ),
+                    { slug: form.slug },
+                  )}
+                </Typography>
+              )}
+            </>
           ) : (
             form.slug && (
               <Typography sx={{ fontSize: 11, color: palette.text.tertiary }}>
@@ -780,12 +1086,57 @@ export default function MCPServersPage() {
             tokenUrlNote={tokenUrlNote}
           />
 
+          {isAdmin && (
+            <Stack gap="4px">
+              <Select
+                id="on_tool_change"
+                dataTestId="select-on-tool-change"
+                label="When a tool changes"
+                value={form.on_tool_change}
+                items={TOOL_CHANGE_ITEMS}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, on_tool_change: e.target.value as ToolChangeMode }))
+                }
+                getOptionValue={(item) => item._id}
+              />
+              <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
+                New tools always wait for approval.
+              </Typography>
+              {form.on_tool_change === "alert" && (
+                <Typography sx={{ fontSize: 12, color: palette.text.tertiary }}>
+                  Changed tools keep running on the approved version until you review them. After
+                  you reject a change, the tool is held on every later change until you approve one.
+                </Typography>
+              )}
+            </Stack>
+          )}
+
           {formError && (
             <Typography sx={{ fontSize: 12, color: palette.status.error.text }}>
               {formError}
             </Typography>
           )}
         </Stack>
+      </StandardModal>
+
+      <StandardModal
+        isOpen={!!rejectTarget}
+        onClose={() => setRejectTarget(null)}
+        title="Reject server"
+        description=""
+        onSubmit={handleReject}
+        submitButtonText="Reject"
+        isSubmitting={rejecting}
+        maxWidth="400px"
+      >
+        <Field
+          label="Notes"
+          isOptional
+          type="description"
+          rows={3}
+          value={rejectNotes}
+          onChange={(e) => setRejectNotes(e.target.value.slice(0, REVIEW_NOTES_MAX))}
+        />
       </StandardModal>
 
       {/* Delete confirmation modal */}

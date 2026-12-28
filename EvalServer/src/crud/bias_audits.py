@@ -148,7 +148,7 @@ async def update_bias_audit_system_name(
             SET config = jsonb_set(
                 COALESCE(config, '{}'::jsonb),
                 '{systemName}',
-                to_jsonb(:system_name::text),
+                to_jsonb(CAST(:system_name AS text)),
                 true
             ),
             updated_at = CURRENT_TIMESTAMP

@@ -4,6 +4,7 @@ import { ApprovalWorkflowModel } from "../domain.layer/models/approvalWorkflow/a
 import { ApprovalWorkflowStepModel } from "../domain.layer/models/approvalWorkflow/approvalWorkflowStep.model";
 import { ApprovalStepApproversModel } from "../domain.layer/models/approvalWorkflow/approvalStepApprovers.model";
 import { EntityType } from "../domain.layer/enums/approval-workflow.enum";
+import { ValidationException } from "../domain.layer/exceptions/custom.exception";
 
 /**
  * Workflow steps with their approvers, for many workflows at once: one steps
@@ -166,6 +167,20 @@ const insertWorkflowStepsAndApproversBatch = async (
   transaction: Transaction,
 ): Promise<void> => {
   if (steps.length === 0) return;
+
+  // Every path that writes steps comes through here.
+  const approverIds = [...new Set(steps.flatMap((s) => s.approver_ids).map(Number))];
+  if (approverIds.length > 0) {
+    const members = await sequelize.query(
+      `SELECT user_id FROM organization_members
+        WHERE organization_id = :organizationId AND user_id IN (:approverIds)`,
+      { replacements: { organizationId, approverIds }, type: QueryTypes.SELECT, transaction },
+    );
+    if (members.length !== approverIds.length) {
+      const message = "Step approvers must be members of this organization";
+      throw new ValidationException(message, "approver_ids", undefined, { i18nKey: message });
+    }
+  }
 
   const stepReplacements: Record<string, any> = {
     organizationId,

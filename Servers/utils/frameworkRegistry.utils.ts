@@ -403,3 +403,7 @@ export const deleteProjectFrameworkEN18286AISystemsQuery = makeDelete("en-18286-
 // not a registry framework.
 export const createSaudiNAIIFrameworkQuery = makeCreate("saudi-naii");
 export const deleteProjectFrameworkSaudiNAIIQuery = makeDelete("saudi-naii");
+
+// Alberta Protection of Privacy Act (id=31)
+export const createAlbertaPOPAFrameworkQuery = makeCreate("alberta-popa");
+export const deleteProjectFrameworkAlbertaPOPAQuery = makeDelete("alberta-popa");

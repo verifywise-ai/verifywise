@@ -89,29 +89,30 @@ export const toolsDefinition: any[] = [
     function: {
       name: "agent_save_eu_ai_act_control",
       description:
-        "Update the status and notes of an EU AI Act control for a project. Requires user confirmation before executing. Only updates the specified fields.",
+        "Update the status and implementation description of an EU AI Act subcontrol for a project. Take subcontrol_id from get_eu_ai_act_project_compliance (the ids under each control's subControls). The control's status follows from its subcontrols. Requires user confirmation before executing. Only updates the specified fields.",
       parameters: {
         type: "object",
         properties: {
           project_id: {
             type: "number",
-            description: "The project ID the control belongs to.",
+            description: "The project ID the subcontrol belongs to.",
           },
-          control_id: {
+          subcontrol_id: {
             type: "number",
-            description: "The ID of the EU AI Act control to update.",
+            description: "The ID of the EU AI Act subcontrol to update.",
           },
           status: {
             type: "string",
-            enum: ["Not started", "Draft", "In progress", "In review", "Done"],
-            description: "The new status for the control.",
+            enum: ["Waiting", "In progress", "Done"],
+            description: "The new status for the subcontrol.",
           },
           notes: {
             type: "string",
-            description: "Implementation details or notes for the control.",
+            description:
+              "Implementation description of the subcontrol. Replaces the current text; leave out to keep it.",
           },
         },
-        required: ["project_id", "control_id", "status"],
+        required: ["project_id", "subcontrol_id", "status"],
       },
     },
   },

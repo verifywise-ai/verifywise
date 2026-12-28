@@ -100,7 +100,6 @@ describe("sign-in failures", () => {
 
   it.each([
     [new MicrosoftAuthError("unavailable"), "microsoft_unavailable"],
-    [new MicrosoftAuthError("not_configured"), "microsoft_error"],
     [new Error("provider text with code-secret"), "microsoft_error"],
   ])("%s is a 502", async (thrown, code) => {
     mockVerify.mockRejectedValue(thrown);
@@ -109,6 +108,18 @@ describe("sign-in failures", () => {
     expect((error as { cause?: unknown }).cause).toBeUndefined();
     expect(error.message).not.toContain("provider text");
     expect(JSON.stringify(mockLog.mock.calls)).not.toMatch(/secret|provider text/);
+  });
+
+  it("no app registration is a 409 app_registration_missing, at every step", async () => {
+    const missing = { status: 409, code: "app_registration_missing" };
+    mockSignInUrl.mockRejectedValue(new MicrosoftAuthError("not_configured"));
+    expect(await failure(startSignIn(1, 2))).toMatchObject(missing);
+    mockVerify.mockRejectedValue(new MicrosoftAuthError("not_configured"));
+    expect(await failure(completeSignIn(1, 2, SECRETS))).toMatchObject(missing);
+    mockCheckAccess.mockRejectedValue(new MicrosoftAuthError("not_configured"));
+    expect(await failure(checkConnection(1))).toMatchObject(missing);
+    // A missing registration is the Admin's to fix, not a Microsoft failure to log.
+    expect(mockLog).not.toHaveBeenCalled();
   });
 
   it("a missing code never reaches Microsoft", async () => {
@@ -151,7 +162,6 @@ describe("the access check", () => {
     [new MicrosoftAuthError("unavailable"), "microsoft_unavailable"],
     [new GraphError("unauthorized"), "microsoft_error"],
     [new GraphError("bad_response"), "microsoft_error"],
-    [new MicrosoftAuthError("not_configured"), "microsoft_error"],
   ])("%s is a 502 that writes nothing", async (thrown, code) => {
     mockCheckAccess.mockRejectedValue(thrown);
     expect(await failure(checkConnection(1))).toMatchObject({ status: 502, code });

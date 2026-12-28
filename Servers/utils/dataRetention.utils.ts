@@ -8,15 +8,20 @@ export const AUDIT_RETENTION_MONTHS = [12, 24, 36, 60, 84, 120] as const;
 export const RETENTION_BATCH_SIZE = 10_000;
 export const RETENTION_MAX_BATCHES = 500;
 
-export type RetentionRecordType =
-  | "audit_records"
-  | "ai_gateway_guardrail_logs"
-  | "ai_gateway_spend_logs"
-  | "mrm_metrics"
-  | "shadow_ai_events"
-  | "shadow_ai_daily_rollups"
-  | "shadow_ai_alert_history"
-  | "copilot_usage_occurrences";
+/** What a data_retention_runs row can be about; the table's CHECK holds the same list. */
+export const RETENTION_RECORD_TYPES = [
+  "audit_records",
+  "ai_gateway_guardrail_logs",
+  "ai_gateway_spend_logs",
+  "ai_gateway_raw_prompts",
+  "mrm_metrics",
+  "shadow_ai_events",
+  "shadow_ai_daily_rollups",
+  "shadow_ai_alert_history",
+  "copilot_usage_occurrences",
+] as const;
+
+export type RetentionRecordType = (typeof RETENTION_RECORD_TYPES)[number];
 
 export type RetentionRunStatus = "success" | "capped" | "failed";
 
@@ -47,6 +52,7 @@ export const AUDIT_RECORD_TABLES: ReadonlyArray<{ table: string; timestampColumn
   { table: "training_change_history", timestampColumn: "changed_at" },
   { table: "model_risk_change_history", timestampColumn: "changed_at" },
   { table: "dataset_change_histories", timestampColumn: "changed_at" },
+  { table: "agent_skill_change_history", timestampColumn: "changed_at" },
   { table: "ai_gateway_endpoint_change_history", timestampColumn: "changed_at" },
   { table: "ai_gateway_guardrail_change_history", timestampColumn: "changed_at" },
   { table: "fria_change_history", timestampColumn: "changed_at" },
@@ -435,6 +441,21 @@ export async function getGatewayAutoPurgeOrgIds(): Promise<number[]> {
     { type: QueryTypes.SELECT },
   )) as { organization_id: number }[];
   return rows.map((r) => Number(r.organization_id));
+}
+
+/**
+ * Whether the organization set a period for original prompts, read from the
+ * gateway's settings table. to_jsonb gives null, not an error, while the
+ * gateway has not added the column.
+ */
+export async function hasRawPromptRetentionPeriod(organizationId: number): Promise<boolean> {
+  const rows = (await sequelize.query(
+    `SELECT to_jsonb(s)->>'raw_prompt_retention_days' AS days
+       FROM ai_gateway_guardrail_settings s
+      WHERE organization_id = :organizationId`,
+    { type: QueryTypes.SELECT, replacements: { organizationId } },
+  )) as { days: string | null }[];
+  return rows[0]?.days != null;
 }
 
 export type LatestRetentionRuns = Record<

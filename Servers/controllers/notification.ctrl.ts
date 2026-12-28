@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import {
+  NOTIFICATIONS_MAX_ROWS,
   getNotificationsQuery,
   getNotificationSummaryQuery,
   markNotificationAsReadQuery,
@@ -10,6 +11,7 @@ import {
 } from "../utils/notification.utils";
 import { INotificationFilters, NotificationType } from "../domain.layer/interfaces/i.notification";
 import { logStructured } from "../utils/logger/fileLogger";
+import { parseLimitOffset } from "../utils/pagination.utils";
 
 // Store active SSE connections
 // Key: `${organizationId}:${userId}`
@@ -167,7 +169,11 @@ const startCleanupInterval = (): void => {
  * Get notifications for the current user
  * GET /api/notifications
  */
-export const getNotifications = async (req: Request, res: Response): Promise<Response> => {
+const listNotifications = async (
+  req: Request,
+  res: Response,
+  shape: "array" | "page",
+): Promise<Response> => {
   const { userId, organizationId } = req;
 
   if (!userId || !organizationId) {
@@ -179,12 +185,15 @@ export const getNotifications = async (req: Request, res: Response): Promise<Res
       is_read:
         req.query.is_read === "true" ? true : req.query.is_read === "false" ? false : undefined,
       type: req.query.type as NotificationType | undefined,
-      limit: req.query.limit ? parseInt(req.query.limit as string, 10) : 50,
-      offset: req.query.offset ? parseInt(req.query.offset as string, 10) : 0,
+      // The legacy list never capped limit; it now stops at the query's bound.
+      ...parseLimitOffset(req.query, {
+        defaultLimit: 50,
+        maxLimit: shape === "page" ? 100 : NOTIFICATIONS_MAX_ROWS,
+      }),
     };
 
-    const notifications = await getNotificationsQuery(userId, organizationId, filters);
-    return res.status(200).json(STATUS_CODE[200](notifications));
+    const result = await getNotificationsQuery(userId, organizationId, filters);
+    return res.status(200).json(STATUS_CODE[200](shape === "page" ? result : result.notifications));
   } catch (error) {
     logStructured(
       "error",
@@ -195,6 +204,14 @@ export const getNotifications = async (req: Request, res: Response): Promise<Res
     return res.status(500).json(STATUS_CODE[500](req.t!("Failed to fetch notifications")));
   }
 };
+
+/** GET /api/notifications: the legacy contract (ADR 0001), a plain array. */
+export const getNotifications = (req: Request, res: Response): Promise<Response> =>
+  listNotifications(req, res, "array");
+
+/** GET /api/v1/notifications: the same list as one page with its total. */
+export const getNotificationsPage = (req: Request, res: Response): Promise<Response> =>
+  listNotifications(req, res, "page");
 
 /**
  * Get notification summary (for bell icon)

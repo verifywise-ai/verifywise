@@ -353,6 +353,7 @@ export async function releaseModelRisksOfModelQuery(
     "-",
     transaction,
     bySystem,
+    new Set(detached.filter((row) => row.is_deleted).map((row) => row.id)),
   );
   const kept = detached
     .filter((row) => !row.is_deleted)

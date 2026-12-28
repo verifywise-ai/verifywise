@@ -285,14 +285,29 @@ WHERE organization_id = :orgId
 
 | Action | Creator | Assignee | Admin |
 |--------|---------|----------|-------|
-| Update title/description | ✓ | ✓ | ✓ |
+| Update title/description/categories | ✓ | ✓ | ✓ |
+| Update assignees | ✓ | Only with `task.edit` | ✓ |
 | Update due_date | ✓ | ✗ | ✓ |
 | Update priority | ✓ | ✗ | ✓ |
 | Update status | ✓ | ✓ | ✓ |
 | Delete task | ✓ | ✗ | ✓ |
 | Restore task | ✓ | ✗ | ✓ |
 
+`PUT /tasks/:id` has no `authorize("task.edit")` on the route, so an assigned
+Reviewer or Auditor can edit the title, description, categories and status. They
+cannot change who is assigned: that answers 403, unless the `assignees` list
+names the same users as now (compared as a set of ids, for clients that send the
+full list on every save). The edit form sends only the fields the user changed
+(`CreateTask/getChangedTaskValues.ts`), so an untouched due date, priority or
+assignee list never fails an assignee's save. It locks the fields the user may not
+change, does not require them, and stays open when a save fails. The controller resolves `task.edit` with
+`requestHasPermission`, which covers custom roles, and `updateTaskByIdQuery`
+applies the rules. A user who is neither creator, assignee nor admin cannot see
+the task and gets 404.
+
 ## Soft Delete Pattern
+
+Setting `status: "Deleted"` through `PUT /tasks/:id` follows the delete rule (creator or Admin, else 403). The Advisor's tools refuse it, see [AI Advisor Integration](#ai-advisor-integration).
 
 Tasks use soft delete for audit trail preservation:
 
@@ -367,6 +382,34 @@ get_task_executive_summary()
 // High-level overview of task landscape
 ```
 
+The task write tools (`agent_create_task`, `agent_update_task`,
+`agent_assign_task`, `agent_update_task_status`, `agent_set_task_priority`,
+`agent_delete_task`, `agent_restore_task`) each file an approval request; none
+runs until an Admin approves it (unless the organization's own approval rules
+say otherwise).
+
+The tools in `advisor/functions/taskFunctions.ts` apply the task screen's rules
+(`assertTaskChangeAllowed` in `utils/task.utils.ts`, shared with the REST
+updates) to the person who asked, never to the approver: before the request is
+submitted, and again when it runs, on the locked task. Creating a task needs
+`task.edit`. A task the person cannot see is reported as not found. Someone who
+is not a member of the organization, or an unknown requester, is refused. An
+assignee who is not a member of the organization is refused at the same two
+points.
+
+One rule differs from the screen: `agent_update_task` and
+`agent_update_task_status` refuse the status `Deleted` for everyone, creator
+and Admin included, and `agent_create_task` refuses it for a new task. The
+approval rules treat these calls as updates or creations, so a task is deleted
+only through `agent_delete_task`. A deleted task reads as not found to every
+tool except `agent_restore_task`.
+
+In the Advisor chat, create, update and delete run through
+`advisor/aiActions/*` instead (`aiActionFilers` in `controllers/advisor.ctrl.ts`
+replaces the tools of the same name), where the organization's Admins decide
+the request. There, the check in `taskFunctions.ts` covers assign, status,
+priority and restore.
+
 ## Status Transitions
 
 ```
@@ -426,12 +469,12 @@ left gets no assignment.
 
 ```
 1. PUT /tasks/:id with partial data
-2. Permission check (creator/assignee/admin)
-3. Existing task fetched
+2. Transaction begins
+3. Existing task fetched (404 if not visible to the user)
 4. Schedule updates: creator/admin only
-5. Status updates: creator/assignee/admin
-6. Transaction begins
-7. Task updated, assignees replaced if provided
+5. Status, title, description, categories: creator/assignee/admin
+6. Assignee changes: creator/admin/`task.edit` holder; an unchanged list is accepted
+7. Task updated, assignees replaced if provided by someone who may change them
 8. Automation triggers executed (task_updated)
 9. Transaction committed
 ```

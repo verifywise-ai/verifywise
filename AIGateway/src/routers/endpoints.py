@@ -7,6 +7,7 @@ from utils.auth import get_org_id, get_user_id, get_role_id, require_admin
 from utils.notifications import config_event, notify_config_change
 from utils.change_history import record_endpoint_change
 from utils.endpoint_model import normalize_endpoint_model
+from utils.vertex import VERTEX_PROVIDER, is_vertex_model, region_problem
 import crud.api_keys as api_keys_crud
 import crud.endpoints as endpoints_crud
 
@@ -48,18 +49,28 @@ def _clean_model(body: dict) -> None:
             raise HTTPException(status_code=400, detail="model is required")
 
 
-async def _check_key_provider_match(org_id: int, provider: str, api_key_id: Optional[int]) -> None:
+async def _check_key_provider_match(
+    org_id: int, provider: str, model: Optional[str], api_key_id: Optional[int]
+) -> None:
     """Refuse an endpoint whose key is not this organization's, or whose
-    provider disagrees with its key about being a custom server.
+    provider disagrees with its key about being a custom server or Vertex AI.
 
-    The key row decides routing (a custom key carries the base URL), so a
-    custom key under a hosted provider, or a hosted key under the custom
-    provider, would be routed somewhere the endpoint does not say.
+    The key row decides routing (a custom key carries the base URL, a Vertex
+    key the project and region), so such a key under another provider, or
+    another key under that provider, would be routed somewhere the endpoint
+    does not say. A Vertex endpoint's model must also be one the gateway
+    serves there, in the key's region.
     """
     # Imported here like utils.endpoint_model does, so this router does not
     # load the api_keys router at import time.
     from routers.api_keys import CUSTOM_PROVIDER
 
+    if provider == VERTEX_PROVIDER and not is_vertex_model(model):
+        raise HTTPException(
+            status_code=400,
+            detail="Google Vertex AI endpoints take a Gemini, Claude or Google text embedding "
+            "model, such as vertex_ai/gemini-2.5-flash",
+        )
     if api_key_id is None:
         return
     # bool is an int subclass; "2" would reach the DB as a type error (500)
@@ -69,11 +80,16 @@ async def _check_key_provider_match(org_id: int, provider: str, api_key_id: Opti
     key = await api_keys_crud.get_api_key_by_id(org_id, api_key_id)
     if not key:
         raise HTTPException(status_code=400, detail="API key not found")
-    if (provider == CUSTOM_PROVIDER) != (key.get("provider") == CUSTOM_PROVIDER):
-        raise HTTPException(
-            status_code=400,
-            detail="The endpoint's provider must match its API key's provider",
-        )
+    for special in (CUSTOM_PROVIDER, VERTEX_PROVIDER):
+        if (provider == special) != (key.get("provider") == special):
+            raise HTTPException(
+                status_code=400,
+                detail="The endpoint's provider must match its API key's provider",
+            )
+    if provider == VERTEX_PROVIDER:
+        problem = region_problem(model, key["vertex_location"])
+        if problem:
+            raise HTTPException(status_code=400, detail=problem)
 
 
 @router.get("")
@@ -130,7 +146,7 @@ async def create_endpoint(request: Request) -> Any:
     _clean_model(body)
 
     body["model"] = normalize_endpoint_model(body["provider"], body["model"])
-    await _check_key_provider_match(org_id, body["provider"], body.get("api_key_id"))
+    await _check_key_provider_match(org_id, body["provider"], body["model"], body.get("api_key_id"))
 
     endpoint = await endpoints_crud.create_endpoint(org_id, body)
     if not endpoint:
@@ -170,10 +186,12 @@ async def update_endpoint(endpoint_id: int, request: Request) -> Any:
         body["model"] = normalize_endpoint_model(
             body.get("provider") or existing.get("provider"), body["model"]
         )
-    if "provider" in body or "api_key_id" in body:
+    provider = body.get("provider") or existing.get("provider")
+    if "provider" in body or "api_key_id" in body or ("model" in body and provider == VERTEX_PROVIDER):
         await _check_key_provider_match(
             org_id,
-            body.get("provider") or existing.get("provider"),
+            provider,
+            body["model"] if "model" in body else existing.get("model"),
             body["api_key_id"] if "api_key_id" in body else existing.get("api_key_id"),
         )
 

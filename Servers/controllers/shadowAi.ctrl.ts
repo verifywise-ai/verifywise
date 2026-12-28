@@ -40,6 +40,7 @@ import {
   updateRuleQuery,
   deleteRuleQuery,
   getAlertHistoryQuery,
+  withoutAlertUsers,
 } from "../utils/shadowAiRules.utils";
 import {
   getSyslogConfigsQuery,
@@ -51,7 +52,7 @@ import {
   lockShadowAiSettings,
   updateSettingsQuery,
 } from "../utils/shadowAiConfig.utils";
-import { ShadowAiToolStatus } from "../domain.layer/interfaces/i.shadowAi";
+import { isShadowAiWriteRole, ShadowAiToolStatus } from "../domain.layer/interfaces/i.shadowAi";
 
 import { translateError } from "../utils/i18n.utils";
 import { normalizeIp } from "../services/shadowAiSyslog/ip";
@@ -73,13 +74,10 @@ import {
   startLifecycleForModel,
 } from "../extensions/model-lifecycle/modelLifecycle.service";
 import { isRuleActionList } from "../utils/shadowAiRuleActions.utils";
+import { requestHasPermission } from "../utils/rolePermissions.utils";
 const FILE_NAME = "shadowAi.ctrl.ts";
 
 // ─── Helpers ────────────────────────────────────────────────────────────
-
-function isWriteRole(role: string): boolean {
-  return role === "Admin" || role === "SuperAdmin" || role === "Editor";
-}
 
 function parsePeriod(period?: string): number {
   if (!period) return 30;
@@ -517,9 +515,10 @@ export async function getToolById(req: Request, res: Response) {
       return res.status(404).json(STATUS_CODE[404](req.t!("Tool not found")));
     }
 
+    const mayViewUsers = await requestHasPermission(req, "organization.admin");
     const [departments, topUsers] = await Promise.all([
       getToolDepartmentsQuery(organizationId, toolId),
-      getToolTopUsersQuery(organizationId, toolId),
+      mayViewUsers ? getToolTopUsersQuery(organizationId, toolId) : [],
     ]);
 
     await logSuccess({
@@ -566,7 +565,7 @@ export async function updateToolStatus(req: Request, res: Response) {
   });
 
   try {
-    if (!isWriteRole(req.role!)) {
+    if (!isShadowAiWriteRole(req.role!)) {
       return res.status(403).json(STATUS_CODE[403](req.t!("Insufficient permissions")));
     }
 
@@ -630,7 +629,7 @@ export async function startGovernance(req: Request, res: Response) {
   });
 
   try {
-    if (!isWriteRole(req.role!)) {
+    if (!isShadowAiWriteRole(req.role!)) {
       return res.status(403).json(STATUS_CODE[403](req.t!("Insufficient permissions")));
     }
 
@@ -865,7 +864,7 @@ export async function createRule(req: Request, res: Response) {
   });
 
   try {
-    if (!isWriteRole(req.role!)) {
+    if (!isShadowAiWriteRole(req.role!)) {
       return res.status(403).json(STATUS_CODE[403](req.t!("Insufficient permissions")));
     }
 
@@ -936,7 +935,7 @@ export async function updateRule(req: Request, res: Response) {
   });
 
   try {
-    if (!isWriteRole(req.role!)) {
+    if (!isShadowAiWriteRole(req.role!)) {
       return res.status(403).json(STATUS_CODE[403](req.t!("Insufficient permissions")));
     }
 
@@ -993,7 +992,7 @@ export async function deleteRule(req: Request, res: Response) {
   });
 
   try {
-    if (!isWriteRole(req.role!)) {
+    if (!isShadowAiWriteRole(req.role!)) {
       return res.status(403).json(STATUS_CODE[403](req.t!("Insufficient permissions")));
     }
 
@@ -1048,6 +1047,9 @@ export async function getAlertHistory(req: Request, res: Response) {
       limit: parsePageLimit(req.query.limit as string, 20),
       ruleId: req.query.ruleId ? parseInt(req.query.ruleId as string, 10) : undefined,
     });
+    if (!(await requestHasPermission(req, "organization.admin"))) {
+      data.alerts = withoutAlertUsers(data.alerts);
+    }
     await logSuccess({
       eventType: "Read",
       description: "alert history fetched",

@@ -7,6 +7,9 @@ import { EU_AI_ACT_FRAMEWORK_ID } from "./validations/projectValidation.utils";
 import { EU_AI_ACT_ORGANIZATION_FRAMEWORK_ID } from "../structures";
 import { getDeadlineAdminIdsQuery } from "./deadline.utils";
 import { notifyEuAiActOrganizationAdded } from "../services/inAppNotification.service";
+import { recordEntityCreation } from "./changeHistory.base.utils";
+import { outermostTransaction } from "./transaction.utils";
+import { recordUseCaseFrameworksChanged } from "./useCaseFrameworkHistory.utils";
 import logger from "./logger/fileLogger";
 import { ADMIN_ROLE_ID } from "../constants/roles";
 
@@ -71,6 +74,7 @@ export const ensureEuAiActOrganizationFrameworkQuery = async (
   )) as Array<{ id: number; project_title: string; owner: number | null }>;
 
   let organizationalProject = existing;
+  let created: Awaited<ReturnType<typeof createNewProjectQuery>> | undefined;
   if (!organizationalProject) {
     const [organization] = (await sequelize.query(
       `SELECT name FROM organizations WHERE id = :organizationId;`,
@@ -90,7 +94,7 @@ export const ensureEuAiActOrganizationFrameworkQuery = async (
       },
     )) as Array<{ user_id: number }>;
     const owner = firstAdmin?.user_id ?? actorUserId ?? useCase.owner;
-    const created = await createNewProjectQuery(
+    created = await createNewProjectQuery(
       {
         project_title: organization.name,
         owner,
@@ -156,11 +160,41 @@ export const ensureEuAiActOrganizationFrameworkQuery = async (
     }
   };
   // A savepoint runs its afterCommit hooks when it is released, before the
-  // outer transaction commits, so the hook goes on the outermost one. commit()
-  // awaits its hooks, so the notification is not awaited: a slow or unreachable
-  // Redis must not hold the request that enabled EU AI Act.
-  let outermost = transaction as Transaction & { parent?: Transaction };
-  while (outermost.parent) outermost = outermost.parent;
+  // outer transaction commits, so both hooks below go on the outermost one: the
+  // audit ledger's, which the history helpers register, and the notification.
+  const outermost = outermostTransaction(transaction);
+  // The history is written last, because a failure above rolls back only the
+  // savepoint and would leave the hook in place. The history rows share the
+  // savepoint's connection, so they still roll back with it.
+  if (created) {
+    await recordEntityCreation(
+      "use_case",
+      created.id!,
+      actorUserId,
+      organizationId,
+      {
+        project_title: created.project_title,
+        owner: created.owner,
+        start_date: created.start_date,
+        geography: created.geography,
+        status: created.status,
+      },
+      outermost,
+      actorUserId === null,
+    );
+  } else {
+    await recordUseCaseFrameworksChanged(
+      {
+        projectId: organizationalProjectId,
+        added: [EU_AI_ACT_ORGANIZATION_FRAMEWORK_ID],
+        actorUserId,
+        organizationId,
+      },
+      transaction,
+    );
+  }
+  // commit() awaits its hooks, so the notification is not awaited: a slow or
+  // unreachable Redis must not hold the request that enabled EU AI Act.
   outermost.afterCommit(() => {
     void notify();
   });

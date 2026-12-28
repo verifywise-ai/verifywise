@@ -3,13 +3,13 @@ import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { appendToAuditLedger } from "../../utils/auditLedger.utils";
 import { decrypt, encrypt } from "../../utils/encryption.utils";
-import { frontendBaseUrl } from "../../utils/frontendUrl.utils";
 import { logStructured, logStructuredError } from "../../utils/logger/fileLogger";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { withClaim } from "../sync-engine/claim";
 import { SyncInProgressError, isUniqueViolation } from "../sync-engine/errors";
 import { COPILOT_USAGE_KEY, CONNECT_ATTEMPT_MINUTES } from "./copilotUsage.constants";
 import { CopilotUsageError } from "./copilotUsage.errors";
+import { copilotRedirectUri } from "./credentials.service";
 import { GraphError, createGraphClient } from "./graphClient";
 import {
   MicrosoftAuthError,
@@ -76,7 +76,6 @@ const CONNECTION_COLUMNS =
 const sha256 = (value: string) => createHash("sha256").update(value).digest();
 const randomToken = () => randomBytes(32).toString("base64url");
 const hashState = (state: string) => sha256(state).toString("hex");
-const redirectUri = () => `${frontendBaseUrl()}/extensions/copilot-usage/callback`;
 
 /** Shared with teams.service. Runs a write and returns the rows of its RETURNING clause. */
 export async function write<T>(
@@ -202,10 +201,15 @@ async function attemptExists(
 
 const SIGN_IN_REFUSALS = ["not_admin", "nonce_mismatch", "no_tenant", "exchange_failed"] as const;
 
-/** An outage or a fixed catch-all code; only our own error code is logged. */
+/**
+ * An outage, a missing app registration or a fixed catch-all code; only our own error code is
+ * logged.
+ */
 export function microsoftFailure(error: unknown, functionName: string): CopilotUsageError {
   const code =
     error instanceof GraphError || error instanceof MicrosoftAuthError ? error.code : "unexpected";
+  // No registration: the Admin's to fix in the settings, not a failure of Microsoft's.
+  if (code === "not_configured") return new CopilotUsageError("app_registration_missing");
   logStructured("error", `Copilot usage Microsoft call failed: ${code}`, functionName, fileName);
   return new CopilotUsageError(
     code === "unavailable" || code === "throttled" ? "microsoft_unavailable" : "microsoft_error",
@@ -256,10 +260,11 @@ export function startSignIn(orgId: number, userId: number): Promise<{ url: strin
     try {
       url = await withinMicrosoftLimit(() =>
         buildSignInUrl({
+          orgId,
           state,
           nonce,
           codeChallenge: sha256(verifier).toString("base64url"),
-          redirectUri: redirectUri(),
+          redirectUri: copilotRedirectUri(),
         }),
       );
     } catch (error) {
@@ -312,15 +317,21 @@ export function completeSignIn(
     try {
       const signedIn = await withinMicrosoftLimit(() =>
         verifyAdminSignIn({
+          orgId,
           code: input.code,
           codeVerifier,
           nonce,
-          redirectUri: redirectUri(),
+          redirectUri: copilotRedirectUri(),
         }),
       );
       tenantId = signedIn.tenantId.toLowerCase();
       email = signedIn.email;
-      consentUrl = buildAdminConsentUrl({ tenantId, state, redirectUri: redirectUri() });
+      consentUrl = await buildAdminConsentUrl({
+        orgId,
+        tenantId,
+        state,
+        redirectUri: copilotRedirectUri(),
+      });
     } catch (error) {
       const refusal =
         error instanceof MicrosoftAuthError &&
@@ -404,7 +415,7 @@ async function claimTenant(
 async function testConnection(orgId: number, tenantId: string): Promise<ConnectionView> {
   let allowed = true;
   try {
-    await withinMicrosoftLimit((signal) => createGraphClient(tenantId).checkAccess(signal));
+    await withinMicrosoftLimit((signal) => createGraphClient(orgId, tenantId).checkAccess(signal));
   } catch (error) {
     const code =
       error instanceof GraphError || error instanceof MicrosoftAuthError ? error.code : null;

@@ -64,6 +64,13 @@ services:
       - ENCRYPTION_KEY=${ENCRYPTION_KEY:?ENCRYPTION_KEY must be set in the env file before starting}
       - AI_GATEWAY_URL=http://ai_gateway:8100
       - AI_GATEWAY_INTERNAL_KEY=${AI_GATEWAY_INTERNAL_KEY:?AI_GATEWAY_INTERNAL_KEY must be set in the env file before starting}
+      # Locked log copy (off by default): while on, cleanup waits for the copy.
+      # See docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md, Locked copy of logs.
+      - LOG_EXPORT_ENABLED=${LOG_EXPORT_ENABLED:-false}
+      - LOG_EXPORT_BUCKET_URL=${LOG_EXPORT_BUCKET_URL:-}
+      # SIEM export switch (off by default). Required on the backend (schedules the
+      # job), the worker (runs it) and ai_gateway (status). Set it on all three.
+      # - SIEM_EXPORT_ENABLED=true
       - EVAL_SERVER_INTERNAL_KEY=${EVAL_SERVER_INTERNAL_KEY:?EVAL_SERVER_INTERNAL_KEY must be set in the env file before starting}
       - SUPERADMIN_EMAIL=$SUPERADMIN_EMAIL
       - SUPERADMIN_PASSWORD=${SUPERADMIN_PASSWORD:?SUPERADMIN_PASSWORD must be set in the env file before starting}
@@ -75,12 +82,15 @@ services:
       # - SHADOW_AI_SYSLOG_TLS_KEY_FILE=/certs/syslog.key
       # - SHADOW_AI_SYSLOG_ALLOW_PLAINTEXT=false
       # - SHADOW_AI_SYSLOG_ALLOW_IP_ONLY=false
-      # Copilot usage (off unless all four credentials are set).
+      # Copilot usage: optional default Microsoft app for every organization. Without it, an
+      # Admin adds the organization's own app registration in the app. Set all three or none.
       # PEM values on one line with a literal \n between lines. See
       # docs/deployment/CONFIGURATION_REFERENCE.md#copilot-usage.
       # - COPILOT_USAGE_CLIENT_ID=${COPILOT_USAGE_CLIENT_ID:-}
       # - COPILOT_USAGE_CERTIFICATE=${COPILOT_USAGE_CERTIFICATE:-}
       # - COPILOT_USAGE_PRIVATE_KEY=${COPILOT_USAGE_PRIVATE_KEY:-}
+      # Optional. When set it becomes each organization's key the first time one is needed;
+      # after that the stored key is used and changing this has no effect.
       # - COPILOT_USAGE_HASH_KEY=${COPILOT_USAGE_HASH_KEY:-}
       # - COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS=${COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS:-}
     restart: unless-stopped
@@ -120,13 +130,32 @@ services:
       # The worker runs the daily retention purge, which calls the AI Gateway.
       - AI_GATEWAY_URL=http://ai_gateway:8100
       - AI_GATEWAY_INTERNAL_KEY=${AI_GATEWAY_INTERNAL_KEY:?AI_GATEWAY_INTERNAL_KEY must be set in the env file before starting}
-      # Copilot usage (off unless all four credentials are set).
+      # Locked log copy (off by default): while on, cleanup waits for the copy.
+      # See docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md, Locked copy of logs.
+      - LOG_EXPORT_ENABLED=${LOG_EXPORT_ENABLED:-false}
+      - LOG_EXPORT_BUCKET_URL=${LOG_EXPORT_BUCKET_URL:-}
+      # SIEM export of audit events (off by default). See
+      # docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md, Send audit events to your SIEM.
+      # - SIEM_EXPORT_ENABLED=true
+      # - SIEM_EXPORT_STDOUT=true
+      # - SIEM_EXPORT_OTLP_ENDPOINT=http://otel-collector:4318
+      # - SIEM_EXPORT_OTLP_HEADERS=${SIEM_EXPORT_OTLP_HEADERS:-}
+      # - SIEM_EXPORT_INCLUDE_PROMPTS=false
+      # - SIEM_EXPORT_LAG_SECONDS=120
+      # - SIEM_EXPORT_MAX_ROWS_PER_SOURCE=2000
+      # - SIEM_EXPORT_MAX_ROWS_PER_RUN=20000
+      # - SIEM_EXPORT_MAX_SECONDS_PER_RUN=45
+      # - SIEM_EXPORT_START_FROM=newest
+      # Copilot usage: optional default Microsoft app for every organization. Without it, an
+      # Admin adds the organization's own app registration in the app. Set all three or none.
       # The worker runs the syncs, so it needs the same values as the backend.
       # PEM values on one line with a literal \n between lines. See
       # docs/deployment/CONFIGURATION_REFERENCE.md#copilot-usage.
       # - COPILOT_USAGE_CLIENT_ID=${COPILOT_USAGE_CLIENT_ID:-}
       # - COPILOT_USAGE_CERTIFICATE=${COPILOT_USAGE_CERTIFICATE:-}
       # - COPILOT_USAGE_PRIVATE_KEY=${COPILOT_USAGE_PRIVATE_KEY:-}
+      # Optional. When set it becomes each organization's key the first time one is needed;
+      # after that the stored key is used and changing this has no effect.
       # - COPILOT_USAGE_HASH_KEY=${COPILOT_USAGE_HASH_KEY:-}
       # - COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS=${COPILOT_USAGE_PROMPT_PREVIEW_ORG_IDS:-}
     restart: unless-stopped
@@ -192,6 +221,21 @@ services:
       # Optional second database that keeps a copy of every log seal (set up
       # with AIGateway/scripts/log_seal_anchor.sql). Empty: off.
       - LOG_SEAL_ANCHOR_DATABASE_URL=${LOG_SEAL_ANCHOR_DATABASE_URL:-}
+      # Lets a Google Vertex AI key without a service account key use the gateway's
+      # own Google Cloud identity. Admins (and custom roles with the LLM keys
+      # permission) of every organization on this deployment can then call Vertex
+      # AI as the gateway, so keep it for single-organization deployments.
+      - VERTEX_SERVER_IDENTITY_ENABLED=${VERTEX_SERVER_IDENTITY_ENABLED:-false}
+      # The locked copy switch, which turns on the cleanup hold.
+      - LOG_EXPORT_ENABLED=${LOG_EXPORT_ENABLED:-false}
+      - LOG_EXPORT_BUCKET_URL=${LOG_EXPORT_BUCKET_URL:-}
+      # SIEM export of audit events (off by default; the worker does the export).
+      # - SIEM_EXPORT_ENABLED=true
+      # - SIEM_EXPORT_STDOUT=true
+      # - SIEM_EXPORT_OTLP=true
+      # - SIEM_EXPORT_INCLUDE_PROMPTS=false
+      # Same value as the worker's, so the status counts waiting events the same way.
+      # - SIEM_EXPORT_LAG_SECONDS=120
     restart: unless-stopped
 
 volumes:

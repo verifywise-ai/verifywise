@@ -81,6 +81,9 @@ const LIMITERS = [
     limit: 10,
     windowMinutes: 60,
   },
+  { name: "ssoDomainVerifyLimiter", key: "ssoDomainVerify", limit: 10, windowMinutes: 1 },
+  { name: "ssoDiscoveryLimiter", key: "ssoDiscovery", limit: 10, windowMinutes: 1 },
+  { name: "ssoSendOptionsLimiter", key: "ssoSendOptions", limit: 5, windowMinutes: 1 },
   { name: "healthCheckLimiter", key: "healthCheck", limit: 1000, windowMinutes: 1 },
   { name: "virtualKeyProxyLimiter", key: "virtualKeyProxy", limit: 3000, windowMinutes: 1 },
   {
@@ -603,6 +606,16 @@ describe("virtualKeyProxyLimiter 429 body", () => {
 
   afterAll(async () => {
     await limited.close();
+  });
+
+  it("counts an agent's checks apart from the model calls of its address", () => {
+    const key = (path: string, ip = IP) =>
+      PROD.virtualKeyProxy.keyGenerator!({ path, ip } as Request, {} as Response);
+    expect(key("/mcp/hook")).not.toBe(key("/chat/completions"));
+    expect(key("/mcp/hook/result")).toBe(key("/mcp/hook"));
+    expect(key("/mcp/approvals/7/status")).toBe(key("/mcp/hook"));
+    expect(key("/mcp/hooks")).toBe(key("/chat/completions"));
+    expect(key("/mcp/hook", "198.51.100.77")).not.toBe(key("/mcp/hook"));
   });
 
   it("answers in the gateway's { detail } shape once the budget is spent", async () => {

@@ -2,12 +2,15 @@ import path from "path";
 import fs from "fs/promises";
 import { sendEmail } from "./emailService";
 import { TEMPLATES_DIR } from "../constants/emailTemplates";
+import { NotificationAuditContext } from "../utils/notificationAudit.utils";
 
 interface QueuedEmail {
   recipientEmail: string;
   subject: string;
   templateFileName: string;
   templateData: Record<string, string>;
+  /** Carried with the item: the queue sends other callers' items, so request context would be wrong. */
+  audit?: NotificationAuditContext;
   resolve: (value: void | PromiseLike<void>) => void;
   reject: (reason?: any) => void;
 }
@@ -199,6 +202,7 @@ export class NotificationService {
           emailData.subject,
           emailData.templateFileName,
           emailData.templateData,
+          emailData.audit,
         );
 
         // Success: update state and reset failure count
@@ -235,6 +239,7 @@ export class NotificationService {
     subject: string,
     templateFileName: string,
     templateData: Record<string, string>,
+    audit?: NotificationAuditContext,
   ): Promise<void> {
     await this.initialization;
     return new Promise((resolve, reject) => {
@@ -243,6 +248,7 @@ export class NotificationService {
         subject,
         templateFileName,
         templateData,
+        audit,
         resolve,
         reject,
       });
@@ -260,6 +266,7 @@ export class NotificationService {
     subject: string,
     templateFileName: string,
     templateData: Record<string, string>,
+    audit?: NotificationAuditContext,
   ): Promise<void> {
     // logProcessing({
     //   description: `Sending email with template: ${templateFileName}`,
@@ -273,7 +280,7 @@ export class NotificationService {
       const template = await fs.readFile(templatePath, "utf8");
 
       // Send the email
-      const result = await sendEmail(recipientEmail, subject, template, templateData);
+      const result = await sendEmail(recipientEmail, subject, template, templateData, audit);
 
       if (result.error) {
         throw new Error(`${result.error.name}: ${result.error.message}`);

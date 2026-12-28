@@ -274,7 +274,7 @@ export const getFileMetadataByProjectId = async (
   u.name AS uploader_name,
   u.surname AS uploader_surname
     FROM files f
-  JOIN users u ON f.uploaded_by = u.id
+  LEFT JOIN users u ON f.uploaded_by = u.id
     WHERE f.organization_id = :organizationId AND f.project_id = :project_id
       ${access.clause}
     ORDER BY uploaded_time DESC, id ASC`;

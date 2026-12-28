@@ -97,7 +97,7 @@ export const aiToolsContent: ArticleContent = {
         { text: 'A "Start governance" button, or a "Governed" badge once the tool is in the model inventory' },
         { text: 'A "Promote to AI app" button' },
         { text: 'Departments that used the tool, with a user count for each' },
-        { text: 'Top users ranked by event count' },
+        { text: 'Top users ranked by event count, shown to an Admin or a custom role with permission to manage the organization' },
       ],
     },
     {
@@ -164,7 +164,7 @@ export const aiToolsContent: ArticleContent = {
           collectionId: 'shadow-ai',
           articleId: 'user-activity',
           title: 'User activity',
-          description: 'See who is using each tool',
+          description: 'See who is using each tool (Admins)',
         },
         {
           collectionId: 'ai-governance',

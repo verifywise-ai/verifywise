@@ -104,10 +104,11 @@ export const trackPolicyChanges = async (
  */
 export const recordPolicyCreation = async (
   policyId: number,
-  changedByUserId: number,
+  changedByUserId: number | null,
   organizationId: number,
   policyData: Partial<IPolicy>,
   transaction?: Transaction,
+  changedBySystem = false,
 ): Promise<void> => {
   return recordEntityCreation(
     "policy",
@@ -116,6 +117,7 @@ export const recordPolicyCreation = async (
     organizationId,
     policyData,
     transaction,
+    changedBySystem,
   );
 };
 

@@ -1,11 +1,13 @@
-"""Self-contained tests: /v1/mcp/hook and /v1/mcp/hook/result reject malformed
-request bodies with a 400 instead of failing later (a 500, or a non-string
-tool name reaching the policy checks and the audit log).
+"""Self-contained tests: malformed request bodies do not fail later (a 500, or a
+non-string tool name reaching the policy checks and the audit log).
+/v1/mcp/hook denies and audits them, since adapters run the command on a 400;
+/v1/mcp/hook/result answers 400.
 
 No live services: key auth, policy checks, rate limiting, the result store and
 the audit log are replaced with fakes on the hook router module.
 """
 
+import json
 import os
 import sys
 from unittest.mock import AsyncMock, MagicMock
@@ -17,7 +19,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import routers.mcp_hook as hook_router
 from proxy_test_support import install_hook_fakes
-from services.mcp_guardrail_service import ScanResult
+from services.mcp_guardrail_service import CallMasking, MaskOutcome, ScanResult
 
 KEY = {"id": 5, "organization_id": 9, "name": "bot", "enforcement_mode": "enforce"}
 
@@ -55,6 +57,36 @@ def _request(body):
 VALID_HOOK = {"tool_name": "Bash", "arguments": {"command": "ls"}, "session_id": "s", "tool_use_id": "u"}
 
 
+@pytest.mark.parametrize("fields, path, metadata", [
+    ({}, None, None),
+    ({"agent_id": "a1", "agent_type": "Explore"}, "Explore:a1", None),
+    ({"agent_path": "planner/researcher"}, "planner/researcher", None),
+    ({"called_agent": "researcher"}, None, {"called_agent": "researcher"}),
+    ({"tool_name": "Agent", "arguments": {"prompt": "find it", "subagent_type": "Explore"}}, None, {"called_agent": "Explore"}),
+    ({"agent_id": 5, "agent_type": ["x"], "agent_path": {}, "called_agent": 5}, None, None),
+])
+async def test_the_agents_of_a_call_are_logged_and_decide_nothing(fakes, fields, path, metadata):
+    response = await hook_router.mcp_hook(_request({**VALID_HOOK, **fields}))
+
+    assert json.loads(response.body)["decision"] == "allow"
+    logged = fakes.audit.await_args.kwargs
+    assert (logged["agent_run_path"], logged["metadata"]) == (path, metadata)
+
+
+@pytest.mark.parametrize("outcome, metadata", [
+    (MaskOutcome("ok", {"prompt": "p", "subagent_type": "<NAME>"}), {"called_agent": "<NAME>"}),
+    (MaskOutcome("unchecked"), None),
+])
+async def test_the_called_agent_is_read_from_the_masked_arguments(fakes, monkeypatch, outcome, metadata):
+    monkeypatch.setattr(CallMasking, "outcome", AsyncMock(return_value=outcome))
+    call = {"tool_name": "Agent", "arguments": {"prompt": "p", "subagent_type": "jane-doe"}}
+    await hook_router.mcp_hook(_request({**VALID_HOOK, **call}))
+
+    for row in fakes.audit.await_args_list:
+        assert "jane-doe" not in str(row)
+    assert fakes.audit.await_args.kwargs["metadata"] == metadata
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -71,20 +103,21 @@ VALID_HOOK = {"tool_name": "Bash", "arguments": {"command": "ls"}, "session_id":
         {"tool_use_id": ["u"]},
     ],
 )
-async def test_hook_rejects_malformed_fields_with_400(fakes, change):
-    with pytest.raises(HTTPException) as exc:
-        await hook_router.mcp_hook(_request({**VALID_HOOK, **change}))
+async def test_hook_denies_malformed_fields(fakes, change):
+    response = await hook_router.mcp_hook(_request({**VALID_HOOK, **change}))
 
-    assert exc.value.status_code == 400
+    assert response.status_code == 200
+    assert json.loads(response.body)["decision"] == "deny"
     fakes.scan.assert_not_awaited()
-    fakes.audit.assert_not_awaited()
+    fakes.audit.assert_awaited_once()
 
 
-async def test_hook_rejects_a_body_that_is_not_an_object(fakes):
-    with pytest.raises(HTTPException) as exc:
-        await hook_router.mcp_hook(_request(["Bash"]))
+async def test_hook_denies_a_body_that_is_not_an_object(fakes):
+    response = await hook_router.mcp_hook(_request(["Bash"]))
 
-    assert exc.value.status_code == 400
+    assert response.status_code == 200
+    assert json.loads(response.body)["decision"] == "deny"
+    fakes.audit.assert_awaited_once()
 
 
 @pytest.mark.parametrize("change", [{}, {"session_id": None, "tool_use_id": None}, {"arguments": None}])

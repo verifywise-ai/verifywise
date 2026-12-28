@@ -90,16 +90,20 @@ export async function revokeTokenFamily(familyId: string): Promise<void> {
 /**
  * Revokes all of a user's refresh tokens (password change/reset), and the MCP
  * client connections they allowed (oauth_grants, mcp/oauth.ts), whose refresh
- * tokens would otherwise keep renewing access after the reset.
+ * tokens would otherwise keep renewing access after the reset. keepFamilyId
+ * spares the session a password change comes from.
  */
 export async function revokeAllUserTokens(
   userId: number,
   transaction?: Transaction,
+  keepFamilyId: string | null = null,
 ): Promise<void> {
+  // org-scope: a new or reset password closes the user's sessions in every organization
   await sequelize.query(
     `UPDATE refresh_tokens SET revoked_at = now()
-     WHERE user_id = :userId AND revoked_at IS NULL`,
-    { replacements: { userId }, transaction },
+     WHERE user_id = :userId AND revoked_at IS NULL
+       AND family_id IS DISTINCT FROM :keepFamilyId`,
+    { replacements: { userId, keepFamilyId }, transaction },
   );
   await sequelize.query(
     `UPDATE oauth_grants SET revoked_at = now()

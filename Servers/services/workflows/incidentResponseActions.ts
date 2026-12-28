@@ -529,6 +529,7 @@ export async function notifyAdminsOfCriticalIncident(
           notice.email.subject,
           notice.email.template,
           notice.email.variables,
+          { organizationId: ctx.organizationId, entityType: "incident", entityId: incident.id },
         );
       }
       await sequelize.query(

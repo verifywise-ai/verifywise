@@ -70,7 +70,6 @@ import {
   loginUserWithMicrosoft,
   loginUserWithOidc,
   updateUserById,
-  calculateProgress,
   ChangePassword,
   refreshAccessToken,
   uploadUserProfilePhoto,
@@ -401,8 +400,6 @@ router.delete("/:id", authenticateJWT, authorize("user.deleteSuper"), deleteUser
  * @param {express.Response} res - Express response object
  */
 router.get("/check/exists", authenticateJWT, checkUserExists);
-
-router.get("/:id/calculate-progress", authenticateJWT, calculateProgress);
 
 /**
  * Profile Photo Routes

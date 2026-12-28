@@ -43,6 +43,9 @@
  *   of generalApiLimiter; the gateway enforces per-key RPM and budget
  * - passwordResetEmailLimiter / inviteEmailLimiter / invitationResendLimiter:
  *   5/min each — outbound email
+ * - ssoDomainVerifyLimiter: 10/min, keyed by organization — SSO domain DNS checks
+ * - ssoDiscoveryLimiter: 10/min, keyed by IP — public SSO lookup by email domain
+ * - ssoSendOptionsLimiter: 5/min, keyed by IP — public "email me my sign-in options"
  * - slackWorkspaceCreateLimiter: 10/hour — connecting a Slack workspace
  * - healthCheckLimiter: 1000/min — probe endpoint
  * - intakeLiveChecksVisitorLimiter: 10/min, intakePrefillVisitorLimiter: 3/10min —
@@ -130,6 +133,16 @@ export interface RateLimitConfig {
   // "reject" (default) answers 503, "allow" lets it through uncounted.
   onStoreError?: "allow" | "reject";
 }
+
+/**
+ * Counts an agent's tool checks and approval polls apart from the other /v1
+ * calls of the same address. A 429 stops the agent's tool calls, so model
+ * traffic from the same office or cluster must not use up their count.
+ */
+const virtualKeyProxyKey = (req: Request): string => {
+  const address = ipKeyGenerator(req.ip ?? "");
+  return /^\/mcp\/(?:hook|approvals)(?:\/|$)/i.test(req.path) ? `agent:${address}` : address;
+};
 
 /** IP plus the resolved public intake form id (see intakePublicForm.middleware). */
 const intakeVisitorKey: Options["keyGenerator"] = (req, res) => {
@@ -261,6 +274,7 @@ const unnamedRateLimitConfigs = (relaxed: boolean): Record<string, RateLimitConf
     windowMinutes: 1,
     maxRequests: relaxed ? 100000 : 3000,
     message: "Too many requests from this IP, please slow down and retry",
+    keyGenerator: virtualKeyProxyKey,
     // The gateway's own per-key limits still apply when this one cannot count.
     onStoreError: "allow",
   },
@@ -303,6 +317,31 @@ const unnamedRateLimitConfigs = (relaxed: boolean): Record<string, RateLimitConf
     maxRequests: 10,
     message:
       "Too many Slack workspace creation requests from this IP, please try again after an hour",
+  },
+  // Each verify triggers a DNS lookup, so the budget follows the organization,
+  // not the network. authenticateJWT runs first, so req.organizationId is set;
+  // the IP branch is a defensive fallback.
+  ssoDomainVerify: {
+    windowMinutes: 1,
+    maxRequests: 10,
+    message: "Too many domain verification requests, please try again in a minute",
+    keyGenerator: (req) => {
+      const organizationId = (req as { organizationId?: number }).organizationId;
+      return organizationId !== undefined ? `org:${organizationId}` : ipKeyGenerator(req.ip ?? "");
+    },
+  },
+  // Public and unauthenticated, so keyed per IP (the default): enough for a
+  // person retyping an email, not for walking a list of domains.
+  ssoDiscovery: {
+    windowMinutes: 1,
+    maxRequests: 10,
+    message: "Too many sign-in lookups from this IP, please try again in a minute",
+  },
+  // Each request can send an email, so tighter than the lookup.
+  ssoSendOptions: {
+    windowMinutes: 1,
+    maxRequests: 5,
+    message: "Too many sign-in option requests from this IP, please try again in a minute",
   },
   // Load-balancer and uptime probes are legitimately frequent, so this ceiling is
   // generous — it exists to stop /health being used as a free amplification
@@ -521,6 +560,24 @@ export const tokenRefreshLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.tokenRef
  * Moderate limits as scans are resource-intensive
  */
 export const aiDetectionScanLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.aiDetectionScan);
+
+/**
+ * Rate limiter for POST /ssoConfig/domains/:id/verify (a DNS lookup per call).
+ * Keyed per organization.
+ */
+export const ssoDomainVerifyLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.ssoDomainVerify);
+
+/**
+ * Rate limiter for the public SSO lookup by email domain (POST /ssoConfig/discover).
+ * Keyed per IP.
+ */
+export const ssoDiscoveryLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.ssoDiscovery);
+
+/**
+ * Rate limiter for the public sign-in options email (POST /ssoConfig/send-options).
+ * Keyed per IP.
+ */
+export const ssoSendOptionsLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.ssoSendOptions);
 
 /**
  * Rate limiter for AI-generated risk suggestions (POST /projectRisks/suggest-ai).

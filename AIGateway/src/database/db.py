@@ -11,6 +11,9 @@ engine = create_async_engine(
     connect_args={"server_settings": {"search_path": "verifywise"}},
     pool_size=settings.db_pool_size,
     max_overflow=settings.db_max_overflow,
+    # A failed statement's error must not quote the values it was given: prompts are
+    # among them. The driver's own message still can (utils/pg_text.error_name).
+    hide_parameters=True,
 )
 
 from sqlalchemy.ext.asyncio import async_sessionmaker

@@ -81,6 +81,7 @@ describe("notifyPolicyReviewReminder", () => {
           review_date: "January 15, 2030",
           policy_url: `${BASE_URL}/policies/9/edit`,
         },
+        expect.objectContaining({ organizationId: 3 }),
       );
       expect(mockCreate.mock.calls[0][0]).toMatchObject({
         user_id: 11,

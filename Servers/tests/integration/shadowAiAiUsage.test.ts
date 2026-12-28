@@ -296,6 +296,15 @@ describe("alert rules count only AI usage", () => {
     expect(await alertedEmails(orgId)).toEqual(["dave@test.com"]);
   });
 
+  it("names each new user's own department", async () => {
+    const orgId = await setup();
+    await ingest(orgId, [
+      { user: "dave@test.com", destination: AI, department: "Sales" },
+      { user: "erin@test.com", destination: AI, department: "Finance" },
+    ]);
+    expect(await alerted(orgId, "new_user_detected", "department")).toEqual(["Finance", "Sales"]);
+  });
+
   it("alerts for a new user's AI event even when the batch has many unmatched events", async () => {
     const orgId = await setup();
     // A size-based "recent rows" window would leave gina's event outside it

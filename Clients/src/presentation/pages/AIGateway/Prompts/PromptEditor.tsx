@@ -549,8 +549,9 @@ export default function PromptEditorPage() {
       setLastMetrics({ latency: result.latency, tokens: result.tokens, cost: result.cost });
     } catch (err: any) {
       if (err?.name !== "AbortError") {
+        // Takes the place of the empty reply; a partial reply stays above the error.
         setChatMessages((prev) => [
-          ...prev,
+          ...(prev[prev.length - 1]?.content ? prev : prev.slice(0, -1)),
           { role: "assistant", content: `Error: ${err.message || "Connection failed"}` },
         ]);
       }

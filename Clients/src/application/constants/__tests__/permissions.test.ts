@@ -176,7 +176,14 @@ const PERMISSION_HOOK_KEYS: UiPermissionKey[] = [
 ];
 
 /** Keys added after the move, gated with useCan from the start. */
-const USE_CAN_KEYS: UiPermissionKey[] = ["readiness.admin", "automation.edit", "mrm.signoff"];
+const USE_CAN_KEYS: UiPermissionKey[] = [
+  "readiness.admin",
+  "automation.edit",
+  "mrm.signoff",
+  "agentSkill.write",
+  "agentSkill.audit",
+  "gatewayRawPrompts.read",
+];
 
 describe("BUILTIN_UI_PERMISSIONS", () => {
   it.each(UI_KEYS)("%s is in the server catalog with the same built-in roles", (key) => {
@@ -211,6 +218,16 @@ describe("BUILTIN_UI_PERMISSIONS", () => {
       ...USE_CAN_KEYS,
     ]);
     expect(UI_KEYS.filter((key) => !used.has(key))).toEqual([]);
+  });
+
+  it("gives no built-in role the reading of original prompts, loaded or not", () => {
+    expect(BUILTIN_UI_PERMISSIONS["gatewayRawPrompts.read"]).toEqual([]);
+    for (const role of BUILTIN_ROLES) {
+      expect(canWithPermissions("gatewayRawPrompts.read", undefined, role)).toBe(false);
+    }
+    expect(
+      canWithPermissions("gatewayRawPrompts.read", ["gatewayRawPrompts.read"], "Risk team"),
+    ).toBe(true);
   });
 
   it("recognises its own keys only", () => {

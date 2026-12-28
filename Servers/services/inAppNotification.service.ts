@@ -60,6 +60,8 @@ export const buildEntityUrl = (entityType: NotificationEntityType, entityId: num
       return `/ai-gateway/settings`;
     case NotificationEntityType.AI_DETECTION_SCAN:
       return `/ai-detection/scans/${entityId}`;
+    case NotificationEntityType.AGENT_SKILL:
+      return `/agent-discovery/skills/${entityId}`;
     case NotificationEntityType.COMMENT:
     case NotificationEntityType.USER:
     default:
@@ -160,6 +162,11 @@ export const sendInAppNotification = async (
             emailSubject(emailConfig, lang),
             emailConfig.template,
             emailConfig.variables,
+            {
+              organizationId,
+              entityType: storedNotification.entity_type,
+              entityId: storedNotification.entity_id,
+            },
           );
           logger.info(`📧 Email notification sent to ${user.email}`);
         }
@@ -223,6 +230,7 @@ export const sendBulkInAppNotifications = async (
               ...emailConfig.variables,
               recipient_name: `${user.name} ${user.surname}`,
             },
+            { organizationId, entityType: bulk.entity_type, entityId: bulk.entity_id },
           );
         } catch (emailError) {
           logger.error(
@@ -937,7 +945,9 @@ export const notifyApprovalRequested = async (
    */
   entity?: { type: string; id: number },
 ): Promise<void> => {
-  const approver = await getUserById(approverId);
+  // A workflow can still list someone who has left the organization.
+  const approver = await getOrganizationMemberById(approverId, organizationId);
+  if (!approver) return;
 
   const linked = approvalLinkedEntity(entity?.type, entity?.id);
   const actionUrl =
@@ -963,7 +973,7 @@ export const notifyApprovalRequested = async (
       template: EMAIL_TEMPLATES.APPROVAL_REQUESTED,
       subject: `Approval requested: ${useCase.name}`,
       variables: {
-        approver_name: approver ? `${approver.name}` : "Approver",
+        approver_name: approver.name,
         requester_name: requesterName,
         use_case_name: useCase.name,
         workflow_name: useCase.workflowName,
@@ -1168,7 +1178,8 @@ export const notifyApprovalStepOverdueEscalation = async (
   },
   baseUrl: string,
 ): Promise<void> => {
-  const escalationUser = await getUserById(escalationUserId);
+  const escalationUser = await getOrganizationMemberById(escalationUserId, organizationId);
+  if (!escalationUser) return;
   // The in-app row is in the recipient's language, dates included; the email
   // body stays English.
   const lang = await getUserLanguage(escalationUserId);
@@ -1212,7 +1223,7 @@ export const notifyApprovalStepOverdueEscalation = async (
       subjectKey: "Overdue approval escalated: {name}",
       subjectVars: { name: request.name },
       variables: {
-        escalation_user_name: escalationUser ? `${escalationUser.name}` : "there",
+        escalation_user_name: escalationUser.name,
         request_name: request.name,
         step_name: request.stepName,
         step_number: String(request.stepNumber),
@@ -2013,12 +2024,18 @@ export const notifyAiAppAssessmentsAssigned = async (
 
   const baseUrl = frontendBaseUrl();
   notificationService
-    .sendEmailWithTemplate(owner.email, title, EMAIL_TEMPLATES.AI_APP_ASSESSMENTS_ASSIGNED, {
-      summary_title: title,
-      recipient_name: owner.name || "there",
-      requester_name: requesterName,
-      assessments_url: `${baseUrl}${actionUrl}`,
-    })
+    .sendEmailWithTemplate(
+      owner.email,
+      title,
+      EMAIL_TEMPLATES.AI_APP_ASSESSMENTS_ASSIGNED,
+      {
+        summary_title: title,
+        recipient_name: owner.name || "there",
+        requester_name: requesterName,
+        assessments_url: `${baseUrl}${actionUrl}`,
+      },
+      { organizationId, entityType: NotificationEntityType.AI_APP },
+    )
     .catch((error: unknown) => {
       logger.error(
         `Failed to email owner ${owner.id} about AI app assessments: ${
@@ -2081,6 +2098,7 @@ export const notifyTrainingAssigned = async (
         training_due_date: training.dueDate || "No due date",
         training_url: `${baseUrl}${actionPath}`,
       },
+      { organizationId, entityType: NotificationEntityType.TRAINING, entityId: training.id },
     )
     .catch((error: unknown) => {
       logger.error(
@@ -2125,6 +2143,7 @@ export const notifyTrainingReminder = async (
       training_due_date: training.dueDate,
       training_url: `${baseUrl}${MY_TRAINING_PATH}`,
     },
+    { organizationId, entityType: NotificationEntityType.TRAINING, entityId: training.id },
   );
 
   await sendInAppNotification(organizationId, {

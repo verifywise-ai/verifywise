@@ -5,7 +5,7 @@ import type {
   CopilotUsageFindingDetails,
 } from "../../../../application/repository/copilotUsage.repository";
 import {
-  ADMIN_TOKEN,
+  ADMIN_SESSION,
   coverage,
   fakeCopilotUsageApi,
   refusal,
@@ -76,7 +76,7 @@ function mount(
     "GET /findings/1": details,
     "GET /coverage": () => coverage({ prompts: { read: 13, checked: 10, not_checked: 3 } }),
   });
-  renderWithProviders(<CopilotFindings />, { preloadedAuth: { authToken: ADMIN_TOKEN } });
+  renderWithProviders(<CopilotFindings />, { preloadedAuth: { session: ADMIN_SESSION } });
   return calls;
 }
 const uses = () =>
@@ -183,7 +183,7 @@ describe("CopilotFindings", () => {
             current = { ...current, status: "closed", outcome, closed_at: CLOSED.closed_at };
           }),
       });
-      renderWithProviders(<CopilotFindings />, { preloadedAuth: { authToken: ADMIN_TOKEN } });
+      renderWithProviders(<CopilotFindings />, { preloadedAuth: { session: ADMIN_SESSION } });
       return calls;
     };
     const openDialog = async () => {
@@ -262,7 +262,7 @@ describe("CopilotFindings", () => {
       "GET /findings": answer({ findings: [finding(1)], total: 1 }),
       "GET /findings/1": answer(DETAILS),
     });
-    renderWithProviders(<CopilotFindings />, { preloadedAuth: { authToken: ADMIN_TOKEN } });
+    renderWithProviders(<CopilotFindings />, { preloadedAuth: { session: ADMIN_SESSION } });
     const reload = await screen.findByTestId("button-copilot-findings-reload");
     fail = false;
     fireEvent.click(reload);

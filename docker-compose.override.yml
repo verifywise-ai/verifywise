@@ -54,6 +54,8 @@ services:
     #   - ./AIGateway/src:/app
     env_file:
       - ./.env.dev
+    # A stop first writes the spend rows and original prompts still waiting.
+    stop_grace_period: 45s
 
 volumes:
   eval_uploads-dev:
