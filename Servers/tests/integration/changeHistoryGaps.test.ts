@@ -467,6 +467,34 @@ describe("change history gaps", () => {
       expect(await stateOf(id)).toEqual(before);
     });
 
+    it("an assignee who is not a member is refused before anyone is asked to approve", async () => {
+      const id = await taskFor();
+      const before = await stateOf(id);
+      const approvals = await approvalCount();
+      for (const assigned_to of [people.nonMember, "abc"]) {
+        const message = `User #${assigned_to} is not a member of this organization`;
+        for (const [tool, params, denied] of [
+          ["agent_assign_task", { task_id: id, assigned_to }, ASSIGNEES],
+          ["agent_create_task", { title: "Not created", assigned_to }, CREATE_TASKS],
+        ] as const) {
+          expect(await ask(tool, "admin", params)).toEqual({ success: false, message });
+          await expect(approvedFor(tool, "admin", params)).rejects.toThrow(message);
+          // Permission first: someone who may not do this learns nothing about the assignee.
+          expect(await ask(tool, "assignedAuditor", params)).toEqual({
+            success: false,
+            message: denied,
+          });
+        }
+      }
+      expect(await stateOf(id)).toEqual(before);
+      expect(await approvalCount()).toBe(approvals);
+
+      const asked = { task_id: id, assigned_to: candidate };
+      expect(await ask("agent_assign_task", "admin", asked)).toEqual(
+        expect.objectContaining({ confirmation_required: true }),
+      );
+    });
+
     it("a requester demoted or removed while the approval waited is refused", async () => {
       const asker = await user(orgId, ADMIN_ROLE);
       const id = await createTestTask(orgId, { creator_id: people.creator });

@@ -57,6 +57,20 @@ describe("agent_assign_task", () => {
     expect(inserts()).toHaveLength(0);
   });
 
+  it.each(["abc", "5.5", 0, -5, null, undefined])(
+    "refuses %p, which is not a user id, without looking it up",
+    async (assigned_to) => {
+      await expect(
+        executor("agent_assign_task")({ task_id: 12, assigned_to, _userId: 1 }, ORG),
+      ).rejects.toThrow(`User #${assigned_to} is not a member of this organization`);
+      const lookups = mockQuery.mock.calls
+        .filter(([sql]) => String(sql).includes("SELECT 1 FROM task_assignees"))
+        .map(([, options]) => options.replacements.userId);
+      expect(lookups.every((userId) => userId === 1)).toBe(true);
+      expect(inserts()).toHaveLength(0);
+    },
+  );
+
   it("assigns a member of the organization", async () => {
     await expect(
       executor("agent_assign_task")({ task_id: 12, assigned_to: MEMBER, _userId: 1 }, ORG),

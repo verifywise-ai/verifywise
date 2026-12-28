@@ -458,6 +458,8 @@ import { refusalFrom, refusalMessageOf } from "./modelWriteScope";
 // runs, on the locked task and before the first write, since roles, creators
 // and assignees can change while an approval waits.
 
+const notAMember = (assignee: unknown) => `User #${assignee} is not a member of this organization`;
+
 /** Refuses an assignee who is not a member of the organization. */
 const assertAssigneeInOrganization = async (
   assignee: unknown,
@@ -466,9 +468,18 @@ const assertAssigneeInOrganization = async (
 ): Promise<number> => {
   const [memberId] = await filterOrganizationMemberIds([assignee], organizationId, transaction);
   if (memberId === undefined) {
-    throw new Error(`User #${assignee} is not a member of this organization`);
+    throw new Error(notAMember(assignee));
   }
   return memberId;
+};
+
+/** The same check for a precheckFn: the refusal's message, or null for a member. */
+const assigneeRefusal = async (
+  assignee: unknown,
+  organizationId: number,
+): Promise<string | null> => {
+  const members = await filterOrganizationMemberIds([assignee], organizationId);
+  return members.length > 0 ? null : notAMember(assignee);
 };
 
 interface TaskRequester {
@@ -566,7 +577,12 @@ const assertMayChangeTask = async (
     );
   const involvement = await involvementOf(userId, role.name);
   if (change.action === "assign") {
-    const { isAssignee: alreadyAssigned } = await involvementOf(Number(change.assignee), "");
+    // A value that is no user id is assigned to nobody; the membership check refuses it.
+    const assigneeId = Number(change.assignee);
+    const alreadyAssigned =
+      Number.isInteger(assigneeId) &&
+      assigneeId > 0 &&
+      (await involvementOf(assigneeId, "")).isAssignee;
     assertTaskChangeAllowed(involvement, {
       action: "update",
       task: {},
@@ -667,8 +683,9 @@ const agentCreateTask = createWriteToolFn({
   warningLevel: "warning",
   descriptionFn: (params) =>
     `Create task "${params.title}"${params.priority ? ` with ${params.priority} priority` : ""}${params.assigned_to ? ` assigned to user #${params.assigned_to}` : ""}`,
-  precheckFn: (params, organizationId) =>
-    refusalMessageOf(() => assertMayCreateTask(params, organizationId)),
+  precheckFn: async (params, organizationId) =>
+    (await refusalMessageOf(() => assertMayCreateTask(params, organizationId))) ??
+    (params.assigned_to ? assigneeRefusal(params.assigned_to, organizationId) : null),
   executeFn: async (params, organizationId) => {
     const categories = params.category ? [params.category as string] : [];
     const assigneeId = params.assigned_to
@@ -760,11 +777,18 @@ const agentUpdateTask = createWriteToolFn({
     ),
 });
 
+const precheckAssignment = precheckTaskChange((params) => ({
+  action: "assign",
+  assignee: params.assigned_to,
+}));
+
 const agentAssignTask = createWriteToolFn({
   toolName: "agent_assign_task",
   warningLevel: "warning",
   descriptionFn: (params) => `Assign task #${params.task_id} to user #${params.assigned_to}`,
-  precheckFn: precheckTaskChange((params) => ({ action: "assign", assignee: params.assigned_to })),
+  precheckFn: async (params, organizationId) =>
+    (await precheckAssignment(params, organizationId)) ??
+    assigneeRefusal(params.assigned_to, organizationId),
   executeFn: async (params, organizationId) => {
     const taskId = params.task_id as number;
 

@@ -525,8 +525,8 @@ const memberRemovalChanges = async (
  * them. Fields the entity type does not track (audit columns) are not recorded.
  *
  * Best effort: in a savepoint, so a failed write is logged and never blocks
- * the removal. One INSERT for every record; its ledger appends run one after
- * another after commit.
+ * the removal. One bulk insert for all the records; its ledger appends run one
+ * after another after commit.
  */
 const recordClearedUser = async (
   entityType: EntityType,
