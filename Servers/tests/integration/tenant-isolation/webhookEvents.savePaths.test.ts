@@ -3,9 +3,11 @@ jest.setTimeout(120000);
 /**
  * Every webhook event type, stored by the request a user's save really makes.
  *
- * Each case signs in for real, so with row-level security on the request runs
- * as the runtime role, and compares everything the request stored: an extra or
- * a doubled event fails it as much as a missing one.
+ * Each case compares everything the save stored: an extra or a doubled event
+ * fails it as much as a missing one. The cases over REST sign in for real, so
+ * with row-level security on they run as the runtime role. The Jira sync calls
+ * its job directly. The job sets no organization scope, so the test setup runs
+ * it on the owner connection (rlsOwnerRouting.ts): it says nothing about RLS.
  */
 
 // Saving a Jira connection encrypts its token, and the algorithm is read at import.
@@ -494,7 +496,8 @@ describe("webhook events by save path", () => {
        SELECT :org, id, TRUE, NOW() FROM extensions WHERE key = 'jira-assets'`,
       { replacements: { org } },
     );
-    // The worker's entry: the REST route only queues this job.
+    // The worker's entry: the REST route only queues this job. It sets no
+    // organization scope, so here it runs on the owner connection, past RLS.
     const sync = async (label: string) => {
       const walk = jest.spyOn(JiraAssetsClient.prototype, "getAllObjects").mockResolvedValue({
         objects: [
