@@ -7,6 +7,7 @@
  * The caller checks training.edit before calling: the console through
  * authorize() on the route, the Advisor in its executor.
  */
+import { sequelize } from "../database/db";
 import logger from "../utils/logger/fileLogger";
 import { recordMultipleFieldChanges } from "../utils/changeHistory.base.utils";
 import { notifyTrainingAssigned } from "./inAppNotification.service";
@@ -50,14 +51,15 @@ export const personName = (name: string, surname: string): string => `${name} ${
 /**
  * Writes assignment events to the training's change history, so reopening or
  * removing an assignment leaves a record of what it was and who changed it.
- * Ledger entries run one at a time afterwards: an assignment can name 500
- * people, and each ledger append takes a pool connection.
+ * The rows, and the webhook event, are written in one transaction: all of them
+ * or none. Ledger entries run one at a time after its commit: an assignment can
+ * name 500 people, and each ledger append takes a pool connection.
  *
  * The appends are awaited, so they finish before the request does: under RLS
  * enforcement a query issued after the response would run on the request's
  * finished transaction, and the ledger entry would be lost.
  *
- * The change itself is already saved, so a history failure is logged rather
+ * The change itself is already made, so a history failure is logged rather
  * than turned into an error that would hide a completed change.
  */
 export async function recordAssignmentHistory(
@@ -65,27 +67,32 @@ export async function recordAssignmentHistory(
   trainingId: number,
   entries: Array<{ person: string; oldValue: string; newValue: string }>,
 ): Promise<void> {
+  if (entries.length === 0) return;
   const ledgerAppends: Array<() => void> = [];
   try {
-    await recordMultipleFieldChanges(
-      "training",
-      trainingId,
-      actor.userId,
-      actor.organizationId,
-      entries.map(({ person, oldValue, newValue }) => ({
-        // field_name is VARCHAR(255).
-        fieldName: `Assignment: ${person}`.slice(0, 255),
-        oldValue,
-        newValue,
-      })),
-      undefined,
-      false,
-      (append) => {
-        ledgerAppends.push(append);
-      },
-    );
+    await sequelize.transaction(async (transaction) => {
+      await recordMultipleFieldChanges(
+        "training",
+        trainingId,
+        actor.userId,
+        actor.organizationId,
+        entries.map(({ person, oldValue, newValue }) => ({
+          // field_name is VARCHAR(255).
+          fieldName: `Assignment: ${person}`.slice(0, 255),
+          oldValue,
+          newValue,
+        })),
+        transaction,
+        false,
+        (append) => {
+          ledgerAppends.push(append);
+        },
+      );
+    });
   } catch (error) {
     logger.error(`Failed to record assignment history for training ${trainingId}:`, error);
+    // The rows were rolled back, and a ledger entry could never be removed.
+    return;
   }
   // Each append logs its own failure and never rejects.
   for (const append of ledgerAppends) await append();

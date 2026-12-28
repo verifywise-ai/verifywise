@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 jest.mock("../../../database/db", () => ({
-  sequelize: { transaction: jest.fn(), query: jest.fn() },
+  // The history write runs in a transaction: the fake just runs its callback.
+  sequelize: { transaction: jest.fn((work: () => unknown) => work()), query: jest.fn() },
 }));
 jest.mock("../../../utils/userPermission.utils", () => ({
   userHasPermission: jest.fn(),

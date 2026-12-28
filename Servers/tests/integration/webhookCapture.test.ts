@@ -32,9 +32,10 @@ import {
   recordDatasetDeletion,
   recordDatasetFieldChanges,
 } from "../../utils/datasetChangeHistory.utils";
+import logger from "../../utils/logger/fileLogger";
 import { createTestRisk, createTestTask, createTestVendor } from "../factories";
 import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
-import "./setup";
+import { createTestApp, testRequest } from "./setup";
 
 const APP_ROLE = "verifywise_app";
 const RECORD = 41;
@@ -785,4 +786,169 @@ describe("change history stores events", () => {
       expect.stringMatching(/^RELEASE SAVEPOINT webhook_capture_/),
     ]);
   });
+});
+
+describe("assigning a training", () => {
+  let token: string;
+  let trainingId: number;
+  let adminId: number;
+  let trainees: number[];
+
+  beforeEach(async () => {
+    await addEndpoint(orgA, ["training.updated"]);
+    const email = `assigner-${orgA}@test.com`;
+    adminId = await createTestUser(orgA, 1, email, "Password123!");
+    const [training] = await sequelize.query<{ id: number }>(
+      `INSERT INTO trainingregistar (organization_id, training_name)
+       VALUES (:orgA, 'AI literacy') RETURNING id`,
+      { replacements: { orgA }, type: QueryTypes.SELECT },
+    );
+    trainingId = training.id;
+    // A real login, so that the request runs as the runtime role when RLS is on.
+    const login = await testRequest(await createTestApp())
+      .post("/api/users/login")
+      .send({ email, password: "Password123!" })
+      .expect(202);
+    token = login.body.data.token;
+  });
+
+  /** People with names that can be searched for. */
+  const addTrainees = async (count: number) => {
+    trainees = [];
+    for (let i = 0; i < count; i += 1) {
+      const email = `trainee-${orgA}-${i}@test.com`;
+      trainees.push(await createTestUser(orgA, 3, email, "Password123!"));
+    }
+    await sequelize.query(
+      `UPDATE users SET name = 'Zelda' || id, surname = 'Quimby' || id WHERE id IN (:trainees)`,
+      { replacements: { trainees } },
+    );
+  };
+
+  const assign = async () =>
+    testRequest(await createTestApp())
+      .post("/api/v1/training/assignments")
+      .set({ Authorization: `Bearer ${token}` })
+      .send({
+        training_id: trainingId,
+        user_ids: trainees,
+        due_date: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10),
+      });
+
+  const rowsOf = (table: string) =>
+    sequelize.query<{ field_name: string }>(
+      `SELECT field_name FROM ${table} WHERE organization_id = :orgA ORDER BY id`,
+      { replacements: { orgA }, type: QueryTypes.SELECT },
+    );
+
+  /** The ledger also holds the request's own event log entry. */
+  const ledgerFields = async () =>
+    (
+      await sequelize.query<{ field_name: string }>(
+        `SELECT field_name FROM audit_ledger
+          WHERE organization_id = :orgA AND entry_type = 'change_history' ORDER BY id`,
+        { replacements: { orgA }, type: QueryTypes.SELECT },
+      )
+    ).map((row) => row.field_name);
+
+  const assignedFields = () => trainees.map((id) => `Assignment: Zelda${id} Quimby${id}`);
+
+  it("stores one event for 50 people, with no field and nobody's name", async () => {
+    await addTrainees(50);
+    const original = sequelize.query;
+    let context: { role: string; org: string | null } | undefined;
+    let committedAtFirstAppend: number | undefined;
+    (sequelize as any).query = async (sql: string, options: any) => {
+      if (sql.includes("INSERT INTO webhook_events") && isRlsEnforcementEnabled()) {
+        [context] = (await original.call(
+          sequelize,
+          `SELECT current_user AS role, current_setting('app.current_org', true) AS org`,
+          { type: QueryTypes.SELECT, transaction: options.transaction },
+        )) as any;
+      }
+      // Asked outside the history transaction, so only committed rows count.
+      if (sql.includes("INSERT INTO audit_ledger") && committedAtFirstAppend === undefined) {
+        committedAtFirstAppend = -1;
+        committedAtFirstAppend = (await rowsOf("training_change_history")).length;
+      }
+      return (original as any).call(sequelize, sql, options);
+    };
+    try {
+      expect((await assign()).status).toBe(201);
+    } finally {
+      (sequelize as any).query = original;
+    }
+
+    expect(await storedEvents()).toEqual([
+      expect.objectContaining({
+        organization_id: orgA,
+        event_type: "training.updated",
+        record_id: trainingId,
+        changed_fields: [],
+        actor_id: adminId,
+      }),
+    ]);
+    const [{ stored }] = await sequelize.query<{ stored: string }>(
+      `SELECT row_to_json(e)::text AS stored FROM webhook_events e`,
+      { type: QueryTypes.SELECT },
+    );
+    expect(stored).not.toMatch(/Zelda|Quimby|@/);
+    expect((await rowsOf("training_change_history")).map((row) => row.field_name)).toEqual(
+      assignedFields(),
+    );
+    expect(await ledgerFields()).toEqual(assignedFields());
+    expect(committedAtFirstAppend).toBe(50);
+    if (isRlsEnforcementEnabled()) {
+      expect(context).toEqual({ role: APP_ROLE, org: String(orgA) });
+    }
+  });
+
+  it.each([
+    ["on the second row", "TRIGGER refuse_history AFTER INSERT", "", 2],
+    // After the event is stored: the transaction itself fails.
+    [
+      "at the commit",
+      "CONSTRAINT TRIGGER refuse_history AFTER INSERT",
+      "DEFERRABLE INITIALLY DEFERRED",
+      3,
+    ],
+  ])(
+    "keeps the assignments and nothing else when the history fails %s",
+    async (_name, trigger, timing, refusedPerson) => {
+      await addTrainees(3);
+      const refused = assignedFields()[refusedPerson - 1];
+      await sequelize.query(
+        `CREATE FUNCTION refuse_history() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+           IF NEW.field_name = '${refused}' THEN RAISE EXCEPTION 'history refused'; END IF;
+           RETURN NEW;
+         END $$`,
+      );
+      const logged = jest.spyOn(logger, "error");
+      try {
+        await sequelize.query(
+          `CREATE ${trigger} ON training_change_history ${timing}
+           FOR EACH ROW EXECUTE FUNCTION refuse_history()`,
+        );
+        expect((await assign()).status).toBe(201);
+        expect(logged).toHaveBeenCalledWith(
+          `Failed to record assignment history for training ${trainingId}:`,
+          expect.anything(),
+        );
+      } finally {
+        logged.mockRestore();
+        await sequelize.query(`DROP FUNCTION refuse_history() CASCADE`);
+      }
+
+      expect(
+        await sequelize.query(
+          `SELECT user_id FROM training_assignments WHERE organization_id = :orgA ORDER BY user_id`,
+          { replacements: { orgA }, type: QueryTypes.SELECT },
+        ),
+      ).toEqual(trainees.map((user_id) => ({ user_id })));
+      expect(await rowsOf("training_change_history")).toEqual([]);
+      expect(await storedEvents()).toEqual([]);
+      expect(await ledgerFields()).toEqual([]);
+    },
+  );
 });
