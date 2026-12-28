@@ -152,6 +152,8 @@ describe("releaseModelRisksOfModelQuery (M-H1)", () => {
     expect(mockRecordBulk.mock.calls.map((c) => c.slice(0, 10))).toEqual([
       ["model_risk", [3, 7, 8], "updated", 9, 1, "Associated model", "Fraud model", "-", tx, false],
     ]);
+    // The one deleted before gets its history row, but no webhook event.
+    expect(mockRecordBulk.mock.calls[0][10]).toEqual(new Set([3]));
   });
 
   it("delete: archives the live risks in one statement, with deletion and model in history", async () => {

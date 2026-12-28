@@ -29,7 +29,10 @@ import { ValidationException } from "../domain.layer/exceptions/custom.exception
 import logger from "./logger/fileLogger";
 import { appendToAuditLedger } from "./auditLedger.utils";
 import { insertRows } from "./insertRows.utils";
-import { captureWebhookEvents } from "../services/webhooks/captureWebhookEvents";
+import {
+  captureWebhookEvents,
+  type RecordEventInput,
+} from "../services/webhooks/captureWebhookEvents";
 
 /**
  * Escapes a PostgreSQL identifier safely (for table/column names)
@@ -43,6 +46,19 @@ function escapePgName(ident: string): string {
   }
   return '"' + ident.replace(/"/g, '""') + '"';
 }
+
+/**
+ * Records that were deleted (archived, for a task) before this change. Their
+ * history rows and ledger entries are written as usual, but no webhook event:
+ * the receiver was already told they are gone.
+ */
+type AlreadyDeleted = ReadonlySet<number>;
+
+const withoutDeleted = (
+  changes: RecordEventInput["changes"],
+  alreadyDeleted?: AlreadyDeleted,
+): RecordEventInput["changes"] =>
+  alreadyDeleted ? changes.filter(({ recordId }) => !alreadyDeleted.has(recordId)) : changes;
 
 /** Who a webhook event names for changes recorded with these arguments. */
 const eventActor = (changedByUserId: number | null, changedBySystem: boolean) => ({
@@ -141,6 +157,8 @@ const insertChangeRow = async (
  *   changed_by_system = true (migration
  *   20261005130617-change-history-changed-by-system; not the ai_gateway_*
  *   tables). changedByUserId is ignored.
+ * @param deferLedger - Takes the ledger append for a caller that runs it itself
+ * @param alreadyDeleted - See AlreadyDeleted
  */
 export const recordEntityChange = async (
   entityType: EntityType,
@@ -154,6 +172,7 @@ export const recordEntityChange = async (
   transaction?: Transaction,
   changedBySystem = false,
   deferLedger?: (append: () => void) => void,
+  alreadyDeleted?: AlreadyDeleted,
 ): Promise<void> => {
   await insertChangeRow(
     entityType,
@@ -172,7 +191,7 @@ export const recordEntityChange = async (
     {
       entityType,
       action,
-      changes: [{ recordId: entityId, fieldNames: [fieldName] }],
+      changes: withoutDeleted([{ recordId: entityId, fieldNames: [fieldName] }], alreadyDeleted),
       actor: eventActor(changedByUserId, changedBySystem),
       organizationId,
     },
@@ -216,6 +235,7 @@ const withLedgerAfterAllRows = async (
  * @param transaction - Optional database transaction
  * @param changedBySystem - Record the changes as made by the system (see recordEntityChange)
  * @param deferLedger - Takes the ledger appends for a caller that registers them itself
+ * @param alreadyDeleted - See AlreadyDeleted
  */
 export const recordMultipleFieldChanges = async (
   entityType: EntityType,
@@ -226,6 +246,7 @@ export const recordMultipleFieldChanges = async (
   transaction?: Transaction,
   changedBySystem = false,
   deferLedger?: (append: () => void) => void,
+  alreadyDeleted?: AlreadyDeleted,
 ): Promise<void> => {
   const write = async (defer?: (append: () => void) => void) => {
     for (const change of changes) {
@@ -251,7 +272,10 @@ export const recordMultipleFieldChanges = async (
     {
       entityType,
       action: "updated",
-      changes: [{ recordId: entityId, fieldNames: changes.map(({ fieldName }) => fieldName) }],
+      changes: withoutDeleted(
+        [{ recordId: entityId, fieldNames: changes.map(({ fieldName }) => fieldName) }],
+        alreadyDeleted,
+      ),
       actor: eventActor(changedByUserId, changedBySystem),
       organizationId,
     },
@@ -264,7 +288,7 @@ export const recordMultipleFieldChanges = async (
  * `changedBySystem` stores the rows with a null actor and
  * changed_by_system = true (see recordEntityChange); the entity's table must
  * then have that column (migration 20261005130617-change-history-changed-by-system;
- * not the ai_gateway_* tables).
+ * not the ai_gateway_* tables). For `alreadyDeleted` see AlreadyDeleted.
  *
  * Audit ledger entries are appended one at a time after the transaction
  * commits: one per row would otherwise open that many concurrent ledger
@@ -282,6 +306,7 @@ export const recordEntityChangeBulk = async (
   newValue: string,
   transaction: Transaction,
   changedBySystem = false,
+  alreadyDeleted?: AlreadyDeleted,
 ): Promise<void> => {
   if (entityIds.length === 0) return;
   const config = getEntityConfig(entityType);
@@ -333,7 +358,10 @@ export const recordEntityChangeBulk = async (
     {
       entityType,
       action,
-      changes: entityIds.map((recordId) => ({ recordId, fieldNames: [fieldName] })),
+      changes: withoutDeleted(
+        entityIds.map((recordId) => ({ recordId, fieldNames: [fieldName] })),
+        alreadyDeleted,
+      ),
       actor: eventActor(changedByUserId, changedBySystem),
       organizationId,
     },
@@ -345,7 +373,7 @@ export const recordEntityChangeBulk = async (
  * Record field changes made by one user, or by the system, to many entities of
  * one type, each with its own old and new values, in one INSERT per 1000 rows:
  * the rows recordMultipleFieldChanges would write one at a time for each entity.
- * `changedBySystem` works as in recordEntityChangeBulk.
+ * `changedBySystem` and `alreadyDeleted` work as in recordEntityChangeBulk.
  * Audit ledger entries are appended one at a time after the commit, as in
  * recordEntityChangeBulk.
  */
@@ -356,6 +384,7 @@ export const recordFieldChangesBulk = async (
   organizationId: number,
   transaction: Transaction,
   changedBySystem = false,
+  alreadyDeleted?: AlreadyDeleted,
 ): Promise<void> => {
   if (changes.length === 0) return;
   const config = getEntityConfig(entityType);
@@ -398,10 +427,10 @@ export const recordFieldChangesBulk = async (
     {
       entityType,
       action: "updated",
-      changes: changes.map(({ entityId, fieldName }) => ({
-        recordId: entityId,
-        fieldNames: [fieldName],
-      })),
+      changes: withoutDeleted(
+        changes.map(({ entityId, fieldName }) => ({ recordId: entityId, fieldNames: [fieldName] })),
+        alreadyDeleted,
+      ),
       actor: eventActor(changedByUserId, changedBySystem),
       organizationId,
     },
@@ -666,6 +695,7 @@ export const recordUpdateChanges = async (
   changedBy: number | null | undefined,
   organizationId: number,
   transaction?: Transaction,
+  alreadyDeleted?: AlreadyDeleted,
 ): Promise<void> => {
   if (!before) return;
   try {
@@ -692,6 +722,7 @@ export const recordUpdateChanges = async (
           transaction,
           changedBySystem,
           (append) => ledgerAppends.push(append),
+          alreadyDeleted,
         ),
       transaction,
     );

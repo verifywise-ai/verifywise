@@ -990,7 +990,7 @@ export async function hardDeleteTask(req: Request, res: Response): Promise<any> 
     }
 
     // Of two simultaneous requests, the second waits here and finds no task.
-    await lockTaskStatusQuery(taskId, req.organizationId!, transaction);
+    const statusBefore = await lockTaskStatusQuery(taskId, req.organizationId!, transaction);
     const deleted = await hardDeleteTaskByIdQuery({
       id: taskId,
       userId,
@@ -1011,6 +1011,10 @@ export async function hardDeleteTask(req: Request, res: Response): Promise<any> 
         "",
         "Permanently deleted",
         transaction,
+        false,
+        undefined,
+        // Archiving it already sent the deletion.
+        new Set(statusBefore === TaskStatus.DELETED ? [taskId] : []),
       );
     }
 
