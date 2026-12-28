@@ -340,9 +340,12 @@ export const enableRlsQueryScoping = (sequelizeInstance: Sequelize): void => {
  * separate transaction, as with enforcement off. Await the call before sending
  * other queries: one that runs at the same time is undone with a failed `work`.
  *
- * `afterCommit` runs once the work is saved, before the answer goes out. Use it
- * for audit ledger entries, which can never be removed: a hook registered on
- * the transaction would stay after the savepoint is undone.
+ * `afterCommit` runs once the commit was accepted, before the answer goes out.
+ * Use it for audit ledger entries, which can never be removed: a hook
+ * registered on the transaction would stay after the savepoint is undone. An
+ * accepted commit is not always a save: if an earlier query of the request
+ * failed and the error was caught, PostgreSQL turns the commit into a rollback
+ * without an error, and `afterCommit` still runs.
  */
 export const inRequestSavepoint = async <T>(
   work: (transaction: Transaction) => Promise<T>,

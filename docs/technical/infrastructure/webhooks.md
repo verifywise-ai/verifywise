@@ -90,8 +90,8 @@ Await a capture, or the history helper that calls it, before issuing other state
 ## When an event can be missing
 
 - The capture failed. The change and its history are kept.
-- The history write failed and the caller let the change go through, as `recordUpdateChanges`, deleting or archiving policies, and removing a user do.
-- With row-level security off, the history of a training assignment (`services/trainingAssignment.service.ts`) or a risk link (`controllers/riskLinks.ctrl.ts`) is written after the change, in a separate transaction. The event is missing if the process stopped in between. With row-level security on, the change, its history and its event are saved or lost together (`inRequestSavepoint` in `middleware/rls.middleware.ts`).
+- The history write failed and the caller let the change go through, as `recordUpdateChanges`, deleting or archiving policies, removing a user, assigning a training and linking risks do. The change is kept, without history or event.
+- With row-level security off, the history of a training assignment (`services/trainingAssignment.service.ts`) or a risk link (`controllers/riskLinks.ctrl.ts`) is written after the change, in a separate transaction. The event is missing if the process stopped in between. With row-level security on, all three are written in the request's transaction (`inRequestSavepoint` in `middleware/rls.middleware.ts`): a request that is rolled back leaves neither the change, its history nor its event.
 - The change is not recorded in the history. See [What is not recorded](change-history.md#what-is-not-recorded).
 
 ## Notes for sending
