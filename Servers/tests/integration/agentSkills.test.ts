@@ -157,7 +157,7 @@ describe("agent skill tables", () => {
       expect(await ownerOf(skillB)).toBe(member);
     });
 
-    it("keeps every skill, version and history row when the account is deleted, without the name", async () => {
+    it("keeps every skill, version and history row when the account is deleted, without the user's id", async () => {
       const skillA = await insertSkill(orgA, "Invoices", member);
       const skillB = await insertSkill(orgB, "Invoices", member);
       const version = await insertVersion(orgA, skillA, 1, "approved");
@@ -216,8 +216,25 @@ describe("agent skill tables", () => {
         },
       ]);
       expect(
-        await select(`SELECT agent_skill_id, changed_by_user_id FROM agent_skill_change_history`),
-      ).toEqual([{ agent_skill_id: skillA, changed_by_user_id: null }]);
+        await select(
+          `SELECT agent_skill_id, action, changed_by_user_id, changed_by_system
+             FROM agent_skill_change_history ORDER BY agent_skill_id, id`,
+        ),
+      ).toEqual([
+        {
+          agent_skill_id: skillA,
+          action: "created",
+          changed_by_user_id: null,
+          changed_by_system: false,
+        },
+        // Clearing the owner is recorded in both organizations.
+        ...[skillA, skillB].map((id) => ({
+          agent_skill_id: id,
+          action: "updated",
+          changed_by_user_id: null,
+          changed_by_system: true,
+        })),
+      ]);
     });
   });
 

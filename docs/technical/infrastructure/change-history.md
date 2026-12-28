@@ -46,6 +46,12 @@ For a system change, pass `undefined` as the actor of `recordUpdateChanges`. The
 
 The other helpers throw. When they run on the change's transaction and the caller does not catch the error, the change rolls back. A caller can make a write best effort by catching the error, inside `runInSavepoint` if it is on a transaction, as policy deletion does. Put only the history write in that savepoint: hooks the change itself registered, such as automations, still run after the commit if the change is rolled back with it.
 
+## Removing a user
+
+Removing a user from an organization, or deleting their account, clears them from the records they own, review, approve or are a team member of. `clearOrganizationReferencesToUser` in `Servers/utils/user.utils.ts` records each cleared field as a system change on use cases, vendors, risks, vendor risks, agent skills and incidents. It writes before the membership is deleted, so the history names the user. The write is best effort: a failure is logged and the user is still removed. Nothing is written when the whole organization is deleted.
+
+To record another cleared column, set `entityType` on its table in `usersFK`; the field must be in that type's `fieldsToTrack`.
+
 ## Audit ledger
 
 The helpers in `changeHistory.base.utils.ts` also append each entry to the audit ledger. The ledger is append-only, so the append waits for the commit (`transaction.afterCommit`).

@@ -12,6 +12,8 @@ import {
   createTestProjectFramework,
   createTestRisk,
   createTestTask,
+  createTestVendor,
+  createTestVendorRisk,
   linkRiskToProject,
 } from "../factories";
 import { writeToolExecutors } from "../../advisor/confirmation/createWriteTool";
@@ -53,6 +55,7 @@ import { appendToAuditLedger } from "../../utils/auditLedger.utils";
 import { ensureEuAiActOrganizationFrameworkQuery } from "../../utils/euAiActOrganization.utils";
 import { deletePolicyByIdQuery } from "../../utils/policyManager.utils";
 import { deleteProjectWithSideEffects } from "../../utils/projectDeletion.utils";
+import { deleteUserAccountQuery, removeUserFromOrganizationQuery } from "../../utils/user.utils";
 
 /** Writes that used to leave no change history: each one names who asked for it. */
 
@@ -1595,6 +1598,285 @@ describe("change history gaps", () => {
       expect(await historyOf("policy_change_history", "policy_id", policy.id)).toEqual([
         expect.objectContaining(deletion),
       ]);
+    });
+  });
+
+  describe("what removing a user clears", () => {
+    interface Records {
+      useCase: number;
+      vendor: number;
+      risk: number;
+      vendorRisk: number;
+      skill: number;
+    }
+
+    /** Runs one INSERT or UPDATE that returns an id. */
+    const idOf = async (sql: string, replacements: Record<string, unknown>): Promise<number> => {
+      const [row] = await sequelize.query<{ id: number }>(sql, {
+        replacements,
+        type: QueryTypes.SELECT,
+      });
+      return row.id;
+    };
+
+    const named = async (org: number, name: string): Promise<number> => {
+      seeded += 1;
+      const id = await createTestUser(
+        org,
+        EDITOR_ROLE,
+        `removal-${Date.now()}-${seeded}@test.com`,
+        "Pw1!x",
+      );
+      return idOf(`UPDATE users SET name = :name, surname = 'Doe' WHERE id = :id RETURNING id`, {
+        id,
+        name,
+      });
+    };
+
+    const join = (org: number, userId: number) =>
+      sequelize.query(
+        `INSERT INTO organization_members (organization_id, user_id, role_id)
+         VALUES (:org, :userId, ${EDITOR_ROLE})`,
+        { replacements: { org, userId } },
+      );
+
+    const addMembers = async (org: number, useCaseId: number, ...userIds: number[]) => {
+      for (const userId of userIds) {
+        await sequelize.query(
+          `INSERT INTO projects_members (organization_id, project_id, user_id)
+           VALUES (:org, :useCaseId, :userId)`,
+          { replacements: { org, useCaseId, userId } },
+        );
+      }
+    };
+
+    /** One record of each kind, with the user in every column that is cleared. */
+    const recordsOf = async (org: number, userId: number): Promise<Records> => {
+      const useCase = await createTestProject(org, userId);
+      const vendor = await createTestVendor(org);
+      const risk = await createTestRisk(org, { risk_owner: userId });
+      await sequelize.query(`UPDATE projects SET last_updated_by = :userId WHERE id = :useCase`, {
+        replacements: { userId, useCase },
+      });
+      await sequelize.query(
+        `UPDATE vendors SET assignee = :userId, reviewer = :userId WHERE id = :vendor`,
+        { replacements: { userId, vendor } },
+      );
+      await sequelize.query(`UPDATE risks SET risk_approval = :userId WHERE id = :risk`, {
+        replacements: { userId, risk },
+      });
+      return {
+        useCase,
+        vendor,
+        risk,
+        vendorRisk: await createTestVendorRisk(org, { vendor_id: vendor, action_owner: userId }),
+        skill: await idOf(
+          `INSERT INTO agent_skills (organization_id, name, owner_id, created_by)
+           VALUES (:org, 'Skill', :userId, :userId) RETURNING id`,
+          { org, userId },
+        ),
+      };
+    };
+
+    const historyOfRecords = async (records: Records) => ({
+      useCase: await historyOf("use_case_change_history", "use_case_id", records.useCase),
+      vendor: await historyOf("vendor_change_history", "vendor_id", records.vendor),
+      risk: await historyOf("project_risk_change_history", "project_risk_id", records.risk),
+      vendorRisk: await historyOf(
+        "vendor_risk_change_history",
+        "vendor_risk_id",
+        records.vendorRisk,
+      ),
+      skill: await historyOf("agent_skill_change_history", "agent_skill_id", records.skill),
+    });
+
+    const NOTHING = { useCase: [], vendor: [], risk: [], vendorRisk: [], skill: [] };
+
+    const cleared = (field: string, oldValue: string, newValue = "-"): HistoryRow => ({
+      action: "updated",
+      field_name: field,
+      old_value: oldValue,
+      new_value: newValue,
+      changed_by_user_id: null,
+      changed_by_system: true,
+    });
+
+    /** One row per cleared field and none for the audit columns. */
+    const allCleared = (name: string) => ({
+      useCase: [cleared("Owner", name)],
+      vendor: [cleared("Assignee", name), cleared("Reviewer", name)],
+      risk: [cleared("Risk owner", name), cleared("Risk approver", name)],
+      vendorRisk: [cleared("Action owner", name)],
+      skill: [cleared("Owner", name)],
+    });
+
+    const remove = (userId: number, org: number, options = {}) =>
+      sequelize.transaction((transaction) =>
+        removeUserFromOrganizationQuery(userId, org, transaction, options),
+      );
+
+    const ownerOf = async (useCaseId: number) => {
+      const [row] = await sequelize.query<{ owner: number | null }>(
+        `SELECT owner FROM projects WHERE id = :useCaseId`,
+        { replacements: { useCaseId }, type: QueryTypes.SELECT },
+      );
+      return row.owner;
+    };
+
+    it("records each cleared field as the system's when a member is removed", async () => {
+      const org = await seed();
+      const user = await named(org.orgId, "Ada");
+      const records = await recordsOf(org.orgId, user);
+
+      expect(await remove(user, org.orgId)).toEqual({ removed: true, accountDeleted: true });
+
+      expect(await historyOfRecords(records)).toEqual(allCleared("Ada Doe"));
+    });
+
+    it("records nothing for records the user only created, uploaded or last updated", async () => {
+      const org = await seed();
+      const user = await named(org.orgId, "Ada");
+      const useCaseId = await createTestProject(org.orgId, org.requester);
+      await sequelize.query(`UPDATE projects SET last_updated_by = :user WHERE id = :useCaseId`, {
+        replacements: { user, useCaseId },
+      });
+      const skillId = await idOf(
+        `INSERT INTO agent_skills (organization_id, name, owner_id, created_by)
+         VALUES (:org, 'Skill', :owner, :user) RETURNING id`,
+        { org: org.orgId, owner: org.requester, user },
+      );
+      const fileId = await idOf(
+        `INSERT INTO files (organization_id, filename, content, type, uploaded_by, uploaded_time)
+         VALUES (:org, 'a.txt', '', 'text/plain', :user, NOW()) RETURNING id`,
+        { org: org.orgId, user },
+      );
+
+      await remove(user, org.orgId);
+
+      expect(await historyOf("use_case_change_history", "use_case_id", useCaseId)).toEqual([]);
+      expect(await historyOf("agent_skill_change_history", "agent_skill_id", skillId)).toEqual([]);
+      expect(await historyOf("file_change_history", "file_id", fileId)).toEqual([]);
+    });
+
+    it("records the team before and after, and the owner too when the user is both", async () => {
+      const org = await seed();
+      const first = await named(org.orgId, "Bea");
+      const user = await named(org.orgId, "Ada");
+      const last = await named(org.orgId, "Cem");
+      const owned = await createTestProject(org.orgId, user);
+      const alone = await createTestProject(org.orgId, org.requester);
+      const untouched = await createTestProject(org.orgId, org.requester);
+      await addMembers(org.orgId, owned, last, user, first);
+      await addMembers(org.orgId, alone, user);
+      await addMembers(org.orgId, untouched, first);
+
+      await remove(user, org.orgId);
+
+      const useCase = (id: number) => historyOf("use_case_change_history", "use_case_id", id);
+      expect(await useCase(owned)).toEqual([
+        cleared("Owner", "Ada Doe"),
+        cleared("Team members", "Bea Doe, Ada Doe, Cem Doe", "Bea Doe, Cem Doe"),
+      ]);
+      expect(await useCase(alone)).toEqual([cleared("Team members", "Ada Doe")]);
+      expect(await useCase(untouched)).toEqual([]);
+    });
+
+    it("changes and records nothing in another organization the user belongs to", async () => {
+      const org = await seed();
+      const other = await seed();
+      const user = await named(org.orgId, "Ada");
+      await join(other.orgId, user);
+      const here = await recordsOf(org.orgId, user);
+      const there = await recordsOf(other.orgId, user);
+      await addMembers(other.orgId, there.useCase, user);
+
+      expect(await remove(user, org.orgId)).toEqual({ removed: true, accountDeleted: false });
+
+      expect(await historyOfRecords(here)).toEqual(allCleared("Ada Doe"));
+      expect(await historyOfRecords(there)).toEqual(NOTHING);
+      expect(await ownerOf(there.useCase)).toBe(user);
+      const members = await sequelize.query(
+        `SELECT user_id FROM projects_members WHERE project_id = :id`,
+        { replacements: { id: there.useCase }, type: QueryTypes.SELECT },
+      );
+      expect(members).toEqual([{ user_id: user }]);
+    });
+
+    it("records every organization's cleared fields when the account is deleted", async () => {
+      const org = await seed();
+      const other = await seed();
+      const user = await named(org.orgId, "Ada");
+      await join(other.orgId, user);
+      const here = await recordsOf(org.orgId, user);
+      const there = await recordsOf(other.orgId, user);
+      await addMembers(other.orgId, there.useCase, user, other.requester);
+      await idOf(`UPDATE users SET name = 'Eva', surname = 'Doe' WHERE id = :id RETURNING id`, {
+        id: other.requester,
+      });
+
+      expect(
+        await sequelize.transaction((transaction) => deleteUserAccountQuery(user, transaction)),
+      ).toBe(true);
+
+      expect(await historyOfRecords(here)).toEqual(allCleared("Ada Doe"));
+      const expected = allCleared("Ada Doe");
+      expected.useCase.push(cleared("Team members", "Eva Doe, Ada Doe", "Eva Doe"));
+      expect(await historyOfRecords(there)).toEqual(expected);
+    });
+
+    it("records nothing when the whole organization is deleted", async () => {
+      const org = await seed();
+      const user = await named(org.orgId, "Ada");
+      const records = await recordsOf(org.orgId, user);
+      await addMembers(org.orgId, records.useCase, user);
+
+      await remove(user, org.orgId, { organizationDeleted: true });
+
+      expect(await ownerOf(records.useCase)).toBeNull();
+      expect(await historyOfRecords(records)).toEqual(NOTHING);
+    });
+
+    it("removes the user, and records the rest, when one history cannot be written", async () => {
+      const org = await seed();
+      const user = await named(org.orgId, "Ada");
+      const records = await recordsOf(org.orgId, user);
+      await addMembers(org.orgId, records.useCase, user);
+
+      const restore = failHistoryInsert("use_case_change_history");
+      try {
+        expect(await remove(user, org.orgId)).toEqual({ removed: true, accountDeleted: true });
+      } finally {
+        restore();
+      }
+
+      expect(await ownerOf(records.useCase)).toBeNull();
+      expect(await historyOfRecords(records)).toEqual({ ...allCleared("Ada Doe"), useCase: [] });
+    });
+
+    it("runs the same number of statements for 2 records of each kind as for 12", async () => {
+      const statements = async (count: number) => {
+        const org = await seed();
+        const user = await named(org.orgId, "Ada");
+        for (let i = 0; i < count; i += 1) {
+          const { useCase } = await recordsOf(org.orgId, user);
+          // A different team on each use case.
+          await addMembers(org.orgId, useCase, user, await named(org.orgId, `Member${i}`));
+        }
+        const spy = jest.spyOn(sequelize, "query");
+        try {
+          // Counted before the commit, so without the audit ledger's work.
+          return await sequelize.transaction(async (transaction) => {
+            spy.mockClear();
+            await removeUserFromOrganizationQuery(user, org.orgId, transaction);
+            return spy.mock.calls.length;
+          });
+        } finally {
+          spy.mockRestore();
+        }
+      };
+      const few = await statements(2);
+      expect(few).toBeGreaterThan(0);
+      expect(await statements(12)).toBe(few);
     });
   });
 });
