@@ -294,7 +294,7 @@ describe("removing ISO 27001", () => {
     const unlinked = await file("Main clauses group");
 
     await sequelize.transaction(async (transaction) => {
-      await deleteFrameworkFromProjectQuery(3, projectId, owner.orgId, transaction);
+      await deleteFrameworkFromProjectQuery(3, projectId, owner.orgId, transaction, owner.userId);
     });
 
     const left = (

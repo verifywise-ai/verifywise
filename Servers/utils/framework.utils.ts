@@ -16,6 +16,11 @@ import {
   assertEuAiActOrganizationRemovableQuery,
   ensureEuAiActOrganizationFrameworkQuery,
 } from "./euAiActOrganization.utils";
+import { outermostTransaction } from "./transaction.utils";
+import {
+  lockUseCaseFrameworks,
+  recordUseCaseFrameworksChanged,
+} from "./useCaseFrameworkHistory.utils";
 
 /** Response keys the four core frameworks have always been reported under. */
 const CORE_FRAMEWORK_RESULT_KEYS: Record<number, string> = {
@@ -76,6 +81,8 @@ export const buildProjectFrameworkQuery = async (
   transaction: Transaction,
   /** Who enabled the framework; null for automatic approval. */
   actorUserId: number | null,
+  /** Runs once the framework is built, before EU AI Act (organization) is attached. */
+  onBuilt?: () => Promise<void>,
 ): Promise<object> => {
   const build = FRAMEWORK_BUILDERS.get(frameworkId);
   if (typeof build !== "function") {
@@ -84,6 +91,7 @@ export const buildProjectFrameworkQuery = async (
     });
   }
   const built = await build(projectId, enableAiDataInsertion, organizationId, transaction);
+  await onBuilt?.();
   if (frameworkId !== EU_AI_ACT_FRAMEWORK_ID) return built;
   const organizationFrameworkAdded = await ensureEuAiActOrganizationFrameworkQuery(
     projectId,
@@ -236,12 +244,17 @@ export const canAddFrameworkToProjectQuery = async (
   return true; // Framework can be added
 };
 
+/**
+ * Adds a framework to a use case and records it in the use case's history,
+ * unless `recordHistory` is false: for a caller that writes its own entry.
+ */
 export const addFrameworkToProjectQuery = async (
   frameworkId: number,
   projectId: number,
   organizationId: number,
   transaction: Transaction,
   actorUserId: number | null,
+  recordHistory = true,
 ): Promise<false | { organization_framework_added: boolean }> => {
   if (frameworkId === EU_AI_ACT_ORGANIZATION_FRAMEWORK_ID) {
     throw new ValidationException(
@@ -252,6 +265,7 @@ export const addFrameworkToProjectQuery = async (
     );
   }
 
+  await lockUseCaseFrameworks(projectId, transaction);
   const canAdd = await canAddFrameworkToProjectQuery(
     frameworkId,
     projectId,
@@ -280,6 +294,11 @@ export const addFrameworkToProjectQuery = async (
     return false;
   }
 
+  // Attaching EU AI Act (organization) registers hooks on the outermost
+  // transaction, which stay when a caller rolls back only its savepoint. So
+  // this entry, which can fail, is written before that, and its ledger append
+  // is registered after, when nothing can fail any more.
+  const ledgerAppends: Array<() => void> = [];
   const built = await buildProjectFrameworkQuery(
     frameworkId,
     projectId,
@@ -287,7 +306,18 @@ export const addFrameworkToProjectQuery = async (
     organizationId,
     transaction,
     actorUserId,
+    async () => {
+      if (!recordHistory) return;
+      await recordUseCaseFrameworksChanged(
+        { projectId, added: [frameworkId], actorUserId, organizationId },
+        transaction,
+        (append) => ledgerAppends.push(append),
+      );
+    },
   );
+  for (const append of ledgerAppends) {
+    outermostTransaction(transaction).afterCommit(() => append());
+  }
   return {
     organization_framework_added:
       (built as { organization_framework_added?: boolean }).organization_framework_added === true,
@@ -373,7 +403,10 @@ export const deleteFrameworkFromProjectQuery = async (
   projectId: number,
   organizationId: number,
   transaction: Transaction,
+  /** Who removed the framework; null for the system. */
+  actorUserId: number | null,
 ): Promise<boolean> => {
+  await lockUseCaseFrameworks(projectId, transaction);
   const canRemove = await canRemoveFrameworkFromProjectQuery(
     frameworkId,
     projectId,
@@ -404,5 +437,12 @@ export const deleteFrameworkFromProjectQuery = async (
   if (!frameworkDeletionFunction) {
     return false;
   }
-  return await frameworkDeletionFunction(projectId, organizationId, transaction);
+  const deleted = await frameworkDeletionFunction(projectId, organizationId, transaction);
+  // False means it was not fully removed, and the caller rolls back.
+  if (!deleted) return false;
+  await recordUseCaseFrameworksChanged(
+    { projectId, removed: [frameworkId], actorUserId, organizationId },
+    transaction,
+  );
+  return true;
 };

@@ -52,11 +52,15 @@ Removing a user from an organization, or deleting their account, clears them fro
 
 To record another cleared column, set `entityType` on its table in `usersFK`; the field must be in that type's `fieldsToTrack`.
 
+## Frameworks of a use case
+
+Adding or removing a framework of an existing use case writes one "Frameworks" entry with the list before and after, through `recordUseCaseFrameworksChanged` in `Servers/utils/useCaseFrameworkHistory.utils.ts`. An approval that adds several frameworks writes one entry. Call `lockUseCaseFrameworks` before the change, and record after it. A use case template push writes its own entry per framework and passes `recordHistory: false`.
+
 ## Audit ledger
 
 The helpers in `changeHistory.base.utils.ts` also append each entry to the audit ledger. The ledger is append-only, so the append waits for the commit (`transaction.afterCommit`).
 
-- A nested Sequelize transaction runs its `afterCommit` hooks when it is committed, before the outer transaction commits. Inside one, pass the outermost transaction (follow `transaction.parent`), as `euAiActOrganization.utils.ts` does.
+- A nested Sequelize transaction runs its `afterCommit` hooks when it is committed, before the outer transaction commits. Inside one, pass `outermostTransaction(transaction)` from `Servers/utils/transaction.utils.ts`, as `euAiActOrganization.utils.ts` does, and record as the last step.
 - A rollback to a savepoint does not remove a hook that is already registered. On a transaction, the helpers register their appends only after every row of the call is written, so a call that fails partway leaves no ledger entry.
 
 ## What is not recorded

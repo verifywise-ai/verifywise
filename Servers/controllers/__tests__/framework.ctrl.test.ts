@@ -242,7 +242,7 @@ describe("addFrameworkToProject", () => {
 
     expect(mockHasPending).toHaveBeenCalledWith(2, "use_case", 1, transaction);
     expect(mockFrameworkModel.findByIdWithValidation).toHaveBeenCalledWith(1);
-    expect(mockAdd).toHaveBeenCalledWith(1, 2, 1, transaction, 1);
+    expect(mockAdd).toHaveBeenCalledWith(1, 2, 1, transaction, 1, true);
     expect(transaction.commit).toHaveBeenCalled();
     expect(transaction.rollback).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
@@ -343,7 +343,7 @@ describe("addFrameworkToProject", () => {
 
     expect(mockHasPending).toHaveBeenCalledWith(2, "use_case", 1, transaction);
     expect(mockFrameworkModel.findByIdWithValidation).toHaveBeenCalledWith(1);
-    expect(mockAdd).toHaveBeenCalledWith(1, 2, 1, transaction, 1);
+    expect(mockAdd).toHaveBeenCalledWith(1, 2, 1, transaction, 1, true);
     expect(transaction.rollback).toHaveBeenCalled();
     expect(transaction.commit).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(500);
@@ -380,7 +380,7 @@ describe("deleteFrameworkFromProject", () => {
 
     expect(mockHasPending).toHaveBeenCalledWith(2, "use_case", 1);
     expect(mockFrameworkModel.findByIdWithValidation).toHaveBeenCalledWith(1);
-    expect(mockDelete).toHaveBeenCalledWith(1, 2, 1, transaction);
+    expect(mockDelete).toHaveBeenCalledWith(1, 2, 1, transaction, 1);
     expect(transaction.commit).toHaveBeenCalled();
     expect(transaction.rollback).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
@@ -447,7 +447,7 @@ describe("deleteFrameworkFromProject", () => {
 
     expect(mockHasPending).toHaveBeenCalledWith(2, "use_case", 1);
     expect(mockFrameworkModel.findByIdWithValidation).toHaveBeenCalledWith(1);
-    expect(mockDelete).toHaveBeenCalledWith(1, 2, 1, transaction);
+    expect(mockDelete).toHaveBeenCalledWith(1, 2, 1, transaction, 1);
     expect(transaction.rollback).toHaveBeenCalled();
     expect(transaction.commit).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(500);

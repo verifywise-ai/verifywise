@@ -53,6 +53,15 @@ import { registerSyncProvider } from "../../extensions/sync-engine/registry";
 import { insertClassificationRunQuery } from "../../utils/euAiActClassification.utils";
 import { appendToAuditLedger } from "../../utils/auditLedger.utils";
 import { ensureEuAiActOrganizationFrameworkQuery } from "../../utils/euAiActOrganization.utils";
+import {
+  addFrameworkToProjectQuery,
+  deleteFrameworkFromProjectQuery,
+} from "../../utils/framework.utils";
+import {
+  createPendingFrameworksForApprovedUseCase,
+  tryAutoApproveRequestQuery,
+} from "../../utils/approvalRequest.utils";
+import { addFrameworkToUseCase } from "../../services/useCaseFramework.service";
 import { deletePolicyByIdQuery } from "../../utils/policyManager.utils";
 import { deleteProjectWithSideEffects } from "../../utils/projectDeletion.utils";
 import { deleteUserAccountQuery, removeUserFromOrganizationQuery } from "../../utils/user.utils";
@@ -1497,6 +1506,33 @@ describe("change history gaps", () => {
         ]);
       });
 
+      it("records the organization's default frameworks under the approver", async () => {
+        await sequelize.query(
+          `INSERT INTO use_case_org_settings (organization_id, default_framework_ids)
+           VALUES (:orgId, '{1}')`,
+          { replacements: { orgId } },
+        );
+        try {
+          const rows = await useCase(await approveSubmission(false));
+          expect(rows.filter((row) => row.field_name === "Frameworks")).toEqual([
+            expect.objectContaining({
+              action: "updated",
+              old_value: "-",
+              new_value: "EU AI Act",
+              changed_by_user_id: approver,
+              changed_by_system: false,
+            }),
+          ]);
+        } finally {
+          await sequelize.query(
+            `DELETE FROM use_case_org_settings WHERE organization_id = :orgId`,
+            {
+              replacements: { orgId },
+            },
+          );
+        }
+      });
+
       it("records the level the approver confirmed when no classification ran", async () => {
         const rows = await useCase(
           await approveSubmission(false, {
@@ -1598,6 +1634,314 @@ describe("change history gaps", () => {
       expect(await historyOf("policy_change_history", "policy_id", policy.id)).toEqual([
         expect.objectContaining(deletion),
       ]);
+    });
+  });
+
+  describe("frameworks added to and removed from a use case", () => {
+    const EU = 1;
+    const ISO_42001 = 2;
+    const ISO_27001 = 3;
+    const NIST = 4;
+    const EU_ORGANIZATION = 29;
+    let org: Awaited<ReturnType<typeof seed>>;
+    let names: Map<number, string>;
+
+    beforeAll(async () => {
+      const rows = await sequelize.query<{ id: number; name: string }>(
+        `SELECT id, name FROM frameworks`,
+        { type: QueryTypes.SELECT },
+      );
+      names = new Map(rows.map((row) => [row.id, row.name]));
+    });
+
+    beforeEach(async () => {
+      org = await seed();
+    });
+
+    const list = (...ids: number[]) => ids.map((id) => names.get(id)).join(", ") || "-";
+    const frameworkRows = async (id: number) =>
+      (await historyOf("use_case_change_history", "use_case_id", id)).filter(
+        (row) => row.field_name === "Frameworks",
+      );
+    const change = (before: string, after: string, actor: number | null) => ({
+      action: "updated",
+      field_name: "Frameworks",
+      old_value: before,
+      new_value: after,
+      changed_by_user_id: actor,
+      changed_by_system: actor === null,
+    });
+    const attached = async (id: number) =>
+      (
+        await sequelize.query<{ framework_id: number }>(
+          `SELECT framework_id FROM projects_frameworks WHERE project_id = :id ORDER BY framework_id`,
+          { replacements: { id }, type: QueryTypes.SELECT },
+        )
+      ).map((row) => row.framework_id);
+    /** ISO 42001, ISO 27001 and NIST AI RMF go only on an organizational project. */
+    const newProject = async (organizational = false): Promise<number> => {
+      const id = await createTestProject(org.orgId, org.requester);
+      if (organizational) {
+        await sequelize.query(`UPDATE projects SET is_organizational = true WHERE id = :id`, {
+          replacements: { id },
+        });
+      }
+      return id;
+    };
+    /** The id of a second framework a use case can take, after the EU AI Act. */
+    const secondUseCaseFramework = async (): Promise<number> => {
+      const [{ id }] = await sequelize.query<{ id: number }>(
+        `SELECT id FROM frameworks WHERE is_organizational = false AND id > 4 ORDER BY id LIMIT 1`,
+        { type: QueryTypes.SELECT },
+      );
+      return id;
+    };
+    const add = (frameworkId: number, projectId: number) =>
+      sequelize.transaction((transaction) =>
+        addFrameworkToUseCase(
+          { frameworkId, projectId, organizationId: org.orgId, userId: org.requester },
+          transaction,
+        ),
+      );
+    const remove = (frameworkId: number, projectId: number, actor: number | null) =>
+      sequelize.transaction((transaction) =>
+        deleteFrameworkFromProjectQuery(frameworkId, projectId, org.orgId, transaction, actor),
+      );
+    const setPending = (projectId: number, frameworkIds: number[]) =>
+      sequelize.query(
+        `UPDATE projects SET pending_frameworks = CAST(:pending AS jsonb),
+                ai_risk_classification = 'Minimal risk'
+          WHERE id = :projectId`,
+        { replacements: { projectId, pending: JSON.stringify(frameworkIds) } },
+      );
+
+    it("records each framework added on the screen under the user, and none added twice", async () => {
+      const id = await newProject();
+      const second = await secondUseCaseFramework();
+      expect(await add(EU, id)).toMatchObject({ added: true });
+      expect(await add(second, id)).toMatchObject({ added: true });
+      expect(await add(second, id)).toMatchObject({ added: false });
+      expect(await frameworkRows(id)).toEqual([
+        change("-", list(EU), org.requester),
+        change(list(EU), list(EU, second), org.requester),
+      ]);
+    });
+
+    it("records a removed framework under the user, and as the system's without one", async () => {
+      const id = await newProject(true);
+      await add(ISO_27001, id);
+      await add(NIST, id);
+      expect(await remove(ISO_27001, id, org.requester)).toBe(true);
+      expect(await remove(NIST, id, null)).toBe(true);
+      expect(await remove(NIST, id, null)).toBe(false);
+      expect((await frameworkRows(id)).slice(2)).toEqual([
+        change(list(ISO_27001, NIST), list(NIST), org.requester),
+        change(list(NIST), "-", null),
+      ]);
+    });
+
+    it("records two changes made at the same time one after the other", async () => {
+      const id = await newProject(true);
+      await add(NIST, id);
+      const results = await Promise.all([
+        add(ISO_42001, id),
+        add(ISO_27001, id),
+        remove(NIST, id, org.requester),
+        remove(NIST, id, org.requester),
+      ]);
+      expect(results.filter((result) => result === true)).toHaveLength(1);
+      const rows = await frameworkRows(id);
+      expect(rows).toHaveLength(4);
+      rows.slice(1).forEach((row, i) => expect(row.old_value).toBe(rows[i].new_value));
+      expect(rows[3].new_value).toBe(list(ISO_42001, ISO_27001));
+    });
+
+    it("records the frameworks one approval adds in one entry under the approver", async () => {
+      const id = await newProject();
+      const second = await secondUseCaseFramework();
+      await setPending(id, [second, EU]);
+      const approve = () =>
+        sequelize.transaction((transaction) =>
+          createPendingFrameworksForApprovedUseCase(id, org.orgId, transaction, org.approver),
+        );
+      await approve();
+      await approve();
+      expect(await frameworkRows(id)).toEqual([change("-", list(EU, second), org.approver)]);
+
+      // One already there is not named as added, and alone it records nothing.
+      await setPending(id, [EU]);
+      await approve();
+      expect(await frameworkRows(id)).toHaveLength(1);
+    });
+
+    it("records the frameworks an automatic approval adds as the system's", async () => {
+      const id = await newProject();
+      await setPending(id, [EU]);
+      const [workflow] = await sequelize.query<{ id: number }>(
+        `INSERT INTO approval_workflows (organization_id, workflow_title, entity_type, created_by)
+         VALUES (:orgId, 'Sign-off', 'use_case', :userId) RETURNING id`,
+        {
+          replacements: { orgId: org.orgId, userId: org.requester },
+          type: QueryTypes.SELECT,
+        },
+      );
+      const [request] = await sequelize.query<{ id: number }>(
+        `INSERT INTO approval_requests
+           (organization_id, request_name, workflow_id, entity_id, entity_type, status, requested_by)
+         VALUES (:orgId, 'Request', :workflowId, :id, 'use_case', 'Pending', :userId) RETURNING id`,
+        {
+          replacements: {
+            orgId: org.orgId,
+            workflowId: workflow.id,
+            id,
+            userId: org.requester,
+          },
+          type: QueryTypes.SELECT,
+        },
+      );
+      const result = await sequelize.transaction((transaction) =>
+        tryAutoApproveRequestQuery(
+          request.id,
+          { auto_approve_max_risk: "Minimal risk" } as any,
+          "use_case",
+          id,
+          org.orgId,
+          transaction,
+        ),
+      );
+      expect(result.autoApproved).toBe(true);
+      expect(await frameworkRows(id)).toEqual([change("-", list(EU), null)]);
+    });
+
+    it("records EU AI Act (organization) on an organizational project that exists", async () => {
+      const organizational = await newProject(true);
+      await createTestProjectFramework(org.orgId, organizational, NIST);
+      await add(EU, await newProject());
+      await add(EU, await newProject());
+      expect(await frameworkRows(organizational)).toEqual([
+        change(list(NIST), list(NIST, EU_ORGANIZATION), org.requester),
+      ]);
+    });
+
+    it("records only the creation of an organizational project the add creates", async () => {
+      await add(EU, await newProject());
+      const [{ id }] = await sequelize.query<{ id: number }>(
+        `SELECT id FROM projects WHERE organization_id = :orgId AND is_organizational = true`,
+        { replacements: { orgId: org.orgId }, type: QueryTypes.SELECT },
+      );
+      expect(await attached(id)).toEqual([EU_ORGANIZATION]);
+      const rows = await historyOf("use_case_change_history", "use_case_id", id);
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.every((row) => row.action === "created")).toBe(true);
+    });
+
+    it("keeps the framework off when its history cannot be written", async () => {
+      const id = await newProject();
+      const restore = failHistoryInsert("use_case_change_history");
+      try {
+        await expect(add(EU, id)).rejects.toThrow();
+      } finally {
+        restore();
+      }
+      expect(await attached(id)).toEqual([]);
+    });
+
+    describe("in the audit ledger", () => {
+      useRealLedger();
+
+      const ledger = async (id: number) =>
+        (await ledgerOf(org.orgId, "use_case", id)).filter((e) => e.field_name === "Frameworks");
+
+      /** Adds default frameworks as an intake approval does, each in its own savepoint. */
+      const addDefaults = async (id: number, end: "commit" | "rollback", ids: number[]) => {
+        const outer = await sequelize.transaction();
+        for (const frameworkId of ids) {
+          const savepoint = await sequelize.transaction({ transaction: outer });
+          await addFrameworkToProjectQuery(frameworkId, id, org.orgId, savepoint, org.approver);
+          await savepoint.commit();
+        }
+        await outer[end]();
+      };
+
+      it("records default frameworks once each, once the outer transaction commits", async () => {
+        const id = await newProject();
+        const second = await secondUseCaseFramework();
+        await addDefaults(id, "commit", [EU, second]);
+        expect(await frameworkRows(id)).toEqual([
+          change("-", list(EU), org.approver),
+          change(list(EU), list(EU, second), org.approver),
+        ]);
+        expect(await ledger(id)).toHaveLength(2);
+      });
+
+      it("records nothing when the outer transaction rolls back", async () => {
+        const id = await newProject();
+        await addDefaults(id, "rollback", [EU]);
+        expect(await frameworkRows(id)).toEqual([]);
+        expect(append).not.toHaveBeenCalled();
+      });
+
+      it.each([1, 2])(
+        "records nothing when history write %i fails and only the savepoint rolls back",
+        async (failing) => {
+          const organizational = await newProject(true);
+          const id = await newProject();
+          const query = sequelize.query.bind(sequelize) as (...args: any[]) => Promise<any>;
+          let writes = 0;
+          const spy = jest
+            .spyOn(sequelize, "query")
+            .mockImplementation(((sql: any, options: any) =>
+              /INSERT INTO "?use_case_change_history/.test(String(sql)) && ++writes === failing
+                ? query("SELECT 1 / 0", { transaction: options.transaction })
+                : query(sql, options)) as any);
+          const outer = await sequelize.transaction();
+          try {
+            const savepoint = await sequelize.transaction({ transaction: outer });
+            await expect(
+              addFrameworkToProjectQuery(EU, id, org.orgId, savepoint, org.approver),
+            ).rejects.toThrow();
+            await savepoint.rollback();
+          } finally {
+            spy.mockRestore();
+            await outer.commit();
+          }
+          expect(await attached(id)).toEqual([]);
+          expect(await attached(organizational)).toEqual([]);
+          expect(await frameworkRows(id)).toEqual([]);
+          expect(await frameworkRows(organizational)).toEqual([]);
+          expect(append).not.toHaveBeenCalled();
+        },
+      );
+
+      it("records nothing when a removal fails partway or is refused", async () => {
+        const organizational = await newProject(true);
+        const id = await newProject();
+        await add(EU, id);
+        const before = append.mock.calls.length;
+        const rowsBefore = await frameworkRows(organizational);
+
+        // Refused: a use case still has the EU AI Act.
+        await expect(remove(EU_ORGANIZATION, organizational, org.requester)).rejects.toThrow();
+
+        // Fails after the assessments and controls are deleted.
+        const query = sequelize.query.bind(sequelize) as (...args: any[]) => Promise<any>;
+        const spy = jest
+          .spyOn(sequelize, "query")
+          .mockImplementation(((sql: any, options: any) =>
+            /DELETE FROM projects_frameworks/.test(String(sql))
+              ? query("SELECT 1 / 0", { transaction: options.transaction })
+              : query(sql, options)) as any);
+        try {
+          await expect(remove(EU, id, org.requester)).rejects.toThrow();
+        } finally {
+          spy.mockRestore();
+        }
+
+        expect(await attached(id)).toEqual([EU]);
+        expect(await frameworkRows(id)).toEqual([change("-", list(EU), org.requester)]);
+        expect(await frameworkRows(organizational)).toEqual(rowsBefore);
+        expect(append).toHaveBeenCalledTimes(before);
+      });
     });
   });
 

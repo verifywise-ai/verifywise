@@ -2,6 +2,10 @@ import { QueryTypes, Transaction } from "sequelize";
 import { releaseUseCaseFromReview } from "./lifecycle.utils";
 import { latestApprovalStatusSql } from "./approvalState.utils";
 import { buildProjectFrameworkQuery, hasFrameworkBuilder } from "./framework.utils";
+import {
+  lockUseCaseFrameworks,
+  recordUseCaseFrameworksChanged,
+} from "./useCaseFrameworkHistory.utils";
 import { sequelize } from "../database/db";
 import { ApprovalRequestModel } from "../domain.layer/models/approvalWorkflow/approvalRequest.model";
 import { ApprovalRequestStepModel } from "../domain.layer/models/approvalWorkflow/approvalRequestStep.model";
@@ -228,6 +232,9 @@ export const createPendingFrameworksForApprovedUseCase = async (
   const pendingFrameworks = (projectData as any).pending_frameworks as number[];
   const enableAiDataInsertion = (projectData as any).enable_ai_data_insertion || false;
 
+  await lockUseCaseFrameworks(entityId, transaction);
+  const added: number[] = [];
+
   // Create frameworks. Core and bundled frameworks are built alike, the way
   // creation without a workflow builds them.
   for (const frameworkId of pendingFrameworks) {
@@ -271,6 +278,7 @@ export const createPendingFrameworksForApprovedUseCase = async (
       transaction,
       changedBy,
     );
+    added.push(frameworkId);
   }
 
   // Clear pending frameworks after creation
@@ -283,6 +291,14 @@ export const createPendingFrameworksForApprovedUseCase = async (
       transaction,
     },
   );
+
+  // One entry for everything this approval added.
+  if (added.length > 0) {
+    await recordUseCaseFrameworksChanged(
+      { projectId: entityId, added, actorUserId: changedBy, organizationId },
+      transaction,
+    );
+  }
 };
 
 /**

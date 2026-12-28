@@ -282,7 +282,8 @@ async function applyToUseCase(
   const frameworkNames = new Map(template.frameworks.map((f) => [f.id, f.name]));
   for (const frameworkId of frameworkIds) {
     const outcome = await addFrameworkToUseCase(
-      { frameworkId, projectId: useCase.id, organizationId, userId },
+      // Recorded below, with the template's name.
+      { frameworkId, projectId: useCase.id, organizationId, userId, recordHistory: false },
       tx,
     );
     if (!outcome.added) {

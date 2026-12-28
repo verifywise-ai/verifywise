@@ -19,6 +19,8 @@ export interface AddFrameworkToUseCaseParams {
   projectId: number;
   organizationId: number;
   userId: number;
+  /** False when the caller writes its own history entry for the framework. */
+  recordHistory?: boolean;
 }
 
 export type AddFrameworkToUseCaseResult =
@@ -40,7 +42,7 @@ export async function addFrameworkToUseCase(
   params: AddFrameworkToUseCaseParams,
   tx: Transaction,
 ): Promise<AddFrameworkToUseCaseResult> {
-  const { frameworkId, projectId, organizationId, userId } = params;
+  const { frameworkId, projectId, organizationId, userId, recordHistory = true } = params;
 
   if (await hasPendingApprovalQuery(projectId, "use_case", organizationId, tx)) {
     return { added: false, reason: "approval_pending" };
@@ -63,6 +65,7 @@ export async function addFrameworkToUseCase(
     organizationId,
     tx,
     userId,
+    recordHistory,
   );
   return result ? { added: true, result } : { added: false, reason: "not_added" };
 }
