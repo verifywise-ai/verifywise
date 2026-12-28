@@ -48,6 +48,7 @@ jest.mock("../../utils/framework.utils", () => ({
 jest.mock("../../utils/modelInventory.utils", () => ({ createNewModelInventoryQuery: jest.fn() }));
 jest.mock("../../utils/useCaseChangeHistory.utils", () => ({
   recordMultipleFieldChanges: jest.fn<any>().mockResolvedValue(undefined),
+  recordUseCaseCreation: jest.fn<any>().mockResolvedValue(undefined),
 }));
 jest.mock("../../services/intakeFormEmail.service", () => ({
   sendSubmissionReceivedEmail: jest.fn<any>().mockResolvedValue(undefined),

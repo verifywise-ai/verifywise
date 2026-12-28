@@ -134,6 +134,31 @@ export const recordEntityChange = async (
   }
 };
 
+/** Starts the ledger appends of rows already written: after the commit when on a transaction. */
+const registerLedgerAppends = (appends: Array<() => void>, transaction?: Transaction): void => {
+  for (const append of appends) {
+    if (transaction) transaction.afterCommit(() => append());
+    else append();
+  }
+};
+
+/**
+ * Runs `write`, which records several rows, and registers their ledger appends
+ * once every row is written. A rollback to a savepoint does not remove a hook
+ * that is already registered, so a row that fails after others would leave
+ * append-only ledger entries for rows that no longer exist. Without a
+ * transaction each row stands on its own and is appended as it is written.
+ */
+const withLedgerAfterAllRows = async (
+  transaction: Transaction | undefined,
+  write: (deferLedger?: (append: () => void) => void) => Promise<void>,
+): Promise<void> => {
+  if (!transaction) return write();
+  const appends: Array<() => void> = [];
+  await write((append) => appends.push(append));
+  registerLedgerAppends(appends, transaction);
+};
+
 /**
  * Record multiple field changes for an entity
  *
@@ -144,6 +169,7 @@ export const recordEntityChange = async (
  * @param changes - Array of field changes to record
  * @param transaction - Optional database transaction
  * @param changedBySystem - Record the changes as made by the system (see recordEntityChange)
+ * @param deferLedger - Takes the ledger appends for a caller that registers them itself
  */
 export const recordMultipleFieldChanges = async (
   entityType: EntityType,
@@ -155,21 +181,25 @@ export const recordMultipleFieldChanges = async (
   changedBySystem = false,
   deferLedger?: (append: () => void) => void,
 ): Promise<void> => {
-  for (const change of changes) {
-    await recordEntityChange(
-      entityType,
-      entityId,
-      "updated",
-      changedByUserId,
-      organizationId,
-      change.fieldName,
-      change.oldValue,
-      change.newValue,
-      transaction,
-      changedBySystem,
-      deferLedger,
-    );
-  }
+  const write = async (defer?: (append: () => void) => void) => {
+    for (const change of changes) {
+      await recordEntityChange(
+        entityType,
+        entityId,
+        "updated",
+        changedByUserId,
+        organizationId,
+        change.fieldName,
+        change.oldValue,
+        change.newValue,
+        transaction,
+        changedBySystem,
+        defer,
+      );
+    }
+  };
+  if (deferLedger) await write(deferLedger);
+  else await withLedgerAfterAllRows(transaction, write);
 };
 
 /**
@@ -244,21 +274,24 @@ export const recordEntityChangeBulk = async (
 };
 
 /**
- * Record field changes made by one user to many entities of one type, each
- * with its own old and new values, in one INSERT per 1000 rows: the rows
- * recordMultipleFieldChanges would write one at a time for each entity.
+ * Record field changes made by one user, or by the system, to many entities of
+ * one type, each with its own old and new values, in one INSERT per 1000 rows:
+ * the rows recordMultipleFieldChanges would write one at a time for each entity.
+ * `changedBySystem` works as in recordEntityChangeBulk.
  * Audit ledger entries are appended one at a time after the commit, as in
  * recordEntityChangeBulk.
  */
 export const recordFieldChangesBulk = async (
   entityType: EntityType,
   changes: Array<{ entityId: number; fieldName: string; oldValue: string; newValue: string }>,
-  changedByUserId: number,
+  changedByUserId: number | null,
   organizationId: number,
   transaction: Transaction,
+  changedBySystem = false,
 ): Promise<void> => {
   if (changes.length === 0) return;
   const config = getEntityConfig(entityType);
+  const actorId = changedBySystem ? null : changedByUserId;
   await insertRows(
     config.tableName,
     changes.map((change) => ({
@@ -268,7 +301,9 @@ export const recordFieldChangesBulk = async (
       field_name: change.fieldName || null,
       old_value: change.oldValue || null,
       new_value: change.newValue || null,
-      changed_by_user_id: changedByUserId,
+      changed_by_user_id: actorId,
+      // Only name the column when it is set, so tables without it still work.
+      ...(changedBySystem ? { changed_by_system: true } : {}),
     })),
     { transaction, sqlValues: { changed_at: "NOW()" } },
   );
@@ -279,7 +314,7 @@ export const recordFieldChangesBulk = async (
         await appendToAuditLedger({
           organizationId,
           entryType: "change_history",
-          userId: changedByUserId,
+          userId: actorId,
           entityType,
           entityId: change.entityId,
           action: "updated",
@@ -578,10 +613,7 @@ export const recordUpdateChanges = async (
         ),
       transaction,
     );
-    for (const append of ledgerAppends) {
-      if (transaction) transaction.afterCommit(() => append());
-      else append();
-    }
+    registerLedgerAppends(ledgerAppends, transaction);
   } catch (error) {
     logger.error(`Error recording ${entityType} change history: ${error}`);
   }
@@ -639,20 +671,23 @@ export const recordEntityCreation = async (
 ): Promise<void> => {
   // Tenant-scoped name lookups, on the creating transaction.
   const changes = await creationChanges(entityType, entityData, { organizationId, transaction });
-  for (const change of changes) {
-    await recordEntityChange(
-      entityType,
-      entityId,
-      "created",
-      changedByUserId,
-      organizationId,
-      change.fieldName,
-      "-",
-      change.newValue,
-      transaction,
-      changedBySystem,
-    );
-  }
+  await withLedgerAfterAllRows(transaction, async (deferLedger) => {
+    for (const change of changes) {
+      await recordEntityChange(
+        entityType,
+        entityId,
+        "created",
+        changedByUserId,
+        organizationId,
+        change.fieldName,
+        "-",
+        change.newValue,
+        transaction,
+        changedBySystem,
+        deferLedger,
+      );
+    }
+  });
 };
 
 /**

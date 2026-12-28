@@ -76,7 +76,7 @@ describe("agent_create_incident", () => {
         reporter_id: 7,
         status: "Open",
       }),
-      { userId: 9, canApprove: false, changedBySystem: false },
+      { userId: 7, canApprove: false, changedBySystem: false },
     );
     expect(result).toEqual(expect.objectContaining({ id: 77, project_id: 12 }));
   });
@@ -199,9 +199,13 @@ describe("agent_archive_incident", () => {
   it("archives through the shared update path", async () => {
     mockArchive.mockResolvedValue({ id: 42, ai_project: "Chatbot" });
 
-    const result = await run("agent_archive_incident", { incident_id: 42, _userId: 9 });
+    const result = await run("agent_archive_incident", {
+      incident_id: 42,
+      _userId: 9,
+      _requesterId: 7,
+    });
 
-    expect(mockArchive).toHaveBeenCalledWith(4, 42, true, 9, { changedBySystem: false });
+    expect(mockArchive).toHaveBeenCalledWith(4, 42, true, 7, { changedBySystem: false });
     expect(result).toEqual({ id: 42, ai_project: "Chatbot", archived: true });
   });
 
@@ -219,9 +223,13 @@ describe("agent_delete_incident", () => {
   it("deletes through the shared delete path", async () => {
     mockDelete.mockResolvedValue({ id: 42, ai_project: "Chatbot" });
 
-    const result = await run("agent_delete_incident", { incident_id: 42, _userId: 9 });
+    const result = await run("agent_delete_incident", {
+      incident_id: 42,
+      _userId: 9,
+      _requesterId: 7,
+    });
 
-    expect(mockDelete).toHaveBeenCalledWith(4, 42, 9, { changedBySystem: false });
+    expect(mockDelete).toHaveBeenCalledWith(4, 42, 7, { changedBySystem: false });
     expect(result).toEqual({ deleted: true, incident_id: 42, ai_project: "Chatbot" });
   });
 

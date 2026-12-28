@@ -24,11 +24,13 @@
 
 import { QueryTypes } from "sequelize";
 import { sequelize } from "../../../database/db";
+import { runInSavepoint } from "../../../config/changeHistory.config";
 import { createRiskService } from "../../../services/risk.service";
 import { callerCanDecideAnyRisk } from "../../../utils/riskApproval.utils";
 import { notifyNewRiskApprover } from "../../../services/riskApproverNotification.service";
 import { riskViewerForUserQuery } from "../../../utils/riskVisibility.utils";
 import { enqueueRiskLinkRecompute } from "../../../services/automations/automationProducer";
+import { recordEntityCreation } from "../../../utils/changeHistory.base.utils";
 import { createNewTaskQuery } from "../../../utils/task.utils";
 import { normalizeCurrentRiskLevel } from "../../../utils/riskLevel.utils";
 import { sendInAppNotification } from "../../../services/inAppNotification.service";
@@ -203,21 +205,51 @@ export async function executeCreateRisk(
   dueDate.setDate(dueDate.getDate() + deadlineDays);
 
   try {
-    await createNewTaskQuery(
-      {
-        title: `Review: ${input.risk_name}`,
-        description:
-          `Auto-created by AI Advisor. A new ${severity} risk "${input.risk_name}" requires review. ` +
-          `Please validate the risk assessment, verify the mitigation plan, and confirm the risk level.`,
-        creator_id: ctx.requesterId,
-        due_date: dueDate,
-        priority: severityToPriority(severity),
-        status: TaskStatus.OPEN,
-        categories: ["risk-review", "ai-created"],
+    // In a savepoint: a failed statement would otherwise abort the approval's
+    // transaction, and the risk with it.
+    await runInSavepoint(
+      async () => {
+        const reviewTask = await createNewTaskQuery(
+          {
+            title: `Review: ${input.risk_name}`,
+            description:
+              `Auto-created by AI Advisor. A new ${severity} risk "${input.risk_name}" requires review. ` +
+              `Please validate the risk assessment, verify the mitigation plan, and confirm the risk level.`,
+            creator_id: ctx.requesterId,
+            due_date: dueDate,
+            priority: severityToPriority(severity),
+            status: TaskStatus.OPEN,
+            categories: ["risk-review", "ai-created"],
+          },
+          ctx.organizationId,
+          ctx.transaction,
+          [{ user_id: riskOwner }],
+        );
+        try {
+          // In its own savepoint: createNewTaskQuery has registered the task's
+          // automations to run after the commit, and rolling the task back
+          // would not remove them.
+          await runInSavepoint(
+            () =>
+              recordEntityCreation(
+                "task",
+                reviewTask.id!,
+                ctx.requesterId,
+                ctx.organizationId,
+                reviewTask.dataValues,
+                ctx.transaction,
+              ),
+            ctx.transaction,
+          );
+        } catch (historyError) {
+          logger.error(
+            `[agent_create_risk] failed to record the creation of review task #${reviewTask.id}:`,
+            historyError,
+          );
+        }
       },
-      ctx.organizationId,
       ctx.transaction,
-      [{ user_id: riskOwner }],
+      "risk_review_task",
     );
   } catch (taskError) {
     // Task creation is a side effect — log but don't fail the risk creation.

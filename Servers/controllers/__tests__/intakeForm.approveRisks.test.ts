@@ -47,6 +47,7 @@ jest.mock("../../utils/organizationAdmin.utils", () => ({
 }));
 jest.mock("../../utils/useCaseChangeHistory.utils", () => ({
   recordMultipleFieldChanges: jest.fn<any>().mockResolvedValue(undefined),
+  recordUseCaseCreation: jest.fn<any>().mockResolvedValue(undefined),
 }));
 jest.mock("../../services/risk.service", () => ({ createRiskService: jest.fn() }));
 jest.mock("../../services/intakeFormEmail.service", () => ({

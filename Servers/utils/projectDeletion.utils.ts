@@ -13,7 +13,10 @@ import {
 } from "./risk.utils";
 
 export interface DeleteProjectOptions {
-  /** The user recorded in the change history; no history row without one. */
+  /**
+   * The user recorded in the change history. Without one the deletion, and the
+   * risks archived with it, are recorded as the system's.
+   */
   userId?: number | null;
   /** The caller already holds the project row FOR UPDATE in this transaction. */
   alreadyLocked?: boolean;
@@ -98,8 +101,8 @@ export async function deleteProjectWithSideEffects(
     }
   }
 
-  if (recordHistory && userId) {
-    await recordUseCaseDeletion(projectId, userId, organizationId, transaction);
+  if (recordHistory) {
+    await recordUseCaseDeletion(projectId, userId, organizationId, transaction, !userId);
   }
 
   let archivedRiskIds: number[] = [];

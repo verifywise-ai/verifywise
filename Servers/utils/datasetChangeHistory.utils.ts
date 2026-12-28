@@ -15,13 +15,14 @@ export const recordDatasetCreation = async (
   try {
     await sequelize.query(
       `INSERT INTO dataset_change_histories
-        (organization_id, dataset_id, action, changed_by_user_id, changed_at)
-       VALUES (:organization_id, :dataset_id, 'created', :user_id, NOW())`,
+        (organization_id, dataset_id, action, changed_by_user_id, changed_by_system, changed_at)
+       VALUES (:organization_id, :dataset_id, 'created', :user_id, :by_system, NOW())`,
       {
         replacements: {
           organization_id: organizationId,
           dataset_id: datasetId,
           user_id: userId || null,
+          by_system: !userId,
         },
         transaction,
       },
@@ -44,13 +45,14 @@ export const recordDatasetDeletion = async (
   try {
     await sequelize.query(
       `INSERT INTO dataset_change_histories
-        (organization_id, dataset_id, action, changed_by_user_id, changed_at)
-       VALUES (:organization_id, :dataset_id, 'deleted', :user_id, NOW())`,
+        (organization_id, dataset_id, action, changed_by_user_id, changed_by_system, changed_at)
+       VALUES (:organization_id, :dataset_id, 'deleted', :user_id, :by_system, NOW())`,
       {
         replacements: {
           organization_id: organizationId,
           dataset_id: datasetId,
           user_id: userId || null,
+          by_system: !userId,
         },
         transaction,
       },
@@ -121,8 +123,8 @@ export const recordDatasetFieldChanges = async (
     for (const change of changes) {
       await sequelize.query(
         `INSERT INTO dataset_change_histories
-          (organization_id, dataset_id, action, field_name, old_value, new_value, changed_by_user_id, changed_at)
-         VALUES (:organization_id, :dataset_id, 'updated', :field_name, :old_value, :new_value, :user_id, NOW())`,
+          (organization_id, dataset_id, action, field_name, old_value, new_value, changed_by_user_id, changed_by_system, changed_at)
+         VALUES (:organization_id, :dataset_id, 'updated', :field_name, :old_value, :new_value, :user_id, :by_system, NOW())`,
         {
           replacements: {
             organization_id: organizationId,
@@ -131,6 +133,7 @@ export const recordDatasetFieldChanges = async (
             old_value: change.oldValue,
             new_value: change.newValue,
             user_id: userId || null,
+            by_system: !userId,
           },
           transaction,
         },

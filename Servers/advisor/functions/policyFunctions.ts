@@ -622,6 +622,7 @@ import {
   submitPolicyForApproval,
 } from "../../services/policies/policyApproval.service";
 import { getUserOrganizationsQuery } from "../../utils/organizationMember.utils";
+import { actingRequesterId } from "./actingRequester";
 
 /** The acting user's role name in the organization, or undefined when not a member. */
 const getActingRole = async (userId: number, organizationId: number) => {
@@ -697,11 +698,20 @@ const agentCreatePolicy = createWriteToolFn({
       const policy = await createPolicyQuery(policyData, organizationId, userId, transaction);
 
       // Best-effort and savepointed: a failed history write never fails the
-      // create. No acting user means no entry, as for the advisor delete.
-      if (policy?.id && userId) {
+      // create. Recorded as the person who asked, or the system without one.
+      if (policy?.id) {
+        const actor = actingRequesterId(params);
         try {
           await runInSavepoint(
-            () => recordPolicyCreation(policy.id, userId, organizationId, policyData, transaction),
+            () =>
+              recordPolicyCreation(
+                policy.id,
+                actor ?? null,
+                organizationId,
+                policyData,
+                transaction,
+                actor === undefined,
+              ),
             transaction,
           );
         } catch (error) {
@@ -774,7 +784,7 @@ const agentUpdatePolicy = createWriteToolFn({
         transaction,
       );
 
-      // Field history of what was written, as the acting user; savepointed.
+      // Field history of what was written, as the person who asked; savepointed.
       // Without a user, an omitted actor (undefined) records a system change:
       // a null actor, changed_by_system = true. Never user id 0.
       await recordUpdateChanges(
@@ -782,7 +792,7 @@ const agentUpdatePolicy = createWriteToolFn({
         policyId,
         existing,
         written as Record<string, unknown>,
-        userId || undefined,
+        actingRequesterId(params),
         organizationId,
         transaction,
       );
@@ -870,9 +880,8 @@ const agentDeletePolicy = createWriteToolFn({
       const deleted = await deletePolicyByIdQuery(
         organizationId,
         policyId,
-        // _userId is injected only when the caller is known; without it the
-        // delete still runs and no history entry is written.
-        (params._userId as number) || null,
+        // Used for the history only: the person who asked, else the system.
+        actingRequesterId(params) ?? null,
         transaction,
       );
 

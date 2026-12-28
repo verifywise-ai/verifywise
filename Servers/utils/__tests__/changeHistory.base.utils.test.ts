@@ -461,6 +461,41 @@ describe("recordFieldChangesBulk", () => {
     });
   });
 
+  it("starts each ledger append only after the one before it settles, failed or not", async () => {
+    const tx = makeTransaction();
+    const settle: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
+    mockAppend.mockImplementation(
+      () => new Promise<void>((resolve, reject) => settle.push({ resolve, reject })),
+    );
+    await recordFieldChangesBulk("risk", changes, 3, 1, tx as any);
+    tx.hooks.forEach((hook) => hook());
+    await flush();
+    expect(mockAppend).toHaveBeenCalledTimes(1);
+
+    settle[0].reject(new Error("ledger down"));
+    await flush();
+    expect(mockAppend).toHaveBeenCalledTimes(2);
+    settle[1].resolve();
+  });
+
+  it("records the system's changes with a null actor, in the rows and the ledger", async () => {
+    const tx = makeTransaction();
+    // The user is ignored for a system change, as in recordEntityChange.
+    await recordFieldChangesBulk("risk", changes, 3, 1, tx as any, true);
+
+    const [sql, opts] = mockQuery.mock.calls[0];
+    expect(sql).toContain("changed_by_system");
+    expect(opts.replacements).toMatchObject({
+      changed_by_user_id_0: null,
+      changed_by_system_0: true,
+      changed_by_user_id_1: null,
+      changed_by_system_1: true,
+    });
+    tx.hooks.forEach((hook) => hook());
+    await flush();
+    expect(mockAppend.mock.calls.map(([entry]) => entry.userId)).toEqual([null, null]);
+  });
+
   it("writes nothing for no changes", async () => {
     const tx = makeTransaction();
     await recordFieldChangesBulk("risk", [], 3, 1, tx as any);

@@ -25,6 +25,7 @@ import {
   runEventAutomations,
 } from "./automation/automationActions.utils";
 import { insertRows } from "./insertRows.utils";
+import { recordFieldChangesBulk, trackEntityChanges } from "./changeHistory.base.utils";
 import {
   EntityType,
   getEntityLinksForTasksQuery,
@@ -931,6 +932,41 @@ const getTaskByIdIncludingArchivedQuery = async (
   return null;
 };
 
+/** A task's stored row, locked so an update can record the values it replaces. */
+export const lockTaskQuery = async (
+  id: number,
+  organizationId: number,
+  transaction: Transaction,
+  { skipDeleted = false }: { skipDeleted?: boolean } = {},
+): Promise<Record<string, unknown> | undefined> => {
+  const [task] = await sequelize.query<Record<string, unknown>>(
+    `SELECT * FROM tasks WHERE organization_id = :organizationId AND id = :id${skipDeleted ? " AND status != :deletedStatus" : ""} FOR UPDATE`,
+    {
+      replacements: { organizationId, id, deletedStatus: TaskStatus.DELETED },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
+  );
+  return task;
+};
+
+/**
+ * The task's status, read with a row lock, or undefined when it is not in the
+ * organization. Callers take it before a delete or restore to know whether
+ * that changes anything, also when the same request is sent twice at once.
+ */
+export const lockTaskStatusQuery = async (
+  id: number,
+  organizationId: number,
+  transaction: Transaction,
+): Promise<string | undefined> => {
+  const [task] = await sequelize.query<{ status: string }>(
+    `SELECT status FROM tasks WHERE organization_id = :organizationId AND id = :id FOR UPDATE`,
+    { replacements: { organizationId, id }, type: QueryTypes.SELECT, transaction },
+  );
+  return task?.status;
+};
+
 // Soft delete task (only creator or admin)
 export const deleteTaskByIdQuery = async ({
   id,
@@ -1122,46 +1158,95 @@ export const hardDeleteTaskByIdQuery = async ({
   return true;
 };
 
+type BulkTaskRow = { id: number; status: string; categories: string[] | null };
+
+/** The tasks a bulk edit writes, locked so the recorded old values are the replaced ones. */
+const lockTasksForBulkEdit = (
+  organizationId: number,
+  ids: number[],
+  transaction: Transaction,
+  { skipDeleted }: { skipDeleted: boolean },
+): Promise<BulkTaskRow[]> =>
+  sequelize.query<BulkTaskRow>(
+    `SELECT id, status, categories FROM tasks
+      WHERE organization_id = :organizationId
+        AND id IN (:ids)${skipDeleted ? " AND status != :deleted" : ""}
+      ORDER BY id
+      FOR UPDATE`,
+    {
+      replacements: { organizationId, ids, deleted: TaskStatus.DELETED },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
+  );
+
+/** One history row per task whose value differs from `change`, in one statement. */
+const recordBulkTaskChanges = async (
+  before: BulkTaskRow[],
+  change: { status: TaskStatus } | { categories: string[] },
+  userId: number,
+  organizationId: number,
+  transaction: Transaction,
+): Promise<void> => {
+  const history: Parameters<typeof recordFieldChangesBulk>[1] = [];
+  for (const task of before) {
+    for (const fieldChange of await trackEntityChanges("task", task, change)) {
+      history.push({ entityId: task.id, ...fieldChange });
+    }
+  }
+  await recordFieldChangesBulk("task", history, userId, organizationId, transaction);
+};
+
 /**
- * Bulk mark tasks as Completed for the given organization.
+ * Bulk mark tasks as Completed for the given organization, and record the
+ * change under `userId`. Deleted tasks are left alone.
  * Caller must validate org ownership beforehand (e.g. via assertOrgOwnsIds).
  */
 export const bulkMarkTasksCompleteQuery = async (
   organizationId: number,
   ids: number[],
+  userId: number,
   transaction: Transaction,
 ): Promise<void> => {
   if (ids.length === 0) return;
 
+  const before = await lockTasksForBulkEdit(organizationId, ids, transaction, {
+    skipDeleted: true,
+  });
+  if (before.length === 0) return;
+
+  const status = TaskStatus.COMPLETED;
   await sequelize.query(
     `UPDATE tasks
        SET status = :status
      WHERE organization_id = :organizationId
-       AND id IN (:ids)
-       AND status != :deleted`,
+       AND id IN (:ids)`,
     {
-      replacements: {
-        organizationId,
-        ids,
-        status: TaskStatus.COMPLETED,
-        deleted: TaskStatus.DELETED,
-      },
+      replacements: { organizationId, ids: before.map((task) => task.id), status },
       transaction,
     },
   );
+  await recordBulkTaskChanges(before, { status }, userId, organizationId, transaction);
 };
 
 /**
- * Bulk set the `categories` column for the given tasks. Caller must validate
- * org ownership and category constraints (max 10, each 1-50 chars) beforehand.
+ * Bulk set the `categories` column for the given tasks, and record the change
+ * under `userId`. Caller must validate org ownership and category constraints
+ * (max 10, each 1-50 chars) beforehand.
  */
 export const bulkSetTasksCategoriesQuery = async (
   organizationId: number,
   ids: number[],
   categories: string[],
+  userId: number,
   transaction: Transaction,
 ): Promise<void> => {
   if (ids.length === 0) return;
+
+  const before = await lockTasksForBulkEdit(organizationId, ids, transaction, {
+    skipDeleted: false,
+  });
+  if (before.length === 0) return;
 
   await sequelize.query(
     `UPDATE tasks
@@ -1171,10 +1256,11 @@ export const bulkSetTasksCategoriesQuery = async (
     {
       replacements: {
         organizationId,
-        ids,
+        ids: before.map((task) => task.id),
         categories: JSON.stringify(categories),
       },
       transaction,
     },
   );
+  await recordBulkTaskChanges(before, { categories }, userId, organizationId, transaction);
 };

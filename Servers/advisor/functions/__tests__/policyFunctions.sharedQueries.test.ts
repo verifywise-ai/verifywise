@@ -99,6 +99,7 @@ describe("agent_create_policy through createPolicyQuery", () => {
       42,
       expect.objectContaining({ title: "P" }),
       mockTx,
+      false,
     );
     expect(mockTx.commit).toHaveBeenCalled();
   });

@@ -493,9 +493,13 @@ const precheckIncident =
   (permission: IncidentPermission) => (params: Record<string, unknown>, organizationId: number) =>
     incidentPermissionRefusal(permission, params, organizationId);
 
-/** The user the tool runs for (the approver), or null for an execution without one. */
-const executingUserId = (params: Record<string, unknown>): number | null =>
-  (params._userId as number | undefined) || null;
+/**
+ * Who the change history names: the person who asked, or null for the system.
+ * The incident services also stamp a recorded approval with this user, but no
+ * Advisor tool may record one (canApprove is false for all of them).
+ */
+const historyUserId = (params: Record<string, unknown>): number | null =>
+  actingRequesterId(params) ?? null;
 
 const agentCreateIncident = createWriteToolFn({
   toolName: "agent_create_incident",
@@ -539,7 +543,7 @@ const agentCreateIncident = createWriteToolFn({
     if (params.project_id !== undefined && params.project_id !== null) {
       input.project_id = params.project_id;
     }
-    const userId = executingUserId(params);
+    const userId = historyUserId(params);
     try {
       // The console's create path: validation, reference checks, creation
       // history (as the user, or the system without one) and the critical
@@ -569,7 +573,7 @@ const agentCreateIncident = createWriteToolFn({
 /**
  * Applies `fields` to an incident on behalf of an advisor write tool through
  * the shared incident write path (reopen approval reset, change history).
- * History is recorded as the approving user, or as the system when the
+ * History is recorded as the person who asked, or as the system when the
  * execution carries no user id. No expectedUpdatedAt: the tool is a
  * background writer, not an editor holding a loaded copy.
  *
@@ -584,7 +588,7 @@ async function applyIncidentUpdate(
   fields: Record<string, unknown>,
 ) {
   const incidentId = params.incident_id as number;
-  const userId = executingUserId(params);
+  const userId = historyUserId(params);
   let result;
   try {
     result = await updateIncident(organizationId, incidentId, fields, userId, {
@@ -645,7 +649,7 @@ const agentArchiveIncident = createWriteToolFn({
     const refusal = await incidentPermissionRefusal("incident.edit", params, organizationId);
     if (refusal) return { success: false, message: refusal };
     const incidentId = params.incident_id as number;
-    const userId = executingUserId(params);
+    const userId = historyUserId(params);
     // The shared update path: row lock, change history, automations.
     const result = await setIncidentArchived(organizationId, incidentId, true, userId, {
       changedBySystem: userId === null,
@@ -664,7 +668,7 @@ const agentDeleteIncident = createWriteToolFn({
     const refusal = await incidentPermissionRefusal("incident.delete", params, organizationId);
     if (refusal) return { success: false, message: refusal };
     const incidentId = params.incident_id as number;
-    const userId = executingUserId(params);
+    const userId = historyUserId(params);
     // Records the deletion in history and sends incident_deleted after commit.
     const deleted = await deleteIncident(organizationId, incidentId, userId, {
       changedBySystem: userId === null,

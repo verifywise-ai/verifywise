@@ -7,6 +7,7 @@ jest.mock("../../utils/task.utils", () => ({
   getTaskByIdQuery: jest.fn(),
   updateTaskByIdQuery: jest.fn(),
   deleteTaskByIdQuery: jest.fn(),
+  lockTaskStatusQuery: jest.fn(),
   restoreTaskByIdQuery: jest.fn(),
   hardDeleteTaskByIdQuery: jest.fn(),
   bulkMarkTasksCompleteQuery: jest.fn(),
@@ -64,6 +65,8 @@ jest.mock("../../utils/changeHistory.base.utils", () => ({
   trackEntityChanges: jest.fn().mockResolvedValue([]),
   recordMultipleFieldChanges: jest.fn().mockResolvedValue(undefined),
   recordEntityDeletion: jest.fn().mockResolvedValue(undefined),
+  recordEntityChange: jest.fn().mockResolvedValue(undefined),
+  recordEntityRestoration: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("../../domain.layer/exceptions/custom.exception", () => ({
   ValidationException: class ValidationException extends Error {},
@@ -91,7 +94,13 @@ import {
   deleteTaskByIdQuery,
   restoreTaskByIdQuery,
   hardDeleteTaskByIdQuery,
+  lockTaskStatusQuery,
 } from "../../utils/task.utils";
+import {
+  recordEntityChange,
+  recordEntityDeletion,
+  recordEntityRestoration,
+} from "../../utils/changeHistory.base.utils";
 import {
   ArchivedIncidentLinkError,
   persistTaskEntityLinks,
@@ -111,6 +120,7 @@ const mockRestore = restoreTaskByIdQuery as jest.MockedFunction<typeof restoreTa
 const mockHardDelete = hardDeleteTaskByIdQuery as jest.MockedFunction<
   typeof hardDeleteTaskByIdQuery
 >;
+const mockLockStatus = lockTaskStatusQuery as jest.MockedFunction<typeof lockTaskStatusQuery>;
 
 function createReq(overrides?: Partial<Request>): any {
   return {
@@ -149,6 +159,7 @@ describe("task.ctrl", () => {
     mockDelete.mockReset();
     mockRestore.mockReset();
     mockHardDelete.mockReset();
+    mockLockStatus.mockReset();
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -564,6 +575,16 @@ describe("task.ctrl", () => {
       const res = createRes();
       await deleteTask(req, res);
       expect(res.status).toHaveBeenCalledWith(200);
+      expect(recordEntityDeletion).toHaveBeenCalledWith("task", 1, 1, 1, expect.anything());
+    });
+    it("should return 200 and record nothing when the task is already deleted", async () => {
+      mockLockStatus.mockResolvedValue("Deleted");
+      mockDelete.mockResolvedValue(true as any);
+      const req = createReq({ params: { id: "1" } });
+      const res = createRes();
+      await deleteTask(req, res);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(recordEntityDeletion).not.toHaveBeenCalled();
     });
     it("should return 404 when task is not found", async () => {
       mockDelete.mockResolvedValue(false as any);
@@ -571,6 +592,7 @@ describe("task.ctrl", () => {
       const res = createRes();
       await deleteTask(req, res);
       expect(res.status).toHaveBeenCalledWith(404);
+      expect(recordEntityDeletion).not.toHaveBeenCalled();
     });
     it("should return 500 on error", async () => {
       mockDelete.mockRejectedValue(new Error("DB error"));
@@ -594,6 +616,7 @@ describe("task.ctrl", () => {
       const res = createRes();
       await restoreTask(req, res);
       expect(res.status).toHaveBeenCalledWith(200);
+      expect(recordEntityRestoration).toHaveBeenCalledWith("task", 1, 1, 1, expect.anything());
     });
     it("should return the full restored task entity in the response body", async () => {
       const restored = {
@@ -629,6 +652,7 @@ describe("task.ctrl", () => {
       const res = createRes();
       await restoreTask(req, res);
       expect(res.status).toHaveBeenCalledWith(404);
+      expect(recordEntityRestoration).not.toHaveBeenCalled();
     });
     it("should return 500 on error", async () => {
       mockRestore.mockRejectedValue(new Error("DB error"));
@@ -652,6 +676,17 @@ describe("task.ctrl", () => {
       const res = createRes();
       await hardDeleteTask(req, res);
       expect(res.status).toHaveBeenCalledWith(200);
+      expect(recordEntityChange).toHaveBeenCalledWith(
+        "task",
+        1,
+        "deleted",
+        1,
+        1,
+        "Task",
+        "",
+        "Permanently deleted",
+        expect.anything(),
+      );
     });
     it("should return 404 when task is not found", async () => {
       mockHardDelete.mockResolvedValue(false as any);
@@ -659,6 +694,7 @@ describe("task.ctrl", () => {
       const res = createRes();
       await hardDeleteTask(req, res);
       expect(res.status).toHaveBeenCalledWith(404);
+      expect(recordEntityChange).not.toHaveBeenCalled();
     });
     it("should return 500 on error", async () => {
       mockHardDelete.mockRejectedValue(new Error("DB error"));

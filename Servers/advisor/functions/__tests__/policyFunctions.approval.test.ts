@@ -83,7 +83,7 @@ describe("agent_create_policy", () => {
   it("creates a Draft through createPolicyQuery and records the creation, on one transaction", async () => {
     mockCreate.mockResolvedValueOnce({ id: 5, title: "P", status: "Draft" });
     const result = await exec("agent_create_policy")(
-      { policy_name: "P", tags: [], review_date: "2027-01-01", _userId: 9 },
+      { policy_name: "P", tags: [], review_date: "2027-01-01", _userId: 9, _requesterId: 5 },
       42,
     );
     expect(result).toEqual({ id: 5, title: "P", status: "Draft" });
@@ -100,7 +100,8 @@ describe("agent_create_policy", () => {
       }),
     );
     expect([orgId, userId, tx]).toEqual([42, 9, mockTx]);
-    expect(recordPolicyCreation).toHaveBeenCalledWith(5, 9, 42, data, mockTx);
+    // The history names who asked; the policy keeps the approver.
+    expect(recordPolicyCreation).toHaveBeenCalledWith(5, 5, 42, data, mockTx, false);
     expect(q).not.toHaveBeenCalled();
     expect(mockTx.commit).toHaveBeenCalled();
   });
@@ -157,10 +158,17 @@ describe("agent_create_policy", () => {
     expect(mockTx.rollback).not.toHaveBeenCalled();
   });
 
-  it("writes no history without an acting user", async () => {
+  it("records the creation as the system's without an acting user", async () => {
     mockCreate.mockResolvedValueOnce({ id: 5 });
     await exec("agent_create_policy")({ policy_name: "P" }, 42);
-    expect(recordPolicyCreation).not.toHaveBeenCalled();
+    expect(recordPolicyCreation).toHaveBeenCalledWith(
+      5,
+      null,
+      42,
+      expect.objectContaining({ title: "P" }),
+      mockTx,
+      true,
+    );
     expect(mockTx.commit).toHaveBeenCalled();
   });
 });
@@ -195,7 +203,7 @@ describe("agent_update_policy status", () => {
     mockGetById.mockResolvedValueOnce([stored]);
     mockUpdate.mockResolvedValueOnce({ id: 1, status: "Published" });
     const result = await exec("agent_update_policy")(
-      { policy_id: 1, status: "Published", _userId: 9 },
+      { policy_id: 1, status: "Published", _userId: 9, _requesterId: 5 },
       42,
     );
     expect(result).toEqual({ id: 1, status: "Published" });
@@ -215,7 +223,7 @@ describe("agent_update_policy status", () => {
       1,
       stored,
       { status: "Published", last_updated_by: 9 },
-      9,
+      5,
       42,
       mockTx,
     );

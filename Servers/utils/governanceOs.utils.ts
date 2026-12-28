@@ -10,6 +10,7 @@ import {
   IGovernanceScenarioAttributes,
   IGovernanceOrgPreferencesAttributes,
 } from "../domain.layer/interfaces/i.governanceOs";
+import { recordEntityCreationBulk } from "./changeHistory.base.utils";
 import { createNewTasksQuery } from "./task.utils";
 import { ITask } from "../domain.layer/interfaces/i.task";
 import { TaskPriority } from "../domain.layer/enums/task-priority.enum";
@@ -486,7 +487,14 @@ export const createScenarioActivationQuery = async ({
     }
 
     // All tasks in a fixed number of statements, in the order built above.
-    await createNewTasksQuery(tasks, organizationId, transaction);
+    const taskIds = await createNewTasksQuery(tasks, organizationId, transaction);
+    await recordEntityCreationBulk(
+      "task",
+      taskIds.map((id, i) => ({ id, data: { ...tasks[i].task } })),
+      activatedBy,
+      organizationId,
+      transaction,
+    );
     const tasksCreated = tasks.length;
 
     const [activationResult] = await sequelize.query(
