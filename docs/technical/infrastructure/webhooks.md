@@ -70,6 +70,7 @@ A transaction stores at most one event per record and event type. Several change
 | `updated` | created | `created` only, with the actor who created it |
 | `updated` | deleted | `deleted` only, with the actor who deleted it |
 | `deleted` | updated | `deleted` only |
+| `deleted` | created | Both |
 
 Restoring a record stores `updated` with no fields.
 
