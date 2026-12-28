@@ -48,13 +48,13 @@ The other helpers throw. When they run on the change's transaction and the calle
 
 ## Removing a user
 
-Removing a user from an organization, or deleting their account, clears them as owner, assignee, reviewer, approver or team member. `clearOrganizationReferencesToUser` in `Servers/utils/user.utils.ts` records this as system changes on use cases (owner, team members), vendors (assignee, reviewer), risks (owner, approver), vendor risks (action owner), agent skills (owner) and incidents (owner). It writes before the membership is deleted, so the history names the user. The write is best effort: a failure is logged and the user is still removed. Nothing is written when the whole organization is deleted.
+Removing a user from an organization, or deleting their account, runs `clearOrganizationReferencesToUser` in `Servers/utils/user.utils.ts`. Of the fields it clears, it records these as system changes: use cases (owner, team members), vendors (assignee, reviewer), risks (owner, approver), vendor risks (action owner), agent skills (owner) and incidents (owner). These are not all the fields that can name the user: see [What is not recorded](#what-is-not-recorded) for the others in tracked records. It writes before the membership is deleted, so the history names the user. The write is best effort: a failure is logged and the user is still removed. Nothing is written when the whole organization is deleted.
 
 To record another cleared column, set `entityType` on its table in `usersFK`; the field must be in that type's `fieldsToTrack`.
 
 ## Frameworks of a use case
 
-Adding or removing a framework of an existing use case writes one "Frameworks" entry with the list before and after, through `recordUseCaseFrameworksChanged` in `Servers/utils/useCaseFrameworkHistory.utils.ts`. An approval that adds several frameworks writes one entry.
+Adding or removing a framework of an existing use case writes one "Frameworks" entry with the list before and after, through `recordUseCaseFrameworksChanged` in `Servers/utils/useCaseFrameworkHistory.utils.ts`. Approving a use case that has several pending frameworks writes one entry for all of them. On intake approval, each default framework of the organization that is added gets its own entry; EU AI Act brought by the submission's risk classification is added with the new use case and gets none.
 
 It is called by `addFrameworkToProjectQuery`, `deleteFrameworkFromProjectQuery`, `createPendingFrameworksForApprovedUseCase` (approval) and `ensureEuAiActOrganizationFrameworkQuery` (EU AI Act (organization) added to an existing organizational project). It throws on failure, so the change rolls back with its history.
 
@@ -72,5 +72,6 @@ The helpers in `changeHistory.base.utils.ts` also append each entry to the audit
 - Demo data (`recordHistory: false`, and the seeders).
 - Task assignees and task links.
 - Changes to agent owners and RACI entries made by removing a user.
+- Tracked fields that only the database clears when an account is deleted (`ON DELETE SET NULL`, or `CASCADE` for policy reviewers): owner, reviewer and approver of EU AI Act controls and ISO 42001 annex categories, model approver, model risk owner, policy owner and assigned reviewers, and an incident's reporter and approver ids.
 - Linking an imported framework to a use case, or unlinking it (Framework import extension, which has its own link tables).
 - Internal stamps, such as `last_updated`, evidence freshness flags and reminder dates.

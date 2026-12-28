@@ -304,7 +304,7 @@ export const userManagementContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Use cases, vendors, risks, vendor risks, incidents and agent skills the user owned are left without an owner. The history of each one records the change.',
+      text: 'Use cases, vendors, risks, vendor risks, incidents and agent skills owned by or assigned to the user are left with no one in that role. The history of each one records the change.',
     },
     {
       type: 'heading',
