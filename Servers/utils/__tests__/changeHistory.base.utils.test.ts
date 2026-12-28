@@ -1,22 +1,29 @@
 import {
   formatFieldValue,
   recordEntityChange,
+  recordEntityChangeBulk,
   recordEntityCreation,
   recordEntityCreationBulk,
   recordEntityDeletion,
   recordEntityDeletionBulk,
   recordEntityFieldChangeBulk,
+  recordEntityRestoration,
   recordFieldChangesBulk,
+  recordMultipleFieldChanges,
   trackEntityChanges,
 } from "../changeHistory.base.utils";
 import { sequelize } from "../../database/db";
 import { appendToAuditLedger } from "../auditLedger.utils";
+import { captureWebhookEvents } from "../../services/webhooks/captureWebhookEvents";
 
 jest.mock("../../database/db", () => ({
   sequelize: { query: jest.fn() },
 }));
 jest.mock("../auditLedger.utils", () => ({
   appendToAuditLedger: jest.fn(),
+}));
+jest.mock("../../services/webhooks/captureWebhookEvents", () => ({
+  captureWebhookEvents: jest.fn(),
 }));
 jest.mock("../logger/fileLogger", () => ({
   __esModule: true,
@@ -25,6 +32,7 @@ jest.mock("../logger/fileLogger", () => ({
 
 const mockQuery = sequelize.query as jest.Mock;
 const mockAppend = appendToAuditLedger as jest.Mock;
+const mockCapture = captureWebhookEvents as jest.Mock;
 
 /** A transaction double that collects afterCommit hooks so a test can fire them. */
 const makeTransaction = () => {
@@ -41,6 +49,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockQuery.mockResolvedValue([[], 0]);
   mockAppend.mockResolvedValue(undefined);
+  mockCapture.mockReset().mockResolvedValue(undefined);
 });
 
 describe("recordEntityChange audit ledger timing", () => {
@@ -537,5 +546,172 @@ describe("trackEntityChanges with a format cache", () => {
     expect(cached[0]).toEqual([{ fieldName: "Risk owner", oldValue: "U 5", newValue: "U 9" }]);
     expect(lookupsUncached).toBe(6);
     expect(lookupsCached).toBe(3); // users 5, 9 and 6
+  });
+});
+
+describe("webhook events", () => {
+  const byUser = { userId: 9, system: false };
+  const bySystem = { userId: null, system: true };
+  const field = (fieldName: string) => ({ fieldName, oldValue: "a", newValue: "b" });
+
+  type Write = (transaction: never) => Promise<void>;
+  const cases: Array<[string, Write, Record<string, unknown>]> = [
+    [
+      "recordEntityChange",
+      (tx) => recordEntityChange("vendor", 7, "updated", 9, 1, "Website", "a", "b", tx),
+      { action: "updated", changes: [{ recordId: 7, fieldNames: ["Website"] }], actor: byUser },
+    ],
+    [
+      "recordMultipleFieldChanges",
+      (tx) =>
+        recordMultipleFieldChanges("vendor", 7, 9, 1, [field("Website"), field("Reviewer")], tx),
+      {
+        action: "updated",
+        changes: [{ recordId: 7, fieldNames: ["Website", "Reviewer"] }],
+        actor: byUser,
+      },
+    ],
+    [
+      "recordEntityCreation",
+      (tx) =>
+        recordEntityCreation("vendor", 7, 9, 1, { vendor_name: "V", website: "w.example" }, tx),
+      { action: "created", changes: [{ recordId: 7 }], actor: byUser },
+    ],
+    [
+      "recordEntityCreation, by the system",
+      (tx) => recordEntityCreation("vendor", 7, 9, 1, { vendor_name: "V" }, tx, true),
+      { action: "created", changes: [{ recordId: 7 }], actor: bySystem },
+    ],
+    [
+      "recordEntityCreationBulk",
+      (tx) =>
+        recordEntityCreationBulk(
+          "vendor",
+          [
+            { id: 7, data: { vendor_name: "V", website: "v.example" } },
+            { id: 8, data: { vendor_name: "W" } },
+            { id: 9, data: {} },
+          ],
+          9,
+          1,
+          tx,
+        ),
+      { action: "created", changes: [{ recordId: 7 }, { recordId: 8 }], actor: byUser },
+    ],
+    [
+      "recordEntityDeletion",
+      (tx) => recordEntityDeletion("vendor", 7, 9, 1, tx),
+      { action: "deleted", changes: [{ recordId: 7, fieldNames: ["Vendor"] }], actor: byUser },
+    ],
+    [
+      "recordEntityDeletion, by the system",
+      (tx) => recordEntityDeletion("vendor", 7, 9, 1, tx, true),
+      { action: "deleted", changes: [{ recordId: 7, fieldNames: ["Vendor"] }], actor: bySystem },
+    ],
+    [
+      "recordEntityDeletionBulk",
+      (tx) => recordEntityDeletionBulk("vendor", [7, 8], 9, 1, tx),
+      {
+        action: "deleted",
+        changes: [
+          { recordId: 7, fieldNames: ["Vendor"] },
+          { recordId: 8, fieldNames: ["Vendor"] },
+        ],
+        actor: byUser,
+      },
+    ],
+    [
+      "recordEntityRestoration",
+      (tx) => recordEntityRestoration("vendor", 7, 9, 1, tx),
+      { action: "updated", changes: [{ recordId: 7, fieldNames: ["Vendor"] }], actor: byUser },
+    ],
+    [
+      "recordEntityChangeBulk, by the system",
+      (tx) => recordEntityChangeBulk("vendor", [7], "updated", 9, 1, "Website", "a", "b", tx, true),
+      {
+        action: "updated",
+        changes: [{ recordId: 7, fieldNames: ["Website"] }],
+        actor: bySystem,
+      },
+    ],
+    [
+      "recordFieldChangesBulk, by the system",
+      (tx) =>
+        recordFieldChangesBulk("vendor", [{ entityId: 7, ...field("Website") }], 9, 1, tx, true),
+      {
+        action: "updated",
+        changes: [{ recordId: 7, fieldNames: ["Website"] }],
+        actor: bySystem,
+      },
+    ],
+    [
+      "recordFieldChangesBulk",
+      (tx) =>
+        recordFieldChangesBulk(
+          "vendor",
+          [
+            { entityId: 7, ...field("Website") },
+            { entityId: 8, ...field("Reviewer") },
+          ],
+          9,
+          1,
+          tx,
+        ),
+      {
+        action: "updated",
+        changes: [
+          { recordId: 7, fieldNames: ["Website"] },
+          { recordId: 8, fieldNames: ["Reviewer"] },
+        ],
+        actor: byUser,
+      },
+    ],
+  ];
+
+  it.each(cases)("%s captures once, after its last row", async (_name, write, event) => {
+    const tx = makeTransaction();
+    let insertsBefore = -1;
+    const inserts = () =>
+      mockQuery.mock.calls.filter(([sql]) => /INSERT INTO/.test(String(sql))).length;
+    mockCapture.mockImplementation(async () => {
+      insertsBefore = inserts();
+    });
+    await write(tx as never);
+    expect(mockCapture).toHaveBeenCalledTimes(1);
+    expect(mockCapture).toHaveBeenCalledWith(
+      { entityType: "vendor", organizationId: 1, ...event },
+      tx,
+    );
+    expect(insertsBefore).toBeGreaterThan(0);
+    expect(insertsBefore).toBe(inserts());
+  });
+
+  it.each(cases)("%s returns only once the capture is done", async (_name, write) => {
+    let finish = () => {};
+    mockCapture.mockImplementation(() => new Promise<void>((resolve) => (finish = resolve)));
+    let returned = false;
+    const writing = write(makeTransaction() as never).then(() => (returned = true));
+    for (let i = 0; i < 5; i++) await flush();
+    expect(mockCapture).toHaveBeenCalledTimes(1);
+    expect(returned).toBe(false);
+    finish();
+    await writing;
+  });
+
+  it.each(cases)("%s captures nothing when a history insert fails", async (_name, write) => {
+    mockQuery.mockRejectedValue(new Error("insert failed"));
+    await expect(write(makeTransaction() as never)).rejects.toThrow("insert failed");
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
+
+  it("captures nothing where no history is written", async () => {
+    const tx = makeTransaction() as never;
+    await recordMultipleFieldChanges("vendor", 7, 9, 1, [], tx);
+    await recordEntityCreation("vendor", 7, 9, 1, {}, tx);
+    await recordEntityCreationBulk("vendor", [{ id: 7, data: {} }], 9, 1, tx);
+    await recordFieldChangesBulk("vendor", [], 9, 1, tx);
+    await recordEntityDeletionBulk("vendor", [], 9, 1, tx);
+    expect(mockQuery).not.toHaveBeenCalled();
+    expect(mockCapture).not.toHaveBeenCalled();
   });
 });

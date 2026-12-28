@@ -95,6 +95,7 @@ export async function deleteProjectWithSideEffects(
     );
     if (withdrawnApprovalId) {
       await withdrawApprovalRequestQuery(withdrawnApprovalId, organizationId, transaction, {
+        changedBy: userId,
         // The use case is being deleted; there is no stage to move.
         releaseUseCase: false,
       });

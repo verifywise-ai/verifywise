@@ -784,6 +784,83 @@ Index `idx_agent_skill_change_history_org_changed (organization_id, changed_at)`
 
 ---
 
+## Webhook Tables
+
+Outbound webhooks. Events are captured; sending them is not built yet, so nothing writes the other three tables. See [Webhooks](../infrastructure/webhooks.md). All four tables have `organization_id INTEGER NOT NULL` (FK `organizations(id)` ON DELETE CASCADE) and row-level security. Links between them are on (`id`, `organization_id`) with ON DELETE CASCADE, so a row cannot point into another organization. Times are `TIMESTAMP WITH TIME ZONE`. Columns are NOT NULL unless marked NULL.
+
+Error reasons are `timeout`, `connection`, `dns`, `tls`, `redirect`, `blocked_address` and `http_status`.
+
+### webhook_endpoints
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | SERIAL PK | |
+| `name` | VARCHAR(255) | |
+| `url` | TEXT | |
+| `event_types` | TEXT[] | at least one |
+| `status` | TEXT | `enabled` (default), `paused`, `disabled` |
+| `disabled_reason` | TEXT NULL | `failing`, `gone` |
+| `secret` | TEXT | signing secret |
+| `previous_secret`, `previous_secret_expires_at` | TEXT NULL / TIMESTAMPTZ NULL | the replaced secret while it still signs |
+| `header_name`, `header_value` | TEXT NULL | optional extra request header |
+| `failing_since`, `last_attempt_at` | TIMESTAMPTZ NULL | |
+| `last_error_reason` | TEXT NULL | error reason |
+| `created_by` | INTEGER NULL | FK `users(id)` ON DELETE SET NULL |
+| `created_at`, `updated_at` | TIMESTAMPTZ | default `now()` |
+
+Index `idx_webhook_endpoints_org (organization_id)`.
+
+### webhook_events
+
+One row per record and event type in a transaction, written in the transaction of the change, or of its history where that is a separate one (training assignments and risk links with row-level security off). Several changes to a record in one transaction share a row. Holds ids and field keys, never names or values.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | TEXT PK | `evt_` and a ULID |
+| `event_type`, `record_type` | TEXT | |
+| `record_id` | INTEGER NULL | NULL only for `webhook.test` |
+| `source_tx` | TEXT | the database transaction the event was stored in |
+| `changed_fields` | TEXT[] | default `{}` |
+| `actor_type` | TEXT | `user`, `system` |
+| `actor_id` | INTEGER NULL | no FK: kept after the user is deleted |
+| `subject_type`, `subject_id` | TEXT NULL / INTEGER NULL | the record an approval event is about |
+| `body` | TEXT NULL | request body, written at fan-out |
+| `occurred_at` | TIMESTAMPTZ | |
+| `fanned_out_at` | TIMESTAMPTZ NULL | |
+
+UNIQUE `webhook_events_source_key (organization_id, source_tx, event_type, record_type, record_id)`. Indexes: `idx_webhook_events_org_pending (organization_id, occurred_at) WHERE fanned_out_at IS NULL` and `idx_webhook_events_occurred (occurred_at)`.
+
+### webhook_deliveries
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | SERIAL PK | |
+| `event_id` | TEXT | `(event_id, organization_id)` is an FK to `webhook_events` |
+| `endpoint_id` | INTEGER | `(endpoint_id, organization_id)` is an FK to `webhook_endpoints` |
+| `status` | TEXT | `pending` (default), `succeeded`, `failed`, `cancelled` |
+| `attempt_count`, `max_attempts` | INTEGER | default 0 / 10 |
+| `next_attempt_at`, `lease_until` | TIMESTAMPTZ NULL | |
+| `lease_token` | UUID NULL | |
+| `created_at` | TIMESTAMPTZ | default `now()` |
+| `finished_at` | TIMESTAMPTZ NULL | |
+
+UNIQUE `(event_id, endpoint_id)`. Indexes: `idx_webhook_deliveries_org (organization_id)`, `idx_webhook_deliveries_org_due (organization_id, next_attempt_at) WHERE status = 'pending'` and `idx_webhook_deliveries_endpoint_created (endpoint_id, created_at DESC)`.
+
+### webhook_attempts
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | SERIAL PK | |
+| `delivery_id` | INTEGER | `(delivery_id, organization_id)` is an FK to `webhook_deliveries` |
+| `started_at` | TIMESTAMPTZ | |
+| `duration_ms`, `status_code` | INTEGER NULL | |
+| `error_reason` | TEXT NULL | error reason |
+| `manual` | BOOLEAN | default false |
+
+Indexes: `idx_webhook_attempts_org (organization_id)` and `idx_webhook_attempts_delivery (delivery_id)`.
+
+---
+
 ## Approval Workflow Tables
 
 ### Approval Workflows

@@ -1143,6 +1143,8 @@ describe("link history", () => {
       "Suggested: Inherits from Model drift",
       "Confirmed: Inherits from Model drift",
       "tx",
+      false,
+      expect.any(Function),
     );
     expect(mockRecord).toHaveBeenCalledWith(
       "model_risk",
@@ -1154,6 +1156,8 @@ describe("link history", () => {
       "Suggested: Inherited by Bias in screening",
       "Confirmed: Inherited by Bias in screening",
       "tx",
+      false,
+      expect.any(Function),
     );
   });
 
@@ -1214,6 +1218,8 @@ describe("link history", () => {
       "-",
       "Confirmed: Relates to Prompt injection",
       "tx",
+      false,
+      expect.any(Function),
     );
     expect(mockRecord).toHaveBeenCalledWith(
       "risk",
@@ -1225,6 +1231,8 @@ describe("link history", () => {
       "-",
       "Confirmed: Relates to Data leakage",
       "tx",
+      false,
+      expect.any(Function),
     );
   });
 });

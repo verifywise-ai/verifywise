@@ -174,7 +174,8 @@ describe("bulk risk archive", () => {
     expect(many.statements).toBe(few.statements);
     // begin, update, history, unlink, 12 for the history snapshots (once per
     // batch, as before), automation lookup, commit. Before: 4 more per risk.
-    expect(many.statements).toBe(18);
+    // Then 3 for one webhook capture: savepoint, endpoint lookup, release.
+    expect(many.statements).toBe(21);
   });
 });
 

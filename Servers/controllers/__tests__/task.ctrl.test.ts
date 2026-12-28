@@ -686,7 +686,16 @@ describe("task.ctrl", () => {
         "",
         "Permanently deleted",
         expect.anything(),
+        false,
+        undefined,
+        new Set(),
       );
+    });
+    it("marks a task that was already archived, so its deletion is not sent twice", async () => {
+      mockLockStatus.mockResolvedValueOnce("Deleted");
+      mockHardDelete.mockResolvedValue(true as any);
+      await hardDeleteTask(createReq({ params: { id: "1" } }), createRes());
+      expect((recordEntityChange as jest.Mock).mock.calls[0][11]).toEqual(new Set([1]));
     });
     it("should return 404 when task is not found", async () => {
       mockHardDelete.mockResolvedValue(false as any);

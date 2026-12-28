@@ -195,6 +195,13 @@ export const tenantIsolationRegistry: IsolationEntity[] = [
     baseRoute: "/api/v1/agent-skills",
   },
   {
+    // The routes arrive with the webhook API; until then the test file covers
+    // the tables.
+    name: "webhooks",
+    tables: ["webhook_endpoints", "webhook_events", "webhook_deliveries", "webhook_attempts"],
+    baseRoute: "/api/v1/webhook-endpoints",
+  },
+  {
     name: "training_assignments",
     tables: ["training_assignments"],
     baseRoute: "/api/v1/training/assignments",

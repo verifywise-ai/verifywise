@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 jest.mock("../../database/db", () => ({ sequelize: { query: jest.fn() } }));
+// Its endpoint lookup is not one of the name lookups counted here.
+jest.mock("../../services/webhooks/captureWebhookEvents", () => ({
+  captureWebhookEvents: jest.fn(),
+}));
 
 import { sequelize } from "../../database/db";
 import { GENERIC_FORMATTERS, getEntityConfig } from "../../config/changeHistory.config";

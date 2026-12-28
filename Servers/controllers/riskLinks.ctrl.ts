@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import type { Transaction } from "sequelize";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import { translateError } from "../utils/i18n.utils";
 import { logFailure, logProcessing, logSuccess } from "../utils/logger/logHelper";
@@ -42,7 +43,7 @@ import {
   updateRiskLinkStatusQuery,
 } from "../utils/riskLink.utils";
 import { recordEntityChange } from "../utils/changeHistory.base.utils";
-import { sequelize } from "../database/db";
+import { inRequestSavepoint } from "../middleware/rls.middleware";
 import { findDuplicateCandidates } from "../services/riskLinks/duplicates";
 import { findControlCoverage } from "../services/riskLinks/coverage";
 import {
@@ -112,9 +113,10 @@ const describeLinkFrom = (
 /**
  * A person confirmed, dismissed, restored or created a link: note it in the
  * history of the risk at each end, so the Activity tab shows who decided.
- * `from` is null for a new link. Both ends are written in one transaction, so
- * neither side has a note the other lacks. The link change has already been
- * saved, so a history failure is logged, never returned to the caller.
+ * `from` is null for a new link. Both ends are written together, so neither
+ * side has a note the other lacks, and with RLS enforced they are saved or lost
+ * with the link. The link change has already been made, so a history failure is
+ * logged, never returned to the caller.
  */
 const recordLinkHistory = async (
   req: Request,
@@ -129,7 +131,8 @@ const recordLinkHistory = async (
       [source, "source", target],
       [target, "target", source],
     ];
-    await sequelize.transaction(async (transaction) => {
+    const ledgerAppends: Array<() => void> = [];
+    const recordEnds = async (transaction: Transaction) => {
       for (const [end, viewer, other] of ends) {
         const description = describeLinkFrom(link, viewer, other);
         await recordEntityChange(
@@ -142,8 +145,14 @@ const recordLinkHistory = async (
           from === null ? "-" : `${STATUS_LABELS[from]}: ${description}`,
           `${STATUS_LABELS[to]}: ${description}`,
           transaction,
+          false,
+          (append) => ledgerAppends.push(append),
         );
       }
+    };
+    await inRequestSavepoint(recordEnds, async () => {
+      // Not awaited: the answer does not wait for the ledger.
+      for (const append of ledgerAppends) append();
     });
   } catch (error) {
     logFailure({

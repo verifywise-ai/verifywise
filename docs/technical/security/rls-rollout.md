@@ -131,6 +131,13 @@ until the flag and the app-role credentials are set.
    `setOrganizationScope(transaction, orgId)` is still there for a
    transaction opened outside any scope, or bound to another organization.
 
+   Such a transaction commits on its own, before the request's. A write that
+   must not outlive the request, such as history written after the change,
+   uses `inRequestSavepoint(work, afterCommit)` instead
+   (`middleware/rls.middleware.ts`): it runs in a savepoint of the request's
+   transaction, and in a transaction of its own when there is no request or
+   enforcement is off.
+
    **AI detection scans** (`executeScan`, started without being awaited
    from `startScan`) run in `inOrganizationQueryScope(orgId, work)`: each
    query runs in its own short transaction bound to the organization,

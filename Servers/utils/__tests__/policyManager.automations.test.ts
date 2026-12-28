@@ -6,6 +6,10 @@ jest.mock("../../services/automations/automationProducer", () => ({
 jest.mock("../auditLedger.utils", () => ({
   appendToAuditLedger: jest.fn().mockResolvedValue(undefined),
 }));
+// These query mocks have no answer for its endpoint lookup.
+jest.mock("../../services/webhooks/captureWebhookEvents", () => ({
+  captureWebhookEvents: jest.fn(),
+}));
 jest.mock("../customField.utils", () => ({
   deleteAllCustomFieldValuesForEntitiesQuery: jest.fn().mockResolvedValue(undefined),
   fetchCustomFieldsForEntities: jest.fn(),

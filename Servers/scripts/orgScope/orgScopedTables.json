@@ -384,5 +384,9 @@
   "vendorrisks",
   "vendors",
   "vendors_projects",
-  "virtual_folders"
+  "virtual_folders",
+  "webhook_attempts",
+  "webhook_deliveries",
+  "webhook_endpoints",
+  "webhook_events"
 ]

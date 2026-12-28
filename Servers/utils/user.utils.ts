@@ -482,6 +482,8 @@ type HistoryChange = Parameters<typeof recordFieldChangesBulk>[1][number];
 interface ClearedField {
   field: string;
   ids: number[];
+  /** Those of `ids` that were deleted before: they get history, but no webhook event. */
+  deletedIds?: number[];
 }
 
 /**
@@ -556,7 +558,15 @@ const recordClearedUser = async (
       changes.push(
         ...(await memberRemovalChanges(userId, leftProjectIds, organizationId, transaction)),
       );
-      await recordFieldChangesBulk(entityType, changes, null, organizationId, transaction, true);
+      await recordFieldChangesBulk(
+        entityType,
+        changes,
+        null,
+        organizationId,
+        transaction,
+        true,
+        new Set(changed.flatMap(({ deletedIds = [] }) => deletedIds)),
+      );
     }, transaction);
   } catch (error) {
     logger.error(`Error recording ${entityType} fields cleared for user ${userId}: ${error}`);
@@ -565,7 +575,9 @@ const recordClearedUser = async (
 
 /**
  * Clears the owner (assignee_id) of the user's incidents in one organization
- * and records each clear in the incident's history as a system change.
+ * and records each clear in the incident's history as a system change. An
+ * archived incident is not a deleted one (restoring it is an ordinary update),
+ * so its change also sends a webhook event.
  */
 const clearIncidentOwnerQuery = async (
   id: number,
@@ -606,7 +618,14 @@ const clearOrganizationReferencesToUser = async (
   { organizationDeleted = false }: { organizationDeleted?: boolean } = {},
 ): Promise<void> => {
   // `entityType`: the change history that records the cleared fields it tracks.
-  const usersFK: { table: string; model: unknown; fields: string[]; entityType?: EntityType }[] = [
+  // `softDelete`: the table keeps deleted records, marked by `is_deleted`.
+  const usersFK: {
+    table: string;
+    model: unknown;
+    fields: string[];
+    entityType?: EntityType;
+    softDelete?: boolean;
+  }[] = [
     {
       table: "projects",
       model: ProjectModel,
@@ -634,12 +653,14 @@ const clearOrganizationReferencesToUser = async (
       model: RiskModel,
       fields: ["risk_owner", "risk_approval"],
       entityType: "risk",
+      softDelete: true,
     },
     {
       table: "vendorrisks",
       model: VendorRiskModel,
       fields: ["action_owner"],
       entityType: "vendor_risk",
+      softDelete: true,
     },
     { table: "files", model: FileModel, fields: ["uploaded_by"] },
     { table: "automations", model: AutomationModel, fields: ["created_by"] },
@@ -654,14 +675,18 @@ const clearOrganizationReferencesToUser = async (
     const cleared = await Promise.all(
       entry.fields.map(async (field): Promise<ClearedField> => {
         const rows = (await sequelize.query(
-          `UPDATE ${entry.table} SET ${field} = :x WHERE organization_id = :organizationId AND ${field} = :id RETURNING id`,
+          `UPDATE ${entry.table} SET ${field} = :x WHERE organization_id = :organizationId AND ${field} = :id RETURNING id${entry.softDelete ? ", is_deleted" : ""}`,
           {
             replacements: { x: null, id, organizationId },
             type: QueryTypes.SELECT,
             transaction,
           },
-        )) as { id: number }[];
-        return { field, ids: rows.map((row) => row.id) };
+        )) as { id: number; is_deleted?: boolean }[];
+        return {
+          field,
+          ids: rows.map((row) => row.id),
+          deletedIds: rows.filter((row) => row.is_deleted).map((row) => row.id),
+        };
       }),
     );
     if (entry.entityType) clearedByType.set(entry.entityType, cleared);

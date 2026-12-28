@@ -83,7 +83,10 @@ describe("deleteProjectWithSideEffects", () => {
     expect(bulkArchive).not.toHaveBeenCalled();
     expect(lockLinks).not.toHaveBeenCalled();
     expect(lock).toHaveBeenCalledWith(111, 5, tx);
-    expect(withdraw).toHaveBeenCalledWith(900, 5, tx, { releaseUseCase: false });
+    expect(withdraw).toHaveBeenCalledWith(900, 5, tx, {
+      changedBy: 8,
+      releaseUseCase: false,
+    });
     expect(record).toHaveBeenCalledWith(111, 8, 5, tx, false);
     expect(del).toHaveBeenCalledWith(111, 5, tx);
     expect(euGuard).toHaveBeenCalledWith(111, 5, tx);

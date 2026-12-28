@@ -1238,7 +1238,16 @@ const recordBulkTaskChanges = async (
       history.push({ entityId: task.id, ...fieldChange });
     }
   }
-  await recordFieldChangesBulk("task", history, userId, organizationId, transaction);
+  const deleted = before.filter((task) => task.status === TaskStatus.DELETED);
+  await recordFieldChangesBulk(
+    "task",
+    history,
+    userId,
+    organizationId,
+    transaction,
+    false,
+    new Set(deleted.map((task) => task.id)),
+  );
 };
 
 /**

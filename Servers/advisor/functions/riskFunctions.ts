@@ -635,6 +635,8 @@ const agentUpdateRisk = createWriteToolFn({
         actingRequesterId(params),
         organizationId,
         transaction,
+        // This tool also edits a deleted risk.
+        new Set(before?.is_deleted ? [riskId] : []),
       );
       await transaction.commit();
       return { id: riskId, updated: true, message: "Risk updated successfully" };

@@ -45,6 +45,7 @@ import {
   recordEntityDeletion,
   recordEntityRestoration,
 } from "../utils/changeHistory.base.utils";
+import { captureWebhookEvents } from "../services/webhooks/captureWebhookEvents";
 import { frontendBaseUrl } from "../utils/frontendUrl.utils";
 
 export async function createTask(req: Request, res: Response): Promise<any> {
@@ -565,6 +566,20 @@ export async function updateTask(req: Request, res: Response): Promise<any> {
         );
       }
     }
+    // Setting Deleted is deleting. The history stays that of an update; the event
+    // replaces the task.updated which that history has just stored.
+    if (updateData.status === TaskStatus.DELETED) {
+      await captureWebhookEvents(
+        {
+          entityType: "task",
+          action: "deleted",
+          changes: [{ recordId: taskId }],
+          actor: { userId, system: false },
+          organizationId: req.organizationId!,
+        },
+        transaction,
+      );
+    }
 
     // Persist any new entity links atomically with the task update (additive
     // only — removals continue to go through DELETE /tasks/:id/entities/:linkId).
@@ -990,7 +1005,7 @@ export async function hardDeleteTask(req: Request, res: Response): Promise<any> 
     }
 
     // Of two simultaneous requests, the second waits here and finds no task.
-    await lockTaskStatusQuery(taskId, req.organizationId!, transaction);
+    const statusBefore = await lockTaskStatusQuery(taskId, req.organizationId!, transaction);
     const deleted = await hardDeleteTaskByIdQuery({
       id: taskId,
       userId,
@@ -1011,6 +1026,10 @@ export async function hardDeleteTask(req: Request, res: Response): Promise<any> 
         "",
         "Permanently deleted",
         transaction,
+        false,
+        undefined,
+        // Archiving it already sent the deletion.
+        new Set(statusBefore === TaskStatus.DELETED ? [taskId] : []),
       );
     }
 
