@@ -26,6 +26,7 @@ import { applyPolicyApprovalDecision } from "./policyApprovalDecision.utils";
 import { roleHasPermission } from "./rolePermissions.utils";
 import { resolveConfirmation } from "../advisor/confirmation/confirmationStore";
 import { logStateHistory } from "../services/aiAuditTrail.service";
+import { captureApprovalEvent } from "../services/webhooks/captureWebhookEvents";
 import type { StateHistoryEntry } from "../advisor/approval/types";
 
 /**
@@ -141,6 +142,18 @@ export const createApprovalRequestQuery = async (
       }
     }
   }
+
+  await captureApprovalEvent(
+    {
+      outcome: "requested",
+      requestId: (request as any).id,
+      approvalEntityType: requestData.entity_type || null,
+      approvalEntityId: requestData.entity_id || null,
+      actor: { userId: requestData.requested_by, system: false },
+      organizationId,
+    },
+    transaction,
+  );
 
   return request as ApprovalRequestModel;
 };
@@ -432,6 +445,18 @@ export const tryAutoApproveRequestQuery = async (
 
   // Same entity side effect as a manual final-step approval
   await createPendingFrameworksForApprovedUseCase(entityId, organizationId, transaction);
+
+  await captureApprovalEvent(
+    {
+      outcome: "approved",
+      requestId,
+      approvalEntityType: entityType,
+      approvalEntityId: entityId,
+      actor: { userId: null, system: true },
+      organizationId,
+    },
+    transaction,
+  );
 
   logStructured(
     "successful",
@@ -1096,6 +1121,18 @@ export const processApprovalQuery = async (
       );
     }
 
+    await captureApprovalEvent(
+      {
+        outcome: "rejected",
+        requestId,
+        approvalEntityType: entityType,
+        approvalEntityId: entityId,
+        actor: { userId, system: false },
+        organizationId,
+      },
+      transaction,
+    );
+
     // Return notification info for requester rejection
     return {
       type: "requester_rejected",
@@ -1273,6 +1310,18 @@ export const processApprovalQuery = async (
         );
       }
 
+      await captureApprovalEvent(
+        {
+          outcome: "approved",
+          requestId,
+          approvalEntityType: entityType,
+          approvalEntityId: entityId,
+          actor: { userId, system: false },
+          organizationId,
+        },
+        transaction,
+      );
+
       // Return notification info after all processing is done
       return notificationInfo;
     }
@@ -1350,6 +1399,20 @@ export const withdrawApprovalRequestQuery = async (
       actorId: options.changedBy ?? null,
       transaction,
     });
+  }
+  if (withdrawn) {
+    const changedBy = options.changedBy ?? null;
+    await captureApprovalEvent(
+      {
+        outcome: "withdrawn",
+        requestId,
+        approvalEntityType: withdrawn.entity_type,
+        approvalEntityId: withdrawn.entity_id,
+        actor: { userId: changedBy, system: changedBy === null },
+        organizationId,
+      },
+      transaction,
+    );
   }
   return Boolean(withdrawn);
 };
@@ -1581,6 +1644,18 @@ export const rejectApprovalRequestOnEntityDelete = async (
         },
         transaction,
       },
+    );
+
+    await captureApprovalEvent(
+      {
+        outcome: "rejected",
+        requestId: approvalRequestId,
+        approvalEntityType: request.entity_type ?? null,
+        approvalEntityId: request.entity_id ?? null,
+        actor: { userId: null, system: true },
+        organizationId,
+      },
+      transaction,
     );
 
     if (ownsTransaction) await transaction.commit();
