@@ -9,10 +9,7 @@ import { getDeadlineAdminIdsQuery } from "./deadline.utils";
 import { notifyEuAiActOrganizationAdded } from "../services/inAppNotification.service";
 import { recordEntityCreation } from "./changeHistory.base.utils";
 import { outermostTransaction } from "./transaction.utils";
-import {
-  lockUseCaseFrameworks,
-  recordUseCaseFrameworksChanged,
-} from "./useCaseFrameworkHistory.utils";
+import { recordUseCaseFrameworksChanged } from "./useCaseFrameworkHistory.utils";
 import logger from "./logger/fileLogger";
 import { ADMIN_ROLE_ID } from "../constants/roles";
 
@@ -118,7 +115,7 @@ export const ensureEuAiActOrganizationFrameworkQuery = async (
   }
   const organizationalProjectId = organizationalProject.id;
 
-  await lockUseCaseFrameworks(organizationalProjectId, transaction);
+  // The project is not locked: see lockUseCaseForFrameworkChange.
   await sequelize.query(
     `INSERT INTO projects_frameworks (organization_id, project_id, framework_id, is_demo)
      VALUES (:organizationId, :projectId, :frameworkId, false);`,

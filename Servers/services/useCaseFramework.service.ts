@@ -65,7 +65,7 @@ export async function addFrameworkToUseCase(
     organizationId,
     tx,
     userId,
-    recordHistory,
+    { recordHistory },
   );
   return result ? { added: true, result } : { added: false, reason: "not_added" };
 }

@@ -62,6 +62,9 @@ import {
   tryAutoApproveRequestQuery,
 } from "../../utils/approvalRequest.utils";
 import { addFrameworkToUseCase } from "../../services/useCaseFramework.service";
+import { lockUseCaseForTemplate } from "../../utils/orgUseCaseTemplate.utils";
+import { lockUseCaseForFrameworkChange } from "../../utils/useCaseFrameworkHistory.utils";
+import { updateProjectUpdatedByIdQuery } from "../../utils/project.utils";
 import { deletePolicyByIdQuery } from "../../utils/policyManager.utils";
 import { deleteProjectWithSideEffects } from "../../utils/projectDeletion.utils";
 import { deleteUserAccountQuery, removeUserFromOrganizationQuery } from "../../utils/user.utils";
@@ -1740,20 +1743,210 @@ describe("change history gaps", () => {
       ]);
     });
 
-    it("records two changes made at the same time one after the other", async () => {
-      const id = await newProject(true);
-      await add(NIST, id);
-      const results = await Promise.all([
-        add(ISO_42001, id),
-        add(ISO_27001, id),
-        remove(NIST, id, org.requester),
-        remove(NIST, id, org.requester),
-      ]);
-      expect(results.filter((result) => result === true)).toHaveLength(1);
-      const rows = await frameworkRows(id);
-      expect(rows).toHaveLength(4);
-      rows.slice(1).forEach((row, i) => expect(row.old_value).toBe(rows[i].new_value));
-      expect(rows[3].new_value).toBe(list(ISO_42001, ISO_27001));
+    describe("while another transaction is open", () => {
+      /** A transaction whose lock waits fail after 5 s, so a regression cannot hang. */
+      const inTransaction = <T>(work: (transaction: Transaction) => Promise<T>): Promise<T> =>
+        sequelize.transaction(async (transaction) => {
+          await sequelize.query(`SET LOCAL lock_timeout = '5s'`, { transaction });
+          return work(transaction);
+        });
+
+      /** Waits until another session is blocked by a lock `transaction` holds. */
+      const waitUntilBlocking = async (transaction: Transaction) => {
+        const [{ pid }] = await sequelize.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`, {
+          type: QueryTypes.SELECT,
+          transaction,
+        });
+        for (let i = 0; i < 200; i += 1) {
+          const blocked = await sequelize.query(
+            `SELECT pid FROM pg_stat_activity
+              WHERE datname = current_database() AND :pid = ANY(pg_blocking_pids(pid))`,
+            { replacements: { pid }, type: QueryTypes.SELECT },
+          );
+          if (blocked.length > 0) return;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        throw new Error("no session waited for the open transaction");
+      };
+
+      /**
+       * Runs `first`, starts `second` in a transaction of its own, and once
+       * that waits for the first one runs `rest` and commits.
+       */
+      const overlap = async <A, B>(
+        first: (transaction: Transaction) => Promise<A>,
+        second: (transaction: Transaction) => Promise<B>,
+        rest: (transaction: Transaction) => Promise<unknown> = async () => undefined,
+      ): Promise<[A, B]> => {
+        let pending: Promise<B> | undefined;
+        try {
+          const result = await inTransaction(async (transaction) => {
+            const value = await first(transaction);
+            pending = inTransaction(second);
+            await Promise.race([
+              waitUntilBlocking(transaction),
+              pending.then(() => {
+                throw new Error("the second transaction did not wait for the first");
+              }),
+            ]);
+            await rest(transaction);
+            return value;
+          });
+          return [result, await pending!];
+        } finally {
+          await Promise.allSettled([pending]);
+        }
+      };
+
+      const addIn = (
+        frameworkId: number,
+        projectId: number,
+        transaction: Transaction,
+        { orgId, requester } = org,
+      ) =>
+        addFrameworkToUseCase(
+          { frameworkId, projectId, organizationId: orgId, userId: requester },
+          transaction,
+        );
+      const removeIn = (frameworkId: number, projectId: number, transaction: Transaction) =>
+        deleteFrameworkFromProjectQuery(
+          frameworkId,
+          projectId,
+          org.orgId,
+          transaction,
+          org.requester,
+        );
+
+      it("records an add that waited for another one from the list that one left", async () => {
+        const id = await newProject(true);
+        await overlap(
+          (transaction) => addIn(ISO_42001, id, transaction),
+          (transaction) => addIn(ISO_27001, id, transaction),
+        );
+        expect(await frameworkRows(id)).toEqual([
+          change("-", list(ISO_42001), org.requester),
+          change(list(ISO_42001), list(ISO_42001, ISO_27001), org.requester),
+        ]);
+      });
+
+      it("records a framework removed twice at once a single time", async () => {
+        const id = await newProject(true);
+        await add(NIST, id);
+        const removed = await overlap(
+          (transaction) => removeIn(NIST, id, transaction),
+          (transaction) => removeIn(NIST, id, transaction),
+        );
+        expect(removed).toEqual([true, false]);
+        expect((await frameworkRows(id)).slice(1)).toEqual([
+          change(list(NIST), "-", org.requester),
+        ]);
+      });
+
+      it("adds on the screen during a template push on the same use case", async () => {
+        const id = await newProject();
+        const second = await secondUseCaseFramework();
+        // What a push does: the use case's row first, then the frameworks.
+        const [, onScreen] = await overlap(
+          (transaction) => lockUseCaseForTemplate(id, org.orgId, transaction),
+          (transaction) => addIn(second, id, transaction),
+          (transaction) => addIn(EU, id, transaction),
+        );
+        expect(onScreen).toMatchObject({ added: true });
+        expect(await frameworkRows(id)).toEqual([
+          change("-", list(EU), org.requester),
+          change(list(EU), list(EU, second), org.requester),
+        ]);
+      });
+
+      // Each updates several projects rows in one statement: the organizational
+      // project's, then the use case's, which the add holds.
+      it.each(["removing a user who owns both", "saving a vendor linked to both"])(
+        "adds EU AI Act to a use case while %s projects is waiting",
+        async (writer) => {
+          const organizational = await newProject(true);
+          const id = await newProject();
+          const vendor = await createTestVendor(org.orgId);
+          await sequelize.query(
+            `INSERT INTO vendors_projects (organization_id, vendor_id, project_id)
+             VALUES (:orgId, :vendor, :organizational), (:orgId, :vendor, :id)`,
+            { replacements: { orgId: org.orgId, vendor, organizational, id } },
+          );
+          await overlap<unknown, unknown>(
+            (transaction) => lockUseCaseForFrameworkChange(id, org.orgId, transaction),
+            (transaction) =>
+              writer.startsWith("saving")
+                ? updateProjectUpdatedByIdQuery(vendor, "vendors", org.orgId, transaction)
+                : removeUserFromOrganizationQuery(org.requester, org.orgId, transaction),
+            async (transaction) => {
+              // Without the organizational project's row held, this proves nothing.
+              const free = await sequelize.query(
+                `SELECT id FROM projects WHERE id = :organizational
+                    FOR NO KEY UPDATE SKIP LOCKED`,
+                { replacements: { organizational }, type: QueryTypes.SELECT },
+              );
+              expect(free).toEqual([]);
+              await addIn(EU, id, transaction, { ...org, requester: org.approver });
+            },
+          );
+          expect(await attached(id)).toEqual([EU]);
+          expect(await attached(organizational)).toEqual([EU_ORGANIZATION]);
+        },
+      );
+
+      it.each<[string, (id: number, transaction: Transaction) => Promise<unknown>]>([
+        ["an add", (id, transaction) => addIn(EU, id, transaction)],
+        [
+          "a removal",
+          async (id, transaction) => {
+            await addIn(EU, id, transaction);
+            await removeIn(EU, id, transaction);
+          },
+        ],
+        [
+          "an approval",
+          (id, transaction) =>
+            createPendingFrameworksForApprovedUseCase(id, org.orgId, transaction, org.approver),
+        ],
+        [
+          "a template push",
+          async (id, transaction) => {
+            await lockUseCaseForTemplate(id, org.orgId, transaction);
+            await addIn(EU, id, transaction);
+          },
+        ],
+      ])("does not make %s wait for an update of another project", async (_name, write) => {
+        const organizational = await newProject(true);
+        const id = await newProject();
+        await setPending(id, [EU]);
+        await inTransaction(async (transaction) => {
+          await sequelize.query(
+            `UPDATE projects SET last_updated = NOW()
+              WHERE organization_id = :orgId AND id <> :id`,
+            { replacements: { orgId: org.orgId, id }, transaction },
+          );
+          await inTransaction((other) => write(id, other));
+        });
+        expect(await attached(organizational)).toEqual([EU_ORGANIZATION]);
+      });
+
+      it("takes no lock on another organization's project", async () => {
+        const id = await newProject();
+        const other = await seed();
+        await inTransaction(async (transaction) => {
+          expect(await addIn(EU, id, transaction, other)).toMatchObject({ added: false });
+          expect(
+            await deleteFrameworkFromProjectQuery(
+              EU,
+              id,
+              other.orgId,
+              transaction,
+              other.requester,
+            ),
+          ).toBe(false);
+          // The project's own organization can change it meanwhile.
+          expect(await inTransaction((own) => addIn(EU, id, own))).toMatchObject({ added: true });
+        });
+      });
     });
 
     it("records the frameworks one approval adds in one entry under the approver", async () => {

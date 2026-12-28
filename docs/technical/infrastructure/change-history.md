@@ -54,7 +54,7 @@ To record another cleared column, set `entityType` on its table in `usersFK`; th
 
 ## Frameworks of a use case
 
-Adding or removing a framework of an existing use case writes one "Frameworks" entry with the list before and after, through `recordUseCaseFrameworksChanged` in `Servers/utils/useCaseFrameworkHistory.utils.ts`. An approval that adds several frameworks writes one entry. Call `lockUseCaseFrameworks` before the change, and record after it. A use case template push writes its own entry per framework and passes `recordHistory: false`.
+Adding or removing a framework of an existing use case writes one "Frameworks" entry with the list before and after, through `recordUseCaseFrameworksChanged` in `Servers/utils/useCaseFrameworkHistory.utils.ts`. An approval that adds several frameworks writes one entry. Call `lockUseCaseForFrameworkChange` before the change, and record after it: it locks the use case's `projects` row, so changes made at the same time are recorded one after the other. Attaching EU AI Act (organization) does not lock the organizational project, which could deadlock with a statement that updates several projects. Two framework changes there at the same moment may therefore each be recorded without the other's change in its lists. A use case template push writes its own entry per framework and passes `recordHistory: false`.
 
 ## Audit ledger
 
@@ -67,4 +67,5 @@ The helpers in `changeHistory.base.utils.ts` also append each entry to the audit
 
 - Demo data (`recordHistory: false`, and the seeders).
 - Task assignees and task links.
+- Linking an imported framework to a use case, or unlinking it (Framework import extension, which has its own link tables).
 - Internal stamps, such as `last_updated`, evidence freshness flags and reminder dates.

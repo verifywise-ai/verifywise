@@ -18,7 +18,7 @@ import {
 } from "./euAiActOrganization.utils";
 import { outermostTransaction } from "./transaction.utils";
 import {
-  lockUseCaseFrameworks,
+  lockUseCaseForFrameworkChange,
   recordUseCaseFrameworksChanged,
 } from "./useCaseFrameworkHistory.utils";
 
@@ -254,7 +254,7 @@ export const addFrameworkToProjectQuery = async (
   organizationId: number,
   transaction: Transaction,
   actorUserId: number | null,
-  recordHistory = true,
+  { recordHistory = true }: { recordHistory?: boolean } = {},
 ): Promise<false | { organization_framework_added: boolean }> => {
   if (frameworkId === EU_AI_ACT_ORGANIZATION_FRAMEWORK_ID) {
     throw new ValidationException(
@@ -265,7 +265,7 @@ export const addFrameworkToProjectQuery = async (
     );
   }
 
-  await lockUseCaseFrameworks(projectId, transaction);
+  await lockUseCaseForFrameworkChange(projectId, organizationId, transaction);
   const canAdd = await canAddFrameworkToProjectQuery(
     frameworkId,
     projectId,
@@ -406,7 +406,7 @@ export const deleteFrameworkFromProjectQuery = async (
   /** Who removed the framework; null for the system. */
   actorUserId: number | null,
 ): Promise<boolean> => {
-  await lockUseCaseFrameworks(projectId, transaction);
+  await lockUseCaseForFrameworkChange(projectId, organizationId, transaction);
   const canRemove = await canRemoveFrameworkFromProjectQuery(
     frameworkId,
     projectId,

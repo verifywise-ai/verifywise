@@ -8,18 +8,33 @@ import {
 import { outermostTransaction } from "./transaction.utils";
 
 /**
- * Makes changes to one use case's frameworks run one after the other: held
- * until the transaction ends. Take it before reading or writing the use case's
- * projects_frameworks rows, so each history entry starts from the list the one
- * before ended with, and a framework removed twice at once is recorded once.
+ * Makes changes to one use case's frameworks run one after the other: locks
+ * the use case's projects row until the transaction ends. Take it before
+ * reading or writing its projects_frameworks rows, so each history entry starts
+ * from the list the one before ended with, and a framework removed twice at
+ * once is recorded once. Another organization's id locks nothing.
+ *
+ * The row, not an advisory lock: a template push and a workflow change lock it
+ * first, and a second lock taken after it would be taken in the other order
+ * here. NO KEY UPDATE lets rows that reference the use case be inserted.
+ *
+ * Attaching EU AI Act (organization) does not lock the organizational project.
+ * It already holds the use case's row, and a statement that updates both
+ * projects (removing their owner, saving a vendor linked to both) can lock
+ * them in the other order and deadlock. The cost: two framework changes on the
+ * organizational project at the same moment may each be recorded without the
+ * other's change in its lists.
  */
-export const lockUseCaseFrameworks = async (
+export const lockUseCaseForFrameworkChange = async (
   projectId: number,
+  organizationId: number,
   transaction: Transaction,
 ): Promise<void> => {
   await sequelize.query(
-    `SELECT pg_advisory_xact_lock(hashtext('use_case_frameworks'), :projectId);`,
-    { replacements: { projectId }, transaction },
+    `SELECT id FROM projects
+      WHERE id = :projectId AND organization_id = :organizationId
+      FOR NO KEY UPDATE;`,
+    { replacements: { projectId, organizationId }, type: QueryTypes.SELECT, transaction },
   );
 };
 
