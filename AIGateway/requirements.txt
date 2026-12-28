@@ -10,7 +10,7 @@ httpx>=0.29.0
 boto3>=1.44.18,<2
 
 # Database (async PostgreSQL)
-sqlalchemy[asyncio]>=2.1.9
+sqlalchemy[asyncio]>=2.1.10
 asyncpg>=0.32.0
 
 # LiteLLM SDK (MIT licensed)
@@ -26,7 +26,7 @@ jsonschema==4.26.0
 regex==2026.9.29
 
 # Database migrations (Alembic)
-sqlalchemy[asyncio]>=2.1.9
+sqlalchemy[asyncio]>=2.1.10
 asyncpg>=0.29.0
 alembic>=1.20.1
 
