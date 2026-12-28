@@ -151,7 +151,13 @@ const RECORDS = `jsonb_to_recordset(CAST(:records AS jsonb))
 
 /** Each statement takes one batch in which every record appears once. */
 const STATEMENTS: Record<WebhookAction, string> = {
+  // The history of a change can be written before that of the creation.
   created: `
+    WITH removed AS (
+      DELETE FROM webhook_events e USING ${RECORDS}
+       WHERE e.organization_id = :organizationId AND e.source_tx = tx.source_tx
+         AND e.event_type = :updatedType
+         AND e.record_type = :recordType AND e.record_id = r.record_id)
     INSERT INTO webhook_events (organization_id, ${EVENT_COLUMNS})
     SELECT :organizationId, ${EVENT_VALUES} FROM ${RECORDS}
     ON CONFLICT DO NOTHING`,

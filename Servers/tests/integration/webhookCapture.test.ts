@@ -235,6 +235,61 @@ describe("merging within one transaction", () => {
     expect(await summary()).toEqual([["vendor.created", FIRST_USER, []]]);
   });
 
+  it("keeps only created, by the creator, when a change was recorded before it", async () => {
+    await addEndpoint(orgB, ["vendor.updated"]);
+    await captureTogether(
+      change("updated", undefined, {
+        changes: [RECORD, RECORD + 1].map((recordId) => ({ recordId, fieldNames: ["website"] })),
+      }),
+      change("updated", ["website"], { organizationId: orgB }),
+      change("created", [], bySecondUser),
+    );
+    expect(
+      (await storedEvents())
+        .map((row) => [row.organization_id, row.record_id, row.event_type, row.actor_id])
+        .sort(),
+    ).toEqual(
+      [
+        [orgA, RECORD, "vendor.created", SECOND_USER],
+        [orgA, RECORD + 1, "vendor.updated", FIRST_USER],
+        [orgB, RECORD, "vendor.updated", FIRST_USER],
+      ].sort(),
+    );
+    const [created] = (await storedEvents()).filter((row) => row.event_type === "vendor.created");
+    expect(created.changed_fields).toEqual([]);
+  });
+
+  it("keeps the first created when the creation is recorded twice", async () => {
+    await captureTogether(
+      change("updated", ["website"]),
+      change("created"),
+      change("created", [], bySecondUser),
+    );
+    expect(await summary()).toEqual([["vendor.created", FIRST_USER, []]]);
+  });
+
+  it("keeps deleted when the record is then created again", async () => {
+    await captureTogether(
+      change("updated", ["website"]),
+      change("deleted"),
+      change("created", [], bySecondUser),
+      change("updated", ["website"]),
+    );
+    expect((await summary()).sort()).toEqual([
+      ["vendor.created", SECOND_USER, []],
+      ["vendor.deleted", FIRST_USER, []],
+    ]);
+  });
+
+  it("leaves an update of an earlier transaction when the record is created", async () => {
+    await captureTogether(change("updated", ["website"]));
+    await captureTogether(change("created"));
+    expect((await summary()).map(([type]) => type).sort()).toEqual([
+      "vendor.created",
+      "vendor.updated",
+    ]);
+  });
+
   it("keeps only deleted, by the deleting user, when an updated record is deleted", async () => {
     await captureTogether(change("updated", ["website"]), change("deleted", [], bySecondUser));
     expect(await summary()).toEqual([["vendor.deleted", SECOND_USER, []]]);
