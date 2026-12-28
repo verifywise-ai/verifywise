@@ -1,5 +1,5 @@
 # Core
-fastapi>=0.165.2
+fastapi>=0.168.4
 uvicorn>=0.58.0
 python-dotenv>=1.2.4
 pydantic>=2.14.4
@@ -55,7 +55,7 @@ mcp>=2.3.0
 filelock>=4.6.2,<4.6.3
 
 # Observability — OpenTelemetry metrics + logs (pushed to central OTLP collector)
-# Requires fastapi>=0.165.2 (PR #16881): 1.46.0 made opentelemetry._logs.get_logger()
+# Requires fastapi>=0.168.4 (PR #16881): 1.46.0 made opentelemetry._logs.get_logger()
 # keyword-only, and FastAPI 0.165.0-0.165.1 called it positionally. All three OTel
 # packages must be bumped together because opentelemetry-sdk pins opentelemetry-api==X.Y.Z.
 opentelemetry-api>=1.46.2,<1.47
