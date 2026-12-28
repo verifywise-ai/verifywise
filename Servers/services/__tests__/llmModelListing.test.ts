@@ -14,7 +14,12 @@ import {
 } from "../llmModelListing";
 import { MAX_BODY_BYTES } from "../llmKeyVerification";
 import { safeFetch } from "../../utils/safeOutboundUrl";
-import { getProviderSpec, isChatModelId, LLMProvider } from "../../advisor/llmProviders";
+import {
+  ANTHROPIC_DEFAULT_MODEL,
+  getProviderSpec,
+  isChatModelId,
+  LLMProvider,
+} from "../../advisor/llmProviders";
 
 const mockFetch = safeFetch as unknown as jest.Mock<any>;
 
@@ -259,7 +264,7 @@ describe("listModelsForKey", () => {
   it("keeps the registry's runtime default models unchanged", () => {
     expect(getProviderSpec("OpenRouter")!.defaultModel).toBe("gpt-4o-mini");
     expect(getProviderSpec("OpenAI")!.defaultModel).toBe("gpt-4o-mini");
-    expect(getProviderSpec("Anthropic")!.defaultModel).toBe("claude-sonnet-4-20250514");
+    expect(getProviderSpec("Anthropic")!.defaultModel).toBe(ANTHROPIC_DEFAULT_MODEL);
   });
 
   it("reads a models list larger than the key check's cap, up to its own", async () => {

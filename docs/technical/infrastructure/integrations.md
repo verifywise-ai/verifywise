@@ -212,7 +212,7 @@ URL below; Custom uses the URL the user enters.
 
 | Provider | API URL | Default model |
 |----------|---------|---------------|
-| Anthropic | `https://api.anthropic.com/v1` | `claude-sonnet-4-20250514` |
+| Anthropic | `https://api.anthropic.com/v1` | `claude-sonnet-5-5` |
 | OpenAI | `https://api.openai.com/v1/` | `gpt-4o-mini` |
 | OpenRouter | `https://openrouter.ai/api/v1/` | `gpt-4o-mini` |
 | Custom | user-entered (OpenAI-compatible) | `gpt-4o-mini` |
