@@ -13,6 +13,19 @@ jest.setTimeout(120000);
 // Saving a Jira connection encrypts its token, and the algorithm is read at import.
 process.env.ENCRYPTION_ALGORITHM ??= "aes-256-cbc";
 
+// An Advisor proposal is also cached in Redis, and without a server the real
+// client waits for ever. The setup's own mock comes after these imports; loading
+// it first would replace the audit ledger too, which is checked here.
+jest.mock("../../../database/redis", () => ({
+  __esModule: true,
+  default: {
+    get: jest.fn().mockResolvedValue(null),
+    setex: jest.fn().mockResolvedValue("OK"),
+    publish: jest.fn().mockResolvedValue(1),
+    on: jest.fn().mockReturnThis(),
+  },
+}));
+
 import { QueryTypes } from "sequelize";
 import type { Server } from "http";
 import { availableRiskTools } from "../../../advisor/functions/riskFunctions";
