@@ -101,4 +101,4 @@ Await a capture, or the history helper that calls it, before issuing other state
 1. The type needs change history: an entry in `ENTITY_CONFIGS` and helper calls on every save path, with the transaction of the change.
 2. Add it to `WEBHOOK_RECORD_TYPES` with its event prefix. The three event types follow from that.
 3. Update `Servers/services/webhooks/__tests__/webhookEvents.test.ts`, which asserts the prefixes and the number of event types.
-4. Add its routes to `ROUTES` in `Servers/tests/integration/tenant-isolation/webhookEvents.savePaths.test.ts`. That suite makes each change over REST and compares everything it stored. It fails for an event type without a case.
+4. Add its routes to `ROUTES` in `Servers/tests/integration/tenant-isolation/webhookEvents.savePaths.test.ts`. That suite makes each change over REST, except the Jira sync, which it runs as the job, and compares everything it stored. It fails for an event type without a case.
