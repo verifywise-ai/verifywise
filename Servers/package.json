@@ -107,7 +107,7 @@
     "express-rate-limit": "^8.7.5",
     "express-validator": "^7.3.2",
     "google-auth-library": "^11.3.4",
-    "helmet": "^8.3.0",
+    "helmet": "^9.0.0",
     "http-proxy-middleware": "^4.2.2",
     "ioredis": "^6.1.0",
     "jsdom": "^31.0.1",
