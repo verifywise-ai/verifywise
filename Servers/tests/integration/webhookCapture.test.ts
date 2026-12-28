@@ -16,7 +16,24 @@ import {
   RecordEventInput,
 } from "../../services/webhooks/captureWebhookEvents";
 import { isRlsEnforcementEnabled } from "../../middleware/rls.middleware";
-import { cleanupDatabase, createTestOrganization } from "./helpers";
+import {
+  recordEntityChangeBulk,
+  recordEntityCreation,
+  recordEntityCreationBulk,
+  recordEntityDeletion,
+  recordEntityDeletionBulk,
+  recordEntityRestoration,
+  recordFieldChangesBulk,
+  recordMultipleFieldChanges,
+  recordUpdateChanges,
+} from "../../utils/changeHistory.base.utils";
+import {
+  recordDatasetCreation,
+  recordDatasetDeletion,
+  recordDatasetFieldChanges,
+} from "../../utils/datasetChangeHistory.utils";
+import { createTestRisk, createTestTask, createTestVendor } from "../factories";
+import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
 import "./setup";
 
 const APP_ROLE = "verifywise_app";
@@ -544,5 +561,228 @@ describe("approval events", () => {
     await addEndpoint(orgB, ["approval.requested"]);
     await capture(approval(), approval({ organizationId: orgB, approvalEntityType: "ai_action" }));
     expect(await storedEvents()).toEqual([]);
+  });
+});
+
+describe("change history stores events", () => {
+  let user: number;
+  let otherUser: number;
+
+  beforeEach(async () => {
+    user = await createTestUser(orgA, 1, `one-${Date.now()}@hook.test`, "Password123!");
+    otherUser = await createTestUser(orgA, 1, `two-${Date.now()}@hook.test`, "Password123!");
+  });
+
+  const inTransaction = (work: (transaction: Transaction) => Promise<unknown>) =>
+    sequelize.transaction(async (transaction) => {
+      await work(transaction);
+    });
+
+  const summary = async () =>
+    (await storedEvents()).map((row) => [
+      row.event_type,
+      row.record_id,
+      row.changed_fields,
+      row.actor_type,
+      row.actor_id,
+    ]);
+
+  const historyRows = async (table: string) => {
+    const [row] = await sequelize.query<{ count: number }>(
+      `SELECT COUNT(*)::int AS count FROM ${table}`,
+      { type: QueryTypes.SELECT },
+    );
+    return row.count;
+  };
+
+  const FIVE_CHANGES = [
+    ["vendor_name", "Before", "After"],
+    ["vendor_provides", "Hosting", "Models"],
+    ["website", "https://a.example.com", "https://b.example.com"],
+    ["vendor_contact_person", "Ada", "Bo"],
+    ["review_result", "None", "Passed"],
+  ];
+  const before = Object.fromEntries(FIVE_CHANGES.map(([key, value]) => [key, value]));
+  const after = Object.fromEntries(FIVE_CHANGES.map(([key, , value]) => [key, value]));
+
+  it("gives a vendor saved with five changed fields one event with their keys", async () => {
+    await addEndpoint(orgA, ["vendor.updated"]);
+    const vendor = await createTestVendor(orgA);
+    await inTransaction((transaction) =>
+      recordUpdateChanges("vendor", vendor, before, after, user, orgA, transaction),
+    );
+    const rows = await storedEvents();
+    expect(rows).toEqual([
+      expect.objectContaining({ event_type: "vendor.updated", record_id: vendor, actor_id: user }),
+    ]);
+    expect([...rows[0].changed_fields].sort()).toEqual(Object.keys(after).sort());
+    expect(await historyRows("vendor_change_history")).toBe(5);
+  });
+
+  it("gives a restored task an update without field keys", async () => {
+    await addEndpoint(orgA, ["task.updated"]);
+    const task = await createTestTask(orgA, { creator_id: user });
+    await inTransaction((transaction) =>
+      recordEntityRestoration("task", task, user, orgA, transaction),
+    );
+    expect(await summary()).toEqual([["task.updated", task, [], "user", user]]);
+  });
+
+  it("gives each risk deleted in bulk one event", async () => {
+    await addEndpoint(orgA, ["risk.deleted"]);
+    const risks = [
+      await createTestRisk(orgA),
+      await createTestRisk(orgA),
+      await createTestRisk(orgA),
+    ];
+    await inTransaction((transaction) =>
+      recordEntityDeletionBulk("risk", risks, user, orgA, transaction),
+    );
+    expect(await summary()).toEqual(risks.map((id) => ["risk.deleted", id, [], "user", user]));
+  });
+
+  it("names the deleter for a record someone else changed in the same transaction", async () => {
+    await addEndpoint(orgA, ["risk.deleted"]);
+    const risks = [await createTestRisk(orgA), await createTestRisk(orgA)];
+    const edit = [{ fieldName: "Risk description", oldValue: "a", newValue: "b" }];
+    await inTransaction(async (transaction) => {
+      for (const id of risks) {
+        await recordMultipleFieldChanges("risk", id, user, orgA, edit, transaction);
+      }
+      await recordEntityDeletion("risk", risks[0], otherUser, orgA, transaction);
+      await recordEntityDeletionBulk("risk", [risks[1]], otherUser, orgA, transaction);
+    });
+    expect(await summary()).toEqual(risks.map((id) => ["risk.deleted", id, [], "user", otherUser]));
+  });
+
+  it("gives records created one by one and in bulk one event each", async () => {
+    await addEndpoint(orgA, ["risk.created"]);
+    const risks = [
+      await createTestRisk(orgA),
+      await createTestRisk(orgA),
+      await createTestRisk(orgA),
+    ];
+    const data = { risk_name: "R", risk_description: "D" };
+    await inTransaction(async (transaction) => {
+      await recordEntityCreation("risk", risks[0], user, orgA, data, transaction);
+      await recordEntityCreationBulk(
+        "risk",
+        risks.slice(1).map((id) => ({ id, data })),
+        user,
+        orgA,
+        transaction,
+      );
+    });
+    expect(await summary()).toEqual(risks.map((id) => ["risk.created", id, [], "user", user]));
+  });
+
+  it("gives each risk edited in bulk its own field keys", async () => {
+    await addEndpoint(orgA, ["risk.updated"]);
+    const risks = [await createTestRisk(orgA), await createTestRisk(orgA)];
+    const edit = (entityId: number, fieldName: string) => ({
+      entityId,
+      fieldName,
+      oldValue: "a",
+      newValue: "b",
+    });
+    await inTransaction(async (transaction) => {
+      await recordFieldChangesBulk(
+        "risk",
+        [
+          edit(risks[0], "risk_name"),
+          edit(risks[1], "risk_description"),
+          edit(risks[0], "risk_description"),
+        ],
+        user,
+        orgA,
+        transaction,
+      );
+      await recordEntityChangeBulk(
+        "risk",
+        [risks[1]],
+        "updated",
+        user,
+        orgA,
+        "review_notes",
+        "a",
+        "b",
+        transaction,
+      );
+    });
+    expect(await summary()).toEqual([
+      ["risk.updated", risks[0], ["risk_name", "risk_description"], "user", user],
+      ["risk.updated", risks[1], ["risk_description", "review_notes"], "user", user],
+    ]);
+  });
+
+  it("gives a dataset created, edited and deleted in three requests three events", async () => {
+    await addEndpoint(orgA, ["dataset.created"]);
+    const [{ id: dataset }] = await sequelize.query<{ id: number }>(
+      `INSERT INTO datasets (organization_id, name, status, created_at, updated_at)
+       VALUES (:orgA, 'Dataset', 'Active', NOW(), NOW()) RETURNING id`,
+      { replacements: { orgA }, type: QueryTypes.SELECT },
+    );
+    await inTransaction((transaction) => recordDatasetCreation(dataset, user, orgA, transaction));
+    await inTransaction((transaction) =>
+      recordDatasetFieldChanges(
+        dataset,
+        [
+          { field: "version", oldValue: "1", newValue: "2" },
+          { field: "license", oldValue: "", newValue: "MIT" },
+        ],
+        otherUser,
+        orgA,
+        transaction,
+      ),
+    );
+    // Without a user, the system deleted it.
+    await inTransaction((transaction) =>
+      recordDatasetDeletion(dataset, undefined, orgA, transaction),
+    );
+    expect(await summary()).toEqual([
+      ["dataset.created", dataset, [], "user", user],
+      ["dataset.updated", dataset, ["version", "license"], "user", otherUser],
+      ["dataset.deleted", dataset, [], "system", null],
+    ]);
+  });
+
+  it("names the system, without an id, for a change made by an integration", async () => {
+    await addEndpoint(orgA, ["vendor.updated"]);
+    const vendor = await createTestVendor(orgA);
+    const edit = [{ fieldName: "Website", oldValue: "a", newValue: "b" }];
+    await inTransaction((transaction) =>
+      recordMultipleFieldChanges("vendor", vendor, user, orgA, edit, transaction, true),
+    );
+    expect(await summary()).toEqual([["vendor.updated", vendor, ["website"], "system", null]]);
+  });
+
+  it("stores no event for a history write that fails, and none without a change", async () => {
+    await addEndpoint(orgA, ["vendor.updated"]);
+    const vendor = await createTestVendor(orgA);
+    const NO_SUCH_USER = 2147483000;
+    await inTransaction(async (transaction) => {
+      await recordMultipleFieldChanges("vendor", vendor, user, orgA, [], transaction);
+      await recordEntityCreation("vendor", vendor, user, orgA, {}, transaction);
+      // The history insert fails on the user's foreign key; the error is swallowed.
+      await recordUpdateChanges("vendor", vendor, before, after, NO_SUCH_USER, orgA, transaction);
+    });
+    expect(await historyRows("vendor_change_history")).toBe(0);
+    expect(await storedEvents()).toEqual([]);
+  });
+
+  it("costs one lookup in its savepoint per transaction without an endpoint", async () => {
+    const vendor = await createTestVendor(orgA);
+    const statements = await statementsOf(() =>
+      inTransaction(async (transaction) => {
+        for (let i = 0; i < 3; i++) {
+          await recordUpdateChanges("vendor", vendor, before, after, user, orgA, transaction);
+        }
+      }),
+    );
+    expect(statements.filter((sql) => sql.includes("webhook"))).toEqual([
+      expect.stringMatching(/^SAVEPOINT webhook_capture_/),
+      expect.stringContaining("FROM webhook_endpoints"),
+      expect.stringMatching(/^RELEASE SAVEPOINT webhook_capture_/),
+    ]);
   });
 });

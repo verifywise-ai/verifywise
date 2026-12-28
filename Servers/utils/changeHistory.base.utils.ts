@@ -29,6 +29,7 @@ import { ValidationException } from "../domain.layer/exceptions/custom.exception
 import logger from "./logger/fileLogger";
 import { appendToAuditLedger } from "./auditLedger.utils";
 import { insertRows } from "./insertRows.utils";
+import { captureWebhookEvents } from "../services/webhooks/captureWebhookEvents";
 
 /**
  * Escapes a PostgreSQL identifier safely (for table/column names)
@@ -43,26 +44,14 @@ function escapePgName(ident: string): string {
   return '"' + ident.replace(/"/g, '""') + '"';
 }
 
-/**
- * Record a single change for any entity type
- *
- * @param entityType - The type of entity being changed
- * @param entityId - The ID of the entity being changed
- * @param action - The action being performed ('created', 'updated', 'deleted')
- * @param changedByUserId - ID of the user making the change, or null for an
- *   unattended system job (the column is nullable; no user acted)
- * @param organizationId - Organization ID for tenant isolation
- * @param fieldName - Optional name of the field being changed
- * @param oldValue - Optional previous value of the field
- * @param newValue - Optional new value of the field
- * @param transaction - Optional database transaction
- * @param changedBySystem - True for a change made by an integration or job
- *   rather than a person: the row is stored with a null actor and
- *   changed_by_system = true (migration
- *   20261005130617-change-history-changed-by-system; not the ai_gateway_*
- *   tables). changedByUserId is ignored.
- */
-export const recordEntityChange = async (
+/** Who a webhook event names for changes recorded with these arguments. */
+const eventActor = (changedByUserId: number | null, changedBySystem: boolean) => ({
+  userId: changedBySystem ? null : changedByUserId,
+  system: changedBySystem,
+});
+
+/** Writes one history row and its ledger entry: recordEntityChange without the webhook event. */
+const insertChangeRow = async (
   entityType: EntityType,
   entityId: number,
   action: "created" | "updated" | "deleted",
@@ -134,6 +123,63 @@ export const recordEntityChange = async (
   }
 };
 
+/**
+ * Record a single change for any entity type
+ *
+ * @param entityType - The type of entity being changed
+ * @param entityId - The ID of the entity being changed
+ * @param action - The action being performed ('created', 'updated', 'deleted')
+ * @param changedByUserId - ID of the user making the change, or null for an
+ *   unattended system job (the column is nullable; no user acted)
+ * @param organizationId - Organization ID for tenant isolation
+ * @param fieldName - Optional name of the field being changed
+ * @param oldValue - Optional previous value of the field
+ * @param newValue - Optional new value of the field
+ * @param transaction - Optional database transaction
+ * @param changedBySystem - True for a change made by an integration or job
+ *   rather than a person: the row is stored with a null actor and
+ *   changed_by_system = true (migration
+ *   20261005130617-change-history-changed-by-system; not the ai_gateway_*
+ *   tables). changedByUserId is ignored.
+ */
+export const recordEntityChange = async (
+  entityType: EntityType,
+  entityId: number,
+  action: "created" | "updated" | "deleted",
+  changedByUserId: number | null,
+  organizationId: number,
+  fieldName?: string,
+  oldValue?: string,
+  newValue?: string,
+  transaction?: Transaction,
+  changedBySystem = false,
+  deferLedger?: (append: () => void) => void,
+): Promise<void> => {
+  await insertChangeRow(
+    entityType,
+    entityId,
+    action,
+    changedByUserId,
+    organizationId,
+    fieldName,
+    oldValue,
+    newValue,
+    transaction,
+    changedBySystem,
+    deferLedger,
+  );
+  await captureWebhookEvents(
+    {
+      entityType,
+      action,
+      changes: [{ recordId: entityId, fieldNames: [fieldName] }],
+      actor: eventActor(changedByUserId, changedBySystem),
+      organizationId,
+    },
+    transaction,
+  );
+};
+
 /** Starts the ledger appends of rows already written: after the commit when on a transaction. */
 const registerLedgerAppends = (appends: Array<() => void>, transaction?: Transaction): void => {
   for (const append of appends) {
@@ -183,7 +229,7 @@ export const recordMultipleFieldChanges = async (
 ): Promise<void> => {
   const write = async (defer?: (append: () => void) => void) => {
     for (const change of changes) {
-      await recordEntityChange(
+      await insertChangeRow(
         entityType,
         entityId,
         "updated",
@@ -200,6 +246,17 @@ export const recordMultipleFieldChanges = async (
   };
   if (deferLedger) await write(deferLedger);
   else await withLedgerAfterAllRows(transaction, write);
+  if (changes.length === 0) return;
+  await captureWebhookEvents(
+    {
+      entityType,
+      action: "updated",
+      changes: [{ recordId: entityId, fieldNames: changes.map(({ fieldName }) => fieldName) }],
+      actor: eventActor(changedByUserId, changedBySystem),
+      organizationId,
+    },
+    transaction,
+  );
 };
 
 /**
@@ -271,6 +328,17 @@ export const recordEntityChangeBulk = async (
       }
     })();
   });
+
+  await captureWebhookEvents(
+    {
+      entityType,
+      action,
+      changes: entityIds.map((recordId) => ({ recordId, fieldNames: [fieldName] })),
+      actor: eventActor(changedByUserId, changedBySystem),
+      organizationId,
+    },
+    transaction,
+  );
 };
 
 /**
@@ -325,6 +393,20 @@ export const recordFieldChangesBulk = async (
       }
     })();
   });
+
+  await captureWebhookEvents(
+    {
+      entityType,
+      action: "updated",
+      changes: changes.map(({ entityId, fieldName }) => ({
+        recordId: entityId,
+        fieldNames: [fieldName],
+      })),
+      actor: eventActor(changedByUserId, changedBySystem),
+      organizationId,
+    },
+    transaction,
+  );
 };
 
 /**
@@ -673,7 +755,7 @@ export const recordEntityCreation = async (
   const changes = await creationChanges(entityType, entityData, { organizationId, transaction });
   await withLedgerAfterAllRows(transaction, async (deferLedger) => {
     for (const change of changes) {
-      await recordEntityChange(
+      await insertChangeRow(
         entityType,
         entityId,
         "created",
@@ -688,6 +770,17 @@ export const recordEntityCreation = async (
       );
     }
   });
+  if (changes.length === 0) return;
+  await captureWebhookEvents(
+    {
+      entityType,
+      action: "created",
+      changes: [{ recordId: entityId }],
+      actor: eventActor(changedByUserId, changedBySystem),
+      organizationId,
+    },
+    transaction,
+  );
 };
 
 /**
@@ -800,6 +893,19 @@ export const recordEntityCreationBulk = async (
       }
     })();
   });
+
+  // Only entities with a tracked value have history, and so an event.
+  const recordIds = [...new Set(rows.map((row) => row.entityId))];
+  await captureWebhookEvents(
+    {
+      entityType,
+      action: "created",
+      changes: recordIds.map((recordId) => ({ recordId })),
+      actor: eventActor(changedByUserId, false),
+      organizationId,
+    },
+    transaction,
+  );
 };
 
 /** The field name a deletion is recorded under, e.g. "Model Risk". */
