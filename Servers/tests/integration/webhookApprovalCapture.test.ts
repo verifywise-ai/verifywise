@@ -161,6 +161,11 @@ describe("a request that is opened", () => {
     expect(await events()).toEqual([["approval.requested", id, "user", requester, null, null]]);
   });
 
+  it("has no subject for an entity id without a type", async () => {
+    const id = await open(await workflow("vendor", [[approver]]), { id: 7 });
+    expect(await events()).toEqual([["approval.requested", id, "user", requester, null, null]]);
+  });
+
   it("stores approved too, by the system, when it is approved automatically", async () => {
     const project = await createTestProject(org, requester);
     await sequelize.query(
@@ -242,6 +247,69 @@ describe("a decision", () => {
       expect(await events()).toEqual([]);
     },
   );
+});
+
+describe("an admin override", () => {
+  it("stores approved once, by the admin, when it completes the last step", async () => {
+    const { vendor, id } = await openVendorRequest([approver], [approver]);
+    await forget();
+    const override = async (step_number: number) =>
+      (
+        await (
+          await as(secondApprover)
+        )
+          .post(`/api/approval-requests/${id}/approve`)
+          .send({ comments: "The approver is away", override: true, step_number })
+      ).status;
+
+    expect(await override(1)).toBe(200);
+    expect(await events()).toEqual([]);
+    expect(await override(2)).toBe(200);
+    expect(await statusOf(id)).toBe("Approved");
+    expect(await events()).toEqual([
+      ["approval.approved", id, "user", secondApprover, "vendor", vendor],
+    ]);
+  });
+});
+
+describe("a policy's request", () => {
+  /** A policy submitted for approval by the requester. */
+  const submitPolicy = async () => {
+    const workflowId = await workflow("policy", [[approver]]);
+    const client = await as(requester);
+    const created = await client.post("/api/policies").send({
+      title: "Approval policy",
+      content_html: "<p>Body</p>",
+      tags: ["Privacy"],
+      next_review_date: "2030-01-15",
+    });
+    expect(created.status).toBe(201);
+    const policy = created.body.data.id as number;
+    const submitted = await client
+      .post(`/api/v1/policies/${policy}/submit-for-approval`)
+      .send({ workflow_id: workflowId });
+    expect(submitted.status).toBe(201);
+    return { policy, id: submitted.body.data.request_id as number };
+  };
+
+  it("stores requested when it is submitted and approved when it is approved", async () => {
+    const { policy, id } = await submitPolicy();
+    expect(await events()).toEqual([
+      ["approval.requested", id, "user", requester, "policy", policy],
+    ]);
+    await forget();
+    expect(await decide("approve", approver, id)).toBe(200);
+    expect(await events()).toEqual([["approval.approved", id, "user", approver, "policy", policy]]);
+  });
+
+  it("stores rejected, by the system, when the policy is deleted while it is pending", async () => {
+    const { policy, id } = await submitPolicy();
+    await forget();
+    const res = await (await as(approver)).delete(`/api/policies/${policy}`);
+    expect(res.status).toBeLessThan(300);
+    expect(await statusOf(id)).toBe("Rejected");
+    expect(await events()).toEqual([["approval.rejected", id, "system", null, "policy", policy]]);
+  });
 });
 
 describe("a withdrawal", () => {

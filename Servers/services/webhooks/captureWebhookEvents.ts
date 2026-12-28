@@ -208,6 +208,8 @@ const fieldKeysByRecord = ({ entityType, action, changes }: RecordEventInput) =>
  *
  * Await it before issuing other statements on the transaction: if the capture
  * fails, its rollback also undoes, without an error, whatever ran in parallel.
+ * A savepoint that another function opens in parallel can also abort the
+ * transaction, even when the capture succeeds.
  *
  * A record created and deleted in one transaction leaves no row, so a later
  * capture for it in that transaction stores an event again.
@@ -280,8 +282,9 @@ export const captureApprovalEvent = async (
             organizationId,
             eventType: `approval.${outcome}`,
             requestId,
-            subjectType: webhookSubjectType(approvalEntityType),
-            subjectId: approvalEntityId,
+            subjectType: webhookSubjectType(approvalEntityType || null),
+            // The REST API accepts an entity id without its type.
+            subjectId: approvalEntityType ? approvalEntityId : null,
             ...actorReplacements(actor),
           },
           transaction: tx,
