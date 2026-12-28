@@ -16,9 +16,10 @@ import {
   createTestVendorRisk,
   linkRiskToProject,
 } from "../factories";
+import { approveAction } from "../../advisor/approval/approvalGateway";
 import { writeToolExecutors } from "../../advisor/confirmation/createWriteTool";
 // Importing the modules registers their write tools with the executor map.
-import "../../advisor/functions/taskFunctions";
+import { availableTaskTools } from "../../advisor/functions/taskFunctions";
 import "../../advisor/functions/riskFunctions";
 import "../../advisor/functions/datasetFunctions";
 import "../../advisor/functions/modelRiskFunctions";
@@ -72,6 +73,7 @@ import { deleteUserAccountQuery, removeUserFromOrganizationQuery } from "../../u
 /** Writes that used to leave no change history: each one names who asked for it. */
 
 const ADMIN_ROLE = 1;
+const REVIEWER_ROLE = 2;
 const EDITOR_ROLE = 3;
 const AUDITOR_ROLE = 4;
 
@@ -178,6 +180,366 @@ describe("change history gaps", () => {
     await cleanupDatabase();
   });
 
+  describe("who may change a task through the Advisor", () => {
+    const CHANGE_TASKS = "Not done: your role does not allow changing tasks.";
+    const CREATE_TASKS = "Not done: your role does not allow creating tasks.";
+    const SCHEDULE = "Only admin and creator can update due_date and priority";
+    const DELETE = "Only task creator or admin can delete tasks";
+    const RESTORE = "Only task creator or admin can restore tasks";
+    const ASSIGNEES =
+      "Only task creator, admin, or a user with task edit permission can change assignees";
+
+    type Person =
+      | "creator"
+      | "assignedEditor"
+      | "assignedReviewer"
+      | "assignedAuditor"
+      | "outsideEditor"
+      | "admin"
+      | "nonMember";
+    let people: Record<Person, number>;
+    let candidate: number;
+    let otherOrgId: number;
+    let made = 0;
+
+    const user = (org: number, role: number) =>
+      createTestUser(org, role, `task-rights-${Date.now()}-${(made += 1)}@test.com`, "Pw1!x");
+
+    beforeAll(async () => {
+      const other = await seed();
+      otherOrgId = other.orgId;
+      people = {
+        // An Auditor: creating the task is enough, whatever the role.
+        creator: await user(orgId, AUDITOR_ROLE),
+        assignedEditor: await user(orgId, EDITOR_ROLE),
+        assignedReviewer: await user(orgId, REVIEWER_ROLE),
+        assignedAuditor: await user(orgId, AUDITOR_ROLE),
+        outsideEditor: await user(orgId, EDITOR_ROLE),
+        admin: requester,
+        nonMember: other.requester,
+      };
+      candidate = await user(orgId, EDITOR_ROLE);
+    });
+
+    const assign = (taskId: number, userId: number) =>
+      sequelize.query(
+        `INSERT INTO task_assignees (organization_id, task_id, user_id)
+         VALUES (:orgId, :taskId, :userId)`,
+        { replacements: { orgId, taskId, userId } },
+      );
+
+    const taskFor = async (status = "Open"): Promise<number> => {
+      const id = await createTestTask(orgId, { creator_id: people.creator, status });
+      await assign(id, people.assignedEditor);
+      await assign(id, people.assignedReviewer);
+      await assign(id, people.assignedAuditor);
+      return id;
+    };
+
+    const stateOf = async (id: number) => ({
+      task: await sequelize.query(`SELECT * FROM tasks WHERE id = :id`, {
+        replacements: { id },
+        type: QueryTypes.SELECT,
+      }),
+      assignees: await sequelize.query(
+        `SELECT * FROM task_assignees WHERE task_id = :id ORDER BY id`,
+        { replacements: { id }, type: QueryTypes.SELECT },
+      ),
+      history: await historyOf("task_change_history", "task_id", id),
+    });
+
+    const approvalCount = async () =>
+      (
+        await sequelize.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count FROM ai_action_approvals WHERE organization_id = :orgId`,
+          { replacements: { orgId }, type: QueryTypes.SELECT },
+        )
+      )[0].count;
+
+    /** Approved by an Admin, asked for by `person`. */
+    const approvedFor = (name: string, person: Person, params: Record<string, unknown>) =>
+      run(name, { ...params, _userId: approver, _requesterId: people[person] });
+
+    const ask = (name: string, person: Person, params: Record<string, unknown>) =>
+      availableTaskTools[name]({ ...params, _userId: people[person] }, orgId);
+
+    type Case = {
+      tool: string;
+      extra: () => Record<string, unknown>;
+      status?: string;
+      allowed: Person[];
+      refused: Array<[Person, string]>;
+    };
+    const involved: Person[] = [
+      "creator",
+      "assignedEditor",
+      "assignedReviewer",
+      "assignedAuditor",
+      "admin",
+    ];
+    const creatorAndAdmin = (message: string): Pick<Case, "allowed" | "refused"> => ({
+      allowed: ["creator", "admin"],
+      refused: [
+        ["assignedEditor", message],
+        ["assignedReviewer", message],
+        ["assignedAuditor", message],
+      ],
+    });
+    const CASES: Array<[string, Case]> = [
+      ...["title", "description", "category"].map((field): [string, Case] => [
+        `update ${field}`,
+        {
+          tool: "agent_update_task",
+          extra: () => ({ [field]: "Changed" }),
+          allowed: involved,
+          refused: [],
+        },
+      ]),
+      [
+        "update status",
+        {
+          tool: "agent_update_task",
+          extra: () => ({ status: "Completed" }),
+          allowed: involved,
+          refused: [],
+        },
+      ],
+      [
+        "status tool",
+        {
+          tool: "agent_update_task_status",
+          extra: () => ({ status: "Completed" }),
+          allowed: involved,
+          refused: [],
+        },
+      ],
+      [
+        "update due date",
+        {
+          tool: "agent_update_task",
+          extra: () => ({ due_date: "2027-03-01" }),
+          ...creatorAndAdmin(SCHEDULE),
+        },
+      ],
+      [
+        "update title and priority together",
+        {
+          tool: "agent_update_task",
+          extra: () => ({ title: "Changed", priority: "High" }),
+          ...creatorAndAdmin(SCHEDULE),
+        },
+      ],
+      [
+        "priority tool",
+        {
+          tool: "agent_set_task_priority",
+          extra: () => ({ priority: "High" }),
+          ...creatorAndAdmin(SCHEDULE),
+        },
+      ],
+      [
+        "update status to Deleted",
+        {
+          tool: "agent_update_task",
+          extra: () => ({ status: "Deleted" }),
+          ...creatorAndAdmin(DELETE),
+        },
+      ],
+      [
+        "status tool to Deleted",
+        {
+          tool: "agent_update_task_status",
+          extra: () => ({ status: "Deleted" }),
+          ...creatorAndAdmin(DELETE),
+        },
+      ],
+      ["delete", { tool: "agent_delete_task", extra: () => ({}), ...creatorAndAdmin(DELETE) }],
+      [
+        "restore",
+        {
+          tool: "agent_restore_task",
+          extra: () => ({}),
+          status: "Deleted",
+          ...creatorAndAdmin(RESTORE),
+        },
+      ],
+      [
+        "assign",
+        {
+          tool: "agent_assign_task",
+          extra: () => ({ assigned_to: candidate }),
+          allowed: ["creator", "assignedEditor", "admin"],
+          refused: [
+            ["assignedReviewer", ASSIGNEES],
+            ["assignedAuditor", ASSIGNEES],
+          ],
+        },
+      ],
+    ];
+
+    it.each(CASES)("%s: follows the task screen", async (_label, testCase) => {
+      const { tool, extra, status, allowed, refused } = testCase;
+      for (const person of allowed) {
+        const id = await taskFor(status);
+        const before = await stateOf(id);
+        const result = await approvedFor(tool, person, { task_id: id, ...extra() });
+        expect(result?.success).not.toBe(false);
+        const after = await stateOf(id);
+        expect({ person, after }).not.toEqual({ person, after: before });
+        const written = after.history.slice(before.history.length);
+        expect(written.every((row) => row.changed_by_user_id === people[person])).toBe(true);
+      }
+
+      const id = await taskFor(status);
+      const before = await stateOf(id);
+      const approvals = await approvalCount();
+      const params = { task_id: id, ...extra() };
+      for (const [person, message] of [...refused, ["nonMember", CHANGE_TASKS] as const]) {
+        const refusal = { success: false, message };
+        // Before anyone is asked to approve it, and again when an Admin did.
+        expect({ person, result: await ask(tool, person, params) }).toEqual({
+          person,
+          result: refusal,
+        });
+        expect({ person, result: await approvedFor(tool, person, params) }).toEqual({
+          person,
+          result: refusal,
+        });
+      }
+      expect(await run(tool, params)).toEqual({ success: false, message: CHANGE_TASKS });
+      expect(await availableTaskTools[tool](params, orgId)).toEqual({
+        success: false,
+        message: CHANGE_TASKS,
+      });
+      expect(await stateOf(id)).toEqual(before);
+      expect(await approvalCount()).toBe(approvals);
+    });
+
+    it.each(CASES)(
+      "%s: a task the person cannot see reads as missing",
+      async (_label, testCase) => {
+        const { tool, extra, status } = testCase;
+        const hidden = await taskFor(status);
+        const missing = 2147483000;
+        const before = await stateOf(hidden);
+        const answer = async (task_id: number) => {
+          const params = { task_id, ...extra() };
+          const asked = await ask(tool, "outsideEditor", params);
+          const ran = await approvedFor(tool, "outsideEditor", params).catch(
+            (error: Error) => error.message,
+          );
+          return JSON.parse(JSON.stringify({ asked, ran }).split(String(task_id)).join("ID"));
+        };
+
+        const forHidden = await answer(hidden);
+        expect(forHidden).toEqual(await answer(missing));
+        expect(forHidden.asked).toEqual({
+          success: false,
+          message: expect.stringContaining("Task #ID not found"),
+        });
+        expect(forHidden.ran).toContain("Task #ID not found");
+        expect(await stateOf(hidden)).toEqual(before);
+      },
+    );
+
+    it.each(["agent_update_task", "agent_update_task_status"])(
+      "%s refuses a status that is not one of the task statuses, also from an Admin",
+      async (tool) => {
+        const id = await taskFor();
+        const before = await stateOf(id);
+        const refusal = { success: false, message: "Invalid status" };
+        const params = { task_id: id, status: ["Deleted"] };
+        expect(await ask(tool, "admin", params)).toEqual(refusal);
+        expect(await approvedFor(tool, "admin", params)).toEqual(refusal);
+        expect(await stateOf(id)).toEqual(before);
+      },
+    );
+
+    it("an unchanged assignee is accepted from anyone who sees the task, and not rewritten", async () => {
+      const id = await taskFor();
+      const before = await stateOf(id);
+      expect(
+        await approvedFor("agent_assign_task", "assignedAuditor", {
+          task_id: id,
+          assigned_to: people.assignedEditor,
+        }),
+      ).toEqual({ task_id: id, assigned_to: people.assignedEditor, success: true });
+      expect(await stateOf(id)).toEqual(before);
+    });
+
+    it("a requester demoted or removed while the approval waited is refused", async () => {
+      const asker = await user(orgId, ADMIN_ROLE);
+      const id = await createTestTask(orgId, { creator_id: people.creator });
+      await assign(id, asker);
+      const before = await stateOf(id);
+      const askForPriority = async (): Promise<string> => {
+        const asked = (await availableTaskTools.agent_set_task_priority(
+          { task_id: id, priority: "High", _userId: asker },
+          orgId,
+        )) as { confirmation_required: boolean; confirmation_id: string };
+        expect(asked.confirmation_required).toBe(true);
+        return asked.confirmation_id;
+      };
+      const [first, second] = [await askForPriority(), await askForPriority()];
+
+      await sequelize.query(
+        `UPDATE organization_members SET role_id = :role
+          WHERE organization_id = :orgId AND user_id = :asker`,
+        { replacements: { role: EDITOR_ROLE, orgId, asker } },
+      );
+      expect(await approveAction(orgId, first, approver)).toEqual({
+        success: false,
+        error: SCHEDULE,
+      });
+
+      // An account must belong to some organization, so they stay in another one.
+      await sequelize.query(
+        `INSERT INTO organization_members (organization_id, user_id, role_id)
+         VALUES (:otherOrgId, :asker, :role)`,
+        { replacements: { otherOrgId, asker, role: ADMIN_ROLE } },
+      );
+      await sequelize.query(
+        `DELETE FROM organization_members WHERE organization_id = :orgId AND user_id = :asker`,
+        { replacements: { orgId, asker } },
+      );
+      expect(await approveAction(orgId, second, approver)).toEqual({
+        success: false,
+        error: CHANGE_TASKS,
+      });
+      expect(await stateOf(id)).toEqual(before);
+    });
+
+    it("creating a task needs task.edit, and the requester becomes its creator", async () => {
+      const count = async () =>
+        (
+          await sequelize.query<{ count: number }>(
+            `SELECT COUNT(*)::int AS count FROM tasks WHERE organization_id = :orgId`,
+            { replacements: { orgId }, type: QueryTypes.SELECT },
+          )
+        )[0].count;
+      const before = await count();
+      const approvals = await approvalCount();
+      const params = { title: "Asked for", assigned_to: candidate };
+      const refusal = { success: false, message: CREATE_TASKS };
+      for (const person of ["assignedReviewer", "assignedAuditor", "nonMember"] as const) {
+        expect(await ask("agent_create_task", person, params)).toEqual(refusal);
+        expect(await approvedFor("agent_create_task", person, params)).toEqual(refusal);
+      }
+      expect(await run("agent_create_task", params)).toEqual(refusal);
+      expect(await count()).toBe(before);
+      expect(await approvalCount()).toBe(approvals);
+
+      for (const person of ["outsideEditor", "admin"] as const) {
+        const created = await approvedFor("agent_create_task", person, params);
+        expect(created.creator_id).toBe(people[person]);
+        const { assignees, history } = await stateOf(created.id);
+        expect(assignees).toEqual([expect.objectContaining({ user_id: candidate })]);
+        expect(history.length).toBeGreaterThan(0);
+        expect(history.every((row) => row.changed_by_user_id === people[person])).toBe(true);
+      }
+    });
+  });
+
   describe("tasks changed by the Advisor", () => {
     const tasks = (id: number) => historyOf("task_change_history", "task_id", id);
     let asked: { _userId: number; _requesterId: number };
@@ -266,23 +628,18 @@ describe("change history gaps", () => {
       expect(await tasks(id)).toEqual(before);
     });
 
-    it("records a change with no acting user as the system's", async () => {
+    it("refuses a change with no acting user, which records nothing", async () => {
       const id = await newTask();
-      await run("agent_set_task_priority", { task_id: id, priority: "Low" });
-      await run("agent_delete_task", { task_id: id });
-      expect((await tasks(id)).slice(-2)).toEqual([
-        expect.objectContaining({
-          action: "updated",
-          field_name: "Priority",
-          changed_by_user_id: null,
-          changed_by_system: true,
-        }),
-        expect.objectContaining({
-          action: "deleted",
-          changed_by_user_id: null,
-          changed_by_system: true,
-        }),
-      ]);
+      const before = await tasks(id);
+      const refused = {
+        success: false,
+        message: "Not done: your role does not allow changing tasks.",
+      };
+      expect(await run("agent_set_task_priority", { task_id: id, priority: "Low" })).toEqual(
+        refused,
+      );
+      expect(await run("agent_delete_task", { task_id: id })).toEqual(refused);
+      expect(await tasks(id)).toEqual(before);
     });
 
     it("writes no row for a task of another organization", async () => {

@@ -388,6 +388,13 @@ The task write tools (`agent_create_task`, `agent_update_task`,
 runs until an Admin approves it (unless the organization's own approval rules
 say otherwise).
 
+The tools in `advisor/functions/taskFunctions.ts` apply the task screen's rules
+(`assertTaskChangeAllowed` in `utils/task.utils.ts`, shared with the REST
+updates) to the person who asked, never to the approver: before the request is
+submitted, and again when it runs, on the locked task. Creating a task needs
+`task.edit`. A task the person cannot see is reported as not found. Someone who
+is not a member of the organization, or an unknown requester, is refused.
+
 ## Status Transitions
 
 ```

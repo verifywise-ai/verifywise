@@ -9,6 +9,11 @@ jest.mock("../../database/db", () => ({
   sequelize: { query: jest.fn(), transaction: jest.fn() },
 }));
 
+jest.mock("../../utils/userPermission.utils", () => ({
+  ...(jest.requireActual("../../utils/userPermission.utils") as object),
+  getUserRoleInOrganization: jest.fn(async () => ({ id: 1, name: "Admin", organizationId: null })),
+}));
+
 import { sequelize } from "../../database/db";
 import { writeToolExecutors } from "../confirmation/createWriteTool";
 import "../functions/taskFunctions";
@@ -36,7 +41,8 @@ beforeEach(() => {
       const candidates: number[] = options?.replacements?.candidates ?? [];
       return candidates.filter((id) => id === MEMBER).map((user_id) => ({ user_id }));
     }
-    if (sql.includes("SELECT id FROM tasks")) return [{ id: 12 }];
+    if (sql.includes("SELECT * FROM tasks")) return [{ id: 12, creator_id: 1, status: "Open" }];
+    if (sql.includes("SELECT 1 FROM task_assignees")) return [];
     if (sql.includes("INSERT INTO tasks")) return [{ id: 12 }];
     return [[], 0];
   });
@@ -46,14 +52,14 @@ beforeEach(() => {
 describe("agent_assign_task", () => {
   it("refuses a user outside the organization without writing", async () => {
     await expect(
-      executor("agent_assign_task")({ task_id: 12, assigned_to: OUTSIDER }, ORG),
+      executor("agent_assign_task")({ task_id: 12, assigned_to: OUTSIDER, _userId: 1 }, ORG),
     ).rejects.toThrow("is not a member of this organization");
     expect(inserts()).toHaveLength(0);
   });
 
   it("assigns a member of the organization", async () => {
     await expect(
-      executor("agent_assign_task")({ task_id: 12, assigned_to: MEMBER }, ORG),
+      executor("agent_assign_task")({ task_id: 12, assigned_to: MEMBER, _userId: 1 }, ORG),
     ).resolves.toEqual({ task_id: 12, assigned_to: MEMBER, success: true });
     expect(inserts()).toHaveLength(1);
   });
