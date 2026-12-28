@@ -1,4 +1,8 @@
 {
+  "A new task cannot be created as deleted.": "A new task cannot be created as deleted.",
+  "Not done: your role does not allow changing tasks.": "Not done: your role does not allow changing tasks.",
+  "Not done: your role does not allow creating tasks.": "Not done: your role does not allow creating tasks.",
+  "To delete a task, use the delete task tool.": "To delete a task, use the delete task tool.",
   "An automation can have one Teams message action": "An automation can have one Teams message action",
   "The AI Gateway did not save the change. Update the AI Gateway and try again": "The AI Gateway did not save the change. Update the AI Gateway and try again",
   "The change could not be recorded in the audit ledger, so nothing was saved. Try again": "The change could not be recorded in the audit ledger, so nothing was saved. Try again",

@@ -1,4 +1,8 @@
 {
+  "A new task cannot be created as deleted.": "Eine neue Aufgabe kann nicht als gelöscht angelegt werden.",
+  "Not done: your role does not allow changing tasks.": "Nicht ausgeführt: Ihre Rolle erlaubt das Ändern von Aufgaben nicht.",
+  "Not done: your role does not allow creating tasks.": "Nicht ausgeführt: Ihre Rolle erlaubt das Erstellen von Aufgaben nicht.",
+  "To delete a task, use the delete task tool.": "Um eine Aufgabe zu löschen, verwenden Sie das Tool zum Löschen von Aufgaben.",
   "An automation can have one Teams message action": "Eine Automatisierung kann eine Aktion „Teams-Nachricht senden“ haben",
   "The AI Gateway did not save the change. Update the AI Gateway and try again": "Das AI Gateway hat die Änderung nicht gespeichert. Aktualisieren Sie das AI Gateway und versuchen Sie es erneut",
   "The change could not be recorded in the audit ledger, so nothing was saved. Try again": "Die Änderung konnte nicht im Prüfjournal aufgezeichnet werden, daher wurde nichts gespeichert. Versuchen Sie es erneut",
