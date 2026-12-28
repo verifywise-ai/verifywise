@@ -36,7 +36,7 @@ export const WEBHOOK_EVENT_TYPES: readonly string[] = [
 /** An approval's entity type as an event names it: the prefix where one exists. */
 export const webhookSubjectType = (approvalEntityType: string | null): string | null => {
   if (approvalEntityType === null) return null;
-  return Object.hasOwn(WEBHOOK_RECORD_TYPES, approvalEntityType)
+  return Object.prototype.hasOwnProperty.call(WEBHOOK_RECORD_TYPES, approvalEntityType)
     ? WEBHOOK_RECORD_TYPES[approvalEntityType as EntityType]!
     : approvalEntityType;
 };
@@ -51,7 +51,7 @@ export const webhookFieldKey = (
 ): string | null => {
   if (!fieldName) return null;
   const labels = ENTITY_CONFIGS[entityType].fieldLabels;
-  if (Object.hasOwn(labels, fieldName)) return fieldName;
+  if (Object.prototype.hasOwnProperty.call(labels, fieldName)) return fieldName;
   return Object.keys(labels).find((key) => labels[key] === fieldName) ?? null;
 };
 
