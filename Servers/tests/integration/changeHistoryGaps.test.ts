@@ -63,6 +63,8 @@ import {
   tryAutoApproveRequestQuery,
 } from "../../utils/approvalRequest.utils";
 import { addFrameworkToUseCase } from "../../services/useCaseFramework.service";
+import { createOrgUseCaseTemplate } from "../../services/orgUseCaseTemplate.service";
+import { applyMissingItems } from "../../services/useCaseTemplateApply.service";
 import { lockUseCaseForTemplate } from "../../utils/orgUseCaseTemplate.utils";
 import { updateControlEUByIdQuery } from "../../utils/eu.utils";
 import { updateProjectUpdatedByIdQuery } from "../../utils/project.utils";
@@ -2113,6 +2115,36 @@ describe("change history gaps", () => {
         change("-", list(EU), org.requester),
         change(list(EU), list(EU, second), org.requester),
       ]);
+    });
+
+    it("records each framework a template push adds once, with the template's name", async () => {
+      const id = await newProject();
+      const frameworkIds = [EU, await secondUseCaseFramework()];
+      const template = await createOrgUseCaseTemplate(
+        { name: "Refund agent", framework_ids: frameworkIds },
+        { organizationId: org.orgId, userId: org.requester },
+      );
+      await sequelize.query(`UPDATE projects SET use_case_template_id = :template WHERE id = :id`, {
+        replacements: { template: template.id, id },
+      });
+
+      const pushed = await applyMissingItems(
+        template.id,
+        [{ project_id: id, framework_ids: frameworkIds, template_risk_ids: [] }],
+        { organizationId: org.orgId, userId: org.requester, role: "Admin" },
+      );
+      expect(pushed).toEqual({ updated: 1, skipped: [] });
+      expect(await attached(id)).toEqual(frameworkIds);
+      const rows = await historyOf("use_case_change_history", "use_case_id", id);
+      expect(rows.filter((row) => /^frameworks?$/i.test(row.field_name))).toEqual(
+        frameworkIds.map((frameworkId) =>
+          expect.objectContaining({
+            field_name: "Framework",
+            new_value: `Added from template Refund agent: ${names.get(frameworkId)}`,
+            changed_by_user_id: org.requester,
+          }),
+        ),
+      );
     });
 
     it("records a removed framework under the user, and as the system's without one", async () => {

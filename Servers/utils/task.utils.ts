@@ -990,12 +990,11 @@ export const lockTaskQuery = async (
   id: number,
   organizationId: number,
   transaction: Transaction,
-  { skipDeleted = false }: { skipDeleted?: boolean } = {},
 ): Promise<Record<string, unknown> | undefined> => {
   const [task] = await sequelize.query<Record<string, unknown>>(
-    `SELECT * FROM tasks WHERE organization_id = :organizationId AND id = :id${skipDeleted ? " AND status != :deletedStatus" : ""} FOR UPDATE`,
+    `SELECT * FROM tasks WHERE organization_id = :organizationId AND id = :id FOR UPDATE`,
     {
-      replacements: { organizationId, id, deletedStatus: TaskStatus.DELETED },
+      replacements: { organizationId, id },
       type: QueryTypes.SELECT,
       transaction,
     },
