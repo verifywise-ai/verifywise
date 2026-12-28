@@ -638,7 +638,7 @@ All project modifications are tracked in `use_case_change_history`:
 - Field modifications (old → new value), including use case category, purpose, audience and deployment context
 - Status changes
 - Member additions/removals
-- Framework additions
+- Framework additions and removals, except linking or unlinking an imported framework
 - Project deletion
 
 An update is diffed against what the UPDATE stored (`writtenValues` of its `RETURNING` row), not against the request. Keys the update does not write, such as `framework` and `monitored_regulations_and_standards`, are never compared, so a save cannot log a framework change, and a value sent unchanged records nothing.

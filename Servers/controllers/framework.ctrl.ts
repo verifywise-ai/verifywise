@@ -298,6 +298,7 @@ export async function deleteFrameworkFromProject(req: Request, res: Response): P
       projectId,
       req.organizationId!,
       transaction,
+      req.userId!,
     );
 
     if (result) {

@@ -2,6 +2,7 @@ import { QueryTypes, Transaction } from "sequelize";
 import { releaseUseCaseFromReview } from "./lifecycle.utils";
 import { latestApprovalStatusSql } from "./approvalState.utils";
 import { buildProjectFrameworkQuery, hasFrameworkBuilder } from "./framework.utils";
+import { recordUseCaseFrameworksChanged } from "./useCaseFrameworkHistory.utils";
 import { sequelize } from "../database/db";
 import { ApprovalRequestModel } from "../domain.layer/models/approvalWorkflow/approvalRequest.model";
 import { ApprovalRequestStepModel } from "../domain.layer/models/approvalWorkflow/approvalRequestStep.model";
@@ -199,6 +200,10 @@ export const evaluateAutoApproval = (
  * approval, and move it from in review to planned. Shared by the manual final-step approval path, the risk-based
  * auto-approval path, and an edit that clears the use case's workflow (the
  * approval the frameworks waited for no longer exists).
+ *
+ * Do not call it in a savepoint the caller may roll back alone: attaching EU AI
+ * Act (organization) registers its ledger and notification hooks on the
+ * outermost transaction partway through, and those survive such a rollback.
  */
 export const createPendingFrameworksForApprovedUseCase = async (
   entityId: number,
@@ -227,6 +232,8 @@ export const createPendingFrameworksForApprovedUseCase = async (
 
   const pendingFrameworks = (projectData as any).pending_frameworks as number[];
   const enableAiDataInsertion = (projectData as any).enable_ai_data_insertion || false;
+
+  const added: number[] = [];
 
   // Create frameworks. Core and bundled frameworks are built alike, the way
   // creation without a workflow builds them.
@@ -271,6 +278,7 @@ export const createPendingFrameworksForApprovedUseCase = async (
       transaction,
       changedBy,
     );
+    added.push(frameworkId);
   }
 
   // Clear pending frameworks after creation
@@ -283,6 +291,14 @@ export const createPendingFrameworksForApprovedUseCase = async (
       transaction,
     },
   );
+
+  // One entry for everything this approval added.
+  if (added.length > 0) {
+    await recordUseCaseFrameworksChanged(
+      { projectId: entityId, added, actorUserId: changedBy, organizationId },
+      transaction,
+    );
+  }
 };
 
 /**

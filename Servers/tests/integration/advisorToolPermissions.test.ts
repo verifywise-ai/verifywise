@@ -74,7 +74,8 @@ describe("advisor tools check the requester's rights", () => {
     ["agent_set_task_priority", () => ({ priority: "High" }), "Open"],
     ["agent_restore_task", () => ({}), "Deleted"],
   ])("%s waits for approval", async (name, extra, status) => {
-    const task = await createTestTask(orgId, { creator_id: admin, status });
+    // The requester created the task, so may make each of these changes.
+    const task = await createTestTask(orgId, { creator_id: reviewer, status });
     const stored = () =>
       rows(
         `SELECT status, priority,

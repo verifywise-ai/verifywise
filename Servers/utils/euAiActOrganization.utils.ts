@@ -8,6 +8,8 @@ import { EU_AI_ACT_ORGANIZATION_FRAMEWORK_ID } from "../structures";
 import { getDeadlineAdminIdsQuery } from "./deadline.utils";
 import { notifyEuAiActOrganizationAdded } from "../services/inAppNotification.service";
 import { recordEntityCreation } from "./changeHistory.base.utils";
+import { outermostTransaction } from "./transaction.utils";
+import { recordUseCaseFrameworksChanged } from "./useCaseFrameworkHistory.utils";
 import logger from "./logger/fileLogger";
 import { ADMIN_ROLE_ID } from "../constants/roles";
 
@@ -159,13 +161,12 @@ export const ensureEuAiActOrganizationFrameworkQuery = async (
   };
   // A savepoint runs its afterCommit hooks when it is released, before the
   // outer transaction commits, so both hooks below go on the outermost one: the
-  // audit ledger's, which recordEntityCreation registers, and the notification.
-  let outermost = transaction as Transaction & { parent?: Transaction };
-  while (outermost.parent) outermost = outermost.parent;
+  // audit ledger's, which the history helpers register, and the notification.
+  const outermost = outermostTransaction(transaction);
+  // The history is written last, because a failure above rolls back only the
+  // savepoint and would leave the hook in place. The history rows share the
+  // savepoint's connection, so they still roll back with it.
   if (created) {
-    // Last, because a failure above rolls back only the savepoint and would
-    // leave the hook in place. The history rows share the savepoint's
-    // connection, so they still roll back with it.
     await recordEntityCreation(
       "use_case",
       created.id!,
@@ -180,6 +181,16 @@ export const ensureEuAiActOrganizationFrameworkQuery = async (
       },
       outermost,
       actorUserId === null,
+    );
+  } else {
+    await recordUseCaseFrameworksChanged(
+      {
+        projectId: organizationalProjectId,
+        added: [EU_AI_ACT_ORGANIZATION_FRAMEWORK_ID],
+        actorUserId,
+        organizationId,
+      },
+      transaction,
     );
   }
   // commit() awaits its hooks, so the notification is not awaited: a slow or

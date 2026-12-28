@@ -31,8 +31,12 @@ import { resolveFileContent } from "../services/storage";
 import { reassignAgentOwnersOfDeletedUsersQuery } from "./agentDiscovery.utils";
 import { AutomationModel } from "../domain.layer/models/automation/automation.model";
 import { addOrganizationMemberQuery } from "./organizationMember.utils";
-import { formatEntityFieldChanges, recordEntityFieldChangeBulk } from "./changeHistory.base.utils";
-import { runInSavepoint } from "../config/changeHistory.config";
+import {
+  formatEntityFieldChanges,
+  getFieldLabel,
+  recordFieldChangesBulk,
+} from "./changeHistory.base.utils";
+import { EntityType, formatUserLists, runInSavepoint } from "../config/changeHistory.config";
 import logger, { logStructuredError } from "./logger/fileLogger";
 import { revokeUserOrganizationTokens } from "./refreshToken.utils";
 import { invalidateAuthContextAfterCommit } from "./authContext.utils";
@@ -472,10 +476,96 @@ export const isLastAdminQuery = async (
   return rows.length === 1 && rows[0].id === userId;
 };
 
+type HistoryChange = Parameters<typeof recordFieldChangesBulk>[1][number];
+
+/** The records of one type whose `field` named a user until it was cleared. */
+interface ClearedField {
+  field: string;
+  ids: number[];
+}
+
+/**
+ * The "Team members" change of each use case a user was just removed from:
+ * the list with them and the list without. The remaining members of all the
+ * use cases are read at once, and so are the names.
+ */
+const memberRemovalChanges = async (
+  userId: number,
+  projectIds: number[],
+  organizationId: number,
+  transaction: Transaction,
+): Promise<HistoryChange[]> => {
+  if (projectIds.length === 0) return [];
+  const remaining = (await sequelize.query(
+    `SELECT project_id, user_id FROM projects_members
+     WHERE organization_id = :organizationId AND project_id IN (:projectIds)
+     ORDER BY user_id`,
+    { replacements: { organizationId, projectIds }, type: QueryTypes.SELECT, transaction },
+  )) as { project_id: number; user_id: number }[];
+  const after = new Map<number, number[]>(projectIds.map((projectId) => [projectId, []]));
+  for (const member of remaining) after.get(member.project_id)?.push(member.user_id);
+
+  const lists = [...after.values()];
+  const names = await formatUserLists(
+    [...lists.map((ids) => [...ids, userId].sort((a, b) => a - b)), ...lists],
+    { organizationId, transaction },
+  );
+  const fieldName = getFieldLabel("use_case", "members");
+  return [...after.keys()].map((entityId, index) => ({
+    entityId,
+    fieldName,
+    oldValue: names[index],
+    newValue: names[lists.length + index],
+  }));
+};
+
+/**
+ * Records what removing a user cleared on records of one type, as system
+ * changes. Call it while the user is still a member, so the history names
+ * them. Fields the entity type does not track (audit columns) are not recorded.
+ *
+ * Best effort: in a savepoint, so a failed write is logged and never blocks
+ * the removal. One bulk insert for all the records; its ledger appends run one
+ * after another after commit.
+ */
+const recordClearedUser = async (
+  entityType: EntityType,
+  userId: number,
+  cleared: ClearedField[],
+  organizationId: number,
+  transaction: Transaction,
+  leftProjectIds: number[] = [],
+): Promise<void> => {
+  const changed = cleared.filter(({ ids }) => ids.length > 0);
+  if (changed.length === 0 && leftProjectIds.length === 0) return;
+  try {
+    await runInSavepoint(async () => {
+      const changes: HistoryChange[] = [];
+      for (const { field, ids } of changed) {
+        const formatted = await formatEntityFieldChanges(
+          entityType,
+          { [field]: userId },
+          { [field]: null },
+          [field],
+          { organizationId, transaction },
+        );
+        for (const change of formatted) {
+          for (const entityId of ids) changes.push({ entityId, ...change });
+        }
+      }
+      changes.push(
+        ...(await memberRemovalChanges(userId, leftProjectIds, organizationId, transaction)),
+      );
+      await recordFieldChangesBulk(entityType, changes, null, organizationId, transaction, true);
+    }, transaction);
+  } catch (error) {
+    logger.error(`Error recording ${entityType} fields cleared for user ${userId}: ${error}`);
+  }
+};
+
 /**
  * Clears the owner (assignee_id) of the user's incidents in one organization
- * and records each clear in the incident's history as a system change. Runs
- * while the user is still a member, so the history names them.
+ * and records each clear in the incident's history as a system change.
  */
 const clearIncidentOwnerQuery = async (
   id: number,
@@ -488,33 +578,14 @@ const clearIncidentOwnerQuery = async (
      RETURNING id`,
     { replacements: { id, organizationId }, type: QueryTypes.SELECT, transaction },
   )) as { id: number }[];
-  if (cleared.length === 0) return;
-
-  // History is best effort: in a savepoint, so a failed write is logged and
-  // never blocks the removal. One INSERT for every incident; its ledger
-  // appends run one after another after commit.
-  try {
-    await runInSavepoint(async () => {
-      const [change] = await formatEntityFieldChanges(
-        "incident",
-        { assignee_id: id },
-        { assignee_id: null },
-        ["assignee_id"],
-        { organizationId, transaction },
-      );
-      await recordEntityFieldChangeBulk(
-        "incident",
-        cleared.map((incident) => incident.id),
-        organizationId,
-        change.fieldName,
-        change.oldValue,
-        change.newValue,
-        transaction,
-      );
-    }, transaction);
-  } catch (error) {
-    logger.error(`Error recording incident owner clear for user ${id}: ${error}`);
-  }
+  const ids = cleared.map((incident) => incident.id);
+  await recordClearedUser(
+    "incident",
+    id,
+    [{ field: "assignee_id", ids }],
+    organizationId,
+    transaction,
+  );
 };
 
 /**
@@ -523,20 +594,31 @@ const clearIncidentOwnerQuery = async (
  * and group memberships in that organization are deleted (a group row left
  * behind would grant access again if they rejoined). They also leave the list
  * of people notified about Copilot usage findings. Audit columns are kept.
+ *
+ * Cleared owners, assignees, reviewers, approvers and team members are
+ * recorded in each record's change history, unless `organizationDeleted`: the
+ * records then go with the organization, and incident owners are left as they are.
  */
 const clearOrganizationReferencesToUser = async (
   id: number,
   organizationId: number,
   transaction: Transaction,
-  { clearIncidentOwners = true }: { clearIncidentOwners?: boolean } = {},
+  { organizationDeleted = false }: { organizationDeleted?: boolean } = {},
 ): Promise<void> => {
-  const usersFK = [
+  // `entityType`: the change history that records the cleared fields it tracks.
+  const usersFK: { table: string; model: unknown; fields: string[]; entityType?: EntityType }[] = [
     {
       table: "projects",
       model: ProjectModel,
       fields: ["owner", "last_updated_by"],
+      entityType: "use_case",
     },
-    { table: "vendors", model: VendorModel, fields: ["assignee", "reviewer"] },
+    {
+      table: "vendors",
+      model: VendorModel,
+      fields: ["assignee", "reviewer"],
+      entityType: "vendor",
+    },
     // {
     //   table: "controls",
     //   model: ControlModel,
@@ -551,31 +633,41 @@ const clearOrganizationReferencesToUser = async (
       table: "risks",
       model: RiskModel,
       fields: ["risk_owner", "risk_approval"],
+      entityType: "risk",
     },
-    { table: "vendorrisks", model: VendorRiskModel, fields: ["action_owner"] },
+    {
+      table: "vendorrisks",
+      model: VendorRiskModel,
+      fields: ["action_owner"],
+      entityType: "vendor_risk",
+    },
     { table: "files", model: FileModel, fields: ["uploaded_by"] },
     { table: "automations", model: AutomationModel, fields: ["created_by"] },
     { table: "invitations", model: null as any, fields: ["invited_by"] },
     { table: "copilot_usage_purposes", model: null as any, fields: ["owner_id"] },
     { table: "copilot_usage_approvals", model: null as any, fields: ["created_by"] },
-    { table: "agent_skills", model: null as any, fields: ["owner_id"] },
+    { table: "agent_skills", model: null as any, fields: ["owner_id"], entityType: "agent_skill" },
   ];
 
-  for (let entry of usersFK) {
-    await Promise.all(
-      entry.fields.map(async (f) => {
-        await sequelize.query(
-          `UPDATE ${entry.table} SET ${f} = :x WHERE organization_id = :organizationId AND ${f} = :id`,
+  const clearedByType = new Map<EntityType, ClearedField[]>();
+  for (const entry of usersFK) {
+    const cleared = await Promise.all(
+      entry.fields.map(async (field): Promise<ClearedField> => {
+        const rows = (await sequelize.query(
+          `UPDATE ${entry.table} SET ${field} = :x WHERE organization_id = :organizationId AND ${field} = :id RETURNING id`,
           {
             replacements: { x: null, id, organizationId },
+            type: QueryTypes.SELECT,
             transaction,
           },
-        );
+        )) as { id: number }[];
+        return { field, ids: rows.map((row) => row.id) };
       }),
     );
+    if (entry.entityType) clearedByType.set(entry.entityType, cleared);
   }
 
-  if (clearIncidentOwners) await clearIncidentOwnerQuery(id, organizationId, transaction);
+  if (!organizationDeleted) await clearIncidentOwnerQuery(id, organizationId, transaction);
 
   // Agents whose primary owner is this user move to their next remaining owner.
   await reassignAgentOwnersOfDeletedUsersQuery([id], organizationId, transaction);
@@ -589,14 +681,28 @@ const clearOrganizationReferencesToUser = async (
     },
   );
 
-  await sequelize.query(
-    `DELETE FROM projects_members WHERE organization_id = :organizationId AND user_id = :user_id`,
+  const left = (await sequelize.query(
+    `DELETE FROM projects_members WHERE organization_id = :organizationId AND user_id = :user_id
+     RETURNING project_id`,
     {
       replacements: { user_id: id, organizationId },
-      type: QueryTypes.DELETE,
+      type: QueryTypes.SELECT,
       transaction,
     },
-  );
+  )) as { project_id: number }[];
+
+  if (!organizationDeleted) {
+    for (const [entityType, cleared] of clearedByType) {
+      await recordClearedUser(
+        entityType,
+        id,
+        cleared,
+        organizationId,
+        transaction,
+        entityType === "use_case" ? left.map((member) => member.project_id) : [],
+      );
+    }
+  }
 
   await sequelize.query(
     `DELETE FROM group_members WHERE organization_id = :organizationId AND user_id = :user_id`,
@@ -626,8 +732,8 @@ const clearOrganizationReferencesToUser = async (
  * transaction, unless they are a super admin.
  *
  * `organizationDeleted` is for deleting the whole organization in the same
- * transaction: its incidents go with it, so their owners are not cleared and
- * no history is written for rows about to be deleted.
+ * transaction: its records go with it, so no history is written for them and
+ * incident owners are not cleared.
  *
  * @returns `removed` false when the user is not a member of the organization;
  *   nothing is changed then.
@@ -651,9 +757,7 @@ export const removeUserFromOrganizationQuery = async (
   if (membership.length === 0) {
     return { removed: false, accountDeleted: false };
   }
-  await clearOrganizationReferencesToUser(id, organizationId, transaction, {
-    clearIncidentOwners: !organizationDeleted,
-  });
+  await clearOrganizationReferencesToUser(id, organizationId, transaction, { organizationDeleted });
   await revokeUserOrganizationTokens(id, organizationId, transaction);
 
   const removed = (await sequelize.query(

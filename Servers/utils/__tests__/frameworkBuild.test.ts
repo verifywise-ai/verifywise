@@ -50,6 +50,9 @@ jest.mock("../euAiActOrganization.utils", () => ({
   ensureEuAiActOrganizationFrameworkQuery: jest.fn().mockResolvedValue(true),
   assertEuAiActOrganizationRemovableQuery: jest.fn(),
 }));
+jest.mock("../useCaseFrameworkHistory.utils", () => ({
+  recordUseCaseFrameworksChanged: jest.fn(),
+}));
 jest.mock("../../services/projects/approvalRequest.service", () => ({
   createUseCaseApprovalRequest: jest.fn().mockResolvedValue(null),
   // Creation checks the picked workflow before saving; treat it as usable.
@@ -63,10 +66,12 @@ import { createPendingFrameworksForApprovedUseCase } from "../approvalRequest.ut
 import { frameworkResultKey, hasFrameworkBuilder } from "../framework.utils";
 import { ValidationException } from "../../domain.layer/exceptions/custom.exception";
 import { ensureEuAiActOrganizationFrameworkQuery } from "../euAiActOrganization.utils";
+import { recordUseCaseFrameworksChanged } from "../useCaseFrameworkHistory.utils";
 
 const mockQuery = sequelize.query as unknown as jest.Mock;
 const mockCreate = createNewProjectQuery as unknown as jest.Mock;
 const mockEnsure = ensureEuAiActOrganizationFrameworkQuery as unknown as jest.Mock;
+const mockRecord = recordUseCaseFrameworksChanged as unknown as jest.Mock;
 const transaction = {} as any;
 const ctx = { userId: 7, organizationId: 3 };
 
@@ -182,6 +187,10 @@ describe("createPendingFrameworksForApprovedUseCase builds every pending framewo
     expect(mockBuilders[1]).toHaveBeenCalledWith(42, true, 3, transaction);
     expect(mockEnsure).toHaveBeenCalledWith(42, 3, 7, transaction);
     expect(mockBuilders[24]).toHaveBeenCalledWith(42, true, 3, transaction);
+    // One entry for the whole approval, without the framework left off.
+    expect(mockRecord.mock.calls).toEqual([
+      [{ projectId: 42, added: [1, 24], actorUserId: 7, organizationId: 3 }, transaction],
+    ]);
     const clear = mockQuery.mock.calls.find(([sql]) =>
       String(sql).includes("SET pending_frameworks = NULL"),
     );
@@ -200,6 +209,7 @@ describe("createPendingFrameworksForApprovedUseCase builds every pending framewo
 
     expect(linkInserts()).toEqual([24]);
     expect(mockBuilders[24]).not.toHaveBeenCalled();
+    expect(mockRecord).not.toHaveBeenCalled();
     const clear = mockQuery.mock.calls.find(([sql]) =>
       String(sql).includes("SET pending_frameworks = NULL"),
     );

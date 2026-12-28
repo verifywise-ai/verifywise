@@ -1,3 +1,4 @@
+import type { Transaction } from "sequelize";
 import { getUserByIdQuery } from "./user.utils";
 import { getRoleById, type RoleInfo } from "./roleMap";
 import { getEffectivePermissions, roleInfoHasPermission } from "./rolePermissions.utils";
@@ -13,9 +14,10 @@ import type { PermissionKey } from "../config/rolePermissions.config";
 export async function getUserRoleInOrganization(
   organizationId: number,
   userId: number | undefined,
+  transaction: Transaction | null = null,
 ): Promise<RoleInfo | undefined> {
   if (!userId) return undefined;
-  const user = await getUserByIdQuery(userId, null, organizationId);
+  const user = await getUserByIdQuery(userId, transaction, organizationId);
   if (!user || user.role_id == null) return undefined;
   return getRoleById(user.role_id);
 }

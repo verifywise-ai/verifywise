@@ -47,7 +47,7 @@ Limits, checked in `agentSkill.validation.ts` and again in the client form: name
 
 ### People who leave
 
-- Removing someone from the organization clears `owner_id` on the skills they own there (`clearOrganizationReferencesToUser` in `Servers/utils/user.utils.ts`). The skill then shows "No owner". This writes no history entry.
+- Removing someone from the organization clears `owner_id` on the skills they own there (`clearOrganizationReferencesToUser` in `Servers/utils/user.utils.ts`). The skill then shows "No owner", and its history gets an entry recorded as the system's (see [Removing a user](../infrastructure/change-history.md#removing-a-user)).
 - Deleting an account sets the user columns of these tables to null. On version rows this includes who submitted and who approved. The dates stay, and the page shows "Approved on" with the date and no name. History entries lose the link to the person who made the change, but names written in an entry (the submitter and approver of an approval, an old or new owner) are text and stay.
 
 ## Lifecycle

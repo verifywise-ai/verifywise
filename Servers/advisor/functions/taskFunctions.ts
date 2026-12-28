@@ -2,7 +2,7 @@ import { TaskStatus } from "../../domain.layer/enums/task-status.enum";
 import { TaskPriority } from "../../domain.layer/enums/task-priority.enum";
 import { TasksModel } from "../../domain.layer/models/tasks/tasks.model";
 import { sequelize } from "../../database/db";
-import { QueryTypes } from "sequelize";
+import { QueryTypes, type Transaction } from "sequelize";
 import logger from "../../utils/logger/fileLogger";
 
 export interface FetchTasksParams {
@@ -427,7 +427,23 @@ const getTaskExecutiveSummary = async (
 // ── Write Tools (Human Confirmation Flow) ──────────────────────────────
 
 import { createWriteToolFn } from "../confirmation/createWriteTool";
-import { filterOrganizationMemberIds, lockTaskQuery } from "../../utils/task.utils";
+import {
+  assertTaskChangeAllowed,
+  filterOrganizationMemberIds,
+  getTaskInvolvement,
+  isTaskVisibleQuery,
+  lockTaskQuery,
+  type TaskChange,
+} from "../../utils/task.utils";
+import { getUserRoleInOrganization } from "../../utils/userPermission.utils";
+import { roleInfoHasPermission } from "../../utils/rolePermissions.utils";
+import type { RoleInfo } from "../../utils/roleMap";
+import type { ITask } from "../../domain.layer/interfaces/i.task";
+import {
+  ForbiddenException,
+  NotFoundException,
+  ValidationException,
+} from "../../domain.layer/exceptions/custom.exception";
 import {
   recordEntityCreation,
   recordEntityDeletion,
@@ -436,36 +452,219 @@ import {
   writtenValues,
 } from "../../utils/changeHistory.base.utils";
 import { actingRequesterId } from "./actingRequester";
+import { refusalFrom, refusalMessageOf } from "./modelWriteScope";
+
+// Each tool applies the task screen's rules to the person who asked, never to
+// the approver: before anything is submitted for approval, and again when it
+// runs, on the locked task and before the first write, since roles, creators
+// and assignees can change while an approval waits.
+
+const notAMember = (assignee: unknown) => `User #${assignee} is not a member of this organization`;
 
 /** Refuses an assignee who is not a member of the organization. */
 const assertAssigneeInOrganization = async (
   assignee: unknown,
   organizationId: number,
+  transaction?: Transaction,
 ): Promise<number> => {
-  const [memberId] = await filterOrganizationMemberIds([assignee], organizationId);
+  const [memberId] = await filterOrganizationMemberIds([assignee], organizationId, transaction);
   if (memberId === undefined) {
-    throw new Error(`User #${assignee} is not a member of this organization`);
+    throw new Error(notAMember(assignee));
   }
   return memberId;
 };
 
-/**
- * Updates a task that is not deleted and records what changed. `values` maps
- * each column to set to its new value; the names go into the SQL as they are,
- * so they must be literals, never input.
- */
-const updateTaskWithHistory = (
-  taskId: number,
-  values: Record<string, unknown>,
+/** The same check for a precheckFn: the refusal's message, or null for a member. */
+const assigneeRefusal = async (
+  assignee: unknown,
+  organizationId: number,
+): Promise<string | null> => {
+  const members = await filterOrganizationMemberIds([assignee], organizationId);
+  return members.length > 0 ? null : notAMember(assignee);
+};
+
+interface TaskRequester {
+  userId: number;
+  role: RoleInfo;
+}
+
+/** The person who asked, with their current role in the organization, if they have one. */
+const taskRequester = async (
   params: Record<string, unknown>,
   organizationId: number,
-): Promise<Record<string, unknown>> =>
-  sequelize.transaction(async (transaction) => {
-    const before = await lockTaskQuery(taskId, organizationId, transaction, { skipDeleted: true });
-    if (!before) {
-      throw new Error(`Task #${taskId} not found`);
-    }
+  transaction?: Transaction,
+): Promise<TaskRequester | undefined> => {
+  const userId = actingRequesterId(params);
+  const role = await getUserRoleInOrganization(organizationId, userId, transaction);
+  return userId && role ? { userId, role } : undefined;
+};
 
+/** Whether the status column would store this value as Deleted: an array is written as its elements. */
+const isStoredAsDeleted = (status: unknown): boolean =>
+  [status].flat(Infinity).includes(TaskStatus.DELETED);
+
+/**
+ * POST /tasks asks for task.edit, and a new task is not a deleted one. Returns
+ * the person who asked, the task's creator.
+ */
+const assertMayCreateTask = async (
+  params: Record<string, unknown>,
+  organizationId: number,
+  transaction?: Transaction,
+): Promise<number> => {
+  const requester = await taskRequester(params, organizationId, transaction);
+  if (!requester || !(await roleInfoHasPermission(organizationId, requester.role, "task.edit"))) {
+    throw new ForbiddenException("Not done: your role does not allow creating tasks.");
+  }
+  if (isStoredAsDeleted(params.status)) {
+    throw new ValidationException("A new task cannot be created as deleted.", "status");
+  }
+  return requester.userId;
+};
+
+/** A change to an existing task; `assign` adds one assignee. */
+type TaskToolChange = TaskChange | { action: "assign"; assignee: unknown };
+
+const NOT_FOUND_SUFFIX: Record<TaskToolChange["action"], string> = {
+  update: "not found",
+  assign: "not found",
+  delete: "not found or already deleted",
+  restore: "not found or is not archived",
+};
+
+const readTaskRow = async (
+  taskId: number,
+  organizationId: number,
+): Promise<Record<string, unknown> | undefined> => {
+  const [task] = await sequelize.query<Record<string, unknown>>(
+    `SELECT * FROM tasks WHERE organization_id = :organizationId AND id = :taskId`,
+    { replacements: { organizationId, taskId }, type: QueryTypes.SELECT },
+  );
+  return task;
+};
+
+/**
+ * Throws unless the person who asked may make this change to the task. With a
+ * transaction, the task is locked first and the check is made on that row.
+ * Returns the task and who asked. A task they cannot see reads as missing.
+ */
+const assertMayChangeTask = async (
+  taskId: number,
+  change: TaskToolChange,
+  params: Record<string, unknown>,
+  organizationId: number,
+  transaction?: Transaction,
+): Promise<{ task: Record<string, unknown>; requesterId: number }> => {
+  const task = transaction
+    ? await lockTaskQuery(taskId, organizationId, transaction)
+    : await readTaskRow(taskId, organizationId);
+
+  // Before the task is looked at, so a non-member learns nothing about it.
+  const requester = await taskRequester(params, organizationId, transaction);
+  if (!requester) {
+    throw new ForbiddenException("Not done: your role does not allow changing tasks.");
+  }
+  const { userId, role } = requester;
+
+  if (
+    !task ||
+    (task.status === TaskStatus.DELETED) !== (change.action === "restore") ||
+    !(await isTaskVisibleQuery(taskId, { userId, role: role.name, transaction }, organizationId))
+  ) {
+    throw new NotFoundException(
+      `Task #${taskId} ${NOT_FOUND_SUFFIX[change.action]}`,
+      "task",
+      taskId,
+    );
+  }
+
+  // On the screen, setting Deleted follows the delete rule. Here the approval
+  // rules would treat it as an update, so deleting has only its own tool.
+  if (change.action === "update" && isStoredAsDeleted(change.task.status)) {
+    throw new ValidationException("To delete a task, use the delete task tool.", "status");
+  }
+
+  const involvementOf = (user: number, roleName: string) =>
+    getTaskInvolvement(
+      { id: taskId, creator_id: task.creator_id as number | null },
+      user,
+      roleName,
+      organizationId,
+      transaction,
+    );
+  const involvement = await involvementOf(userId, role.name);
+  if (change.action === "assign") {
+    // A value that is no user id is assigned to nobody; the membership check refuses it.
+    const assigneeId = Number(change.assignee);
+    const alreadyAssigned =
+      Number.isInteger(assigneeId) &&
+      assigneeId > 0 &&
+      (await involvementOf(assigneeId, "")).isAssignee;
+    assertTaskChangeAllowed(involvement, {
+      action: "update",
+      task: {},
+      changesAssignees: !alreadyAssigned,
+      hasTaskEditPermission: await roleInfoHasPermission(organizationId, role, "task.edit"),
+    });
+  } else {
+    assertTaskChangeAllowed(involvement, change);
+  }
+  return { task, requesterId: userId };
+};
+
+/** A tool's precheckFn: the refusal's message, or null when the call may go ahead. */
+const precheckTaskChange =
+  (changeOf: (params: Record<string, unknown>) => TaskToolChange) =>
+  (params: Record<string, unknown>, organizationId: number): Promise<string | null> =>
+    refusalMessageOf(() =>
+      assertMayChangeTask(params.task_id as number, changeOf(params), params, organizationId),
+    );
+
+/**
+ * Runs a write in one transaction. A change the person who asked may not make
+ * is the tool's failure message; a missing task is thrown, like other errors.
+ */
+const writeTask = async <T>(write: (transaction: Transaction) => Promise<T>) => {
+  try {
+    return await sequelize.transaction(write);
+  } catch (error) {
+    if (error instanceof NotFoundException) throw error;
+    return refusalFrom(error);
+  }
+};
+
+/** The task fields an update tool's params set; validated by assertTaskChangeAllowed. */
+const requestedTaskFields = (params: Record<string, unknown>): Partial<ITask> => {
+  const fields: Record<string, unknown> = {};
+  for (const field of ["title", "description", "status", "priority", "due_date"]) {
+    if (params[field] !== undefined) fields[field] = params[field];
+  }
+  if (params.category !== undefined) fields.categories = [params.category];
+  return fields;
+};
+
+/** Updates a task that is not deleted and records what changed. */
+const updateTaskWithHistory = async (
+  taskId: number,
+  fields: Partial<ITask>,
+  params: Record<string, unknown>,
+  organizationId: number,
+) => {
+  if (Object.keys(fields).length === 0) {
+    throw new Error("No valid fields provided for update");
+  }
+  return writeTask(async (transaction) => {
+    const { task: before, requesterId } = await assertMayChangeTask(
+      taskId,
+      { action: "update", task: fields },
+      params,
+      organizationId,
+      transaction,
+    );
+
+    const values: Record<string, unknown> = { ...fields };
+    if (fields.categories) values.categories = JSON.stringify(fields.categories);
+    // The column names are requestedTaskFields' own, never input.
     const setClause = Object.keys(values)
       .map((column) => `${column} = :${column}`)
       .join(", ");
@@ -488,30 +687,34 @@ const updateTaskWithHistory = (
       taskId,
       before,
       writtenValues(updated, values),
-      actingRequesterId(params),
+      requesterId,
       organizationId,
       transaction,
     );
     return updated;
   });
+};
 
 const agentCreateTask = createWriteToolFn({
   toolName: "agent_create_task",
   warningLevel: "warning",
   descriptionFn: (params) =>
     `Create task "${params.title}"${params.priority ? ` with ${params.priority} priority` : ""}${params.assigned_to ? ` assigned to user #${params.assigned_to}` : ""}`,
+  precheckFn: async (params, organizationId) =>
+    (await refusalMessageOf(() => assertMayCreateTask(params, organizationId))) ??
+    (params.assigned_to ? assigneeRefusal(params.assigned_to, organizationId) : null),
   executeFn: async (params, organizationId) => {
     const categories = params.category ? [params.category as string] : [];
-    const userId = (params._userId as number) || 0;
     const assigneeId = params.assigned_to
       ? await assertAssigneeInOrganization(params.assigned_to, organizationId)
       : undefined;
 
-    const result = await sequelize.transaction(async (transaction) => {
+    return writeTask(async (transaction) => {
+      const requesterId = await assertMayCreateTask(params, organizationId, transaction);
       const taskData = {
         title: params.title as string,
         description: (params.description as string) || null,
-        creator_id: userId,
+        creator_id: requesterId,
         due_date: params.due_date ? new Date(params.due_date as string) : null,
         priority: (params.priority as string) || TaskPriority.MEDIUM,
         status: (params.status as string) || TaskStatus.OPEN,
@@ -555,21 +758,17 @@ const agentCreateTask = createWriteToolFn({
         );
       }
 
-      const actor = actingRequesterId(params);
       await recordEntityCreation(
         "task",
         (created as any).id,
-        actor ?? null,
+        requesterId,
         organizationId,
         created,
         transaction,
-        actor === undefined,
       );
 
       return created;
     });
-
-    return result;
   },
 });
 
@@ -582,56 +781,56 @@ const agentUpdateTask = createWriteToolFn({
     );
     return `Update task #${params.task_id} — fields: ${fields.join(", ")}`;
   },
-  executeFn: async (params, organizationId) => {
-    const taskId = params.task_id as number;
-    const values: Record<string, unknown> = {};
-
-    if (params.title !== undefined) values.title = params.title;
-    if (params.description !== undefined) values.description = params.description;
-    if (params.status !== undefined) values.status = params.status;
-    if (params.priority !== undefined) values.priority = params.priority;
-    if (params.category !== undefined) values.categories = JSON.stringify([params.category]);
-    if (params.due_date !== undefined) values.due_date = params.due_date;
-
-    if (Object.keys(values).length === 0) {
-      throw new Error("No valid fields provided for update");
-    }
-
-    return updateTaskWithHistory(taskId, values, params, organizationId);
-  },
+  precheckFn: precheckTaskChange((params) => ({
+    action: "update",
+    task: requestedTaskFields(params),
+  })),
+  executeFn: async (params, organizationId) =>
+    updateTaskWithHistory(
+      params.task_id as number,
+      requestedTaskFields(params),
+      params,
+      organizationId,
+    ),
 });
+
+const precheckAssignment = precheckTaskChange((params) => ({
+  action: "assign",
+  assignee: params.assigned_to,
+}));
 
 const agentAssignTask = createWriteToolFn({
   toolName: "agent_assign_task",
   warningLevel: "warning",
   descriptionFn: (params) => `Assign task #${params.task_id} to user #${params.assigned_to}`,
+  precheckFn: async (params, organizationId) =>
+    (await precheckAssignment(params, organizationId)) ??
+    assigneeRefusal(params.assigned_to, organizationId),
   executeFn: async (params, organizationId) => {
     const taskId = params.task_id as number;
-    const userId = await assertAssigneeInOrganization(params.assigned_to, organizationId);
 
-    // Verify task exists
-    const [task] = await sequelize.query(
-      `SELECT id FROM tasks WHERE organization_id = :organizationId AND id = :taskId AND status != :deletedStatus`,
-      {
-        replacements: { organizationId, taskId, deletedStatus: TaskStatus.DELETED },
-        type: QueryTypes.SELECT,
-      },
-    );
-    if (!task) {
-      throw new Error(`Task #${taskId} not found`);
-    }
+    return writeTask(async (transaction) => {
+      await assertMayChangeTask(
+        taskId,
+        { action: "assign", assignee: params.assigned_to },
+        params,
+        organizationId,
+        transaction,
+      );
+      const userId = await assertAssigneeInOrganization(
+        params.assigned_to,
+        organizationId,
+        transaction,
+      );
+      await sequelize.query(
+        `INSERT INTO task_assignees (organization_id, task_id, user_id)
+         VALUES (:organizationId, :taskId, :userId)
+         ON CONFLICT (task_id, user_id) DO NOTHING`,
+        { replacements: { organizationId, taskId, userId }, transaction },
+      );
 
-    // Remove existing assignment for this user if any, then insert
-    await sequelize.query(
-      `DELETE FROM task_assignees WHERE organization_id = :organizationId AND task_id = :taskId AND user_id = :userId`,
-      { replacements: { organizationId, taskId, userId } },
-    );
-    await sequelize.query(
-      `INSERT INTO task_assignees (organization_id, task_id, user_id) VALUES (:organizationId, :taskId, :userId)`,
-      { replacements: { organizationId, taskId, userId } },
-    );
-
-    return { task_id: taskId, assigned_to: userId, success: true };
+      return { task_id: taskId, assigned_to: userId, success: true };
+    });
   },
 });
 
@@ -639,60 +838,60 @@ const agentUpdateTaskStatus = createWriteToolFn({
   toolName: "agent_update_task_status",
   warningLevel: "warning",
   descriptionFn: (params) => `Change status of task #${params.task_id} to "${params.status}"`,
-  executeFn: async (params, organizationId) => {
-    const taskId = params.task_id as number;
-    const status = params.status as string;
-    // No creator or admin check here, so this tool cannot delete (["Deleted"] would be stored too).
-    if (String(status) === TaskStatus.DELETED) {
-      throw new Error("Only task creator or admin can delete tasks");
-    }
-
-    return updateTaskWithHistory(taskId, { status }, params, organizationId);
-  },
+  precheckFn: precheckTaskChange(({ status }) => ({
+    action: "update",
+    task: requestedTaskFields({ status }),
+  })),
+  executeFn: async (params, organizationId) =>
+    updateTaskWithHistory(
+      params.task_id as number,
+      requestedTaskFields({ status: params.status }),
+      params,
+      organizationId,
+    ),
 });
 
 const agentSetTaskPriority = createWriteToolFn({
   toolName: "agent_set_task_priority",
   warningLevel: "warning",
   descriptionFn: (params) => `Set priority of task #${params.task_id} to "${params.priority}"`,
-  executeFn: async (params, organizationId) => {
-    const taskId = params.task_id as number;
-    const priority = params.priority as string;
-
-    return updateTaskWithHistory(taskId, { priority }, params, organizationId);
-  },
+  precheckFn: precheckTaskChange(({ priority }) => ({
+    action: "update",
+    task: requestedTaskFields({ priority }),
+  })),
+  executeFn: async (params, organizationId) =>
+    updateTaskWithHistory(
+      params.task_id as number,
+      requestedTaskFields({ priority: params.priority }),
+      params,
+      organizationId,
+    ),
 });
 
 const agentDeleteTask = createWriteToolFn({
   toolName: "agent_delete_task",
   warningLevel: "danger",
   descriptionFn: (params) => `Delete (archive) task #${params.task_id}`,
+  precheckFn: precheckTaskChange(() => ({ action: "delete" })),
   executeFn: async (params, organizationId) => {
     const taskId = params.task_id as number;
 
-    return sequelize.transaction(async (transaction) => {
-      const [result] = await sequelize.query(
-        `UPDATE tasks SET status = :deletedStatus WHERE organization_id = :organizationId AND id = :id AND status != :deletedStatus RETURNING *`,
+    return writeTask(async (transaction) => {
+      const { requesterId } = await assertMayChangeTask(
+        taskId,
+        { action: "delete" },
+        params,
+        organizationId,
+        transaction,
+      );
+      await sequelize.query(
+        `UPDATE tasks SET status = :deletedStatus WHERE organization_id = :organizationId AND id = :id`,
         {
           replacements: { organizationId, id: taskId, deletedStatus: TaskStatus.DELETED },
-          type: QueryTypes.SELECT,
           transaction,
         },
       );
-
-      if (!result) {
-        throw new Error(`Task #${taskId} not found or already deleted`);
-      }
-
-      const actor = actingRequesterId(params);
-      await recordEntityDeletion(
-        "task",
-        taskId,
-        actor ?? null,
-        organizationId,
-        transaction,
-        actor === undefined,
-      );
+      await recordEntityDeletion("task", taskId, requesterId, organizationId, transaction);
 
       return { task_id: taskId, deleted: true };
     });
@@ -703,39 +902,29 @@ const agentRestoreTask = createWriteToolFn({
   toolName: "agent_restore_task",
   warningLevel: "warning",
   descriptionFn: (params) => `Restore archived task #${params.task_id} back to Open status`,
+  precheckFn: precheckTaskChange(() => ({ action: "restore" })),
   executeFn: async (params, organizationId) => {
     const taskId = params.task_id as number;
 
-    return sequelize.transaction(async (transaction) => {
-      const [result] = await sequelize.query(
-        `UPDATE tasks SET status = :openStatus WHERE organization_id = :organizationId AND id = :id AND status = :deletedStatus RETURNING *`,
+    return writeTask(async (transaction) => {
+      const { requesterId } = await assertMayChangeTask(
+        taskId,
+        { action: "restore" },
+        params,
+        organizationId,
+        transaction,
+      );
+      const [restored] = await sequelize.query(
+        `UPDATE tasks SET status = :openStatus WHERE organization_id = :organizationId AND id = :id RETURNING *`,
         {
-          replacements: {
-            organizationId,
-            id: taskId,
-            openStatus: TaskStatus.OPEN,
-            deletedStatus: TaskStatus.DELETED,
-          },
+          replacements: { organizationId, id: taskId, openStatus: TaskStatus.OPEN },
           type: QueryTypes.SELECT,
           transaction,
         },
       );
+      await recordEntityRestoration("task", taskId, requesterId, organizationId, transaction);
 
-      if (!result) {
-        throw new Error(`Task #${taskId} not found or is not archived`);
-      }
-
-      const actor = actingRequesterId(params);
-      await recordEntityRestoration(
-        "task",
-        taskId,
-        actor ?? null,
-        organizationId,
-        transaction,
-        actor === undefined,
-      );
-
-      return result;
+      return restored;
     });
   },
 });

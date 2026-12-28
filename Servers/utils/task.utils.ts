@@ -634,23 +634,33 @@ export const isTaskVisibleQuery = async (
   const rows = await sequelize.query(baseQueryParts.join("\n"), {
     replacements,
     type: QueryTypes.SELECT,
+    transaction: viewer.transaction,
   });
   return rows.length > 0;
 };
 
+export interface TaskInvolvement {
+  isCreator: boolean;
+  isAdmin: boolean;
+  isAssignee: boolean;
+}
+
 // How a user relates to a task: creator, assignee (task_assignees) or admin.
-// Shared by the task update rules and the custom field write gate.
-const getTaskInvolvement = async (
-  task: TasksModel,
+// Shared by the task change rules, the custom field write gate and the
+// Advisor's task tools.
+export const getTaskInvolvement = async (
+  task: { id?: number; creator_id?: number | null },
   userId: number,
   role: string,
   organizationId: number,
-): Promise<{ isCreator: boolean; isAdmin: boolean; isAssignee: boolean }> => {
+  transaction?: Transaction,
+): Promise<TaskInvolvement> => {
   const assigneeCheck = await sequelize.query(
     `SELECT 1 FROM task_assignees WHERE organization_id = :organizationId AND task_id = :taskId AND user_id = :userId`,
     {
       replacements: { organizationId, taskId: task.id, userId },
       type: QueryTypes.SELECT,
+      transaction,
     },
   );
   return {
@@ -691,6 +701,102 @@ const isSameAssigneeSet = (requested: unknown, current: unknown[]): boolean => {
   );
 };
 
+export type TaskChange =
+  | {
+      action: "update";
+      task: Partial<ITask>;
+      /** Whether the assignees would differ afterwards. */
+      changesAssignees?: boolean;
+      hasTaskEditPermission?: boolean;
+    }
+  | { action: "delete" }
+  | { action: "restore" };
+
+// Being assigned is not enough to change who is assigned.
+const canChangeTaskAssignees = (
+  { isCreator, isAdmin }: TaskInvolvement,
+  hasTaskEditPermission: boolean,
+): boolean => isCreator || isAdmin || hasTaskEditPermission;
+
+/**
+ * Who may change what on a task they can see: the rules of PUT and DELETE
+ * /tasks/:id and PUT /tasks/:id/restore, also applied by the Advisor's task
+ * tools. Throws when the change is not allowed.
+ */
+export const assertTaskChangeAllowed = (involvement: TaskInvolvement, change: TaskChange): void => {
+  const { isCreator, isAdmin, isAssignee } = involvement;
+
+  if (change.action === "delete") {
+    if (!isCreator && !isAdmin) {
+      throw new ForbiddenException("Only task creator or admin can delete tasks", "task", "delete");
+    }
+    return;
+  }
+
+  if (change.action === "restore") {
+    if (!isCreator && !isAdmin) {
+      throw new ForbiddenException(
+        "Only task creator or admin can restore tasks",
+        "task",
+        "restore",
+      );
+    }
+    return;
+  }
+
+  const { task, changesAssignees = false, hasTaskEditPermission = false } = change;
+
+  // Restrict who can update certain fields - only admin and creator can edit due_date and priority
+  if ((task.due_date !== undefined || task.priority !== undefined) && !isAdmin && !isCreator) {
+    throw new ForbiddenException(
+      "Only admin and creator can update due_date and priority",
+      "task",
+      "update_schedule_priority",
+    );
+  }
+
+  // An array such as ["Deleted"] would pass the check below and be stored as its element.
+  if (task.status !== undefined && !Object.values(TaskStatus).includes(task.status)) {
+    throw new ValidationException("Invalid status", "status", task.status);
+  }
+
+  // Setting Deleted is deleting: same rule as DELETE.
+  if (task.status === TaskStatus.DELETED) {
+    assertTaskChangeAllowed(involvement, { action: "delete" });
+  }
+
+  // Anyone involved (creator, assignee, admin) can update status
+  if (task.status !== undefined && !isCreator && !isAssignee && !isAdmin) {
+    throw new ForbiddenException(
+      "Only task creator, assignee, or admin can update status",
+      "task",
+      "update_status",
+    );
+  }
+
+  // Anyone involved (creator, assignee, admin) can update the content fields
+  if (
+    (task.title !== undefined || task.description !== undefined || task.categories !== undefined) &&
+    !isCreator &&
+    !isAssignee &&
+    !isAdmin
+  ) {
+    throw new ForbiddenException(
+      "Only task creator, assignee, or admin can update title, description, and categories",
+      "task",
+      "update_content",
+    );
+  }
+
+  if (changesAssignees && !canChangeTaskAssignees(involvement, hasTaskEditPermission)) {
+    throw new ForbiddenException(
+      "Only task creator, admin, or a user with task edit permission can change assignees",
+      "task",
+      "update_assignees",
+    );
+  }
+};
+
 // Update task with permission checks. `hasTaskEditPermission` is the caller's
 // answer for task.edit: a role name alone cannot resolve a custom role here.
 export const updateTaskByIdQuery = async (
@@ -719,70 +825,17 @@ export const updateTaskByIdQuery = async (
     throw new NotFoundException("Task not found or access denied", "task", id);
   }
 
-  // Permission checks for specific fields
-  const { isCreator, isAdmin, isAssignee } = await getTaskInvolvement(
-    existingTask,
-    userId,
-    role,
-    organizationId,
-  );
-
-  // Restrict who can update certain fields - only admin and creator can edit due_date and priority
-  if ((task.due_date !== undefined || task.priority !== undefined) && !isAdmin && !isCreator) {
-    throw new ForbiddenException(
-      "Only admin and creator can update due_date and priority",
-      "task",
-      "update_schedule_priority",
-    );
-  }
-
-  // An array such as ["Deleted"] would pass the check below and be stored as its element.
-  if (task.status !== undefined && !Object.values(TaskStatus).includes(task.status)) {
-    throw new ValidationException("Invalid status", "status", task.status);
-  }
-
-  // Setting Deleted is deleting: same rule as DELETE (deleteTaskByIdQuery).
-  if (task.status === TaskStatus.DELETED && !isCreator && !isAdmin) {
-    throw new ForbiddenException("Only task creator or admin can delete tasks", "task", "delete");
-  }
-
-  // Anyone involved (creator, assignee, admin) can update status
-  if (task.status !== undefined && !isCreator && !isAssignee && !isAdmin) {
-    throw new ForbiddenException(
-      "Only task creator, assignee, or admin can update status",
-      "task",
-      "update_status",
-    );
-  }
-
-  // Anyone involved (creator, assignee, admin) can update the content fields
-  if (
-    (task.title !== undefined || task.description !== undefined || task.categories !== undefined) &&
-    !isCreator &&
-    !isAssignee &&
-    !isAdmin
-  ) {
-    throw new ForbiddenException(
-      "Only task creator, assignee, or admin can update title, description, and categories",
-      "task",
-      "update_content",
-    );
-  }
-
-  // Being assigned is not enough to change who is assigned. An unchanged list
-  // is accepted, since a client may send the full task on every save.
-  const canChangeAssignees = isCreator || isAdmin || hasTaskEditPermission;
-  if (
-    assignees !== undefined &&
-    !canChangeAssignees &&
-    !isSameAssigneeSet(assignees, (existingTask.dataValues as any)["assignees"] ?? [])
-  ) {
-    throw new ForbiddenException(
-      "Only task creator, admin, or a user with task edit permission can change assignees",
-      "task",
-      "update_assignees",
-    );
-  }
+  const involvement = await getTaskInvolvement(existingTask, userId, role, organizationId);
+  // An unchanged list is accepted, since a client may send the full task on
+  // every save.
+  assertTaskChangeAllowed(involvement, {
+    action: "update",
+    task,
+    changesAssignees:
+      assignees !== undefined &&
+      !isSameAssigneeSet(assignees, (existingTask.dataValues as any)["assignees"] ?? []),
+    hasTaskEditPermission,
+  });
 
   const updateTask: QueryReplacements = {};
   const setClause = ["title", "description", "due_date", "priority", "status", "categories"]
@@ -818,7 +871,7 @@ export const updateTaskByIdQuery = async (
 
   // Handle assignees update if provided. An accepted list from someone who may
   // not change assignees is not written, so it cannot undo a concurrent change.
-  if (assignees !== undefined && canChangeAssignees) {
+  if (assignees !== undefined && canChangeTaskAssignees(involvement, hasTaskEditPermission)) {
     // Remove existing assignees
     await sequelize.query(
       `DELETE FROM task_assignees WHERE organization_id = :organizationId AND task_id = :taskId`,
@@ -937,12 +990,11 @@ export const lockTaskQuery = async (
   id: number,
   organizationId: number,
   transaction: Transaction,
-  { skipDeleted = false }: { skipDeleted?: boolean } = {},
 ): Promise<Record<string, unknown> | undefined> => {
   const [task] = await sequelize.query<Record<string, unknown>>(
-    `SELECT * FROM tasks WHERE organization_id = :organizationId AND id = :id${skipDeleted ? " AND status != :deletedStatus" : ""} FOR UPDATE`,
+    `SELECT * FROM tasks WHERE organization_id = :organizationId AND id = :id FOR UPDATE`,
     {
-      replacements: { organizationId, id, deletedStatus: TaskStatus.DELETED },
+      replacements: { organizationId, id },
       type: QueryTypes.SELECT,
       transaction,
     },
@@ -988,13 +1040,9 @@ export const deleteTaskByIdQuery = async ({
     return false;
   }
 
-  // Only creator or admin can delete
-  const isCreator = task.creator_id === userId;
-  const isAdmin = role === "Admin" || role === "SuperAdmin";
-
-  if (!isCreator && !isAdmin) {
-    throw new ForbiddenException("Only task creator or admin can delete tasks", "task", "delete");
-  }
+  assertTaskChangeAllowed(await getTaskInvolvement(task, userId, role, organizationId), {
+    action: "delete",
+  });
 
   await deleteAllCustomFieldValuesForEntityQuery("task", id, organizationId, transaction);
 
@@ -1063,13 +1111,9 @@ export const restoreTaskByIdQuery = async ({
     throw new ValidationException("Task is not archived", "task", "restore");
   }
 
-  // Only creator or admin can restore
-  const isCreator = task.creator_id === userId;
-  const isAdmin = role === "Admin" || role === "SuperAdmin";
-
-  if (!isCreator && !isAdmin) {
-    throw new ForbiddenException("Only task creator or admin can restore tasks", "task", "restore");
-  }
+  assertTaskChangeAllowed(await getTaskInvolvement(task, userId, role, organizationId), {
+    action: "restore",
+  });
 
   // Restore by setting status back to OPEN
   const result = (await sequelize.query(
