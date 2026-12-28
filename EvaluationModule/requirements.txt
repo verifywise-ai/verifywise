@@ -8,7 +8,7 @@ pyyaml>=6.0.4
 
 # Machine learning and fairness
 scikit-learn>=1.10.0
-fairlearn>=0.15.0
+fairlearn>=0.16.0
 
 # Deep learning and transformers
 torch>=2.16.0,<3.0.0
