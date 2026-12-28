@@ -225,14 +225,28 @@ export async function executeCreateRisk(
           ctx.transaction,
           [{ user_id: riskOwner }],
         );
-        await recordEntityCreation(
-          "task",
-          reviewTask.id!,
-          ctx.requesterId,
-          ctx.organizationId,
-          reviewTask.dataValues,
-          ctx.transaction,
-        );
+        try {
+          // In its own savepoint: createNewTaskQuery has registered the task's
+          // automations to run after the commit, and rolling the task back
+          // would not remove them.
+          await runInSavepoint(
+            () =>
+              recordEntityCreation(
+                "task",
+                reviewTask.id!,
+                ctx.requesterId,
+                ctx.organizationId,
+                reviewTask.dataValues,
+                ctx.transaction,
+              ),
+            ctx.transaction,
+          );
+        } catch (historyError) {
+          logger.error(
+            `[agent_create_risk] failed to record the creation of review task #${reviewTask.id}:`,
+            historyError,
+          );
+        }
       },
       ctx.transaction,
       "risk_review_task",

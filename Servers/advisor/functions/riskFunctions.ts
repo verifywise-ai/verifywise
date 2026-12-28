@@ -25,7 +25,9 @@ import {
 } from "../../utils/riskVisibility.utils";
 import {
   recordEntityCreation,
+  recordFieldChangesBulk,
   recordUpdateChanges,
+  trackEntityChanges,
   writtenValues,
 } from "../../utils/changeHistory.base.utils";
 import { NotFoundException } from "../../domain.layer/exceptions/custom.exception";
@@ -497,17 +499,28 @@ const setRiskColumnWithHistory = async (
     );
 
     const beforeById = new Map(beforeRows.map((row) => [Number(row.id), row]));
+    const history: Parameters<typeof recordFieldChangesBulk>[1] = [];
+    const formatCache = new Map<string, Promise<string>>();
     for (const updated of updatedRows) {
-      await recordUpdateChanges(
+      const entityId = Number(updated.id);
+      const fieldChanges = await trackEntityChanges(
         "risk",
-        Number(updated.id),
-        beforeById.get(Number(updated.id)),
+        beforeById.get(entityId),
         writtenValues(updated, { [column]: value }),
-        actingRequesterId(params),
-        organizationId,
-        transaction,
+        { organizationId, transaction },
+        formatCache,
       );
+      for (const fieldChange of fieldChanges) history.push({ entityId, ...fieldChange });
     }
+    const actor = actingRequesterId(params);
+    await recordFieldChangesBulk(
+      "risk",
+      history,
+      actor ?? null,
+      organizationId,
+      transaction,
+      actor === undefined,
+    );
     return updatedRows;
   });
 };

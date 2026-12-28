@@ -102,6 +102,26 @@ const ledgerOf = async (organizationId: number, entityType: string, id: number) 
   );
 };
 
+/** Waits until `count` appends have started: a bulk write starts each after the one before. */
+const waitForAppends = async (count: number) => {
+  for (let i = 0; i < 200 && append.mock.calls.length < count; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  expect(append).toHaveBeenCalledTimes(count);
+};
+
+/** Makes every INSERT into a history table a real database error, until restored. */
+const failHistoryInsert = (table: string): (() => void) => {
+  const query = sequelize.query.bind(sequelize) as (...args: any[]) => Promise<any>;
+  const spy = jest
+    .spyOn(sequelize, "query")
+    .mockImplementation(((sql: any, options: any) =>
+      new RegExp(`INSERT INTO "?${table}"?`).test(String(sql))
+        ? query("SELECT 1 / 0", { transaction: options.transaction })
+        : query(sql, options)) as any);
+  return () => spy.mockRestore();
+};
+
 let seeded = 0;
 /** One organization with two Admins: the one who asks and the one who approves. */
 const seed = async () => {
@@ -463,6 +483,72 @@ describe("change history gaps", () => {
       expect(await risks(hidden)).toEqual([]);
     });
 
+    it("bulk status with no acting user is recorded as the system's", async () => {
+      const ids = [await createTestRisk(orgId), await createTestRisk(orgId)];
+      await run("agent_bulk_update_risk_status", { risk_ids: ids, status: "Completed" });
+      for (const id of ids) {
+        expect(await risks(id)).toEqual([
+          expect.objectContaining({
+            action: "updated",
+            field_name: label("mitigation_status"),
+            changed_by_user_id: null,
+            changed_by_system: true,
+          }),
+        ]);
+      }
+    });
+
+    it("bulk status changes nothing when its history cannot be written", async () => {
+      const ids = [await createTestRisk(orgId), await createTestRisk(orgId)];
+      const statuses = () =>
+        sequelize.query(`SELECT id, mitigation_status FROM risks WHERE id IN (:ids) ORDER BY id`, {
+          replacements: { ids },
+          type: QueryTypes.SELECT,
+        });
+      const before = await statuses();
+      const restore = failHistoryInsert("project_risk_change_history");
+      try {
+        await expect(
+          run("agent_bulk_update_risk_status", { risk_ids: ids, status: "Completed", ...asked }),
+        ).rejects.toThrow("division by zero");
+      } finally {
+        restore();
+      }
+      expect(await statuses()).toEqual(before);
+    });
+
+    describe("bulk status in the audit ledger", () => {
+      useRealLedger();
+
+      it("adds one entry per changed risk, none for one that already had the value", async () => {
+        const changing = [];
+        for (let i = 0; i < 5; i += 1) changing.push(await createTestRisk(orgId));
+        const same = await createTestRisk(orgId);
+        await sequelize.query(
+          `UPDATE risks SET mitigation_status = CASE WHEN id = :same THEN 'Completed' ELSE 'Not Started' END::enum_projectrisks_mitigation_status
+            WHERE id IN (:ids)`,
+          { replacements: { same, ids: [...changing, same] } },
+        );
+        await run("agent_bulk_update_risk_status", {
+          risk_ids: [...changing, same],
+          status: "Completed",
+          ...asked,
+        });
+
+        await waitForAppends(changing.length);
+        for (const id of changing) {
+          expect(await risks(id)).toEqual([
+            expect.objectContaining({ new_value: "Completed", changed_by_user_id: requester }),
+          ]);
+          expect(await ledgerOf(orgId, "risk", id)).toEqual([
+            { action: "updated", field_name: label("mitigation_status") },
+          ]);
+        }
+        expect(await risks(same)).toEqual([]);
+        expect(await ledgerOf(orgId, "risk", same)).toEqual([]);
+      });
+    });
+
     it("records a risk change with no acting user as the system's", async () => {
       const id = await createTestRisk(orgId);
       await run("agent_change_risk_status", { risk_id: id, status: "Completed" });
@@ -608,6 +694,40 @@ describe("change history gaps", () => {
         type: QueryTypes.SELECT,
       });
       expect(stored).toEqual([{ risk_name: riskName }]);
+    });
+
+    it("keeps an approved risk and its review task when the task's history cannot be written", async () => {
+      const restore = failHistoryInsert("task_change_history");
+      let entityId: number;
+      try {
+        ({ entityId } = await sequelize.transaction((transaction) =>
+          executeCreateRisk(
+            approved(
+              {
+                risk_name: "Unrecorded review",
+                risk_description: "Ranks some groups lower",
+                ai_lifecycle_phase: "Deployment & integration",
+                risk_category: ["Data privacy risk"],
+                impact: "Unfair outcomes",
+              },
+              transaction,
+            ),
+          ),
+        ));
+      } finally {
+        restore();
+      }
+      const stored = await sequelize.query(
+        `SELECT t.id AS task_id, r.id AS risk_id
+           FROM risks r LEFT JOIN tasks t
+             ON t.organization_id = r.organization_id AND t.title = 'Review: Unrecorded review'
+          WHERE r.id = :entityId`,
+        { replacements: { entityId }, type: QueryTypes.SELECT },
+      );
+      expect(stored).toEqual([{ risk_id: entityId, task_id: expect.any(Number) }]);
+      expect(await historyOf("task_change_history", "task_id", (stored[0] as any).task_id)).toEqual(
+        [],
+      );
     });
   });
 

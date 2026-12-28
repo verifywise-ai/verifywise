@@ -11,19 +11,21 @@ jest.mock("../../../database/db", () => ({
 jest.mock("../../../utils/changeHistory.base.utils", () => ({
   ...(jest.requireActual("../../../utils/changeHistory.base.utils") as object),
   recordEntityCreation: jest.fn(),
-  recordUpdateChanges: jest.fn(),
 }));
+jest.mock("../../../utils/auditLedger.utils", () => ({ appendToAuditLedger: jest.fn() }));
 
 import * as visibility from "../../../utils/riskVisibility.utils";
 import { sequelize } from "../../../database/db";
-import { recordEntityCreation, recordUpdateChanges } from "../../../utils/changeHistory.base.utils";
+import { recordEntityCreation } from "../../../utils/changeHistory.base.utils";
+import { appendToAuditLedger } from "../../../utils/auditLedger.utils";
 import "../../functions/riskFunctions";
 import { writeToolExecutors } from "../../confirmation/createWriteTool";
 
 const mockQuery = sequelize.query as unknown as jest.Mock<any>;
 const mockTransaction = sequelize.transaction as unknown as jest.Mock<any>;
 const mockViewer = visibility.riskViewerForUserQuery as jest.Mock<any>;
-const TX = { id: "tx" };
+const mockAppend = appendToAuditLedger as unknown as jest.Mock<any>;
+const TX = { id: "tx", afterCommit: jest.fn<(hook: () => void) => void>() };
 
 type QueryCall = [string, { replacements: Record<string, unknown>; transaction: unknown }];
 const callWith = (text: string) =>
@@ -31,6 +33,10 @@ const callWith = (text: string) =>
 /** The read that picks and locks the risks the update may write. */
 const lockCall = () => callWith("FOR UPDATE")!;
 const updateCall = () => callWith("UPDATE risks SET")!;
+const historyCalls = () =>
+  mockQuery.mock.calls.filter(([sql]) =>
+    String(sql).includes("INSERT INTO project_risk_change_history"),
+  ) as QueryCall[];
 
 /** The locking read and the UPDATE both answer with rows for these ids. */
 const returning = (ids: number[]) => {
@@ -42,6 +48,7 @@ const returning = (ids: number[]) => {
     if (String(sql).includes("FOR UPDATE")) {
       return ids.map((id) => ({ id, risk_owner: 1, mitigation_status: "Not Started" }));
     }
+    if (String(sql).includes("INSERT INTO")) return [[], 0];
     return [];
   });
 };
@@ -91,18 +98,18 @@ describe.each([
     expect(updateOptions.replacements).toMatchObject({ lockedIds: [7], organizationId: 4 });
     expect([lockCall()[1].transaction, updateOptions.transaction]).toEqual([TX, TX]);
 
-    const column = toolName === "agent_assign_risk_owner" ? "risk_owner" : "mitigation_status";
-    const [oldValue, newValue] = column === "risk_owner" ? [1, 3] : ["Not Started", "Completed"];
-    expect(recordUpdateChanges).toHaveBeenCalledTimes(1);
-    expect(recordUpdateChanges).toHaveBeenCalledWith(
-      "risk",
-      7,
-      expect.objectContaining({ [column]: oldValue }),
-      { [column]: newValue },
-      5,
-      4,
-      TX,
-    );
+    expect(historyCalls()).toHaveLength(1);
+    const [, historyOptions] = historyCalls()[0];
+    expect(historyOptions.transaction).toBe(TX);
+    expect(historyOptions.replacements).toMatchObject({
+      organization_id_0: 4,
+      project_risk_id_0: 7,
+      action_0: "updated",
+      changed_by_user_id_0: 5,
+      ...(toolName === "agent_assign_risk_owner"
+        ? { field_name_0: "Risk owner" }
+        : { old_value_0: "Not Started", new_value_0: "Completed" }),
+    });
   });
 
   it("does not narrow the risks for an Admin", async () => {
@@ -181,6 +188,32 @@ describe("agent_bulk_update_risk_status results", () => {
     expect(result.updated_ids).toEqual([7, 8]);
     expect(result.not_found_ids).toEqual([]);
     expect(result.message).toBe("2 risk(s) updated successfully");
+  });
+});
+
+describe("agent_bulk_update_risk_status audit ledger", () => {
+  it("appends one entry at a time after the commit", async () => {
+    jest.clearAllMocks();
+    mockViewer.mockResolvedValue({ userId: 9, role: "Editor" });
+    returning([7, 8]);
+    const settle: Array<() => void> = [];
+    mockAppend.mockImplementation(() => new Promise<void>((resolve) => settle.push(resolve)));
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+    await writeToolExecutors.get("agent_bulk_update_risk_status")!(
+      { risk_ids: [7, 8], status: "Completed", _userId: 9 },
+      4,
+    );
+    expect(mockAppend).not.toHaveBeenCalled();
+
+    TX.afterCommit.mock.calls.forEach(([hook]) => hook());
+    await flush();
+    expect(mockAppend.mock.calls.map(([entry]: any) => entry.entityId)).toEqual([7]);
+
+    settle[0]();
+    await flush();
+    expect(mockAppend.mock.calls.map(([entry]: any) => entry.entityId)).toEqual([7, 8]);
+    settle[1]();
   });
 });
 

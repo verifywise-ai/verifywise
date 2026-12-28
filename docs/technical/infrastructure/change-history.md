@@ -31,7 +31,7 @@ Datasets have their own helpers in `Servers/utils/datasetChangeHistory.utils.ts`
 
 Never record user id 0.
 
-For a system change, pass `undefined` as the actor of `recordUpdateChanges`. The create, delete and restore helpers take the actor and a separate flag: `(..., actor ?? null, organizationId, ..., transaction, actor === undefined)`. `recordEntityCreationBulk` and `recordFieldChangesBulk` take a user only.
+For a system change, pass `undefined` as the actor of `recordUpdateChanges`. The create, delete and restore helpers and `recordFieldChangesBulk` take the actor and a separate flag: `(..., actor ?? null, organizationId, ..., transaction, actor === undefined)`. `recordEntityCreationBulk` takes a user only.
 
 ## Updates
 
@@ -44,7 +44,7 @@ For a system change, pass `undefined` as the actor of `recordUpdateChanges`. The
 
 `recordUpdateChanges` is best effort: it writes in a savepoint, logs the error and lets the change go through.
 
-The other helpers throw. When they run on the change's transaction and the caller does not catch the error, the change rolls back. A caller can make a write best effort by catching the error, inside `runInSavepoint` if it is on a transaction, as policy deletion does.
+The other helpers throw. When they run on the change's transaction and the caller does not catch the error, the change rolls back. A caller can make a write best effort by catching the error, inside `runInSavepoint` if it is on a transaction, as policy deletion does. Put only the history write in that savepoint: hooks the change itself registered, such as automations, still run after the commit if the change is rolled back with it.
 
 ## Audit ledger
 

@@ -274,21 +274,24 @@ export const recordEntityChangeBulk = async (
 };
 
 /**
- * Record field changes made by one user to many entities of one type, each
- * with its own old and new values, in one INSERT per 1000 rows: the rows
- * recordMultipleFieldChanges would write one at a time for each entity.
+ * Record field changes made by one user, or by the system, to many entities of
+ * one type, each with its own old and new values, in one INSERT per 1000 rows:
+ * the rows recordMultipleFieldChanges would write one at a time for each entity.
+ * `changedBySystem` works as in recordEntityChangeBulk.
  * Audit ledger entries are appended one at a time after the commit, as in
  * recordEntityChangeBulk.
  */
 export const recordFieldChangesBulk = async (
   entityType: EntityType,
   changes: Array<{ entityId: number; fieldName: string; oldValue: string; newValue: string }>,
-  changedByUserId: number,
+  changedByUserId: number | null,
   organizationId: number,
   transaction: Transaction,
+  changedBySystem = false,
 ): Promise<void> => {
   if (changes.length === 0) return;
   const config = getEntityConfig(entityType);
+  const actorId = changedBySystem ? null : changedByUserId;
   await insertRows(
     config.tableName,
     changes.map((change) => ({
@@ -298,7 +301,9 @@ export const recordFieldChangesBulk = async (
       field_name: change.fieldName || null,
       old_value: change.oldValue || null,
       new_value: change.newValue || null,
-      changed_by_user_id: changedByUserId,
+      changed_by_user_id: actorId,
+      // Only name the column when it is set, so tables without it still work.
+      ...(changedBySystem ? { changed_by_system: true } : {}),
     })),
     { transaction, sqlValues: { changed_at: "NOW()" } },
   );
@@ -309,7 +314,7 @@ export const recordFieldChangesBulk = async (
         await appendToAuditLedger({
           organizationId,
           entryType: "change_history",
-          userId: changedByUserId,
+          userId: actorId,
           entityType,
           entityId: change.entityId,
           action: "updated",
