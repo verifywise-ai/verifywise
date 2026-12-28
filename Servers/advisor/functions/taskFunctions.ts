@@ -442,6 +442,7 @@ import type { ITask } from "../../domain.layer/interfaces/i.task";
 import {
   ForbiddenException,
   NotFoundException,
+  ValidationException,
 } from "../../domain.layer/exceptions/custom.exception";
 import {
   recordEntityCreation,
@@ -498,7 +499,14 @@ const taskRequester = async (
   return userId && role ? { userId, role } : undefined;
 };
 
-/** POST /tasks asks for task.edit. Returns the person who asked, the task's creator. */
+/** Whether the status column would store this value as Deleted: an array is written as its elements. */
+const isStoredAsDeleted = (status: unknown): boolean =>
+  [status].flat(Infinity).includes(TaskStatus.DELETED);
+
+/**
+ * POST /tasks asks for task.edit, and a new task is not a deleted one. Returns
+ * the person who asked, the task's creator.
+ */
 const assertMayCreateTask = async (
   params: Record<string, unknown>,
   organizationId: number,
@@ -507,6 +515,9 @@ const assertMayCreateTask = async (
   const requester = await taskRequester(params, organizationId, transaction);
   if (!requester || !(await roleInfoHasPermission(organizationId, requester.role, "task.edit"))) {
     throw new ForbiddenException("Not done: your role does not allow creating tasks.");
+  }
+  if (isStoredAsDeleted(params.status)) {
+    throw new ValidationException("A new task cannot be created as deleted.", "status");
   }
   return requester.userId;
 };
@@ -565,6 +576,12 @@ const assertMayChangeTask = async (
       "task",
       taskId,
     );
+  }
+
+  // On the screen, setting Deleted follows the delete rule. Here the approval
+  // rules would treat it as an update, so deleting has only its own tool.
+  if (change.action === "update" && isStoredAsDeleted(change.task.status)) {
+    throw new ValidationException("To delete a task, use the delete task tool.", "status");
   }
 
   const involvementOf = (user: number, roleName: string) =>

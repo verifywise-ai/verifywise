@@ -47,31 +47,24 @@ describe("agent_update_task_status", () => {
     mockSubmit.mockResolvedValue({ outcome: "completed", executionResult: "submitted" });
   });
 
-  // An array would be stored as its element, so it is no status at all.
-  it.each([
-    ["Deleted", "Only task creator or admin can delete tasks"],
-    [["Deleted"], "Invalid status"],
-  ])("refuses %j for an assignee, also when an Admin approved it", async (status, message) => {
-    const params = { task_id: 7, status };
-    const refusal = { success: false, message };
-
-    expect(
-      await availableTaskTools.agent_update_task_status({ ...params, _userId: ASSIGNEE }, 4),
-    ).toEqual(refusal);
-    expect(mockSubmit).not.toHaveBeenCalled();
-    expect(await execute({ ...params, _userId: ADMIN, _requesterId: ASSIGNEE }, 4)).toEqual(
-      refusal,
-    );
-    expect(updates()).toHaveLength(0);
-  });
-
-  it.each([
-    ["the creator", CREATOR],
-    ["an Admin", ADMIN],
-  ])("sets Deleted for %s", async (_label, userId) => {
-    await execute({ task_id: 7, status: "Deleted", _userId: userId }, 4);
-    expect(updates()).toHaveLength(1);
-  });
+  // An array would be stored as its element.
+  it.each([{ status: "Deleted" }, { status: ["Deleted"] }, { status: [["Deleted"]] }])(
+    "refuses $status for everyone, also when an Admin approved it",
+    async ({ status }) => {
+      const refusal = { success: false, message: "To delete a task, use the delete task tool." };
+      for (const asker of [ASSIGNEE, CREATOR, ADMIN]) {
+        const params = { task_id: 7, status };
+        expect(
+          await availableTaskTools.agent_update_task_status({ ...params, _userId: asker }, 4),
+        ).toEqual(refusal);
+        expect(await execute({ ...params, _userId: ADMIN, _requesterId: asker }, 4)).toEqual(
+          refusal,
+        );
+      }
+      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(updates()).toHaveLength(0);
+    },
+  );
 
   it("still changes to another status", async () => {
     await execute({ task_id: 7, status: "Completed", _userId: ASSIGNEE }, 4);

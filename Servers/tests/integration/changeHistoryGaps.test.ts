@@ -187,6 +187,10 @@ describe("change history gaps", () => {
     const CREATE_TASKS = "Not done: your role does not allow creating tasks.";
     const SCHEDULE = "Only admin and creator can update due_date and priority";
     const DELETE = "Only task creator or admin can delete tasks";
+    const USE_DELETE = "To delete a task, use the delete task tool.";
+    const CREATED_DELETED = "A new task cannot be created as deleted.";
+    // Each is stored as Deleted: an array value is written as its elements.
+    const DELETED_FORMS = ["Deleted", ["Deleted"], [["Deleted"]]];
     const RESTORE = "Only task creator or admin can restore tasks";
     const ASSIGNEES =
       "Only task creator, admin, or a user with task edit permission can change assignees";
@@ -344,7 +348,8 @@ describe("change history gaps", () => {
         {
           tool: "agent_update_task",
           extra: () => ({ status: "Deleted" }),
-          ...creatorAndAdmin(DELETE),
+          allowed: [],
+          refused: involved.map((person) => [person, USE_DELETE]),
         },
       ],
       [
@@ -352,7 +357,8 @@ describe("change history gaps", () => {
         {
           tool: "agent_update_task_status",
           extra: () => ({ status: "Deleted" }),
-          ...creatorAndAdmin(DELETE),
+          allowed: [],
+          refused: involved.map((person) => [person, USE_DELETE]),
         },
       ],
       ["delete", { tool: "agent_delete_task", extra: () => ({}), ...creatorAndAdmin(DELETE) }],
@@ -449,13 +455,91 @@ describe("change history gaps", () => {
       async (tool) => {
         const id = await taskFor();
         const before = await stateOf(id);
-        const refusal = { success: false, message: "Invalid status" };
-        const params = { task_id: id, status: ["Deleted"] };
-        expect(await ask(tool, "admin", params)).toEqual(refusal);
-        expect(await approvedFor(tool, "admin", params)).toEqual(refusal);
+        for (const [status, message] of [
+          ["Archived", "Invalid status"],
+          [["Completed"], "Invalid status"],
+          ...DELETED_FORMS.map((form) => [form, USE_DELETE]),
+        ]) {
+          const refusal = { success: false, message };
+          const params = { task_id: id, status };
+          expect(await ask(tool, "admin", params)).toEqual(refusal);
+          expect(await approvedFor(tool, "admin", params)).toEqual(refusal);
+        }
         expect(await stateOf(id)).toEqual(before);
       },
     );
+
+    it("a rule that approves updates by itself does not let one delete a task", async () => {
+      const id = await taskFor();
+      const before = await stateOf(id);
+      const [rule] = await sequelize.query<{ id: number }>(
+        `INSERT INTO ai_approval_rules
+           (organization_id, name, conditions, event_type, priority, created_by)
+         VALUES (:orgId, 'approve-updates', :conditions, 'auto-approve', 900, :requester)
+         RETURNING id`,
+        {
+          replacements: {
+            orgId,
+            requester,
+            conditions: JSON.stringify({
+              all: [{ fact: "operation_type", operator: "equal", value: "update" }],
+            }),
+          },
+          type: QueryTypes.SELECT,
+        },
+      );
+      try {
+        const approvals = await approvalCount();
+        for (const tool of ["agent_update_task", "agent_update_task_status"]) {
+          for (const status of DELETED_FORMS) {
+            for (const person of ["admin", "creator"] as const) {
+              expect(await ask(tool, person, { task_id: id, status })).toEqual({
+                success: false,
+                message: USE_DELETE,
+              });
+            }
+          }
+        }
+        expect(await stateOf(id)).toEqual(before);
+        expect(await approvalCount()).toBe(approvals);
+
+        // The rule is in force: another status is set at once, a deletion still waits.
+        const params = { task_id: id, status: "Completed" };
+        expect(await ask("agent_update_task_status", "admin", params)).toMatchObject({
+          id,
+          status: "Completed",
+        });
+        expect(await ask("agent_delete_task", "admin", { task_id: id })).toMatchObject({
+          confirmation_required: true,
+        });
+      } finally {
+        await sequelize.query(`DELETE FROM ai_approval_rules WHERE id = :id`, {
+          replacements: { id: rule.id },
+        });
+      }
+    });
+
+    it("only the restore tool takes a task out of Deleted", async () => {
+      const id = await taskFor("Deleted");
+      const before = await stateOf(id);
+      const approvals = await approvalCount();
+      const message = `Task #${id} not found`;
+      for (const [tool, extra] of [
+        ["agent_update_task", { status: "Open" }],
+        ["agent_update_task", { title: "Changed" }],
+        ["agent_update_task", { status: "Deleted" }],
+        ["agent_update_task_status", { status: "Open" }],
+        ["agent_update_task_status", { status: "Deleted" }],
+        ["agent_set_task_priority", { priority: "High" }],
+        ["agent_assign_task", { assigned_to: candidate }],
+      ] as const) {
+        const params = { task_id: id, ...extra };
+        expect(await ask(tool, "admin", params)).toEqual({ success: false, message });
+        await expect(approvedFor(tool, "admin", params)).rejects.toThrow(message);
+      }
+      expect(await stateOf(id)).toEqual(before);
+      expect(await approvalCount()).toBe(approvals);
+    });
 
     it("an unchanged assignee is accepted from anyone who sees the task, and not rewritten", async () => {
       const id = await taskFor();
@@ -556,6 +640,13 @@ describe("change history gaps", () => {
         expect(await approvedFor("agent_create_task", person, params)).toEqual(refusal);
       }
       expect(await run("agent_create_task", params)).toEqual(refusal);
+      for (const status of DELETED_FORMS) {
+        const asDeleted = { ...params, status };
+        const refused = { success: false, message: CREATED_DELETED };
+        expect(await ask("agent_create_task", "admin", asDeleted)).toEqual(refused);
+        expect(await approvedFor("agent_create_task", "admin", asDeleted)).toEqual(refused);
+        expect(await ask("agent_create_task", "assignedAuditor", asDeleted)).toEqual(refusal);
+      }
       expect(await count()).toBe(before);
       expect(await approvalCount()).toBe(approvals);
 

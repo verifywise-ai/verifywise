@@ -307,7 +307,7 @@ the task and gets 404.
 
 ## Soft Delete Pattern
 
-Setting `status: "Deleted"` through `PUT /tasks/:id` follows the delete rule (creator or Admin, else 403).
+Setting `status: "Deleted"` through `PUT /tasks/:id` follows the delete rule (creator or Admin, else 403). The Advisor's tools refuse it, see [AI Advisor Integration](#ai-advisor-integration).
 
 Tasks use soft delete for audit trail preservation:
 
@@ -396,6 +396,13 @@ submitted, and again when it runs, on the locked task. Creating a task needs
 is not a member of the organization, or an unknown requester, is refused. An
 assignee who is not a member of the organization is refused at the same two
 points.
+
+One rule differs from the screen: `agent_update_task` and
+`agent_update_task_status` refuse the status `Deleted` for everyone, creator
+and Admin included, and `agent_create_task` refuses it for a new task. The
+approval rules treat these calls as updates or creations, so a task is deleted
+only through `agent_delete_task`. A deleted task reads as not found to every
+tool except `agent_restore_task`.
 
 In the Advisor chat, create, update and delete run through
 `advisor/aiActions/*` instead (`aiActionFilers` in `controllers/advisor.ctrl.ts`
