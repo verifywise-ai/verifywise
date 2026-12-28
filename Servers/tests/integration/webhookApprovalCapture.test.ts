@@ -19,6 +19,7 @@ import {
   createApprovalWorkflowQuery,
   getWorkflowStepsQuery,
 } from "../../utils/approvalWorkflow.utils";
+import { deleteProjectWithSideEffects } from "../../utils/projectDeletion.utils";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { createTestFile, createTestProject, createTestVendor } from "../factories";
 import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
@@ -273,6 +274,52 @@ describe("a withdrawal", () => {
     expect(await statusOf(id)).toBe("Withdrawn");
     expect(await events()).toEqual([
       ["approval.withdrawn", id, "user", secondApprover, "vendor", vendor],
+    ]);
+  });
+});
+
+describe("a deleted use case with a pending request", () => {
+  /** Runs `remove` on such a use case and returns every event it stores. */
+  const eventsOfDeleting = async (remove: (project: number) => Promise<unknown>) => {
+    await sequelize.query(
+      "UPDATE webhook_endpoints SET event_types = ARRAY['approval.withdrawn', 'use_case.deleted']",
+    );
+    const project = await createTestProject(org, requester);
+    const id = await open(await workflow("use_case", [[approver]]), {
+      type: "use_case",
+      id: project,
+    });
+    await forget();
+    await remove(project);
+    expect(await statusOf(id)).toBe("Withdrawn");
+    const rows = await select<Record<string, unknown>>(
+      "SELECT * FROM webhook_events ORDER BY event_type",
+    );
+    return {
+      project,
+      id,
+      stored: rows.map((e) => [e.event_type, e.record_id, e.actor_type, e.actor_id]),
+    };
+  };
+
+  it("stores withdrawn and the deletion, both by the person who deleted it", async () => {
+    const { project, id, stored } = await eventsOfDeleting(async (useCase) => {
+      const res = await (await as(secondApprover)).delete(`/api/projects/${useCase}`);
+      expect(res.status).toBeLessThan(300);
+    });
+    expect(stored).toEqual([
+      ["approval.withdrawn", id, "user", secondApprover],
+      ["use_case.deleted", project, "user", secondApprover],
+    ]);
+  });
+
+  it("names the system for both without a user", async () => {
+    const { project, id, stored } = await eventsOfDeleting((useCase) =>
+      asRuntime((transaction) => deleteProjectWithSideEffects(useCase, org, transaction)),
+    );
+    expect(stored).toEqual([
+      ["approval.withdrawn", id, "system", null],
+      ["use_case.deleted", project, "system", null],
     ]);
   });
 });
