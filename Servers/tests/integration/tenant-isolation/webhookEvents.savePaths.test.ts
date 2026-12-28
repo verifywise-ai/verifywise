@@ -17,14 +17,25 @@ import { QueryTypes } from "sequelize";
 import type { Server } from "http";
 import { availableRiskTools } from "../../../advisor/functions/riskFunctions";
 import { aiActionFilers } from "../../../advisor/aiActions";
+import { writeToolExecutors } from "../../../advisor/confirmation/createWriteTool";
 import { sequelize } from "../../../database/db";
 import { JiraAssetsClient } from "../../../extensions/jira-assets/jira.client";
 import { saveConfig } from "../../../extensions/jira-assets/jiraAssets.service";
 import { jiraAssetsSyncProvider } from "../../../extensions/jira-assets/jiraAssets.syncProvider";
 import { runExtensionSyncJob } from "../../../extensions/sync-engine/jobs";
 import { registerSyncProvider } from "../../../extensions/sync-engine/registry";
+import { isRlsEnforcementEnabled } from "../../../middleware/rls.middleware";
 import { WEBHOOK_EVENT_TYPES } from "../../../services/webhooks/webhookEvents";
-import { createTestProject, createTestRisk, createTestVendor } from "../../factories";
+import * as logHelper from "../../../utils/logger/logHelper";
+import {
+  createTestIncident,
+  createTestModelInventory,
+  createTestModelRisk,
+  createTestProject,
+  createTestRisk,
+  createTestVendor,
+  createTestVendorRisk,
+} from "../../factories";
 import {
   cleanupDatabase,
   createTestOrganization,
@@ -552,6 +563,217 @@ describe("webhook events by save path", () => {
       event("risk.updated", risk, null, { fields: ["risk_owner"] }),
       event("use_case.updated", useCase, null, { fields: ["owner"] }),
     ]);
+  });
+
+  describe("a record that is already deleted keeps its history and sends nothing", () => {
+    /** The latest history entry of a record, without who and when. */
+    const lastEntry = async (table: string, key: string, id: number) => {
+      const [row] = await select<{ entry: string }>(
+        `SELECT concat_ws('|', action, field_name, old_value, new_value) AS entry
+           FROM ${table} WHERE organization_id = :org AND ${key} = :id ORDER BY id DESC LIMIT 1`,
+        { org, id },
+      );
+      return row?.entry;
+    };
+
+    it("a model risk whose model is deleted", async () => {
+      const model = await createTestModelInventory(org, { provider: "Acme", model: "Fraud" });
+      const live = await createTestModelRisk(org, { model_id: model });
+      const gone = await createTestModelRisk(org, { model_id: model });
+      await send(author, "delete", `/api/modelRisks/${gone}`);
+      await forget();
+      await send(colleague, "delete", `/api/modelInventory/${model}`);
+
+      expect(await stored()).toEqual([
+        event("model.deleted", model, colleague),
+        event("model_risk.updated", live, colleague, { fields: ["model_id"] }),
+      ]);
+      const detached = await lastEntry("model_risk_change_history", "model_risk_id", live);
+      expect(detached).toMatch(/^updated\|.*Fraud.*\|-$/);
+      expect(await lastEntry("model_risk_change_history", "model_risk_id", gone)).toBe(detached);
+    });
+
+    it("a task that is archived, then permanently deleted", async () => {
+      const task = await createRecord("task");
+      await forget();
+      await send(colleague, "delete", `/api/tasks/${task}`);
+      expect(await stored()).toEqual([event("task.deleted", task, colleague)]);
+      await forget();
+      await send(colleague, "delete", `/api/tasks/${task}/hard`);
+      expect(await stored()).toEqual([]);
+      // The ledger entry follows the commit, un-awaited.
+      const inLedger = () =>
+        select(
+          `SELECT 1 FROM audit_ledger
+            WHERE organization_id = :org AND entity_type = 'task' AND entity_id = :task
+              AND new_value = 'Permanently deleted'`,
+          { org, task },
+        );
+      for (let i = 0; i < 40 && (await inLedger()).length === 0; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect(await inLedger()).toHaveLength(1);
+    });
+
+    it("but a task permanently deleted without being archived sends its one event", async () => {
+      const task = await createRecord("task");
+      await forget();
+      await send(colleague, "delete", `/api/tasks/${task}/hard`);
+      expect(await stored()).toEqual([event("task.deleted", task, colleague)]);
+    });
+
+    it("a task whose categories are set in bulk", async () => {
+      const live = await createRecord("task");
+      const gone = await createRecord("task");
+      await send(author, "delete", `/api/tasks/${gone}`);
+      await forget();
+      await send(colleague, "patch", "/api/tasks/bulk", {
+        ids: [live, gone],
+        action: "set_categories",
+        categories: [`${SECRET} category`],
+      });
+      expect(await stored()).toEqual([
+        event("task.updated", live, colleague, { fields: ["categories"] }),
+      ]);
+      const changed = await lastEntry("task_change_history", "task_id", live);
+      expect(changed).toContain(`${SECRET} category`);
+      expect(await lastEntry("task_change_history", "task_id", gone)).toBe(changed);
+    });
+
+    it("risks and vendor risks of a removed user, but not an archived incident", async () => {
+      const leaver = await createTestUser(org, 3, `owner-${org}@test.com`, PASSWORD);
+      const vendor = await createTestVendor(org);
+      const risks = [
+        await createTestRisk(org, { risk_owner: leaver }),
+        await createTestRisk(org, { risk_owner: leaver }),
+      ];
+      const vendorRisks = [
+        await createTestVendorRisk(org, { vendor_id: vendor, action_owner: leaver }),
+        await createTestVendorRisk(org, { vendor_id: vendor, action_owner: leaver }),
+      ];
+      const incident = await createTestIncident(org, author, { assignee_id: leaver });
+      await send(author, "delete", `/api/projectRisks/${risks[1]}`);
+      await send(author, "delete", `/api/vendorRisks/${vendorRisks[1]}`);
+      await send(author, "patch", `/api/ai-incident-managements/${incident}/archive`);
+      await forget();
+      await send(author, "delete", `/api/users/${leaver}`);
+
+      expect(await stored()).toEqual([
+        // Archiving an incident is a field change that restoring undoes, not a deletion.
+        event("incident.updated", incident, null, { fields: ["assignee_id"] }),
+        event("risk.updated", risks[0], null, { fields: ["risk_owner"] }),
+        event("vendor_risk.updated", vendorRisks[0], null, { fields: ["action_owner"] }),
+      ]);
+      for (const [table, key, [live, gone]] of [
+        ["project_risk_change_history", "project_risk_id", risks],
+        ["vendor_risk_change_history", "vendor_risk_id", vendorRisks],
+      ] as const) {
+        const cleared = await lastEntry(table, key, live);
+        expect(cleared).toMatch(/^updated\|.*\|-$/);
+        expect(await lastEntry(table, key, gone)).toBe(cleared);
+      }
+    });
+
+    it("a risk edited by the Advisor tool", async () => {
+      const risk = await createTestRisk(org, { risk_owner: author });
+      await send(author, "delete", `/api/projectRisks/${risk}`);
+      await forget();
+      await writeToolExecutors.get("agent_update_risk")!(
+        { risk_id: risk, risk_name: "Edited", _userId: author, _requesterId: author },
+        org,
+      );
+      expect(await stored()).toEqual([]);
+      expect(await lastEntry("project_risk_change_history", "project_risk_id", risk)).toMatch(
+        /\|Edited$/,
+      );
+    });
+  });
+
+  describe("a request that answers with an error after its history is written", () => {
+    let role: string | undefined;
+
+    /** Makes the success log of the next request fail, once its writes are done. */
+    const failAtTheEnd = async (request: () => Promise<unknown>) => {
+      role = undefined;
+      const log = jest.spyOn(logHelper, "logSuccess").mockImplementationOnce(() => {
+        throw new Error("the log failed");
+      });
+      const original = sequelize.query;
+      (sequelize as any).query = async (sql: string, options: any) => {
+        if (role === undefined && /INSERT INTO "?(training|\w+risk)_change_history/.test(sql)) {
+          const [row] = (await (original as any).call(sequelize, "SELECT current_user AS role", {
+            type: QueryTypes.SELECT,
+            transaction: options.transaction,
+          })) as { role: string }[];
+          role = row.role;
+        }
+        return (original as any).call(sequelize, sql, options);
+      };
+      try {
+        await expect(request()).rejects.toThrow("answered 500");
+      } finally {
+        (sequelize as any).query = original;
+        log.mockRestore();
+      }
+      if (isRlsEnforcementEnabled()) expect(role).toBe("verifywise_app");
+      else expect(role).toBeDefined();
+    };
+
+    const count = async (table: string, where: string, id: number) => {
+      const [row] = await select<{ n: number }>(
+        `SELECT COUNT(*)::int AS n FROM ${table} WHERE organization_id = :org AND ${where} = :id`,
+        { org, id },
+      );
+      return row.n;
+    };
+
+    // Without enforcement every statement commits on its own, so all of it stays.
+    it("keeps a training assignment, its history and its event together", async () => {
+      const training = await createRecord("training");
+      await forget();
+      const historyBefore = await count("training_change_history", "training_id", training);
+      await failAtTheEnd(() =>
+        send(author, "post", "/api/v1/training/assignments", {
+          training_id: training,
+          user_ids: [colleague],
+          due_date: "2099-01-01",
+        }),
+      );
+      const kept = isRlsEnforcementEnabled() ? 0 : 1;
+      expect({
+        assignments: await count("training_assignments", "training_id", training),
+        history: (await count("training_change_history", "training_id", training)) - historyBefore,
+        ledger: (
+          await select(
+            `SELECT 1 FROM audit_ledger WHERE organization_id = :org AND entity_type = 'training'
+              AND entity_id = :training AND field_name LIKE 'Assignment:%'`,
+            { org, training },
+          )
+        ).length,
+        events: (await stored()).length,
+      }).toEqual({ assignments: kept, history: kept, ledger: kept, events: kept });
+    });
+
+    it("keeps a risk link, its history and its events together", async () => {
+      const source = await createTestRisk(org, { risk_owner: author });
+      const target = await createTestRisk(org, { risk_owner: author });
+      await forget();
+      await failAtTheEnd(() =>
+        send(author, "post", "/api/riskLinks", {
+          sourceRiskId: source,
+          targetRiskId: target,
+          relationType: "related_to",
+        }),
+      );
+      const kept = isRlsEnforcementEnabled() ? 0 : 1;
+      expect({
+        links: await count("risk_links", "source_risk_id", source),
+        history:
+          (await count("project_risk_change_history", "project_risk_id", source)) +
+          (await count("project_risk_change_history", "project_risk_id", target)),
+        events: (await stored()).length,
+      }).toEqual({ links: kept, history: 2 * kept, events: 2 * kept });
+    });
   });
 
   it("adding a framework to a use case stores one update of the use case", async () => {
