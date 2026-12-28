@@ -109,6 +109,8 @@ module.exports = {
             FOREIGN KEY (endpoint_id, organization_id)
             REFERENCES verifywise.webhook_endpoints (id, organization_id) ON DELETE CASCADE
         );
+        CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_org
+          ON verifywise.webhook_deliveries (organization_id);
         CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_org_due
           ON verifywise.webhook_deliveries (organization_id, next_attempt_at)
           WHERE status = 'pending';
@@ -134,6 +136,8 @@ module.exports = {
             FOREIGN KEY (delivery_id, organization_id)
             REFERENCES verifywise.webhook_deliveries (id, organization_id) ON DELETE CASCADE
         );
+        CREATE INDEX IF NOT EXISTS idx_webhook_attempts_org
+          ON verifywise.webhook_attempts (organization_id);
         CREATE INDEX IF NOT EXISTS idx_webhook_attempts_delivery
           ON verifywise.webhook_attempts (delivery_id);
         `,

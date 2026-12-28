@@ -819,7 +819,7 @@ One row per record and event type in a transaction, written in the transaction o
 | `id` | TEXT PK | `evt_` and a ULID |
 | `event_type`, `record_type` | TEXT | |
 | `record_id` | INTEGER NULL | NULL only for `webhook.test` |
-| `source_tx` | TEXT | the database transaction that made the change |
+| `source_tx` | TEXT | the database transaction the event was stored in |
 | `changed_fields` | TEXT[] | default `{}` |
 | `actor_type` | TEXT | `user`, `system` |
 | `actor_id` | INTEGER NULL | no FK: kept after the user is deleted |
@@ -844,7 +844,7 @@ UNIQUE `webhook_events_source_key (organization_id, source_tx, event_type, recor
 | `created_at` | TIMESTAMPTZ | default `now()` |
 | `finished_at` | TIMESTAMPTZ NULL | |
 
-UNIQUE `(event_id, endpoint_id)`. Indexes: `idx_webhook_deliveries_org_due (organization_id, next_attempt_at) WHERE status = 'pending'` and `idx_webhook_deliveries_endpoint_created (endpoint_id, created_at DESC)`.
+UNIQUE `(event_id, endpoint_id)`. Indexes: `idx_webhook_deliveries_org (organization_id)`, `idx_webhook_deliveries_org_due (organization_id, next_attempt_at) WHERE status = 'pending'` and `idx_webhook_deliveries_endpoint_created (endpoint_id, created_at DESC)`.
 
 ### webhook_attempts
 
@@ -857,7 +857,7 @@ UNIQUE `(event_id, endpoint_id)`. Indexes: `idx_webhook_deliveries_org_due (orga
 | `error_reason` | TEXT NULL | error reason |
 | `manual` | BOOLEAN | default false |
 
-Index `idx_webhook_attempts_delivery (delivery_id)`.
+Indexes: `idx_webhook_attempts_org (organization_id)` and `idx_webhook_attempts_delivery (delivery_id)`.
 
 ---
 
