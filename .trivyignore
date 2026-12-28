@@ -86,3 +86,12 @@ AVD-KSV-0117
 # referenced from Kubernetes Secrets via envFrom/secretKeyRef or mounted
 # secret volumes. No sensitive values are stored in ConfigMap data.
 AVD-KSV-01010
+
+# CVE-2026-145808 (HIGH) — transformers before 5.25.0, model-pin bypass in the
+# `transformers serve` command (eval-server image).
+# Accepted until the date below: the eval server never starts that command. It
+# runs uvicorn (EvalServer/start.sh) and uses the library only to load models
+# and tokenizers for evaluations. The fixed version needs huggingface-hub
+# >=2.4.0 and so click >=8.4.2, while deepeval 4.3.7 (the latest) needs click
+# <8.4.0. Upgrade transformers and remove this entry once deepeval allows it.
+CVE-2026-145808 exp:2027-03-31
