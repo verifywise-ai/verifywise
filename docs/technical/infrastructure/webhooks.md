@@ -74,6 +74,8 @@ A transaction stores at most one event per record and event type. Several change
 
 Restoring a record stores `updated` with no fields.
 
+A deleted record sends nothing more until it is restored. History written for it afterwards, such as a model risk losing its deleted model, a cleared owner or the permanent deletion of an archived task, stores no event. A caller that writes history for records that may already be deleted names those in the `alreadyDeleted` argument of the history helpers. Archiving an incident is not a deletion: it stores `incident.updated` with `archived`, and later changes are stored as usual.
+
 After a record is created and deleted in one transaction no row is left, so a later change to it in that transaction stores an event again.
 
 ## Decisions
@@ -89,13 +91,12 @@ Await a capture, or the history helper that calls it, before issuing other state
 
 - The capture failed. The change and its history are kept.
 - The history write failed and the caller let the change go through, as `recordUpdateChanges`, deleting or archiving policies, and removing a user do.
-- The history is written after the change, in a separate transaction, and the process stopped in between. Training assignments (`services/trainingAssignment.service.ts`) and risk links (`controllers/riskLinks.ctrl.ts`) work this way.
+- With row-level security off, the history of a training assignment (`services/trainingAssignment.service.ts`) or a risk link (`controllers/riskLinks.ctrl.ts`) is written after the change, in a separate transaction. The event is missing if the process stopped in between. With row-level security on, the change, its history and its event are saved or lost together (`inRequestSavepoint` in `middleware/rls.middleware.ts`).
 - The change is not recorded in the history. See [What is not recorded](change-history.md#what-is-not-recorded).
 
 ## Notes for sending
 
 - `occurred_at` is the start of the transaction. A request that is approved automatically stores `approval.requested` and `approval.approved` with the same time, so `occurred_at` cannot order them.
-- With row-level security on, the history of a training assignment or a risk link commits before the request's own transaction. An event can therefore exist for a change whose request then failed to commit.
 
 ## Adding a record type
 

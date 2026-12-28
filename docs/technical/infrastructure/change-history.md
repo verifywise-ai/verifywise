@@ -27,6 +27,7 @@ For the record types listed in [Webhooks](webhooks.md), these helpers and the da
 - Pass the transaction of the change. Without one, the event is stored in a transaction of its own, so one can be saved without the other.
 - Await the helper before issuing other statements on that transaction, and do not run two of them at once.
 - An event that cannot be stored is logged. The history and the change are kept.
+- For records that may already be deleted, pass the ids of the deleted ones as `alreadyDeleted`, the last argument of `recordEntityChange`, `recordEntityChangeBulk`, `recordMultipleFieldChanges`, `recordFieldChangesBulk` and `recordUpdateChanges`. Their history is written, and no event is stored.
 
 ## Who is recorded
 

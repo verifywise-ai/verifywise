@@ -812,7 +812,7 @@ Index `idx_webhook_endpoints_org (organization_id)`.
 
 ### webhook_events
 
-One row per record and event type in a transaction, written in the transaction of the change, or of its history where that is a separate one. Several changes to a record in one transaction share a row. Holds ids and field keys, never names or values.
+One row per record and event type in a transaction, written in the transaction of the change, or of its history where that is a separate one (training assignments and risk links with row-level security off). Several changes to a record in one transaction share a row. Holds ids and field keys, never names or values.
 
 | Column | Type | Notes |
 |--------|------|-------|
