@@ -23,7 +23,7 @@ google-auth[requests]>=2.63.7
 # Used directly to check MCP tool arguments against their input schema
 jsonschema==4.26.0
 # Used directly to match schema patterns with a timeout (stdlib re has none)
-regex==2026.9.29
+regex==2026.12.23
 
 # Database migrations (Alembic)
 sqlalchemy[asyncio]>=2.1.9
