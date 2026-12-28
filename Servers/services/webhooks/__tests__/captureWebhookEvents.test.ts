@@ -126,15 +126,30 @@ describe("captureWebhookEvents", () => {
       if (sql.includes("INSERT INTO webhook_events")) throw new Error("the insert broke");
       return [];
     });
-    const changes = [{ recordId: 1, fieldNames: ["review_status", "Jane Doe's field"] }];
+    const changes = [
+      { recordId: 90210, fieldNames: ["review_status", "Jane Doe's field"] },
+      { recordId: 90210, fieldNames: ["reviewer"] },
+      { recordId: 90211 },
+    ];
     await expect(captureWebhookEvents(change({ changes }), tx())).resolves.toBeUndefined();
 
     expect(logger.error).toHaveBeenCalledTimes(1);
     const line = JSON.stringify((logger.error as jest.Mock).mock.calls[0]);
-    for (const part of ["vendor", "updated", String(ORG), "the insert broke"]) {
+    for (const part of ["vendor", "updated", String(ORG), "2 record(s)", "the insert broke"]) {
       expect(line).toContain(part);
     }
-    expect(line).not.toMatch(/review_status|Review status|Jane Doe/);
+    expect(line).not.toMatch(/review_status|Review status|Jane Doe|9021/);
+  });
+
+  it("does not queue captures without a transaction", async () => {
+    let release = () => {};
+    transactionFn.mockImplementationOnce(() => new Promise<void>((done) => (release = done)));
+    transactionFn.mockResolvedValueOnce(undefined);
+    const first = captureWebhookEvents(change());
+    await captureWebhookEvents(change());
+    expect(transactionFn).toHaveBeenCalledTimes(2);
+    release();
+    await first;
   });
 
   it("does not throw when it cannot open its own transaction", async () => {

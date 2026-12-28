@@ -73,17 +73,41 @@ const loadPrefixes = async (
   return prefixes;
 };
 
+/** The last capture queued on each outermost transaction. Never rejects. */
+const captureQueue = new WeakMap<Transaction, Promise<void>>();
+
+/**
+ * Runs `work` after the captures already queued on this transaction. Two that
+ * overlap would interleave their savepoints: releasing the first destroys the
+ * second, and the failed release aborts the caller's transaction.
+ */
+const inTurn = (transaction: Transaction, work: () => Promise<void>): Promise<void> => {
+  const outermost = outermostTransaction(transaction);
+  const turn = (captureQueue.get(outermost) ?? Promise.resolve()).then(work);
+  captureQueue.set(
+    outermost,
+    turn.catch(() => undefined),
+  );
+  return turn;
+};
+
 /**
  * Runs `store` if an enabled endpoint wants any event with this prefix. Any
  * and not only this one: a stored "created" is what suppresses a later
  * "updated", also for an endpoint that picked only "updated".
  */
 const storeIfWanted = async (
-  event: { prefix: string; action: string; organizationId: number },
+  event: {
+    prefix: string;
+    action: string;
+    organizationId: number;
+    /** For the log line, so only counted on a failure. */
+    countRecords: () => number;
+  },
   store: (transaction: Transaction) => Promise<void>,
   transaction?: Transaction,
 ): Promise<void> => {
-  const { prefix, action, organizationId } = event;
+  const { prefix, action, organizationId, countRecords } = event;
   const work = async (tx: Transaction) => {
     const wanted = cachedPrefixes(organizationId, tx) ?? (await loadPrefixes(organizationId, tx));
     if (wanted.has(prefix)) await store(tx);
@@ -95,11 +119,16 @@ const storeIfWanted = async (
       return;
     }
     // Known to be unwanted: not even a savepoint.
-    if (cachedPrefixes(organizationId, transaction)?.has(prefix) === false) return;
-    await runInSavepoint(() => work(transaction), transaction, "webhook_capture");
+    const unwanted = () => cachedPrefixes(organizationId, transaction)?.has(prefix) === false;
+    if (unwanted()) return;
+    await inTurn(transaction, async () => {
+      // A capture ahead in the queue may have done the lookup.
+      if (unwanted()) return;
+      await runInSavepoint(() => work(transaction), transaction, "webhook_capture");
+    });
   } catch (error) {
     logger.error(
-      `Webhook event not stored (${prefix}.${action}, organization ${organizationId}): ${
+      `Webhook event not stored (${prefix}.${action}, organization ${organizationId}, ${countRecords()} record(s)): ${
         error instanceof Error ? error.message : String(error)
       }`,
     );
@@ -176,6 +205,12 @@ const fieldKeysByRecord = ({ entityType, action, changes }: RecordEventInput) =>
 /**
  * Stores one event per changed record, merged with what this transaction
  * already stored for it. Without a transaction it uses one of its own.
+ *
+ * Await it before issuing other statements on the transaction: if the capture
+ * fails, its rollback also undoes, without an error, whatever ran in parallel.
+ *
+ * A record created and deleted in one transaction leaves no row, so a later
+ * capture for it in that transaction stores an event again.
  */
 export const captureWebhookEvents = async (
   input: RecordEventInput,
@@ -186,7 +221,12 @@ export const captureWebhookEvents = async (
   if (!prefix || changes.length === 0) return;
 
   await storeIfWanted(
-    { prefix, action, organizationId },
+    {
+      prefix,
+      action,
+      organizationId,
+      countRecords: () => new Set(changes.map(({ recordId }) => Number(recordId))).size,
+    },
     async (tx) => {
       const records = [...fieldKeysByRecord(input)].map(([recordId, keys]) => ({
         id: newWebhookEventId(),
@@ -213,7 +253,10 @@ export const captureWebhookEvents = async (
   );
 };
 
-/** Stores the event of an approval request, once per outcome and transaction. */
+/**
+ * Stores the event of an approval request, once per outcome and transaction.
+ * Await it before issuing other statements, as with captureWebhookEvents.
+ */
 export const captureApprovalEvent = async (
   input: ApprovalEventInput,
   transaction: Transaction,
@@ -222,7 +265,7 @@ export const captureApprovalEvent = async (
   if (approvalEntityType === "ai_action") return;
 
   await storeIfWanted(
-    { prefix: "approval", action: outcome, organizationId },
+    { prefix: "approval", action: outcome, organizationId, countRecords: () => 1 },
     async (tx) => {
       await sequelize.query(
         `INSERT INTO webhook_events

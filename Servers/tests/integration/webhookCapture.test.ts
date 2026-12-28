@@ -373,6 +373,76 @@ describe("the caller's transaction", () => {
   });
 });
 
+describe("captures that overlap on one transaction", () => {
+  const usable = async (transaction: Transaction) =>
+    expect(
+      await sequelize.query(`SELECT 1 AS usable`, { type: QueryTypes.SELECT, transaction }),
+    ).toEqual([{ usable: 1 }]);
+
+  it("stores both and leaves the transaction usable", async () => {
+    await addEndpoint(orgA, ["vendor.updated"]);
+    await sequelize.transaction(async (transaction) => {
+      await Promise.all([
+        captureWebhookEvents(change("updated", ["website"]), transaction),
+        captureWebhookEvents(change("updated", ["reviewer"]), transaction),
+      ]);
+      await usable(transaction);
+    });
+    expect((await storedEvents()).map((row) => row.changed_fields)).toEqual([
+      ["website", "reviewer"],
+    ]);
+  });
+
+  it("leaves the transaction usable without an endpoint, after one lookup", async () => {
+    const statements = await statementsOf(() =>
+      sequelize.transaction(async (transaction) => {
+        await Promise.all([
+          captureWebhookEvents(change("updated", ["website"]), transaction),
+          captureWebhookEvents(change("updated", ["reviewer"]), transaction),
+        ]);
+        await usable(transaction);
+      }),
+    );
+    expect(statements.filter((sql) => sql.includes("webhook_endpoints"))).toHaveLength(1);
+    expect(statements.filter((sql) => sql.startsWith("SAVEPOINT"))).toHaveLength(1);
+  });
+
+  it("queues record and approval captures together, past one that fails", async () => {
+    await addEndpoint(orgA, ["vendor.updated", "approval.requested"]);
+    await sequelize.transaction(async (transaction) => {
+      await Promise.all([
+        captureWebhookEvents(
+          change("updated", undefined, { changes: [{ recordId: 99999999999 }] }),
+          transaction,
+        ),
+        captureApprovalEvent(approval(), transaction),
+        captureWebhookEvents(change("updated", ["reviewer"]), transaction),
+      ]);
+      await usable(transaction);
+    });
+    expect((await storedEvents()).map((row) => row.event_type).sort()).toEqual([
+      "approval.requested",
+      "vendor.updated",
+    ]);
+  });
+
+  it("queues captures on a nested transaction with those on its parent", async () => {
+    await addEndpoint(orgA, ["vendor.updated"]);
+    await sequelize.transaction(async (transaction) => {
+      const nested = await sequelize.transaction({ transaction });
+      await Promise.all([
+        captureWebhookEvents(change("updated", ["website"]), transaction),
+        captureWebhookEvents(change("updated", ["reviewer"]), nested),
+      ]);
+      await nested.commit();
+      await usable(transaction);
+    });
+    expect((await storedEvents()).map((row) => row.changed_fields)).toEqual([
+      ["website", "reviewer"],
+    ]);
+  });
+});
+
 describe("without a transaction", () => {
   it("stores the event in one of its own, bound to the organization", async () => {
     await addEndpoint(orgA, ["vendor.updated"]);
