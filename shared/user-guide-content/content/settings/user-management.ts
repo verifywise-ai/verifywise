@@ -303,6 +303,10 @@ export const userManagementContent: ArticleContent = {
       text: 'Removed users lose access to your organization right away. If they belong to other organizations, they keep access to those; if this was their only one, their account is deleted. You can\'t delete your own account from the Team section, and you can\'t remove the organization\'s last Admin.',
     },
     {
+      type: 'paragraph',
+      text: 'Use cases, vendors, risks, vendor risks, incidents and agent skills the user owned are left without an owner. The history of each one records the change.',
+    },
+    {
       type: 'heading',
       id: 'preferences',
       level: 2,

@@ -393,7 +393,15 @@ The tools in `advisor/functions/taskFunctions.ts` apply the task screen's rules
 updates) to the person who asked, never to the approver: before the request is
 submitted, and again when it runs, on the locked task. Creating a task needs
 `task.edit`. A task the person cannot see is reported as not found. Someone who
-is not a member of the organization, or an unknown requester, is refused.
+is not a member of the organization, or an unknown requester, is refused. An
+assignee who is not a member of the organization is refused at the same two
+points.
+
+In the Advisor chat, create, update and delete run through
+`advisor/aiActions/*` instead (`aiActionFilers` in `controllers/advisor.ctrl.ts`
+replaces the tools of the same name), where the organization's Admins decide
+the request. There, the check in `taskFunctions.ts` covers assign, status,
+priority and restore.
 
 ## Status Transitions
 

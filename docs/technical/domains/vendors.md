@@ -884,9 +884,9 @@ A vendor risk has no status or lifecycle column: it is active or soft-deleted
 Removing a user from an organization sets `action_owner` to NULL on that
 organization's vendor risks they own (and `assignee` / `reviewer` on its
 vendors), in the removal's transaction (`clearOrganizationReferencesToUser`,
-`Servers/utils/user.utils.ts`). Other organizations' rows are untouched. No
-vendor risk change history is written for this clear, as for the other
-columns it clears.
+`Servers/utils/user.utils.ts`). Other organizations' rows are untouched. Each
+cleared field is recorded in the vendor's or vendor risk's change history as a
+system change (see [Removing a user](../infrastructure/change-history.md#removing-a-user)).
 
 ### Soft Delete
 

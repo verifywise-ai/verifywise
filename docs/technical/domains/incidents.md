@@ -601,10 +601,11 @@ as owner.
   version gets the usual 409) and an `Owner` change (`<name>` → `-`) in
   `incident_change_history`, recorded as the system
   (`changed_by_system = true`, null actor) in one bulk insert
-  (`recordEntityFieldChangeBulk`; its ledger appends run one after another
-  after commit). The history is written before the membership is deleted,
-  so the tenant-scoped user lookup still names them. It runs in a savepoint:
-  a failed history write is logged and never blocks the removal.
+  (`recordFieldChangesBulk`, called through `recordClearedUser`; its ledger
+  appends run one after another after commit). The history is written before
+  the membership is deleted, so the tenant-scoped user lookup still names
+  them. It runs in a savepoint: a failed history write is logged and never
+  blocks the removal.
 - No `incident_updated` automation is sent for the clear.
 - Deleting the whole organization (`deleteOrganization`) passes
   `organizationDeleted`, which skips this clear and its history: the

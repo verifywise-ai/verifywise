@@ -48,13 +48,17 @@ The other helpers throw. When they run on the change's transaction and the calle
 
 ## Removing a user
 
-Removing a user from an organization, or deleting their account, clears them from the records they own, review, approve or are a team member of. `clearOrganizationReferencesToUser` in `Servers/utils/user.utils.ts` records each cleared field as a system change on use cases, vendors, risks, vendor risks, agent skills and incidents. It writes before the membership is deleted, so the history names the user. The write is best effort: a failure is logged and the user is still removed. Nothing is written when the whole organization is deleted.
+Removing a user from an organization, or deleting their account, clears them as owner, assignee, reviewer, approver or team member. `clearOrganizationReferencesToUser` in `Servers/utils/user.utils.ts` records this as system changes on use cases (owner, team members), vendors (assignee, reviewer), risks (owner, approver), vendor risks (action owner), agent skills (owner) and incidents (owner). It writes before the membership is deleted, so the history names the user. The write is best effort: a failure is logged and the user is still removed. Nothing is written when the whole organization is deleted.
 
 To record another cleared column, set `entityType` on its table in `usersFK`; the field must be in that type's `fieldsToTrack`.
 
 ## Frameworks of a use case
 
-Adding or removing a framework of an existing use case writes one "Frameworks" entry with the list before and after, through `recordUseCaseFrameworksChanged` in `Servers/utils/useCaseFrameworkHistory.utils.ts`. An approval that adds several frameworks writes one entry. Record after the change, and only when this transaction's own write inserted or deleted the `projects_frameworks` row: a removal that finds the row already gone returns false and records nothing. Nothing is locked for the history, because a lock deadlocks with the other paths that write the use case and its framework rows. Two changes to one use case's frameworks at the same moment may therefore each be recorded without the other's change in its lists. The frameworks themselves are right. A use case template push writes its own entry per framework and passes `recordHistory: false`.
+Adding or removing a framework of an existing use case writes one "Frameworks" entry with the list before and after, through `recordUseCaseFrameworksChanged` in `Servers/utils/useCaseFrameworkHistory.utils.ts`. An approval that adds several frameworks writes one entry.
+
+It is called by `addFrameworkToProjectQuery`, `deleteFrameworkFromProjectQuery`, `createPendingFrameworksForApprovedUseCase` (approval) and `ensureEuAiActOrganizationFrameworkQuery` (EU AI Act (organization) added to an existing organizational project). It throws on failure, so the change rolls back with its history.
+
+Record after the change, and only when this transaction's own write inserted or deleted the `projects_frameworks` row: a removal that finds the row already gone returns false and records nothing. Nothing is locked for the history, because a lock deadlocks with the other paths that write the use case and its framework rows. Two changes to one use case's frameworks at the same moment may therefore each be recorded without the other's change in its lists. The frameworks themselves are right. A use case template push writes its own entry per framework and passes `recordHistory: false`.
 
 ## Audit ledger
 
@@ -67,5 +71,6 @@ The helpers in `changeHistory.base.utils.ts` also append each entry to the audit
 
 - Demo data (`recordHistory: false`, and the seeders).
 - Task assignees and task links.
+- Changes to agent owners and RACI entries made by removing a user.
 - Linking an imported framework to a use case, or unlinking it (Framework import extension, which has its own link tables).
 - Internal stamps, such as `last_updated`, evidence freshness flags and reminder dates.
