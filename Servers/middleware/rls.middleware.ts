@@ -55,6 +55,12 @@ interface RequestScope {
   settled?: Promise<boolean>;
   /** The handler has answered, so later queries no longer belong to it. */
   responded: boolean;
+  /** The transaction was committed. `settled` is true after a rollback too. */
+  committed?: boolean;
+  /** The latest inRequestSavepoint run; the next one waits for it. */
+  lastSavepoint?: Promise<unknown>;
+  /** What inRequestSavepoint runs left to do once the transaction is committed. */
+  afterCommit: Array<() => Promise<void>>;
 }
 
 const requestScopes = new WeakMap<object, RequestScope>();
@@ -130,7 +136,12 @@ export const rlsEnforcement = async (
     asyncLocalStorage.enterWith({ ...store, transaction });
   }
 
-  const scope: RequestScope = { organizationId, pending: new Set(), responded: false };
+  const scope: RequestScope = {
+    organizationId,
+    pending: new Set(),
+    responded: false,
+    afterCommit: [],
+  };
   requestScopes.set(transaction, scope);
 
   // Resolves to false only when a commit failed, so the handler's success
@@ -140,6 +151,7 @@ export const rlsEnforcement = async (
       await Promise.allSettled([...scope.pending]);
       try {
         await (commit ? transaction.commit() : transaction.rollback());
+        if (commit) scope.committed = true;
         return true;
       } catch (error) {
         logger.error(
@@ -165,7 +177,9 @@ export const rlsEnforcement = async (
     // A connection closed earlier has rolled back; later queries must fail.
     scope.responded = !scope.settled;
 
-    void settle(statusCode < 400).then((saved) => {
+    void settle(statusCode < 400).then(async (saved) => {
+      // Not in settle: queries waiting for it may hold a lock these need.
+      if (scope.committed) for (const follow of scope.afterCommit) await follow();
       res.end = sendResponse;
       if (!saved) {
         if (res.headersSent) {
@@ -307,4 +321,77 @@ export const enableRlsQueryScoping = (sequelizeInstance: Sequelize): void => {
     }
     return (originalQuery as any)(sql, options);
   };
+};
+
+/**
+ * Runs `work` on a transaction that is saved or lost with the current request,
+ * for a write that must not outlive the change it belongs to, such as change
+ * history written after the change.
+ *
+ * - In a request with enforcement on, `work` gets the request's transaction and
+ *   runs in a savepoint of it: a failure undoes `work` only, and is rethrown.
+ *   The request waits for it before it commits or rolls back.
+ * - Once that request has ended, `work` gets a transaction of its own if the
+ *   request was committed, and is refused if not. This is stricter than a plain
+ *   query, which also runs after an error answer.
+ * - Anywhere else it gets a transaction of its own.
+ *
+ * Every query in `work` must name the transaction. One that does not runs in a
+ * separate transaction, as with enforcement off. Await the call before sending
+ * other queries: one that runs at the same time is undone with a failed `work`.
+ *
+ * `afterCommit` runs once the work is saved, before the answer goes out. Use it
+ * for audit ledger entries, which can never be removed: a hook registered on
+ * the transaction would stay after the savepoint is undone.
+ */
+export const inRequestSavepoint = async <T>(
+  work: (transaction: Transaction) => Promise<T>,
+  afterCommit?: () => Promise<void>,
+): Promise<T> => {
+  const store = asyncLocalStorage.getStore();
+  const requestTransaction = store?.transaction;
+  const scope = requestTransaction && requestScopes.get(requestTransaction);
+
+  if (!scope || scope.settled) {
+    if (scope) {
+      await scope.settled;
+      if (!scope.committed) throw new Error("The request's changes were not saved");
+    }
+    // Lazy, as in rlsEnforcement; database/db also imports this module.
+    const { sequelize } = require("../database/db") as { sequelize: Sequelize };
+    const result = await sequelize.transaction(work);
+    await afterCommit?.();
+    return result;
+  }
+
+  // Without the request's transaction in its context, a query that names none
+  // cannot wait for the request to end while the request waits for this run.
+  const context = {
+    ...store,
+    transaction: undefined,
+    rlsOrganizationId: scope.organizationId,
+  };
+  const previous = scope.lastSavepoint;
+  const run = (async () => {
+    // Savepoints of one connection must not overlap.
+    await previous?.catch(() => undefined);
+    const { runInSavepoint } =
+      require("../config/changeHistory.config") as typeof import("../config/changeHistory.config");
+    const result = await asyncLocalStorage.run(context, () =>
+      runInSavepoint(() => work(requestTransaction), requestTransaction, "request_work"),
+    );
+    if (afterCommit) {
+      scope.afterCommit.push(() =>
+        asyncLocalStorage.run(context, afterCommit).catch((error) => {
+          logger.error(`Work after the request's commit failed: ${(error as Error).message}`);
+        }),
+      );
+    }
+    return result;
+  })();
+  scope.lastSavepoint = run;
+  scope.pending.add(run);
+  const done = () => scope.pending.delete(run);
+  run.then(done, done);
+  return run;
 };

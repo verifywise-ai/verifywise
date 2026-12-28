@@ -969,7 +969,8 @@ describe("assigning a training", () => {
 
   it.each([
     ["on the second row", "TRIGGER refuse_history AFTER INSERT", "", 2],
-    // After the event is stored: the transaction itself fails.
+    // After the event is stored: the transaction itself fails. No history table
+    // has such a constraint; with RLS on, that commit is the request's own.
     [
       "at the commit",
       "CONSTRAINT TRIGGER refuse_history AFTER INSERT",
@@ -979,6 +980,7 @@ describe("assigning a training", () => {
   ])(
     "keeps the assignments and nothing else when the history fails %s",
     async (_name, trigger, timing, refusedPerson) => {
+      const requestFails = timing !== "" && isRlsEnforcementEnabled();
       await addTrainees(3);
       const refused = assignedFields()[refusedPerson - 1];
       await sequelize.query(
@@ -994,10 +996,14 @@ describe("assigning a training", () => {
           `CREATE ${trigger} ON training_change_history ${timing}
            FOR EACH ROW EXECUTE FUNCTION refuse_history()`,
         );
-        expect((await assign()).status).toBe(201);
+        expect((await assign()).status).toBe(requestFails ? 500 : 201);
         expect(logged).toHaveBeenCalledWith(
-          `Failed to record assignment history for training ${trainingId}:`,
-          expect.anything(),
+          ...(requestFails
+            ? [expect.stringContaining("Failed to commit RLS transaction")]
+            : [
+                `Failed to record assignment history for training ${trainingId}:`,
+                expect.anything(),
+              ]),
         );
       } finally {
         logged.mockRestore();
@@ -1009,7 +1015,7 @@ describe("assigning a training", () => {
           `SELECT user_id FROM training_assignments WHERE organization_id = :orgA ORDER BY user_id`,
           { replacements: { orgA }, type: QueryTypes.SELECT },
         ),
-      ).toEqual(trainees.map((user_id) => ({ user_id })));
+      ).toEqual(requestFails ? [] : trainees.map((user_id) => ({ user_id })));
       expect(await rowsOf("training_change_history")).toEqual([]);
       expect(await storedEvents()).toEqual([]);
       expect(await ledgerEntries()).toEqual([]);

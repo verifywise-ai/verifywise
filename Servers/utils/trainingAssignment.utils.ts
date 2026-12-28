@@ -8,9 +8,9 @@
  * if they return.
  *
  * Writes are single statements, so none needs a transaction. With RLS enforced,
- * a request's queries already run in one transaction. A sequelize.transaction()
- * opened in the request is also bound to the organization, but it commits
- * separately from the request's own.
+ * a request's queries already run in one transaction. The change history of an
+ * assignment joins it (inRequestSavepoint): a sequelize.transaction() opened in
+ * the request would commit separately.
  */
 import { QueryTypes } from "sequelize";
 import { sequelize } from "../database/db";
