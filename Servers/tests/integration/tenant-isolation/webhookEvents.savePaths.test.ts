@@ -615,6 +615,29 @@ describe("webhook events by save path", () => {
       expect(await inLedger()).toHaveLength(1);
     });
 
+    it.each([
+      ["alone", {}],
+      ["with a new title", { title: `${SECRET} renamed` }],
+    ])("a task archived by setting its status to Deleted %s", async (_name, extra) => {
+      const task = await createRecord("task");
+      await forget();
+      await send(colleague, "put", `/api/tasks/${task}`, { status: "Deleted", ...extra });
+      expect(await stored()).toEqual([event("task.deleted", task, colleague)]);
+      const written = await select<{ entry: string }>(
+        `SELECT concat_ws('|', action, field_name, old_value, new_value) AS entry
+           FROM task_change_history
+          WHERE organization_id = :org AND task_id = :task AND action = 'updated' ORDER BY id`,
+        { org, task },
+      );
+      expect(written.map(({ entry }) => entry)).toEqual([
+        ...("title" in extra ? [expect.stringMatching(/^updated\|.*renamed$/)] : []),
+        expect.stringMatching(/^updated\|.*\|Open\|Deleted$/),
+      ]);
+      await forget();
+      await send(colleague, "delete", `/api/tasks/${task}/hard`);
+      expect(await stored()).toEqual([]);
+    });
+
     it("but a task permanently deleted without being archived sends its one event", async () => {
       const task = await createRecord("task");
       await forget();

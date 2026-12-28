@@ -74,6 +74,8 @@ A transaction stores at most one event per record and event type. Several change
 
 Restoring a record stores `updated` with no fields.
 
+Setting a task's status to Deleted (`PUT /api/tasks/:id`) archives it, so it stores `task.deleted` and no `task.updated`, also when other fields change with it. The history still shows the update.
+
 A deleted record sends nothing more until it is restored. History written for it afterwards, such as a model risk losing its deleted model, a cleared owner or the permanent deletion of an archived task, stores no event. A caller that writes history for records that may already be deleted names those in the `alreadyDeleted` argument of the history helpers. Archiving an incident is not a deletion: it stores `incident.updated` with `archived`, and later changes are stored as usual.
 
 After a record is created and deleted in one transaction no row is left, so a later change to it in that transaction stores an event again.
