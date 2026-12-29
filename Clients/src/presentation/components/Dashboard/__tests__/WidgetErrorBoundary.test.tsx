@@ -4,13 +4,6 @@ import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 import WidgetErrorBoundary from "../WidgetErrorBoundary";
 
-const captureErrorMock = vi.fn();
-vi.mock("../../../../infrastructure/observability/errorTracking", () => ({
-  captureError: (...args: unknown[]) => captureErrorMock(...args),
-}));
-
-beforeEach(() => captureErrorMock.mockClear());
-
 // Suppress console.error output from the error boundary during tests
 const originalConsoleError = console.error;
 beforeAll(() => {
@@ -59,20 +52,6 @@ describe("WidgetErrorBoundary Component", () => {
     );
 
     expect(screen.getByText("Widget Error")).toBeInTheDocument();
-  });
-
-  it("reports a widget crash with widget context", () => {
-    renderWithProviders(
-      <WidgetErrorBoundary widgetId="risk-summary" widgetTitle="Risk summary">
-        <BadChild />
-      </WidgetErrorBoundary>,
-    );
-    expect(captureErrorMock).toHaveBeenCalledTimes(1);
-    expect(captureErrorMock.mock.calls[0][1]).toMatchObject({
-      boundary: "WidgetErrorBoundary",
-      widgetId: "risk-summary",
-      widgetTitle: "Risk summary",
-    });
   });
 
   it("recovers after clicking retry", async () => {

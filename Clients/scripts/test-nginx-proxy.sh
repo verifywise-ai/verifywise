@@ -134,6 +134,8 @@ check "CSP is enforced, not Report-Only" "0" \
   "$(grep -ci '^content-security-policy-report-only:' <<<"$CALLBACK_HEADERS" || true)"
 check "CSP blocks inline scripts and allows blob PDF frames" "true" \
   "$([[ "$CALLBACK_HEADERS" == *"script-src 'self';"* && "$CALLBACK_HEADERS" != *"script-src 'self' 'unsafe-inline'"* && "$CALLBACK_HEADERS" == *"frame-src 'self' blob:"* ]] && echo true || echo false)"
+check "CSP allows blob images (logos, profile photos)" "true" \
+  "$([[ "$CALLBACK_HEADERS" =~ img-src\ [^\;]*blob: ]] && echo true || echo false)"
 check "other pages keep the default Referrer-Policy" "Referrer-Policy: strict-origin-when-cross-origin" \
   "$(docker exec "$WEB" curl -s -o /dev/null -D - http://localhost/extensions | tr -d '\r' | grep -i '^referrer-policy:')"
 check "its query is not in the log" 0 "$(docker logs "$WEB" 2>&1 | grep -c vw-secret-code || true)"

@@ -16,8 +16,6 @@
  * Principles: KISS, Defensive Programming, GDPR/Compliance-Safe
  */
 
-import { captureMessage } from "../../infrastructure/observability/errorTracking";
-
 type LogLevel = "info" | "warn" | "error";
 
 interface SecureLogOptions {
@@ -71,7 +69,6 @@ export const secureLog = ({
 
   // Production mode: show only a generic message, never the details
   if (level === "error") {
-    captureMessage(formattedMessage, context ? { component: context } : undefined);
     console.error("[Error] An error occurred. Please contact support if the issue persists.");
   }
 };
