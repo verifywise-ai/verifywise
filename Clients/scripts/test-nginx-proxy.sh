@@ -119,6 +119,9 @@ ROOT=$(request "$WEB" http://localhost/)
 check "/ is served by the frontend itself" "200 false" \
   "${ROOT%% *} $([[ "$ROOT" == *"backend GET"* ]] && echo true || echo false)"
 
+check "a missing translation file is a 404, not the page" "404" \
+  "$(docker exec "$WEB" curl -s -o /dev/null -w '%{http_code}' http://localhost/locales/de/no-such-file.json)"
+
 # The page Microsoft returns to carries one-time sign-in values in its query:
 # they must not reach the access log, neither on this request's own line nor as
 # the Referer of the page's next requests.

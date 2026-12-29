@@ -37,7 +37,7 @@ import CustomizableSkeleton from "../../../components/Skeletons";
 import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
-import type { Lang } from "../../../../i18n/translations";
+import type { Lang } from "../../../../i18n/types";
 import { useIsAdmin } from "../../../../application/hooks/useIsAdmin";
 import { useAuth } from "../../../../application/hooks/useAuth";
 import { VWLink } from "../../../components/Link/VWLink";

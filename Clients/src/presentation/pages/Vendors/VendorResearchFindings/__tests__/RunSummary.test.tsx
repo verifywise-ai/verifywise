@@ -14,7 +14,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import { LANGS, resetAudit, setLanguage, tr } from "../../../../../test/i18nHelpers";
-import { translations } from "../../../../../i18n/translations";
+import { translations } from "../../../../../test/i18nDictionaries";
 import { FOUR_OUTCOMES, coverage, listCopy, run } from "./fixtures";
 
 vi.mock(

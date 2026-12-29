@@ -78,6 +78,10 @@ jobs:
         # backlog is burned down.
         run: npm run lint -- --quiet
 
+      - name: i18n resource freshness check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run i18n:check
+
       - name: i18n audit (catch dictionary drift)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run i18n:audit:strict

@@ -1,5 +1,5 @@
 // Intake live checks strings for de, fr and es. English is the key.
-// Spread into ../translations.ts. Rule hint copy must match RULE_COPY in
+// Run `npm run i18n:build` after a change. Rule hint copy must match RULE_COPY in
 // application/utils/intakeLiveChecks/ruleTerms.ts word for word.
 
 export const de: Record<string, string> = {

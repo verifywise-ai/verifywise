@@ -1,6 +1,6 @@
 // Tooltips for an experiment's rerun, download and copy actions, shared by the
 // experiments table menu and the experiment detail header. Translated by exact text
-// (i18n/translations.ts), so keep the wording identical in both places.
+// (public/locales/<lang>/*.json), so keep the wording identical in both places.
 export const EXPERIMENT_ACTION_TOOLTIPS = {
   // A rerun copies the experiment's config; a standard judge is optional, so say
   // "settings" rather than listing a judge.

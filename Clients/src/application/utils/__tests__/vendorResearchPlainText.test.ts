@@ -12,7 +12,7 @@ import type {
   StoredCredibilityBasis,
   VendorRiskFinding,
 } from "../../../domain/interfaces/i.vendorResearch";
-import { translations } from "../../../i18n/translations";
+import { translations } from "../../../test/i18nDictionaries";
 import type { PendingSummary } from "../vendorResearchList";
 import { coverageLines } from "../vendorResearchText";
 import {
