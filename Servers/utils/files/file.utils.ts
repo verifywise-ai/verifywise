@@ -223,6 +223,12 @@ function sanitizeFilenameStr(name: string): string {
  * @param transaction - Optional database transaction
  * @returns The created file record
  */
+export interface UploadProjectFileOptions {
+  org_id?: number;
+  model_id?: number;
+  file_path?: string;
+}
+
 export async function uploadProjectFile(
   file: UploadedFile,
   userId: number,
@@ -230,6 +236,7 @@ export async function uploadProjectFile(
   source: FileSource,
   organizationId: number,
   transaction: Transaction | null = null,
+  options?: UploadProjectFileOptions,
 ): Promise<FileModel> {
   validateOrganizationId(organizationId);
 
@@ -265,17 +272,18 @@ export async function uploadProjectFile(
   });
   registerPendingPut(transaction, stored);
 
+  const sanitizedName = sanitizeFilenameStr(file.originalname);
   const query = `
     INSERT INTO files
-      (organization_id, filename, content, type, project_id, uploaded_by, uploaded_time, is_demo, source, expiry_date, retention_policy, storage_provider, storage_key)
+      (organization_id, filename, content, type, project_id, uploaded_by, uploaded_time, is_demo, source, size, file_path, org_id, model_id, expiry_date, retention_policy, storage_provider, storage_key)
     VALUES
-      (:organizationId, :filename, :content, :type, :project_id, :uploaded_by, :uploaded_time, :is_demo, :source, :expiry_date, :retention_policy, :storage_provider, :storage_key)
+      (:organizationId, :filename, :content, :type, :project_id, :uploaded_by, :uploaded_time, :is_demo, :source, :size, :file_path, :org_id, :model_id, :expiry_date, :retention_policy, :storage_provider, :storage_key)
     RETURNING *`;
 
   const result = await sequelize.query(query, {
     replacements: {
       organizationId,
-      filename: sanitizeFilenameStr(file.originalname),
+      filename: sanitizedName,
       content: stored.key ? null : file.buffer,
       storage_provider: stored.key ? stored.provider : null,
       storage_key: stored.key,
@@ -285,6 +293,10 @@ export async function uploadProjectFile(
       uploaded_time: new Date().toISOString(),
       is_demo: isDemo,
       source,
+      size: file.size || null,
+      file_path: options?.file_path || sanitizedName,
+      org_id: options?.org_id || null,
+      model_id: options?.model_id || null,
       expiry_date,
       retention_policy,
     },
@@ -307,16 +319,7 @@ export async function getProjectFileById(
   id: number,
   organizationId: number,
 ): Promise<FileModel | null> {
-  validateOrganizationId(organizationId);
-
-  const query = `SELECT * FROM files WHERE organization_id = :organizationId AND id = :id`;
-  const result = await sequelize.query(query, {
-    replacements: { organizationId, id },
-    mapToModel: true,
-    model: FileModel,
-  });
-
-  return result[0] || null;
+  return getFileById(id, organizationId);
 }
 
 /**
@@ -332,36 +335,7 @@ export async function deleteProjectFileById(
   organizationId: number,
   transaction: Transaction,
 ): Promise<boolean> {
-  validateOrganizationId(organizationId);
-
-  // Clean up any virtual folder mappings for this file
-  await sequelize.query(
-    `DELETE FROM file_folder_mappings WHERE organization_id = :organizationId AND file_id = :id`,
-    {
-      replacements: { organizationId, id },
-      transaction,
-    },
-  );
-
-  const query = `DELETE FROM files WHERE organization_id = :organizationId AND id = :id RETURNING id, storage_provider, storage_key`;
-  const result = await sequelize.query(query, {
-    replacements: { organizationId, id },
-    mapToModel: true,
-    model: FileModel,
-    transaction,
-  });
-
-  // Externally stored bytes are removed only after the row delete commits.
-  for (const row of result) {
-    if (row.storage_key) {
-      deleteObjectOnCommit(transaction, {
-        provider: row.storage_provider as StorageObjectRef["provider"],
-        key: row.storage_key,
-      });
-    }
-  }
-
-  return result.length > 0;
+  return deleteFileById(id, organizationId, transaction);
 }
 
 // ============================================================================
