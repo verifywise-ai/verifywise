@@ -29,6 +29,7 @@
     "bundle:update": "node scripts/check-bundle-size.mjs --update",
     "i18n:audit": "node scripts/i18n-audit.mjs",
     "i18n:build": "node scripts/i18n-build.mjs",
+    "i18n:check": "node scripts/i18n-build.mjs --check",
     "i18n:audit:strict": "node scripts/i18n-audit.mjs --strict"
   },
   "lint-staged": {

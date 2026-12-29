@@ -18,9 +18,18 @@
  * Also warns (without failing) when a module's language dictionaries have
  * differing key sets.
  *
- * Usage: node scripts/i18n-build.mjs
+ * Usage: node scripts/i18n-build.mjs [--check]
+ *   --check verifies committed public/locales JSON is up to date and writes nothing.
  */
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -31,6 +40,7 @@ const CLIENTS_ROOT = join(__dirname, "..");
 const MODULES_DIR = join(CLIENTS_ROOT, "src", "i18n", "modules");
 const LOCALES_DIR = join(CLIENTS_ROOT, "public", "locales");
 const SUPPORTED_LANGS = ["de", "fr", "es"];
+const checkOnly = process.argv.includes("--check");
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
@@ -49,6 +59,8 @@ try {
   const totalsPerLang = Object.fromEntries(SUPPORTED_LANGS.map((lng) => [lng, 0]));
   const mismatches = [];
   let filesWritten = 0;
+  const staleFiles = [];
+  const expectedPaths = new Set();
 
   for (const fileName of moduleFiles) {
     const domain = fileName.replace(/\.ts$/, "");
@@ -75,8 +87,18 @@ try {
       keySets[lng] = new Set(Object.keys(dict));
 
       const outDir = join(LOCALES_DIR, lng);
-      mkdirSync(outDir, { recursive: true });
-      writeFileSync(join(outDir, `${domain}.json`), JSON.stringify(dict, null, 2) + "\n", "utf8");
+      const outPath = join(outDir, `${domain}.json`);
+      const content = JSON.stringify(dict, null, 2) + "\n";
+      expectedPaths.add(outPath);
+      if (checkOnly) {
+        const existing = existsSync(outPath)
+          ? readFileSync(outPath, "utf8").replace(/\r\n/g, "\n")
+          : null;
+        if (existing !== content) staleFiles.push(outPath);
+      } else {
+        mkdirSync(outDir, { recursive: true });
+        writeFileSync(outPath, content, "utf8");
+      }
       filesWritten += 1;
       totalsPerLang[lng] += Object.keys(dict).length;
     }
@@ -92,22 +114,45 @@ try {
     }
   }
 
-  console.log(
-    `\ni18n build: ${moduleFiles.length} domains × ${SUPPORTED_LANGS.length} languages = ${filesWritten} JSON files written to public/locales/`,
-  );
-  for (const lng of SUPPORTED_LANGS) {
-    console.log(`  ${lng}: ${totalsPerLang[lng]} keys`);
+  if (checkOnly) {
+    for (const lng of SUPPORTED_LANGS) {
+      const dir = join(LOCALES_DIR, lng);
+      if (!existsSync(dir)) continue;
+      for (const name of readdirSync(dir)) {
+        if (name.endsWith(".json") && !expectedPaths.has(join(dir, name))) {
+          staleFiles.push(join(dir, name));
+        }
+      }
+    }
+    if (staleFiles.length > 0) {
+      console.error("i18n JSON resources are out of sync with src/i18n/modules:");
+      for (const file of staleFiles) console.error(`  ${file}`);
+      console.error("Run npm run i18n:build and commit public/locales.");
+      process.exit(1);
+    }
+    console.log(
+      `i18n check passed: ${moduleFiles.length * SUPPORTED_LANGS.length} JSON namespace files are up to date.`,
+    );
   }
 
-  if (mismatches.length > 0) {
-    console.log("\nWARNING: key-set mismatches between languages (not failing):");
-    for (const { domain, ref, lng, missing, extra } of mismatches) {
-      console.log(`\n  ${domain}: ${lng} vs ${ref}`);
-      for (const k of missing) console.log(`    - missing in ${lng}: ${JSON.stringify(k)}`);
-      for (const k of extra) console.log(`    + extra in ${lng}: ${JSON.stringify(k)}`);
+  if (!checkOnly) {
+    console.log(
+      `\ni18n build: ${moduleFiles.length} domains × ${SUPPORTED_LANGS.length} languages = ${filesWritten} JSON files written to public/locales/`,
+    );
+    for (const lng of SUPPORTED_LANGS) {
+      console.log(`  ${lng}: ${totalsPerLang[lng]} keys`);
     }
-  } else {
-    console.log("\nAll language key sets match within every domain.");
+
+    if (mismatches.length > 0) {
+      console.log("\nWARNING: key-set mismatches between languages (not failing):");
+      for (const { domain, ref, lng, missing, extra } of mismatches) {
+        console.log(`\n  ${domain}: ${lng} vs ${ref}`);
+        for (const k of missing) console.log(`    - missing in ${lng}: ${JSON.stringify(k)}`);
+        for (const k of extra) console.log(`    + extra in ${lng}: ${JSON.stringify(k)}`);
+      }
+    } else {
+      console.log("\nAll language key sets match within every domain.");
+    }
   }
 } finally {
   rmSync(tmpDir, { recursive: true, force: true });
