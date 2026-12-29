@@ -68,7 +68,7 @@ import {
   getRiskScoreColor,
 } from "../../../../domain/utils/vendorScorecard.utils";
 import { radiusPx, palette as vwPalette } from "../../../themes/palette";
-import { translateKey } from "../../../../i18n/domTranslator";
+import { translateKey } from "../../../../i18n/bridge";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
 import { LazyFallback } from "../../../../application/utils/lazyRoute";

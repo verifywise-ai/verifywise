@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 
 import i18n, { ensureI18nNamespacesForPath, i18nReady } from "../../../i18n/i18next";
-import { setLanguage } from "../../../i18n/domTranslator";
+import { setLanguage } from "../../../i18n/bridge";
 import { storageService } from "../../../infrastructure/storage";
 import deCommon from "../../../i18n/__tests__/deCommon";
 

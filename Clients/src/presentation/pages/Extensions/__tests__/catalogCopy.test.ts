@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { translations } from "../../../../i18n/translations";
+import { translations } from "../../../../test/i18nDictionaries";
 import {
   CATEGORY_LABEL,
   EXTENSION_DISABLED_MESSAGE,

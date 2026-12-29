@@ -162,8 +162,8 @@ describe("LinkedEntityRisks", () => {
       { ...MODEL_RISK, risk_name: "Owner" },
       { ...VENDOR_RISK, risk_name: "Untitled vendor risk" },
     ]);
-    const { setLanguage } = await import("../../../../../../i18n/domTranslator");
-    const { ensureI18nModulesForPath } = await import("../../../../../../i18n/domTranslator");
+    const { setLanguage } = await import("../../../../../../i18n/bridge");
+    const { ensureI18nModulesForPath } = await import("../../../../../../i18n/bridge");
     setLanguage("de");
     await ensureI18nModulesForPath("/project-view");
     try {

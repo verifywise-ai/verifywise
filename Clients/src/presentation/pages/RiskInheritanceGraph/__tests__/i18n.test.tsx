@@ -17,7 +17,7 @@ import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
-import type { Lang } from "../../../../i18n/translations";
+import type { Lang } from "../../../../i18n/types";
 import {
   LANGS,
   expectNoUntranslatedText as expectNoUntranslated,

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { CHANGE_NOTICES, GLOBAL_NOTICE } from "../notices";
 import { noticesSuppressed, markViewRequested } from "../noticeStorage";
-import { translations } from "../../../../i18n/translations";
+import { translations } from "../../../../test/i18nDictionaries";
 import { NAV_GROUPS } from "../../UnifiedSidebar/navConfig";
 
 const collectNavIds = (): Set<string> => {

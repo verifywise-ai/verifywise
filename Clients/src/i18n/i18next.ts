@@ -17,7 +17,7 @@ import HttpBackend from "i18next-http-backend";
 import { initReactI18next } from "react-i18next";
 import { storageService } from "../infrastructure/storage";
 import { BASELINE_I18N_MODULES, I18N_MODULE_IDS, modulesForPath } from "./routeModules";
-import type { Lang } from "./translations";
+import type { Lang } from "./types";
 
 export const SUPPORTED_LANGS: readonly Lang[] = ["en", "de", "fr", "es"];
 

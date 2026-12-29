@@ -26,7 +26,7 @@
  * read. A rule, a category, a status or a database this file does not know shows nothing.
  */
 
-import { translateKey } from "../../i18n/domTranslator";
+import { translateKey } from "../../i18n/bridge";
 import { fill } from "../../i18n/fill";
 import type {
   BackfilledCredibilityBasis,

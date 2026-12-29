@@ -18,9 +18,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./application/config/queryClient";
 // i18n boot order: the i18next engine initializes first (its init runs at
 // module evaluation), then the DOM translator boots over it, then React
-// renders. Do not move the engine import below the domTranslator import.
+// renders. Do not move the engine import below the i18n bridge import.
 import "./i18n/i18next";
-import { initDomTranslator } from "./i18n/domTranslator";
+import { initI18nBridge } from "./i18n/bridge";
 import { initBrowserTelemetry } from "./infrastructure/observability/browserTelemetry";
 import { applyTokenCssVars } from "./presentation/themes/cssVars";
 
@@ -34,7 +34,7 @@ import { applyTokenCssVars } from "./presentation/themes/cssVars";
 (window as any).ReactRouterDOM = ReactRouterDOM;
 
 applyTokenCssVars();
-initDomTranslator();
+initI18nBridge();
 initBrowserTelemetry();
 
 createRoot(document.getElementById("root")!).render(

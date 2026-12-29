@@ -17,33 +17,33 @@ import i18n, {
   preloadAllI18nNamespaces,
 } from "./i18next";
 import { I18N_MODULE_IDS } from "./routeModules";
-import type { Lang } from "./translations";
+import type { Lang } from "./types";
 
 const TRANSLATABLE_ATTRS = ["placeholder", "title", "aria-label", "alt"];
 const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "CODE", "PRE"]);
 
 let currentLang: Lang = getStoredLanguage();
 let observer: MutationObserver | null = null;
+let observerActive = false;
 
 // Keep the shim's language in sync when the engine changes it.
 i18n.on("languageChanged", (lng: string) => {
   if (SUPPORTED.includes(lng as Lang)) currentLang = lng as Lang;
 });
 
-// Newly arrived namespaces re-translate the document, no matter which
-// caller loaded them (App's route effect via ensureI18nNamespacesForPath,
-// or the deprecated aliases below).
+// Newly arrived namespaces re-translate the document when the legacy
+// bridge's observer is active (tests that only use translateKey/React hooks
+// do not opt into post-render DOM mutation).
 i18n.on("loaded", () => {
-  if (currentLang !== "en") translateAll();
+  if (observerActive && currentLang !== "en") translateAll();
 });
 
 /**
  * Look up `key` in the i18next store across the namespaces loaded for
  * `lang`. Read-only: missing keys are never created in the store.
  *
- * When several namespaces define the same key, the later domain in
- * I18N_MODULE_IDS wins — the Stage-1 loader merged modules into one flat
- * dictionary in that order, so later modules overwrote earlier ones.
+ * Later domains in I18N_MODULE_IDS win when several loaded namespaces
+ * define the same key (matching the dictionary merge order).
  */
 const lookupResource = (lang: Lang, key: string): string | undefined => {
   if (lang === "en") return undefined;
@@ -65,7 +65,7 @@ const lookupResource = (lang: Lang, key: string): string | undefined => {
 // Enable with `localStorage.setItem("vw_audit", "1")` and reload. While active,
 // every untranslated text node / attribute we encounter is logged to the
 // console (deduplicated, throttled). Use `__vwI18nGaps()` in the console to
-// dump the full list as JSON ready to paste into translations.ts.
+// dump the full list as JSON ready to paste into domain dictionaries (then npm run i18n:build).
 
 const AUDIT_KEY = "vw_audit";
 const auditMisses = new Map<string, Set<string>>(); // lang → set of source strings
@@ -263,8 +263,9 @@ const startObserver = () => {
   });
 };
 
-export const initDomTranslator = () => {
+export const initI18nBridge = () => {
   if (typeof window === "undefined") return;
+  observerActive = true;
 
   const boot = () => {
     translateAll();
@@ -295,7 +296,9 @@ export const setLanguage = (lang: Lang) => {
   // ensureI18nModulesForPath callers right after setLanguage see the new
   // language while its namespaces stream in.
   currentLang = lang;
-  void applyLanguage(lang).then(translateAll);
+  void applyLanguage(lang).then(() => {
+    if (observerActive) translateAll();
+  });
 };
 
 export const getLanguage = (): Lang => currentLang;
