@@ -86,7 +86,6 @@ export function requestMetricsMiddleware(req: Request, res: Response, next: Next
 
   asyncLocalStorage.run(
     {
-      ...(asyncLocalStorage.getStore() || {}),
       requestId,
       route: (req.originalUrl || req.url || req.path || "/").split(/[?#]/)[0],
     },

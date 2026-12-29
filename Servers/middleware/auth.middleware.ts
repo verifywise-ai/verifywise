@@ -284,7 +284,6 @@ async function authenticate(
     // Initialize AsyncLocalStorage context for request tracing
     asyncLocalStorage.run(
       {
-        ...(asyncLocalStorage.getStore() || {}),
         userId: decoded.id,
         organizationId: req.organizationId ?? 0,
         requestId: req.requestId || String(req.headers["x-request-id"] || ""),
