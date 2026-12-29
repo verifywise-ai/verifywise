@@ -34,7 +34,7 @@ import { applyTokenCssVars } from "./presentation/themes/cssVars";
 (window as any).ReactRouterDOM = ReactRouterDOM;
 
 applyTokenCssVars();
-initI18nBridge();
+void initI18nBridge();
 initBrowserTelemetry();
 
 createRoot(document.getElementById("root")!).render(

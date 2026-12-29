@@ -11,11 +11,7 @@
  */
 
 import { expect } from "vitest";
-import {
-  initI18nBridge,
-  preloadAllI18nModules,
-  setLanguage as setBridgeLanguage,
-} from "../i18n/bridge";
+import { initI18nBridge, preloadAllI18nModules } from "../i18n/bridge";
 import { translations } from "./i18nDictionaries";
 import type { Lang } from "../i18n/types";
 import { fill } from "../i18n/fill";
@@ -42,8 +38,8 @@ const expected = new Set<string>();
  */
 export const setLanguage = async (lang: Lang, audit = false): Promise<void> => {
   storageService.setRaw("vw_audit", audit ? "1" : "0", { raw: true });
-  initI18nBridge();
-  await setBridgeLanguage(lang);
+  storageService.set("language", lang);
+  await initI18nBridge();
   await preloadAllI18nModules();
 };
 

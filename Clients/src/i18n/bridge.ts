@@ -25,8 +25,6 @@ const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "CODE", "P
 let currentLang: Lang = getStoredLanguage();
 let observer: MutationObserver | null = null;
 let observerActive = false;
-const originalTextValues = new WeakMap<Node, string>();
-const originalAttributeValues = new WeakMap<Element, Map<string, string>>();
 
 // Keep the shim's language in sync when the engine changes it.
 i18n.on("languageChanged", (lng: string) => {
@@ -40,28 +38,40 @@ i18n.on("loaded", () => {
   if (observerActive && currentLang !== "en") translateAll();
 });
 
+/** The loaded namespaces of one language, merged for lookup by the bridge. */
+let merged: { lang: Lang; namespaces: number; dict: Map<string, string> } | null = null;
+
 /**
- * Look up `key` in the i18next store across the namespaces loaded for
- * `lang`. Read-only: missing keys are never created in the store.
+ * Every rendered text node goes through a lookup, so the loaded namespaces are
+ * merged once and again only when another one arrives. Namespaces are only ever
+ * added whole, so their number says whether the merge is current.
  *
- * Later domains in I18N_MODULE_IDS win when several loaded namespaces
- * define the same key (matching the dictionary merge order).
+ * Later domains in I18N_MODULE_IDS win when several define the same key.
  */
-const lookupResource = (lang: Lang, key: string): string | undefined => {
-  if (lang === "en") return undefined;
-  const byNamespace = i18n.getDataByLanguage(lang);
-  if (!byNamespace) return undefined;
-  const loaded = new Set(Object.keys(byNamespace));
-  const ordered = [...[...I18N_MODULE_IDS].reverse(), ...Object.keys(byNamespace).reverse()];
-  const seen = new Set<string>();
-  for (const ns of ordered) {
-    if (seen.has(ns) || !loaded.has(ns)) continue;
-    seen.add(ns);
-    const value = i18n.getResource(lang, ns, key);
-    if (typeof value === "string") return value;
+const loadedDictionary = (lang: Lang): Map<string, string> => {
+  const byNamespace = (i18n.getDataByLanguage(lang) ?? {}) as Record<
+    string,
+    Record<string, unknown> | undefined
+  >;
+  const namespaces = Object.keys(byNamespace).length;
+  if (merged?.lang === lang && merged.namespaces === namespaces) return merged.dict;
+
+  const dict = new Map<string, string>();
+  for (const id of I18N_MODULE_IDS) {
+    for (const [key, value] of Object.entries(byNamespace[id] ?? {})) {
+      if (typeof value === "string") dict.set(key, value);
+    }
   }
-  return undefined;
+  merged = { lang, namespaces, dict };
+  return dict;
 };
+
+/**
+ * Look up `key` in the namespaces loaded for `lang`. Read-only: missing keys
+ * are never created in the store.
+ */
+const lookupResource = (lang: Lang, key: string): string | undefined =>
+  lang === "en" ? undefined : loadedDictionary(lang).get(key);
 
 // ─── i18n gap audit ──────────────────────────────────────────────────────────
 // Enable with `localStorage.setItem("vw_audit", "1")` and reload. While active,
@@ -202,12 +212,6 @@ const walkTextNodes = (node: Node) => {
     const parent = node.parentElement;
     if (parent && SKIP_TAGS.has(parent.tagName)) return;
     if (parent?.closest('[data-vw-no-translate="true"]')) return;
-    if (currentLang === "en") {
-      const original = originalTextValues.get(node);
-      if (original !== undefined && node.nodeValue !== original) node.nodeValue = original;
-      return;
-    }
-    if (!originalTextValues.has(node)) originalTextValues.set(node, text);
     const next = translate(text);
     if (next !== null && next !== text) {
       node.nodeValue = next;
@@ -222,17 +226,7 @@ const walkTextNodes = (node: Node) => {
 
     for (const attr of TRANSLATABLE_ATTRS) {
       const val = el.getAttribute(attr);
-      if (val && currentLang === "en") {
-        const original = originalAttributeValues.get(el)?.get(attr);
-        if (original !== undefined && el.getAttribute(attr) !== original)
-          el.setAttribute(attr, original);
-      } else if (val) {
-        let originals = originalAttributeValues.get(el);
-        if (!originals) {
-          originals = new Map();
-          originalAttributeValues.set(el, originals);
-        }
-        if (!originals.has(attr)) originals.set(attr, val);
+      if (val) {
         const next = translate(val);
         if (next !== null && next !== val) {
           el.setAttribute(attr, next);
@@ -245,6 +239,7 @@ const walkTextNodes = (node: Node) => {
 };
 
 const translateAll = () => {
+  if (currentLang === "en") return;
   if (typeof document === "undefined" || !document.body) return;
   walkTextNodes(document.body);
 };
@@ -285,11 +280,12 @@ const startObserver = () => {
   });
 };
 
-export const initI18nBridge = () => {
-  if (typeof window === "undefined") return;
+/** Resolves once the stored language's texts for the current page are applied. */
+export const initI18nBridge = (): Promise<void> => {
+  if (typeof window === "undefined") return Promise.resolve();
   observerActive = true;
   startObserver();
-  void enqueueTransition(async () => {
+  return enqueueTransition(async () => {
     await applyLanguage(getStoredLanguage());
     translateAll();
     if (document.readyState === "loading") {
@@ -298,13 +294,27 @@ export const initI18nBridge = () => {
   });
 };
 
-/** Switch language deterministically; resolves after route namespaces and i18n are ready. */
-export const setLanguage = (lang: Lang): Promise<void> =>
-  enqueueTransition(async () => {
+/**
+ * Switch the language. From English the page is translated in place, and the
+ * promise resolves once the route's namespaces are applied.
+ *
+ * Leaving another language reloads the page: text the bridge has translated no
+ * longer matches the English keys, and React does not write it again because its
+ * own value has not changed.
+ */
+export const setLanguage = (lang: Lang): Promise<void> => {
+  if (lang === currentLang) return Promise.resolve();
+  if (currentLang !== "en") {
+    storageService.set("language", lang);
+    window.location.reload();
+    return Promise.resolve();
+  }
+  return enqueueTransition(async () => {
     await applyLanguage(lang);
     translateAll();
     announceDictionary(lang);
   });
+};
 
 export const getLanguage = (): Lang => currentLang;
 

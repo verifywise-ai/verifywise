@@ -21,7 +21,7 @@ Exit 0 = pass, 1 = a check found a fault, 2 = could not run (no
 change outside `Clients/` and `Servers/` checks nothing. Without `--tests` it
 takes about 30 seconds. With `--tests` it can take minutes: `vitest related`
 follows imports, and a change to a module most screens import (an i18n module,
-through `translations.ts` and `useTranslation`) runs most of the Clients suite.
+through `useTranslation`) runs most of the Clients suite.
 
 ## The hook
 

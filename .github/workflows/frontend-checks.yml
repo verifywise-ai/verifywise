@@ -7,24 +7,24 @@ permissions:
 
 on:
   pull_request:
-    branches: ["master", "develop"]
+    branches: ['master', 'develop']
     paths:
-      - "Clients/**"
-      - "ansible/templates/verifywise-nginx.conf.j2"
-      - ".github/workflows/frontend-checks.yml"
-      - "scripts/security/**"
+      - 'Clients/**'
+      - 'ansible/templates/verifywise-nginx.conf.j2'
+      - '.github/workflows/frontend-checks.yml'
+      - 'scripts/security/**'
   push:
-    branches: ["master", "develop"]
+    branches: ['master', 'develop']
     paths:
-      - "Clients/**"
-      - "ansible/templates/verifywise-nginx.conf.j2"
-      - ".github/workflows/frontend-checks.yml"
-      - "scripts/security/**"
+      - 'Clients/**'
+      - 'ansible/templates/verifywise-nginx.conf.j2'
+      - '.github/workflows/frontend-checks.yml'
+      - 'scripts/security/**'
   # Nightly full run on develop. A push to develop runs only the quick checks
   # (the PR already ran the unit shards and coverage), so this is what catches
   # two PRs that pass alone but break together.
   schedule:
-    - cron: "45 2 * * *"
+    - cron: '45 2 * * *'
   # Also the manual trigger for the flake-check job (#4503-CI), which runs the
   # unit suite three consecutive times and is too heavy for PR CI.
   workflow_dispatch:
@@ -55,8 +55,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: "22"
-          cache: "npm"
+          node-version: '22'
+          cache: 'npm'
           cache-dependency-path: Clients/package-lock.json
 
       - name: Install dependencies
@@ -143,8 +143,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: "22"
-          cache: "npm"
+          node-version: '22'
+          cache: 'npm'
           cache-dependency-path: Clients/package-lock.json
 
       - name: Install dependencies
@@ -183,8 +183,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: "22"
-          cache: "npm"
+          node-version: '22'
+          cache: 'npm'
           cache-dependency-path: Clients/package-lock.json
 
       - name: Install dependencies
@@ -306,8 +306,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: "22"
-          cache: "npm"
+          node-version: '22'
+          cache: 'npm'
           cache-dependency-path: Clients/package-lock.json
 
       - name: Install dependencies
@@ -340,8 +340,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: "22"
-          cache: "npm"
+          node-version: '22'
+          cache: 'npm'
           cache-dependency-path: Clients/package-lock.json
 
       - name: Install dependencies

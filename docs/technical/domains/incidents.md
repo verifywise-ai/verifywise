@@ -870,7 +870,7 @@ side and the two must stay in sync:
 
 The messages are identical on both sides: "Description is required.", "Description must be at least
 5 characters." and "Description cannot exceed 32,767 characters." (translated in
-`Clients/src/i18n/translations.ts` and `Servers/locales/*.json`).
+`Clients/src/i18n/modules/*.ts` and `Servers/locales/*.json`).
 
 ### Business Rule Validation
 
