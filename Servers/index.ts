@@ -22,6 +22,10 @@ import { warnIfGatewayKeyMissing } from "./utils/aiGatewayKeyCheck";
 import { syncFrameworkText } from "./services/frameworkTextSync/sync";
 import { warnIfLocalOverrideIgnored } from "./extensions/jira-incidents/siteUrl";
 import logger, { getTenantAwareLogger, logStructuredError } from "./utils/logger/fileLogger";
+import {
+  flushErrorTracking,
+  initErrorTrackingProcessHandlers,
+} from "./utils/logger/errorTrackingTransport";
 import { startSyslogListener, SyslogListenerHandle } from "./services/shadowAiSyslog/listener";
 
 const DEFAULT_PORT = "3000";
@@ -32,6 +36,7 @@ const host = process.env.HOST || DEFAULT_HOST;
 const port = parseInt(portString, 10);
 
 try {
+  initErrorTrackingProcessHandlers();
   const app = createApp();
 
   // Initialize OpenTelemetry exporters (reads monitoring_config at startup).
@@ -186,6 +191,8 @@ try {
       } catch (err: unknown) {
         logStructuredError("Error closing database connection", err, "shutdown", "index.ts");
       }
+
+      await flushErrorTracking(3000);
 
       try {
         await shutdownObservability();

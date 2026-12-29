@@ -4,6 +4,9 @@ import type { Transaction } from "sequelize";
 type RequestContext = {
   userId?: number;
   organizationId?: number;
+  /** Sanitized route/path and correlation id for external error transport. */
+  route?: string;
+  requestId?: string;
   tenantHash?: string;
   /**
    * RLS Phase 2 (flag-gated): per-request transaction carrying

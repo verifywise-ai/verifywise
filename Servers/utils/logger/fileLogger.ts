@@ -5,6 +5,7 @@ import { getTenantIdForLogging, ensureTenantLogDirectory } from "../tenant/tenan
 import { emitOtlpLog } from "../../observability/otel";
 import { getServerLogRetentionDays } from "./logRetention";
 import { redactSensitiveInfo } from "./redact";
+import { createErrorTrackingTransports } from "./errorTrackingTransport";
 
 const { combine, timestamp, printf, colorize } = format;
 const isDev = process.env.NODE_ENV !== "production";
@@ -39,7 +40,9 @@ const consoleTransport = new transports.Console({
 const logger = createLogger({
   level: isDev ? "debug" : "info",
   format: combine(timestamp(), logFormat),
-  transports: isDev ? [consoleTransport] : [],
+  transports: isDev
+    ? [consoleTransport, ...createErrorTrackingTransports()]
+    : createErrorTrackingTransports(),
 });
 
 /**
@@ -61,7 +64,9 @@ function getTenantLogger(tenant: string = "default") {
   const tenantLogger = createLogger({
     level: isDev ? "debug" : "info",
     format: combine(timestamp({ format: () => new Date().toISOString() }), logFormat),
-    transports: isDev ? [consoleTransport, fileTransport] : [fileTransport],
+    transports: isDev
+      ? [consoleTransport, fileTransport, ...createErrorTrackingTransports()]
+      : [fileTransport, ...createErrorTrackingTransports()],
   });
 
   tenantLoggerCache.set(tenant, tenantLogger);
@@ -114,7 +119,11 @@ export function logStructuredError(
 ): void {
   const err = error instanceof Error ? error : new Error(String(error));
   logStructured("error", `${description}: ${err.message}`, functionName, fileName);
-  getTenantAwareLogger().error(`${description}: ${err.stack ?? err.message}`);
+  getTenantAwareLogger().error(`${description}: ${err.stack ?? err.message}`, {
+    error: err,
+    functionName,
+    fileName,
+  });
 }
 
 /**

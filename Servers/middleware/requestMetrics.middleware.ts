@@ -9,6 +9,7 @@ import { Request, Response, NextFunction } from "express";
 import { randomUUID } from "crypto";
 import { recordRequestMetric, getDeploymentName, emitOtlpLog } from "../observability/otel";
 import logger from "../utils/logger/fileLogger";
+import { asyncLocalStorage } from "../utils/context/context";
 
 /**
  * Build a low-cardinality route label. Uses the matched Express route pattern
@@ -54,8 +55,18 @@ export function requestMetricsMiddleware(req: Request, res: Response, next: Next
         `access ${req.method} ${route} ${res.statusCode} ${durationMs}ms ` +
         `org=${orgId} user=${userId} tenant=${tenant} reqId=${requestId} deployment=${deployment}`;
 
-      // Keep the existing file/console logger working...
-      logger.info(line);
+      // Server errors also flow through the external error transport (level error)
+      // with route/org/request context from the request ALS store.
+      if (res.statusCode >= 500) {
+        logger.error(line, {
+          route,
+          organizationId: typeof orgId === "number" ? orgId : undefined,
+          requestId,
+          statusCode: res.statusCode,
+        });
+      } else {
+        logger.info(line);
+      }
       // ...and ship a structured record to the central stack (no-op when disabled).
       emitOtlpLog(res.statusCode >= 500 ? "error" : "info", line, {
         "http.request.method": req.method,
@@ -73,5 +84,12 @@ export function requestMetricsMiddleware(req: Request, res: Response, next: Next
     }
   });
 
-  next();
+  asyncLocalStorage.run(
+    {
+      ...(asyncLocalStorage.getStore() || {}),
+      requestId,
+      route: (req.originalUrl || req.url || req.path || "/").split(/[?#]/)[0],
+    },
+    () => next(),
+  );
 }

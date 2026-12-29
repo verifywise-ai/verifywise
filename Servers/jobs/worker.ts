@@ -9,6 +9,12 @@ import { createVrdbWorker } from "../services/vendorResearch/vrdb/worker";
 import { createVendorResearchWorker } from "../services/vendorResearch/worker";
 import logger from "../utils/logger/fileLogger";
 import { warnIfGatewayKeyMissing } from "../utils/aiGatewayKeyCheck";
+import {
+  flushErrorTracking,
+  initErrorTrackingProcessHandlers,
+} from "../utils/logger/errorTrackingTransport";
+
+initErrorTrackingProcessHandlers();
 
 // The worker runs the daily retention job, which calls the AI Gateway. Same
 // rule as the API server; runs in the background.
@@ -26,7 +32,11 @@ const workers: Worker[] = [notificationWorker, automationWorker, vendorResearchW
 // Global error handler for all workers
 workers.forEach((worker) => {
   worker.on("error", (err) => {
-    logger.debug(`Worker error on queue ${worker.name}:`, err);
+    logger.error(`Worker error on queue ${worker.name}:`, {
+      error: err,
+      worker: worker.name,
+      source: "bullmq",
+    });
   });
 });
 
@@ -39,5 +49,6 @@ process.on("SIGINT", async () => {
   logger.debug("All workers shut down successfully");
   notificationWorker.close();
   automationWorker.close();
+  await flushErrorTracking(3000);
   process.exit(0);
 });

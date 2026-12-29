@@ -284,8 +284,11 @@ async function authenticate(
     // Initialize AsyncLocalStorage context for request tracing
     asyncLocalStorage.run(
       {
+        ...(asyncLocalStorage.getStore() || {}),
         userId: decoded.id,
         organizationId: req.organizationId ?? 0,
+        requestId: req.requestId || String(req.headers["x-request-id"] || ""),
+        route: (req.originalUrl || req.url || req.path || "/").split(/[?#]/)[0],
         // The browser's local date, for days recorded for this user.
         clientDate: readClientDateHeader(req.headers),
       },

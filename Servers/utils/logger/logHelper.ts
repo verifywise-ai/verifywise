@@ -63,7 +63,13 @@ export async function logFailure({
   organizationId,
 }: LogFailureParams): Promise<void> {
   logStructured(logState, description, functionName, fileName);
-  logger.error(`❌ ${description}:`, error);
+  logger.error(`❌ ${description}:`, {
+    error,
+    organizationId,
+    functionName,
+    fileName,
+    eventType,
+  });
   if (eventType != "Read") {
     try {
       await logEvent("Error", `${description}: ${error.message}`, userId, organizationId ?? 0);
