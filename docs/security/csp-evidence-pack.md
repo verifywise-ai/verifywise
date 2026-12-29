@@ -10,9 +10,9 @@ Issue #4686-a and issue #4647 item 9 — how Content-Security-Policy violations 
 default-src 'self';
 script-src 'self';
 style-src 'self' 'unsafe-inline';
-img-src 'self' data: blob: https:;
+img-src 'self' data: blob: http: https:;
 font-src 'self' data:;
-connect-src 'self' https: wss: http://localhost:*;
+connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:*;
 worker-src 'self' blob:;
 frame-src 'self' blob:;
 media-src 'self' https: blob: data:;
@@ -25,7 +25,8 @@ Changes made during item 9 promotion:
 
 - Moved the pre-paint dark-mode inline script from `index.html` to `/theme-init.js`, removing `'unsafe-inline'` from `script-src`.
 - Added `frame-src 'self' blob:` for the report PDF preview iframe and explicit `worker-src` / `media-src` defaults. This was necessary because `default-src 'self'` alone blocks `blob:` iframe documents.
-- Added `http://localhost:*` to `connect-src` for a build whose `VITE_APP_API_BASE_URL` is a backend on localhost. A build that calls an API on another host needs HTTPS there; the published image calls its own origin.
+- Added `http://localhost:*` and `http://127.0.0.1:*` to `connect-src` for a build whose `VITE_APP_API_BASE_URL` is a backend on the same machine. A build that calls a plain HTTP API elsewhere must list its origin in `VW_CSP_CONNECT_SRC`; the published image calls its own origin and needs nothing.
+- Allowed `http:` in `img-src`, for images linked in policy texts on a plain HTTP install.
 - Added `blob:` to `img-src`: organization logos, profile photos and policy images are fetched with the session and shown from a blob URL. The review window below ran without it and recorded no violation, so a clean run is no proof that uploaded images were covered.
 - nginx serves `/theme-init.js` with `Cache-Control: no-cache`, since its file name does not change between releases.
 - Retained `'unsafe-inline'` in `style-src` because MUI Emotion and the splash screen inject runtime `<style>` tags. Nonce-based style CSP remains follow-up hardening.
