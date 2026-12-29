@@ -1,22 +1,41 @@
-import { useCallback } from "react";
-import { useTranslation as useReactI18nextTranslation } from "react-i18next";
-import i18n from "../../i18n/i18next";
+import { useCallback, useEffect, useState } from "react";
+import i18n, { SUPPORTED_LANGS } from "../../i18n/i18next";
 import { getLanguage, translateKey } from "../../i18n/bridge";
 import { I18N_MODULE_IDS } from "../../i18n/routeModules";
 import type { Lang } from "../../i18n/types";
 
+const activeLang = (): Lang => {
+  const candidate = i18n.language || i18n.resolvedLanguage || getLanguage();
+  return (SUPPORTED_LANGS as readonly string[]).includes(candidate) ? (candidate as Lang) : "en";
+};
+
 /**
- * Translation hook over react-i18next and the JSON namespace store.
+ * Translation hook over the i18next engine and lazy JSON namespaces.
  *
- * `t(key)` looks across namespaces loaded for the current route and returns
- * the translated string or the English key itself. Passing an options object
- * enables native i18next interpolation/plural handling across all domain
- * namespaces; legacy `{name}` templates also continue to work via `fill()`.
+ * Re-binds `t` on language changes and on namespace loads for non-English
+ * languages. English needs no resource loads, so unrelated `loaded` events
+ * never invalidate memoized translations or components depending on `t`.
  */
 export const useTranslation = () => {
-  useReactI18nextTranslation(); // subscribes to languageChanged + loaded events
-  const lang: Lang = getLanguage();
+  const [state, setState] = useState(() => ({ lang: activeLang(), version: 0 }));
 
+  useEffect(() => {
+    const onLanguageChanged = () =>
+      setState((s) => ({ lang: activeLang(), version: s.version + 1 }));
+    const onLoaded = () => {
+      if (activeLang() !== "en") {
+        setState((s) => ({ lang: s.lang, version: s.version + 1 }));
+      }
+    };
+    i18n.on("languageChanged", onLanguageChanged);
+    i18n.on("loaded", onLoaded);
+    return () => {
+      i18n.off("languageChanged", onLanguageChanged);
+      i18n.off("loaded", onLoaded);
+    };
+  }, []);
+
+  const { lang, version } = state;
   const t = useCallback(
     (key: string, options?: Record<string, unknown>): string => {
       if (options && Object.keys(options).length > 0) {
@@ -30,10 +49,7 @@ export const useTranslation = () => {
       }
       return translateKey(key);
     },
-    // lang re-binds the callback on language changes; react-i18next also
-    // re-renders subscribers when lazy namespaces finish loading.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lang],
+    [lang, version],
   );
 
   return { t, lang };

@@ -25,6 +25,8 @@ const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "CODE", "P
 let currentLang: Lang = getStoredLanguage();
 let observer: MutationObserver | null = null;
 let observerActive = false;
+const originalTextValues = new WeakMap<Node, string>();
+const originalAttributeValues = new WeakMap<Element, Map<string, string>>();
 
 // Keep the shim's language in sync when the engine changes it.
 i18n.on("languageChanged", (lng: string) => {
@@ -135,17 +137,20 @@ const announceDictionary = (lang: Lang) => {
 
 const pathnameNow = (): string => (typeof window !== "undefined" ? window.location.pathname : "/");
 
-const applyLanguage = async (lang: Lang): Promise<void> => {
+let transitionQueue: Promise<void> = Promise.resolve();
+
+const enqueueTransition = (work: () => Promise<void>): Promise<void> => {
+  const next = transitionQueue.then(work, work);
+  transitionQueue = next.catch(() => {});
+  return next;
+};
+
+const applyLanguage = async (lang: Lang, pathname = pathnameNow()): Promise<void> => {
   storageService.set("language", lang);
   currentLang = lang;
   await i18nReady;
-  if (i18n.language !== lang) {
-    await i18n.changeLanguage(lang);
-  }
-  if (lang !== "en") {
-    await ensureI18nNamespacesForPath(pathnameNow());
-  }
-  announceDictionary(lang);
+  if (i18n.language !== lang) await i18n.changeLanguage(lang);
+  if (lang !== "en") await ensureI18nNamespacesForPath(pathname, lang);
 };
 
 /**
@@ -155,12 +160,12 @@ const applyLanguage = async (lang: Lang): Promise<void> => {
  * Loads the route's namespaces for the active language, then re-walks the
  * document once they arrive so DOM text updates after the async JSON loads.
  */
-export const ensureI18nModulesForPath = async (pathname: string): Promise<void> => {
-  if (currentLang === "en") return;
-  await i18nReady;
-  // The "loaded" listener above re-walks the document once they arrive.
-  await ensureI18nNamespacesForPath(pathname);
-};
+export const ensureI18nModulesForPath = async (pathname: string): Promise<void> =>
+  enqueueTransition(async () => {
+    if (currentLang === "en") return;
+    await applyLanguage(currentLang, pathname);
+    if (observerActive) translateAll();
+  });
 
 /**
  * @deprecated Stage-1 name kept for i18n tests; use
@@ -170,10 +175,12 @@ export const ensureI18nModulesForPath = async (pathname: string): Promise<void> 
  * screens that do not go through the router still see a full dictionary.
  */
 export const preloadAllI18nModules = async (): Promise<void> => {
-  if (currentLang === "en") return;
   await i18nReady;
-  // The "loaded" listener above re-walks the document once they arrive.
-  await preloadAllI18nNamespaces();
+  await enqueueTransition(async () => {
+    if (currentLang === "en") return;
+    await preloadAllI18nNamespaces(currentLang);
+    if (observerActive) translateAll();
+  });
 };
 
 const translate = (text: string): string | null => {
@@ -195,6 +202,12 @@ const walkTextNodes = (node: Node) => {
     const parent = node.parentElement;
     if (parent && SKIP_TAGS.has(parent.tagName)) return;
     if (parent?.closest('[data-vw-no-translate="true"]')) return;
+    if (currentLang === "en") {
+      const original = originalTextValues.get(node);
+      if (original !== undefined && node.nodeValue !== original) node.nodeValue = original;
+      return;
+    }
+    if (!originalTextValues.has(node)) originalTextValues.set(node, text);
     const next = translate(text);
     if (next !== null && next !== text) {
       node.nodeValue = next;
@@ -209,7 +222,17 @@ const walkTextNodes = (node: Node) => {
 
     for (const attr of TRANSLATABLE_ATTRS) {
       const val = el.getAttribute(attr);
-      if (val) {
+      if (val && currentLang === "en") {
+        const original = originalAttributeValues.get(el)?.get(attr);
+        if (original !== undefined && el.getAttribute(attr) !== original)
+          el.setAttribute(attr, original);
+      } else if (val) {
+        let originals = originalAttributeValues.get(el);
+        if (!originals) {
+          originals = new Map();
+          originalAttributeValues.set(el, originals);
+        }
+        if (!originals.has(attr)) originals.set(attr, val);
         const next = translate(val);
         if (next !== null && next !== val) {
           el.setAttribute(attr, next);
@@ -222,7 +245,6 @@ const walkTextNodes = (node: Node) => {
 };
 
 const translateAll = () => {
-  if (currentLang === "en") return;
   if (typeof document === "undefined" || !document.body) return;
   walkTextNodes(document.body);
 };
@@ -266,46 +288,29 @@ const startObserver = () => {
 export const initI18nBridge = () => {
   if (typeof window === "undefined") return;
   observerActive = true;
-
-  const boot = () => {
+  startObserver();
+  void enqueueTransition(async () => {
+    await applyLanguage(getStoredLanguage());
     translateAll();
-    startObserver();
-  };
-
-  // Load the active language's namespaces before the first translation pass.
-  void applyLanguage(getStoredLanguage()).then(() => {
     if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", boot, { once: true });
-    } else {
-      boot();
+      document.addEventListener("DOMContentLoaded", () => translateAll(), { once: true });
     }
   });
 };
 
-export const setLanguage = (lang: Lang) => {
-  const prev = currentLang;
-  // If we're leaving a non-English language, the DOM already contains translated
-  // text that won't match our English-keyed dictionary. Persist the choice and
-  // reload to get fresh English source before applying the new target.
-  if (prev !== "en") {
-    storageService.set("language", lang);
-    window.location.reload();
-    return;
-  }
-  // currentLang flips synchronously (as before) so translateKey and
-  // ensureI18nModulesForPath callers right after setLanguage see the new
-  // language while its namespaces stream in.
-  currentLang = lang;
-  void applyLanguage(lang).then(() => {
-    if (observerActive) translateAll();
+/** Switch language deterministically; resolves after route namespaces and i18n are ready. */
+export const setLanguage = (lang: Lang): Promise<void> =>
+  enqueueTransition(async () => {
+    await applyLanguage(lang);
+    translateAll();
+    announceDictionary(lang);
   });
-};
 
 export const getLanguage = (): Lang => currentLang;
 
-// Synchronous lookup against the loaded i18next resources, for non-DOM
+// Synchronous lookup against loaded i18next JSON resources, for non-DOM
 // consumers (customAxios error toasts, useTranslation). English keys pass
-// through, as do keys seen before the namespaces have finished loading.
+// through, as do keys seen before namespaces have finished loading.
 export const translateKey = (key: string): string => {
   if (currentLang === "en") return key;
   return lookupResource(currentLang, key) ?? key;

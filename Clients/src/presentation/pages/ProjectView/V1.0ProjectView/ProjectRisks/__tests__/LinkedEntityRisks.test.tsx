@@ -164,7 +164,7 @@ describe("LinkedEntityRisks", () => {
     ]);
     const { setLanguage } = await import("../../../../../../i18n/bridge");
     const { ensureI18nModulesForPath } = await import("../../../../../../i18n/bridge");
-    setLanguage("de");
+    await setLanguage("de");
     await ensureI18nModulesForPath("/project-view");
     try {
       renderWithProviders(<LinkedEntityRisks projectId={12} />);
@@ -174,7 +174,7 @@ describe("LinkedEntityRisks", () => {
         "Untitled vendor risk",
       );
     } finally {
-      setLanguage("en");
+      await setLanguage("en");
     }
   });
 });

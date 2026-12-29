@@ -77,8 +77,11 @@ export const i18nReady = initEngine();
  * namespaces are skipped. English is a no-op: keys are the English source.
  * Returns true when at least one namespace was newly loaded.
  */
-export const ensureI18nNamespacesForPath = async (pathname: string): Promise<boolean> => {
-  const lng = i18n.language;
+export const ensureI18nNamespacesForPath = async (
+  pathname: string,
+  lang?: string,
+): Promise<boolean> => {
+  const lng = lang ?? i18n.language;
   if (!lng || lng === "en") return false;
   const missing = modulesForPath(pathname).filter((id) => !i18n.hasResourceBundle(lng, id));
   if (missing.length === 0) return false;
@@ -90,8 +93,8 @@ export const ensureI18nNamespacesForPath = async (pathname: string): Promise<boo
  * Load every domain namespace for the active language. Used by i18n tests so
  * screens that do not go through the router still see a full dictionary.
  */
-export const preloadAllI18nNamespaces = async (): Promise<boolean> => {
-  const lng = i18n.language;
+export const preloadAllI18nNamespaces = async (lang?: string): Promise<boolean> => {
+  const lng = lang ?? i18n.language;
   if (!lng || lng === "en") return false;
   const missing = I18N_MODULE_IDS.filter((id) => !i18n.hasResourceBundle(lng, id));
   if (missing.length === 0) return false;
