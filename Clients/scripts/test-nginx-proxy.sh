@@ -129,7 +129,11 @@ CALLBACK_HEADERS=$(docker exec "$WEB" curl -s -o /dev/null -D - "http://localhos
 check "its Referer is the origin only" "Referrer-Policy: strict-origin" \
   "$(grep -i '^referrer-policy:' <<<"$CALLBACK_HEADERS")"
 check "it keeps the other security headers" 3 \
-  "$(grep -ciE '^(x-content-type-options|x-frame-options|content-security-policy-report-only):' <<<"$CALLBACK_HEADERS")"
+  "$(grep -ciE '^(x-content-type-options|x-frame-options|content-security-policy):' <<<"$CALLBACK_HEADERS")"
+check "CSP is enforced, not Report-Only" "0" \
+  "$(grep -ci '^content-security-policy-report-only:' <<<"$CALLBACK_HEADERS" || true)"
+check "CSP blocks inline scripts and allows blob PDF frames" "true" \
+  "$([[ "$CALLBACK_HEADERS" == *"script-src 'self';"* && "$CALLBACK_HEADERS" != *"script-src 'self' 'unsafe-inline'"* && "$CALLBACK_HEADERS" == *"frame-src 'self' blob:"* ]] && echo true || echo false)"
 check "other pages keep the default Referrer-Policy" "Referrer-Policy: strict-origin-when-cross-origin" \
   "$(docker exec "$WEB" curl -s -o /dev/null -D - http://localhost/extensions | tr -d '\r' | grep -i '^referrer-policy:')"
 check "its query is not in the log" 0 "$(docker logs "$WEB" 2>&1 | grep -c vw-secret-code || true)"

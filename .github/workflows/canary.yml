@@ -15,7 +15,7 @@ permissions:
 on:
   schedule:
     # Every 30 minutes.
-    - cron: '*/30 * * * *'
+    - cron: "*/30 * * * *"
   workflow_dispatch:
 
 jobs:
@@ -57,8 +57,8 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v7
         with:
-          node-version: '22'
-          cache: 'npm'
+          node-version: "22"
+          cache: "npm"
           cache-dependency-path: Clients/package-lock.json
 
       - name: Install frontend dependencies
@@ -93,5 +93,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: canary-playwright-report
-          path: Clients/playwright-report/
+          path: |
+            Clients/playwright-report/
+            Clients/test-results/csp-violations.json
           retention-days: 7
