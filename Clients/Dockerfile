@@ -37,6 +37,19 @@ ENV VITE_SLACK_CLIENT_ID=$VITE_SLACK_CLIENT_ID
 ARG VITE_APP_VERSION
 ENV VITE_APP_VERSION=$VITE_APP_VERSION
 
+# Optional self-hosted GlitchTip/Sentry error tracking and sourcemap upload.
+# Unset in normal CI/dev builds, where the tracker and upload plugin stay off.
+ARG VITE_SENTRY_DSN=""
+ARG VITE_SENTRY_URL=""
+ARG SENTRY_ORG=""
+ARG SENTRY_PROJECT=""
+ARG SENTRY_AUTH_TOKEN=""
+ENV VITE_SENTRY_DSN=$VITE_SENTRY_DSN \
+    VITE_SENTRY_URL=$VITE_SENTRY_URL \
+    SENTRY_ORG=$SENTRY_ORG \
+    SENTRY_PROJECT=$SENTRY_PROJECT \
+    SENTRY_AUTH_TOKEN=$SENTRY_AUTH_TOKEN
+
 # Step 8: Build the application
 RUN npm run build
 

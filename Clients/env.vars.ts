@@ -1,4 +1,5 @@
 export const ENV_VARs = {
+  SENTRY_DSN: import.meta.env.VITE_SENTRY_DSN ?? "",
   URL:
     import.meta.env.VITE_APP_API_BASE_URL ?? // keep empty string if set
     (typeof window !== "undefined" // only run in browser
