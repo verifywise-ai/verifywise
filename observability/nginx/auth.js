@@ -1,7 +1,7 @@
 // njs (nginx JavaScript) module — verifies the RS256 push token a VerifyWise
 // deployment sends before letting the OTLP payload reach the collector.
 //
-// Contract:
+// Contract (OTLP and Sentry/GlitchTip ingest):
 //   * Deployments send `Authorization: Bearer <jwt>` on every OTLP push.
 //   * The JWT is RS256 (RSASSA-PKCS1-v1_5 + SHA-256). The VerifyWise backend
 //     (./Servers, holding OBSERVABILITY_PRIVATE_KEY) signs it when a super admin
@@ -58,18 +58,18 @@ function getPublicKey() {
     return importedKey;
 }
 
-async function verify(r) {
+async function verifyToken(r) {
     var header = r.headersIn["Authorization"] || "";
     if (!header.startsWith("Bearer ")) {
         r.return(401, "missing bearer token\n");
-        return;
+        return false;
     }
     var token = header.slice(7).trim();
 
     var parts = token.split(".");
     if (parts.length !== 3) {
         r.return(401, "malformed token\n");
-        return;
+        return false;
     }
 
     // Reject anything that isn't RS256 — algorithm-confusion defence.
@@ -78,11 +78,11 @@ async function verify(r) {
         headerJson = JSON.parse(b64urlToBuffer(parts[0]).toString("utf8"));
     } catch (e) {
         r.return(401, "malformed token header\n");
-        return;
+        return false;
     }
     if (headerJson.alg !== "RS256" || headerJson.typ !== "JWT") {
         r.return(401, "unsupported token algorithm\n");
-        return;
+        return false;
     }
 
     var key;
@@ -91,7 +91,7 @@ async function verify(r) {
     } catch (e) {
         r.error("cannot load observability public key: " + e.message);
         r.return(500, "server misconfigured\n");
-        return;
+        return false;
     }
 
     var signature;
@@ -99,7 +99,7 @@ async function verify(r) {
         signature = b64urlToBuffer(parts[2]);
     } catch (e) {
         r.return(401, "malformed token signature\n");
-        return;
+        return false;
     }
 
     var valid;
@@ -113,11 +113,11 @@ async function verify(r) {
     } catch (e) {
         r.error("token verify error: " + e.message);
         r.return(401, "invalid token signature\n");
-        return;
+        return false;
     }
     if (!valid) {
         r.return(401, "invalid token signature\n");
-        return;
+        return false;
     }
 
     // Signature is valid — enforce expiry if the token carries one.
@@ -126,18 +126,32 @@ async function verify(r) {
         payload = JSON.parse(b64urlToBuffer(parts[1]).toString("utf8"));
     } catch (e) {
         r.return(401, "malformed token payload\n");
-        return;
+        return false;
     }
     if (payload.exp !== undefined) {
         var now = Math.floor(Date.now() / 1000);
         if (now >= Number(payload.exp)) {
             r.return(401, "token expired\n");
-            return;
+        return false;
         }
     }
 
     // Forward to the internal collector without re-issuing the request externally.
-    r.internalRedirect("@collector");
+    return true;
 }
 
-export default { verify };
+
+
+async function verify(r) {
+    if (await verifyToken(r)) {
+        r.internalRedirect("@collector");
+    }
+}
+
+async function verifySentry(r) {
+    if (await verifyToken(r)) {
+        r.internalRedirect("@glitchtip");
+    }
+}
+
+export default { verify, verifySentry };

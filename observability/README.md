@@ -15,16 +15,16 @@ VerifyWise deployment C ─┘                                     └─▶ Lok
 
 ## What's here
 
-| File | Purpose |
-|------|---------|
+| File                                  | Purpose                                                                    |
+| ------------------------------------- | -------------------------------------------------------------------------- |
 | `../docker-compose.observability.yml` | The stack: otel-ingress (nginx), otel-collector, prometheus, loki, grafana |
-| `nginx/nginx.conf` | Nginx ingress terminating :4318; delegates auth to `auth.js` (njs) |
-| `nginx/auth.js` | RS256 JWT verification for push tokens (public key only — cannot mint) |
-| `otel-collector-config.yaml` | OTLP receivers → Prometheus (metrics) + Loki (logs) |
-| `prometheus.yml` | Prometheus with OTLP receiver enabled |
-| `loki-config.yaml` | Single-binary Loki, 30-day retention |
-| `grafana/provisioning/` | Auto-provisioned datasources + dashboard provider |
-| `grafana/dashboards/` | Starter dashboards: "Fleet Overview" + "Requests by deployment" |
+| `nginx/nginx.conf`                    | Nginx ingress terminating :4318; delegates auth to `auth.js` (njs)         |
+| `nginx/auth.js`                       | RS256 JWT verification for push tokens (public key only — cannot mint)     |
+| `otel-collector-config.yaml`          | OTLP receivers → Prometheus (metrics) + Loki (logs)                        |
+| `prometheus.yml`                      | Prometheus with OTLP receiver enabled                                      |
+| `loki-config.yaml`                    | Single-binary Loki, 30-day retention                                       |
+| `grafana/provisioning/`               | Auto-provisioned datasources + dashboard provider                          |
+| `grafana/dashboards/`                 | Starter dashboards: "Fleet Overview" + "Requests by deployment"            |
 
 ## Authentication model (asymmetric)
 
@@ -83,12 +83,12 @@ Only the public key belongs here; the private key stays on the VerifyWise backen
 
 Ports exposed:
 
-| Port | Service | Who connects |
-|------|---------|--------------|
+| Port   | Service               | Who connects                                                     |
+| ------ | --------------------- | ---------------------------------------------------------------- |
 | `4318` | OTLP HTTP (via nginx) | **VerifyWise deployments** (this is the URL you enter in the UI) |
-| `3001` | Grafana | Operators |
-| `9090` | Prometheus | (optional, debugging) |
-| `3100` | Loki | (optional, debugging) |
+| `3001` | Grafana               | Operators                                                        |
+| `9090` | Prometheus            | (optional, debugging)                                            |
+| `3100` | Loki                  | (optional, debugging)                                            |
 
 The OTel collector itself no longer binds a host port — it is only reachable
 through `otel-ingress` inside the compose network.
@@ -111,6 +111,18 @@ keypair setup above). Then, in the VerifyWise app, log in as **super admin** →
 
 The token is verified here with the public key. If it's malformed, signed by the
 wrong key, or expired, nginx rejects the push with 401.
+
+## Optional GlitchTip error tracking (profile `error-tracking`)
+
+`../docker-compose.observability.yml` also defines a self-hosted GlitchTip 7.0.3 stack (`glitchtip`, `glitchtip-db`, `glitchtip-redis`) behind the Compose profile `error-tracking`. It does **not** start on a normal `docker compose ... up -d` and does not require new environment variables to run default deployments:
+
+```bash
+docker compose -f docker-compose.observability.yml --profile error-tracking up -d
+```
+
+Override `GLITCHTIP_SECRET_KEY`, `GLITCHTIP_DB_PASSWORD`/`GLITCHTIP_DATABASE_URL`, and `GLITCHTIP_DOMAIN` before production use. GlitchTip's operator UI binds to `127.0.0.1:${GLITCHTIP_LOCAL_PORT:-8000}` only.
+
+Deployments push Sentry-protocol envelopes to **`https://<this-vm-host>/sentry/api/<project-id>/envelope/`** (the host TLS proxy must forward `/sentry/` to `127.0.0.1:4318` just as OTLP paths are forwarded). The ingress's `auth.verifySentry` verifies the same RS256 JWT (`Authorization: Bearer`) with the public key and internally forwards to GlitchTip with the `/sentry` prefix stripped. Set backend/worker env vars `ERROR_TRACKING_ENABLED=true`, `ERROR_TRACKING_INGEST_URL`, `ERROR_TRACKING_DSN` (for public key/project), and `ERROR_TRACKING_TOKEN`. See `docs/technical/error-tracking-transport-decision.md`.
 
 ## Production hardening
 

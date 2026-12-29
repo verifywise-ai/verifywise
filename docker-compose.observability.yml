@@ -19,8 +19,6 @@
 # own nginx / Certbot) so deployments reach it over HTTPS. Do the same for
 # Grafana (3001), and set GRAFANA_ADMIN_PASSWORD.
 
-version: "3.9"
-
 services:
   # Auth-gated ingress. Terminates HTTP :4318 for deployments, verifies each
   # deployment's RS256 push token, and forwards valid pushes to the internal
@@ -107,7 +105,71 @@ services:
       - loki
     restart: unless-stopped
 
+  # Optional self-hosted GlitchTip error-tracking stack (profile: error-tracking).
+  # Default "docker compose ... up -d" starts only the metrics/logs stack; to add
+  # error tracking run:
+  #   docker compose -f docker-compose.observability.yml --profile error-tracking up -d
+  # No :? required-variable guards are used so disabled profiles never break
+  # compose parsing; override every default secret before exposing production.
+  glitchtip-db:
+    profiles: ["error-tracking"]
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: glitchtip
+      POSTGRES_USER: ${GLITCHTIP_DB_USER:-glitchtip}
+      POSTGRES_PASSWORD: ${GLITCHTIP_DB_PASSWORD:-local-glitchtip-db-password-change-me}
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${GLITCHTIP_DB_USER:-glitchtip} -d glitchtip",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - glitchtip_db_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  glitchtip-redis:
+    profiles: ["error-tracking"]
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - glitchtip_redis_data:/data
+    restart: unless-stopped
+
+  glitchtip:
+    profiles: ["error-tracking"]
+    image: glitchtip/glitchtip:7.0.3
+    depends_on:
+      glitchtip-db:
+        condition: service_healthy
+      glitchtip-redis:
+        condition: service_healthy
+    environment:
+      SECRET_KEY: ${GLITCHTIP_SECRET_KEY:-local-glitchtip-secret-key-change-me-in-production-0123456789abcdef}
+      DATABASE_URL: ${GLITCHTIP_DATABASE_URL:-postgres://glitchtip:local-glitchtip-db-password-change-me@glitchtip-db:5432/glitchtip}
+      REDIS_URL: ${GLITCHTIP_REDIS_URL:-redis://glitchtip-redis:6379/0}
+      GLITCHTIP_DOMAIN: ${GLITCHTIP_DOMAIN:-http://localhost:8000}
+      ALLOWED_HOSTS: ${GLITCHTIP_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      EMAIL_URL: ${GLITCHTIP_EMAIL_URL:-consolemail://}
+      PORT: "8000"
+    expose:
+      - "8000"
+    ports:
+      # Operator UI bound to loopback only; deployments ingest via JWT /sentry/ on :4318.
+      - "127.0.0.1:${GLITCHTIP_LOCAL_PORT:-8000}:8000"
+    restart: unless-stopped
+
 volumes:
   prometheus_data:
   loki_data:
   grafana_data:
+  glitchtip_db_data:
+  glitchtip_redis_data:
