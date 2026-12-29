@@ -577,6 +577,7 @@ export async function approveSubmission(
       justification: string;
     };
     euAiActOverride?: { level: string; justification: string };
+    prohibitedJustification?: string;
   },
   signal?: AbortSignal,
 ): Promise<{ data: ApprovedSubmission }> {

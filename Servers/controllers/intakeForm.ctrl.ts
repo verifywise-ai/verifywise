@@ -2430,7 +2430,8 @@ async function approve(
     const formName = form.name;
 
     // Use confirmed entity data from admin if provided, otherwise build from mapping
-    const { confirmedEntityData, riskOverride, euAiActOverride } = req.body;
+    const { confirmedEntityData, riskOverride, euAiActOverride, prohibitedJustification } =
+      req.body;
     // Custom field values come from the answers only (#5262), so any
     // custom_field:* key the reviewer sent is dropped here.
     let entityData: Record<string, unknown> =
@@ -2582,6 +2583,27 @@ async function approve(
       );
     }
 
+    // Approving a Prohibited EU AI Act intake requires a written justification (#5251).
+    let resolvedProhibitedJustification: string | null = null;
+    if (decidedLevel === AiRiskClassification.PROHIBITED) {
+      const provided =
+        typeof prohibitedJustification === "string" ? prohibitedJustification.trim() : "";
+      const candidate = provided || classification?.justification || "";
+      if (candidate.length < 10) {
+        await transaction.rollback();
+        return res
+          .status(400)
+          .json(
+            STATUS_CODE[400](
+              req.t!(
+                "A written justification of at least 10 characters is required to approve a Prohibited EU AI Act intake",
+              ),
+            ),
+          );
+      }
+      resolvedProhibitedJustification = candidate;
+    }
+
     const overrideInForce = requestOverride
       ? { tier: bandToCheck, overriddenBy: req.userId! }
       : storedOverride?.tier
@@ -2594,6 +2616,7 @@ async function approve(
         assessment: settledAssessment,
         override: overrideInForce,
         lane: decision.lane,
+        prohibitedJustification: resolvedProhibitedJustification,
       }),
       req.organizationId!,
       transaction,

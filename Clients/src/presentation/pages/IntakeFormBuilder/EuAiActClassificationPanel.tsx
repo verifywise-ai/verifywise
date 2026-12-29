@@ -42,6 +42,8 @@ export default function EuAiActClassificationPanel({
   const { questionnaire, answers, current, changedSinceSubmission } = classification;
   const roles = classificationRoles(current);
   const changed = selectedLevel !== current.level;
+  const isProhibited = selectedLevel === AiRiskClassification.PROHIBITED;
+  const needsJustification = changed || isProhibited;
   const trimmedLength = justification.trim().length;
 
   const answered = visibleQuestions(questionnaire, answers).filter(
@@ -115,11 +117,15 @@ export default function EuAiActClassificationPanel({
             onChange={(e) => onLevelChange(String(e.target.value))}
             items={LEVEL_ITEMS}
           />
-          {changed && (
+          {needsJustification && (
             <Field
               id="eu-ai-act-justification"
-              label="Justification"
-              placeholder="Explain why you are changing the computed classification (min. 10 characters)"
+              label={changed ? "Justification" : "Justification for approving Prohibited intake"}
+              placeholder={
+                changed
+                  ? "Explain why you are changing the computed classification (min. 10 characters)"
+                  : "Explain why this Prohibited EU AI Act intake is being approved (min. 10 characters)"
+              }
               value={justification}
               onChange={(e) => onJustificationChange(e.target.value)}
               rows={2}
@@ -130,10 +136,10 @@ export default function EuAiActClassificationPanel({
               }
             />
           )}
-          {selectedLevel === AiRiskClassification.PROHIBITED && (
+          {isProhibited && (
             <Alert
               variant="warning"
-              body="Approving creates a use case classified as prohibited."
+              body="Approving creates a use case classified as prohibited. A written justification is required."
               isToast={false}
               inline
             />

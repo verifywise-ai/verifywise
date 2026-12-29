@@ -148,6 +148,8 @@ export interface IDecisionRecord {
   bandChanged: boolean;
   overriddenBy: number | null;
   lane: ReviewLane | null;
+  /** Written justification required when approving a Prohibited EU AI Act intake (#5251). */
+  prohibitedJustification?: string | null;
 }
 
 /**

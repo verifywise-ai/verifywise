@@ -22,6 +22,7 @@ import {
 } from "../../../application/repository/intakeForm.repository";
 import useUsers from "../../../application/hooks/useUsers";
 import { useAuth } from "../../../application/hooks/useAuth";
+import { AiRiskClassification } from "../../../domain/enums/aiRiskClassification.enum";
 import { isAssessmentV2 } from "../../../application/utils/intakeScoring/isAssessmentV2";
 import {
   asBand,
@@ -507,10 +508,17 @@ function SubmissionPreviewModal({
     }
 
     const euAi = previewData?.euAiActClassification;
-    const changedLevel = euAi && euAiActLevel !== euAi.current.level;
+    const changedLevel = Boolean(euAi && euAiActLevel !== euAi.current.level);
+    const isProhibited = Boolean(euAi && euAiActLevel === AiRiskClassification.PROHIBITED);
     if (changedLevel && euAiActJustification.trim().length < 10) {
       setApproveError(
         "A justification of at least 10 characters is required when changing the EU AI Act classification.",
+      );
+      return;
+    }
+    if (isProhibited && euAiActJustification.trim().length < 10) {
+      setApproveError(
+        "A written justification of at least 10 characters is required to approve a Prohibited EU AI Act intake.",
       );
       return;
     }
@@ -541,6 +549,9 @@ function SubmissionPreviewModal({
           level: euAiActLevel,
           justification: euAiActJustification.trim(),
         };
+      }
+      if (isProhibited) {
+        payload.prohibitedJustification = euAiActJustification.trim();
       }
 
       const response = await approveSubmission(submissionId, payload);

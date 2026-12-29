@@ -203,6 +203,27 @@ describe("buildDecisionRecord", () => {
     });
     expect(record).toMatchObject({ computedBand: null, bandInForce: null, bandChanged: false });
   });
+
+  it("records prohibitedJustification when provided and omits it when absent", () => {
+    const withJustification = buildDecisionRecord({
+      level: "Prohibited",
+      assessment: assessment(90),
+      override: null,
+      lane: "senior",
+      prohibitedJustification: "Authorized for isolated compliance testing",
+    });
+    expect(withJustification.prohibitedJustification).toBe(
+      "Authorized for isolated compliance testing",
+    );
+
+    const withoutJustification = buildDecisionRecord({
+      level: "Limited risk",
+      assessment: assessment(40),
+      override: null,
+      lane: "standard",
+    });
+    expect("prohibitedJustification" in withoutJustification).toBe(false);
+  });
 });
 
 describe("pickSecondReview", () => {
