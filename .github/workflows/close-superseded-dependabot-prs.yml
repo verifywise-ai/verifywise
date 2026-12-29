@@ -1,13 +1,10 @@
 name: Close Superseded Dependabot PRs
 
-# One-shot cleanup companion to PR #5669 (deps/consolidated-dependabot-updates).
-# When the consolidated dependency update lands on develop, the individual
-# Dependabot PRs it supersedes are closed immediately instead of waiting for
-# Dependabot's next scheduled supersede-detection run.
-#
-# The job is idempotent: it only closes PRs from the list below that are still
-# open, and becomes a no-op once all of them are closed. It can also be run
-# manually via workflow_dispatch.
+# Companion to consolidated PR #5873 (chore/consolidated-deps-code-scanning).
+# GitHub's "Closes #" keywords target issues, not pull requests; Dependabot's own
+# supersede detection can also lag until its next scheduled run. When #5873 lands
+# on develop, this job deterministically closes the seven open Dependabot PRs it
+# handles, immediately and idempotently. It also runs manually via workflow_dispatch.
 
 on:
   push:
@@ -19,16 +16,17 @@ permissions:
   pull-requests: write
 
 env:
-  CONSOLIDATED_PR: "5669"
-  # Individual Dependabot PRs superseded by the consolidated PR #5669
-  SUPERSEDED_PRS: "5652 5653 5654 5655 5656 5657 5658 5659 5660 5661 5662 5663 5664 5665 5666 5667"
+  CONSOLIDATED_PR: "5873"
+  # Six applied dependency updates plus TypeScript 7 (#5866), intentionally
+  # closed/held pending ts-node, ts-jest, and typescript-eslint support for TS 7.
+  SUPERSEDED_PRS: "5861 5862 5863 5864 5865 5866 5853"
 
 jobs:
   close-superseded:
     name: Close superseded Dependabot PRs
     runs-on: ubuntu-latest
     steps:
-      - name: Close still-open superseded PRs
+      - name: Close still-open Dependabot PRs handled by the consolidated PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -37,7 +35,7 @@ jobs:
           for pr in $SUPERSEDED_PRS; do
             state=$(gh pr view "$pr" --json state --jq .state 2>/dev/null || echo "NOT_FOUND")
             if [ "$state" = "OPEN" ]; then
-              gh pr close "$pr" --comment "Superseded by #$CONSOLIDATED_PR, which applies this exact update (identical manifest change) as part of a single consolidated dependency pass. Closing automatically now that #$CONSOLIDATED_PR has merged into \`develop\`."
+              gh pr close "$pr" --comment "Consolidated dependency PR #$CONSOLIDATED_PR has merged into develop and resolves this dependency update (or explicitly holds/closes TypeScript 7 for #5866 with the corresponding Dependabot ignore rule). Closing this superseded open Dependabot PR automatically."
               echo "Closed PR #$pr"
               closed=$((closed + 1))
             else

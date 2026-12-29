@@ -1,4 +1,5 @@
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
+import { generateSync } from "otplib";
 import { encrypt, decrypt } from "../../utils/encryption.utils";
 
 jest.mock("../../utils/user.utils", () => ({
@@ -61,7 +62,7 @@ describe("mfa.service", () => {
     expect(activateTotp).not.toHaveBeenCalled();
 
     // A valid code activates and records its timestep, so it cannot be replayed at login.
-    const validCode = (await import("otplib")).authenticator.generate(enrollment.secret);
+    const validCode = generateSync({ secret: enrollment.secret });
     const result = await confirmTotpEnrollment(7, validCode);
     expect(result.status).toBe("ok");
     expect(activateTotp).toHaveBeenCalledWith(
@@ -78,7 +79,7 @@ describe("mfa.service", () => {
     const encrypted = encrypt(secret);
     const nowStep = Math.floor(Date.now() / 30000);
     // Code valid for the current timestep (±0).
-    const currentCode = (await import("otplib")).authenticator.generate(secret);
+    const currentCode = generateSync({ secret });
     expect(verifyTotpStep(secret, currentCode)).toBe(nowStep);
 
     (getTokenPayload as jest.Mock).mockReturnValue({
@@ -181,7 +182,7 @@ describe("mfa.service", () => {
       totp_secret_encrypted: encrypt(secret),
       totp_pending_secret_encrypted: encrypt(secret),
     };
-    const validCode = async () => (await import("otplib")).authenticator.generate(secret);
+    const validCode = async () => generateSync({ secret });
 
     it("does not stage a new secret", async () => {
       (getUserMfaRecord as jest.Mock).mockResolvedValue(enabled as never);

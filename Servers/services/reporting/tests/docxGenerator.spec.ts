@@ -747,7 +747,10 @@ describe("DOCX Generator", () => {
       });
       const xml = await docxXml(result.content);
       const run = xml.match(/<w:r>(?:(?!<\/w:r>).)*line1(?:(?!<\/w:r>).)*<\/w:r>/s)?.[0] ?? "";
-      expect(run).toContain("line1\r\nline2\nline3");
+      // docx 9.21 serializes line breaks as OOXML <w:br/> elements.
+      expect(run).toContain(
+        '>line1</w:t><w:br/><w:t xml:space="preserve">line2</w:t><w:br/><w:t xml:space="preserve">line3</w:t>',
+      );
       expect(run).toContain('<w:sz w:val="20"/>');
       expect(run).not.toContain('<w:sz w:val="16"/>');
       expect(run).not.toContain("595959");
