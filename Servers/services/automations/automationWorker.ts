@@ -6,6 +6,7 @@ import sendTeamsMessage from "./actions/sendTeamsMessage";
 import { withoutTeamsSecrets } from "../../utils/automation/teamsActionParams.utils";
 import { resolveProjectOwnerName } from "../../utils/project.utils";
 import logger from "../../utils/logger/fileLogger";
+import { hookWorkerErrorTracking } from "../../utils/logger/errorTrackingTransport";
 import { readSiemConfig } from "../siemExport/config";
 import { createOutputs, SiemOutput } from "../siemExport/outputs";
 import { runSiemExport } from "../siemExport/runSiemExport.service";
@@ -933,9 +934,7 @@ export const createAutomationWorker = () => {
   automationWorker.on("completed", (job) => {
     console.log(`Job ${job.id} of type ${job.name} has been completed`);
   });
-  automationWorker.on("failed", (job, err) => {
-    console.error(`Job ${job?.id} of type ${job?.name} has failed with error: ${err.message}`);
-  });
+  hookWorkerErrorTracking(automationWorker, "automation-actions", logger);
 
   // Once per worker start: queue intake assessments that never ran or were
   // lost while pending (Redis flushed, worker down).

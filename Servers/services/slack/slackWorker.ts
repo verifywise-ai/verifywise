@@ -1,6 +1,7 @@
 import { Worker, Job } from "bullmq";
 import { REDIS_URL } from "../../database/redis";
 import logger from "../../utils/logger/fileLogger";
+import { hookWorkerErrorTracking } from "../../utils/logger/errorTrackingTransport";
 
 export const createNotificationWorker = () => {
   const worker = new Worker(
@@ -31,15 +32,7 @@ export const createNotificationWorker = () => {
     // });
   });
 
-  worker.on("failed", (_job, _err) => {
-    // logFailure({
-    //   eventType: "Update",
-    //   description: "Processed Jobs",
-    //   functionName: "createNotificationWorker",
-    //   fileName: "slackWorker.ts",
-    //   error: err,
-    // });
-  });
+  hookWorkerErrorTracking(worker, "slack-notifications", logger);
 
   return worker;
 };
