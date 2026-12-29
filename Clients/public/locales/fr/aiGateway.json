@@ -93,6 +93,8 @@
   "None (no fallback)": "Aucun (pas de repli)",
   "Rate limit (RPM)": "Limite de débit (RPM)",
   "Rate limit (requests per minute)": "Limite de débit (requêtes par minute)",
+  "Block calls over the rate limit": "Bloquer les appels au-delà de la limite de débit",
+  "On: native tool calls (hooks and SDK) over the limit are blocked. Off, or in monitor only mode: the agent's fail mode decides, and by default the call runs. Calls through the MCP proxy are refused over the limit either way.": "Activé : les appels d'outils natifs (hooks et SDK) au-delà de la limite sont bloqués. Désactivé, ou en mode surveillance uniquement : le mode d'échec de l'agent décide, et par défaut l'appel s'exécute. Les appels passant par le proxy MCP sont refusés au-delà de la limite dans tous les cas.",
   "Reason (optional)": "Motif (optionnel)",
   "Remove key": "Retirer la clé",
   "Retention period (days)": "Durée de rétention (jours)",
@@ -529,6 +531,12 @@
   "Run": "Exécution",
   "Showing the most recent 50 runs.": "Affichage des 50 exécutions les plus récentes.",
   "Reconstruct a full agent turn: the model calls (the conversation) and tool calls (the actions) correlated into one run.": "Reconstituez un tour complet de l'agent : les appels de modèle (la conversation) et les appels d'outil (les actions) regroupés en une seule exécution.",
+  "Agent call": "Appel d'agent",
+  "Made by {agent}": "Effectué par {agent}",
+  "Message to {agent}": "Message à {agent}",
+  "Calls the agent {agent}": "Appelle l'agent {agent}",
+  "The agent ran in the background, so its answer is not in the log.": "L'agent a travaillé en arrière-plan : sa réponse ne figure pas dans le journal.",
+  "The answer was too long, so only its start is in the log.": "La réponse était trop longue : seul son début figure dans le journal.",
   "Only Admins can see the prompt and response.": "Seuls les administrateurs peuvent voir le prompt et la réponse.",
   "Runs appear when an agent sends the same run id (header": "Les exécutions apparaissent lorsqu'un agent envoie le même identifiant d'exécution (en-tête",
   "Select an endpoint first.": "Sélectionnez d'abord un point de terminaison.",
@@ -563,8 +571,6 @@
   "Retention periods must be whole numbers from {min} to {max} days": "Les durées de conservation doivent être des nombres entiers de {min} à {max} jours",
   "Confirm automatic deletion": "Confirmer la suppression automatique",
   "Failed to purge logs": "Échec de la purge des journaux",
-  "Delete automatically": "Supprimer automatiquement",
-  "This setting applies to both AI Gateway log types.": "Ce paramètre s'applique aux deux types de journaux de l'AI Gateway.",
   "Delete records": "Supprimer les enregistrements",
   "Failed to create API key": "Impossible de créer la clé API",
   "Failed to save settings": "Impossible d'enregistrer les paramètres",
@@ -751,5 +757,6 @@
   "gateway call": "appels au gateway",
   "guardrail decision": "décisions des garde-fous",
   "Agent Control action": "actions Agent Control",
-  "Agent Control final state": "états finaux Agent Control"
+  "Agent Control final state": "états finaux Agent Control",
+  "Some risk conditions could not be checked": "Certaines conditions de risque n'ont pas pu être vérifiées"
 }

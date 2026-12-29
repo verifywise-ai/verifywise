@@ -565,5 +565,10 @@
   "{count} completed experiment available": "{count} experimento completado disponible",
   "{count} completed experiments available": "{count} experimentos completados disponibles",
   "You have {count} completed experiment. Click \"Generate report\" above to create a PDF or CSV report with AI-powered summaries.": "Tiene {count} experimento completado. Haga clic en «Generar informe» arriba para crear un informe PDF o CSV con resúmenes generados por IA.",
-  "You have {count} completed experiments. Click \"Generate report\" above to create a PDF or CSV report with AI-powered summaries.": "Tiene {count} experimentos completados. Haga clic en «Generar informe» arriba para crear un informe PDF o CSV con resúmenes generados por IA."
+  "You have {count} completed experiments. Click \"Generate report\" above to create a PDF or CSV report with AI-powered summaries.": "Tiene {count} experimentos completados. Haga clic en «Generar informe» arriba para crear un informe PDF o CSV con resúmenes generados por IA.",
+  "Failed to rename the audit": "No se pudo cambiar el nombre de la auditoría",
+  "The endpoint URL changed, so the saved API key will not be used. Enter the key again if the new server needs one.": "La URL del endpoint ha cambiado, así que no se usará la clave API guardada. Vuelva a introducirla si el nuevo servidor la necesita.",
+  "The saved API key will be removed.": "Se eliminará la clave API guardada.",
+  "An API key is saved. Leave the key field empty to keep it.": "Hay una clave API guardada. Deje el campo vacío para conservarla.",
+  "Remove saved key": "Eliminar la clave guardada"
 }

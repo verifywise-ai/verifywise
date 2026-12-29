@@ -565,5 +565,10 @@
   "{count} completed experiment available": "{count} expérience terminée disponible",
   "{count} completed experiments available": "{count} expériences terminées disponibles",
   "You have {count} completed experiment. Click \"Generate report\" above to create a PDF or CSV report with AI-powered summaries.": "Vous avez {count} expérience terminée. Cliquez sur \"Générer un rapport\" ci-dessus pour créer un rapport PDF ou CSV avec des résumés générés par l'IA.",
-  "You have {count} completed experiments. Click \"Generate report\" above to create a PDF or CSV report with AI-powered summaries.": "Vous avez {count} expériences terminées. Cliquez sur \"Générer un rapport\" ci-dessus pour créer un rapport PDF ou CSV avec des résumés générés par l'IA."
+  "You have {count} completed experiments. Click \"Generate report\" above to create a PDF or CSV report with AI-powered summaries.": "Vous avez {count} expériences terminées. Cliquez sur \"Générer un rapport\" ci-dessus pour créer un rapport PDF ou CSV avec des résumés générés par l'IA.",
+  "Failed to rename the audit": "Impossible de renommer l'audit",
+  "The endpoint URL changed, so the saved API key will not be used. Enter the key again if the new server needs one.": "L'URL du point de terminaison a changé, la clé API enregistrée ne sera donc pas utilisée. Saisissez à nouveau la clé si le nouveau serveur en a besoin.",
+  "The saved API key will be removed.": "La clé API enregistrée sera supprimée.",
+  "An API key is saved. Leave the key field empty to keep it.": "Une clé API est enregistrée. Laissez le champ vide pour la conserver.",
+  "Remove saved key": "Supprimer la clé enregistrée"
 }

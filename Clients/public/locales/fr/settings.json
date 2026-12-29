@@ -412,8 +412,6 @@
   "{count} years": "{count} ans",
   "{count} month": "{count} mois",
   "{count} months": "{count} mois",
-  "{count} day": "{count} jour",
-  "{count} days": "{count} jours",
   "Indefinitely": "Indéfiniment",
   "Archived, not deleted": "Archivé, non supprimé",
   "Rotated daily": "Rotation quotidienne",
@@ -1016,5 +1014,7 @@
   "Could not read the copy status.": "Impossible de lire l'état de la copie.",
   "Require a second person to approve skills": "Exiger une deuxième personne pour approuver les compétences",
   "Whoever created, last edited, last renamed or submitted a skill version cannot approve it.": "La personne qui a créé, modifié en dernier, renommé en dernier ou soumis une version de compétence ne peut pas l'approuver.",
-  "Could not load this setting.": "Impossible de charger ce paramètre."
+  "Could not load this setting.": "Impossible de charger ce paramètre.",
+  "No tampering in the oldest {count} entries. Newer entries were not checked.": "Aucune altération dans les {count} entrées les plus anciennes. Les entrées plus récentes n'ont pas été vérifiées.",
+  "Features that used this key, including the advisor, may switch to another saved key or stop working.": "Les fonctionnalités qui utilisaient cette clé, y compris le conseiller, peuvent passer à une autre clé enregistrée ou cesser de fonctionner."
 }
