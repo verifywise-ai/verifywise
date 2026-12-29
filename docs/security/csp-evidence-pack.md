@@ -48,6 +48,6 @@ The repository's scheduled canary has `CANARY_BASE_URL` unset in repository vari
 
 ## Ongoing enforcement policy
 
-- `csp-capture.spec.ts` asserts the enforced header is present, `script-src` has no `'unsafe-inline'`, and `collector.violations` is empty.
+- `csp-capture.spec.ts` asserts nginx targets are never Report-Only and, whenever a CSP header is served (deployed/nginx targets), it is enforced with `script-src` without `'unsafe-inline'` and `collector.violations` is empty. On PR E2E's unheadered Vite dev server, `test-nginx-proxy.sh` asserts the production header and routing contract.
 - Any new resource type (external iframe origin, non-HTTPS API endpoint, new worker URL, third-party script origin) must either be explicitly justified in the directive or proxied through an existing allowed origin. Do not re-add `'unsafe-inline'` to `script-src`.
 - HSTS remains set at the TLS-terminating host proxy/ingress, not in the HTTP-only frontend container.

@@ -26,10 +26,13 @@ test.describe("@canary CSP evidence capture", () => {
     await collector.installReportEndpoint(page);
 
     let enforcedPolicyHeader = "";
+    let reportOnlyPolicyHeader = false;
     page.on("response", (response) => {
       if (response.request().isNavigationRequest()) {
-        const header = response.headers()["content-security-policy"];
-        if (header) enforcedPolicyHeader = header;
+        const headers = response.headers();
+        if (headers["content-security-policy"])
+          enforcedPolicyHeader = headers["content-security-policy"];
+        if (headers["content-security-policy-report-only"]) reportOnlyPolicyHeader = true;
       }
     });
 
@@ -48,7 +51,9 @@ test.describe("@canary CSP evidence capture", () => {
       generatedAt: new Date().toISOString(),
       baseUrl: test.info().project.use.baseURL ?? process.env.E2E_BASE_URL ?? null,
       pages: PAGES,
-      policyMode: "enforce", // see Clients/nginx.conf
+      // PR E2E serves through Vite dev (no CSP headers); canary/nginx targets
+      // serve the enforced production header.
+      policyMode: enforcedPolicyHeader ? "enforce" : "unheadered-dev-server",
       violationCount: collector.violations.length,
       violatedDirectives: collector.violatedDirectives(),
       violations: collector.violations,
@@ -63,10 +68,15 @@ test.describe("@canary CSP evidence capture", () => {
       path: outFile,
       contentType: "application/json",
     });
-    expect(enforcedPolicyHeader, "nginx must send an enforced CSP header").toBeTruthy();
-    expect(enforcedPolicyHeader).toContain("script-src 'self';");
-    expect(enforcedPolicyHeader).not.toContain("script-src 'self' 'unsafe-inline'");
-    expect(collector.violations, JSON.stringify(collector.violations, null, 2)).toEqual([]);
+    // nginx targets must be enforced (never Report-Only). Vite dev in PR E2E
+    // intentionally has no CSP headers; test-nginx-proxy.sh and the nginx CSP
+    // sweep assert the production header itself.
+    expect(reportOnlyPolicyHeader, "CSP must not be Report-Only").toBe(false);
+    if (enforcedPolicyHeader) {
+      expect(enforcedPolicyHeader).toContain("script-src 'self';");
+      expect(enforcedPolicyHeader).not.toContain("script-src 'self' 'unsafe-inline'");
+      expect(collector.violations, JSON.stringify(collector.violations, null, 2)).toEqual([]);
+    }
     test.info().annotations.push({
       type: "csp-artifact",
       description: `${artifact.violationCount} violation(s) written to ${outFile}`,
