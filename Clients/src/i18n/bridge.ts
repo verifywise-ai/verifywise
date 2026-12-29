@@ -155,12 +155,13 @@ const enqueueTransition = (work: () => Promise<void>): Promise<void> => {
   return next;
 };
 
-const applyLanguage = async (lang: Lang, pathname = pathnameNow()): Promise<void> => {
+const applyLanguage = async (lang: Lang, pathname?: string): Promise<void> => {
   storageService.set("language", lang);
   currentLang = lang;
   await i18nReady;
   if (i18n.language !== lang) await i18n.changeLanguage(lang);
-  if (lang !== "en") await ensureI18nNamespacesForPath(pathname, lang);
+  // Read the path only now: the user can change page while the switch loads.
+  if (lang !== "en") await ensureI18nNamespacesForPath(pathname ?? pathnameNow(), lang);
 };
 
 /**

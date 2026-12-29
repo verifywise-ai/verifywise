@@ -72,9 +72,28 @@ const initEngine = async (): Promise<typeof i18n> => {
 export const i18nReady = initEngine();
 
 /**
+ * Files that failed to load, as "lng/ns". i18next never asks for a failed
+ * namespace again through loadNamespaces, so these need reloadResources.
+ */
+const failedNamespaces = new Set<string>();
+i18n.on("failedLoading", (lng: string, ns: string) => failedNamespaces.add(`${lng}/${ns}`));
+
+/** Load the `ids` not loaded yet. True when at least one of them arrived. */
+const loadMissing = async (lng: string, ids: readonly string[]): Promise<boolean> => {
+  const missing = ids.filter((id) => !i18n.hasResourceBundle(lng, id));
+  if (missing.length === 0) return false;
+  const failedBefore = missing.filter((id) => failedNamespaces.delete(`${lng}/${id}`));
+  await Promise.all([
+    i18n.loadNamespaces(missing),
+    failedBefore.length > 0 ? i18n.reloadResources([lng], failedBefore) : undefined,
+  ]);
+  return missing.some((id) => i18n.hasResourceBundle(lng, id));
+};
+
+/**
  * Load the namespaces for `pathname` (baseline + area domains from
  * routeModules' prefix rules) for the active language. Already-loaded
- * namespaces are skipped. English is a no-op: keys are the English source.
+ * namespaces are skipped, and one that failed is asked for again. English is a no-op: keys are the English source.
  * Returns true when at least one namespace was newly loaded.
  */
 export const ensureI18nNamespacesForPath = async (
@@ -83,10 +102,7 @@ export const ensureI18nNamespacesForPath = async (
 ): Promise<boolean> => {
   const lng = lang ?? i18n.language;
   if (!lng || lng === "en") return false;
-  const missing = modulesForPath(pathname).filter((id) => !i18n.hasResourceBundle(lng, id));
-  if (missing.length === 0) return false;
-  await i18n.loadNamespaces(missing);
-  return true;
+  return loadMissing(lng, modulesForPath(pathname));
 };
 
 /**
@@ -96,10 +112,7 @@ export const ensureI18nNamespacesForPath = async (
 export const preloadAllI18nNamespaces = async (lang?: string): Promise<boolean> => {
   const lng = lang ?? i18n.language;
   if (!lng || lng === "en") return false;
-  const missing = I18N_MODULE_IDS.filter((id) => !i18n.hasResourceBundle(lng, id));
-  if (missing.length === 0) return false;
-  await i18n.loadNamespaces(missing);
-  return true;
+  return loadMissing(lng, I18N_MODULE_IDS);
 };
 
 export { i18n };
