@@ -274,8 +274,9 @@ address, any HTTPS address, and HTTP on `localhost` or `127.0.0.1`. If you build
 the frontend with `VITE_APP_API_BASE_URL` set to a plain HTTP address on another
 host, list that address in `VW_CSP_CONNECT_SRC` on the frontend service, for
 example `http://192.168.1.10:3000`. Without it the browser blocks every API call
-and nobody can sign in. Separate several addresses with spaces, and give no path:
-the container refuses to start otherwise.
+and nobody can sign in. Separate several addresses with spaces. Use a host name
+or an IPv4 address, since browsers ignore IPv6 addresses in this header, and
+give no path: the container refuses to start otherwise.
 
 If you edit the proxy config by hand, check these, because each one breaks
 something without an obvious error:

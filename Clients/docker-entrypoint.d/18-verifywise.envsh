@@ -11,6 +11,7 @@
 # 3. VW_CSP_CONNECT_SRC (space-separated origins, e.g. http://192.168.1.10:3000)
 #    is added to the connect-src of the Content-Security-Policy. Only plain
 #    origins are accepted: the value ends up inside a quoted nginx directive.
+#    An IPv6 address is refused, since browsers ignore one in this header.
 
 vw_backend_url="${VW_BACKEND_URL:-}"
 while [ "${vw_backend_url%/}" != "$vw_backend_url" ]; do
@@ -46,8 +47,8 @@ fi
 vw_connect_src=""
 set -f
 for vw_origin in ${VW_CSP_CONNECT_SRC:-}; do
-  if ! printf '%s\n' "$vw_origin" | grep -qE '^(https?|wss?)://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]+)?$'; then
-    entrypoint_log "18-verifywise.envsh: ERROR: VW_CSP_CONNECT_SRC takes origins like http://192.168.1.10:3000, without a path (got '$vw_origin')"
+  if ! printf '%s\n' "$vw_origin" | grep -qE '^(https?|wss?)://[A-Za-z0-9.-]+(:[0-9]+)?$'; then
+    entrypoint_log "18-verifywise.envsh: ERROR: VW_CSP_CONNECT_SRC takes origins like http://192.168.1.10:3000, without a path or an IPv6 address (got '$vw_origin')"
     exit 1
   fi
   vw_connect_src="$vw_connect_src $vw_origin"
