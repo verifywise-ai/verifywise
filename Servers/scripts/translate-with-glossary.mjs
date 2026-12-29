@@ -8,7 +8,7 @@
  *   1. Hand-translated phrases (HAND_TRANSLATIONS) — short, high-visibility
  *      messages that need nuance the templates can't capture (e.g. articles,
  *      gender). Highest priority.
- *   2. Frontend glossary (Clients/src/i18n/translations.ts) — picks up the
+ *   2. Frontend glossary (Clients/public/locales) — picks up the
  *      ~1 backend key that overlaps with the UI dictionary.
  *   3. Sentence templates — predictable patterns ("<X> is required", "Invalid
  *      <X>", "<X> not found", etc.) composed with the noun glossary.
@@ -50,7 +50,7 @@ function frArticle(noun) {
 
 // ─── Domain glossary ─────────────────────────────────────────────────────────
 // Keys are lowercase singular English; values are [de, fr]. Mirrors frontend
-// translations.ts choices for consistency between toast (frontend) and error
+// frontend dictionary choices for consistency between toast (frontend) and error
 // message (backend).
 const NOUNS = {
   account: ["Konto", "compte"],
@@ -379,39 +379,16 @@ function translateOne(en, lang, frontendGlossary, existingDict, sourceEn) {
 }
 
 // ─── Frontend glossary loader ────────────────────────────────────────────────
-// Caveat: hand-rolled brace-balancing parser. Assumes string values do not
-// contain unescaped `{` or `}`. The current frontend translations use `{name}`
-// placeholders inside values — those are valid JS string contents but DO NOT
-// upset our balancer (we only count braces in `src`, not within string
-// literals). If the frontend ever introduces a key/value containing a literal
-// `}` outside a string, this parser would skew. Worth revisiting then.
-const TRANSLATIONS_TS = path.join(SERVERS_ROOT, "..", "Clients", "src", "i18n", "translations.ts");
-let _translationsSrc = null;
+// The frontend's dictionaries, one JSON file per area, built from
+// Clients/src/i18n/modules by `npm run i18n:build` in Clients.
+const LOCALES_DIR = path.join(SERVERS_ROOT, "..", "Clients", "public", "locales");
 function loadFrontendGlossary(lang) {
-  if (_translationsSrc === null) _translationsSrc = fs.readFileSync(TRANSLATIONS_TS, "utf8");
-  const src = _translationsSrc;
-  const start = src.indexOf(`${lang}: {`);
-  if (start < 0) return {};
-  let depth = 0;
-  let i = src.indexOf("{", start);
-  const blockStart = i;
-  for (; i < src.length; i++) {
-    if (src[i] === "{") depth++;
-    else if (src[i] === "}") {
-      depth--;
-      if (depth === 0) break;
-    }
-  }
-  const body = src.slice(blockStart + 1, i);
-  const re = /"((?:[^"\\]|\\.)*)"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
-  const dict = {};
-  let m;
-  while ((m = re.exec(body))) {
-    const key = m[1].replace(/\\"/g, '"').replace(/\\\\/g, "\\");
-    const val = m[2].replace(/\\"/g, '"').replace(/\\\\/g, "\\");
-    dict[key] = val;
-  }
-  return dict;
+  const dir = path.join(LOCALES_DIR, lang);
+  const files = fs
+    .readdirSync(dir)
+    .filter((name) => name.endsWith(".json"))
+    .sort((a, b) => a.localeCompare(b));
+  return Object.assign({}, ...files.map((name) => readJson(path.join(dir, name))));
 }
 
 // ─── Main ────────────────────────────────────────────────────────────────────

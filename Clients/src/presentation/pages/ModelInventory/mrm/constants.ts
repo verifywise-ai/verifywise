@@ -2,7 +2,7 @@
  * Shared labels, chip mappings and helpers for the Model risk management tab.
  *
  * All user-facing strings live as plain English literals here and in the
- * sub-tab components; the DOM translator resolves them via i18n/translations.ts
+ * sub-tab components; the DOM translator resolves them via public/locales/<lang>/*.json
  * (which carries de/fr/es for every string). Keep copy in sentence case.
  */
 

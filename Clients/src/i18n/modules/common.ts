@@ -1,5 +1,5 @@
 // Shared strings used across the whole app (nav, buttons, statuses, form headers, etc.).
-// Spread into ../translations.ts alongside the domain modules.
+// Run `npm run i18n:build` after a change.
 
 export const de: Record<string, string> = {
   "Related requirements": "Verwandte Anforderungen",

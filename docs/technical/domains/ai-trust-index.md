@@ -356,7 +356,7 @@ Repository + hooks: `aiTrustIndex.repository.ts`, `useAiTrustIndex.ts` (`useSett
 
 The detail page is an English content surface: app data and rubric labels come verbatim from the
 feed and are not translated. The app's own chrome (sort labels, section headers, "Dealbreaker
-flag") is translated in `i18n/translations.ts`.
+flag") is translated in `i18n/modules/aiTrustIndex.ts`.
 
 ---
 

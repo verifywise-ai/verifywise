@@ -19,7 +19,7 @@ import {
   setLanguage,
   tr,
 } from "../../../../../test/i18nHelpers";
-import { translations } from "../../../../../i18n/translations";
+import { translations } from "../../../../../test/i18nDictionaries";
 import type { ResearchAlert } from "../../../../../application/utils/vendorResearchAlerts";
 import Alert from "../../../../components/Alert";
 import type {

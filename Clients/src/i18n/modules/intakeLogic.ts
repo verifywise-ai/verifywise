@@ -1,5 +1,5 @@
 // Intake form builder logic overview strings for de, fr and es. English is the key.
-// Spread into ../translations.ts. Numbers and field names stay outside these
+// Run `npm run i18n:build` after a change. Numbers and field names stay outside these
 // strings, so sentences around them are split into parts.
 
 export const de: Record<string, string> = {

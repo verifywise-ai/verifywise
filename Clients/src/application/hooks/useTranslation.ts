@@ -1,44 +1,55 @@
 import { useCallback, useEffect, useState } from "react";
-import type { Lang } from "../../i18n/translations";
-import { getLanguage, translateKey } from "../../i18n/domTranslator";
+import i18n, { SUPPORTED_LANGS } from "../../i18n/i18next";
+import { getLanguage, translateKey } from "../../i18n/bridge";
+import { I18N_MODULE_IDS } from "../../i18n/routeModules";
+import type { Lang } from "../../i18n/types";
+
+const activeLang = (): Lang => {
+  const candidate = i18n.language || i18n.resolvedLanguage || getLanguage();
+  return (SUPPORTED_LANGS as readonly string[]).includes(candidate) ? (candidate as Lang) : "en";
+};
 
 /**
- * Lightweight reactive translation hook.
+ * Translation hook over the i18next engine and lazy JSON namespaces.
  *
- * Reads the active language from the DOM translator and re-renders when
- * `setLanguage()` dispatches the `vw:languagechange` event.
+ * Re-binds `t` on language changes and on namespace loads for non-English
+ * languages. English needs no resource loads, so unrelated `loaded` events
+ * never invalidate memoized translations or components depending on `t`.
  */
 export const useTranslation = () => {
-  const [lang, setLang] = useState<Lang>(getLanguage());
-  // The translator sets the language before its dictionary has loaded, then
-  // announces the load with an event for that same language. A component
-  // mounted in between already has that lang, so setLang alone would not
-  // re-render it and anything built from t() would stay in English.
-  const [dictionaryVersion, setDictionaryVersion] = useState(0);
+  const [state, setState] = useState(() => ({ lang: activeLang(), version: 0 }));
 
   useEffect(() => {
-    const handleChange = (e: Event) => {
-      const next = (e as CustomEvent<{ lang: Lang }>).detail?.lang;
-      if (next) {
-        setLang(next);
-        setDictionaryVersion((version) => version + 1);
+    const onLanguageChanged = () =>
+      setState((s) => ({ lang: activeLang(), version: s.version + 1 }));
+    const onLoaded = () => {
+      if (activeLang() !== "en") {
+        setState((s) => ({ lang: s.lang, version: s.version + 1 }));
       }
     };
-
-    if (typeof window !== "undefined") {
-      window.addEventListener("vw:languagechange", handleChange);
-      return () => window.removeEventListener("vw:languagechange", handleChange);
-    }
-    return undefined;
+    i18n.on("languageChanged", onLanguageChanged);
+    i18n.on("loaded", onLoaded);
+    return () => {
+      i18n.off("languageChanged", onLanguageChanged);
+      i18n.off("loaded", onLoaded);
+    };
   }, []);
 
+  const { lang, version } = state;
   const t = useCallback(
-    (key: string): string => translateKey(key),
-    // lang and dictionaryVersion re-bind the callback so consumers re-render
-    // on a language change and when its dictionary arrives; the lookup itself
-    // reads the DOM translator's loaded dictionary.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lang, dictionaryVersion],
+    (key: string, options?: Record<string, unknown>): string => {
+      if (options && Object.keys(options).length > 0) {
+        return i18n.t(key, {
+          ...options,
+          ns: [...I18N_MODULE_IDS],
+          keySeparator: false,
+          nsSeparator: false,
+          fallbackLng: false,
+        });
+      }
+      return translateKey(key);
+    },
+    [lang, version],
   );
 
   return { t, lang };

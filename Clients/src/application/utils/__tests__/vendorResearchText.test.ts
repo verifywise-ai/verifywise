@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { translations } from "../../../i18n/translations";
+import { translations } from "../../../test/i18nDictionaries";
 import { LANGS, setLanguage } from "../../../test/i18nHelpers";
 import type {
   CategoryOutcome,

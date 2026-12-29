@@ -3,7 +3,7 @@
  *
  * Nothing about translation is mocked: each part of the page is rendered
  * through the real DOM translator and the real dictionary, so these tests fail
- * when a string is missing from translations.ts or when a template's
+ * when a string is missing from i18n/modules or when a template's
  * placeholders drift from the values the component fills in.
  *
  * Besides the strings asserted one by one, every case ends with the
@@ -17,7 +17,7 @@ import { describe, it, expect, vi, beforeEach, afterAll } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
-import type { Lang } from "../../../../i18n/translations";
+import type { Lang } from "../../../../i18n/types";
 import {
   LANGS,
   expectNoUntranslatedText as expectNoUntranslated,

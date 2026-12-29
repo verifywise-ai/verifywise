@@ -220,7 +220,7 @@ observed mid-request.
 card (email-alerts toggle, auto-open-finding toggle, an "additional recipients" multi-select,
 and a save button) rendered above the pre-existing per-model role table ("who is notified for
 this model"), which is unchanged. Strings are translated de/fr/es via the existing DOM-level
-i18n runtime (`i18n/translations.ts`), consistent with the rest of MRM.
+i18n runtime (`i18n/modules/*.ts`), consistent with the rest of MRM.
 
 ---
 
@@ -230,7 +230,7 @@ i18n runtime (`i18n/translations.ts`), consistent with the rest of MRM.
 Validation / Findings / Monitoring / Settings. Data layer: `application/repository/mrm.repository.ts`,
 `application/hooks/useMrm.ts`, `domain/interfaces/i.mrm.ts`, `domain/enums/mrm.enum.ts`.
 Uses VerifyWise components + theme tokens; i18n de/fr/es via the DOM-level runtime translator
-(`i18n/domTranslator.ts`) — components render plain strings, keys live in `i18n/translations.ts`
+(`i18n/bridge.ts`) — components render plain strings, keys live in `i18n/modules/*.ts`
 (NOT component-level `t()`).
 
 ---

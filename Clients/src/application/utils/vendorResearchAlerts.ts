@@ -9,7 +9,7 @@
  * the way customAxios does; `t` exists for tests.
  */
 
-import { translateKey } from "../../i18n/domTranslator";
+import { translateKey } from "../../i18n/bridge";
 import { fill } from "../../i18n/fill";
 import { readVendorResearchError } from "../repository/vendorResearch.repository";
 

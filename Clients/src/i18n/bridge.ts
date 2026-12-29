@@ -1,28 +1,83 @@
-import type { Lang } from "./translations";
+/**
+ * @deprecated Compatibility shim over the i18next engine (./i18next.ts).
+ *
+ * Stage 2 of the i18n rebuild (verifywise#4647): the single source of truth
+ * for translations is the i18next resource store backed by
+ * public/locales/<lng>/<domain>.json. This module keeps the Stage-1 API —
+ * translateKey for non-React callers, the MutationObserver DOM walker for
+ * unwrapped JSX text, setLanguage/getLanguage — until every JSX call-site
+ * uses the useTranslation hook. Removal plan: verifywise#4647 item 10.
+ * Do not add new call-sites; use the useTranslation hook instead.
+ */
 import { storageService } from "../infrastructure/storage";
-import { I18N_MODULE_IDS, modulesForPath, type I18nModuleId } from "./routeModules";
+import i18n, {
+  ensureI18nNamespacesForPath,
+  getStoredLanguage,
+  i18nReady,
+  preloadAllI18nNamespaces,
+} from "./i18next";
+import { I18N_MODULE_IDS } from "./routeModules";
+import type { Lang } from "./types";
 
 const TRANSLATABLE_ATTRS = ["placeholder", "title", "aria-label", "alt"];
 const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "CODE", "PRE"]);
 
-let currentLang: Lang = "en";
+let currentLang: Lang = getStoredLanguage();
 let observer: MutationObserver | null = null;
-let dict: Record<string, string> = {};
-/** `${lang}:${moduleId}` entries already merged into `dict`. */
-const loadedModules = new Set<string>();
+let observerActive = false;
 
-// Eager keys so Vite can split each module into its own async chunk.
-const moduleLoaders = import.meta.glob<{
-  de: Record<string, string>;
-  fr: Record<string, string>;
-  es: Record<string, string>;
-}>("./modules/*.ts");
+// Keep the shim's language in sync when the engine changes it.
+i18n.on("languageChanged", (lng: string) => {
+  if (SUPPORTED.includes(lng as Lang)) currentLang = lng as Lang;
+});
+
+// Newly arrived namespaces re-translate the document when the legacy
+// bridge's observer is active (tests that only use translateKey/React hooks
+// do not opt into post-render DOM mutation).
+i18n.on("loaded", () => {
+  if (observerActive && currentLang !== "en") translateAll();
+});
+
+/** The loaded namespaces of one language, merged for lookup by the bridge. */
+let merged: { lang: Lang; namespaces: number; dict: Map<string, string> } | null = null;
+
+/**
+ * Every rendered text node goes through a lookup, so the loaded namespaces are
+ * merged once and again only when another one arrives. Namespaces are only ever
+ * added whole, so their number says whether the merge is current.
+ *
+ * Later domains in I18N_MODULE_IDS win when several define the same key.
+ */
+const loadedDictionary = (lang: Lang): Map<string, string> => {
+  const byNamespace = (i18n.getDataByLanguage(lang) ?? {}) as Record<
+    string,
+    Record<string, unknown> | undefined
+  >;
+  const namespaces = Object.keys(byNamespace).length;
+  if (merged?.lang === lang && merged.namespaces === namespaces) return merged.dict;
+
+  const dict = new Map<string, string>();
+  for (const id of I18N_MODULE_IDS) {
+    for (const [key, value] of Object.entries(byNamespace[id] ?? {})) {
+      if (typeof value === "string") dict.set(key, value);
+    }
+  }
+  merged = { lang, namespaces, dict };
+  return dict;
+};
+
+/**
+ * Look up `key` in the namespaces loaded for `lang`. Read-only: missing keys
+ * are never created in the store.
+ */
+const lookupResource = (lang: Lang, key: string): string | undefined =>
+  lang === "en" ? undefined : loadedDictionary(lang).get(key);
 
 // ─── i18n gap audit ──────────────────────────────────────────────────────────
 // Enable with `localStorage.setItem("vw_audit", "1")` and reload. While active,
 // every untranslated text node / attribute we encounter is logged to the
 // console (deduplicated, throttled). Use `__vwI18nGaps()` in the console to
-// dump the full list as JSON ready to paste into translations.ts.
+// dump the full list as JSON ready to paste into domain dictionaries (then npm run i18n:build).
 
 const AUDIT_KEY = "vw_audit";
 const auditMisses = new Map<string, Set<string>>(); // lang → set of source strings
@@ -49,7 +104,7 @@ const recordMiss = (text: string) => {
   const trimmed = text.trim();
   if (!trimmed) return;
   if (looksLikeDynamicData(trimmed)) return;
-  if (dict[trimmed]) return;
+  if (lookupResource(currentLang, trimmed) !== undefined) return;
 
   let bucket = auditMisses.get(currentLang);
   if (!bucket) {
@@ -85,86 +140,65 @@ if (typeof window !== "undefined") {
 
 const SUPPORTED: Lang[] = ["en", "de", "fr", "es"];
 
-const moduleKey = (lang: Lang, name: I18nModuleId) => `${lang}:${name}`;
-
 const announceDictionary = (lang: Lang) => {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent("vw:languagechange", { detail: { lang } }));
 };
 
+const pathnameNow = (): string => (typeof window !== "undefined" ? window.location.pathname : "/");
+
+let transitionQueue: Promise<void> = Promise.resolve();
+
+const enqueueTransition = (work: () => Promise<void>): Promise<void> => {
+  const next = transitionQueue.then(work, work);
+  transitionQueue = next.catch(() => {});
+  return next;
+};
+
+const applyLanguage = async (lang: Lang, pathname?: string): Promise<void> => {
+  storageService.set("language", lang);
+  currentLang = lang;
+  await i18nReady;
+  if (i18n.language !== lang) await i18n.changeLanguage(lang);
+  // Read the path only now: the user can change page while the switch loads.
+  if (lang !== "en") await ensureI18nNamespacesForPath(pathname ?? pathnameNow(), lang);
+};
+
 /**
- * Merge the named area dictionaries into `dict` for `lang`. Already-loaded
- * modules are skipped. Returns true when at least one new module was merged.
+ * @deprecated Stage-1 name kept for call-sites; use
+ * ensureI18nNamespacesForPath (./i18next.ts) in new code.
+ *
+ * Loads the route's namespaces for the active language, then re-walks the
+ * document once they arrive so DOM text updates after the async JSON loads.
  */
-const loadModules = async (lang: Lang, names: readonly I18nModuleId[]): Promise<boolean> => {
-  if (lang === "en" || names.length === 0) return false;
-
-  let changed = false;
-  await Promise.all(
-    names.map(async (name) => {
-      const key = moduleKey(lang, name);
-      if (loadedModules.has(key)) return;
-
-      const loader = moduleLoaders[`./modules/${name}.ts`];
-      if (!loader) {
-        throw new Error(`No i18n module loader for ${name}`);
-      }
-      const mod = await loader();
-      const slice = mod[lang];
-      if (slice) Object.assign(dict, slice);
-      loadedModules.add(key);
-      changed = true;
-    }),
-  );
-  return changed;
-};
-
-/** Load modules for a pathname when a non-English language is active. */
-export const ensureI18nModulesForPath = async (pathname: string): Promise<void> => {
-  if (currentLang === "en") return;
-  const changed = await loadModules(currentLang, modulesForPath(pathname));
-  if (changed) {
-    translateAll();
-    announceDictionary(currentLang);
-  }
-};
+export const ensureI18nModulesForPath = async (pathname: string): Promise<void> =>
+  enqueueTransition(async () => {
+    if (currentLang === "en") return;
+    await applyLanguage(currentLang, pathname);
+    if (observerActive) translateAll();
+  });
 
 /**
- * Load every dictionary module for the active language. Used by i18n tests so
+ * @deprecated Stage-1 name kept for i18n tests; use
+ * preloadAllI18nNamespaces (./i18next.ts) in new code.
+ *
+ * Load every domain namespace for the active language. Used by i18n tests so
  * screens that do not go through the router still see a full dictionary.
  */
 export const preloadAllI18nModules = async (): Promise<void> => {
-  if (currentLang === "en") return;
-  const changed = await loadModules(currentLang, I18N_MODULE_IDS);
-  if (changed) {
-    translateAll();
-    announceDictionary(currentLang);
-  }
-};
-
-const getCurrentLang = (): Lang => {
-  const stored = storageService.get("language", "en") as Lang;
-  return SUPPORTED.includes(stored) ? stored : "en";
-};
-
-const pathnameNow = (): string => (typeof window !== "undefined" ? window.location.pathname : "/");
-
-const setCurrentLang = async (lang: Lang) => {
-  storageService.set("language", lang);
-  currentLang = lang;
-  dict = {};
-  loadedModules.clear();
-  if (lang !== "en") {
-    await loadModules(lang, modulesForPath(pathnameNow()));
-  }
-  announceDictionary(lang);
+  await i18nReady;
+  await enqueueTransition(async () => {
+    if (currentLang === "en") return;
+    await preloadAllI18nNamespaces(currentLang);
+    if (observerActive) translateAll();
+  });
 };
 
 const translate = (text: string): string | null => {
   const trimmed = text.trim();
   if (!trimmed) return null;
-  const translated = dict[trimmed];
-  if (!translated) {
+  const translated = lookupResource(currentLang, trimmed);
+  if (translated === undefined) {
     recordMiss(text);
     return null;
   }
@@ -247,43 +281,48 @@ const startObserver = () => {
   });
 };
 
-export const initDomTranslator = () => {
-  if (typeof window === "undefined") return;
-
-  const boot = () => {
+/** Resolves once the stored language's texts for the current page are applied. */
+export const initI18nBridge = (): Promise<void> => {
+  if (typeof window === "undefined") return Promise.resolve();
+  observerActive = true;
+  startObserver();
+  return enqueueTransition(async () => {
+    await applyLanguage(getStoredLanguage());
     translateAll();
-    startObserver();
-  };
-
-  // Load the active language's route modules before the first translation pass.
-  setCurrentLang(getCurrentLang()).then(() => {
     if (document.readyState === "loading") {
-      document.addEventListener("DOMContentLoaded", boot, { once: true });
-    } else {
-      boot();
+      document.addEventListener("DOMContentLoaded", () => translateAll(), { once: true });
     }
   });
 };
 
-export const setLanguage = (lang: Lang) => {
-  const prev = currentLang;
-  // If we're leaving a non-English language, the DOM already contains translated
-  // text that won't match our English-keyed dictionary. Persist the choice and
-  // reload to get fresh English source before applying the new target.
-  if (prev !== "en") {
+/**
+ * Switch the language. From English the page is translated in place, and the
+ * promise resolves once the route's namespaces are applied.
+ *
+ * Leaving another language reloads the page: text the bridge has translated no
+ * longer matches the English keys, and React does not write it again because its
+ * own value has not changed.
+ */
+export const setLanguage = (lang: Lang): Promise<void> => {
+  if (lang === currentLang) return Promise.resolve();
+  if (currentLang !== "en") {
     storageService.set("language", lang);
     window.location.reload();
-    return;
+    return Promise.resolve();
   }
-  setCurrentLang(lang).then(translateAll);
+  return enqueueTransition(async () => {
+    await applyLanguage(lang);
+    translateAll();
+    announceDictionary(lang);
+  });
 };
 
 export const getLanguage = (): Lang => currentLang;
 
-// Synchronous lookup against the currently loaded dictionary, for non-DOM
+// Synchronous lookup against loaded i18next JSON resources, for non-DOM
 // consumers (customAxios error toasts, useTranslation). English keys pass
-// through, as do keys seen before the dictionary has finished loading.
+// through, as do keys seen before namespaces have finished loading.
 export const translateKey = (key: string): string => {
   if (currentLang === "en") return key;
-  return dict[key] || key;
+  return lookupResource(currentLang, key) ?? key;
 };
