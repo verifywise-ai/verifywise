@@ -200,10 +200,16 @@ describe("intakeLLM.service", () => {
       },
       euAiActClassification: {
         level: "High risk",
-        reasons: [{ article: "Annex III §4(a)", text: "Recruitment or selection of natural persons" }],
+        reasons: [
+          { article: "Annex III §4(a)", text: "Recruitment or selection of natural persons" },
+        ],
       },
       matchingPolicies: [
-        { id: 1, title: "HR AI Governance Policy", summary: "Requires human review for hiring AI." },
+        {
+          id: 1,
+          title: "HR AI Governance Policy",
+          summary: "Requires human review for hiring AI.",
+        },
       ],
       llmKeyId: 1,
       organizationId: 10,

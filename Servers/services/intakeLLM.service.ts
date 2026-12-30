@@ -284,7 +284,10 @@ function summarizeRiskAssessmentForPrompt(assessment: IRiskAssessment | null): s
     return lines.join("\n") || "Not yet scored.";
   }
   const dims = (assessment.dimensions ?? [])
-    .map((d) => `${d.label}: ${d.score}/100${d.signals?.length ? ` (${d.signals.slice(0, 2).join(", ")})` : ""}`)
+    .map(
+      (d) =>
+        `${d.label}: ${d.score}/100${d.signals?.length ? ` (${d.signals.slice(0, 2).join(", ")})` : ""}`,
+    )
     .join("; ");
   return `Overall score: ${assessment.overallScore}/100 (tier: ${assessment.tier}).${dims ? ` Dimensions: ${dims}` : ""}`;
 }

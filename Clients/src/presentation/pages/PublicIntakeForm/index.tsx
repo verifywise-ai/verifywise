@@ -812,7 +812,11 @@ export function PublicIntakeForm() {
                     }}
                   >
                     <Box sx={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                      <Info size={18} color={vwPalette.status.info.text} style={{ flexShrink: 0 }} />
+                      <Info
+                        size={18}
+                        color={vwPalette.status.info.text}
+                        style={{ flexShrink: 0 }}
+                      />
                       <Typography sx={{ fontSize: "13px", color: vwPalette.status.info.text }}>
                         Your previous submission data has been pre-filled. You can update and
                         resubmit.
