@@ -1,6 +1,7 @@
 import { sequelize } from "../../database/db";
 import logger from "../../utils/logger/fileLogger";
 import {
+  FRAMEWORK_NAMES,
   getApplicableControlsWithRequirementsQuery,
   getControlEvidenceMetricsQuery,
 } from "../../utils/readiness.utils";
@@ -44,6 +45,16 @@ const evaluateEvidence = async (
 ): Promise<any> => {
   try {
     const { control_id, framework_type } = params;
+
+    // Other frameworks have no evidence mapping: no answer, not "no evidence".
+    if (!Object.keys(FRAMEWORK_NAMES).includes(framework_type)) {
+      return {
+        control_id,
+        framework_type,
+        supported: false,
+        message: `Evidence evaluation is available only for: ${Object.keys(FRAMEWORK_NAMES).join(", ")}. This does not mean the control has no evidence.`,
+      };
+    }
 
     // The model may pass the id as a string.
     const controlId = Number(control_id);

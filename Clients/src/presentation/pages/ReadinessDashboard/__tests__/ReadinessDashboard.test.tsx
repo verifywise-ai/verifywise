@@ -42,7 +42,11 @@ vi.mock("../../../components/WeakControlsList", () => ({
 }));
 
 vi.mock("../../../components/VisibilityToggle", () => ({
-  VisibilityChips: () => <div data-testid="visibility-chips" />,
+  VisibilityChips: ({ onChange }: { onChange: (value: string) => void }) => (
+    <div data-testid="visibility-chips">
+      <button onClick={() => onChange("private")}>choose private</button>
+    </div>
+  ),
 }));
 
 import ReadinessDashboard from "../index";
@@ -198,6 +202,41 @@ describe("ReadinessDashboard", () => {
     renderWithProviders(<ReadinessDashboard />);
     expect(screen.getByText("Calculating...")).toBeInTheDocument();
     expect(screen.queryByText("Calculate readiness")).not.toBeInTheDocument();
+  });
+
+  describe("note that reports leave out private results", () => {
+    const note = /Reports leave out private results/;
+    const show = (visibility: string, frameworkType: string, projectId?: number) => {
+      mockScores.mockReturnValue({
+        data: [{ id: 7, framework_type: frameworkType, created_by: 1, avg_score: 50, visibility }],
+        isLoading: false,
+      });
+      renderWithProviders(
+        <ReadinessDashboard projectId={projectId} frameworkType={frameworkType} />,
+      );
+    };
+
+    it("shows with a private result", () => {
+      show("private", "eu_ai_act", 1);
+      expect(screen.getByText(note)).toBeInTheDocument();
+    });
+
+    it("shows for a public result only once Private is selected", async () => {
+      show("public", "eu_ai_act", 1);
+      expect(screen.queryByText(note)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByText("choose private"));
+      expect(screen.getByText(note)).toBeInTheDocument();
+    });
+
+    it("stays hidden where reports never read the result", () => {
+      show("private", "eu_ai_act_organization", 1);
+      expect(screen.queryByText(note)).not.toBeInTheDocument();
+    });
+
+    it("stays hidden for an organization-wide result", () => {
+      show("private", "eu_ai_act");
+      expect(screen.queryByText(note)).not.toBeInTheDocument();
+    });
   });
 
   describe("deleting a calculation", () => {

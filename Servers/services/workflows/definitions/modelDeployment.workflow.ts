@@ -193,11 +193,21 @@ export const modelDeploymentWorkflow: WorkflowDefinition = {
     },
     {
       id: "ready_report",
-      description: "Mark workflow as ready (no evidence gap)",
+      description: "Report that no evidence gap was found, or that coverage was not checked",
       agent: "compliance",
       isWrite: false,
       handler: async (ctx): Promise<StepResult> => {
         const trigger = ctx.triggerPayload as { modelName?: string };
+        // No public calculation means nothing was checked, not that it passed.
+        const coverage = (ctx.results.control_coverage as ControlCoverage[]) || [];
+        if (coverage.length === 0) {
+          await notifyAdmins(
+            ctx,
+            "Control coverage not checked",
+            `${trigger.modelName || "A model"} has been deployed, but its control coverage was not checked because there is no public organization-wide readiness calculation.`,
+          );
+          return { type: "ok", output: { report_ready: false } };
+        }
         await notifyAdmins(
           ctx,
           "Model deployment compliance ready",

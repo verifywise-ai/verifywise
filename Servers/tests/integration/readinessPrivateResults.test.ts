@@ -171,6 +171,15 @@ describe("private readiness results", () => {
     });
     expect(await evaluate(colleague)).toMatchObject(hidden);
     expect(await evaluate()).toMatchObject(hidden);
+
+    // A framework without an evidence mapping is not reported as "no evidence".
+    const other = await availableReadinessTools.evaluate_evidence(
+      { control_id: control, framework_type: "iso_27001" },
+      orgId,
+      owner,
+    );
+    expect(other).toMatchObject({ supported: false });
+    expect(other).not.toHaveProperty("evidence_count");
   });
 
   it("evidence gaps: a private grade makes evidence adequate for the owner only", async () => {
