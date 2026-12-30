@@ -1,0 +1,21 @@
+{
+  "Add new workflow": "Ajouter un nouveau flux",
+  "Create approval workflows": "Créer des flux d'approbation",
+  "Track feedback and comments": "Suivre les commentaires",
+  "Assign reviewers": "Attribuer des relecteurs",
+  "Date updated": "Date de mise à jour",
+  "DATE UPDATED": "DATE DE MISE À JOUR",
+  "TITLE": "TITRE",
+  "Approval Status": "Statut d'approbation",
+  "Steps count": "Nombre d'étapes",
+  "STEPS COUNT": "NOMBRE D'ÉTAPES",
+  "Search workflows...": "Rechercher des flux...",
+  "No approval workflows yet. Define review and sign-off chains for your governance process.": "Aucun flux d'approbation pour le moment. Définissez des chaînes de relecture et d'approbation pour votre processus de gouvernance.",
+  "No workflow data found for this ID.": "Aucune donnée de flux trouvée pour cet identifiant.",
+  "Workflow archived successfully!": "Flux archivé avec succès !",
+  "Workflow created successfully!": "Flux créé avec succès !",
+  "Workflow updated successfully!": "Flux mis à jour avec succès !",
+  "A structured overview of all approval processes, including steps, conditions, and current status.": "Une vue d'ensemble structurée de tous les processus d'approbation, y compris les étapes, conditions et statut actuel.",
+  "Define multi-step review chains that run automatically when controls, evidence, or policies need sign-off.": "Définissez des chaînes de relecture multi-étapes qui s'exécutent automatiquement quand des contrôles, preuves ou politiques requièrent une approbation.",
+  "Reviewers can approve, reject, or request changes with detailed comments. The full audit trail is preserved.": "Les relecteurs peuvent approuver, rejeter ou demander des modifications avec commentaires détaillés. La piste d'audit complète est conservée."
+}

@@ -96,7 +96,7 @@ const CARVE_OUTS: Record<string, Record<string, ClassificationReason>> = {
 };
 
 // Every user-facing sentence is a whole literal (no template strings) so the
-// DOM translator can match it against translations.ts.
+// DOM translator can match it against i18n/modules.
 const DEROGATIONS: Record<string, ClassificationReason> = {
   narrow_procedural: {
     article: "Article 6(3)(a)",

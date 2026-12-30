@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { translations } from "../translations";
+import { translations } from "../../test/i18nDictionaries";
 
 // The questionnaire and result text is served by the backend and translated in
 // the DOM, so the static i18n audit cannot see it. Read the source files.

@@ -8,7 +8,7 @@
 
 import crypto from "crypto";
 import bcrypt from "bcrypt";
-import { authenticator } from "otplib";
+import { generateSecret, generateURI, verifySync } from "otplib";
 
 const TOTP_ISSUER = "VerifyWise";
 const TOTP_DIGITS = 6;
@@ -18,18 +18,18 @@ const RECOVERY_CODE_COUNT = 10;
 const RECOVERY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const BCRYPT_ROUNDS = 10;
 
-authenticator.options = {
-  digits: TOTP_DIGITS,
-  step: TOTP_STEP_SECONDS,
-  window: TOTP_WINDOW_STEPS,
-};
-
 export function generateTotpSecret(): string {
-  return authenticator.generateSecret();
+  return generateSecret();
 }
 
 export function buildOtpAuthUrl(email: string, secret: string): string {
-  return authenticator.keyuri(email, TOTP_ISSUER, secret);
+  return generateURI({
+    issuer: TOTP_ISSUER,
+    label: email,
+    secret,
+    digits: TOTP_DIGITS,
+    period: TOTP_STEP_SECONDS,
+  });
 }
 
 export function normalizeTotpCode(code: unknown): string | null {
@@ -46,13 +46,22 @@ export function normalizeTotpCode(code: unknown): string | null {
 export function verifyTotpStep(secret: string, code: unknown, nowMs = Date.now()): number | null {
   const normalized = normalizeTotpCode(code);
   if (!normalized) return null;
-  // Clone so the explicit epoch (used for tests and replay-step math) never
-  // mutates shared authenticator options across concurrent requests.
-  const delta = authenticator
-    .clone({ epoch: nowMs, window: TOTP_WINDOW_STEPS })
-    .checkDelta(normalized, secret);
-  if (delta === null) return null;
-  return Math.floor(nowMs / (TOTP_STEP_SECONDS * 1000)) + delta;
+  // Functional options are per-call, so the explicit epoch never mutates
+  // shared settings across concurrent requests.
+  try {
+    const result = verifySync({
+      secret,
+      token: normalized,
+      digits: TOTP_DIGITS,
+      period: TOTP_STEP_SECONDS,
+      epoch: Math.floor(nowMs / 1000),
+      epochTolerance: TOTP_WINDOW_STEPS * TOTP_STEP_SECONDS,
+    });
+    return result.valid && "timeStep" in result ? result.timeStep : null;
+  } catch {
+    // Malformed stored secrets or rejected inputs fail closed.
+    return null;
+  }
 }
 
 function formatRecoveryCode(raw: string): string {

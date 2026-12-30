@@ -1,6 +1,6 @@
 jest.setTimeout(60000);
 
-import { authenticator } from "otplib";
+import { generateSecret, generateSync } from "otplib";
 import { activateTotp, getUserMfaRecord } from "../../utils/mfaRepository.utils";
 import { encrypt } from "../../utils/encryption.utils";
 import { sequelize } from "../../database/db";
@@ -25,7 +25,7 @@ async function enable(request: Awaited<ReturnType<typeof signedIn>>["request"]) 
   const secret = enroll.body.data.secret as string;
   const verify = await request
     .post("/api/users/mfa/verify")
-    .send({ code: authenticator.generate(secret) });
+    .send({ code: generateSync({ secret }) });
   expect(verify.status).toBe(200);
   return verify.body.data.recoveryCodes as string[];
 }
@@ -45,14 +45,14 @@ describe("Enrolling again in MFA", () => {
     expect(await getUserMfaRecord(userId)).toEqual(before);
 
     // A secret left pending on an enabled account cannot be confirmed either.
-    const secret = authenticator.generateSecret();
+    const secret = generateSecret();
     await sequelize.query(
       `UPDATE users SET totp_pending_secret_encrypted = :pending WHERE id = :userId`,
       { replacements: { userId, pending: encrypt(secret) } },
     );
     const verify = await request
       .post("/api/users/mfa/verify")
-      .send({ code: authenticator.generate(secret) });
+      .send({ code: generateSync({ secret }) });
     expect(verify.status).toBe(400);
     // Nor by a confirmation that read the account before MFA was enabled.
     expect(await activateTotp(userId, encrypt(secret), "[]", 1)).toBe(false);

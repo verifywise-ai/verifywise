@@ -11,8 +11,9 @@
  */
 
 import { expect } from "vitest";
-import { initDomTranslator, preloadAllI18nModules } from "../i18n/domTranslator";
-import { translations, type Lang } from "../i18n/translations";
+import { initI18nBridge, preloadAllI18nModules } from "../i18n/bridge";
+import { translations } from "./i18nDictionaries";
+import type { Lang } from "../i18n/types";
 import { fill } from "../i18n/fill";
 import { storageService } from "../infrastructure/storage";
 
@@ -38,11 +39,7 @@ const expected = new Set<string>();
 export const setLanguage = async (lang: Lang, audit = false): Promise<void> => {
   storageService.setRaw("vw_audit", audit ? "1" : "0", { raw: true });
   storageService.set("language", lang);
-  const loaded = new Promise<void>((resolve) =>
-    window.addEventListener("vw:languagechange", () => resolve(), { once: true }),
-  );
-  initDomTranslator();
-  await loaded;
+  await initI18nBridge();
   await preloadAllI18nModules();
 };
 

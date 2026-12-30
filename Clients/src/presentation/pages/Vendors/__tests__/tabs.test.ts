@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { translations } from "../../../../i18n/translations";
+import { translations } from "../../../../test/i18nDictionaries";
 import {
   TAB_FINDINGS,
   TAB_HEADERS,

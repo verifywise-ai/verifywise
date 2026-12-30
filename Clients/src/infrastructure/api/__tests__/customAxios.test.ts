@@ -25,7 +25,7 @@ vi.mock("../../../application/redux/auth/authSlice", () => ({
   setSession: vi.fn((claims: unknown) => ({ type: "auth/setSession", payload: claims })),
 }));
 
-vi.mock("../../../i18n/domTranslator", () => ({
+vi.mock("../../../i18n/bridge", () => ({
   getLanguage: vi.fn(() => "en"),
   translateKey: vi.fn((key: string) => key),
 }));
@@ -34,7 +34,7 @@ import { CanceledError, type AxiosError } from "axios";
 import CustomAxios, { showAlert, setShowAlertCallback } from "../customAxios";
 import { store } from "../../../application/redux/store";
 import { queryClient } from "../../../application/config/queryClient";
-import { translateKey } from "../../../i18n/domTranslator";
+import { translateKey } from "../../../i18n/bridge";
 
 const mockStore = vi.mocked(store);
 

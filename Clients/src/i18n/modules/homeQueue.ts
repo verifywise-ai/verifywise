@@ -1,6 +1,6 @@
 // Home queue (Today tab) strings for de, fr and es. English is the key.
 // Templates keep their {placeholders}; fill() puts the values in.
-// Spread into ../translations.ts.
+// Run `npm run i18n:build` after a change.
 
 export const de: Record<string, string> = {
   // Greeting (also used by Start here)
