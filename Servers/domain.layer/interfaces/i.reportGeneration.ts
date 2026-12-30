@@ -252,6 +252,7 @@ export interface AISummaries {
     narrative: string;
     gaps: Array<{
       control: string;
+      framework?: string | null;
       gap: string;
       priority: string;
       basis?: "observed" | "inferred" | "absent" | null;

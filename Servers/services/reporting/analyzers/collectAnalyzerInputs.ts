@@ -7,7 +7,6 @@ import {
   FRAMEWORK_NAMES,
   getControlScoresQuery,
   getFrameworkScoreByTypeQuery,
-  getWeakestControlsQuery,
 } from "../../../utils/readiness.utils";
 import { getEvidenceGapsQuery } from "../../../utils/evidenceAi.utils";
 import {
@@ -75,30 +74,23 @@ export function resolveBlocks(request: ReportGenerationRequest): AiBlocks {
   return { ...LEGACY_BLOCKS };
 }
 
-/** One framework's stored readiness scores. */
+/** One framework's stored public readiness scores. */
 export interface ReadinessInput {
   /** Name the analyzer uses for the framework. */
   framework: string;
+  /** Weakest control first. */
   controlScores: any[];
-  weakestControls: any[];
   frameworkScore: any | null;
-  stale: boolean;
+  /** The lookup failed, so nothing is known about this framework's scores. */
+  failed: boolean;
 }
-
-// HEAD's getWeakestControlsQuery takes 5 params and cannot filter by framework
-// (the 6th frameworkType param exists only in uncommitted work). Its SELECT
-// does return framework_type per row, so we over-fetch and narrow here.
-// Over-fetch rather than requesting 10: the query returns the weakest across
-// ALL frameworks, so taking 10 and then filtering could leave two or three
-// rows and read as "almost no weak controls" for this framework.
-const WEAKEST_LIMIT = 10;
-const WEAKEST_FETCH = 100;
 
 /**
  * Read STORED readiness scores for the complianceGap analyzer, one entry per
- * framework that has any. A project can hold several scored frameworks (the
+ * scored framework in the report. A project can hold several (the
  * organizational project has ISO 42001 and EU AI Act (organization)), so taking
- * only its first would leave the others out of the report.
+ * only its first would leave the others out of the report. A framework without
+ * scores keeps its entry, so the analyzer can say that it has none.
  *
  * Deliberately returns nothing when projectId is falsy: a project-less read
  * would return the organization-wide calculation, which is not about any one
@@ -111,41 +103,30 @@ export async function collectReadinessInput(
 ): Promise<ReadinessInput[]> {
   if (!projectId) return [];
 
-  const frameworkTypes = Object.keys(READINESS_FRAMEWORK_IDS).filter((type) =>
+  const frameworkTypes = Object.keys(FRAMEWORK_NAMES).filter((type) =>
     frameworkIds.includes(READINESS_FRAMEWORK_IDS[type]),
   );
-  if (frameworkTypes.length === 0) return [];
-
-  try {
-    // No viewer (null): a report is shared, so it carries public scores only.
-    const weakestAll =
-      (await getWeakestControlsQuery(organizationId, WEAKEST_FETCH, projectId, null)) ?? [];
-    const inputs = await Promise.all(
-      frameworkTypes.map(async (frameworkType) => {
+  return Promise.all(
+    frameworkTypes.map(async (frameworkType) => {
+      const framework = FRAMEWORK_NAMES[frameworkType];
+      try {
+        // No viewer (null): a report is shared, so it carries public scores only.
         const [controlScores, frameworkScore] = await Promise.all([
           getControlScoresQuery(frameworkType, organizationId, projectId, null),
           getFrameworkScoreByTypeQuery(frameworkType, organizationId, projectId, null),
         ]);
         return {
-          framework: FRAMEWORK_NAMES[frameworkType] ?? frameworkType,
+          framework,
           controlScores: controlScores ?? [],
-          weakestControls: weakestAll
-            .filter((r: any) => r.framework_type === frameworkType)
-            .slice(0, WEAKEST_LIMIT),
           frameworkScore: frameworkScore ?? null,
-          // Nothing recalculates readiness at report time, so stored rows may
-          // predate the data in this report. Always flag it.
-          stale: true,
+          failed: false,
         };
-      }),
-    );
-    return inputs.filter(
-      (r) => r.controlScores.length > 0 || r.weakestControls.length > 0 || r.frameworkScore,
-    );
-  } catch (error) {
-    logger.warn("Report analyzers: readiness lookup failed, degrading to empty", error);
-    return [];
-  }
+      } catch (error) {
+        logger.warn(`Report analyzers: readiness lookup failed for ${frameworkType}`, error);
+        return { framework, controlScores: [], frameworkScore: null, failed: true };
+      }
+    }),
+  );
 }
 
 /** Frameworks getEvidenceGapsQuery actually covers (evidenceAi.utils.ts:161). */

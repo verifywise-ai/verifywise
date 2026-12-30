@@ -33,7 +33,7 @@ describe("analyzer registry", () => {
     // Stamped into report_run_analyses.audit_metadata: stored analyses must
     // stay traceable to the prompts that produced them, so this is pinned
     // exactly and bumped deliberately alongside a prompt or schema change.
-    expect(ANALYZER_VERSION).toBe("report-analyzer-v10");
+    expect(ANALYZER_VERSION).toBe("report-analyzer-v11");
   });
 
   it("every analyzer builds a non-empty system and user prompt when its own sections/summaries are present", () => {
@@ -65,9 +65,7 @@ describe("analyzer registry", () => {
         {
           framework: "EU AI Act",
           controlScores: [{ control_id: 1, overall_score: 25 }],
-          weakestControls: [],
           frameworkScore: null,
-          stale: true,
         },
       ],
       sectionSummaries: {
@@ -542,7 +540,7 @@ describe("analyzer registry", () => {
     expect(out.functions[0].categories[0]._subcategoriesTruncated).toBe("showing 20 of 40");
   });
 
-  it("Fix 4 — complianceGap does not claim scores are missing when frameworkScore/weakestControls exist without controlScores", () => {
+  it("Fix 4 — complianceGap does not claim scores are missing when frameworkScore exists without controlScores", () => {
     const reportData: any = {
       metadata: { frameworkName: "EU AI Act", projectTitle: "Acme" },
       sections: {},
@@ -552,7 +550,6 @@ describe("analyzer registry", () => {
         {
           framework: "EU AI Act",
           controlScores: [],
-          weakestControls: [{ control_id: 1, overall_score: 10 }],
           frameworkScore: 42,
         },
       ],
@@ -572,6 +569,31 @@ describe("analyzer registry", () => {
       },
     );
     expect(prompt).toMatch(/"ISO 42001"[^]*61[^]*"EU AI Act \(organization\)"[^]*37/);
+  });
+
+  it("complianceGap names the frameworks whose scores or evidence gaps are missing", () => {
+    const prompt = ANALYZERS.complianceGap.buildUserPrompt(
+      { metadata: { frameworkName: "All", projectTitle: "Acme" }, sections: {} } as any,
+      {
+        readiness: [
+          { framework: "ISO 42001", frameworkScore: { avg_score: 61 } },
+          { framework: "EU AI Act (organization)", failed: false },
+          { framework: "EU AI Act", failed: true },
+        ],
+        evidenceGaps: {
+          gaps: [],
+          frameworkUnsupported: false,
+          framework: "ISO 42001",
+          notChecked: ["EU AI Act (organization)"],
+        },
+      },
+    );
+    expect(prompt).toContain(
+      "No stored public readiness scores exist for: EU AI Act (organization).",
+    );
+    expect(prompt).toContain("Readiness scores could not be loaded for: EU AI Act.");
+    expect(prompt).toContain("No evidence gaps were returned for ISO 42001");
+    expect(prompt).toContain("Evidence gaps were not looked up for: EU AI Act (organization).");
   });
 
   it("Fix 3 — clamps the joined section body at the prompt budget with a visible marker", () => {
@@ -620,9 +642,7 @@ describe("analyzer registry", () => {
         {
           framework: "EU AI Act",
           controlScores: [{ control_id: 1, overall_score: 25 }],
-          weakestControls: [],
           frameworkScore: null,
-          stale: true,
         },
       ],
       sectionSummaries: {

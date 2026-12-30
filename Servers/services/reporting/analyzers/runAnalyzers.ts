@@ -170,7 +170,17 @@ export function sanitizeProvenance(key: AnalysisSectionKey, payload: any, rawInp
     );
   }
 
-  return { ...payload, [spec.list]: kept };
+  // A gap also names its framework. A wrong name costs the label, not the row.
+  const rows =
+    key === "complianceGap"
+      ? kept.map((item: any) =>
+          item.framework && !haystack.includes(normalizeForProvenance(item.framework))
+            ? { ...item, framework: null }
+            : item,
+        )
+      : kept;
+
+  return { ...payload, [spec.list]: rows };
 }
 
 /** Analyzers that consume per-section summaries rather than raw section data. */

@@ -214,7 +214,9 @@ describe("private readiness results", () => {
 
   it("reports carry public scores only, whoever runs them", async () => {
     await calculation("private", 10, { project: projectId });
-    expect(await collectReadinessInput(projectId, [1], orgId)).toEqual([]);
+    expect(await collectReadinessInput(projectId, [1], orgId)).toMatchObject([
+      { controlScores: [], frameworkScore: null, failed: false },
+    ]);
 
     await calculation("public", 40, { project: projectId, createdBy: colleague });
     const [report] = await collectReadinessInput(projectId, [1], orgId);
@@ -230,10 +232,10 @@ describe("private readiness results", () => {
 
     const report = await collectReadinessInput(projectId, [2, 29], orgId);
     expect(report.map((r) => [r.framework, Number(r.frameworkScore.avg_score)])).toEqual([
-      ["ISO 42001", 61],
       ["EU AI Act (organization)", 37],
+      ["ISO 42001", 61],
     ]);
-    expect(report.map((r) => r.weakestControls.length)).toEqual([1, 1]);
+    expect(report.map((r) => r.controlScores.length)).toEqual([1, 1]);
   });
 
   it("the framework gap workflow, digest and drop alert ignore private scores", async () => {

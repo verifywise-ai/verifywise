@@ -97,7 +97,12 @@ const FULL: AISummaries = {
     narrative: "Two controls lack evidence.",
     scores_caveat: "Readiness scores were unavailable for this period.",
     gaps: [
-      { control: "Art. 9 Risk management", gap: "No documented review cadence", priority: "High" },
+      {
+        control: "Art. 9 Risk management",
+        framework: "EU AI Act (organization)",
+        gap: "No documented review cadence",
+        priority: "High",
+      },
     ],
   },
   vendorRisk: {
@@ -125,6 +130,7 @@ describe("report-pdf.ejs template", () => {
     expect(html).toContain("Readiness scores were unavailable");
     expect(html).toContain("Prioritised gaps");
     expect(html).toContain("Art. 9 Risk management");
+    expect(html).toContain("EU AI Act (organization)");
     expect(html).toContain("chip chip-high");
   });
 

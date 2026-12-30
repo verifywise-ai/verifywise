@@ -258,7 +258,21 @@ export async function generateReport(
                 ),
                 collectEvidenceGapsInput(analyzerFrameworkId, reportData.metadata.organizationId),
               ]);
-              return { readiness, evidenceGaps, facts, formalFacts };
+              const notChecked = new Set(
+                targets
+                  .filter((t) => t.frameworkId !== analyzerFrameworkId)
+                  .map((t) => t.frameworkName),
+              );
+              return {
+                readiness,
+                evidenceGaps: {
+                  ...evidenceGaps,
+                  framework: primary?.frameworkName,
+                  notChecked: [...notChecked],
+                },
+                facts,
+                formalFacts,
+              };
             })()
           : { facts, formalFacts };
 

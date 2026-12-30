@@ -589,7 +589,7 @@ Two stages, ordering is load-bearing: Stage 1 runs `sectionSummaries` plus the r
 
 `complianceGap` receives readiness scores and evidence gaps as two independent inputs that are never joined: they disagree on framework coverage, project scoping and key space, so a join silently mislabels rows.
 
-Readiness is read for a project-scoped report only, for every scored framework in its scope (EU AI Act, EU AI Act (organization), ISO 42001), and each framework's scores are labelled. Evidence gaps cover the first framework in scope, and only EU AI Act and ISO 42001.
+Readiness is read for a project-scoped report only, for every scored framework in its scope (EU AI Act, EU AI Act (organization), ISO 42001), and each framework's scores are labelled. The prompt names frameworks without public scores and frameworks whose lookup failed. Evidence gaps cover the first framework in scope, and only EU AI Act and ISO 42001; the prompt names the framework and the ones not checked. Each gap in the result carries its framework, set to null when the name is not in the input.
 
 ### Gating
 
@@ -698,7 +698,7 @@ Three standing rendering constraints:
 
 ### Versioning
 
-`ANALYZER_VERSION` (`analyzers/prompts.ts`) is stamped into `report_run_analyses.audit_metadata`; it currently reads `report-analyzer-v10`. **Bump it on any prompt or schema change** — it is how a stored analysis is traced back to the prompt and schema that produced it.
+`ANALYZER_VERSION` (`analyzers/prompts.ts`) is stamped into `report_run_analyses.audit_metadata`; it currently reads `report-analyzer-v11`. **Bump it on any prompt or schema change** — it is how a stored analysis is traced back to the prompt and schema that produced it.
 
 ## PDF Generation
 

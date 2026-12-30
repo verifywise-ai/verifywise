@@ -25,9 +25,8 @@ jest.mock("../../../utils/reportRunAnalysis.utils", () => ({
 }));
 jest.mock("../reportScope", () => ({ resolveFrameworkTargets: jest.fn() }));
 jest.mock("../../../utils/readiness.utils", () => ({
-  FRAMEWORK_NAMES: {},
+  FRAMEWORK_NAMES: { eu_ai_act_organization: "EU AI Act (organization)", iso_42001: "ISO 42001" },
   getControlScoresQuery: jest.fn(),
-  getWeakestControlsQuery: jest.fn(),
   getFrameworkScoreByTypeQuery: jest.fn(),
 }));
 jest.mock("../../../utils/evidenceAi.utils", () => ({ getEvidenceGapsQuery: jest.fn() }));
@@ -116,9 +115,11 @@ describe("generateReport prior-run comparison", () => {
     (createScopedDataCollector as jest.Mock).mockReturnValue({
       collectAllData: jest.fn().mockImplementation(() => Promise.resolve(makeReportData())),
     });
-    (resolveFrameworkTargets as jest.Mock).mockResolvedValue(
-      [2, 3, 29].map((frameworkId) => ({ projectId: 1, frameworkId })),
-    );
+    (resolveFrameworkTargets as jest.Mock).mockResolvedValue([
+      { projectId: 1, frameworkId: 2, frameworkName: "ISO 42001" },
+      { projectId: 1, frameworkId: 3, frameworkName: "ISO 27001" },
+      { projectId: 1, frameworkId: 29, frameworkName: "EU AI Act (organization)" },
+    ]);
     (getFrameworkScoreByTypeQuery as jest.Mock).mockImplementation(async (type: string) =>
       type === "iso_27001" ? null : { framework_type: type },
     );
@@ -126,11 +127,15 @@ describe("generateReport prior-run comparison", () => {
     const aiBlocks = { ...request.aiBlocks, complianceGap: true };
     await generateReport({ ...request, scope: "project", aiBlocks }, 3, 5);
 
-    const { readiness } = mockRunAnalyzers.mock.calls[0][0].extras;
-    expect(readiness.map((r: any) => r.frameworkScore.framework_type)).toEqual([
-      "iso_42001",
-      "eu_ai_act_organization",
+    const { readiness, evidenceGaps } = mockRunAnalyzers.mock.calls[0][0].extras;
+    expect(readiness.map((r: any) => [r.framework, r.frameworkScore.framework_type])).toEqual([
+      ["EU AI Act (organization)", "eu_ai_act_organization"],
+      ["ISO 42001", "iso_42001"],
     ]);
+    expect(evidenceGaps).toMatchObject({
+      framework: "ISO 42001",
+      notChecked: ["ISO 27001", "EU AI Act (organization)"],
+    });
   });
 
   it("queries the prior snapshot for the schedule, in this organization", async () => {
