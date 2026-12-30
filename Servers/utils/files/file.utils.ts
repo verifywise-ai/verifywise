@@ -28,6 +28,7 @@ import {
 import { FILE_GROUP_LABEL_CASE_SQL } from "./fileGroupLabel.sql";
 import { FileReader, readableByFilter } from "../fileUpload.utils";
 import { attachLinkProjections, FileEntityLinkProjection } from "./attachLinkProjections";
+import path from "path";
 import sanitizeFilename from "sanitize-filename";
 import { buildStorageKey, getFileStorage, resolveFileContent } from "../../services/storage";
 import {
@@ -196,15 +197,32 @@ function validateOrganizationId(organizationId: number): void {
   }
 }
 
+const MAX_FILENAME_BYTES = 255;
+/** Invisible direction marks: "report\u202Efdp.docx" displays as "reportxcod.pdf". */
+const DIRECTION_MARKS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+
 /**
  * Sanitizes filename to remove dangerous characters
+ *
+ * A name over the length limit loses the end of its base name, not its
+ * extension (sanitize-filename cuts from the end).
  *
  * @param name - The filename to sanitize
  * @returns Sanitized filename with dangerous characters removed
  */
 function sanitizeFilenameStr(name: string): string {
+  const visible = name.replace(DIRECTION_MARKS, "");
+  const extension = path.extname(visible);
+  const base = Array.from(visible.slice(0, visible.length - extension.length)).slice(
+    0,
+    MAX_FILENAME_BYTES,
+  );
+  while (base.length > 1 && Buffer.byteLength(base.join("") + extension) > MAX_FILENAME_BYTES) {
+    base.pop();
+  }
+
   // Use industry-standard sanitization first, fallback to regex
-  const sanitized = sanitizeFilename(name);
+  const sanitized = sanitizeFilename(base.join("") + extension);
   return sanitized || name.replace(/[^a-zA-Z0-9-_\.]/g, "_");
 }
 

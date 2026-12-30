@@ -98,6 +98,26 @@ describe("file-domain utils consolidation (ADR 0002 follow-up)", () => {
     });
   });
 
+  it.each([
+    ["keeps the extension of a long name", `${"報".repeat(90)}.pdf`, `${"報".repeat(83)}.pdf`],
+    ["shortens a huge name", `${"a".repeat(500_000)}.pdf`, `${"a".repeat(251)}.pdf`],
+    ["drops invisible direction marks", "report\u202Efdp.docx", "reportfdp.docx"],
+    ["keeps spaces and accents", "Résumé 2.pdf", "Résumé 2.pdf"],
+    ["drops path characters", "../a/b.pdf", "..ab.pdf"],
+  ])("uploadFile %s", async (_label, originalname, stored) => {
+    mockPut.mockResolvedValueOnce({ provider: "local", key: null });
+    mockQuery.mockResolvedValueOnce([[{ id: 1 }]]);
+    await uploadFile(
+      { originalname, buffer: Buffer.from("x"), mimetype: "application/pdf", size: 1 } as any,
+      1,
+      null,
+      "evidence" as any,
+      ORG_ID,
+    );
+    const [, opts] = mockQuery.mock.calls[0] as [string, any];
+    expect(opts.replacements.filename).toBe(stored);
+  });
+
   it("deleteFileById via fileUpload.utils validates organizationId and cleans up file_entity_links", async () => {
     const txn = { id: "t1" } as any;
     await expect(deleteViaUploadUtil(5, -1, txn)).rejects.toThrow(
