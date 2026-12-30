@@ -109,10 +109,8 @@ async function runRiskDetection(): Promise<void> {
     }
   }
 }
-import { compileMjmlToHtml } from "../../tools/mjmlCompiler";
-import { readFileSync } from "fs";
-import { join } from "path";
 import { sendVendorReviewDateNotification } from "./vendorReviewReminders";
+import { PmmNotificationJob, sendPmmNotificationEmail } from "../postMarketMonitoring/pmmEmail";
 import {
   detectRiskAnomaly,
   findOverdueTasks,
@@ -826,57 +824,7 @@ export const createAutomationWorker = () => {
         } else if (name === MANUAL_REPORT_JOB) {
           await handleManualReportGeneration(job.data as ManualReportJobData);
         } else if (name === "send_pmm_notification") {
-          // PMM notification handling - send email using MJML templates
-          const { type, data } = job.data;
-          const handler = handlers["send_email"];
-          if (handler) {
-            let subject = "";
-            let templateFile = "";
-            let recipientEmail = "";
-
-            if (type === "initial") {
-              subject = `Post-market monitoring due: ${data.use_case_title}`;
-              templateFile = "pmm-initial-notification.mjml";
-              recipientEmail = data.stakeholder_email;
-            } else if (type === "reminder") {
-              subject = `Reminder: Post-market monitoring due soon - ${data.use_case_title}`;
-              templateFile = "pmm-reminder.mjml";
-              recipientEmail = data.stakeholder_email;
-            } else if (type === "escalation") {
-              subject = `Escalation: Post-market monitoring overdue - ${data.use_case_title}`;
-              templateFile = "pmm-escalation.mjml";
-              recipientEmail = data.escalation_contact_email;
-            } else if (type === "completed") {
-              subject = `Post-market monitoring completed: ${data.use_case_title}`;
-              templateFile = "pmm-completed.mjml";
-              recipientEmail = data.stakeholder_email;
-            } else if (type === "flagged") {
-              subject = `Concern flagged: ${data.use_case_title}`;
-              templateFile = "pmm-flagged-concern.mjml";
-              recipientEmail = data.escalation_contact_email;
-            }
-
-            if (templateFile && recipientEmail) {
-              // Read and compile MJML template
-              const templatePath = join(__dirname, "../../templates", templateFile);
-              const mjmlTemplate = readFileSync(templatePath, "utf-8");
-
-              // Convert data values to strings for template replacement
-              const templateData: Record<string, string> = {};
-              Object.entries(data).forEach(([key, value]) => {
-                templateData[key] = String(value ?? "");
-              });
-
-              const htmlBody = await compileMjmlToHtml(mjmlTemplate, templateData);
-
-              await handler({
-                to: [recipientEmail],
-                subject,
-                body: htmlBody,
-                organizationId: job.data.organizationId,
-              });
-            }
-          }
+          await sendPmmNotificationEmail(job.data as PmmNotificationJob);
         } else {
           // For standard automation actions (like send_email triggered by entity changes)
           const handler = handlers[name as keyof typeof handlers];
