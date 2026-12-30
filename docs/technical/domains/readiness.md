@@ -166,8 +166,8 @@ id; anything sent to, or readable by, several people reads public rows only.
 | AI content items (`trackAIContent`, `markReviewedQuery`) | An item takes the visibility of the result it describes, and only someone who can see it can review it |
 
 Migration `20261230120000-private-ai-content-visibility` made the older AI
-content items of private results private too. An item whose score no longer
-exists is treated as private.
+content items of private results private too. An item whose score or
+analysis was since deleted or replaced is treated as private.
 
 ## Key files
 

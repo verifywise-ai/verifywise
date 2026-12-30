@@ -289,6 +289,17 @@ describe("private readiness results", () => {
     await track("readiness_score", 999999, "deleted score", colleague);
     await track("evidence", await analyzedFile("private", "F", 1), "private file", owner);
     await track("evidence", await analyzedFile("public", "F", 1), "public file", owner);
+    await track("evidence", 999999, "deleted file", owner);
+    // Analyzed once, then again as public: only the later item is known to be.
+    const reanalyzed = await createTestFile(orgId, owner);
+    await track("evidence", reanalyzed, "earlier run", owner);
+    await sequelize.query(
+      `INSERT INTO evidence_ai_analysis
+         (file_id, organization_id, overall_quality_grade, analyzed_at, analyzed_by, visibility)
+       VALUES (:reanalyzed, :orgId, 'A', NOW(), :owner, 'public')`,
+      { replacements: { reanalyzed, orgId, owner } },
+    );
+    await track("evidence", reanalyzed, "public rerun", owner);
     await track("report_run", 1, "report", owner);
 
     await migration.up({ sequelize });
@@ -297,11 +308,14 @@ describe("private readiness results", () => {
     const outsider = await createTestUser(orgId, 1, `third-${Date.now()}@test.com`, "Password123!");
     const seen = async (userId: number) =>
       (await getUnreviewedQuery(orgId, 50, 0, userId)).items.map((i) => i.prompt_summary).sort();
-    expect(await seen(outsider)).toEqual(["public file", "public score", "report"]);
+    expect(await seen(outsider)).toEqual(["public file", "public rerun", "public score", "report"]);
     expect(await seen(owner)).toEqual([
+      "deleted file",
+      "earlier run",
       "private file",
       "private score",
       "public file",
+      "public rerun",
       "public score",
       "report",
       "was private",

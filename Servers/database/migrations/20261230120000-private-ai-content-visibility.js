@@ -5,8 +5,8 @@
  * file analysis were stored as public, with the score or file name in
  * prompt_summary. Make them private to the person they were recorded for.
  *
- * Fails closed: a readiness row whose score was deleted is made private too,
- * since what it was can no longer be read. A row without a creator is left as
+ * Fails closed: a row whose score or analysis was deleted or replaced is made
+ * private too, since what it was can no longer be read. A row without a creator is left as
  * it is: a private calculation or analysis always has one, and a private row
  * nobody owns would be visible to no one.
  *
@@ -39,16 +39,23 @@ module.exports = {
             )
           );`,
     );
+    // A file keeps only its latest analysis, stored just before its content
+    // row. An item stays public only when it belongs to that analysis and the
+    // analysis is public; what an earlier run was can no longer be read.
     await queryInterface.sequelize.query(
       `UPDATE verifywise.ai_content_metadata m
           SET visibility = 'private'
-         FROM verifywise.evidence_ai_analysis eaa
         WHERE m.entity_type = 'evidence'
           AND m.visibility = 'public'
           AND m.created_by IS NOT NULL
-          AND eaa.file_id = m.entity_id
-          AND eaa.organization_id = m.organization_id
-          AND eaa.visibility = 'private';`,
+          AND NOT EXISTS (
+            SELECT 1 FROM verifywise.evidence_ai_analysis eaa
+             WHERE eaa.file_id = m.entity_id
+               AND eaa.organization_id = m.organization_id
+               AND eaa.visibility = 'public'
+               AND eaa.analyzed_by = m.created_by
+               AND eaa.analyzed_at <= m.created_at
+          );`,
     );
   },
 
