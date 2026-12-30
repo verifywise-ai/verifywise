@@ -7,7 +7,14 @@
 
 import { sequelize } from "../../database/db";
 import { QueryTypes } from "sequelize";
-import { assertFileStillInOrganization, getOrganizationFileIds } from "./file.utils";
+import {
+  createFileEntityLink as createCanonicalFileEntityLink,
+  deleteFileEntityLink as deleteCanonicalFileEntityLink,
+  getOrganizationFileIds,
+  type EntityType,
+  type FrameworkType,
+  type LinkType,
+} from "./file.utils";
 import { NotFoundException } from "../../domain.layer/exceptions/custom.exception";
 
 /**
@@ -218,31 +225,18 @@ export async function createFileEntityLink(
   createdBy?: number,
   transaction?: any,
 ): Promise<void> {
-  const inserted = (await sequelize.query(
-    `INSERT INTO file_entity_links
-      (organization_id, file_id, framework_type, entity_type, entity_id, link_type, created_by, created_at)
-     SELECT f.organization_id, f.id, :frameworkType, :entityType, :entityId, :linkType, :createdBy, NOW()
-       FROM files f
-      WHERE f.id = :fileId AND f.organization_id = :organizationId
-     ON CONFLICT (file_id, framework_type, entity_type, entity_id) DO NOTHING
-     RETURNING id`,
+  await createCanonicalFileEntityLink(
     {
-      replacements: {
-        organizationId,
-        fileId,
-        frameworkType,
-        entityType,
-        entityId,
-        linkType,
-        createdBy: createdBy ?? null,
-      },
-      type: QueryTypes.SELECT,
-      ...(transaction && { transaction }),
+      file_id: fileId,
+      framework_type: frameworkType as FrameworkType,
+      entity_type: entityType as EntityType,
+      entity_id: entityId,
+      link_type: linkType as LinkType,
+      created_by: createdBy,
     },
-  )) as unknown as { id: number }[];
-  if (inserted.length === 0) {
-    await assertFileStillInOrganization(fileId, organizationId, transaction);
-  }
+    organizationId,
+    transaction,
+  );
 }
 
 /**
@@ -378,17 +372,13 @@ export async function deleteFileEntityLink(
   entityId: number,
   transaction?: any,
 ): Promise<void> {
-  await sequelize.query(
-    `DELETE FROM file_entity_links
-     WHERE organization_id = :organizationId
-       AND file_id = :fileId
-       AND framework_type = :frameworkType
-       AND entity_type = :entityType
-       AND entity_id = :entityId`,
-    {
-      replacements: { organizationId, fileId, frameworkType, entityType, entityId },
-      ...(transaction && { transaction }),
-    },
+  await deleteCanonicalFileEntityLink(
+    fileId,
+    frameworkType as FrameworkType,
+    entityType as EntityType,
+    entityId,
+    organizationId,
+    transaction,
   );
 }
 

@@ -21,6 +21,7 @@ import authorize from "../../middleware/accessControl.middleware";
 import { requireExtensionEnabled } from "../../middleware/requireExtensionEnabled.middleware";
 import {
   createUploadErrorHandler,
+  UPLOAD_NAME_CHARSET,
   SPREADSHEET_UNSUPPORTED_MESSAGE,
 } from "../../utils/upload.utils";
 import { uploadDatasetFile } from "./datasetBulkUpload.ctrl";
@@ -58,6 +59,7 @@ const fileFilter = (
 const DATASET_MAX_BYTES = 30 * 1024 * 1024; // 30MB
 
 const upload = multer({
+  defParamCharset: UPLOAD_NAME_CHARSET,
   storage,
   limits: { fileSize: DATASET_MAX_BYTES },
   fileFilter,
