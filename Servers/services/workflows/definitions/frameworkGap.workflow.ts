@@ -38,6 +38,8 @@ async function getOrgAdmins(organizationId: number): Promise<Array<{ id: number 
   return rows.map((r) => ({ id: Number(r.id) }));
 }
 
+// The run reports to every admin, so it reads public scores only: a private
+// calculation is its author's alone.
 export const frameworkGapWorkflow: WorkflowDefinition = {
   id: "framework_gap_remediation",
   name: "Framework Gap Remediation",
@@ -55,6 +57,7 @@ export const frameworkGapWorkflow: WorkflowDefinition = {
              FROM framework_readiness_scores
             WHERE organization_id = :orgId
               AND project_id IS NULL
+              AND visibility = 'public'
               AND avg_score < :threshold
             ORDER BY avg_score ASC`,
           {
@@ -102,6 +105,7 @@ export const frameworkGapWorkflow: WorkflowDefinition = {
              FROM control_readiness_scores
             WHERE organization_id = :orgId
               AND project_id IS NULL
+              AND visibility = 'public'
             ORDER BY overall_score ASC
             LIMIT :limit`,
           {

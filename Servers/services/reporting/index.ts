@@ -252,7 +252,6 @@ export async function generateReport(
                   analyzerProjectId,
                   analyzerFrameworkId,
                   reportData.metadata.organizationId,
-                  userId,
                 ),
                 collectEvidenceGapsInput(analyzerFrameworkId, reportData.metadata.organizationId),
               ]);

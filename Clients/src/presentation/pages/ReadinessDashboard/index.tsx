@@ -45,6 +45,10 @@ const VISIBILITY_HINTS = {
   private: "Results only you can see. Calculating now keeps the result to yourself.",
 };
 
+// Reports read a use case's public calculation of these frameworks only
+// (collectReadinessInput on the server); organization-wide ones are never in one.
+const REPORTED_FRAMEWORKS = ["eu_ai_act", "iso_42001"];
+
 const FRAMEWORK_TABS = [
   { value: "eu_ai_act", label: "EU AI Act" },
   { value: "eu_ai_act_organization", label: "EU AI Act (organization)" },
@@ -211,6 +215,11 @@ export default function ReadinessDashboard({
       : scores;
     return latestPerFramework(scoped, userId);
   }, [scores, frameworkType, userId]);
+
+  const showReportNote =
+    projectId !== undefined &&
+    REPORTED_FRAMEWORKS.includes(activeFramework) &&
+    (visFilter === "private" || visibleScores.some((fw: any) => fw.visibility === "private"));
 
   const handleCalculate = () => {
     // "All" names no visibility: an existing calculation keeps its own, a new
@@ -391,6 +400,13 @@ export default function ReadinessDashboard({
           />
         </Stack>
       </Stack>
+
+      {showReportNote && (
+        <Typography sx={{ fontSize: 13, color: textColors.secondary, mb: "16px" }}>
+          Reports use public results only. Your private result stays out of them unless you select
+          Public and calculate again, which shares it with everyone in your organization.
+        </Typography>
+      )}
 
       {!isScoped && summaryCards}
 

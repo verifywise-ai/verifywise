@@ -236,10 +236,29 @@ describe("workflows / modelDeploymentWorkflow handlers", () => {
   it("ready_report notifies admins and reports the report is ready", async () => {
     mockQuery.mockResolvedValueOnce([{ id: 11 }] as any); // getOrgAdmins
 
-    const res = await stepById("ready_report").handler(ctx());
+    const res = await stepById("ready_report").handler(
+      ctx({
+        results: {
+          control_coverage: [
+            { frameworkType: "eu_ai_act", avgScore: 90, totalControls: 5, gapControls: 0 },
+          ],
+        },
+      }),
+    );
 
     expect(res).toEqual({ type: "ok", output: { report_ready: true } });
     expect(mockNotify).toHaveBeenCalledTimes(1);
+  });
+
+  it("ready_report does not say a model passed when there was no calculation to check", async () => {
+    mockQuery.mockResolvedValueOnce([{ id: 11 }] as any); // getOrgAdmins
+
+    const res = await stepById("ready_report").handler(ctx({ results: { control_coverage: [] } }));
+
+    expect(res).toEqual({ type: "ok", output: { report_ready: false } });
+    const [, bulk] = mockNotify.mock.calls[0] as [number, any];
+    expect(bulk.title).toBe("Control coverage not checked");
+    expect(bulk.message).not.toContain("passed");
   });
 
   it("notify_completion notifies admins that the workflow completed", async () => {

@@ -51,7 +51,7 @@ jest.mock("../../utils/statusCode.utils", () => ({
   },
 }));
 
-import { calculateForFramework, getRecommendations } from "../readiness.ctrl";
+import { calculateAll, calculateForFramework, getRecommendations } from "../readiness.ctrl";
 import {
   calculateReadinessScore,
   normalizeEvidenceCount,
@@ -260,5 +260,51 @@ describe("readiness.ctrl - calculateForFramework (eu_ai_act_organization)", () =
         avg_score: 68,
       }),
     );
+    expect(trackAIContent).toHaveBeenCalledWith(
+      1,
+      "readiness_score",
+      42,
+      expect.objectContaining({ visibility: "public" }),
+      expect.anything(),
+    );
+  });
+
+  // The content item carries the score in its summary, so it takes the
+  // calculation's visibility.
+  it.each([
+    ["one framework", calculateForFramework],
+    ["every framework", calculateAll],
+  ])("records a private calculation of %s as private AI content", async (_label, calculate) => {
+    (getApplicableControlsWithRequirementsQuery as jest.Mock<any>).mockResolvedValue([
+      { control_id: 101, requirements_score: 50 },
+    ]);
+    (getControlEvidenceMetricsQuery as jest.Mock<any>).mockResolvedValue(
+      new Map([[101, { evidence_count: 0, avg_quality: 0, days_since_latest: null }]]),
+    );
+    (calculateReadinessScore as jest.Mock<any>).mockReturnValue({ overall_score: 10 });
+    (upsertControlScoresBulkQuery as jest.Mock<any>).mockResolvedValue(
+      new Map([[101, { control_id: 101, overall_score: 10 }]]),
+    );
+    (pruneControlScoresQuery as jest.Mock<any>).mockResolvedValue(0);
+    (aggregateFrameworkScores as jest.Mock<any>).mockReturnValue({ total_controls: 1 });
+    (getAssessmentCompletionQuery as jest.Mock<any>).mockResolvedValue(null);
+    (blendFrameworkScore as jest.Mock<any>).mockReturnValue(10);
+    (upsertFrameworkScoreQuery as jest.Mock<any>).mockResolvedValue({ id: 42 });
+    (insertReadinessHistoryQuery as jest.Mock<any>).mockResolvedValue({});
+    (trackAIContent as jest.Mock<any>).mockResolvedValue(undefined);
+
+    const res = createRes();
+    await calculate(
+      createReq({
+        params: { frameworkType: "eu_ai_act" },
+        body: { visibility: "private" },
+      }) as Request,
+      res as Response,
+    );
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    const tracked = (trackAIContent as jest.Mock<any>).mock.calls;
+    expect(tracked.length).toBeGreaterThan(0);
+    for (const call of tracked) expect(call[3]).toMatchObject({ visibility: "private" });
   });
 });

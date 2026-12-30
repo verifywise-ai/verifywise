@@ -67,20 +67,20 @@ describe("collectAnalyzerInputs", () => {
   });
 
   it("does NOT query readiness without a projectId, and says why", async () => {
-    const out = await collectReadinessInput(0, 1, 5, null);
+    const out = await collectReadinessInput(0, 1, 5);
     expect(mockControlScores).not.toHaveBeenCalled();
     expect(mockWeakest).not.toHaveBeenCalled();
     expect(out.stale).toBe(true);
     expect(out.controlScores).toEqual([]);
   });
 
-  it("passes frameworkType first to the two scoped queries and orgId first to weakest", async () => {
-    await collectReadinessInput(3, 1, 5, 11);
-    expect(mockControlScores).toHaveBeenCalledWith("eu_ai_act", 5, 3, 11);
-    expect(mockFrameworkScore).toHaveBeenCalledWith("eu_ai_act", 5, 3, 11);
+  it("reads public scores only (no viewer): frameworkType first to the scoped queries, orgId first to weakest", async () => {
+    await collectReadinessInput(3, 1, 5);
+    expect(mockControlScores).toHaveBeenCalledWith("eu_ai_act", 5, 3, null);
+    expect(mockFrameworkScore).toHaveBeenCalledWith("eu_ai_act", 5, 3, null);
     // 4 args, limit 100: HEAD's getWeakestControlsQuery cannot filter by
     // framework, so we over-fetch and narrow client-side.
-    expect(mockWeakest).toHaveBeenCalledWith(5, 100, 3, 11);
+    expect(mockWeakest).toHaveBeenCalledWith(5, 100, 3, null);
   });
 
   it("keeps only the requested framework's weakest controls, capped at 10", async () => {
@@ -95,7 +95,7 @@ describe("collectAnalyzerInputs", () => {
       { control_id: 99, framework_type: "iso_42001" },
     ]);
 
-    const out = await collectReadinessInput(3, 1, 5, 11);
+    const out = await collectReadinessInput(3, 1, 5);
 
     expect(out.weakestControls).toHaveLength(10);
     expect(out.weakestControls.every((r: any) => r.framework_type === "eu_ai_act")).toBe(true);
@@ -103,14 +103,14 @@ describe("collectAnalyzerInputs", () => {
   });
 
   it("returns an empty, non-throwing result for an unknown frameworkId", async () => {
-    const out = await collectReadinessInput(3, 99, 5, 11);
+    const out = await collectReadinessInput(3, 99, 5);
     expect(mockControlScores).not.toHaveBeenCalled();
     expect(out.controlScores).toEqual([]);
   });
 
   it("degrades to an empty result when a readiness query throws", async () => {
     mockControlScores.mockRejectedValue(new Error("db down"));
-    const out = await collectReadinessInput(3, 1, 5, 11);
+    const out = await collectReadinessInput(3, 1, 5);
     expect(out.controlScores).toEqual([]);
     expect(out.stale).toBe(true);
   });

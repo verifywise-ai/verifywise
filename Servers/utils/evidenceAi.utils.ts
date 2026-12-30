@@ -479,6 +479,8 @@ export const getEvidenceGapsQuery = async (
    * this module knows (see getAdoptedEvidenceFrameworksQuery).
    */
   onlyFrameworks?: string[],
+  /** Counts this person's private analyses besides the public ones. */
+  userId: number | null = null,
 ) => {
   const fwTypes = frameworkType
     ? [frameworkType]
@@ -498,6 +500,7 @@ export const getEvidenceGapsQuery = async (
 
   await logLinkBreakdown(organizationId, known);
 
+  const vis = buildVisibilityFilterForEvidence(userId, undefined, "eaa");
   const allGaps: any[] = [];
 
   for (const fw of known) {
@@ -529,11 +532,20 @@ export const getEvidenceGapsQuery = async (
          FROM requirement_links rl
          LEFT JOIN evidence_ai_analysis eaa
            ON eaa.file_id = rl.file_id AND eaa.organization_id = :organizationId
+           ${vis.clause}
          GROUP BY rl.requirement_id
        ) stats ON stats.requirement_id = cs.id
        WHERE cs.${source.titleColumn} IS NOT NULL${source.structFilter ? ` AND ${source.structFilter}` : ""}
        ORDER BY COALESCE(stats.evidence_count, 0) ASC, COALESCE(stats.adequate_count, 0) ASC`,
-      { replacements: { organizationId, fwType: fw, lowGrades, projectId: projectId ?? null } },
+      {
+        replacements: {
+          organizationId,
+          fwType: fw,
+          lowGrades,
+          projectId: projectId ?? null,
+          ...vis.replacements,
+        },
+      },
     );
 
     const rows = gaps as any[];

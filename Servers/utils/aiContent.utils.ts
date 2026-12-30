@@ -31,7 +31,8 @@ export async function getBadgesByEntityQuery(
 }
 
 /**
- * Mark AI content as reviewed.
+ * Mark AI content as reviewed. An item the reviewer cannot see (another
+ * person's private one) is null, like one that does not exist.
  */
 export async function markReviewedQuery(
   id: number,
@@ -43,6 +44,7 @@ export async function markReviewedQuery(
   },
 ): Promise<any | null> {
   try {
+    const vis = buildVisibilityFilter(data.reviewed_by);
     const [rows] = await sequelize.query(
       `UPDATE ai_content_metadata
        SET human_reviewed = true,
@@ -51,6 +53,7 @@ export async function markReviewedQuery(
            reviewed_at = NOW()
        WHERE id = :id
          AND organization_id = :organizationId
+         ${vis.clause}
        RETURNING *`,
       {
         replacements: {
@@ -58,6 +61,7 @@ export async function markReviewedQuery(
           organizationId,
           reviewAction: data.review_action,
           reviewedBy: data.reviewed_by,
+          ...vis.replacements,
         },
       },
     );

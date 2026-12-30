@@ -96,6 +96,7 @@ export interface ComplianceDropResult {
 /**
  * Compare the latest vs previous framework readiness score per framework and
  * return the frameworks whose score dropped more than 5 percentage points.
+ * Public scores only: the result is sent to other people.
  */
 export const detectComplianceDrop = async (
   organizationId: number,
@@ -113,6 +114,7 @@ export const detectComplianceDrop = async (
                 ) AS rn
            FROM framework_readiness_scores
           WHERE organization_id = :organizationId
+            AND visibility = 'public'
        ) ranked
       WHERE rn = 1`,
     { replacements: { organizationId } },
@@ -138,7 +140,7 @@ export interface WeeklyDigest {
 
 /**
  * Build a weekly digest summary for an organization: open (non-deleted) risk
- * count, overdue tasks, and the latest framework readiness scores.
+ * count, overdue tasks, and the latest public framework readiness scores.
  */
 export const buildWeeklyDigest = async (organizationId: number): Promise<WeeklyDigest> => {
   const openRisksResult = (await sequelize.query(
@@ -160,6 +162,7 @@ export const buildWeeklyDigest = async (organizationId: number): Promise<WeeklyD
                 ) AS rn
            FROM framework_readiness_scores
           WHERE organization_id = :organizationId
+            AND visibility = 'public'
        ) ranked
       WHERE rn = 1`,
     { replacements: { organizationId } },

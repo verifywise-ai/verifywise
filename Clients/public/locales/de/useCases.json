@@ -644,6 +644,7 @@
   "{count} risks are linked only to this use case. After you delete it, everyone in the organization can see them.": "{count} Risiken sind nur mit diesem Anwendungsfall verknüpft. Nach dem Löschen können alle in der Organisation sie sehen.",
   "Delete this calculation": "Diese Berechnung löschen",
   "Delete this calculation?": "Diese Berechnung löschen?",
+  "Reports use public results only. Your private result stays out of them unless you select Public and calculate again, which shares it with everyone in your organization.": "Berichte verwenden nur öffentliche Ergebnisse. Ihr privates Ergebnis erscheint dort nur, wenn Sie „Öffentlich“ wählen und erneut berechnen. Damit teilen Sie es mit allen in Ihrer Organisation.",
   "Only you can see this calculation": "Nur Sie sehen diese Berechnung",
   "Could not delete the calculation": "Die Berechnung konnte nicht gelöscht werden",
   "Public results and your private ones": "Öffentliche Ergebnisse und Ihre privaten",

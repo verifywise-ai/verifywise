@@ -151,6 +151,24 @@ public rows, so that person's private rows stay. The person who ran it may delet
 `readiness.admin` (built-in Admin) and may delete only public calculations.
 Someone else's private calculation answers 404, as if it did not exist.
 
+### Private results outside the readiness page
+
+A private calculation or file analysis is its author's alone. A reader that
+answers one signed-in person uses `buildVisibilityFilter` with that person's
+id; anything sent to, or readable by, several people reads public rows only.
+
+| Reader | Sees |
+|---|---|
+| AI Advisor (`evaluate_evidence`, `generate_recommendations`, `detect_evidence_gaps`) | Public rows and the signed-in user's own private ones |
+| Evidence gaps (`getEvidenceGapsQuery`) | The same with a `userId`; public only without one |
+| Reports (`collectAnalyzerInputs.ts`) | Public only, even for the person who runs the report |
+| Framework gap and model deployment workflows, weekly digest, compliance drop alert | Public only |
+| AI content items (`trackAIContent`, `markReviewedQuery`) | An item takes the visibility of the result it describes, and only someone who can see it can review it |
+
+Migration `20261230120000-private-ai-content-visibility` made the older AI
+content items of private results private too. An item whose score or
+analysis was since deleted or replaced is treated as private.
+
 ## Key files
 
 | Purpose | Path |
@@ -159,3 +177,4 @@ Someone else's private calculation answers 404, as if it did not exist.
 | Calculation pipeline and delete | `Servers/controllers/readiness.ctrl.ts`, `Servers/routes/v1/readiness.route.ts` |
 | Queries and persistence | `Servers/utils/readiness.utils.ts` |
 | UI | `Clients/src/presentation/pages/ReadinessDashboard/` |
+| Tests of private results in every reader | `Servers/tests/integration/readinessPrivateResults.test.ts` |
