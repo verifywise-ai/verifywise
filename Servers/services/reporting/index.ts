@@ -267,7 +267,9 @@ export async function generateReport(
                 readiness,
                 evidenceGaps: {
                   ...evidenceGaps,
-                  framework: primary?.frameworkName,
+                  framework: request.scope
+                    ? primary?.frameworkName
+                    : reportData.metadata.frameworkName,
                   notChecked: [...notChecked],
                 },
                 facts,

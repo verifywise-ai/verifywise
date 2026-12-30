@@ -571,6 +571,31 @@ describe("analyzer registry", () => {
     expect(prompt).toMatch(/"ISO 42001"[^]*61[^]*"EU AI Act \(organization\)"[^]*37/);
   });
 
+  it("complianceGap never shows the internal framework key", () => {
+    const row = { control_id: 12, framework_type: "iso_42001" };
+    const prompt = ANALYZERS.complianceGap.buildUserPrompt(
+      { metadata: { frameworkName: "ISO 42001", projectTitle: "Acme" }, sections: {} } as any,
+      {
+        readiness: [{ framework: "ISO 42001", controlScores: [row] }],
+        evidenceGaps: { gaps: [row], frameworkUnsupported: false, framework: "ISO 42001" },
+      },
+    );
+    expect(prompt).not.toContain("iso_42001");
+    expect(prompt.match(/"control_id": 12/g)).toHaveLength(2);
+  });
+
+  it("complianceGap does not say scores were never found when the lookup failed", () => {
+    const prompt = ANALYZERS.complianceGap.buildUserPrompt(
+      {
+        metadata: { frameworkName: "EU AI Act", projectTitle: "Acme" },
+        sections: { compliance: { controls: [{ id: 1, title: "A" }] } },
+      } as any,
+      { readiness: [{ framework: "EU AI Act", failed: true }] },
+    );
+    expect(prompt).not.toContain("No stored readiness scores were found");
+    expect(prompt).toContain("Readiness scores could not be loaded for: EU AI Act.");
+  });
+
   it("complianceGap names the frameworks whose scores or evidence gaps are missing", () => {
     const prompt = ANALYZERS.complianceGap.buildUserPrompt(
       { metadata: { frameworkName: "All", projectTitle: "Acme" }, sections: {} } as any,

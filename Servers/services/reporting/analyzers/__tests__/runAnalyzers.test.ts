@@ -390,13 +390,14 @@ describe("runAnalyzers", () => {
     expect(out.complianceGap!.payload.gaps[0].control).toBe("  ac-12   ACCESS   review ");
   });
 
-  it("clears a framework name that is absent from the input but keeps the gap", async () => {
+  it("clears a framework name that is not in the report but keeps the gap", async () => {
     mockGenerate.mockResolvedValue({
       object: {
         narrative: "Readiness is uneven across the control set.",
         gaps: [
           { ...gapRow("AC-12 Access Review"), framework: "ISO 42001" },
           { ...gapRow("AC-12 Access Review"), framework: "Invented Act" },
+          { ...gapRow("AC-12 Access Review"), framework: "EU AI Act" },
         ],
         scores_caveat: null,
         abstain_reason: null,
@@ -412,11 +413,17 @@ describe("runAnalyzers", () => {
       } as any,
       llmKey,
       blocks: only("complianceGap"),
-      extras: { readiness: [{ framework: "ISO 42001", frameworkScore: { avg_score: 61 } }] },
+      extras: {
+        readiness: [
+          { framework: "ISO 42001", frameworkScore: { avg_score: 61 } },
+          { framework: "EU AI Act (organization)", frameworkScore: { avg_score: 37 } },
+        ],
+      },
     });
 
     expect(out.complianceGap!.payload.gaps.map((g: any) => g.framework)).toEqual([
       "ISO 42001",
+      null,
       null,
     ]);
   });

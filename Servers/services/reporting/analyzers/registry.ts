@@ -175,6 +175,13 @@ const INTERNAL_ONLY_SUMMARIES = new Set(["e23FixItList"]);
 /** The formal-report inputs: no internal-only summaries, fix-it as counts. */
 const FORMAL = { formal: true } as const;
 
+/**
+ * Rows for a block that already names its framework. Drops the internal
+ * framework key ("iso_42001"), so the model can only copy the real name.
+ */
+const labelled = (rows: any[], limit: number): any[] =>
+  rows.slice(0, limit).map(({ framework_type: _key, ...row }) => row);
+
 export const ANALYZERS: Record<AnalysisSectionKey, AnalyzerDefinition> = {
   executiveSummary: {
     key: "executiveSummary",
@@ -260,7 +267,7 @@ export const ANALYZERS: Record<AnalysisSectionKey, AnalyzerDefinition> = {
                 framework: r.framework,
                 frameworkScore: r.frameworkScore || undefined,
                 // Weakest first, so the cap keeps the weakest controls.
-                controlScores: r.controlScores?.length ? r.controlScores.slice(0, 50) : undefined,
+                controlScores: r.controlScores?.length ? labelled(r.controlScores, 50) : undefined,
               })),
               caveats: [
                 "evidence_quality_score, evidence_recency_score and risk_mitigation_score are stored as 0 for every control by the current calculator and carry no signal.",
@@ -270,7 +277,9 @@ export const ANALYZERS: Record<AnalysisSectionKey, AnalyzerDefinition> = {
             null,
             2,
           )
-        : "No stored readiness scores were found for this project.";
+        : readiness.some((r) => r.failed)
+          ? "No readiness scores are available."
+          : "No stored readiness scores were found for this project.";
 
       const names = (failed: boolean) =>
         readiness
@@ -295,7 +304,7 @@ export const ANALYZERS: Record<AnalysisSectionKey, AnalyzerDefinition> = {
       const gapsBlock = evidenceGaps?.frameworkUnsupported
         ? `Evidence-gap analysis does not cover ${gapsFramework}, so none was retrieved. This is not evidence that no gaps exist.`
         : evidenceGaps?.gaps?.length
-          ? `Evidence gaps for ${gapsFramework}:\n${JSON.stringify(evidenceGaps.gaps.slice(0, 30), null, 2)}`
+          ? `Evidence gaps for ${gapsFramework}:\n${JSON.stringify(labelled(evidenceGaps.gaps, 30), null, 2)}`
           : `No evidence gaps were returned for ${gapsFramework} in this organization.`;
       const gapsNotChecked = evidenceGaps?.notChecked?.length
         ? `\nEvidence gaps were not looked up for: ${evidenceGaps.notChecked.join(", ")}. This is not evidence that no gaps exist there.`
