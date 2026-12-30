@@ -36,4 +36,25 @@ describe("DimensionBars", () => {
     expect(dimensionBarColor(75)).toBe(riskMark.high);
     expect(dimensionBarColor(76)).toBe(riskMark.critical);
   });
+
+  it("renders dimension weights and signals when provided, and respects showLegend=false", () => {
+    renderWithProviders(
+      <DimensionBars
+        showLegend={false}
+        dimensions={[
+          {
+            key: "data_sensitivity",
+            label: "Data sensitivity",
+            weight: 0.2,
+            score: 85,
+            signals: ["medical", "biometric"],
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText("Data sensitivity")).toBeInTheDocument();
+    expect(screen.getByText("20% weight")).toBeInTheDocument();
+    expect(screen.getByText("medical · biometric")).toBeInTheDocument();
+    expect(screen.queryByTestId("intake-tier-thresholds")).toBeNull();
+  });
 });
