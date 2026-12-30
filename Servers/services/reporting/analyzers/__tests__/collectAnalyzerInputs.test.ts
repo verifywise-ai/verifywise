@@ -3,6 +3,7 @@ const mockWeakest = jest.fn();
 const mockFrameworkScore = jest.fn();
 
 jest.mock("../../../../utils/readiness.utils", () => ({
+  FRAMEWORK_NAMES: { eu_ai_act: "EU AI Act", eu_ai_act_organization: "EU AI Act (organization)" },
   getControlScoresQuery: (...a: any[]) => mockControlScores(...a),
   getWeakestControlsQuery: (...a: any[]) => mockWeakest(...a),
   getFrameworkScoreByTypeQuery: (...a: any[]) => mockFrameworkScore(...a),
@@ -67,15 +68,14 @@ describe("collectAnalyzerInputs", () => {
   });
 
   it("does NOT query readiness without a projectId, and says why", async () => {
-    const out = await collectReadinessInput(0, 1, 5);
+    const out = await collectReadinessInput(0, [1], 5);
     expect(mockControlScores).not.toHaveBeenCalled();
     expect(mockWeakest).not.toHaveBeenCalled();
-    expect(out.stale).toBe(true);
-    expect(out.controlScores).toEqual([]);
+    expect(out).toEqual([]);
   });
 
   it("reads public scores only (no viewer): frameworkType first to the scoped queries, orgId first to weakest", async () => {
-    await collectReadinessInput(3, 1, 5);
+    await collectReadinessInput(3, [1], 5);
     expect(mockControlScores).toHaveBeenCalledWith("eu_ai_act", 5, 3, null);
     expect(mockFrameworkScore).toHaveBeenCalledWith("eu_ai_act", 5, 3, null);
     // 4 args, limit 100: HEAD's getWeakestControlsQuery cannot filter by
@@ -95,7 +95,7 @@ describe("collectAnalyzerInputs", () => {
       { control_id: 99, framework_type: "iso_42001" },
     ]);
 
-    const out = await collectReadinessInput(3, 1, 5);
+    const [out] = await collectReadinessInput(3, [1], 5);
 
     expect(out.weakestControls).toHaveLength(10);
     expect(out.weakestControls.every((r: any) => r.framework_type === "eu_ai_act")).toBe(true);
@@ -103,16 +103,31 @@ describe("collectAnalyzerInputs", () => {
   });
 
   it("returns an empty, non-throwing result for an unknown frameworkId", async () => {
-    const out = await collectReadinessInput(3, 99, 5);
+    const out = await collectReadinessInput(3, [99], 5);
     expect(mockControlScores).not.toHaveBeenCalled();
-    expect(out.controlScores).toEqual([]);
+    expect(out).toEqual([]);
   });
 
   it("degrades to an empty result when a readiness query throws", async () => {
     mockControlScores.mockRejectedValue(new Error("db down"));
-    const out = await collectReadinessInput(3, 1, 5);
-    expect(out.controlScores).toEqual([]);
-    expect(out.stale).toBe(true);
+    const out = await collectReadinessInput(3, [1], 5);
+    expect(out).toEqual([]);
+  });
+
+  it("reads every scored framework of the project, not only the first", async () => {
+    // Framework 3 has no readiness calculation, so it stores nothing.
+    mockControlScores.mockImplementation(async (type: string) =>
+      type === "iso_27001" ? [] : [{ control_id: 1, framework_type: type }],
+    );
+    mockFrameworkScore.mockImplementation(async (type: string) =>
+      type === "iso_27001" ? null : { avg_score: 40 },
+    );
+    const out = await collectReadinessInput(3, [2, 3, 29], 5);
+    expect(out.map((r) => r.controlScores[0].framework_type)).toEqual([
+      "iso_42001",
+      "eu_ai_act_organization",
+    ]);
+    expect(out[1].framework).toBe("EU AI Act (organization)");
   });
 
   it("harvests owner names that actually appear in the report data", () => {

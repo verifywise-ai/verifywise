@@ -3,6 +3,7 @@ const mockPriorFacts = jest.fn();
 
 jest.mock("../dataCollector", () => ({
   createDataCollector: jest.fn(),
+  createScopedDataCollector: jest.fn(),
   // facts.ts imports isoDate from this module. Dropping it from the mock makes
   // collectFacts throw, and generateReport's catch would then swallow the whole
   // analysis path — every assertion below would pass or fail for the wrong reason.
@@ -22,7 +23,9 @@ jest.mock("../../../utils/llmKey.utils", () => ({
 jest.mock("../../../utils/reportRunAnalysis.utils", () => ({
   getPriorFactsSnapshotQuery: (...a: any[]) => mockPriorFacts(...a),
 }));
+jest.mock("../reportScope", () => ({ resolveFrameworkTargets: jest.fn() }));
 jest.mock("../../../utils/readiness.utils", () => ({
+  FRAMEWORK_NAMES: {},
   getControlScoresQuery: jest.fn(),
   getWeakestControlsQuery: jest.fn(),
   getFrameworkScoreByTypeQuery: jest.fn(),
@@ -35,8 +38,10 @@ jest.mock("../../../utils/logger/fileLogger", () => ({
 
 import { generateReport } from "../index";
 import { FACTS_SCHEMA_VERSION } from "../analyzers/facts";
-import { createDataCollector } from "../dataCollector";
+import { createDataCollector, createScopedDataCollector } from "../dataCollector";
 import { generatePDF } from "../pdfGenerator";
+import { resolveFrameworkTargets } from "../reportScope";
+import { getFrameworkScoreByTypeQuery } from "../../../utils/readiness.utils";
 
 // Fresh per call: generateReport mutates reportData (branding, aiSummaries).
 // The fixed generatedAt keeps 41 and 36 out of the rendered reference date, so
@@ -105,6 +110,27 @@ describe("generateReport prior-run comparison", () => {
     });
     mockRunAnalyzers.mockResolvedValue({});
     mockPriorFacts.mockResolvedValue(null);
+  });
+
+  it("hands the gap analysis the readiness of every framework on the project", async () => {
+    (createScopedDataCollector as jest.Mock).mockReturnValue({
+      collectAllData: jest.fn().mockImplementation(() => Promise.resolve(makeReportData())),
+    });
+    (resolveFrameworkTargets as jest.Mock).mockResolvedValue(
+      [2, 3, 29].map((frameworkId) => ({ projectId: 1, frameworkId })),
+    );
+    (getFrameworkScoreByTypeQuery as jest.Mock).mockImplementation(async (type: string) =>
+      type === "iso_27001" ? null : { framework_type: type },
+    );
+
+    const aiBlocks = { ...request.aiBlocks, complianceGap: true };
+    await generateReport({ ...request, scope: "project", aiBlocks }, 3, 5);
+
+    const { readiness } = mockRunAnalyzers.mock.calls[0][0].extras;
+    expect(readiness.map((r: any) => r.frameworkScore.framework_type)).toEqual([
+      "iso_42001",
+      "eu_ai_act_organization",
+    ]);
   });
 
   it("queries the prior snapshot for the schedule, in this organization", async () => {

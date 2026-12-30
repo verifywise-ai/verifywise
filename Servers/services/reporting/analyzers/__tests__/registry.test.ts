@@ -61,12 +61,15 @@ describe("analyzer registry", () => {
       },
     };
     const extras = {
-      readiness: {
-        controlScores: [{ control_id: 1, overall_score: 25 }],
-        weakestControls: [],
-        frameworkScore: null,
-        stale: true,
-      },
+      readiness: [
+        {
+          framework: "EU AI Act",
+          controlScores: [{ control_id: 1, overall_score: 25 }],
+          weakestControls: [],
+          frameworkScore: null,
+          stale: true,
+        },
+      ],
       sectionSummaries: {
         projectRisks: "Use case risks are concentrated in one high-severity item.",
         compliance: "Compliance controls are mostly complete.",
@@ -545,14 +548,30 @@ describe("analyzer registry", () => {
       sections: {},
     };
     const prompt = ANALYZERS.complianceGap.buildUserPrompt(reportData, {
-      readiness: {
-        controlScores: [],
-        weakestControls: [{ control_id: 1, overall_score: 10 }],
-        frameworkScore: 42,
-      },
+      readiness: [
+        {
+          framework: "EU AI Act",
+          controlScores: [],
+          weakestControls: [{ control_id: 1, overall_score: 10 }],
+          frameworkScore: 42,
+        },
+      ],
     });
     expect(prompt).not.toContain("No stored readiness scores were found for this project.");
     expect(prompt).toContain("42");
+  });
+
+  it("complianceGap labels each framework's readiness scores", () => {
+    const prompt = ANALYZERS.complianceGap.buildUserPrompt(
+      { metadata: { frameworkName: "All", projectTitle: "Acme" }, sections: {} } as any,
+      {
+        readiness: [
+          { framework: "ISO 42001", frameworkScore: { avg_score: 61 } },
+          { framework: "EU AI Act (organization)", frameworkScore: { avg_score: 37 } },
+        ],
+      },
+    );
+    expect(prompt).toMatch(/"ISO 42001"[^]*61[^]*"EU AI Act \(organization\)"[^]*37/);
   });
 
   it("Fix 3 — clamps the joined section body at the prompt budget with a visible marker", () => {
@@ -597,12 +616,15 @@ describe("analyzer registry", () => {
     };
     const extras = {
       facts: "FACTS-MARKER totalRisks=41; ownerless=7",
-      readiness: {
-        controlScores: [{ control_id: 1, overall_score: 25 }],
-        weakestControls: [],
-        frameworkScore: null,
-        stale: true,
-      },
+      readiness: [
+        {
+          framework: "EU AI Act",
+          controlScores: [{ control_id: 1, overall_score: 25 }],
+          weakestControls: [],
+          frameworkScore: null,
+          stale: true,
+        },
+      ],
       sectionSummaries: {
         projectRisks: "Use case risks are concentrated in one high-severity item.",
       },

@@ -52,12 +52,14 @@ export const ANALYSIS_SECTION_KEYS: AnalysisSectionKey[] = [
  * key space, so any join silently mislabels rows.
  */
 export interface AnalyzerExtras {
-  readiness?: {
+  /** One entry per framework with stored scores; see collectReadinessInput. */
+  readiness?: Array<{
+    framework: string;
     controlScores?: any[];
     weakestControls?: any[];
     frameworkScore?: any | null;
     stale?: boolean;
-  };
+  }>;
   evidenceGaps?: {
     gaps: any[];
     /** True when the requested framework is outside what the gaps query covers. */
@@ -237,32 +239,30 @@ export const ANALYZERS: Record<AnalysisSectionKey, AnalyzerDefinition> = {
     buildSystemPrompt: () =>
       `${GROUNDING_RULES}\n\nYou are explaining and prioritising STORED readiness scores. You do not recalculate the readiness scores themselves — they are given. Summarising and comparing them arithmetically (shares, ranks, counts below a threshold) is expected.\n\nTwo hard constraints:\n- If the readiness input is empty or stale, say so plainly in scores_caveat. The absence of scores is NOT evidence of an absence of gaps, and must never be presented as such.\n- Some stored score dimensions are known to be recorded as zero for every control and carry no signal. Where a caveat notes this, do not interpret those zeros as findings or turn them into prose.\n\nEvery gap carries two further fields, and each key must be present:\n- basis: "observed" when the supplied scores state the gap directly, "inferred" when it follows from them by reasoning they do not state, "absent" when the gap is that something required is missing from the data. The label describes the CLAIM: the control you name must still appear verbatim in the supplied data whichever label you choose. Use null only when none of the three fits.\n- what_would_close_this: the specific condition under which this control would no longer be a gap. Use null only when the data gives you no concrete condition to name.`,
     buildUserPrompt: (rd, extras) => {
-      const readiness = extras.readiness;
+      const readiness = extras.readiness ?? [];
       const evidenceGaps = extras.evidenceGaps;
       const compliance = renderSections(rd.sections as any, [
         "compliance",
         "clausesAndAnnexes",
         "frameworkRequirements",
       ]);
-      const hasReadiness = !!(
-        readiness?.controlScores?.length ||
-        readiness?.weakestControls?.length ||
-        readiness?.frameworkScore
-      );
+      const hasReadiness = readiness.length > 0;
       if (!hasReadiness && !evidenceGaps?.gaps?.length && !compliance) return "";
       const scores = hasReadiness
         ? JSON.stringify(
             {
-              frameworkScore: readiness?.frameworkScore || undefined,
-              weakestControls: readiness?.weakestControls?.length
-                ? readiness.weakestControls.slice(0, 20)
-                : undefined,
-              controlScores: readiness?.controlScores?.length
-                ? readiness.controlScores.slice(0, 50)
-                : undefined,
+              // Per framework: control ids are not unique across frameworks.
+              frameworks: readiness.map((r) => ({
+                framework: r.framework,
+                frameworkScore: r.frameworkScore || undefined,
+                weakestControls: r.weakestControls?.length
+                  ? r.weakestControls.slice(0, 20)
+                  : undefined,
+                controlScores: r.controlScores?.length ? r.controlScores.slice(0, 50) : undefined,
+              })),
               caveats: [
                 "evidence_quality_score, evidence_recency_score and risk_mitigation_score are stored as 0 for every control by the current calculator and carry no signal.",
-                readiness?.stale
+                readiness.some((r) => r.stale)
                   ? "These scores may be stale — nothing recalculates them at report time."
                   : null,
               ].filter(Boolean),

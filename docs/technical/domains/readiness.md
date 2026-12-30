@@ -161,7 +161,7 @@ id; anything sent to, or readable by, several people reads public rows only.
 |---|---|
 | AI Advisor (`evaluate_evidence`, `generate_recommendations`, `detect_evidence_gaps`) | Public rows and the signed-in user's own private ones |
 | Evidence gaps (`getEvidenceGapsQuery`) | The same with a `userId`; public only without one |
-| Reports (`collectAnalyzerInputs.ts`) | Public only, even for the person who runs the report |
+| Reports on one project (`collectAnalyzerInputs.ts`) | Public only, even for the person who runs the report. Every scored framework of the project, EU AI Act (organization) included |
 | Framework gap and model deployment workflows, weekly digest, compliance drop alert | Public only |
 | AI content items (`trackAIContent`, `markReviewedQuery`) | An item takes the visibility of the result it describes, and only someone who can see it can review it |
 

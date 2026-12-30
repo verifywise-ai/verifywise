@@ -589,6 +589,8 @@ Two stages, ordering is load-bearing: Stage 1 runs `sectionSummaries` plus the r
 
 `complianceGap` receives readiness scores and evidence gaps as two independent inputs that are never joined: they disagree on framework coverage, project scoping and key space, so a join silently mislabels rows.
 
+Readiness is read for a project-scoped report only, for every scored framework in its scope (EU AI Act, EU AI Act (organization), ISO 42001), and each framework's scores are labelled. Evidence gaps cover the first framework in scope, and only EU AI Act and ISO 42001.
+
 ### Gating
 
 `ai_blocks_config` on the template/schedule row selects which blocks run (`AiBlocksConfig` in `domain.layer/interfaces/i.reportTemplate.ts`, resolved by `reportTemplateResolver.ts`). Manual runs carry no template, so `resolveBlocks` (`analyzers/collectAnalyzerInputs.ts`) maps `aiEnhanced: true` to five blocks — `sectionSummaries`, `executiveSummary`, `keyFindings`, `recommendedActions`, `riskAnalysis` — reproducing the previous `aiSummarizer` output. `complianceGap` and `vendorRisk` stay off for manual runs to avoid unbudgeted spend. `ConfigureReportWizard` now offers all seven blocks, with `complianceGap` and `vendorRisk` defaulting **off** for the same reason — each enabled block is one LLM call per run.
