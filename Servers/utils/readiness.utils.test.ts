@@ -242,7 +242,7 @@ describe("getControlEvidenceMetricsQuery", () => {
   });
 
   it("runs no query for no controls", async () => {
-    const result = await getControlEvidenceMetricsQuery([], "eu_ai_act", 1);
+    const result = await getControlEvidenceMetricsQuery([], "eu_ai_act", 1, 7);
 
     expect(result.size).toBe(0);
     expect(mockQuery).not.toHaveBeenCalled();
@@ -253,18 +253,19 @@ describe("getControlEvidenceMetricsQuery", () => {
       [{ control_id: 4, evidence_count: "2", avg_quality: "87.5", days_since_latest: 3 }],
     ]);
 
-    const result = await getControlEvidenceMetricsQuery([4, 9], "eu_ai_act", 1);
+    const result = await getControlEvidenceMetricsQuery([4, 9], "eu_ai_act", 1, 7);
 
     expect(result.get(4)).toEqual({ evidence_count: 2, avg_quality: 87.5, days_since_latest: 3 });
     expect(result.get(9)).toEqual({ evidence_count: 0, avg_quality: 0, days_since_latest: null });
     const [sql, options] = mockQuery.mock.calls[0];
     expect(sql).toContain("fel.organization_id = :organizationId");
     expect(sql).toContain("eaa.organization_id = :organizationId");
-    expect(sql).toContain("GROUP BY fel.entity_id");
+    expect(sql).toContain("GROUP BY ce.requirement_id");
     expect(options.replacements).toEqual({
       controlIds: [4, 9],
       frameworkType: "eu_ai_act",
       organizationId: 1,
+      projectId: 7,
     });
   });
 });

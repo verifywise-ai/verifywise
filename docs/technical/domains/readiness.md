@@ -1,6 +1,6 @@
 # Readiness Scoring
 
-> **Last Updated:** 2026-07-28
+> **Last Updated:** 2026-12-30
 
 Readiness answers "how close is this use case to passing an audit for this
 framework". It is computed in two layers.
@@ -20,6 +20,14 @@ never disagree:
 - **EU AI Act** — `subcontrols_eu.status = 'Done'` / total, for the `controls_eu`
   row matching this control and project framework.
 - **ISO 42001** — `annexcategories_iso.status = 'Implemented'` → 100, else 0.
+
+Evidence reaches a control through its requirements: the framework drawers link
+a file to a per-project row (`subcontrol` for the EU AI Act, `annex_category`
+for ISO 42001), and `buildControlEvidenceSql` (`evidenceAi.utils.ts`) maps that
+row to its control. A use case's score counts only files linked to that use
+case's own rows. A `control` link (an accepted AI suggestion) names the shared
+template and counts in every use case. Feedback files, EU AI Act assessment
+answers and ISO 42001 subclauses do not count.
 
 ## Control set
 

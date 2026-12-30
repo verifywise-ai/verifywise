@@ -105,6 +105,7 @@ async function calculateControlsReadiness(
     controls.map((c) => c.control_id),
     frameworkType,
     organizationId,
+    projectId,
   );
   const stored = await upsertControlScoresBulkQuery(
     frameworkType,

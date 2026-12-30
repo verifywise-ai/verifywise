@@ -2,6 +2,7 @@ import { sequelize } from "../database/db";
 import logger from "./logger/fileLogger";
 import { buildVisibilityFilter } from "./visibility.utils";
 import { getVisibleEuCategoryIdsForProjects } from "./eu.utils";
+import { buildControlEvidenceSql } from "./evidenceAi.utils";
 import { structItemInEuAiActSql, structItemInFrameworkSql } from "./euAiActStructItem.sql";
 
 /**
@@ -85,37 +86,40 @@ export interface ControlEvidenceMetrics {
 }
 
 /**
- * Evidence metrics for many controls in one grouped query: the same aggregate
- * the per-control read computed, per entity_id. A control with no links has no
- * row and gets what the per-control aggregate returned for it: 0, 0, null.
+ * Evidence metrics for many controls in one grouped query. The framework
+ * drawers link files to a requirement of the control, not to the control, so
+ * buildControlEvidenceSql maps each link to its control first. A control with
+ * no evidence has no row and gets 0, 0, null.
  */
 export async function getControlEvidenceMetricsQuery(
   controlIds: number[],
   frameworkType: string,
   organizationId: number,
+  projectId: number | null,
 ): Promise<Map<number, ControlEvidenceMetrics>> {
   const metrics = new Map<number, ControlEvidenceMetrics>();
   for (const id of controlIds) {
     metrics.set(id, { evidence_count: 0, avg_quality: 0, days_since_latest: null });
   }
-  if (controlIds.length === 0) return metrics;
+  const evidenceSql = buildControlEvidenceSql(frameworkType);
+  if (controlIds.length === 0 || !evidenceSql) return metrics;
 
   const [rows] = await sequelize.query(
-    `SELECT
-       fel.entity_id AS control_id,
-       COUNT(DISTINCT fel.file_id) AS evidence_count,
+    `WITH control_evidence AS (
+         ${evidenceSql}
+     )
+     SELECT
+       ce.requirement_id AS control_id,
+       COUNT(DISTINCT ce.file_id) AS evidence_count,
        COALESCE(AVG(CASE eaa.overall_quality_grade
          WHEN 'A' THEN 95 WHEN 'B' THEN 80 WHEN 'C' THEN 65
          WHEN 'D' THEN 45 WHEN 'F' THEN 20 END), 0) AS avg_quality,
        EXTRACT(DAY FROM NOW() - MAX(eaa.analyzed_at))::INT AS days_since_latest
-     FROM file_entity_links fel
+     FROM control_evidence ce
      LEFT JOIN evidence_ai_analysis eaa
-       ON eaa.file_id = fel.file_id AND eaa.organization_id = :organizationId
-     WHERE fel.entity_id IN (:controlIds)
-       AND fel.framework_type = :frameworkType
-       AND fel.organization_id = :organizationId
-     GROUP BY fel.entity_id`,
-    { replacements: { controlIds, frameworkType, organizationId } },
+       ON eaa.file_id = ce.file_id AND eaa.organization_id = :organizationId
+     GROUP BY ce.requirement_id`,
+    { replacements: { controlIds, frameworkType, organizationId, projectId } },
   );
   for (const row of rows as any[]) {
     metrics.set(Number(row.control_id), {

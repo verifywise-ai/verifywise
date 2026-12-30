@@ -1,0 +1,197 @@
+// Integration suites share one Postgres instance; see framework-gap-workflow.
+jest.setTimeout(60000);
+
+/**
+ * Which evidence counts toward a control's readiness score. The framework
+ * drawers link files to per-project rows (a subcontrols_eu or
+ * annexcategories_iso id), accepted AI suggestions to the control template, so
+ * only real rows show whether a link reaches the right control.
+ */
+import { sequelize } from "../../database/db";
+import { getControlEvidenceMetricsQuery } from "../../utils/readiness.utils";
+import {
+  createTestFile,
+  createTestFileEntityLink,
+  createTestProject,
+  createTestProjectFramework,
+} from "../factories";
+import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
+
+const NO_EVIDENCE = { evidence_count: 0, avg_quality: 0, days_since_latest: null };
+const EU_AI_ACT = 1;
+const ISO_42001 = 2;
+
+const insertId = async (sql: string, replacements: Record<string, unknown>): Promise<number> => {
+  const [rows] = await sequelize.query(`${sql} RETURNING id`, { replacements });
+  return (rows as { id: number }[])[0].id;
+};
+
+/** The first two templates of a struct table. */
+const templates = async (table: string, where = "TRUE"): Promise<number[]> => {
+  const [rows] = await sequelize.query(
+    `SELECT id FROM ${table} WHERE ${where} ORDER BY id LIMIT 2`,
+  );
+  return (rows as { id: number }[]).map((r) => r.id);
+};
+
+describe("getControlEvidenceMetricsQuery", () => {
+  let orgId: number;
+  let userId: number;
+
+  // evidence_ai_analysis has no foreign key to files, so cleanup leaves it.
+  const clean = async () => {
+    await sequelize.query(`TRUNCATE TABLE evidence_ai_analysis`);
+    await cleanupDatabase();
+  };
+
+  beforeEach(async () => {
+    await clean();
+    orgId = await createTestOrganization("Readiness org");
+    userId = await createTestUser(orgId, 1, `readiness-${Date.now()}@test.com`, "Password123!");
+  });
+
+  afterAll(async () => {
+    await clean();
+    await sequelize.close();
+  });
+
+  const useCase = async (frameworkId: number) => {
+    const projectId = await createTestProject(orgId, userId);
+    const pfId = await createTestProjectFramework(orgId, projectId, frameworkId);
+    return { projectId, pfId };
+  };
+
+  /** A requirement row of a control in a use case, with an id no control template has. */
+  const subcontrol = async (pfId: number, controlMetaId: number, id?: number) => {
+    const controlId = await insertId(
+      `INSERT INTO controls_eu (organization_id, control_meta_id, status, projects_frameworks_id)
+       VALUES (:orgId, :controlMetaId, 'Waiting', :pfId)`,
+      { orgId, controlMetaId, pfId },
+    );
+    return insertId(
+      `INSERT INTO subcontrols_eu (id, organization_id, control_id, subcontrol_meta_id, status)
+       SELECT COALESCE(:id::int, 100000 + :controlId), :orgId, :controlId, MIN(id), 'Waiting'
+         FROM subcontrols_struct_eu WHERE control_id = :controlMetaId`,
+      { id: id ?? null, orgId, controlId, controlMetaId },
+    );
+  };
+
+  /** A new file analyzed as grade B, linked to a row. */
+  const evidence = async (
+    framework_type: string,
+    entity_type: string,
+    entity_id: number,
+    linkType = "evidence",
+  ) => {
+    const file_id = await createTestFile(orgId, userId);
+    const linkId = await createTestFileEntityLink(orgId, {
+      file_id,
+      framework_type,
+      entity_type,
+      entity_id,
+    });
+    await sequelize.query(`UPDATE file_entity_links SET link_type = :linkType WHERE id = :linkId`, {
+      replacements: { linkType, linkId },
+    });
+    await sequelize.query(
+      `INSERT INTO evidence_ai_analysis (file_id, organization_id, overall_quality_grade, analyzed_at)
+       VALUES (:file_id, :orgId, 'B', NOW())`,
+      { replacements: { file_id, orgId } },
+    );
+    return file_id;
+  };
+
+  const euControls = () => templates("controls_struct_eu", "moved_to_framework_id IS NULL");
+
+  it("counts a file attached to a requirement for the requirement's control", async () => {
+    const [control, other] = await euControls();
+    const { projectId, pfId } = await useCase(EU_AI_ACT);
+    await evidence("eu_ai_act", "subcontrol", await subcontrol(pfId, control));
+
+    const metrics = await getControlEvidenceMetricsQuery(
+      [control, other],
+      "eu_ai_act",
+      orgId,
+      projectId,
+    );
+
+    expect(metrics.get(control)).toEqual({
+      evidence_count: 1,
+      avg_quality: 80,
+      days_since_latest: 0,
+    });
+    expect(metrics.get(other)).toEqual(NO_EVIDENCE);
+  });
+
+  it("does not credit the control whose id a requirement or answer happens to have", async () => {
+    const [control, other] = await euControls();
+    const { projectId, pfId } = await useCase(EU_AI_ACT);
+    await evidence("eu_ai_act", "subcontrol", await subcontrol(pfId, control, other));
+    await evidence("eu_ai_act", "assessment", other);
+
+    const metrics = await getControlEvidenceMetricsQuery(
+      [control, other],
+      "eu_ai_act",
+      orgId,
+      projectId,
+    );
+
+    expect(metrics.get(control)?.evidence_count).toBe(1);
+    expect(metrics.get(other)).toEqual(NO_EVIDENCE);
+  });
+
+  it("keeps one use case's requirement evidence out of another's score", async () => {
+    const [control] = await euControls();
+    const withEvidence = await useCase(EU_AI_ACT);
+    const without = await useCase(EU_AI_ACT);
+    await evidence("eu_ai_act", "subcontrol", await subcontrol(withEvidence.pfId, control));
+    await subcontrol(without.pfId, control);
+    const count = async (projectId: number | null) =>
+      (await getControlEvidenceMetricsQuery([control], "eu_ai_act", orgId, projectId)).get(control)
+        ?.evidence_count;
+
+    expect(await count(withEvidence.projectId)).toBe(1);
+    expect(await count(without.projectId)).toBe(0);
+    // Organization-wide counts every use case.
+    expect(await count(null)).toBe(1);
+  });
+
+  it("counts accepted AI suggestions, a file linked both ways once, and no feedback files", async () => {
+    const [control] = await euControls();
+    const { projectId, pfId } = await useCase(EU_AI_ACT);
+    const requirement = await subcontrol(pfId, control);
+    const file_id = await evidence("eu_ai_act", "control", control);
+    await createTestFileEntityLink(orgId, {
+      file_id,
+      framework_type: "eu_ai_act",
+      entity_type: "subcontrol",
+      entity_id: requirement,
+    });
+    await evidence("eu_ai_act", "subcontrol", requirement, "feedback");
+
+    const metrics = await getControlEvidenceMetricsQuery([control], "eu_ai_act", orgId, projectId);
+
+    expect(metrics.get(control)?.evidence_count).toBe(1);
+  });
+
+  it("counts a file attached to an ISO 42001 annex category for its template", async () => {
+    const [category, other] = await templates("annexcategories_struct_iso");
+    const { projectId, pfId } = await useCase(ISO_42001);
+    const rowId = await insertId(
+      `INSERT INTO annexcategories_iso (id, organization_id, annexcategory_meta_id, projects_frameworks_id, status)
+       VALUES (:other, :orgId, :category, :pfId, 'Not started')`,
+      { other, orgId, category, pfId },
+    );
+    await evidence("iso_42001", "annex_category", rowId);
+
+    const metrics = await getControlEvidenceMetricsQuery(
+      [category, other],
+      "iso_42001",
+      orgId,
+      projectId,
+    );
+
+    expect(metrics.get(category)?.evidence_count).toBe(1);
+    expect(metrics.get(other)).toEqual(NO_EVIDENCE);
+  });
+});
