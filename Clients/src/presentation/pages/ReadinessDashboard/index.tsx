@@ -403,8 +403,8 @@ export default function ReadinessDashboard({
 
       {showReportNote && (
         <Typography sx={{ fontSize: 13, color: textColors.secondary, mb: "16px" }}>
-          Reports leave out private results. To include readiness in a report, select Public and
-          calculate again. Everyone in your organization can then see the result.
+          Reports use public results only. Your private result stays out of them unless you select
+          Public and calculate again, which shares it with everyone in your organization.
         </Typography>
       )}
 

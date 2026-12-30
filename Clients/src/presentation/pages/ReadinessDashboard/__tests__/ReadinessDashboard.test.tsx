@@ -205,7 +205,7 @@ describe("ReadinessDashboard", () => {
   });
 
   describe("note that reports leave out private results", () => {
-    const note = /Reports leave out private results/;
+    const note = /Reports use public results only/;
     const show = (visibility: string, frameworkType: string, projectId?: number) => {
       mockScores.mockReturnValue({
         data: [{ id: 7, framework_type: frameworkType, created_by: 1, avg_score: 50, visibility }],

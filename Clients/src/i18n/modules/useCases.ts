@@ -791,8 +791,8 @@ export const de: Record<string, string> = {
     "{count} Risiken sind nur mit diesem Anwendungsfall verknüpft. Nach dem Löschen können alle in der Organisation sie sehen.",
   "Delete this calculation": "Diese Berechnung löschen",
   "Delete this calculation?": "Diese Berechnung löschen?",
-  "Reports leave out private results. To include readiness in a report, select Public and calculate again. Everyone in your organization can then see the result.":
-    "Berichte enthalten keine privaten Ergebnisse. Um die Bereitschaft in einen Bericht aufzunehmen, wählen Sie „Öffentlich“ und berechnen Sie erneut. Danach kann jeder in Ihrer Organisation das Ergebnis sehen.",
+  "Reports use public results only. Your private result stays out of them unless you select Public and calculate again, which shares it with everyone in your organization.":
+    "Berichte verwenden nur öffentliche Ergebnisse. Ihr privates Ergebnis erscheint dort nur, wenn Sie „Öffentlich“ wählen und erneut berechnen. Damit teilen Sie es mit allen in Ihrer Organisation.",
   "Only you can see this calculation": "Nur Sie sehen diese Berechnung",
   "Could not delete the calculation": "Die Berechnung konnte nicht gelöscht werden",
   "Public results and your private ones": "Öffentliche Ergebnisse und Ihre privaten",
@@ -1634,8 +1634,8 @@ export const fr: Record<string, string> = {
     "{count} risques sont liés uniquement à ce cas d'usage. Après la suppression, tous les membres de l'organisation pourront les voir.",
   "Delete this calculation": "Supprimer ce calcul",
   "Delete this calculation?": "Supprimer ce calcul ?",
-  "Reports leave out private results. To include readiness in a report, select Public and calculate again. Everyone in your organization can then see the result.":
-    "Les rapports n'incluent pas les résultats privés. Pour inclure la préparation dans un rapport, sélectionnez Public et relancez le calcul. Toute votre organisation pourra alors voir le résultat.",
+  "Reports use public results only. Your private result stays out of them unless you select Public and calculate again, which shares it with everyone in your organization.":
+    "Les rapports n'utilisent que les résultats publics. Votre résultat privé n'y figure que si vous sélectionnez Public et relancez le calcul, ce qui le partage avec toute votre organisation.",
   "Only you can see this calculation": "Vous seul voyez ce calcul",
   "Could not delete the calculation": "Impossible de supprimer le calcul",
   "Public results and your private ones": "Résultats publics et vos résultats privés",
@@ -2470,8 +2470,8 @@ export const es: Record<string, string> = {
     "{count} riesgos están vinculados solo a este caso de uso. Después de eliminarlo, todos en la organización podrán verlos.",
   "Delete this calculation": "Eliminar este cálculo",
   "Delete this calculation?": "¿Eliminar este cálculo?",
-  "Reports leave out private results. To include readiness in a report, select Public and calculate again. Everyone in your organization can then see the result.":
-    "Los informes no incluyen los resultados privados. Para incluir la preparación en un informe, seleccione Público y vuelva a calcular. Toda su organización podrá ver entonces el resultado.",
+  "Reports use public results only. Your private result stays out of them unless you select Public and calculate again, which shares it with everyone in your organization.":
+    "Los informes solo usan resultados públicos. Su resultado privado no aparece en ellos salvo que seleccione Público y vuelva a calcular, lo que lo comparte con toda su organización.",
   "Only you can see this calculation": "Solo usted ve este cálculo",
   "Could not delete the calculation": "No se pudo eliminar el cálculo",
   "Public results and your private ones": "Resultados públicos y sus resultados privados",
