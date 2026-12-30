@@ -29,7 +29,7 @@ import {
   sortFields,
 } from "../../../application/utils/intakeFormLogic";
 import { useIntakeLiveChecks } from "../../../application/hooks/useIntakeLiveChecks";
-import { getLanguage } from "../../../i18n/domTranslator";
+import { getLanguage } from "../../../i18n/bridge";
 import type { PrefillSubmitEntry, PrefillSuggestion } from "../../../domain/types/intakeLiveChecks";
 import { MathCaptcha } from "./MathCaptcha";
 import EuAiActQuestionnaire from "../../components/EuAiActQuestionnaire";

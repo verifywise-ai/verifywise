@@ -119,6 +119,9 @@ ROOT=$(request "$WEB" http://localhost/)
 check "/ is served by the frontend itself" "200 false" \
   "${ROOT%% *} $([[ "$ROOT" == *"backend GET"* ]] && echo true || echo false)"
 
+check "a missing translation file is a 404, not the page" "404" \
+  "$(docker exec "$WEB" curl -s -o /dev/null -w '%{http_code}' http://localhost/locales/de/no-such-file.json)"
+
 # The page Microsoft returns to carries one-time sign-in values in its query:
 # they must not reach the access log, neither on this request's own line nor as
 # the Referer of the page's next requests.
@@ -129,7 +132,16 @@ CALLBACK_HEADERS=$(docker exec "$WEB" curl -s -o /dev/null -D - "http://localhos
 check "its Referer is the origin only" "Referrer-Policy: strict-origin" \
   "$(grep -i '^referrer-policy:' <<<"$CALLBACK_HEADERS")"
 check "it keeps the other security headers" 3 \
-  "$(grep -ciE '^(x-content-type-options|x-frame-options|content-security-policy-report-only):' <<<"$CALLBACK_HEADERS")"
+  "$(grep -ciE '^(x-content-type-options|x-frame-options|content-security-policy):' <<<"$CALLBACK_HEADERS")"
+check "CSP is enforced, not Report-Only" "0" \
+  "$(grep -ci '^content-security-policy-report-only:' <<<"$CALLBACK_HEADERS" || true)"
+check "CSP blocks inline scripts and allows blob PDF frames" "true" \
+  "$([[ "$CALLBACK_HEADERS" == *"script-src 'self';"* && "$CALLBACK_HEADERS" != *"script-src 'self' 'unsafe-inline'"* && "$CALLBACK_HEADERS" == *"frame-src 'self' blob:"* ]] && echo true || echo false)"
+check "CSP lets the browser call only the default origins" \
+  "connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:*" \
+  "$(grep -o 'connect-src [^;]*' <<<"$CALLBACK_HEADERS")"
+check "CSP allows blob images (logos, profile photos)" "true" \
+  "$([[ "$CALLBACK_HEADERS" =~ img-src\ [^\;]*blob: ]] && echo true || echo false)"
 check "other pages keep the default Referrer-Policy" "Referrer-Policy: strict-origin-when-cross-origin" \
   "$(docker exec "$WEB" curl -s -o /dev/null -D - http://localhost/extensions | tr -d '\r' | grep -i '^referrer-policy:')"
 check "its query is not in the log" 0 "$(docker logs "$WEB" 2>&1 | grep -c vw-secret-code || true)"
@@ -159,6 +171,19 @@ for bad in http://backend:3000/api http://backend: backend:3000 'http://backend:
   check "VW_BACKEND_URL=$bad stops the container at startup" "false 1" \
     "$(docker inspect -f '{{.State.Running}} {{.State.ExitCode}}' "$name")"
 done
+
+start_web "$PREFIX-web-csp" -e VW_CSP_CONNECT_SRC="http://192.168.1.10:3000 http://api.example:3000"
+check "VW_CSP_CONNECT_SRC adds origins to connect-src" \
+  "connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:* http://192.168.1.10:3000 http://api.example:3000" \
+  "$(docker exec "$PREFIX-web-csp" curl -s -o /dev/null -D - http://localhost/ | grep -o 'connect-src [^;]*')"
+docker run -d --name "$PREFIX-web-csp-bad" --network "$NET" \
+  -e VW_CSP_CONNECT_SRC="http://api.example;script-src" "$IMAGE" >/dev/null
+for _ in $(seq 1 15); do
+  [ "$(docker inspect -f '{{.State.Running}}' "$PREFIX-web-csp-bad")" = "false" ] && break
+  sleep 1
+done
+check "a VW_CSP_CONNECT_SRC that is not an origin stops the container" "false 1" \
+  "$(docker inspect -f '{{.State.Running}} {{.State.ExitCode}}' "$PREFIX-web-csp-bad")"
 
 UNAVAILABLE='503 {"detail":"VerifyWise is unavailable, please retry shortly"}'
 API_UNAVAILABLE='503 {"message":"VerifyWise is unavailable, please retry shortly"}'

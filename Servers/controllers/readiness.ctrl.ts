@@ -9,8 +9,10 @@ import {
   blendFrameworkScore,
 } from "../advisor/scoring/readinessCalculator";
 import {
+  EU_READINESS_FRAMEWORK_IDS,
   getControlEvidenceMetricsQuery,
   upsertControlScoresBulkQuery,
+  ApplicableControl,
   ControlEvidenceMetrics,
   ControlScoreRow,
   upsertFrameworkScoreQuery,
@@ -58,7 +60,7 @@ async function resolveVisibility(
 }
 
 /** Weighted score and recommendations of one control, from its metrics. */
-function scoreControl(
+export function scoreControl(
   controlId: number,
   requirementsScore: number,
   ev: ControlEvidenceMetrics,
@@ -75,10 +77,17 @@ function scoreControl(
     recommendations.push("Complete the remaining requirements for this control");
   if (result.evidence_count_score < 30)
     recommendations.push("Upload evidence documents for this control");
-  if (result.evidence_quality_score < 50)
-    recommendations.push("Improve quality of linked evidence");
-  if (result.evidence_recency_score < 40)
-    recommendations.push("Update outdated evidence with recent documents");
+  if (ev.days_since_latest === null) {
+    // Quality and age come from the file analyses. With none this score may
+    // read (not analyzed, or a private analysis) neither is known to be bad.
+    if (ev.evidence_count > 0)
+      recommendations.push("Linked evidence has no analysis that counts toward this score");
+  } else {
+    if (result.evidence_quality_score < 50)
+      recommendations.push("Improve quality of linked evidence");
+    if (result.evidence_recency_score < 40)
+      recommendations.push("Update outdated evidence with recent documents");
+  }
 
   return {
     control_id: controlId,
@@ -94,18 +103,17 @@ function scoreControl(
  * one batched upsert. Returns the stored scores in the order of `controls`.
  */
 async function calculateControlsReadiness(
-  controls: Array<{ control_id: number; requirements_score: number }>,
+  controls: ApplicableControl[],
   frameworkType: string,
   organizationId: number,
   projectId: number | null,
   createdBy: number | null,
   visibility: string,
 ): Promise<Array<{ control_id: number; overall_score: number; readiness_level: any }>> {
-  const evidence = await getControlEvidenceMetricsQuery(
-    controls.map((c) => c.control_id),
-    frameworkType,
-    organizationId,
-  );
+  const evidence = await getControlEvidenceMetricsQuery(controls, frameworkType, organizationId, {
+    userId: createdBy,
+    visibility,
+  });
   const stored = await upsertControlScoresBulkQuery(
     frameworkType,
     organizationId,
@@ -137,7 +145,7 @@ export async function calculateAll(req: Request, res: Response) {
     const projectId = req.body.project_id ? Number(req.body.project_id) : null;
     const requested = requestedVisibility(req.body.visibility);
     const userId = req.userId ? Number(req.userId) : null;
-    const frameworkTypes = ["eu_ai_act", "iso_42001"];
+    const frameworkTypes = ["eu_ai_act", "eu_ai_act_organization", "iso_42001"];
     const results: any[] = [];
 
     for (const fw of frameworkTypes) {
@@ -174,8 +182,11 @@ export async function calculateAll(req: Request, res: Response) {
       );
 
       const agg = aggregateFrameworkScores(controlScores, fw);
+      const euFrameworkId = EU_READINESS_FRAMEWORK_IDS[fw];
       const assessmentScore =
-        fw === "eu_ai_act" ? await getAssessmentCompletionQuery(organizationId, projectId) : null;
+        euFrameworkId !== undefined
+          ? await getAssessmentCompletionQuery(organizationId, projectId, euFrameworkId)
+          : null;
       const blendedScore = blendFrameworkScore(agg.avg_score, assessmentScore);
 
       const fwScore = await upsertFrameworkScoreQuery(fw, organizationId, {
@@ -214,6 +225,7 @@ export async function calculateAll(req: Request, res: Response) {
             modelProvider: "verifywise",
             toolName: "readiness-calculation",
             promptSummary: `Readiness calculated for ${fw}: ${blendedScore}/100 (${agg.total_controls} controls)`,
+            visibility,
           },
           userId,
         ).catch(() => {});
@@ -282,9 +294,10 @@ export async function calculateForFramework(req: Request, res: Response) {
     );
 
     const agg = aggregateFrameworkScores(controlScores, frameworkType);
+    const euFrameworkId = EU_READINESS_FRAMEWORK_IDS[frameworkType];
     const assessmentScore =
-      frameworkType === "eu_ai_act"
-        ? await getAssessmentCompletionQuery(organizationId, projectId)
+      euFrameworkId !== undefined
+        ? await getAssessmentCompletionQuery(organizationId, projectId, euFrameworkId)
         : null;
     const blendedScore = blendFrameworkScore(agg.avg_score, assessmentScore);
 
@@ -323,6 +336,7 @@ export async function calculateForFramework(req: Request, res: Response) {
           modelProvider: "verifywise",
           toolName: "readiness-calculation",
           promptSummary: `Readiness calculated for ${frameworkType}: ${blendedScore}/100 (${agg.total_controls} controls)`,
+          visibility,
         },
         userId,
       ).catch(() => {});

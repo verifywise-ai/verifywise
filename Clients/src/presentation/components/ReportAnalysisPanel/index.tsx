@@ -255,7 +255,12 @@ function sectionBody(sectionKey: string, payload: AnalysisPayload): ReactNode {
           {p.narrative && <Prose text={p.narrative} />}
           {p.scores_caveat && <WarningNotice icon={Info} text={p.scores_caveat} />}
           {gaps.map((g, i) => (
-            <ListItem key={i} primary={g.control} chipLabel={g.priority} secondary={g.gap} />
+            <ListItem
+              key={i}
+              primary={g.framework ? `${g.control} (${g.framework})` : g.control}
+              chipLabel={g.priority}
+              secondary={g.gap}
+            />
           ))}
         </Stack>
       );

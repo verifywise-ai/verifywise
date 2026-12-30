@@ -305,7 +305,10 @@ describe("DOCX Generator", () => {
     ];
     const complianceGap: AISummaries["complianceGap"] = {
       narrative: "Two clauses lack evidence.",
-      gaps: [{ control: "Clause 6.1", gap: "No documented risk criteria", priority: "high" }],
+      gaps: [
+        { control: "Clause 6.1", gap: "No documented risk criteria", priority: "high" },
+        { control: "12", framework: "ISO 42001", gap: "No owner is recorded", priority: "high" },
+      ],
       scores_caveat: "Scores reflect stored readiness only.",
     };
     const vendorRisk: AISummaries["vendorRisk"] = {
@@ -357,6 +360,7 @@ describe("DOCX Generator", () => {
       expect(text).toContain("Scores reflect stored readiness only.");
       expect(text).toContain("Prioritised gaps");
       expect(text).toContain("Clause 6.1: ");
+      expect(text).toContain("12 (ISO 42001): ");
       expect(text).toContain("No documented risk criteria (high)");
       expect(text).toContain("1. Compliance gap analysis");
       expect(text).not.toContain("Recommended actions");
@@ -747,7 +751,10 @@ describe("DOCX Generator", () => {
       });
       const xml = await docxXml(result.content);
       const run = xml.match(/<w:r>(?:(?!<\/w:r>).)*line1(?:(?!<\/w:r>).)*<\/w:r>/s)?.[0] ?? "";
-      expect(run).toContain("line1\r\nline2\nline3");
+      // docx 9.21 serializes line breaks as OOXML <w:br/> elements.
+      expect(run).toContain(
+        '>line1</w:t><w:br/><w:t xml:space="preserve">line2</w:t><w:br/><w:t xml:space="preserve">line3</w:t>',
+      );
       expect(run).toContain('<w:sz w:val="20"/>');
       expect(run).not.toContain('<w:sz w:val="16"/>');
       expect(run).not.toContain("595959");

@@ -273,6 +273,7 @@ export interface ComplianceGapPayload {
   narrative: string;
   gaps: Array<{
     control: string;
+    framework?: string | null;
     gap: string;
     priority: AnalysisSeverity;
     basis?: AnalysisBasis | null;

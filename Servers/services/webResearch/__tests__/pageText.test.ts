@@ -886,15 +886,16 @@ describe("extractPageText on hostile input", () => {
   });
 
   it("still reads a deeply nested page that is not hostile", () => {
-    const html = "<span>".repeat(2000) + "deep text" + "</span>".repeat(2000);
+    const html = "<span>".repeat(500) + "deep text" + "</span>".repeat(500);
     expect(extractPageText(html, BASE).text).toBe("deep text");
   });
 
   it("gives no text for a page that nests too deep, but still its title and links", () => {
     const head = '<head><title>Deep</title></head><nav><a href="/x">x</a></nav>';
-    const reads = extractPageText(head + spans(5_000) + "deep text", BASE);
+    // sanitize-html 2.19 stops parsing once 1,000 elements are open.
+    const reads = extractPageText(head + spans(500) + "deep text", BASE);
     expect(reads.text).toBe("deep text");
-    const gives = extractPageText(head + spans(8_000) + "deep text", BASE);
+    const gives = extractPageText(head + spans(1_200) + "deep text", BASE);
     expect(gives).toEqual({
       title: "Deep",
       text: "",

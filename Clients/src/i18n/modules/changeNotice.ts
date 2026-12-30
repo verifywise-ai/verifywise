@@ -1,5 +1,5 @@
 // Change notice cards (registry copy and card chrome) for de, fr and es.
-// English is the key. Spread into ../translations.ts.
+// English is the key. Run `npm run i18n:build` after a change.
 
 export const de: Record<string, string> = {
   // Card chrome

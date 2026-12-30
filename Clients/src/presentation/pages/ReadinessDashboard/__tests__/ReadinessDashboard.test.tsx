@@ -42,7 +42,11 @@ vi.mock("../../../components/WeakControlsList", () => ({
 }));
 
 vi.mock("../../../components/VisibilityToggle", () => ({
-  VisibilityChips: () => <div data-testid="visibility-chips" />,
+  VisibilityChips: ({ onChange }: { onChange: (value: string) => void }) => (
+    <div data-testid="visibility-chips">
+      <button onClick={() => onChange("private")}>choose private</button>
+    </div>
+  ),
 }));
 
 import ReadinessDashboard from "../index";
@@ -161,9 +165,10 @@ describe("ReadinessDashboard", () => {
   it("renders framework tabs", () => {
     renderWithProviders(<ReadinessDashboard />);
     const tabs = screen.getAllByRole("tab");
-    expect(tabs).toHaveLength(2);
+    expect(tabs).toHaveLength(3);
     expect(tabs[0]).toHaveTextContent("EU AI Act");
-    expect(tabs[1]).toHaveTextContent("ISO 42001");
+    expect(tabs[1]).toHaveTextContent("EU AI Act (organization)");
+    expect(tabs[2]).toHaveTextContent("ISO 42001");
   });
 
   it("renders heatmap, trend, and weak controls components", () => {
@@ -197,6 +202,41 @@ describe("ReadinessDashboard", () => {
     renderWithProviders(<ReadinessDashboard />);
     expect(screen.getByText("Calculating...")).toBeInTheDocument();
     expect(screen.queryByText("Calculate readiness")).not.toBeInTheDocument();
+  });
+
+  describe("note that reports leave out private results", () => {
+    const note = /Reports use public results only/;
+    const show = (visibility: string, frameworkType: string, projectId?: number) => {
+      mockScores.mockReturnValue({
+        data: [{ id: 7, framework_type: frameworkType, created_by: 1, avg_score: 50, visibility }],
+        isLoading: false,
+      });
+      renderWithProviders(
+        <ReadinessDashboard projectId={projectId} frameworkType={frameworkType} />,
+      );
+    };
+
+    it("shows with a private result", () => {
+      show("private", "eu_ai_act", 1);
+      expect(screen.getByText(note)).toBeInTheDocument();
+    });
+
+    it("shows for a public result only once Private is selected", async () => {
+      show("public", "eu_ai_act", 1);
+      expect(screen.queryByText(note)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByText("choose private"));
+      expect(screen.getByText(note)).toBeInTheDocument();
+    });
+
+    it("shows for EU AI Act (organization)", () => {
+      show("private", "eu_ai_act_organization", 1);
+      expect(screen.getByText(note)).toBeInTheDocument();
+    });
+
+    it("stays hidden for an organization-wide result", () => {
+      show("private", "eu_ai_act");
+      expect(screen.queryByText(note)).not.toBeInTheDocument();
+    });
   });
 
   describe("deleting a calculation", () => {
@@ -321,5 +361,36 @@ describe("ReadinessDashboard", () => {
     renderWithProviders(<ReadinessDashboard />);
 
     expect(screen.getByRole("button", { name: /Calculate readiness/ })).toBeDisabled();
+  });
+
+  it("renders EU AI Act (organization) when scoped to eu_ai_act_organization", () => {
+    mockScores.mockReturnValue({
+      data: [
+        {
+          id: 99,
+          framework_type: "eu_ai_act_organization",
+          total_controls: 16,
+          avg_score: 74,
+          controls_avg_score: 72,
+          assessment_score: 80,
+          ready_count: 8,
+          needs_work_count: 4,
+          at_risk_count: 2,
+          not_started_count: 2,
+          calculated_at: "2026-12-30T00:00:00Z",
+          visibility: "public",
+          created_by: 1,
+        },
+      ],
+      isLoading: false,
+    });
+    renderWithProviders(
+      <ReadinessDashboard projectId={50} frameworkType="eu_ai_act_organization" />,
+    );
+    expect(screen.getByText("EU AI Act (organization)")).toBeInTheDocument();
+    expect(mockControlScores).toHaveBeenCalledWith("eu_ai_act_organization", {
+      projectId: 50,
+      visibility: undefined,
+    });
   });
 });

@@ -1690,7 +1690,7 @@ the last page with rows when the list shrinks.
 | `application/utils/vendorResearchAlerts.ts` | The messages for a start, shared by the findings section and the row button |
 | `application/utils/vendorResearchPreview.ts` | `defaultActionOwner` (the owner a preview starts on) and `toAcceptBody` (the accept request for what the vendor risk form saved) |
 
-Strings are translated by the DOM translator from `i18n/translations.ts` (de, fr and es). The stored phrases of a run are English and the client maps them. The only server messages the research feature adds are the seven 400 sentences of the accept edits ("The risk description must be 1 to 500 characters", "Invalid likelihood", ...), which are in `Servers/locales/{en,de,fr}.json`; the form checks the same limits before it saves, so a person meets them only through a client that bypasses it.
+Strings are translated by the DOM translator from `i18n/modules/vendors.ts` (de, fr and es). The stored phrases of a run are English and the client maps them. The only server messages the research feature adds are the seven 400 sentences of the accept edits ("The risk description must be 1 to 500 characters", "Invalid likelihood", ...), which are in `Servers/locales/{en,de,fr}.json`; the form checks the same limits before it saves, so a person meets them only through a client that bypasses it.
 
 ## Automation Triggers
 

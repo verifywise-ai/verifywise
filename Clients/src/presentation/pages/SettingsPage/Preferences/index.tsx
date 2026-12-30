@@ -11,8 +11,8 @@ import { updateCurrentUserPreferences } from "../../../../application/repository
 import Select from "../../../components/Inputs/Select";
 import Toggle from "../../../components/Inputs/Toggle";
 import { brand, text, radiusPx } from "../../../themes/palette";
-import { setLanguage, getLanguage } from "../../../../i18n/domTranslator";
-import type { Lang } from "../../../../i18n/translations";
+import { setLanguage, getLanguage } from "../../../../i18n/bridge";
+import type { Lang } from "../../../../i18n/types";
 import { textStyles } from "../../../themes/typography";
 import { getUiStyle, setUiStyle, type UiStyle } from "../../../themes/uiStyle";
 import SettingsCard, {

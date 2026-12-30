@@ -47,6 +47,7 @@ const VISIBILITY_HINTS = {
 
 const FRAMEWORK_TABS = [
   { value: "eu_ai_act", label: "EU AI Act" },
+  { value: "eu_ai_act_organization", label: "EU AI Act (organization)" },
   { value: "iso_42001", label: "ISO 42001" },
 ];
 
@@ -115,6 +116,7 @@ function classifyLevel(score: number): ReadinessLevel {
 function formatFrameworkName(type: string): string {
   const names: Record<string, string> = {
     eu_ai_act: "EU AI Act",
+    eu_ai_act_organization: "EU AI Act (organization)",
     iso_42001: "ISO 42001",
     iso_27001: "ISO 27001",
     nist_ai_rmf: "NIST AI RMF",
@@ -209,6 +211,12 @@ export default function ReadinessDashboard({
       : scores;
     return latestPerFramework(scoped, userId);
   }, [scores, frameworkType, userId]);
+
+  // Reports read a project's public calculations (collectReadinessInput on the
+  // server); organization-wide ones are never in one.
+  const showReportNote =
+    projectId !== undefined &&
+    (visFilter === "private" || visibleScores.some((fw: any) => fw.visibility === "private"));
 
   const handleCalculate = () => {
     // "All" names no visibility: an existing calculation keeps its own, a new
@@ -389,6 +397,13 @@ export default function ReadinessDashboard({
           />
         </Stack>
       </Stack>
+
+      {showReportNote && (
+        <Typography sx={{ fontSize: 13, color: textColors.secondary, mb: "16px" }}>
+          Reports use public results only. Your private result stays out of them unless you select
+          Public and calculate again, which shares it with everyone in your organization.
+        </Typography>
+      )}
 
       {!isScoped && summaryCards}
 

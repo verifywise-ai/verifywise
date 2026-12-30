@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import { LANGS, resetAudit, setLanguage, tr } from "../../../../../test/i18nHelpers";
-import { translations } from "../../../../../i18n/translations";
+import { translations } from "../../../../../test/i18nDictionaries";
 import { LLMKeysModel } from "../../../../../domain/models/Common/llmKeys/llmKeys.model";
 import { deferred, refusal } from "./fixtures";
 

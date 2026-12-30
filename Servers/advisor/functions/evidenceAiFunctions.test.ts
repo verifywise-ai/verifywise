@@ -76,9 +76,9 @@ describe("detect_evidence_gaps (#4912)", () => {
       },
     ]);
 
-    const result = await detectEvidenceGaps({ framework_type: "iso_42001", project_id: 9 }, 1);
+    const result = await detectEvidenceGaps({ framework_type: "iso_42001", project_id: 9 }, 1, 5);
 
-    expect(getEvidenceGapsQuery).toHaveBeenCalledWith(1, "iso_42001", ["D", "F"], 9);
+    expect(getEvidenceGapsQuery).toHaveBeenCalledWith(1, "iso_42001", ["D", "F"], 9, undefined, 5);
     expect(result.framework_type).toBe("iso_42001");
     expect(result.project_id).toBe(9);
     expect(result.truncated).toBe(false);
@@ -91,7 +91,14 @@ describe("detect_evidence_gaps (#4912)", () => {
 
     const result = await detectEvidenceGaps({ framework_type: "nist" }, 1);
 
-    expect(getEvidenceGapsQuery).toHaveBeenCalledWith(1, undefined, ["D", "F"], undefined);
+    expect(getEvidenceGapsQuery).toHaveBeenCalledWith(
+      1,
+      undefined,
+      ["D", "F"],
+      undefined,
+      undefined,
+      null,
+    );
     expect(result.framework_type).toBe("all");
     expect(result.truncated).toBe(false);
   });

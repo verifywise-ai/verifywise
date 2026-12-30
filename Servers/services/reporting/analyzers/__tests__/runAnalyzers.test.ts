@@ -390,6 +390,44 @@ describe("runAnalyzers", () => {
     expect(out.complianceGap!.payload.gaps[0].control).toBe("  ac-12   ACCESS   review ");
   });
 
+  it("clears a framework name that is not in the report but keeps the gap", async () => {
+    mockGenerate.mockResolvedValue({
+      object: {
+        narrative: "Readiness is uneven across the control set.",
+        gaps: [
+          { ...gapRow("AC-12 Access Review"), framework: "ISO 42001" },
+          { ...gapRow("AC-12 Access Review"), framework: "Invented Act" },
+          { ...gapRow("AC-12 Access Review"), framework: "EU AI Act" },
+        ],
+        scores_caveat: null,
+        abstain_reason: null,
+      },
+      attempts: 1,
+      selfCorrected: false,
+    });
+
+    const out = await runAnalyzers({
+      reportData: {
+        ...reportData,
+        sections: { compliance: { controls: [{ id: 1, title: "AC-12 Access Review" }] } },
+      } as any,
+      llmKey,
+      blocks: only("complianceGap"),
+      extras: {
+        readiness: [
+          { framework: "ISO 42001", frameworkScore: { avg_score: 61 } },
+          { framework: "EU AI Act (organization)", frameworkScore: { avg_score: 37 } },
+        ],
+      },
+    });
+
+    expect(out.complianceGap!.payload.gaps.map((g: any) => g.framework)).toEqual([
+      "ISO 42001",
+      null,
+      null,
+    ]);
+  });
+
   it("still drops an invented control when the model labels the claim basis 'inferred'", async () => {
     // The CRITICAL Phase 3 invariant. `basis` labels the CLAIM; it does not
     // relax the requirement that the row's SUBJECT appear verbatim in the
@@ -400,6 +438,7 @@ describe("runAnalyzers", () => {
       gaps: [
         {
           control: "AC-12 Access Review",
+          framework: null,
           gap: "No evidence is attached to this control.",
           priority: "high",
           basis: "observed",
@@ -407,6 +446,7 @@ describe("runAnalyzers", () => {
         },
         {
           control: "SC-99 Invented Control",
+          framework: null,
           gap: "The control family appears to lack a documented owner.",
           priority: "critical",
           basis: "inferred",

@@ -63,10 +63,13 @@ RUN apk upgrade --no-cache
 # VW_TRUSTED_PROXIES: proxies whose X-Forwarded-For gives the client address
 # (space-separated addresses or CIDRs). Empty by default, so no forwarded
 # address is believed; docker-compose.yml sets it for its host-proxy setup.
+# VW_CSP_CONNECT_SRC: extra origins the browser may call (space-separated), for a
+# build whose VITE_APP_API_BASE_URL is a plain HTTP address on another host.
 ENV VW_BACKEND_URL=http://backend:3000 \
     VW_TRUSTED_PROXIES="" \
+    VW_CSP_CONNECT_SRC="" \
     NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
-    NGINX_ENVSUBST_FILTER="^(VW_BACKEND_URL|NGINX_LOCAL_RESOLVERS)"
+    NGINX_ENVSUBST_FILTER="^(VW_BACKEND_URL|VW_CSP_CONNECT_SRC|NGINX_LOCAL_RESOLVERS)"
 COPY --chmod=755 Clients/docker-entrypoint.d/18-verifywise.envsh /docker-entrypoint.d/
 COPY Clients/nginx.conf /etc/nginx/templates/default.conf.template
 

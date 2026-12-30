@@ -133,6 +133,7 @@ function createRes(): any {
   res.json = jest.fn<any>().mockReturnValue(res);
   res.send = jest.fn<any>().mockReturnValue(res);
   res.setHeader = jest.fn<any>().mockReturnValue(res);
+  res.attachment = jest.fn<any>().mockReturnValue(res);
   res.end = jest.fn<any>().mockReturnValue(res);
   return res;
 }
@@ -260,10 +261,7 @@ describe("aiTrustCentre.ctrl", () => {
       const res = createRes();
       await getAITrustCentrePublicResource(req, res);
       expect(res.setHeader).toHaveBeenCalledWith("Content-Type", "application/pdf");
-      expect(res.setHeader).toHaveBeenCalledWith(
-        "Content-Disposition",
-        'attachment; filename="doc.pdf"',
-      );
+      expect(res.attachment).toHaveBeenCalledWith("doc.pdf");
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.end).toHaveBeenCalledWith(Buffer.from("data"));
     });

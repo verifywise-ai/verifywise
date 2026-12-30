@@ -1,5 +1,5 @@
 // MFA (TOTP) strings for de, fr and es. English is the key.
-// Spread into ../translations.ts (verifywise#4647 item 5).
+// Run `npm run i18n:build` after a change.
 
 export const de: Record<string, string> = {
   "Add an extra layer of security with a 6-digit code from your authenticator app.":

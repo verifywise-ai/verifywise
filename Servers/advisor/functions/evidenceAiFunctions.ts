@@ -352,6 +352,7 @@ const matchControls = async (
 const detectEvidenceGaps = async (
   params: DetectGapsParams,
   organizationId: number,
+  userId?: number,
 ): Promise<any> => {
   try {
     const { framework_type, project_id } = params;
@@ -361,7 +362,14 @@ const detectEvidenceGaps = async (
         ? framework_type
         : undefined;
 
-    const gaps = await getEvidenceGapsQuery(organizationId, fwType, ["D", "F"], project_id);
+    const gaps = await getEvidenceGapsQuery(
+      organizationId,
+      fwType,
+      ["D", "F"],
+      project_id,
+      undefined,
+      userId ?? null,
+    );
 
     const gapResults = gaps.map((g: any) => ({
       framework_type: g.framework_type,
