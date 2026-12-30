@@ -11,6 +11,7 @@ import {
 import {
   getControlEvidenceMetricsQuery,
   upsertControlScoresBulkQuery,
+  ApplicableControl,
   ControlEvidenceMetrics,
   ControlScoreRow,
   upsertFrameworkScoreQuery,
@@ -94,19 +95,17 @@ function scoreControl(
  * one batched upsert. Returns the stored scores in the order of `controls`.
  */
 async function calculateControlsReadiness(
-  controls: Array<{ control_id: number; requirements_score: number }>,
+  controls: ApplicableControl[],
   frameworkType: string,
   organizationId: number,
   projectId: number | null,
   createdBy: number | null,
   visibility: string,
 ): Promise<Array<{ control_id: number; overall_score: number; readiness_level: any }>> {
-  const evidence = await getControlEvidenceMetricsQuery(
-    controls.map((c) => c.control_id),
-    frameworkType,
-    organizationId,
-    projectId,
-  );
+  const evidence = await getControlEvidenceMetricsQuery(controls, frameworkType, organizationId, {
+    userId: createdBy,
+    visibility,
+  });
   const stored = await upsertControlScoresBulkQuery(
     frameworkType,
     organizationId,

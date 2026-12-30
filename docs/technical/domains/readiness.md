@@ -24,10 +24,15 @@ never disagree:
 Evidence reaches a control through its requirements: the framework drawers link
 a file to a per-project row (`subcontrol` for the EU AI Act, `annex_category`
 for ISO 42001), and `buildControlEvidenceSql` (`evidenceAi.utils.ts`) maps that
-row to its control. A use case's score counts only files linked to that use
-case's own rows. A `control` link (an accepted AI suggestion) names the shared
+row to its control. Only rows of the use cases the control applies in count
+(`project_framework_ids` of `getApplicableControlsWithRequirementsQuery`), so
+both halves of a score cover the same scope. A `control` link (an accepted AI suggestion) names the shared
 template and counts in every use case. Feedback files, EU AI Act assessment
 answers and ISO 42001 subclauses do not count.
+
+A public calculation reads the grade and date of public file analyses only; a
+private one also reads its creator's own private analyses. The file still counts
+toward `evidence_count_score` either way.
 
 ## Control set
 

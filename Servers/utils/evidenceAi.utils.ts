@@ -363,8 +363,9 @@ const buildLinkSourceSql = (source: EvidenceLinkSource): string =>
 
 /**
  * SQL: the distinct (file_id, requirement_id) pairs of a framework's evidence,
- * for the requirements in :controlIds and the use case :projectId (null for
- * the whole organization), or null for a framework with no mapping.
+ * or null for a framework with no mapping. :controlIds are the requirements
+ * scored; :scopeControlIds and :scopePfIds are the parallel lists of each
+ * requirement and a projects_frameworks row it applies in.
  *
  * Unlike buildLinkSourceSql, the use case is the one the linked row belongs
  * to, not the one the file was uploaded under. A `control` link names the
@@ -386,11 +387,8 @@ export const buildControlEvidenceSql = (frameworkType: string): string | null =>
             AND ${requirementId} IN (:controlIds)${
               projectFrameworkId
                 ? `
-            AND (:projectId::int IS NULL OR EXISTS (
-                  SELECT 1 FROM projects_frameworks pf
-                   WHERE pf.id = ${projectFrameworkId}
-                     AND pf.organization_id = fel.organization_id
-                     AND pf.project_id = :projectId))`
+            AND (${requirementId}, ${projectFrameworkId}) IN (
+                  SELECT * FROM unnest(ARRAY[:scopeControlIds]::int[], ARRAY[:scopePfIds]::int[]))`
                 : ""
             }`,
     )

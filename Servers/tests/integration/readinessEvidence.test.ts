@@ -8,7 +8,11 @@ jest.setTimeout(60000);
  * only real rows show whether a link reaches the right control.
  */
 import { sequelize } from "../../database/db";
-import { getControlEvidenceMetricsQuery } from "../../utils/readiness.utils";
+import {
+  type ControlEvidenceMetrics,
+  getApplicableControlsWithRequirementsQuery,
+  getControlEvidenceMetricsQuery,
+} from "../../utils/readiness.utils";
 import {
   createTestFile,
   createTestFileEntityLink,
@@ -18,6 +22,7 @@ import {
 import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
 
 const NO_EVIDENCE = { evidence_count: 0, avg_quality: 0, days_since_latest: null };
+type Visibility = "public" | "private";
 const EU_AI_ACT = 1;
 const ISO_42001 = 2;
 
@@ -57,9 +62,28 @@ describe("getControlEvidenceMetricsQuery", () => {
 
   const useCase = async (frameworkId: number) => {
     const projectId = await createTestProject(orgId, userId);
+    await sequelize.query(
+      `UPDATE projects SET ai_risk_classification = 'High risk', high_risk_roles = ARRAY['Provider']
+        WHERE id = :projectId`,
+      { replacements: { projectId } },
+    );
     const pfId = await createTestProjectFramework(orgId, projectId, frameworkId);
     return { projectId, pfId };
   };
+
+  /** The metrics a readiness calculation reads: its applicable controls, then their evidence. */
+  const metricsOf = async (
+    frameworkType: string,
+    projectId: number | null,
+    visibility: Visibility = "public",
+    asUser = userId,
+  ): Promise<Map<number, ControlEvidenceMetrics>> =>
+    getControlEvidenceMetricsQuery(
+      await getApplicableControlsWithRequirementsQuery(frameworkType, orgId, projectId),
+      frameworkType,
+      orgId,
+      { userId: asUser, visibility },
+    );
 
   /** A requirement row of a control in a use case, with an id no control template has. */
   const subcontrol = async (pfId: number, controlMetaId: number, id?: number) => {
@@ -101,19 +125,38 @@ describe("getControlEvidenceMetricsQuery", () => {
     return file_id;
   };
 
-  const euControls = () => templates("controls_struct_eu", "moved_to_framework_id IS NULL");
+  /** Two controls that apply to a high-risk provider, as every use case here is. */
+  const euControls = () =>
+    templates(
+      "controls_struct_eu",
+      `moved_to_framework_id IS NULL
+         AND control_category_id IN (
+           SELECT cct.control_category_id FROM controlcategories_struct_eu__risk_tiers cct
+             JOIN eu_act_risk_tiers rt ON rt.id = cct.risk_tier_id AND rt.name = 'High risk')
+         AND control_category_id IN (
+           SELECT ccr.control_category_id FROM controlcategories_struct_eu__roles ccr
+             JOIN eu_act_roles r ON r.id = ccr.role_id AND r.name = 'Provider')`,
+    );
+
+  const annexCategory = async (
+    pfId: number,
+    templateId: number,
+    { id, applicable = null }: { id?: number; applicable?: boolean | null } = {},
+  ) =>
+    insertId(
+      `INSERT INTO annexcategories_iso
+         (id, organization_id, annexcategory_meta_id, projects_frameworks_id, status, is_applicable)
+       VALUES (COALESCE(:id::int, 100000 + :pfId), :orgId, :templateId, :pfId, 'Not started', :applicable)`,
+      { id: id ?? null, orgId, templateId, pfId, applicable },
+    );
 
   it("counts a file attached to a requirement for the requirement's control", async () => {
     const [control, other] = await euControls();
     const { projectId, pfId } = await useCase(EU_AI_ACT);
     await evidence("eu_ai_act", "subcontrol", await subcontrol(pfId, control));
+    await subcontrol(pfId, other);
 
-    const metrics = await getControlEvidenceMetricsQuery(
-      [control, other],
-      "eu_ai_act",
-      orgId,
-      projectId,
-    );
+    const metrics = await metricsOf("eu_ai_act", projectId);
 
     expect(metrics.get(control)).toEqual({
       evidence_count: 1,
@@ -127,14 +170,10 @@ describe("getControlEvidenceMetricsQuery", () => {
     const [control, other] = await euControls();
     const { projectId, pfId } = await useCase(EU_AI_ACT);
     await evidence("eu_ai_act", "subcontrol", await subcontrol(pfId, control, other));
+    await subcontrol(pfId, other);
     await evidence("eu_ai_act", "assessment", other);
 
-    const metrics = await getControlEvidenceMetricsQuery(
-      [control, other],
-      "eu_ai_act",
-      orgId,
-      projectId,
-    );
+    const metrics = await metricsOf("eu_ai_act", projectId);
 
     expect(metrics.get(control)?.evidence_count).toBe(1);
     expect(metrics.get(other)).toEqual(NO_EVIDENCE);
@@ -147,8 +186,7 @@ describe("getControlEvidenceMetricsQuery", () => {
     await evidence("eu_ai_act", "subcontrol", await subcontrol(withEvidence.pfId, control));
     await subcontrol(without.pfId, control);
     const count = async (projectId: number | null) =>
-      (await getControlEvidenceMetricsQuery([control], "eu_ai_act", orgId, projectId)).get(control)
-        ?.evidence_count;
+      (await metricsOf("eu_ai_act", projectId)).get(control)?.evidence_count;
 
     expect(await count(withEvidence.projectId)).toBe(1);
     expect(await count(without.projectId)).toBe(0);
@@ -169,7 +207,7 @@ describe("getControlEvidenceMetricsQuery", () => {
     });
     await evidence("eu_ai_act", "subcontrol", requirement, "feedback");
 
-    const metrics = await getControlEvidenceMetricsQuery([control], "eu_ai_act", orgId, projectId);
+    const metrics = await metricsOf("eu_ai_act", projectId);
 
     expect(metrics.get(control)?.evidence_count).toBe(1);
   });
@@ -177,21 +215,52 @@ describe("getControlEvidenceMetricsQuery", () => {
   it("counts a file attached to an ISO 42001 annex category for its template", async () => {
     const [category, other] = await templates("annexcategories_struct_iso");
     const { projectId, pfId } = await useCase(ISO_42001);
-    const rowId = await insertId(
-      `INSERT INTO annexcategories_iso (id, organization_id, annexcategory_meta_id, projects_frameworks_id, status)
-       VALUES (:other, :orgId, :category, :pfId, 'Not started')`,
-      { other, orgId, category, pfId },
-    );
+    const rowId = await annexCategory(pfId, category, { id: other });
+    await annexCategory(pfId, other);
     await evidence("iso_42001", "annex_category", rowId);
 
-    const metrics = await getControlEvidenceMetricsQuery(
-      [category, other],
-      "iso_42001",
-      orgId,
-      projectId,
-    );
+    const metrics = await metricsOf("iso_42001", projectId);
 
     expect(metrics.get(category)?.evidence_count).toBe(1);
     expect(metrics.get(other)).toEqual(NO_EVIDENCE);
+  });
+
+  it("leaves out evidence of a use case the control does not apply in, organization-wide", async () => {
+    const [category] = await templates("annexcategories_struct_iso");
+    const notApplicable = await useCase(ISO_42001);
+    const applicable = await useCase(ISO_42001);
+    await evidence(
+      "iso_42001",
+      "annex_category",
+      await annexCategory(notApplicable.pfId, category, { applicable: false }),
+    );
+    await annexCategory(applicable.pfId, category, { applicable: true });
+
+    expect((await metricsOf("iso_42001", null)).get(category)).toEqual(NO_EVIDENCE);
+  });
+
+  it("does not show a private analysis through anyone else's score or a public one", async () => {
+    const [control] = await euControls();
+    const { projectId, pfId } = await useCase(EU_AI_ACT);
+    await evidence("eu_ai_act", "subcontrol", await subcontrol(pfId, control));
+    await sequelize.query(
+      `UPDATE evidence_ai_analysis SET visibility = 'private', analyzed_by = :userId`,
+      { replacements: { userId } },
+    );
+    const colleague = await createTestUser(
+      orgId,
+      3,
+      `colleague-${Date.now()}@test.com`,
+      "Password123!",
+    );
+    const read = async (visibility: Visibility, asUser: number) =>
+      (await metricsOf("eu_ai_act", projectId, visibility, asUser)).get(control);
+
+    // The file counts; its private grade and date do not.
+    const fileOnly = { evidence_count: 1, avg_quality: 0, days_since_latest: null };
+    expect(await read("public", userId)).toEqual(fileOnly);
+    expect(await read("public", colleague)).toEqual(fileOnly);
+    expect(await read("private", colleague)).toEqual(fileOnly);
+    expect((await read("private", userId))?.avg_quality).toBe(80);
   });
 });
