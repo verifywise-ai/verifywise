@@ -221,7 +221,7 @@ const rowsHtml = items.map((i) => `<tr><td>${escapeHtml(i.name)}</td></tr>`).joi
 await compileMjmlToHtml(template, { items_html: rowsHtml });
 ```
 
-User-configured automation emails (the `send_email` action) don't use MJML. Their body is plain text from the automation's textarea, with `{{entity.field}}` values filled in by `replaceTemplateVariables`. `actions/sendEmail.ts` escapes the whole body, then turns line breaks into `<br>`.
+User-configured automation emails (the `send_email` action) don't use MJML. Their body is plain text from the automation's textarea, with `{{entity.field}}` values filled in by `replaceTemplateVariables`. `actions/sendEmail.ts` escapes the whole body, then turns line breaks into `<br>`. Never pass it compiled HTML: the reader would see the source. Send compiled HTML with `sendAutomationEmail` instead.
 
 ### Template Constants
 
