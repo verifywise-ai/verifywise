@@ -60,7 +60,7 @@ async function resolveVisibility(
 }
 
 /** Weighted score and recommendations of one control, from its metrics. */
-function scoreControl(
+export function scoreControl(
   controlId: number,
   requirementsScore: number,
   ev: ControlEvidenceMetrics,
@@ -77,10 +77,17 @@ function scoreControl(
     recommendations.push("Complete the remaining requirements for this control");
   if (result.evidence_count_score < 30)
     recommendations.push("Upload evidence documents for this control");
-  if (result.evidence_quality_score < 50)
-    recommendations.push("Improve quality of linked evidence");
-  if (result.evidence_recency_score < 40)
-    recommendations.push("Update outdated evidence with recent documents");
+  if (ev.days_since_latest === null) {
+    // Quality and age come from the file analyses. With none this score may
+    // read (not analyzed, or a private analysis) neither is known to be bad.
+    if (ev.evidence_count > 0)
+      recommendations.push("Linked evidence has no analysis that counts toward this score");
+  } else {
+    if (result.evidence_quality_score < 50)
+      recommendations.push("Improve quality of linked evidence");
+    if (result.evidence_recency_score < 40)
+      recommendations.push("Update outdated evidence with recent documents");
+  }
 
   return {
     control_id: controlId,
