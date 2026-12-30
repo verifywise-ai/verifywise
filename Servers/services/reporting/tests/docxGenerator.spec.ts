@@ -305,7 +305,10 @@ describe("DOCX Generator", () => {
     ];
     const complianceGap: AISummaries["complianceGap"] = {
       narrative: "Two clauses lack evidence.",
-      gaps: [{ control: "Clause 6.1", gap: "No documented risk criteria", priority: "high" }],
+      gaps: [
+        { control: "Clause 6.1", gap: "No documented risk criteria", priority: "high" },
+        { control: "12", framework: "ISO 42001", gap: "No owner is recorded", priority: "high" },
+      ],
       scores_caveat: "Scores reflect stored readiness only.",
     };
     const vendorRisk: AISummaries["vendorRisk"] = {
@@ -357,6 +360,7 @@ describe("DOCX Generator", () => {
       expect(text).toContain("Scores reflect stored readiness only.");
       expect(text).toContain("Prioritised gaps");
       expect(text).toContain("Clause 6.1: ");
+      expect(text).toContain("12 (ISO 42001): ");
       expect(text).toContain("No documented risk criteria (high)");
       expect(text).toContain("1. Compliance gap analysis");
       expect(text).not.toContain("Recommended actions");

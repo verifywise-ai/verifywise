@@ -52,14 +52,19 @@ export const ANALYSIS_SECTION_KEYS: AnalysisSectionKey[] = [
  * key space, so any join silently mislabels rows.
  */
 export interface AnalyzerExtras {
-  readiness?: {
+  /** One entry per scored framework in the report; see collectReadinessInput. */
+  readiness?: Array<{
+    framework: string;
     controlScores?: any[];
-    weakestControls?: any[];
     frameworkScore?: any | null;
-    stale?: boolean;
-  };
+    failed?: boolean;
+  }>;
   evidenceGaps?: {
     gaps: any[];
+    /** The one framework the gaps were looked up for. */
+    framework?: string;
+    /** Other frameworks in the report, for which no gaps were looked up. */
+    notChecked?: string[];
     /** True when the requested framework is outside what the gaps query covers. */
     frameworkUnsupported: boolean;
   };
@@ -170,6 +175,13 @@ const INTERNAL_ONLY_SUMMARIES = new Set(["e23FixItList"]);
 /** The formal-report inputs: no internal-only summaries, fix-it as counts. */
 const FORMAL = { formal: true } as const;
 
+/**
+ * Rows for a block that already names its framework. Drops the internal
+ * framework key ("iso_42001"), so the model can only copy the real name.
+ */
+const labelled = (rows: any[], limit: number): any[] =>
+  rows.slice(0, limit).map(({ framework_type: _key, ...row }) => row);
+
 export const ANALYZERS: Record<AnalysisSectionKey, AnalyzerDefinition> = {
   executiveSummary: {
     key: "executiveSummary",
@@ -235,54 +247,70 @@ export const ANALYZERS: Record<AnalysisSectionKey, AnalyzerDefinition> = {
     key: "complianceGap",
     schema: complianceGapSchema,
     buildSystemPrompt: () =>
-      `${GROUNDING_RULES}\n\nYou are explaining and prioritising STORED readiness scores. You do not recalculate the readiness scores themselves — they are given. Summarising and comparing them arithmetically (shares, ranks, counts below a threshold) is expected.\n\nTwo hard constraints:\n- If the readiness input is empty or stale, say so plainly in scores_caveat. The absence of scores is NOT evidence of an absence of gaps, and must never be presented as such.\n- Some stored score dimensions are known to be recorded as zero for every control and carry no signal. Where a caveat notes this, do not interpret those zeros as findings or turn them into prose.\n\nEvery gap carries two further fields, and each key must be present:\n- basis: "observed" when the supplied scores state the gap directly, "inferred" when it follows from them by reasoning they do not state, "absent" when the gap is that something required is missing from the data. The label describes the CLAIM: the control you name must still appear verbatim in the supplied data whichever label you choose. Use null only when none of the three fits.\n- what_would_close_this: the specific condition under which this control would no longer be a gap. Use null only when the data gives you no concrete condition to name.`,
+      `${GROUNDING_RULES}\n\nYou are explaining and prioritising STORED readiness scores. You do not recalculate the readiness scores themselves — they are given. Summarising and comparing them arithmetically (shares, ranks, counts below a threshold) is expected.\n\nTwo hard constraints:\n- If the readiness input is empty or stale, say so plainly in scores_caveat. The absence of scores is NOT evidence of an absence of gaps, and must never be presented as such.\n- Some stored score dimensions are known to be recorded as zero for every control and carry no signal. Where a caveat notes this, do not interpret those zeros as findings or turn them into prose.\n\nEvery gap carries three further fields, and each key must be present:\n- framework: the framework the control belongs to, copied exactly from the data the control came from. The same control number can exist in several frameworks. Use null only when the data does not say.\n- basis: "observed" when the supplied scores state the gap directly, "inferred" when it follows from them by reasoning they do not state, "absent" when the gap is that something required is missing from the data. The label describes the CLAIM: the control you name must still appear verbatim in the supplied data whichever label you choose. Use null only when none of the three fits.\n- what_would_close_this: the specific condition under which this control would no longer be a gap. Use null only when the data gives you no concrete condition to name.`,
     buildUserPrompt: (rd, extras) => {
-      const readiness = extras.readiness;
+      const readiness = extras.readiness ?? [];
       const evidenceGaps = extras.evidenceGaps;
       const compliance = renderSections(rd.sections as any, [
         "compliance",
         "clausesAndAnnexes",
         "frameworkRequirements",
       ]);
-      const hasReadiness = !!(
-        readiness?.controlScores?.length ||
-        readiness?.weakestControls?.length ||
-        readiness?.frameworkScore
-      );
+      const scored = readiness.filter((r) => r.controlScores?.length || r.frameworkScore);
+      const hasReadiness = scored.length > 0;
       if (!hasReadiness && !evidenceGaps?.gaps?.length && !compliance) return "";
       const scores = hasReadiness
         ? JSON.stringify(
             {
-              frameworkScore: readiness?.frameworkScore || undefined,
-              weakestControls: readiness?.weakestControls?.length
-                ? readiness.weakestControls.slice(0, 20)
-                : undefined,
-              controlScores: readiness?.controlScores?.length
-                ? readiness.controlScores.slice(0, 50)
-                : undefined,
+              // Per framework: control ids are not unique across frameworks.
+              frameworks: scored.map((r) => ({
+                framework: r.framework,
+                frameworkScore: r.frameworkScore || undefined,
+                // Weakest first, so the cap keeps the weakest controls.
+                controlScores: r.controlScores?.length ? labelled(r.controlScores, 50) : undefined,
+              })),
               caveats: [
                 "evidence_quality_score, evidence_recency_score and risk_mitigation_score are stored as 0 for every control by the current calculator and carry no signal.",
-                readiness?.stale
-                  ? "These scores may be stale — nothing recalculates them at report time."
-                  : null,
-              ].filter(Boolean),
+                "These scores may be stale — nothing recalculates them at report time.",
+              ],
             },
             null,
             2,
           )
-        : "No stored readiness scores were found for this project.";
+        : readiness.some((r) => r.failed)
+          ? "No readiness scores are available."
+          : "No stored readiness scores were found for this project.";
+
+      const names = (failed: boolean) =>
+        readiness
+          .filter((r) => !scored.includes(r) && !!r.failed === failed)
+          .map((r) => r.framework)
+          .join(", ");
+      const missingScores = [
+        names(false) && `No stored public readiness scores exist for: ${names(false)}.`,
+        names(true) && `Readiness scores could not be loaded for: ${names(true)}.`,
+      ]
+        .filter(Boolean)
+        .map(
+          (line) => `\n${line} Say so in scores_caveat; this is not evidence that no gaps exist.`,
+        )
+        .join("");
 
       // Presented as a SEPARATE input, never merged with readiness: the two use
       // different key spaces (gaps emit struct ids, readiness stores per-item
       // ids discriminated by item_type), gaps is org+framework scoped rather
       // than project scoped, and it covers only eu_ai_act and iso_42001.
+      const gapsFramework = evidenceGaps?.framework ?? "this framework";
       const gapsBlock = evidenceGaps?.frameworkUnsupported
-        ? "Evidence-gap analysis does not cover this framework, so none was retrieved. This is not evidence that no gaps exist."
+        ? `Evidence-gap analysis does not cover ${gapsFramework}, so none was retrieved. This is not evidence that no gaps exist.`
         : evidenceGaps?.gaps?.length
-          ? JSON.stringify(evidenceGaps.gaps.slice(0, 30), null, 2)
-          : "No evidence gaps were returned for this organization.";
+          ? `Evidence gaps for ${gapsFramework}:\n${JSON.stringify(labelled(evidenceGaps.gaps, 30), null, 2)}`
+          : `No evidence gaps were returned for ${gapsFramework} in this organization.`;
+      const gapsNotChecked = evidenceGaps?.notChecked?.length
+        ? `\nEvidence gaps were not looked up for: ${evidenceGaps.notChecked.join(", ")}. This is not evidence that no gaps exist there.`
+        : "";
 
-      return `${header(rd)}\n\n${factsBlock(extras)}Stored readiness scores (project-scoped):\n${scores}\n\nEvidence-gap analysis (organization + framework scoped — a SEPARATE dataset; do not assume a row here corresponds to a row above):\n${gapsBlock}\n\nCompliance section data:\n${compliance || "None."}`;
+      return `${header(rd)}\n\n${factsBlock(extras)}Stored readiness scores (project-scoped):\n${scores}${missingScores}\n\nEvidence-gap analysis (organization + framework scoped — a SEPARATE dataset; do not assume a row here corresponds to a row above):\n${gapsBlock}${gapsNotChecked}\n\nCompliance section data:\n${compliance || "None."}`;
     },
   },
 

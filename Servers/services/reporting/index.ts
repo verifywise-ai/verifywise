@@ -234,8 +234,8 @@ export async function generateReport(
         // through made both return empty, and the complianceGap analyzer read
         // that as "no gaps".
         //
-        // The first pairing, not all of them: both inputs describe one
-        // framework, and the analyzer's prompt is written for one.
+        // Readiness covers every framework in scope, each labelled. Evidence
+        // gaps describe one framework, so they take the first pairing.
         const primary = targets[0];
         const analyzerProjectId = request.scope
           ? request.scope === "project"
@@ -243,6 +243,9 @@ export async function generateReport(
             : undefined // readiness is stored per project; see collectReadinessInput
           : request.projectId;
         const analyzerFrameworkId = request.scope ? primary?.frameworkId : request.frameworkId;
+        const readinessFrameworkIds = request.scope
+          ? targets.map((t) => t.frameworkId)
+          : [request.frameworkId];
 
         // Two independent inputs, fetched in parallel and kept separate.
         const extras = blocks.complianceGap
@@ -250,12 +253,28 @@ export async function generateReport(
               const [readiness, evidenceGaps] = await Promise.all([
                 collectReadinessInput(
                   analyzerProjectId,
-                  analyzerFrameworkId,
+                  readinessFrameworkIds,
                   reportData.metadata.organizationId,
                 ),
                 collectEvidenceGapsInput(analyzerFrameworkId, reportData.metadata.organizationId),
               ]);
-              return { readiness, evidenceGaps, facts, formalFacts };
+              const notChecked = new Set(
+                targets
+                  .filter((t) => t.frameworkId !== analyzerFrameworkId)
+                  .map((t) => t.frameworkName),
+              );
+              return {
+                readiness,
+                evidenceGaps: {
+                  ...evidenceGaps,
+                  framework: request.scope
+                    ? primary?.frameworkName
+                    : reportData.metadata.frameworkName,
+                  notChecked: [...notChecked],
+                },
+                facts,
+                formalFacts,
+              };
             })()
           : { facts, formalFacts };
 

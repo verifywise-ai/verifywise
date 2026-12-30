@@ -144,7 +144,12 @@ const normalizeForProvenance = (s: string): string => s.toLowerCase().replace(/\
  * that means having the registry hand back the data block separately from the
  * boilerplate — do it if a collision is ever observed in practice.
  */
-export function sanitizeProvenance(key: AnalysisSectionKey, payload: any, rawInput: string): any {
+export function sanitizeProvenance(
+  key: AnalysisSectionKey,
+  payload: any,
+  rawInput: string,
+  frameworks: Array<string | undefined> = [],
+): any {
   const spec = VERBATIM_FIELDS[key];
   const items = spec ? payload?.[spec.list] : undefined;
   if (!spec || !Array.isArray(items)) return payload;
@@ -170,7 +175,20 @@ export function sanitizeProvenance(key: AnalysisSectionKey, payload: any, rawInp
     );
   }
 
-  return { ...payload, [spec.list]: kept };
+  // A gap also names its framework. A wrong name costs the label, not the row.
+  // Compared whole: "EU AI Act" is part of "EU AI Act (organization)", which is
+  // a different framework.
+  const known = frameworks.map((name) => normalizeForProvenance(name ?? ""));
+  const rows =
+    key === "complianceGap"
+      ? kept.map((item: any) =>
+          item.framework && !known.includes(normalizeForProvenance(item.framework))
+            ? { ...item, framework: null }
+            : item,
+        )
+      : kept;
+
+  return { ...payload, [spec.list]: rows };
 }
 
 /** Analyzers that consume per-section summaries rather than raw section data. */
@@ -327,7 +345,11 @@ export async function runAnalyzers(input: RunAnalyzersInput): Promise<AnalyzerRe
     // userPrompt is exactly what this analyzer was given, so it is the only
     // honest thing to check "copied verbatim from the input" against.
     const sanitize = (object: any): any => {
-      const p = sanitizeProvenance(key, object, userPrompt);
+      const p = sanitizeProvenance(key, object, userPrompt, [
+        ...(extras.readiness ?? []).map((r) => r.framework),
+        extras.evidenceGaps?.framework,
+        ...(extras.evidenceGaps?.notChecked ?? []),
+      ]);
       return key === "recommendedActions"
         ? { ...p, actions: sanitizeOwners(p.actions, allowedOwners) }
         : p;

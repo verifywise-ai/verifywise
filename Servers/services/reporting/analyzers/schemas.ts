@@ -216,6 +216,13 @@ export const complianceGapSchema = z
               .min(1)
               .max(200)
               .describe("Control identifier or title, copied verbatim from the input."),
+            framework: z
+              .string()
+              .max(200)
+              .nullable()
+              .describe(
+                "Framework the control belongs to, copied verbatim from the input. Null when the input does not say.",
+              ),
             gap: z
               .string()
               .min(10)

@@ -78,7 +78,12 @@ describe("private readiness results", () => {
   const calculation = async (
     visibility: Visibility,
     score: number,
-    { controlId = 1, createdBy = owner, project = null as number | null } = {},
+    {
+      controlId = 1,
+      createdBy = owner,
+      project = null as number | null,
+      framework = FRAMEWORK,
+    } = {},
   ) => {
     const scope = { project_id: project, created_by: createdBy, visibility };
     const counts = {
@@ -88,7 +93,7 @@ describe("private readiness results", () => {
       at_risk_count: 1,
       not_started_count: 0,
     };
-    await upsertControlScoresBulkQuery(FRAMEWORK, orgId, scope, [
+    await upsertControlScoresBulkQuery(framework, orgId, scope, [
       {
         control_id: controlId,
         evidence_quality_score: 20,
@@ -100,14 +105,14 @@ describe("private readiness results", () => {
         recommendations: null,
       },
     ]);
-    const row = await upsertFrameworkScoreQuery(FRAMEWORK, orgId, {
+    const row = await upsertFrameworkScoreQuery(framework, orgId, {
       ...scope,
       ...counts,
       avg_score: score,
       controls_avg_score: score,
       assessment_score: null,
     });
-    await insertReadinessHistoryQuery(FRAMEWORK, orgId, { ...scope, ...counts, avg_score: score });
+    await insertReadinessHistoryQuery(framework, orgId, { ...scope, ...counts, avg_score: score });
     return row.id as number;
   };
 
@@ -209,16 +214,28 @@ describe("private readiness results", () => {
 
   it("reports carry public scores only, whoever runs them", async () => {
     await calculation("private", 10, { project: projectId });
-    expect(await collectReadinessInput(projectId, 1, orgId)).toMatchObject({
-      controlScores: [],
-      weakestControls: [],
-      frameworkScore: null,
-    });
+    expect(await collectReadinessInput(projectId, [1], orgId)).toMatchObject([
+      { controlScores: [], frameworkScore: null, failed: false },
+    ]);
 
     await calculation("public", 40, { project: projectId, createdBy: colleague });
-    const report = await collectReadinessInput(projectId, 1, orgId);
+    const [report] = await collectReadinessInput(projectId, [1], orgId);
     expect(report.frameworkScore).toMatchObject({ created_by: colleague });
     expect(report.controlScores).toHaveLength(1);
+  });
+
+  it("a report carries EU AI Act (organization) scores next to another framework's", async () => {
+    const onProject = { project: projectId, createdBy: colleague };
+    await calculation("public", 61, { ...onProject, framework: "iso_42001" });
+    await calculation("public", 37, { ...onProject, framework: "eu_ai_act_organization" });
+    await calculation("private", 5, { project: projectId, framework: "eu_ai_act_organization" });
+
+    const report = await collectReadinessInput(projectId, [2, 29], orgId);
+    expect(report.map((r) => [r.framework, Number(r.frameworkScore.avg_score)])).toEqual([
+      ["EU AI Act (organization)", 37],
+      ["ISO 42001", 61],
+    ]);
+    expect(report.map((r) => r.controlScores.length)).toEqual([1, 1]);
   });
 
   it("the framework gap workflow, digest and drop alert ignore private scores", async () => {

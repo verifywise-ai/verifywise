@@ -502,7 +502,7 @@ function createComplianceGapSection(reportData: ReportData): (Paragraph | Table)
           bullet: { level: 0 },
           children: [
             new TextRun({
-              text: `${g.control}: `,
+              text: `${g.control}${g.framework ? ` (${g.framework})` : ""}: `,
               bold: true,
               size: 20,
               color: COLORS.textPrimary,

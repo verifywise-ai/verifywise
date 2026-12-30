@@ -228,9 +228,9 @@ describe("ReadinessDashboard", () => {
       expect(screen.getByText(note)).toBeInTheDocument();
     });
 
-    it("stays hidden where reports never read the result", () => {
+    it("shows for EU AI Act (organization)", () => {
       show("private", "eu_ai_act_organization", 1);
-      expect(screen.queryByText(note)).not.toBeInTheDocument();
+      expect(screen.getByText(note)).toBeInTheDocument();
     });
 
     it("stays hidden for an organization-wide result", () => {
