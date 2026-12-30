@@ -161,9 +161,10 @@ describe("ReadinessDashboard", () => {
   it("renders framework tabs", () => {
     renderWithProviders(<ReadinessDashboard />);
     const tabs = screen.getAllByRole("tab");
-    expect(tabs).toHaveLength(2);
+    expect(tabs).toHaveLength(3);
     expect(tabs[0]).toHaveTextContent("EU AI Act");
-    expect(tabs[1]).toHaveTextContent("ISO 42001");
+    expect(tabs[1]).toHaveTextContent("EU AI Act (organization)");
+    expect(tabs[2]).toHaveTextContent("ISO 42001");
   });
 
   it("renders heatmap, trend, and weak controls components", () => {
@@ -321,5 +322,36 @@ describe("ReadinessDashboard", () => {
     renderWithProviders(<ReadinessDashboard />);
 
     expect(screen.getByRole("button", { name: /Calculate readiness/ })).toBeDisabled();
+  });
+
+  it("renders EU AI Act (organization) when scoped to eu_ai_act_organization", () => {
+    mockScores.mockReturnValue({
+      data: [
+        {
+          id: 99,
+          framework_type: "eu_ai_act_organization",
+          total_controls: 16,
+          avg_score: 74,
+          controls_avg_score: 72,
+          assessment_score: 80,
+          ready_count: 8,
+          needs_work_count: 4,
+          at_risk_count: 2,
+          not_started_count: 2,
+          calculated_at: "2026-12-30T00:00:00Z",
+          visibility: "public",
+          created_by: 1,
+        },
+      ],
+      isLoading: false,
+    });
+    renderWithProviders(
+      <ReadinessDashboard projectId={50} frameworkType="eu_ai_act_organization" />,
+    );
+    expect(screen.getByText("EU AI Act (organization)")).toBeInTheDocument();
+    expect(mockControlScores).toHaveBeenCalledWith("eu_ai_act_organization", {
+      projectId: 50,
+      visibility: undefined,
+    });
   });
 });

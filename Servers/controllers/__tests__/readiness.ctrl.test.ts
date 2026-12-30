@@ -14,6 +14,10 @@ jest.mock("../../advisor/scoring/readinessCalculator", () => ({
 }));
 
 jest.mock("../../utils/readiness.utils", () => ({
+  EU_READINESS_FRAMEWORK_IDS: {
+    eu_ai_act: 1,
+    eu_ai_act_organization: 29,
+  },
   getControlEvidenceMetricsQuery: jest.fn(),
   upsertControlScoresBulkQuery: jest.fn(),
   upsertFrameworkScoreQuery: jest.fn(),
@@ -25,6 +29,8 @@ jest.mock("../../utils/readiness.utils", () => ({
   getReadinessHistoryQuery: jest.fn(),
   getApplicableControlsWithRequirementsQuery: jest.fn(),
   getAssessmentCompletionQuery: jest.fn(),
+  pruneControlScoresQuery: jest.fn(),
+  getOwnCalculationVisibilityQuery: jest.fn(),
 }));
 
 jest.mock("../../middleware/aiContentTracker.middleware", () => ({
@@ -45,8 +51,26 @@ jest.mock("../../utils/statusCode.utils", () => ({
   },
 }));
 
-import { getRecommendations } from "../readiness.ctrl";
-import { getWeakestControlsQuery } from "../../utils/readiness.utils";
+import { calculateForFramework, getRecommendations } from "../readiness.ctrl";
+import {
+  calculateReadinessScore,
+  normalizeEvidenceCount,
+  normalizeRecency,
+  aggregateFrameworkScores,
+  blendFrameworkScore,
+} from "../../advisor/scoring/readinessCalculator";
+import {
+  getApplicableControlsWithRequirementsQuery,
+  getAssessmentCompletionQuery,
+  getControlEvidenceMetricsQuery,
+  getOwnCalculationVisibilityQuery,
+  getWeakestControlsQuery,
+  insertReadinessHistoryQuery,
+  pruneControlScoresQuery,
+  upsertControlScoresBulkQuery,
+  upsertFrameworkScoreQuery,
+} from "../../utils/readiness.utils";
+import { trackAIContent } from "../../middleware/aiContentTracker.middleware";
 
 const mockGetWeakestControlsQuery = getWeakestControlsQuery as jest.MockedFunction<
   typeof getWeakestControlsQuery
@@ -168,5 +192,73 @@ describe("readiness.ctrl - getRecommendations", () => {
     expect(payload.data[0].recommendations).toEqual([
       "Complete the remaining requirements for this control",
     ]);
+  });
+});
+
+describe("readiness.ctrl - calculateForFramework (eu_ai_act_organization)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("calculates framework 29 controls and blends framework 29 assessment completion", async () => {
+    (getApplicableControlsWithRequirementsQuery as jest.Mock<any>).mockResolvedValueOnce([
+      { control_id: 101, requirements_score: 50 },
+    ]);
+    (getOwnCalculationVisibilityQuery as jest.Mock<any>).mockResolvedValueOnce(null);
+    (getControlEvidenceMetricsQuery as jest.Mock<any>).mockResolvedValueOnce(
+      new Map([[101, { evidence_count: 1, avg_quality: 80, days_since_latest: 10 }]]),
+    );
+    (normalizeEvidenceCount as jest.Mock<any>).mockReturnValue(50);
+    (normalizeRecency as jest.Mock<any>).mockReturnValue(90);
+    (calculateReadinessScore as jest.Mock<any>).mockReturnValue({
+      requirements_score: 50,
+      evidence_quality_score: 80,
+      evidence_count_score: 50,
+      evidence_recency_score: 90,
+      overall_score: 65,
+      readiness_level: "needs_work",
+    });
+    (upsertControlScoresBulkQuery as jest.Mock<any>).mockResolvedValueOnce(
+      new Map([[101, { control_id: 101, overall_score: 65, readiness_level: "needs_work" }]]),
+    );
+    (pruneControlScoresQuery as jest.Mock<any>).mockResolvedValueOnce(0);
+    (aggregateFrameworkScores as jest.Mock<any>).mockReturnValue({
+      total_controls: 1,
+      avg_score: 65,
+      ready_count: 0,
+      needs_work_count: 1,
+      at_risk_count: 0,
+      not_started_count: 0,
+      weakest_controls: [],
+    });
+    (getAssessmentCompletionQuery as jest.Mock<any>).mockResolvedValueOnce(80);
+    (blendFrameworkScore as jest.Mock<any>).mockReturnValue(68);
+    (upsertFrameworkScoreQuery as jest.Mock<any>).mockResolvedValueOnce({
+      id: 42,
+      framework_type: "eu_ai_act_organization",
+      avg_score: 68,
+    });
+    (insertReadinessHistoryQuery as jest.Mock<any>).mockResolvedValueOnce({});
+    (trackAIContent as jest.Mock<any>).mockResolvedValueOnce(undefined);
+
+    const req = createReq({
+      params: { frameworkType: "eu_ai_act_organization" },
+      body: { project_id: 50 },
+    });
+    const res = createRes();
+
+    await calculateForFramework(req as Request, res as Response);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(getAssessmentCompletionQuery).toHaveBeenCalledWith(1, 50, 29);
+    expect(upsertFrameworkScoreQuery).toHaveBeenCalledWith(
+      "eu_ai_act_organization",
+      1,
+      expect.objectContaining({
+        project_id: 50,
+        assessment_score: 80,
+        avg_score: 68,
+      }),
+    );
   });
 });

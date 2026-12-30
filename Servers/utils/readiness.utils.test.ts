@@ -708,3 +708,71 @@ describe("getOwnCalculationVisibilityQuery", () => {
     expect(await getOwnCalculationVisibilityQuery("eu_ai_act", 42, null, 9)).toBe("public");
   });
 });
+
+describe("EU AI Act (organization) readiness queries", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockVisible = {};
+  });
+
+  it("filters controls_struct_eu to framework 29 for eu_ai_act_organization", async () => {
+    mockVisible = { 290: [1, 2] };
+    mockQuery
+      .mockResolvedValueOnce([[{ id: 290 }]])
+      .mockResolvedValueOnce([[{ control_id: 101, total: "4", done: "2", pf_ids: [290] }]]);
+
+    const result = await getApplicableControlsWithRequirementsQuery(
+      "eu_ai_act_organization",
+      1,
+      50,
+    );
+
+    expect(result).toEqual([
+      { control_id: 101, requirements_score: 50, project_framework_ids: [290] },
+    ]);
+    expect(mockQuery.mock.calls[0][1].replacements).toMatchObject({
+      frameworkName: "EU AI Act (organization)",
+      projectId: 50,
+    });
+    const [controlSql] = mockQuery.mock.calls[1];
+    expect(controlSql).toContain("COALESCE(cs.moved_to_framework_id, 1) = 29");
+  });
+
+  it("reads file_entity_links under framework_type 'eu_ai_act' for eu_ai_act_organization", async () => {
+    mockQuery.mockResolvedValueOnce([
+      [{ control_id: 101, evidence_count: "2", avg_quality: "80", days_since_latest: "5" }],
+    ]);
+
+    const result = await getControlEvidenceMetricsQuery(
+      [{ control_id: 101, project_framework_ids: [290] }],
+      "eu_ai_act_organization",
+      1,
+      { userId: 3, visibility: "public" },
+    );
+
+    expect(result.get(101)).toEqual({
+      evidence_count: 2,
+      avg_quality: 80,
+      days_since_latest: 5,
+    });
+    expect(mockQuery.mock.calls[0][1].replacements).toMatchObject({
+      frameworkType: "eu_ai_act",
+      organizationId: 1,
+    });
+  });
+
+  it("scopes getAssessmentCompletionQuery to framework 29 when passed", async () => {
+    mockQuery.mockResolvedValueOnce([[{ total: "5", done: "3" }]]);
+
+    const score = await getAssessmentCompletionQuery(1, 50, 29);
+
+    expect(score).toBe(60);
+    const [sql, options] = mockQuery.mock.calls[0];
+    expect(sql).toContain("pf.framework_id = :frameworkId");
+    expect(options.replacements).toEqual({
+      organizationId: 1,
+      projectId: 50,
+      frameworkId: 29,
+    });
+  });
+});

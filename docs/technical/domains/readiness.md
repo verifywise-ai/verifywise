@@ -21,6 +21,11 @@ never disagree:
   row matching this control and project framework.
 - **ISO 42001** — `annexcategories_iso.status = 'Implemented'` → 100, else 0.
 
+Scores exist for three framework types: `eu_ai_act`, `eu_ai_act_organization`
+(framework 29) and `iso_42001`. The two EU AI Act types share the struct tables
+and store evidence links under `framework_type = 'eu_ai_act'`; the control's
+`moved_to_framework_id` and the project framework tell them apart.
+
 Evidence reaches a control through its requirements: the framework drawers link
 a file to a per-project row (`subcontrol` for the EU AI Act, `annex_category`
 for ISO 42001), and `buildControlEvidenceSql` (`evidenceAi.utils.ts`) maps that

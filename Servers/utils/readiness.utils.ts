@@ -3,7 +3,9 @@ import logger from "./logger/fileLogger";
 import { buildVisibilityFilter, buildVisibilityFilterForEvidence } from "./visibility.utils";
 import { getVisibleEuCategoryIdsForProjects } from "./eu.utils";
 import { buildControlEvidenceSql } from "./evidenceAi.utils";
-import { structItemInEuAiActSql, structItemInFrameworkSql } from "./euAiActStructItem.sql";
+import { structItemInFrameworkSql } from "./euAiActStructItem.sql";
+import { EU_AI_ACT_FRAMEWORK_ID } from "./validations/projectValidation.utils";
+import { EU_AI_ACT_ORGANIZATION_FRAMEWORK_ID } from "../structures";
 
 /**
  * Upsert a control readiness score.
@@ -115,7 +117,11 @@ export async function getControlEvidenceMetricsQuery(
   for (const id of controlIds) {
     metrics.set(id, { evidence_count: 0, avg_quality: 0, days_since_latest: null });
   }
-  const evidenceSql = buildControlEvidenceSql(frameworkType);
+  // EU AI Act (organization) stores its file_entity_links under framework_type = 'eu_ai_act'
+  // (see EVIDENCE_LINK_TYPE in framework.utils.ts).
+  const evidenceFrameworkType =
+    frameworkType === "eu_ai_act_organization" ? "eu_ai_act" : frameworkType;
+  const evidenceSql = buildControlEvidenceSql(evidenceFrameworkType);
   if (controlIds.length === 0 || !evidenceSql) return metrics;
 
   const scope = controls.flatMap((c) =>
@@ -148,7 +154,7 @@ export async function getControlEvidenceMetricsQuery(
         controlIds,
         scopeControlIds: scope.map((s) => s.controlId),
         scopePfIds: scope.map((s) => s.pfId),
-        frameworkType,
+        frameworkType: evidenceFrameworkType,
         organizationId,
         ...analysisVisibility.replacements,
       },
@@ -628,7 +634,14 @@ export async function getReadinessHistoryQuery(
 /** readiness framework_type → frameworks.name */
 export const FRAMEWORK_NAMES: Record<string, string> = {
   eu_ai_act: "EU AI Act",
+  eu_ai_act_organization: "EU AI Act (organization)",
   iso_42001: "ISO 42001",
+};
+
+/** EU AI Act readiness framework_type → frameworks.id (1 for use cases, 29 for organization). */
+export const EU_READINESS_FRAMEWORK_IDS: Record<string, number> = {
+  eu_ai_act: EU_AI_ACT_FRAMEWORK_ID,
+  eu_ai_act_organization: EU_AI_ACT_ORGANIZATION_FRAMEWORK_ID,
 };
 
 /**
@@ -735,6 +748,7 @@ export async function getApplicableControlsWithRequirementsQuery(
         else pairingsByVisibleSet.set(key, { visibleCategoryIds, pfIds: [projectFrameworkId] });
       }
 
+      const euFrameworkId = EU_READINESS_FRAMEWORK_IDS[frameworkType] ?? EU_AI_ACT_FRAMEWORK_ID;
       for (const { visibleCategoryIds, pfIds } of pairingsByVisibleSet.values()) {
         const [euRows] = await sequelize.query(
           `SELECT c.control_meta_id AS control_id,
@@ -748,7 +762,7 @@ export async function getApplicableControlsWithRequirementsQuery(
            WHERE c.organization_id = :organizationId
              AND c.projects_frameworks_id IN (:pfIds)
              AND cs.control_category_id IN (:visibleCategoryIds)
-             AND ${structItemInEuAiActSql("cs")}
+             AND ${structItemInFrameworkSql("cs", String(euFrameworkId))}
            GROUP BY c.control_meta_id`,
           { replacements: { organizationId, pfIds, visibleCategoryIds } },
         );
@@ -775,6 +789,7 @@ export async function getApplicableControlsWithRequirementsQuery(
 export async function getAssessmentCompletionQuery(
   organizationId: number,
   projectId: number | null,
+  frameworkId: number = EU_AI_ACT_FRAMEWORK_ID,
 ): Promise<number | null> {
   try {
     const [rows] = await sequelize.query(
@@ -787,9 +802,10 @@ export async function getAssessmentCompletionQuery(
        JOIN projects_frameworks pf
          ON pf.id = a.projects_frameworks_id AND pf.organization_id = a.organization_id
        WHERE a.organization_id = :organizationId
+         AND pf.framework_id = :frameworkId
          AND (:projectId::int IS NULL OR pf.project_id = :projectId)
          AND ${structItemInFrameworkSql("q", "pf.framework_id")}`,
-      { replacements: { organizationId, projectId } },
+      { replacements: { organizationId, projectId, frameworkId } },
     );
 
     const row = (rows as any[])[0] || {};

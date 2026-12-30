@@ -25,6 +25,7 @@ const NO_EVIDENCE = { evidence_count: 0, avg_quality: 0, days_since_latest: null
 type Visibility = "public" | "private";
 const EU_AI_ACT = 1;
 const ISO_42001 = 2;
+const EU_AI_ACT_ORGANIZATION = 29;
 
 const insertId = async (sql: string, replacements: Record<string, unknown>): Promise<number> => {
   const [rows] = await sequelize.query(`${sql} RETURNING id`, { replacements });
@@ -262,5 +263,23 @@ describe("getControlEvidenceMetricsQuery", () => {
     expect(await read("public", colleague)).toEqual(fileOnly);
     expect(await read("private", colleague)).toEqual(fileOnly);
     expect((await read("private", userId))?.avg_quality).toBe(80);
+  });
+
+  it("counts evidence of EU AI Act (organization) for its own controls only", async () => {
+    const [orgControl] = await templates("controls_struct_eu", "moved_to_framework_id = 29");
+    const [useCaseControl] = await euControls();
+    const organizational = await useCase(EU_AI_ACT_ORGANIZATION);
+    const { projectId, pfId } = await useCase(EU_AI_ACT);
+    // Both frameworks store their links under framework_type "eu_ai_act".
+    await evidence("eu_ai_act", "subcontrol", await subcontrol(organizational.pfId, orgControl));
+    await evidence("eu_ai_act", "subcontrol", await subcontrol(pfId, useCaseControl));
+
+    const ofOrganization = await metricsOf("eu_ai_act_organization", organizational.projectId);
+    expect([...ofOrganization.keys()]).toEqual([orgControl]);
+    expect(ofOrganization.get(orgControl)?.evidence_count).toBe(1);
+
+    const ofUseCase = await metricsOf("eu_ai_act", projectId);
+    expect([...ofUseCase.keys()]).toEqual([useCaseControl]);
+    expect(ofUseCase.get(useCaseControl)?.evidence_count).toBe(1);
   });
 });
