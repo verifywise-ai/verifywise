@@ -6572,6 +6572,17 @@ export const intakeFormEndpoints: Endpoint[] = [
     ],
     tag: "Intake Forms",
   },
+  {
+    method: 'POST',
+    path: '/intake/submissions/{id}/rejection-proposal',
+    summary: "Get Rejection Proposal",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "Intake Forms",
+  },
 ];
 
 // Integrations endpoints

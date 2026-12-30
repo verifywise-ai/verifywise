@@ -34148,3 +34148,17 @@ paths:
       security:
         -
           bearerAuth: []
+  '/intake/submissions/{id}/rejection-proposal':
+    post:
+      summary: 'Get Rejection Proposal'
+      responses:
+        '200':
+          description: Success
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'Intake Forms'
+      operationId: getRejectionProposal
+      security:
+        -
+          bearerAuth: []
