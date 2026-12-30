@@ -65,7 +65,7 @@ async function fetchRiskSnapshot(orgId: number, modelId: unknown): Promise<RiskS
   return { count: Number(r.total) || 0, criticalCount: Number(r.critical) || 0 };
 }
 
-/** Org-level framework readiness rows summarised into control coverage. */
+/** Org-level public framework readiness rows summarised into control coverage. */
 async function fetchControlCoverage(orgId: number): Promise<ControlCoverage[]> {
   const rows = (await sequelize.query(
     `SELECT framework_type, avg_score::int AS avg_score,
@@ -73,7 +73,8 @@ async function fetchControlCoverage(orgId: number): Promise<ControlCoverage[]> {
             (at_risk_count + not_started_count)::int AS gap_controls
        FROM framework_readiness_scores
       WHERE organization_id = :orgId
-        AND project_id IS NULL`,
+        AND project_id IS NULL
+        AND visibility = 'public'`,
     { replacements: { orgId }, type: QueryTypes.SELECT },
   )) as Array<{
     framework_type: string;

@@ -116,7 +116,6 @@ export async function collectReadinessInput(
   projectId: number | undefined,
   frameworkId: number | undefined,
   organizationId: number,
-  userId: number | null,
 ): Promise<ReadinessInput> {
   if (!projectId) return { ...EMPTY_READINESS };
 
@@ -126,10 +125,11 @@ export async function collectReadinessInput(
   if (!frameworkType) return { ...EMPTY_READINESS };
 
   try {
+    // No viewer (null): a report is shared, so it carries public scores only.
     const [controlScores, weakestAll, frameworkScore] = await Promise.all([
-      getControlScoresQuery(frameworkType, organizationId, projectId, userId),
-      getWeakestControlsQuery(organizationId, WEAKEST_FETCH, projectId, userId),
-      getFrameworkScoreByTypeQuery(frameworkType, organizationId, projectId, userId),
+      getControlScoresQuery(frameworkType, organizationId, projectId, null),
+      getWeakestControlsQuery(organizationId, WEAKEST_FETCH, projectId, null),
+      getFrameworkScoreByTypeQuery(frameworkType, organizationId, projectId, null),
     ]);
     return {
       controlScores: controlScores ?? [],

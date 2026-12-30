@@ -225,6 +225,7 @@ export async function calculateAll(req: Request, res: Response) {
             modelProvider: "verifywise",
             toolName: "readiness-calculation",
             promptSummary: `Readiness calculated for ${fw}: ${blendedScore}/100 (${agg.total_controls} controls)`,
+            visibility,
           },
           userId,
         ).catch(() => {});
@@ -335,6 +336,7 @@ export async function calculateForFramework(req: Request, res: Response) {
           modelProvider: "verifywise",
           toolName: "readiness-calculation",
           promptSummary: `Readiness calculated for ${frameworkType}: ${blendedScore}/100 (${agg.total_controls} controls)`,
+          visibility,
         },
         userId,
       ).catch(() => {});

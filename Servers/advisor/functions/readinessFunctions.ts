@@ -1,5 +1,10 @@
 import { sequelize } from "../../database/db";
 import logger from "../../utils/logger/fileLogger";
+import {
+  getApplicableControlsWithRequirementsQuery,
+  getControlEvidenceMetricsQuery,
+} from "../../utils/readiness.utils";
+import { buildVisibilityFilter } from "../../utils/visibility.utils";
 import { normalizeEvidenceCount, normalizeRecency } from "../scoring/readinessCalculator";
 
 export interface EvaluateEvidenceParams {
@@ -28,35 +33,40 @@ export interface GenerateRecommendationsParams {
  * - evidence count
  * - average quality score from evidence_ai_analysis
  * - freshness (days since most recent evidence)
+ *
+ * Same evidence as the readiness score. Grades and dates come from public
+ * analyses and the signed-in user's own private ones.
  */
 const evaluateEvidence = async (
   params: EvaluateEvidenceParams,
   organizationId: number,
+  userId?: number,
 ): Promise<any> => {
   try {
     const { control_id, framework_type } = params;
 
-    const [rows] = await sequelize.query(
-      `SELECT
-         COUNT(DISTINCT fel.file_id) AS evidence_count,
-         COALESCE(AVG(CASE eaa.overall_quality_grade
-           WHEN 'A' THEN 95 WHEN 'B' THEN 80 WHEN 'C' THEN 65
-           WHEN 'D' THEN 45 WHEN 'F' THEN 20 END), 0) AS avg_quality,
-         EXTRACT(DAY FROM NOW() - MAX(eaa.analyzed_at))::INT AS days_since_latest
-       FROM file_entity_links fel
-       LEFT JOIN evidence_ai_analysis eaa
-         ON eaa.file_id = fel.file_id AND eaa.organization_id = :organizationId
-       WHERE fel.entity_id = :controlId
-         AND fel.framework_type = :frameworkType
-         AND fel.organization_id = :organizationId`,
-      { replacements: { controlId: control_id, frameworkType: framework_type, organizationId } },
+    // The model may pass the id as a string.
+    const controlId = Number(control_id);
+    const applicable = await getApplicableControlsWithRequirementsQuery(
+      framework_type,
+      organizationId,
+      null,
     );
-
-    const row = (rows as any[])[0] || {};
-    const evidenceCount = parseInt(row.evidence_count, 10) || 0;
-    const avgQuality = parseFloat(row.avg_quality) || 0;
-    const daysSinceLatest =
-      row.days_since_latest !== null ? parseInt(row.days_since_latest, 10) : null;
+    const control = applicable.find((c) => c.control_id === controlId) ?? {
+      control_id: controlId,
+      project_framework_ids: [],
+    };
+    const metrics = await getControlEvidenceMetricsQuery(
+      [control],
+      framework_type,
+      organizationId,
+      { userId: userId ?? null, visibility: "private" },
+    );
+    const {
+      evidence_count: evidenceCount,
+      avg_quality: avgQuality,
+      days_since_latest: daysSinceLatest,
+    } = metrics.get(controlId)!;
 
     return {
       control_id,
@@ -185,17 +195,20 @@ const analyzeRiskStatus = async (
 
 /**
  * Generate actionable recommendations by finding the weakest controls
- * and suggesting specific improvements.
+ * and suggesting specific improvements. Reads public scores and the signed-in
+ * user's own private ones.
  */
 const generateRecommendations = async (
   params: GenerateRecommendationsParams,
   organizationId: number,
+  userId?: number,
 ): Promise<any> => {
   try {
     const { framework_type, project_id, limit = 10 } = params;
 
     // Get existing readiness scores sorted by weakest
     const projectFilter = project_id ? "AND project_id = :projectId" : "";
+    const vis = buildVisibilityFilter(userId ?? null);
     const [weakest] = await sequelize.query(
       `SELECT
          control_id, overall_score, readiness_level,
@@ -205,6 +218,7 @@ const generateRecommendations = async (
        WHERE framework_type = :frameworkType
          AND organization_id = :organizationId
          ${projectFilter}
+         ${vis.clause}
        ORDER BY overall_score ASC
        LIMIT :limit`,
       {
@@ -213,6 +227,7 @@ const generateRecommendations = async (
           organizationId,
           ...(project_id ? { projectId: project_id } : {}),
           limit,
+          ...vis.replacements,
         },
       },
     );
