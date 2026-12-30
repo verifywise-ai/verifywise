@@ -102,8 +102,11 @@ export async function getFileContentById(req: Request, res: Response): Promise<a
         organizationId: req.organizationId!,
       });
 
+      // attachment() encodes any name a stored file can have; a raw header
+      // throws on characters outside latin1. It guesses the type from the
+      // extension, so the stored type goes after it.
+      res.attachment(file.filename);
       res.setHeader("Content-Type", file.type);
-      res.setHeader("Content-Disposition", `attachment; filename="${file.filename}"`);
       return res.status(200).end(content ?? undefined);
     }
 

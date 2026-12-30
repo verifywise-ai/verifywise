@@ -17,6 +17,7 @@
  */
 
 import { sequelize } from "../../database/db";
+import { uploadFile as storeFile } from "../../utils/fileUpload.utils";
 import { createTestApp, testRequest } from "./setup";
 import {
   createTestOrganization,
@@ -528,6 +529,50 @@ describe("File Manager API", () => {
       expect(await countLinks("file_folder_mappings")).toBe(0);
       expect(await countLinks("file_entity_links")).toBe(0);
       expect(await countFile()).toBe(0);
+    });
+  });
+
+  // A name outside latin1 cannot go into a header as it is. Reports and other
+  // generated files reach the store without passing through multer.
+  describe("file names", () => {
+    const NAMES = ["Résumé.pdf", "Q3 – Bericht.pdf", "報告書.pdf", 'a "quoted"; name.pdf'];
+
+    it.each(NAMES)("downloads a generated file named %s on every route", async (name) => {
+      const app = await adminApp();
+      const file = await storeFile(
+        {
+          originalname: name,
+          buffer: Buffer.from("%PDF-1.4"),
+          mimetype: "application/pdf",
+          size: 8,
+        } as any,
+        userId,
+        null,
+        "File Manager" as any,
+        orgId,
+      );
+
+      for (const path of [`/api/files/${file.id}`, `/api/file-manager/${file.id}`]) {
+        const res = await testRequest(app).get(path);
+        expect([path, res.status]).toEqual([path, 200]);
+        expect(res.headers["content-type"]).toContain("application/pdf");
+        expect(res.headers["content-disposition"]).toMatch(/^attachment; [\x20-\x7e]+$/);
+      }
+    });
+
+    it("stores an uploaded name as the person wrote it", async () => {
+      const app = await adminApp();
+      const id = await uploadFile(app, "Résumé 報告書.csv");
+      const [rows] = await sequelize.query(`SELECT filename FROM files WHERE id = :id`, {
+        replacements: { id },
+      });
+      expect((rows as { filename: string }[])[0].filename).toBe("Résumé 報告書.csv");
+
+      const res = await testRequest(app).get(`/api/files/${id}`);
+      expect(res.status).toBe(200);
+      expect(res.headers["content-disposition"]).toContain(
+        `filename*=UTF-8''${encodeURIComponent("Résumé 報告書.csv")}`,
+      );
     });
   });
 });
