@@ -34,7 +34,11 @@ jest.mock("../../retention.utils", () => {
   };
 });
 
-import { deleteFileById as deleteViaUploadUtil, getFileById as getViaUploadUtil, uploadFile } from "../../fileUpload.utils";
+import {
+  deleteFileById as deleteViaUploadUtil,
+  getFileById as getViaUploadUtil,
+  uploadFile,
+} from "../../fileUpload.utils";
 import {
   createFileEntityLink as createEvidenceLink,
   deleteFileEntityLink as deleteEvidenceLink,
@@ -51,7 +55,12 @@ describe("file-domain utils consolidation (ADR 0002 follow-up)", () => {
   it("uploadFile validates organizationId and preserves size, file_path, org_id, and model_id", async () => {
     await expect(
       uploadFile(
-        { originalname: "doc.pdf", buffer: Buffer.from("abc"), mimetype: "application/pdf", size: 3 } as any,
+        {
+          originalname: "doc.pdf",
+          buffer: Buffer.from("abc"),
+          mimetype: "application/pdf",
+          size: 3,
+        } as any,
         1,
         null,
         "evidence" as any,
@@ -63,7 +72,12 @@ describe("file-domain utils consolidation (ADR 0002 follow-up)", () => {
     mockQuery.mockResolvedValueOnce([[{ id: 42 }]]);
 
     const res = await uploadFile(
-      { originalname: "doc.pdf", buffer: Buffer.from("abc"), mimetype: "application/pdf", size: 3 } as any,
+      {
+        originalname: "doc.pdf",
+        buffer: Buffer.from("abc"),
+        mimetype: "application/pdf",
+        size: 3,
+      } as any,
       1,
       null,
       "evidence" as any,
@@ -86,7 +100,9 @@ describe("file-domain utils consolidation (ADR 0002 follow-up)", () => {
 
   it("deleteFileById via fileUpload.utils validates organizationId and cleans up file_entity_links", async () => {
     const txn = { id: "t1" } as any;
-    await expect(deleteViaUploadUtil(5, -1, txn)).rejects.toThrow("Invalid organization identifier");
+    await expect(deleteViaUploadUtil(5, -1, txn)).rejects.toThrow(
+      "Invalid organization identifier",
+    );
 
     mockQuery
       .mockResolvedValueOnce([]) // file_folder_mappings
