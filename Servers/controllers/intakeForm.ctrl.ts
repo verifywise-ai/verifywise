@@ -17,6 +17,7 @@ import {
   createSubmissionQuery,
   approveSubmissionQuery,
   rejectSubmissionQuery,
+  getOrgPoliciesForIntakeQuery,
   getSubmissionStatsQuery,
   checkRateLimitQuery,
   getTenantHashBySlug,
@@ -116,7 +117,13 @@ import {
   isEmptyAnswer,
   parseFormula,
 } from "../services/intakeFormLogic";
-import { generateSuggestedQuestions, generateFieldGuidance } from "../services/intakeLLM.service";
+import {
+  generateSuggestedQuestions,
+  generateFieldGuidance,
+  generateRejectionProposal,
+  stripHtmlToSummary,
+} from "../services/intakeLLM.service";
+import { buildScoringAnswers } from "../services/intakeScoring/scoringInput";
 import { getCompanyLogoQuery } from "../utils/aiTrustCentre.utils";
 import { imageToLogoDataUri } from "../utils/pdf/logoDataUri";
 
@@ -3020,11 +3027,19 @@ export async function rejectSubmission(req: Request, res: Response) {
   const transaction = await sequelize.transaction();
 
   try {
-    const rejectionReason = req.body.rejectionReason || req.body.reason;
+    const rawReason = req.body.rejectionReason ?? req.body.reason;
+    const rejectionReason = typeof rawReason === "string" ? rawReason.trim() : "";
+    const rawSuggestedFix = req.body.suggestedFix;
+    const suggestedFix = typeof rawSuggestedFix === "string" ? rawSuggestedFix.trim() : "";
 
-    if (!rejectionReason || !rejectionReason.trim()) {
+    if (!rejectionReason) {
       await transaction.rollback();
       return res.status(400).json(STATUS_CODE[400](req.t!("Rejection reason is required")));
+    }
+
+    if (!suggestedFix) {
+      await transaction.rollback();
+      return res.status(400).json(STATUS_CODE[400](req.t!("Suggested fix is required")));
     }
 
     const submission = await getSubmissionByIdQuery(
@@ -3104,6 +3119,7 @@ export async function rejectSubmission(req: Request, res: Response) {
     const updatedSubmission = await rejectSubmissionQuery(
       submissionId,
       rejectionReason,
+      suggestedFix,
       req.userId!,
       req.organizationId!,
       transaction,
@@ -3128,6 +3144,7 @@ export async function rejectSubmission(req: Request, res: Response) {
           formName,
           submissionId,
           rejectionReason,
+          suggestedFix,
           resubmissionToken,
           formPublicId || "",
           tenantSlug || "",
@@ -3164,6 +3181,91 @@ export async function rejectSubmission(req: Request, res: Response) {
       userId: req.userId!,
       organizationId: req.organizationId!,
     });
+    return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
+  }
+}
+
+/**
+ * Propose a rejection reason and suggested fix from the submission's risk score,
+ * EU AI Act classification, and organization policies (#5249).
+ */
+export async function getRejectionProposal(req: Request, res: Response) {
+  const submissionId = parseId(req.params.id);
+  if (isNaN(submissionId)) {
+    return res.status(400).json(STATUS_CODE[400](req.t!("Invalid submission ID")));
+  }
+
+  try {
+    const submission = await getSubmissionByIdQuery(submissionId, req.organizationId!);
+    if (!submission) {
+      return res.status(404).json(STATUS_CODE[404](req.t!("Submission not found")));
+    }
+
+    if (submission.status !== IntakeSubmissionStatus.PENDING) {
+      return res
+        .status(400)
+        .json(STATUS_CODE[400](req.t!("Only pending submissions can be rejected")));
+    }
+
+    const form = await getIntakeFormByIdQuery(submission.formId, req.organizationId!);
+    const answers = form?.schema
+      ? buildScoringAnswers(submission.data as Record<string, unknown>, form.schema)
+      : [];
+
+    let euAiActClassification: {
+      level: string;
+      reasons: Array<{ article: string; text: string }>;
+    } | null = null;
+    try {
+      const latestRun = await getLatestRunForSubmissionQuery(submissionId, req.organizationId!);
+      if (latestRun) {
+        const rescored = rescoreStoredRun(latestRun);
+        if (rescored) {
+          euAiActClassification = {
+            level: rescored.result.level,
+            reasons: (rescored.result.reasons ?? []).map((r) => ({
+              article: r.article,
+              text: r.text,
+            })),
+          };
+        }
+      }
+    } catch (err) {
+      logger.warn(
+        `Could not load EU AI Act classification for rejection proposal (submission #${submissionId}):`,
+        err,
+      );
+    }
+
+    let matchingPolicies: Array<{ id: number; title: string; summary: string }> = [];
+    try {
+      const orgPolicies = await getOrgPoliciesForIntakeQuery(req.organizationId!);
+      matchingPolicies = orgPolicies.map((p) => ({
+        id: p.id,
+        title: p.title,
+        summary: stripHtmlToSummary(p.contentHtml || ""),
+      }));
+    } catch (err) {
+      logger.warn(
+        `Could not load policies for rejection proposal (submission #${submissionId}):`,
+        err,
+      );
+    }
+
+    const proposal = await generateRejectionProposal({
+      entityType: submission.entityType,
+      formName: form?.name || "Intake Form",
+      answers,
+      riskAssessment: submission.riskAssessment,
+      euAiActClassification,
+      matchingPolicies,
+      llmKeyId: form?.llmKeyId ?? null,
+      organizationId: req.organizationId!,
+    });
+
+    return res.status(200).json(STATUS_CODE[200](proposal));
+  } catch (error) {
+    logger.error(`Error in getRejectionProposal for submission ${submissionId}:`, error);
     return res.status(500).json(STATUS_CODE[500](translateError(req, error)));
   }
 }
@@ -3391,6 +3493,8 @@ export async function getPublicFormByPublicId(req: Request, res: Response) {
     let previousSubmitterName: string | undefined;
     let previousSubmitterEmail: string | undefined;
     let previousSubmissionId: number | undefined;
+    let previousRejectionReason: string | undefined;
+    let previousSuggestedFix: string | undefined;
     if (resubmissionToken) {
       const decoded = verifySignedToken<{
         submissionId: number;
@@ -3417,6 +3521,10 @@ export async function getPublicFormByPublicId(req: Request, res: Response) {
             previousSubmitterName = previousSubmission.submitterName ?? undefined;
             previousSubmitterEmail = previousSubmission.submitterEmail ?? undefined;
             previousSubmissionId = previousSubmission.id;
+            if (previousSubmission.status === IntakeSubmissionStatus.REJECTED) {
+              previousRejectionReason = previousSubmission.rejectionReason ?? undefined;
+              previousSuggestedFix = previousSubmission.suggestedFix ?? undefined;
+            }
           }
         }
       }
@@ -3439,6 +3547,8 @@ export async function getPublicFormByPublicId(req: Request, res: Response) {
         previousData,
         previousSubmitterName,
         previousSubmitterEmail,
+        previousRejectionReason,
+        previousSuggestedFix,
         ...(await buildPublicRiskStep(form, previousSubmissionId, tenantInfo.orgId)),
         liveChecks: await buildPublicLiveChecks(form, tenantInfo.orgId),
       }),
@@ -3736,6 +3846,8 @@ export async function getPublicForm(req: Request, res: Response) {
     let previousSubmitterName: string | undefined;
     let previousSubmitterEmail: string | undefined;
     let previousSubmissionId: number | undefined;
+    let previousRejectionReason: string | undefined;
+    let previousSuggestedFix: string | undefined;
     if (resubmissionToken) {
       const decoded = verifySignedToken<{
         submissionId: number;
@@ -3762,6 +3874,10 @@ export async function getPublicForm(req: Request, res: Response) {
             previousSubmitterName = previousSubmission.submitterName ?? undefined;
             previousSubmitterEmail = previousSubmission.submitterEmail ?? undefined;
             previousSubmissionId = previousSubmission.id;
+            if (previousSubmission.status === IntakeSubmissionStatus.REJECTED) {
+              previousRejectionReason = previousSubmission.rejectionReason ?? undefined;
+              previousSuggestedFix = previousSubmission.suggestedFix ?? undefined;
+            }
           }
         }
       }
@@ -3784,6 +3900,8 @@ export async function getPublicForm(req: Request, res: Response) {
         previousData,
         previousSubmitterName,
         previousSubmitterEmail,
+        previousRejectionReason,
+        previousSuggestedFix,
         ...(await buildPublicRiskStep(form, previousSubmissionId, tenantInfo.id)),
         liveChecks: await buildPublicLiveChecks(form, tenantInfo.id),
       }),

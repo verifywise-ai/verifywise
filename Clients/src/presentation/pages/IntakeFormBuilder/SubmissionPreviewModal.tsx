@@ -11,6 +11,7 @@ import {
   getIntakeForm,
   approveSubmission,
   rejectSubmission,
+  getRejectionProposal,
   retrySubmissionAssessment,
   RiskAssessment,
   RiskAssessmentV2,
@@ -301,7 +302,13 @@ function SubmissionPreviewModal({
   const [showRejectForm, setShowRejectForm] = useState(false);
   const [showOtherAnswers, setShowOtherAnswers] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+  const [suggestedFix, setSuggestedFix] = useState("");
+  const [isLoadingProposal, setIsLoadingProposal] = useState(false);
+  const [proposalSource, setProposalSource] = useState<"ai" | "fallback" | null>(null);
   const [isRejecting, setIsRejecting] = useState(false);
+  const rejectReasonEditedRef = useRef(false);
+  const suggestedFixEditedRef = useRef(false);
+  const proposalAbortRef = useRef<AbortController | null>(null);
 
   // Stage start times seen at Retry: polling runs until one changes (the job
   // started), then follows the stage status.
@@ -336,6 +343,13 @@ function SubmissionPreviewModal({
       setShowRejectForm(false);
       setShowOtherAnswers(false);
       setRejectReason("");
+      setSuggestedFix("");
+      setIsLoadingProposal(false);
+      setProposalSource(null);
+      rejectReasonEditedRef.current = false;
+      suggestedFixEditedRef.current = false;
+      proposalAbortRef.current?.abort();
+      proposalAbortRef.current = null;
       setIsRejecting(false);
       setRetryMarker(null);
 
@@ -554,6 +568,46 @@ function SubmissionPreviewModal({
     }
   }
 
+  // Fetch AI-proposed rejection reason and suggested fix
+  async function fetchRejectionProposal(forceReplace = false) {
+    if (submissionId === null) return;
+    proposalAbortRef.current?.abort();
+    const controller = new AbortController();
+    proposalAbortRef.current = controller;
+    setIsLoadingProposal(true);
+
+    try {
+      const response = await getRejectionProposal(submissionId, controller.signal);
+      if (controller.signal.aborted) return;
+      const proposal = response?.data;
+      if (proposal) {
+        if (forceReplace || !rejectReasonEditedRef.current) {
+          setRejectReason(proposal.reason);
+          rejectReasonEditedRef.current = false;
+        }
+        if (forceReplace || !suggestedFixEditedRef.current) {
+          setSuggestedFix(proposal.suggestedFix);
+          suggestedFixEditedRef.current = false;
+        }
+        setProposalSource(proposal.source);
+      }
+    } catch {
+      // Leave the reviewer able to enter reason and suggested fix manually
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsLoadingProposal(false);
+      }
+    }
+  }
+
+  function handleOpenRejectForm() {
+    setShowRejectForm(true);
+    setApproveError(null);
+    if (!rejectReason.trim() && !suggestedFix.trim()) {
+      void fetchRejectionProposal(false);
+    }
+  }
+
   // Handle reject
   async function handleReject() {
     if (submissionId === null || isApproving || isRejecting || simulating) return;
@@ -565,12 +619,20 @@ function SubmissionPreviewModal({
       setApproveError("Rejection reason must be at least 10 characters.");
       return;
     }
+    if (!suggestedFix.trim()) {
+      setApproveError("Please provide a suggested fix.");
+      return;
+    }
+    if (suggestedFix.trim().length < 10) {
+      setApproveError("Suggested fix must be at least 10 characters.");
+      return;
+    }
 
     setIsRejecting(true);
     setApproveError(null);
 
     try {
-      await rejectSubmission(submissionId, rejectReason.trim());
+      await rejectSubmission(submissionId, rejectReason.trim(), suggestedFix.trim());
       onRejected();
       onClose();
     } catch {
@@ -1185,7 +1247,7 @@ function SubmissionPreviewModal({
                 <Box
                   component="button"
                   type="button"
-                  onClick={() => setShowRejectForm(true)}
+                  onClick={handleOpenRejectForm}
                   sx={{
                     "display": "flex",
                     "alignItems": "center",
@@ -1217,6 +1279,7 @@ function SubmissionPreviewModal({
                       justifyContent: "space-between",
                       alignItems: "center",
                       mb: 2,
+                      gap: 1,
                     }}
                   >
                     <Typography
@@ -1224,34 +1287,83 @@ function SubmissionPreviewModal({
                     >
                       Reject submission
                     </Typography>
-                    <Box
-                      component="button"
-                      type="button"
-                      onClick={() => {
-                        setShowRejectForm(false);
-                        setRejectReason("");
-                        setApproveError(null);
-                      }}
-                      sx={{
-                        "background": "none",
-                        "border": "none",
-                        "cursor": "pointer",
-                        "color": theme.palette.other.icon,
-                        "fontSize": "12px",
-                        "&:hover": { color: theme.palette.text.primary },
-                      }}
-                    >
-                      Cancel
+                    <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                      <Box
+                        component="button"
+                        type="button"
+                        disabled={isLoadingProposal}
+                        onClick={() => void fetchRejectionProposal(true)}
+                        sx={{
+                          "background": "none",
+                          "border": "none",
+                          "cursor": isLoadingProposal ? "default" : "pointer",
+                          "color": theme.palette.text.secondary,
+                          "fontSize": "12px",
+                          "&:hover": { color: theme.palette.text.primary },
+                        }}
+                      >
+                        {isLoadingProposal ? "Drafting suggestion..." : "Regenerate suggestion"}
+                      </Box>
+                      <Box
+                        component="button"
+                        type="button"
+                        onClick={() => {
+                          proposalAbortRef.current?.abort();
+                          setShowRejectForm(false);
+                          setRejectReason("");
+                          setSuggestedFix("");
+                          setProposalSource(null);
+                          rejectReasonEditedRef.current = false;
+                          suggestedFixEditedRef.current = false;
+                          setApproveError(null);
+                        }}
+                        sx={{
+                          "background": "none",
+                          "border": "none",
+                          "cursor": "pointer",
+                          "color": theme.palette.other.icon,
+                          "fontSize": "12px",
+                          "&:hover": { color: theme.palette.text.primary },
+                        }}
+                      >
+                        Cancel
+                      </Box>
                     </Box>
                   </Box>
-                  <Field
-                    id="reject-reason"
-                    label="Reason for rejection"
-                    placeholder="Explain why this submission is being rejected (min. 10 characters)"
-                    value={rejectReason}
-                    onChange={(e) => setRejectReason(e.target.value)}
-                    rows={3}
-                  />
+                  {proposalSource && !isLoadingProposal && (
+                    <Typography
+                      data-testid="rejection-proposal-hint"
+                      sx={{ fontSize: "12px", color: theme.palette.text.secondary, mb: 1.5 }}
+                    >
+                      {proposalSource === "ai"
+                        ? "Pre-filled by AI from the risk score and matching policies. You can edit both fields before rejecting."
+                        : "Pre-filled from the risk score and policies. You can edit both fields before rejecting."}
+                    </Typography>
+                  )}
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                    <Field
+                      id="reject-reason"
+                      label="Reason for rejection"
+                      placeholder="Explain why this submission is being rejected (min. 10 characters)"
+                      value={rejectReason}
+                      onChange={(e) => {
+                        rejectReasonEditedRef.current = true;
+                        setRejectReason(e.target.value);
+                      }}
+                      rows={3}
+                    />
+                    <Field
+                      id="reject-suggested-fix"
+                      label="Suggested fix"
+                      placeholder="Explain what the submitter should change before resubmitting (min. 10 characters)"
+                      value={suggestedFix}
+                      onChange={(e) => {
+                        suggestedFixEditedRef.current = true;
+                        setSuggestedFix(e.target.value);
+                      }}
+                      rows={3}
+                    />
+                  </Box>
                 </Box>
               )}
             </>

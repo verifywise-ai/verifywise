@@ -187,6 +187,8 @@ export function PublicIntakeForm() {
   const [formData, setFormData] = useState<PublicFormData | null>(null);
   const [organizationLogo, setOrganizationLogo] = useState<string | null>(null);
   const [previousData, setPreviousData] = useState<Record<string, unknown> | null>(null);
+  const [previousRejectionReason, setPreviousRejectionReason] = useState<string | null>(null);
+  const [previousSuggestedFix, setPreviousSuggestedFix] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -381,6 +383,8 @@ export function PublicIntakeForm() {
             setSubmitterEmail(response.data.previousSubmitterEmail);
           }
         }
+        setPreviousRejectionReason(response.data.previousRejectionReason ?? null);
+        setPreviousSuggestedFix(response.data.previousSuggestedFix ?? null);
       }
     } catch (err: unknown) {
       console.error("Failed to load form:", err);
@@ -794,6 +798,7 @@ export function PublicIntakeForm() {
                 {/* Resubmission alert */}
                 {previousData && (
                   <Box
+                    data-testid="resubmission-banner"
                     sx={{
                       mb: 3,
                       p: "12px 16px",
@@ -802,15 +807,39 @@ export function PublicIntakeForm() {
                       border: `1px solid ${vwPalette.status.info.border}`,
                       backgroundColor: vwPalette.status.info.bg,
                       display: "flex",
-                      alignItems: "center",
-                      gap: "10px",
+                      flexDirection: "column",
+                      gap: "8px",
                     }}
                   >
-                    <Info size={18} color={vwPalette.status.info.text} style={{ flexShrink: 0 }} />
-                    <Typography sx={{ fontSize: "13px", color: vwPalette.status.info.text }}>
-                      Your previous submission data has been pre-filled. You can update and
-                      resubmit.
-                    </Typography>
+                    <Box sx={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                      <Info size={18} color={vwPalette.status.info.text} style={{ flexShrink: 0 }} />
+                      <Typography sx={{ fontSize: "13px", color: vwPalette.status.info.text }}>
+                        Your previous submission data has been pre-filled. You can update and
+                        resubmit.
+                      </Typography>
+                    </Box>
+                    {(previousRejectionReason || previousSuggestedFix) && (
+                      <Box
+                        data-testid="resubmission-rejection-feedback"
+                        sx={{
+                          pl: "28px",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "4px",
+                        }}
+                      >
+                        {previousRejectionReason && (
+                          <Typography sx={{ fontSize: "13px", color: vwPalette.status.info.text }}>
+                            <strong>Rejection reason:</strong> {previousRejectionReason}
+                          </Typography>
+                        )}
+                        {previousSuggestedFix && (
+                          <Typography sx={{ fontSize: "13px", color: vwPalette.status.info.text }}>
+                            <strong>Suggested fix:</strong> {previousSuggestedFix}
+                          </Typography>
+                        )}
+                      </Box>
+                    )}
                   </Box>
                 )}
 

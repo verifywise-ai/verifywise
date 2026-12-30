@@ -113,4 +113,25 @@ describe("PublicIntakeForm Page", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("main")).toBeInTheDocument();
   });
+
+  it("shows the reviewer's rejection reason and suggested fix when resubmitting", async () => {
+    mockedGetPublicFormById.mockResolvedValue({
+      data: {
+        form: mockForm,
+        previousData: { name: "HR Screening Bot" },
+        previousRejectionReason: "High-risk hiring use case lacks Article 14 oversight details.",
+        previousSuggestedFix: "Document human-in-the-loop review and bias monitoring metrics.",
+      },
+    } as unknown as Awaited<ReturnType<typeof getPublicFormById>>);
+
+    renderForm();
+
+    const feedback = await screen.findByTestId("resubmission-rejection-feedback");
+    expect(feedback).toHaveTextContent(
+      "High-risk hiring use case lacks Article 14 oversight details.",
+    );
+    expect(feedback).toHaveTextContent(
+      "Document human-in-the-loop review and bias monitoring metrics.",
+    );
+  });
 });

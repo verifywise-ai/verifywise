@@ -275,6 +275,7 @@ export interface IntakeSubmission {
   reviewedBy?: number;
   reviewedAt?: Date;
   rejectionReason?: string;
+  suggestedFix?: string;
   createdEntityId?: number;
   createdEntityType?: string;
   resubmissionToken?: string;
@@ -589,17 +590,39 @@ export async function approveSubmission(
   return response.data as { data: ApprovedSubmission };
 }
 
+export interface RejectionProposal {
+  reason: string;
+  suggestedFix: string;
+  source: "ai" | "fallback";
+}
+
 /**
- * Reject a submission
+ * Request an AI-proposed rejection reason and suggested fix for a submission
+ */
+export async function getRejectionProposal(
+  submissionId: number,
+  signal?: AbortSignal,
+): Promise<{ data: RejectionProposal }> {
+  const response = await apiServices.post(
+    `${BASE_URL}/submissions/${submissionId}/rejection-proposal`,
+    {},
+    { signal },
+  );
+  return response.data as { data: RejectionProposal };
+}
+
+/**
+ * Reject a submission with a reason and suggested fix
  */
 export async function rejectSubmission(
   submissionId: number,
   reason: string,
+  suggestedFix: string,
   signal?: AbortSignal,
 ): Promise<{ data: IntakeSubmission }> {
   const response = await apiServices.post(
     `${BASE_URL}/submissions/${submissionId}/reject`,
-    { reason },
+    { reason, suggestedFix },
     { signal },
   );
   return response.data as { data: IntakeSubmission };
@@ -750,6 +773,8 @@ export async function getPublicForm(
     previousData?: Record<string, unknown>;
     previousSubmitterName?: string;
     previousSubmitterEmail?: string;
+    previousRejectionReason?: string;
+    previousSuggestedFix?: string;
     euAiActRiskStep?: { questionnaire: Questionnaire } | null;
     previousRiskAnswers?: Answers;
     liveChecks?: { enabled: boolean; aiAvailable: boolean };
@@ -775,6 +800,8 @@ export async function getPublicForm(
       previousData?: Record<string, unknown>;
       previousSubmitterName?: string;
       previousSubmitterEmail?: string;
+      previousRejectionReason?: string;
+      previousSuggestedFix?: string;
       euAiActRiskStep?: { questionnaire: Questionnaire } | null;
       previousRiskAnswers?: Answers;
       liveChecks?: { enabled: boolean; aiAvailable: boolean };
@@ -833,6 +860,8 @@ export async function getPublicFormById(
     previousData?: Record<string, unknown>;
     previousSubmitterName?: string;
     previousSubmitterEmail?: string;
+    previousRejectionReason?: string;
+    previousSuggestedFix?: string;
     euAiActRiskStep?: { questionnaire: Questionnaire } | null;
     previousRiskAnswers?: Answers;
     liveChecks?: { enabled: boolean; aiAvailable: boolean };
@@ -856,6 +885,8 @@ export async function getPublicFormById(
       previousData?: Record<string, unknown>;
       previousSubmitterName?: string;
       previousSubmitterEmail?: string;
+      previousRejectionReason?: string;
+      previousSuggestedFix?: string;
       euAiActRiskStep?: { questionnaire: Questionnaire } | null;
       previousRiskAnswers?: Answers;
       liveChecks?: { enabled: boolean; aiAvailable: boolean };

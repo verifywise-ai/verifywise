@@ -33,6 +33,7 @@ import {
   getIntakeOversight,
   approveSubmission,
   rejectSubmission,
+  getRejectionProposal,
   escalateSubmission,
   recordSecondReview,
   resolveSecondReviewMiss,
@@ -142,6 +143,12 @@ router.post(
   authenticateJWT,
   authorize("intakeForm.edit"),
   rejectSubmission,
+);
+router.post(
+  "/submissions/:id/rejection-proposal",
+  authenticateJWT,
+  authorize("intakeForm.edit"),
+  getRejectionProposal,
 );
 router.post(
   "/submissions/:id/escalate",

@@ -316,7 +316,13 @@ describe("approveSubmission with suggested risks", () => {
       }),
     );
     const r = res();
-    await ctrl.rejectSubmission({ ...request(), body: { rejectionReason: "Not now" } } as any, r);
+    await ctrl.rejectSubmission(
+      {
+        ...request(),
+        body: { rejectionReason: "Not now", suggestedFix: "Provide data governance controls." },
+      } as any,
+      r,
+    );
     expect(r.status).toHaveBeenCalledWith(200);
     expect(intake.updateSubmissionAssessmentV2Query.mock.calls[0][1]).toMatchObject({
       status: "ai_failed",
@@ -327,10 +333,26 @@ describe("approveSubmission with suggested risks", () => {
 
   it("rejecting creates no risks", async () => {
     const r = res();
-    await ctrl.rejectSubmission({ ...request(), body: { rejectionReason: "No" } } as any, r);
+    await ctrl.rejectSubmission(
+      {
+        ...request(),
+        body: { rejectionReason: "No", suggestedFix: "Add risk mitigation details." },
+      } as any,
+      r,
+    );
     expect(r.status).toHaveBeenCalledWith(200);
     expect(createRiskService).not.toHaveBeenCalled();
     expect(createModelRiskService).not.toHaveBeenCalled();
+  });
+
+  it("rejecting without a suggested fix returns 400", async () => {
+    const r = res();
+    await ctrl.rejectSubmission(
+      { ...request(), body: { rejectionReason: "Missing controls" } } as any,
+      r,
+    );
+    expect(r.status).toHaveBeenCalledWith(400);
+    expect(intake.rejectSubmissionQuery).not.toHaveBeenCalled();
   });
 
   it("approving while the assessment runs closes both stages, rules-only", async () => {

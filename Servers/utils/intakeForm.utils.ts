@@ -55,6 +55,7 @@ const SUBMISSION_SELECT_COLUMNS = `
   id, form_id as "formId", submitter_email as "submitterEmail",
   submitter_name as "submitterName", data, entity_type as "entityType",
   entity_id as "entityId", status, rejection_reason as "rejectionReason",
+  suggested_fix as "suggestedFix",
   reviewed_by as "reviewedBy", reviewed_at as "reviewedAt",
   original_submission_id as "originalSubmissionId",
   resubmission_count as "resubmissionCount", ip_address as "ipAddress",
@@ -505,6 +506,7 @@ export const getPendingSubmissionsQuery = async (
       s.id, s.form_id as "formId", s.submitter_email as "submitterEmail",
       s.submitter_name as "submitterName", s.data, s.entity_type as "entityType",
       s.entity_id as "entityId", s.status, s.rejection_reason as "rejectionReason",
+      s.suggested_fix as "suggestedFix",
       s.reviewed_by as "reviewedBy", s.reviewed_at as "reviewedAt",
       s.original_submission_id as "originalSubmissionId",
       s.resubmission_count as "resubmissionCount", s.ip_address as "ipAddress",
@@ -657,11 +659,12 @@ export const approveSubmissionQuery = async (
 };
 
 /**
- * Reject submission with reason
+ * Reject submission with reason and suggested fix
  */
 export const rejectSubmissionQuery = async (
   id: number,
   rejectionReason: string,
+  suggestedFix: string,
   reviewedBy: number,
   organizationId: number,
   transaction?: Transaction,
@@ -669,6 +672,7 @@ export const rejectSubmissionQuery = async (
   const result = await sequelize.query(
     `UPDATE intake_submissions
     SET status = :status, rejection_reason = :rejectionReason,
+        suggested_fix = :suggestedFix,
         reviewed_by = :reviewedBy, reviewed_at = NOW(), updated_at = NOW()
     WHERE organization_id = :organizationId AND id = :id
     RETURNING ${SUBMISSION_SELECT_COLUMNS}`,
@@ -678,6 +682,7 @@ export const rejectSubmissionQuery = async (
         id,
         status: IntakeSubmissionStatus.REJECTED,
         rejectionReason,
+        suggestedFix,
         reviewedBy,
       },
       type: QueryTypes.SELECT,
@@ -686,6 +691,29 @@ export const rejectSubmissionQuery = async (
   );
 
   return result.length > 0 ? (result[0] as IIntakeSubmission) : null;
+};
+
+/**
+ * Fetch active/published organization policies (bounded) to provide policy context
+ * when proposing rejection reasons and suggested fixes.
+ */
+export const getOrgPoliciesForIntakeQuery = async (
+  organizationId: number,
+  limit = 15,
+): Promise<Array<{ id: number; title: string; contentHtml: string; status: string }>> => {
+  const rows = await sequelize.query(
+    `SELECT id, title, content_html AS "contentHtml", status
+     FROM policy_manager
+     WHERE organization_id = :organizationId
+       AND LOWER(status) NOT IN ('archived', 'deleted', 'rejected', 'draft')
+     ORDER BY updated_at DESC NULLS LAST, id DESC
+     LIMIT :limit`,
+    {
+      replacements: { organizationId, limit },
+      type: QueryTypes.SELECT,
+    },
+  );
+  return rows as Array<{ id: number; title: string; contentHtml: string; status: string }>;
 };
 
 /**
@@ -1304,6 +1332,7 @@ export const getSubmissionByEntityQuery = async (
       s.id, s.form_id as "formId", s.submitter_email as "submitterEmail",
       s.submitter_name as "submitterName", s.data, s.entity_type as "entityType",
       s.entity_id as "entityId", s.status, s.rejection_reason as "rejectionReason",
+      s.suggested_fix as "suggestedFix",
       s.reviewed_by as "reviewedBy", s.reviewed_at as "reviewedAt",
       s.original_submission_id as "originalSubmissionId",
       s.resubmission_count as "resubmissionCount", s.ip_address as "ipAddress",
@@ -1354,6 +1383,7 @@ export const getSubmissionByEntityQuery = async (
       entityId: row.entityId,
       status: row.status,
       rejectionReason: row.rejectionReason,
+      suggestedFix: row.suggestedFix ?? null,
       reviewedBy: row.reviewedBy,
       reviewedAt: row.reviewedAt,
       originalSubmissionId: row.originalSubmissionId,

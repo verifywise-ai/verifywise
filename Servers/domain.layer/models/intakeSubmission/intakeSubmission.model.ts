@@ -88,6 +88,13 @@ export class IntakeSubmissionModel
   rejectionReason!: string | null;
 
   @Column({
+    type: DataType.TEXT,
+    allowNull: true,
+    field: "suggested_fix",
+  })
+  suggestedFix!: string | null;
+
+  @Column({
     type: DataType.INTEGER,
     allowNull: true,
     field: "reviewed_by",
@@ -300,15 +307,19 @@ export class IntakeSubmissionModel
   /**
    * Reject the submission
    */
-  async reject(reviewedBy: number, reason: string): Promise<void> {
+  async reject(reviewedBy: number, reason: string, suggestedFix: string): Promise<void> {
     if (!reason?.trim()) {
       throw new ValidationException("Rejection reason is required", "rejectionReason", reason);
+    }
+    if (!suggestedFix?.trim()) {
+      throw new ValidationException("Suggested fix is required", "suggestedFix", suggestedFix);
     }
 
     this.status = IntakeSubmissionStatus.REJECTED;
     this.reviewedBy = reviewedBy;
     this.reviewedAt = new Date();
     this.rejectionReason = reason;
+    this.suggestedFix = suggestedFix;
     this.updatedAt = new Date();
   }
 
@@ -326,6 +337,7 @@ export class IntakeSubmissionModel
       entityId: this.entityId,
       status: this.status,
       rejectionReason: this.rejectionReason,
+      suggestedFix: this.suggestedFix,
       reviewedBy: this.reviewedBy,
       reviewedAt: this.reviewedAt,
       originalSubmissionId: this.originalSubmissionId,

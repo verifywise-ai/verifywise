@@ -32,7 +32,11 @@ jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,
 }));
 
-import { generateSuggestedQuestions, generateFieldGuidance } from "../intakeLLM.service";
+import {
+  generateSuggestedQuestions,
+  generateFieldGuidance,
+  generateRejectionProposal,
+} from "../intakeLLM.service";
 import { getLLMKeyWithKeyByIdQuery } from "../../utils/llmKey.utils";
 import { generateText } from "ai";
 import { NotFoundException } from "../../domain.layer/exceptions/custom.exception";
@@ -163,6 +167,95 @@ describe("intakeLLM.service", () => {
       const result = await generateFieldGuidance("Risk Level", "MODEL", 1, 10);
 
       expect(result).toBeNull();
+    });
+  });
+
+  describe("generateRejectionProposal", () => {
+    const baseInput = {
+      entityType: "use_case",
+      formName: "AI Use Case Intake",
+      answers: [{ questionId: "q1", label: "Purpose", text: "Automated resume screening" }],
+      riskAssessment: {
+        version: 2 as const,
+        status: "complete" as const,
+        notRuleChecked: false,
+        classificationLevel: "High risk" as const,
+        ruleMinimum: 70,
+        ai: {
+          runs: [78],
+          failedRuns: 0,
+          validRuns: 1,
+          median: 78,
+          min: 78,
+          max: 78,
+          reasons: [{ questionId: "q1", excerpt: "resume screening", text: "Hiring decisions" }],
+        },
+        finalScore: 78,
+        source: "ai" as const,
+        rulesOnly: false,
+        overallScore: 78,
+        tier: "High" as const,
+        stageStartedAt: "2026-12-30T00:00:00.000Z",
+        scoredAt: "2026-12-30T00:00:05.000Z",
+      },
+      euAiActClassification: {
+        level: "High risk",
+        reasons: [{ article: "Annex III §4(a)", text: "Recruitment or selection of natural persons" }],
+      },
+      matchingPolicies: [
+        { id: 1, title: "HR AI Governance Policy", summary: "Requires human review for hiring AI." },
+      ],
+      llmKeyId: 1,
+      organizationId: 10,
+    };
+
+    it("returns AI-proposed reason and suggested fix when LLM succeeds", async () => {
+      mockGetLLMKey.mockResolvedValue({
+        id: 1,
+        name: "OpenAI",
+        key: "sk-test",
+        model: "gpt-4o-mini",
+      } as any);
+      mockGenerateText.mockResolvedValue({
+        text: JSON.stringify({
+          reason: "High-risk hiring use case violates HR AI Governance Policy without oversight.",
+          suggestedFix: "Document human-in-the-loop review and bias testing per Annex III §4(a).",
+        }),
+      } as any);
+
+      const proposal = await generateRejectionProposal(baseInput);
+
+      expect(proposal).toEqual({
+        reason: "High-risk hiring use case violates HR AI Governance Policy without oversight.",
+        suggestedFix: "Document human-in-the-loop review and bias testing per Annex III §4(a).",
+        source: "ai",
+      });
+    });
+
+    it("returns deterministic fallback from risk score and policies when no LLM key is set", async () => {
+      const proposal = await generateRejectionProposal({ ...baseInput, llmKeyId: null });
+
+      expect(proposal.source).toBe("fallback");
+      expect(proposal.reason).toContain("78/100");
+      expect(proposal.reason).toContain("HR AI Governance Policy");
+      expect(proposal.suggestedFix).toContain("Annex III §4(a)");
+      expect(mockGenerateText).not.toHaveBeenCalled();
+    });
+
+    it("falls back deterministically when the LLM call fails", async () => {
+      mockGetLLMKey.mockResolvedValue({
+        id: 1,
+        name: "OpenAI",
+        key: "sk-test",
+        model: "gpt-4o-mini",
+      } as any);
+      mockGenerateText.mockRejectedValue(new Error("provider down"));
+
+      const proposal = await generateRejectionProposal(baseInput);
+
+      expect(proposal.source).toBe("fallback");
+      expect(proposal.reason.length).toBeGreaterThan(10);
+      expect(proposal.suggestedFix.length).toBeGreaterThan(10);
     });
   });
 });

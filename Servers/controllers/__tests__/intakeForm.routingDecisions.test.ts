@@ -203,7 +203,14 @@ const call = async (fn: (req: any, res: any) => Promise<unknown>, req: object) =
 const approve = (userId: number, body: object = {}, role?: string) =>
   call(ctrl.approveSubmission, request(userId, body, role));
 const reject = (userId: number, role?: string) =>
-  call(ctrl.rejectSubmission, request(userId, { rejectionReason: "Not now" }, role));
+  call(
+    ctrl.rejectSubmission,
+    request(
+      userId,
+      { rejectionReason: "Not now", suggestedFix: "Provide missing safeguards." },
+      role,
+    ),
+  );
 const escalate = (userId: number, reason: unknown = "Needs a closer look", role?: string) =>
   call(ctrl.escalateSubmission, request(userId, { reason }, role));
 const PROHIBITED = {

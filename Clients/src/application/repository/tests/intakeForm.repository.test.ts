@@ -749,7 +749,7 @@ describe("Test Intake Form Repository", () => {
     beforeEach(vi.clearAllMocks);
     afterEach(vi.clearAllMocks);
 
-    it("should make a POST request with the rejection reason", async () => {
+    it("should make a POST request with the rejection reason and suggested fix", async () => {
       const mockResponse = {
         data: { data: mockSubmission },
         status: 200,
@@ -757,12 +757,12 @@ describe("Test Intake Form Repository", () => {
       };
       vi.mocked(apiServices.post).mockResolvedValue(mockResponse);
 
-      await rejectSubmission(10, "Does not meet requirements");
+      await rejectSubmission(10, "Does not meet requirements", "Add human oversight details");
 
       expect(apiServices.post).toHaveBeenCalledTimes(1);
       expect(apiServices.post).toHaveBeenCalledWith(
         `${BASE_URL}/submissions/10/reject`,
-        { reason: "Does not meet requirements" },
+        { reason: "Does not meet requirements", suggestedFix: "Add human oversight details" },
         { signal: undefined },
       );
     });
@@ -775,7 +775,7 @@ describe("Test Intake Form Repository", () => {
       };
       vi.mocked(apiServices.post).mockResolvedValue(mockResponse);
 
-      const result = await rejectSubmission(10, "Reason");
+      const result = await rejectSubmission(10, "Reason", "Suggested fix");
 
       expect(result).toEqual(mockResponse.data);
     });
@@ -789,11 +789,11 @@ describe("Test Intake Form Repository", () => {
       const controller = new AbortController();
       vi.mocked(apiServices.post).mockResolvedValue(mockResponse);
 
-      await rejectSubmission(10, "Reason", controller.signal);
+      await rejectSubmission(10, "Reason", "Suggested fix", controller.signal);
 
       expect(apiServices.post).toHaveBeenCalledWith(
         `${BASE_URL}/submissions/10/reject`,
-        { reason: "Reason" },
+        { reason: "Reason", suggestedFix: "Suggested fix" },
         { signal: controller.signal },
       );
     });
@@ -804,13 +804,15 @@ describe("Test Intake Form Repository", () => {
       };
       vi.mocked(apiServices.post).mockRejectedValue(mockError);
 
-      await expect(rejectSubmission(99, "Reason")).rejects.toEqual(mockError);
+      await expect(rejectSubmission(99, "Reason", "Suggested fix")).rejects.toEqual(mockError);
     });
 
     it("should throw error without response property for network errors", async () => {
       vi.mocked(apiServices.post).mockRejectedValue(new Error("Connection refused"));
 
-      await expect(rejectSubmission(10, "Reason")).rejects.toThrow("Connection refused");
+      await expect(rejectSubmission(10, "Reason", "Suggested fix")).rejects.toThrow(
+        "Connection refused",
+      );
     });
   });
 

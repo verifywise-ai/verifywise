@@ -567,7 +567,7 @@ describe("intakeFormEmail.service", () => {
   });
 
   describe("sendSubmissionRejectedEmail", () => {
-    it("should send rejection email with reason and resubmit link", async () => {
+    it("should send rejection email with reason, suggested fix, and resubmit link", async () => {
       mockSendEmailWithTemplate.mockResolvedValue(undefined);
 
       await sendSubmissionRejectedEmail(
@@ -576,6 +576,7 @@ describe("intakeFormEmail.service", () => {
         "Form",
         42,
         "Incomplete data",
+        "Add a data retention policy and human oversight plan.",
         "token123",
         "pub-id-1",
       );
@@ -586,6 +587,7 @@ describe("intakeFormEmail.service", () => {
         "submission-rejected",
         expect.objectContaining({
           rejectionReason: "Incomplete data",
+          suggestedFix: "Add a data retention policy and human oversight plan.",
           resubmitLink: "https://app.example.com/pub-id-1/use-case-form-intake?token=token123",
         }),
         undefined,
@@ -601,6 +603,7 @@ describe("intakeFormEmail.service", () => {
         "Form",
         42,
         "Incomplete data",
+        "Add safeguards.",
         "token123",
         "pub-id-1",
         undefined,
