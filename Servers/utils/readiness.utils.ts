@@ -1,7 +1,8 @@
 import { sequelize } from "../database/db";
 import logger from "./logger/fileLogger";
-import { buildVisibilityFilter } from "./visibility.utils";
+import { buildVisibilityFilter, buildVisibilityFilterForEvidence } from "./visibility.utils";
 import { getVisibleEuCategoryIdsForProjects } from "./eu.utils";
+import { buildControlEvidenceSql } from "./evidenceAi.utils";
 import { structItemInEuAiActSql, structItemInFrameworkSql } from "./euAiActStructItem.sql";
 
 /**
@@ -84,38 +85,74 @@ export interface ControlEvidenceMetrics {
   days_since_latest: number | null;
 }
 
+/** A control in scope, and the projects_frameworks rows it applies in. */
+export interface ApplicableControl {
+  control_id: number;
+  requirements_score: number;
+  project_framework_ids: number[];
+}
+
 /**
- * Evidence metrics for many controls in one grouped query: the same aggregate
- * the per-control read computed, per entity_id. A control with no links has no
- * row and gets what the per-control aggregate returned for it: 0, 0, null.
+ * Evidence metrics for many controls in one grouped query. The framework
+ * drawers link files to a requirement of the control, not to the control, so
+ * buildControlEvidenceSql maps each link to its control first, and only from
+ * use cases the control applies in. A control with no evidence has no row and
+ * gets 0, 0, null.
+ *
+ * The scores are stored with `audience.visibility`, so a public calculation
+ * reads public analyses only: one a colleague kept private must not show
+ * through the score. A private calculation also reads its creator's own. The
+ * file itself counts either way.
  */
 export async function getControlEvidenceMetricsQuery(
-  controlIds: number[],
+  controls: Array<Pick<ApplicableControl, "control_id" | "project_framework_ids">>,
   frameworkType: string,
   organizationId: number,
+  audience: { userId: number | null; visibility: string },
 ): Promise<Map<number, ControlEvidenceMetrics>> {
+  const controlIds = controls.map((c) => c.control_id);
   const metrics = new Map<number, ControlEvidenceMetrics>();
   for (const id of controlIds) {
     metrics.set(id, { evidence_count: 0, avg_quality: 0, days_since_latest: null });
   }
-  if (controlIds.length === 0) return metrics;
+  const evidenceSql = buildControlEvidenceSql(frameworkType);
+  if (controlIds.length === 0 || !evidenceSql) return metrics;
+
+  const scope = controls.flatMap((c) =>
+    c.project_framework_ids.map((pfId) => ({ controlId: c.control_id, pfId })),
+  );
+  const analysisVisibility = buildVisibilityFilterForEvidence(
+    audience.userId,
+    audience.visibility === "private" ? "all" : "public",
+    "eaa",
+  );
 
   const [rows] = await sequelize.query(
-    `SELECT
-       fel.entity_id AS control_id,
-       COUNT(DISTINCT fel.file_id) AS evidence_count,
+    `WITH control_evidence AS (
+         ${evidenceSql}
+     )
+     SELECT
+       ce.requirement_id AS control_id,
+       COUNT(DISTINCT ce.file_id) AS evidence_count,
        COALESCE(AVG(CASE eaa.overall_quality_grade
          WHEN 'A' THEN 95 WHEN 'B' THEN 80 WHEN 'C' THEN 65
          WHEN 'D' THEN 45 WHEN 'F' THEN 20 END), 0) AS avg_quality,
        EXTRACT(DAY FROM NOW() - MAX(eaa.analyzed_at))::INT AS days_since_latest
-     FROM file_entity_links fel
+     FROM control_evidence ce
      LEFT JOIN evidence_ai_analysis eaa
-       ON eaa.file_id = fel.file_id AND eaa.organization_id = :organizationId
-     WHERE fel.entity_id IN (:controlIds)
-       AND fel.framework_type = :frameworkType
-       AND fel.organization_id = :organizationId
-     GROUP BY fel.entity_id`,
-    { replacements: { controlIds, frameworkType, organizationId } },
+       ON eaa.file_id = ce.file_id AND eaa.organization_id = :organizationId
+       ${analysisVisibility.clause}
+     GROUP BY ce.requirement_id`,
+    {
+      replacements: {
+        controlIds,
+        scopeControlIds: scope.map((s) => s.controlId),
+        scopePfIds: scope.map((s) => s.pfId),
+        frameworkType,
+        organizationId,
+        ...analysisVisibility.replacements,
+      },
+    },
   );
   for (const row of rows as any[]) {
     metrics.set(Number(row.control_id), {
@@ -641,7 +678,7 @@ export async function getApplicableControlsWithRequirementsQuery(
   frameworkType: string,
   organizationId: number,
   projectId: number | null,
-): Promise<Array<{ control_id: number; requirements_score: number }>> {
+): Promise<ApplicableControl[]> {
   try {
     const projectFrameworkIds = await getProjectFrameworkIds(
       frameworkType,
@@ -650,13 +687,14 @@ export async function getApplicableControlsWithRequirementsQuery(
     );
     if (projectFrameworkIds.length === 0) return [];
 
-    const totals = new Map<number, { done: number; total: number }>();
+    const totals = new Map<number, { done: number; total: number; pfIds: number[] }>();
     const addRows = (rows: any[]) => {
       for (const row of rows) {
         const controlId = Number(row.control_id);
-        const current = totals.get(controlId) || { done: 0, total: 0 };
+        const current = totals.get(controlId) || { done: 0, total: 0, pfIds: [] };
         current.done += parseInt(row.done, 10) || 0;
         current.total += parseInt(row.total, 10) || 0;
+        current.pfIds.push(...(row.pf_ids as number[]));
         totals.set(controlId, current);
       }
     };
@@ -666,6 +704,7 @@ export async function getApplicableControlsWithRequirementsQuery(
       // same done/total as summing the per-pairing rows.
       const [isoRows] = await sequelize.query(
         `SELECT ac.annexcategory_meta_id AS control_id,
+                ARRAY_AGG(DISTINCT ac.projects_frameworks_id) AS pf_ids,
                 COUNT(*) AS total,
                 COUNT(*) FILTER (WHERE ac.status IN ('Implemented', 'Audited')) AS done
          FROM annexcategories_iso ac
@@ -699,6 +738,7 @@ export async function getApplicableControlsWithRequirementsQuery(
       for (const { visibleCategoryIds, pfIds } of pairingsByVisibleSet.values()) {
         const [euRows] = await sequelize.query(
           `SELECT c.control_meta_id AS control_id,
+                  ARRAY_AGG(DISTINCT c.projects_frameworks_id) AS pf_ids,
                   COUNT(sc.id) AS total,
                   COUNT(*) FILTER (WHERE sc.status = 'Done') AS done
            FROM controls_eu c
@@ -716,9 +756,10 @@ export async function getApplicableControlsWithRequirementsQuery(
       }
     }
 
-    return [...totals.entries()].map(([control_id, { done, total }]) => ({
+    return [...totals.entries()].map(([control_id, { done, total, pfIds }]) => ({
       control_id,
       requirements_score: total > 0 ? Math.round((done / total) * 100) : 0,
+      project_framework_ids: pfIds,
     }));
   } catch (error) {
     logger.error("Error getting applicable controls with requirements:", error);

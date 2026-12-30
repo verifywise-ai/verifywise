@@ -290,6 +290,8 @@ type EvidenceLinkSource = {
   requirementId: string;
   /** Joins mapping a per-project row up to its template. */
   joins?: string;
+  /** The per-project row's projects_frameworks id; a template link has none. */
+  projectFrameworkId?: string;
 };
 
 const EVIDENCE_REQUIREMENT_SOURCES: Record<
@@ -316,6 +318,7 @@ const EVIDENCE_REQUIREMENT_SOURCES: Record<
                   ON sc.id = fel.entity_id AND sc.organization_id = fel.organization_id
                 JOIN controls_eu ce
                   ON ce.id = sc.control_id AND ce.organization_id = fel.organization_id`,
+        projectFrameworkId: "ce.projects_frameworks_id",
       },
     ],
   },
@@ -329,6 +332,7 @@ const EVIDENCE_REQUIREMENT_SOURCES: Record<
         requirementId: "ac.annexcategory_meta_id",
         joins: `JOIN annexcategories_iso ac
                   ON ac.id = fel.entity_id AND ac.organization_id = fel.organization_id`,
+        projectFrameworkId: "ac.projects_frameworks_id",
       },
     ],
   },
@@ -356,6 +360,40 @@ const buildLinkSourceSql = (source: EvidenceLinkSource): string =>
                AND pf.organization_id = fel.organization_id
                AND pf.project_id = :projectId
           ))`;
+
+/**
+ * SQL: the distinct (file_id, requirement_id) pairs of a framework's evidence,
+ * or null for a framework with no mapping. :controlIds are the requirements
+ * scored; :scopeControlIds and :scopePfIds are the parallel lists of each
+ * requirement and a projects_frameworks row it applies in.
+ *
+ * Unlike buildLinkSourceSql, the use case is the one the linked row belongs
+ * to, not the one the file was uploaded under. A `control` link names the
+ * template, which every use case shares, so it counts in each of them.
+ */
+export const buildControlEvidenceSql = (frameworkType: string): string | null => {
+  const source = EVIDENCE_REQUIREMENT_SOURCES[frameworkType];
+  if (!source) return null;
+  return source.linkSources
+    .map(
+      ({ entityType, requirementId, joins, projectFrameworkId }) =>
+        `SELECT fel.file_id, ${requirementId} AS requirement_id
+           FROM file_entity_links fel
+           ${joins ?? ""}
+          WHERE fel.organization_id = :organizationId
+            AND fel.framework_type = :frameworkType
+            AND fel.entity_type = '${entityType}'
+            AND fel.link_type = 'evidence'
+            AND ${requirementId} IN (:controlIds)${
+              projectFrameworkId
+                ? `
+            AND (${requirementId}, ${projectFrameworkId}) IN (
+                  SELECT * FROM unnest(ARRAY[:scopeControlIds]::int[], ARRAY[:scopePfIds]::int[]))`
+                : ""
+            }`,
+    )
+    .join("\n         UNION\n         ");
+};
 
 /**
  * Log what the organization's links look like before they are counted, broken

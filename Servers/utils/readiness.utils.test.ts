@@ -21,6 +21,7 @@ jest.mock("./logger/fileLogger", () => ({
 }));
 
 jest.mock("./visibility.utils", () => ({
+  ...jest.requireActual("./visibility.utils"),
   buildVisibilityFilter: jest.fn(() => ({ clause: "", replacements: {} })),
 }));
 
@@ -53,20 +54,20 @@ describe("getApplicableControlsWithRequirementsQuery — EU AI Act", () => {
     mockProjectFramework();
     mockQuery.mockResolvedValueOnce([
       [
-        { control_id: 1, total: "4", done: "2" },
-        { control_id: 2, total: "2", done: "2" },
-        { control_id: 3, total: "3", done: "0" },
-        { control_id: 4, total: "0", done: "0" }, // control with no requirement rows
+        { control_id: 1, total: "4", done: "2", pf_ids: [10] },
+        { control_id: 2, total: "2", done: "2", pf_ids: [10] },
+        { control_id: 3, total: "3", done: "0", pf_ids: [10] },
+        { control_id: 4, total: "0", done: "0", pf_ids: [10] }, // control with no requirement rows
       ],
     ]);
 
     const result = await getApplicableControlsWithRequirementsQuery("eu_ai_act", 1, 7);
 
     expect(result).toEqual([
-      { control_id: 1, requirements_score: 50 },
-      { control_id: 2, requirements_score: 100 },
-      { control_id: 3, requirements_score: 0 },
-      { control_id: 4, requirements_score: 0 },
+      { control_id: 1, requirements_score: 50, project_framework_ids: [10] },
+      { control_id: 2, requirements_score: 100, project_framework_ids: [10] },
+      { control_id: 3, requirements_score: 0, project_framework_ids: [10] },
+      { control_id: 4, requirements_score: 0, project_framework_ids: [10] },
     ]);
   });
 
@@ -134,16 +135,16 @@ describe("getApplicableControlsWithRequirementsQuery — ISO 42001", () => {
     mockQuery.mockResolvedValueOnce([[{ id: 11 }]]);
     mockQuery.mockResolvedValueOnce([
       [
-        { control_id: 5, total: "1", done: "1" },
-        { control_id: 6, total: "1", done: "0" },
+        { control_id: 5, total: "1", done: "1", pf_ids: [11] },
+        { control_id: 6, total: "1", done: "0", pf_ids: [11] },
       ],
     ]);
 
     const result = await getApplicableControlsWithRequirementsQuery("iso_42001", 1, 7);
 
     expect(result).toEqual([
-      { control_id: 5, requirements_score: 100 },
-      { control_id: 6, requirements_score: 0 },
+      { control_id: 5, requirements_score: 100, project_framework_ids: [11] },
+      { control_id: 6, requirements_score: 0, project_framework_ids: [11] },
     ]);
 
     const sql = mockQuery.mock.calls[1][0];
@@ -160,12 +161,12 @@ describe("getApplicableControlsWithRequirementsQuery — ISO 42001", () => {
     // project would return an empty control list instead of a zero-scored one.
     mockQuery.mockResolvedValueOnce([[{ id: 12 }]]);
     mockQuery.mockResolvedValueOnce([
-      [{ control_id: 5, total: "3", done: "0" }], // untriaged rows counted, none Implemented yet
+      [{ control_id: 5, total: "3", done: "0", pf_ids: [12] }], // untriaged rows counted, none Implemented yet
     ]);
 
     const result = await getApplicableControlsWithRequirementsQuery("iso_42001", 1, 7);
 
-    expect(result).toEqual([{ control_id: 5, requirements_score: 0 }]);
+    expect(result).toEqual([{ control_id: 5, requirements_score: 0, project_framework_ids: [12] }]);
 
     const sql = mockQuery.mock.calls[1][0];
     expect(sql).toContain("is_applicable IS NULL");
@@ -181,12 +182,14 @@ describe("getApplicableControlsWithRequirementsQuery — organization-wide", () 
   it("counts project frameworks that see the same categories in one query", async () => {
     mockVisible = { 10: [2, 1], 20: [1, 2] };
     mockQuery.mockResolvedValueOnce([[{ id: 10 }, { id: 20 }]]); // two project frameworks
-    mockQuery.mockResolvedValueOnce([[{ control_id: 1, total: "4", done: "2" }]]);
+    mockQuery.mockResolvedValueOnce([[{ control_id: 1, total: "4", done: "2", pf_ids: [10, 20] }]]);
 
     const result = await getApplicableControlsWithRequirementsQuery("eu_ai_act", 1, null);
 
     // 2 done of 4 total
-    expect(result).toEqual([{ control_id: 1, requirements_score: 50 }]);
+    expect(result).toEqual([
+      { control_id: 1, requirements_score: 50, project_framework_ids: [10, 20] },
+    ]);
     expect(mockQuery).toHaveBeenCalledTimes(2);
     expect(mockQuery.mock.calls[1][1].replacements.pfIds).toEqual([10, 20]);
   });
@@ -194,19 +197,19 @@ describe("getApplicableControlsWithRequirementsQuery — organization-wide", () 
   it("sums completion across project frameworks that see different categories", async () => {
     mockVisible = { 10: [1], 20: [1, 3], 30: [] };
     mockQuery.mockResolvedValueOnce([[{ id: 10 }, { id: 20 }, { id: 30 }]]);
-    mockQuery.mockResolvedValueOnce([[{ control_id: 1, total: "2", done: "2" }]]); // pf 10
+    mockQuery.mockResolvedValueOnce([[{ control_id: 1, total: "2", done: "2", pf_ids: [10] }]]); // pf 10
     mockQuery.mockResolvedValueOnce([
       [
-        { control_id: 1, total: "2", done: "0" },
-        { control_id: 3, total: "1", done: "1" },
+        { control_id: 1, total: "2", done: "0", pf_ids: [20] },
+        { control_id: 3, total: "1", done: "1", pf_ids: [20] },
       ],
     ]); // pf 20
 
     const result = await getApplicableControlsWithRequirementsQuery("eu_ai_act", 1, null);
 
     expect(result).toEqual([
-      { control_id: 1, requirements_score: 50 },
-      { control_id: 3, requirements_score: 100 },
+      { control_id: 1, requirements_score: 50, project_framework_ids: [10, 20] },
+      { control_id: 3, requirements_score: 100, project_framework_ids: [20] },
     ]);
     // pf 30 sees nothing and is not queried
     expect(mockQuery).toHaveBeenCalledTimes(3);
@@ -222,11 +225,13 @@ describe("getApplicableControlsWithRequirementsQuery — organization-wide", () 
 
   it("reads ISO 42001 completion of every project framework in one query", async () => {
     mockQuery.mockResolvedValueOnce([[{ id: 11 }, { id: 21 }]]);
-    mockQuery.mockResolvedValueOnce([[{ control_id: 5, total: "4", done: "3" }]]);
+    mockQuery.mockResolvedValueOnce([[{ control_id: 5, total: "4", done: "3", pf_ids: [11, 21] }]]);
 
     const result = await getApplicableControlsWithRequirementsQuery("iso_42001", 1, null);
 
-    expect(result).toEqual([{ control_id: 5, requirements_score: 75 }]);
+    expect(result).toEqual([
+      { control_id: 5, requirements_score: 75, project_framework_ids: [11, 21] },
+    ]);
     expect(mockQuery).toHaveBeenCalledTimes(2);
     expect(mockQuery.mock.calls[1][1].replacements).toMatchObject({
       organizationId: 1,
@@ -242,7 +247,10 @@ describe("getControlEvidenceMetricsQuery", () => {
   });
 
   it("runs no query for no controls", async () => {
-    const result = await getControlEvidenceMetricsQuery([], "eu_ai_act", 1);
+    const result = await getControlEvidenceMetricsQuery([], "eu_ai_act", 1, {
+      userId: 3,
+      visibility: "public",
+    });
 
     expect(result.size).toBe(0);
     expect(mockQuery).not.toHaveBeenCalled();
@@ -253,18 +261,28 @@ describe("getControlEvidenceMetricsQuery", () => {
       [{ control_id: 4, evidence_count: "2", avg_quality: "87.5", days_since_latest: 3 }],
     ]);
 
-    const result = await getControlEvidenceMetricsQuery([4, 9], "eu_ai_act", 1);
+    const result = await getControlEvidenceMetricsQuery(
+      [
+        { control_id: 4, project_framework_ids: [10, 20] },
+        { control_id: 9, project_framework_ids: [20] },
+      ],
+      "eu_ai_act",
+      1,
+      { userId: 3, visibility: "public" },
+    );
 
     expect(result.get(4)).toEqual({ evidence_count: 2, avg_quality: 87.5, days_since_latest: 3 });
     expect(result.get(9)).toEqual({ evidence_count: 0, avg_quality: 0, days_since_latest: null });
     const [sql, options] = mockQuery.mock.calls[0];
     expect(sql).toContain("fel.organization_id = :organizationId");
     expect(sql).toContain("eaa.organization_id = :organizationId");
-    expect(sql).toContain("GROUP BY fel.entity_id");
+    expect(sql).toContain("GROUP BY ce.requirement_id");
     expect(options.replacements).toEqual({
       controlIds: [4, 9],
       frameworkType: "eu_ai_act",
       organizationId: 1,
+      scopeControlIds: [4, 4, 9],
+      scopePfIds: [10, 20, 20],
     });
   });
 });
