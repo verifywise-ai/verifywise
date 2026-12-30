@@ -9,6 +9,7 @@ import {
   blendFrameworkScore,
 } from "../advisor/scoring/readinessCalculator";
 import {
+  EU_READINESS_FRAMEWORK_IDS,
   getControlEvidenceMetricsQuery,
   upsertControlScoresBulkQuery,
   ControlEvidenceMetrics,
@@ -137,7 +138,7 @@ export async function calculateAll(req: Request, res: Response) {
     const projectId = req.body.project_id ? Number(req.body.project_id) : null;
     const requested = requestedVisibility(req.body.visibility);
     const userId = req.userId ? Number(req.userId) : null;
-    const frameworkTypes = ["eu_ai_act", "iso_42001"];
+    const frameworkTypes = ["eu_ai_act", "eu_ai_act_organization", "iso_42001"];
     const results: any[] = [];
 
     for (const fw of frameworkTypes) {
@@ -174,8 +175,11 @@ export async function calculateAll(req: Request, res: Response) {
       );
 
       const agg = aggregateFrameworkScores(controlScores, fw);
+      const euFrameworkId = EU_READINESS_FRAMEWORK_IDS[fw];
       const assessmentScore =
-        fw === "eu_ai_act" ? await getAssessmentCompletionQuery(organizationId, projectId) : null;
+        euFrameworkId !== undefined
+          ? await getAssessmentCompletionQuery(organizationId, projectId, euFrameworkId)
+          : null;
       const blendedScore = blendFrameworkScore(agg.avg_score, assessmentScore);
 
       const fwScore = await upsertFrameworkScoreQuery(fw, organizationId, {
@@ -282,9 +286,10 @@ export async function calculateForFramework(req: Request, res: Response) {
     );
 
     const agg = aggregateFrameworkScores(controlScores, frameworkType);
+    const euFrameworkId = EU_READINESS_FRAMEWORK_IDS[frameworkType];
     const assessmentScore =
-      frameworkType === "eu_ai_act"
-        ? await getAssessmentCompletionQuery(organizationId, projectId)
+      euFrameworkId !== undefined
+        ? await getAssessmentCompletionQuery(organizationId, projectId, euFrameworkId)
         : null;
     const blendedScore = blendFrameworkScore(agg.avg_score, assessmentScore);
 
