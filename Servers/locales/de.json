@@ -1165,6 +1165,7 @@
   "Regular review": "Reguläre Prüfung",
   "Rejected: {requestName}": "Abgelehnt: {requestName}",
   "Rejection reason is required": "Ablehnungsgrund ist erforderlich",
+  "Suggested fix is required": "Eine vorgeschlagene Korrektur ist erforderlich",
   "Relationship/Causality is required": "Beziehung/Kausalität ist erforderlich",
   "Remove the AI risk classification mapping from the form's questions before turning on the EU AI Act risk classification step": "Entfernen Sie die Zuordnung zur KI-Risikoklassifizierung aus den Fragen des Formulars, bevor Sie den Schritt zur Risikoklassifizierung nach dem EU AI Act aktivieren",
   "Reopen this assignment before changing its due date": "Öffnen Sie diese Zuweisung erneut, bevor Sie das Fälligkeitsdatum ändern",

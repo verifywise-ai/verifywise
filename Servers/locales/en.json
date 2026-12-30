@@ -1191,6 +1191,7 @@
   "Regulatory exposure must be one of: {options}": "Regulatory exposure must be one of: {options}",
   "Rejected: {requestName}": "Rejected: {requestName}",
   "Rejection reason is required": "Rejection reason is required",
+  "Suggested fix is required": "Suggested fix is required",
   "Relationship/Causality is required": "Relationship/Causality is required",
   "Remove the AI risk classification mapping from the form's questions before turning on the EU AI Act risk classification step": "Remove the AI risk classification mapping from the form's questions before turning on the EU AI Act risk classification step",
   "Reopen this assignment before changing its due date": "Reopen this assignment before changing its due date",
