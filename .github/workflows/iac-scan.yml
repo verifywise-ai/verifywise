@@ -111,6 +111,21 @@ jobs:
       - name: Helm template (render check)
         run: helm template verifywise kubernetes/helm/verifywise > /tmp/verifywise-rendered.yaml
 
+      - name: Helm template with an external database
+        run: |
+          helm template verifywise kubernetes/helm/verifywise \
+            --set externalDatabase.enabled=true \
+            --set externalDatabase.host=db.example.com \
+            --set externalDatabase.sslMode=verify-ca \
+            --set externalDatabase.caSecretName=database-ca \
+            --set secrets.db.password=not-real \
+            --set logExport.enabled=true \
+            --set logExport.bucketUrl=gs://example \
+            > /tmp/verifywise-external-database.yaml
+          if grep -q postgresdb /tmp/verifywise-external-database.yaml; then
+            echo "The chart's own PostgreSQL is still referenced"; exit 1
+          fi
+
       - name: Upload rendered manifests
         if: always()
         uses: actions/upload-artifact@v7

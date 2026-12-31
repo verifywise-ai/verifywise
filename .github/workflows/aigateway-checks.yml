@@ -103,6 +103,7 @@ jobs:
             tests/unit \
             tests/test_cache_service.py \
             tests/test_cost_service.py \
+            tests/test_db_ssl.py \
             tests/test_encryption.py \
             tests/test_proxy_tool_calling.py \
             tests/test_virtual_key_endpoint_names.py \

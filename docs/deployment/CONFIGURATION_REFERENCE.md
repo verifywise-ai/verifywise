@@ -69,7 +69,10 @@ FRONTEND_URL=https://app.example.com
 | `DB_NAME` | Database name | `verifywise` | Yes |
 | `DB_USER` | Database username | - | Yes |
 | `DB_PASSWORD` | Database password | - | Yes |
-| `DB_SSL` | Enable SSL connection | `false` | No |
+| `DB_SSL_MODE` | `disable`, `require`, `verify-ca` or `verify-full`. Read by the backend, worker, AI Gateway and EvalServer | - | No |
+| `DB_SSL_CA_FILE` | Path of the CA certificate (PEM) that signed the database's certificate. Required for `verify-ca` | - | No |
+| `DB_SSL` | Older setting of the backend and worker, used when `DB_SSL_MODE` is not set: `true` encrypts the connection | `false` | No |
+| `REJECT_UNAUTHORIZED` | With `DB_SSL=true`: `true` also checks the certificate | `false` | No |
 | `LOCAL_DB_PORT` | Host port for Docker mapping | `5433` | No |
 
 ```bash
@@ -78,8 +81,22 @@ DB_PORT=5432
 DB_NAME=verifywise
 DB_USER=verifywise_app
 DB_PASSWORD=secure_password_here
-DB_SSL=true
+DB_SSL_MODE=verify-full
+DB_SSL_CA_FILE=/etc/verifywise/database-ca/ca.pem
 ```
+
+| `DB_SSL_MODE` | Encrypted | Checks the certificate authority | Checks the host name |
+|---------------|-----------|----------------------------------|----------------------|
+| `disable` | No | No | No |
+| `require` | Yes | No | No |
+| `verify-ca` | Yes | Yes | No |
+| `verify-full` | Yes | Yes | Yes |
+
+`verify-full` without `DB_SSL_CA_FILE` accepts certificates from public certificate authorities. An unknown mode, or a CA file that cannot be read, stops the service with an error.
+
+When `DB_SSL_MODE` is not set, the AI Gateway and EvalServer use SSL if the database offers it.
+
+On Kubernetes, set `externalDatabase` in the Helm chart instead: see [Use an external PostgreSQL database](PRODUCTION_DEPLOYMENT_GUIDE.md#use-an-external-postgresql-database).
 
 ### Redis
 
