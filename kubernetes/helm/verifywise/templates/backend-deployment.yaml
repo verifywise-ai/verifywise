@@ -15,6 +15,9 @@ spec:
       component: backend
   template:
     metadata:
+      {{- with include "verifywise.databaseAnnotations" . }}
+      {{- . | nindent 6 }}
+      {{- end }}
       labels:
         {{- include "verifywise.selectorLabels" . | nindent 8 }}
         component: backend
@@ -66,6 +69,9 @@ spec:
         - name: DB_SSL
           valueFrom:
             configMapKeyRef: { name: verifywise-config, key: DB_SSL }
+        {{- with include "verifywise.databaseSslEnv" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
         - name: DB_USER
           valueFrom:
             secretKeyRef: { name: {{ include "verifywise.secretName" . }}, key: DB_USER }
@@ -228,15 +234,27 @@ spec:
           capabilities:
             drop:
               - ALL
-        {{- if and $syslog.enabled $syslog.tlsSecretName }}
+        {{- $syslogTls := and $syslog.enabled $syslog.tlsSecretName }}
+        {{- $databaseCa := include "verifywise.databaseCaMount" . }}
+        {{- if or $syslogTls $databaseCa }}
         volumeMounts:
+        {{- if $syslogTls }}
         - name: syslog-tls
           mountPath: /etc/verifywise/syslog-tls
           readOnly: true
+        {{- end }}
+        {{- with include "verifywise.databaseCaMount" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
       volumes:
+      {{- if $syslogTls }}
       - name: syslog-tls
         secret:
           secretName: {{ $syslog.tlsSecretName }}
+      {{- end }}
+      {{- with include "verifywise.databaseCaVolume" . }}
+      {{- . | nindent 6 }}
+      {{- end }}
         {{- end }}
 ---
 apiVersion: v1

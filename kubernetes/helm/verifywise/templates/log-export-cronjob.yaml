@@ -200,6 +200,9 @@ spec:
               value: {{ $le.maxLedgerEntriesPerRun | quote }}
             volumeMounts:
             - { name: export, mountPath: /export }
+            {{- with include "verifywise.databaseCaMount" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
@@ -231,6 +234,9 @@ spec:
             volumeMounts:
             - { name: export, mountPath: /export, readOnly: true }
             - { name: scripts, mountPath: /scripts, readOnly: true }
+            {{- with include "verifywise.databaseCaMount" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
@@ -242,4 +248,7 @@ spec:
           - name: scripts
             configMap:
               name: verifywise-log-export-scripts
+          {{- with include "verifywise.databaseCaVolume" . }}
+          {{- . | nindent 10 }}
+          {{- end }}
 {{- end }}
