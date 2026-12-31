@@ -89,7 +89,8 @@ provider failure arrives as an error event instead of a status code.
 - The request log stores the answer as it was sent: masked, or nothing when it
   was blocked.
 - `ai_gateway_guardrail_logs` gets `direction` (`input` or `output`, default
-  `input`). For organizations with the restricted prompt store on, the matched
+  `input`). The log is sealed: the value is part of a row's hash only when it is
+  `output`, so seals made before the upgrade still verify. For organizations with the restricted prompt store on, the matched
   text is replaced by the placeholder, as for prompts.
 - The cache stores the checked answer. A cached answer is checked again with
   the rules of that moment, so a rule added later applies to it. A blocked
