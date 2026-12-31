@@ -22,7 +22,8 @@ the provider's own tools that are known to hold them; anywhere else, such as in 
 result of an MCP tool, they are checked like text. Numbers, object keys, tool
 names, and the types, ids and signatures of blocks and calls are left alone,
 because a changed one breaks the tool call or the next turn. Inside the data a
-tool returned an id is checked like any other string.
+tool returned an id is checked like any other string; the names a tool search
+found and the tool_id of a call's caller are left alone.
 
 A part of another type than its format has, such as a list where a text belongs,
 refuses the answer.
@@ -74,6 +75,7 @@ _NO_TEXT_FIELDS = frozenset({
 _BLOCK_FIELDS = frozenset({
     "code_interpreter_results", "tool_results", "compaction_blocks", "web_search_results",
 })
+_TOOL_USE_BLOCKS = frozenset({"tool_use", "server_tool_use", "mcp_tool_use"})
 # Pages of the web with encrypted content, and images.
 _UNCHECKED_BLOCKS = frozenset({"web_search_tool_result", "image", "image_url"})
 # Labels of a block or a tool call itself, beside every key that ends with _id.
@@ -82,7 +84,7 @@ _LABELS = frozenset({"type", "id", "signature"})
 # customer_id, and copy any shape. So a string is left alone there only by the type
 # of the whole block, that of the object it is in, and its key.
 _CITATION = "a citation"  # stands for the type of the block
-_KNOWN_FILES_AND_ENCRYPTED = frozenset({
+_NO_TEXT_IN_BLOCKS = frozenset({
     ("code_execution_tool_result", "code_execution_output", "file_id"),
     ("code_execution_tool_result", "encrypted_code_execution_result", "encrypted_stdout"),
     ("bash_code_execution_tool_result", "bash_code_execution_output", "file_id"),
@@ -139,6 +141,13 @@ def _is_scalar(value: Any) -> bool:
     return value is None or isinstance(value, (bool, int, float))
 
 
+def _type_of(holder: dict) -> Optional[str]:
+    """Its type. In a tool's data that can be anything, such as the list of types
+    of a JSON Schema: then it has none."""
+    kind = holder.get("type")
+    return kind if isinstance(kind, str) else None
+
+
 def _is_label(key: Any, value: Any) -> bool:
     """A type, an id or a signature of a block itself."""
     return isinstance(value, str) and (key in _LABELS or isinstance(key, str) and key.endswith("_id"))
@@ -163,21 +172,23 @@ def _is_base64(text: str) -> bool:
 class _Place(NamedTuple):
     """Where a value of a block lies."""
 
-    block: Any  # the type of the whole block
+    block: Optional[str]  # the type of the whole block
     key: Any = None  # the key of the value
-    holder: Any = None  # the type of the object with that key
+    holder: Optional[str] = None  # the type of the object with that key
 
 
-async def _is_file_or_encrypted(key: Any, value: Any, holder: dict, place: _Place) -> bool:
-    """A string that is no text, where a provider puts one. place: that of the holder."""
+async def _is_no_text(key: Any, value: Any, holder: dict, place: _Place) -> bool:
+    """A file, encrypted content, an id or a tool's name, where a provider puts one. place: that of the holder."""
     if not isinstance(value, str):
         return False
-    if (place.block, holder.get("type"), key) in _KNOWN_FILES_AND_ENCRYPTED:
+    if (place.block, _type_of(holder), key) in _NO_TEXT_IN_BLOCKS:
         return True
+    if key == "tool_name":
+        return place.block == "tool_search_tool_result" and place.key == "tool_references"
     is_file = (
         key == "data"
         and place == ("web_fetch_tool_result", "source", "document")
-        and holder.get("type") == "base64"
+        and _type_of(holder) == "base64"
         and isinstance(holder.get("media_type"), str)
     )
     return is_file and await asyncio.to_thread(_is_base64, value)
@@ -230,7 +241,7 @@ async def _reasoning_strings(key: Any, value: Any, change: Callable[[str], Await
 
 async def _reasoning_in_blocks(blocks: list, change: Callable[[str], Awaitable[str]]) -> list:
     async def block(_key: Any, value: Any) -> Any:
-        is_reasoning = value.get("type") in _REASONING_BLOCKS
+        is_reasoning = _type_of(value) in _REASONING_BLOCKS
         return await _reasoning_strings(None, value, change) if is_reasoning else value
 
     return await _replaced(blocks, block)
@@ -459,9 +470,9 @@ class AnswerScanner:
             return value
         if isinstance(value, dict):
             async def field(key: Any, item: Any) -> Any:
-                if place and await _is_file_or_encrypted(key, item, value, place):
+                if place and await _is_no_text(key, item, value, place):
                     return item
-                inside = place and _Place(place.block, key, value.get("type"))
+                inside = place and _Place(place.block, key, _type_of(value))
                 return await self._values(item, (*names, *field_name(key)), text, inside)
 
             return await _replaced(value, field)
@@ -476,8 +487,8 @@ class AnswerScanner:
 
     async def _part(self, key: Any, value: Any, holder: dict) -> Any:
         """A field of a block or a call: a label, or anything with text in it."""
-        kind = holder.get("type")
-        if _is_label(key, value) or await _is_file_or_encrypted(key, value, holder, _Place(kind)):
+        kind = _type_of(holder)
+        if _is_label(key, value) or await _is_no_text(key, value, holder, _Place(kind)):
             return value
         return await self._values(value, field_name(key), place=_Place(kind, key, kind))
 
@@ -492,7 +503,7 @@ class AnswerScanner:
         ran. Reasoning is left for _all_reasoning, which visits the same places."""
         if not isinstance(block, dict):
             raise TypeError("a block that is no dict")
-        if block.get("type") in _REASONING_BLOCKS | _UNCHECKED_BLOCKS:
+        if _type_of(block) in _REASONING_BLOCKS | _UNCHECKED_BLOCKS:
             return block
 
         async def field(key: Any, value: Any) -> Any:
@@ -506,6 +517,8 @@ class AnswerScanner:
                 return value
             if key in ("name", "server_name") and "input" in block and isinstance(value, str):
                 return value  # of the tool that is called
+            if key == "caller" and _type_of(block) in _TOOL_USE_BLOCKS:
+                return await self._caller(value)
             return await self._part(key, value, block)
 
         async def citations(key: Any, value: Any) -> Any:
@@ -552,7 +565,7 @@ class AnswerScanner:
                 return await _each(value, dict, custom_field)
             if key == "provider_specific_fields":
                 return await _each(value, dict, self._other_field)
-            return await self._part(key, value, call)
+            return await self._caller(value) if key == "caller" else await self._part(key, value, call)
 
         async def custom_field(key: Any, value: Any) -> Any:
             return await self._text_or_none(value) if key == "input" else await self._function_field(key, value)
@@ -560,6 +573,15 @@ class AnswerScanner:
         if call is None:
             raise TypeError("a tool call that is no dict")
         return await _each(call, dict, field)
+
+    async def _caller(self, caller: Any) -> Any:
+        """What made a tool call, as the provider names it: tool_id is the id of a call."""
+        async def field(key: Any, value: Any) -> Any:
+            if key == "tool_id" and isinstance(value, str):
+                return value
+            return await self._values(value, field_name(key))
+
+        return await _replaced(caller, field) if isinstance(caller, dict) else await self._values(caller)
 
     async def _function_field(self, key: Any, value: Any) -> Any:
         if key == "arguments":

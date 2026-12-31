@@ -64,7 +64,8 @@ such as in the result of an MCP tool, they are checked like text.
 
 Numbers, object keys and tool names are not changed, nor are the types, ids and
 signatures of blocks and calls: a masked one would break the tool call or the
-next turn.
+next turn. That includes the `tool_id` in the `caller` of a tool call and the tool
+names that a tool search found.
 
 A part of another type than its format has, such as a list where a text belongs,
 refuses the answer.

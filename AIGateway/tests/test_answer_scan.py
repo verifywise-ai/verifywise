@@ -4,6 +4,8 @@ by part. No live services: the detection log goes to a recording session."""
 import asyncio
 import json
 import os
+import random
+import string
 import sys
 import threading
 from contextlib import asynccontextmanager
@@ -1007,3 +1009,199 @@ async def test_paths_and_code_with_quotes_are_read_once(scanned, value):
     raw = json.dumps({"value": value})
     assert await _scanner("block").arguments(raw) is raw
     assert scanned == [value]
+
+
+# ─── Ordinary answers that the shape checks could break ──────────────────────
+
+
+ANY_TYPE = [["string", "null"], {"enum": ["a"]}, 5, None]
+
+
+@pytest.mark.parametrize("kind", ANY_TYPE, ids=str)
+async def test_a_type_that_is_no_string_is_no_type(kind):
+    def parts(word):
+        schema = {"type": kind, "description": word, "items": {"type": kind, "note": word}}
+        call = {"id": "c", "type": "function", "function": {"name": "f", "arguments": "{}", "schema": schema}}
+        return (
+            [{"type": "mcp_tool_result", "tool_use_id": "t", "content": schema}, {"type": "new_block", "schema": schema},
+             {"type": kind, "text": word, "schema": schema}],
+            {"content": [{"type": kind, "text": word}], "tool_calls": [call, {"type": kind, "note": word}],
+             "annotations": [{"type": kind, "title": "fine"}],
+             "provider_specific_fields": {
+                 "tool_results": [{"type": kind, "content": schema}], "web_search_calls": [{"type": kind, "note": word}],
+                 "notes": [schema] if word == "fine" else []}},
+        )
+
+    blocks, message = parts("fine")
+    assert await _scanner("block").message_blocks(blocks) is blocks
+    assert await _scanner("block").chat_message(message) is message
+    blocks, message = parts(WORD)
+    masked_blocks, masked_message = parts(MASK)
+    assert await _scanner().message_blocks(blocks) == masked_blocks
+    # The text changed, so its annotations go.
+    assert await _scanner().chat_message(message) == {**masked_message, "annotations": []}
+
+
+def _calls(caller):
+    """The caller in each place where a provider writes one."""
+    return {
+        "a tool call": {"tool_calls": [{**_call("{}"), "caller": caller}]},
+        "a server tool call": {"provider_specific_fields": {"server_tool_calls": [{**_call("{}"), "caller": caller}]}},
+        "tool_use": [{"type": "tool_use", "id": "t", "name": "f", "input": {}, "caller": caller}],
+        "server_tool_use": [{"type": "server_tool_use", "id": "t", "name": "f", "input": {}, "caller": caller}],
+    }
+
+
+def _checked(answer, action="mask"):
+    scanner = _scanner(action)
+    return scanner.message_blocks(answer) if isinstance(answer, list) else scanner.chat_message(answer)
+
+
+@pytest.mark.parametrize("place", _calls(None))
+async def test_only_the_tool_id_of_a_caller_stays(place):
+    clean = _calls({"type": "code_execution_20260120", "tool_id": WORD})[place]
+    assert await _checked(clean, "block") is clean
+    for caller in (
+        {"type": "direct", "note": WORD}, {"type": WORD}, {"tool_id": [WORD]}, {"tool_id": {"tool_id": WORD}},
+        {"a": {"tool_id": WORD}}, {"a": {"caller": {"tool_id": WORD}}}, [{"tool_id": WORD}], WORD,
+    ):
+        masked = json.loads(json.dumps(caller).replace(WORD, MASK))
+        assert await _checked(_calls(caller)[place]) == _calls(masked)[place]
+
+
+@pytest.mark.parametrize("answer", [
+    [{"type": "tool_use", "id": "t", "name": "f", "input": {"caller": {"tool_id": WORD}}}],
+    [{"type": "mcp_tool_result", "tool_use_id": "t", "content": {"caller": {"tool_id": WORD}}}],
+    [{"type": "new_block", "caller": {"tool_id": WORD}}],
+    {"tool_calls": [_call("{}", caller={"tool_id": WORD})]},
+    {"content": [{"type": "new_part", "caller": {"tool_id": WORD}}]},
+])
+async def test_a_caller_elsewhere_is_checked(answer):
+    with pytest.raises(AnswerBlocked):
+        await _checked(answer, "block")
+
+
+def _tools_found(references, kind="tool_search_tool_result", key="tool_references"):
+    return [{"type": kind, "tool_use_id": "t", "content": {"type": "tool_search_tool_search_result", key: references}}]
+
+
+async def test_the_names_of_tools_found_stay():
+    blocks = _tools_found([{"type": "tool_reference", "tool_name": WORD}])
+    assert await _scanner("block").message_blocks(blocks) is blocks
+    message = {"content": "hi", "provider_specific_fields": {"tool_results": blocks}}
+    assert await _scanner("block").chat_message(message) is message
+
+
+@pytest.mark.parametrize("blocks", [
+    _tools_found([{"type": "tool_reference", "tool_name": "f", "note": WORD}]),
+    _tools_found([{"type": "tool_reference", "tool_name": [WORD]}]),
+    _tools_found([{"type": "tool_reference", "a": {"tool_name": WORD}}]),
+    _tools_found([{"type": "tool_reference", "tool_name": WORD}], key="other"),
+    _tools_found([{"type": "tool_reference", "tool_name": WORD}], kind="mcp_tool_result"),
+])
+async def test_a_tool_name_elsewhere_in_a_result_is_checked(blocks):
+    with pytest.raises(AnswerBlocked):
+        await _scanner("block").message_blocks(blocks)
+
+
+# As the guardrails page creates them, and a keyword that is in none of the answers.
+SHIPPED_RULES = [
+    _rule(action, id=number, guardrail_type="pii", name=entity, config={
+        "entities": {entity: action}, "score_thresholds": {"ALL": threshold}, "language": "en"})
+    for number, (entity, action, threshold) in enumerate([
+        ("EMAIL_ADDRESS", "mask", 0.7), ("PHONE_NUMBER", "mask", 0.7), ("CREDIT_CARD", "block", 0.8),
+        ("US_SSN", "block", 0.8), ("PERSON", "mask", 0.6), ("IBAN_CODE", "block", 0.8),
+    ], start=2)
+] + [_rule("block")]
+SCHEMA = {
+    "type": "object", "required": ["path"], "additionalProperties": False,
+    "properties": {"path": {"type": ["string", "null"], "description": "the file to read"},
+                   "limit": {"type": "integer", "minimum": 1}},
+}
+CODE = "import re\nrows = open('C:\\\\data\\\\new.csv').read().split('\\n')\nprint(len(rows), re.findall(r'\\d+\\s', rows[0]))"
+
+
+def _ids(seed):
+    """Ids in the form the providers give them."""
+    rnd = random.Random(seed)
+    return lambda prefix: prefix + "".join(rnd.choices(string.ascii_letters + string.digits, k=22))
+
+
+def _full_blocks(new_id):
+    search, run, fetch, find, ask = (new_id("srvtoolu_01") for _ in range(5))
+    page = {"type": "web_search_result", "title": "Release notes", "url": "https://example.com/notes",
+            "encrypted_content": new_id("Eq"), "page_age": "2 days ago"}
+    return [
+        {"type": "thinking", "thinking": "I should read the file first.", "signature": new_id("Eu")},
+        {"type": "text", "text": "I will look at the data and the release notes.", "citations": None},
+        {"type": "server_tool_use", "id": search, "name": "web_search", "input": {"query": "release notes"},
+         "caller": {"type": "direct"}},
+        {"type": "web_search_tool_result", "tool_use_id": search, "content": [page], "caller": {"type": "direct"}},
+        {"type": "text", "text": "The new version is faster.", "citations": [
+            {"type": "web_search_result_location", "url": page["url"], "title": page["title"],
+             "cited_text": "The new version is faster.", "encrypted_index": new_id("Eo")}]},
+        {"type": "server_tool_use", "id": run, "name": "code_execution", "input": {"code": CODE}},
+        {"type": "code_execution_tool_result", "tool_use_id": run, "content": {
+            "type": "code_execution_result", "stdout": "42 ['7 ']\n", "stderr": "", "return_code": 0,
+            "content": [{"type": "code_execution_output", "file_id": new_id("file_01")}]}},
+        {"type": "server_tool_use", "id": fetch, "name": "web_fetch", "input": {"url": "https://example.com/a.pdf"}},
+        {"type": "web_fetch_tool_result", "tool_use_id": fetch, "content": {
+            "type": "web_fetch_result", "url": "https://example.com/a.pdf", "retrieved_at": "2026-12-31T10:00:00Z",
+            "content": {"type": "document", "title": "Report", "citations": {"enabled": True}, "source": {
+                "type": "base64", "media_type": "application/pdf", "data": "JVBERi0xLjcK" * 5000}}}},
+        {"type": "server_tool_use", "id": find, "name": "tool_search_tool_regex", "input": {"query": "file"}},
+        *[{**block, "tool_use_id": find} for block in _tools_found([
+            {"type": "tool_reference", "tool_name": name} for name in ("read_file", "Jordan_lookup")])],
+        {"type": "mcp_tool_use", "id": ask, "name": "describe", "server_name": "files", "input": {"tool": "read_file"}},
+        {"type": "mcp_tool_result", "tool_use_id": ask, "is_error": False, "content": [
+            {"type": "text", "text": json.dumps(SCHEMA)}, SCHEMA]},
+        {"type": "tool_use", "id": new_id("toolu_01"), "name": "write_file",
+         "input": {"path": "src/new.py", "content": CODE, "limit": None},
+         "caller": {"type": "code_execution_20260120", "tool_id": run}},
+    ]
+
+
+def _full_message(new_id):
+    """The same answer as a chat completion, in the fields LiteLLM uses."""
+    blocks = _full_blocks(new_id)
+
+    def of(*kinds):
+        return [block for block in blocks if block["type"] in kinds]
+
+    def call(block):
+        arguments = json.dumps(block["input"])
+        made = {"id": block["id"], "type": "function", "function": {"name": block["name"], "arguments": arguments}}
+        return {**made, "caller": block["caller"]} if "caller" in block else made
+
+    [thinking], [used] = of("thinking"), of("tool_use")
+    return {
+        "role": "assistant", "content": "The new version is faster.", "refusal": None, "function_call": None,
+        "tool_calls": [{**call(used), "index": 0}], "reasoning_content": thinking["thinking"],
+        "thinking_blocks": [thinking], "annotations": [{"type": "url_citation", "url_citation": {
+            "start_index": 0, "end_index": 26, "title": "Release notes", "url": "https://example.com/notes"}}],
+        "provider_specific_fields": {
+            "citations": [[{**c, "supported_text": block["text"]} for c in block["citations"]]
+                          for block in of("text") if block["citations"]],
+            "thinking_blocks": [thinking], "server_tool_calls": [call(block) for block in of("server_tool_use")],
+            "web_search_results": of("web_search_tool_result", "web_fetch_tool_result"),
+            "tool_results": of("code_execution_tool_result", "tool_search_tool_result", "mcp_tool_result"),
+            "code_interpreter_results": [{
+                "type": "code_interpreter_call", "id": new_id("ci_"), "code": CODE, "container_id": new_id("cntr_"),
+                "status": "completed", "outputs": [{"type": "logs", "logs": "42\n"}]}],
+            "web_search_calls": [{"type": "web_search_call", "id": new_id("ws_"), "status": "completed", "action": {
+                "type": "search", "query": "release notes", "sources": [{"type": "url", "url": "https://example.com"}]}}],
+        },
+    }
+
+
+@pytest.mark.parametrize("seed", range(6))
+async def test_a_full_answer_without_a_match_comes_back_as_it_was(engine, logged, seed):
+    scanner = scanner_for(ORG, ENDPOINT, (SHIPPED_RULES, {}))
+    blocks, message = _full_blocks(_ids(seed)), _full_message(_ids(seed))
+    before = json.dumps([blocks, message])
+    # Not only the same object: compared by content first, so that a change can be read.
+    assert await scanner.message_blocks(blocks) == blocks
+    assert await scanner.chat_message(message) == message
+    assert await scanner.message_blocks(blocks) is blocks
+    assert json.dumps([blocks, message]) == before
+    assert logged == []

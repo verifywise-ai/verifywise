@@ -120,7 +120,7 @@ every role except `assistant`, with the rules whose `scope` is `input` or `both`
 is given, logs each detection with its `direction` and does not raise. `answer_scan.scanner_for`
 gives the scanner for a finished answer (None when no active rule covers answers), which masks its parts or
 raises `AnswerBlocked`; no route uses it yet. Its docstring says what is checked and what is not; a new kind of block or
-field is checked by default, so one that holds a file or encrypted content needs an entry in `_KNOWN_FILES_AND_ENCRYPTED`. In-app chat fills a prompt template from the
+field is checked by default, so one that holds a file or encrypted content needs an entry in `_NO_TEXT_IN_BLOCKS`. In-app chat fills a prompt template from the
 request's `metadata`: `tenant_proxy.build_final_messages` scans each value
 alone and in context (`guardrail_service._detect_in_values`: only what a value
 causes counts, never the template's own text) and
