@@ -293,7 +293,11 @@ jobs:
           # tests/integration/rlsOwnerRouting.ts; migrations run as the owner
           # (globalSetup.js drops DB_APP_USER for them).
           DB_APP_USER: ${{ matrix.rls == 'on' && 'verifywise_app' || '' }}
-        run: npm run test:integration -- --testPathPatterns=tenant-isolation
+        # Two halves, each in a process of its own: --runInBand keeps every file in
+        # one process, and all of them together reach its 8 GB heap limit.
+        run: |
+          npm run test:integration -- --testPathPatterns=tenant-isolation --shard=1/2
+          npm run test:integration -- --testPathPatterns=tenant-isolation --shard=2/2
 
       # These suites live outside tests/integration/tenant-isolation/, so the
       # pattern above never reaches them. They exist because the defects they
