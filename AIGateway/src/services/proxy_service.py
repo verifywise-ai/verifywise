@@ -504,6 +504,17 @@ async def log_spend(**spend):
             logger.warning(f"Spend row refused ({error_name(e)}), {instead}")
 
 
+# Names only the gateway writes on a spend row. A tag with one of these names
+# is dropped, so neither an app nor a key can make a paid call look like a
+# cache hit, claim another key or end user, or point at another call's original
+# prompt.
+GATEWAY_FIELDS = frozenset({
+    "virtual_key_id", "end_user", "cache_hit", "original_cost_usd",
+    "timed_out", "cost_estimated", "client_aborted", "raw_prompt_ref",
+    "response_blocked",
+})
+
+
 def _as_it_is(spend: dict) -> dict:
     return spend
 
@@ -511,8 +522,6 @@ def _as_it_is(spend: dict) -> dict:
 def _without_content(spend: dict) -> dict:
     """The row without what the caller and the provider wrote: of the metadata
     only the gateway's own fields stay."""
-    from routers.proxy import GATEWAY_FIELDS  # that module imports this one
-
     metadata = {key: value for key, value in (spend.get("metadata") or {}).items() if key in GATEWAY_FIELDS}
     return {**spend, "metadata": metadata, "request_messages": None, "response_text": None}
 

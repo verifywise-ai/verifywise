@@ -354,6 +354,14 @@ def merge_tool_call_deltas(
     return joined
 
 
+def first_message(response: dict) -> Optional[dict]:
+    """The first choice's message, None when there is none."""
+    try:
+        return response["choices"][0]["message"]
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
 def delta_text(value) -> str:
     """A streamed name or arguments fragment as text ("" when absent)."""
     if value is None:

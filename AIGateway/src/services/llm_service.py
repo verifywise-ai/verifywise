@@ -3,15 +3,17 @@ import json
 import logging
 from contextlib import contextmanager
 from decimal import Decimal
-from typing import AsyncIterator
+from typing import Any, AsyncIterator, Awaitable, Sequence
 
 import httpx
 import litellm
+from fastapi import HTTPException
 from litellm.llms.custom_httpx.http_handler import get_ssl_configuration
 from openai import AsyncOpenAI
 
 from config import settings
 from services.cost_service import _safe_cost, calculate_stream_cost, tool_definitions, whole_tokens
+from utils.error_text import error_type, refused_before_answering
 from utils.vertex import (
     VERTEX_PROVIDER,
     VertexConfigError,
@@ -37,6 +39,31 @@ class ProviderCallError(Exception):
     def __init__(self, cause: Exception):
         super().__init__(str(cause))
         self.cause = cause
+
+
+class _UnquotedError(ProviderCallError):
+    """The failure of a provider whose answer was to be checked. Its text can
+    quote that answer, so it is kept only when there is none: the provider
+    refused the call first, or it was never sent."""
+
+    def __init__(self, error: Exception, has_begun: bool):
+        cause = error.cause if isinstance(error, ProviderCallError) else error
+        super().__init__(cause)
+        if has_begun or not (isinstance(cause, VertexConfigError) or refused_before_answering(cause)):
+            self.args = (f"The model provider failed ({error_type(cause)}).",)
+
+
+async def unquoted(call: Awaitable, chunks: Sequence[str] = ()) -> Any:
+    """What a provider call returns, for an answer that must be checked. A failure
+    is raised without the text, and without the errors it came from. chunks: what
+    the call streamed, as it adds to them."""
+    try:
+        return await call
+    except HTTPException:  # the gateway's own
+        raise
+    except Exception as e:
+        failure = _UnquotedError(e, bool(chunks))
+    raise failure  # outside the except, or the provider's error would be its context
 
 
 # The parameters a caller may add to a chat call: what the model should do, never

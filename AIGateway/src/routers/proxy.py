@@ -29,6 +29,7 @@ from fastapi.responses import StreamingResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from services.proxy_service import (
+    GATEWAY_FIELDS,
     VIRTUAL_KEY_PREFIX,
     authenticate_virtual_key,
     resolve_endpoint_for_key,
@@ -46,7 +47,7 @@ from services.proxy_service import (
 from services.detached import finish_detached as _finish_detached, start_detached
 from services.detached import wait_for_stream_accounting  # noqa: F401 (app.py)
 from services.answer_scan import BLOCKED, AnswerBlocked, scanner_for
-from services.chat_chunks import checked_chat_stream, delta_text as _delta_text
+from services.chat_chunks import checked_chat_stream, first_message, delta_text as _delta_text
 from services.chat_chunks import finished_tool_calls as _finished_tool_calls
 from services.chat_chunks import merge_tool_call_deltas as _merge_tool_call_deltas
 from services.collected_stream import respond
@@ -56,7 +57,7 @@ from services.cost_service import (
     calculate_stream_cost, estimate_endpoint_prompt_cost, estimate_endpoint_tokens,
     failed_call_cost, failed_stream_cost, tool_definitions, whole_tokens,
 )
-from services.llm_service import chat_completion, embedding, is_provider_timeout, stream_chat_completion
+from services.llm_service import chat_completion, embedding, is_provider_timeout, stream_chat_completion, unquoted
 from services.log_redaction import PendingRedaction
 from services.messages_service import serves_messages
 from services.prompt_errors import PromptRoute
@@ -81,15 +82,6 @@ MAX_CALL_TAGS = 16
 MAX_TAG_VALUE_LENGTH = 512
 MAX_END_USER_LENGTH = 256
 _TAG_KEY_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
-# Names only the gateway writes on a spend row. A tag with one of these names
-# is dropped, so neither an app nor a key can make a paid call look like a
-# cache hit, claim another key or end user, or point at another call's original
-# prompt.
-GATEWAY_FIELDS = frozenset({
-    "virtual_key_id", "end_user", "cache_hit", "original_cost_usd",
-    "timed_out", "cost_estimated", "client_aborted", "raw_prompt_ref",
-    "response_blocked",
-})
 
 
 def _tag_text(value, max_length: int) -> Optional[str]:
@@ -192,13 +184,6 @@ def _response_text(message: Optional[dict]) -> Optional[str]:
     if content is None:
         return None
     return content if isinstance(content, str) else json.dumps(content)
-
-
-def _first_message(response: dict) -> Optional[dict]:
-    try:
-        return response["choices"][0]["message"]
-    except (KeyError, IndexError, TypeError):
-        return None
 
 
 def _call_tags(vk: dict, body: CallAttribution) -> dict:
@@ -484,7 +469,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
             # Capture request/response for the run drawer when the org opts in, so a
             # served-from-cache call doesn't wrongly show "(body logging disabled)".
             cache_resp_text = (
-                _response_text(_first_message(cached_response)) if capture_response and not blocked else None
+                _response_text(first_message(cached_response)) if capture_response and not blocked else None
             )
         else:
             # Build final messages (system prompt prepended if configured)
@@ -581,7 +566,7 @@ async def _handle_completion(
         )
 
     try:
-        result = await chat_completion(
+        call = chat_completion(
             model=endpoint["model"],
             messages=messages,
             api_key=endpoint["decrypted_key"],
@@ -589,6 +574,7 @@ async def _handle_completion(
             vertex=endpoint.get("vertex"),
             **kwargs,
         )
+        result = await (unquoted(call) if scanner else call)
         answered = True
 
         latency_ms = int((time.time() - start_time) * 1000)
@@ -600,12 +586,12 @@ async def _handle_completion(
                 blocked = e
             checking = False
         if blocked is None:
-            await settle_answer(response_text=_response_text(_first_message(result)) if capture_response else None)
+            await settle_answer(response_text=_response_text(first_message(result)) if capture_response else None)
 
             # Store in cache if caching enabled. A tool-call response is not cached:
             # replaying it would hand another caller the same tool_call ids, merging
             # unrelated runs in run correlation and agent logs.
-            first = _first_message(result)
+            first = first_message(result)
             usage = result.get("usage", {})
             if _prompt_hash and not (first and (first.get("tool_calls") or first.get("function_call"))):
                 await store_in_cache(
@@ -879,11 +865,15 @@ async def _handle_stream(
         """The events of the whole stream once checked. Settles the call on
         every way out, and raises what the caller is told."""
         chunks: list[str] = []
-        try:
+
+        async def collect() -> None:
             async with aclosing(provider_stream()) as stream:
                 async for chunk_str in stream:
                     chunks.append(chunk_str)
                     read(chunk_str)
+
+        try:
+            await unquoted(collect(), chunks)
             events, checked = await checked_chat_stream(chunks, scanner)
         except AnswerBlocked as e:
             refusal = e

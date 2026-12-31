@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from middlewares.tenant import TenantMiddleware  # noqa: E402
 from routers import prompts, tenant_chat  # noqa: E402
 from services import answer_scan, collected_stream, detached, proxy_service, raw_prompt_writer, tenant_proxy  # noqa: E402
+from services.llm_service import ProviderCallError  # noqa: E402
 from utils.vertex import VertexRequestError  # noqa: E402
 
 ORG = 1
@@ -285,8 +286,13 @@ async def test_a_blocked_answer_is_a_400_charged_once_without_a_fallback(app, ca
 
 @every_path
 async def test_no_fallback_after_a_block_whose_settlement_fails(app, path):
-    async def finalize(*_args, **_kwargs):
-        raise RuntimeError("database down")
+    real, settling = tenant_proxy._finalize_spend, []
+
+    async def finalize(*args, **kwargs):
+        settling.append(args)
+        if len(settling) == 1:  # a wrong fallback could settle its own call
+            raise RuntimeError("database down")
+        await real(*args, **kwargs)
 
     app.patch.setattr(tenant_proxy, "_finalize_spend", finalize)
     app.config = _config("block")
@@ -299,7 +305,7 @@ async def test_no_fallback_after_a_block_whose_settlement_fails(app, path):
         assert WORD not in str(error)
     else:
         assert WORD not in response.text and "from the fallback" not in response.text
-    assert app.called == ["gpt-4o"]
+    assert app.called == ["gpt-4o"] and len(settling) == 1
 
 
 @every_path
@@ -357,6 +363,34 @@ async def test_the_restricted_store_changes_nothing_about_a_block(app, path):
     row = app.settled()
     _assert_blocked(row)
     assert set(row["metadata"]) == {"response_blocked", "raw_prompt_ref"}
+
+
+@pytest.mark.parametrize("path", [CHAT, STREAM])
+@pytest.mark.parametrize("scope", ["output", "input"])
+async def test_a_caller_cannot_write_the_gateways_own_fields(app, path, scope):
+    app.config = _config(scope=scope)
+    forged = {name: True for name in proxy_service.GATEWAY_FIELDS}
+    app.patch.setitem(BODIES, path, {**BODIES[path], "metadata": {
+        **forged, "response_blocked\x00": True, "team": "sales",
+    }})
+    app.gives(path, "fine")
+    assert (await app.post(path)).status_code == 200
+    assert app.settled()["metadata"] == {"team": "sales"}
+
+
+@pytest.mark.parametrize("scope", ["output", "input"])
+@pytest.mark.parametrize("choices", [[], None, [{"message": None}]])
+async def test_an_empty_answer_passes_and_is_charged_once(app, scope, choices):
+    app.config = _config(scope=scope)
+    app.add_fallback()
+    answer = app.completes()
+    answer["choices"] = choices
+    app.completes("from the fallback")
+    response = await app.post(CHAT)
+    assert response.status_code == 200 and response.json()["data"]["choices"] == choices
+    row = app.settled()
+    assert (row["status_code"], row["cost_usd"], row["response_text"]) == (200, COST, None)
+    assert app.called == ["gpt-4o"]
 
 
 # ─── No rule for answers ─────────────────────────────────────────────────────
@@ -509,6 +543,63 @@ async def test_a_refused_request_keeps_the_providers_words(app, path):
     response = await app.post(path)
     assert response.status_code == 502 and "wrong key" in response.json()["detail"]
     assert "wrong key" in app.settled()["error_message"]
+
+
+def _quoting(error_class=litellm.BadRequestError, words=WORD):
+    """A provider that refuses what its model wrote, and quotes it."""
+    body = json.dumps({"error": {"code": "tool_use_failed", "failed_generation": words}})
+    return error_class(message=body, model="m", llm_provider="groq")
+
+
+def _reported_as_429():
+    """LiteLLM takes any error that speaks of a rate limit for one."""
+    error = _quoting(litellm.RateLimitError, f"{WORD} rate limit")
+    error.__context__ = _quoting()
+    return error
+
+
+@every_path
+@pytest.mark.parametrize("error", [_quoting(), _reported_as_429()], ids=["400", "400 reported as 429"])
+async def test_a_400_that_quotes_the_answer_is_shown_nowhere(app, caplog, path, error):
+    caplog.set_level(logging.DEBUG)
+    app.gives(path, "", then=_fails(error))
+    app.attempts[0] = ([], app.attempts[0][1])
+    response = await app.post(path)
+    if path == TEST:
+        assert response.text == FAILED + DONE
+    else:
+        assert response.status_code == 502
+    assert WORD not in response.text + caplog.text + str(app.rows)
+    row = app.settled()
+    assert f"{type(error).__name__} {error.status_code}" in row["error_message"] and row["cost_usd"] == 0
+
+
+@every_path
+async def test_a_429_keeps_its_text(app, path):
+    error = litellm.RateLimitError(message="slow down", model="m", llm_provider="openai")
+    app.gives(path, "", then=_fails(error))
+    app.attempts[0] = ([], app.attempts[0][1])
+    response = await app.post(path)
+    assert "slow down" in app.settled()["error_message"]
+    assert path == TEST or "slow down" in response.json()["detail"]
+
+
+async def test_without_a_rule_for_answers_an_error_keeps_its_text(app):
+    app.config = _config(scope="input")
+    app.completes(then=_fails(_quoting()))
+    assert WORD in (await app.post(CHAT)).json()["detail"]
+    assert WORD in app.settled()["error_message"]
+
+
+async def test_a_wrapped_timeout_is_still_a_timeout(app):
+    """As llm_service raises it."""
+    timeout = litellm.Timeout(message=WORD, model="m", llm_provider="openai")
+    app.answers(then=_fails(ProviderCallError(timeout)))
+    response = await app.post(STREAM)
+    assert response.status_code == 502 and "Timeout 408" in response.json()["detail"]
+    row = app.settled()
+    assert (row["status_code"], row["cost_usd"]) == (504, ESTIMATE)
+    assert "Timeout 408" in row["error_message"] and "ProviderCallError" not in row["error_message"]
 
 
 async def test_an_error_that_quotes_an_unstreamed_answer_is_not_shown(app, caplog):

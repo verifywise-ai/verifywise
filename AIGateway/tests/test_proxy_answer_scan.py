@@ -9,6 +9,7 @@ import logging
 import os
 import sys
 import time
+import traceback
 from contextlib import asynccontextmanager
 
 import httpx
@@ -21,6 +22,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import routers.proxy as proxy_router  # noqa: E402
 from services import answer_scan, collected_stream, proxy_service  # noqa: E402
+from services.llm_service import ProviderCallError  # noqa: E402
 
 ORG = 1
 VK = {"id": 3}
@@ -35,6 +37,7 @@ USAGE = {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18}
 COST_CHUNK = f"data: {json.dumps({'cost_usd': COST, 'usage': USAGE})}\n\n"
 DONE = "data: [DONE]\n\n"
 COMMENT = ": checking\n\n"
+either_way = pytest.mark.parametrize("streamed", [False, True])
 STREAM_FAILED = 'data: {"error": "LLM provider stream failed"}\n\n'
 
 
@@ -634,6 +637,57 @@ async def test_a_masked_stream_through_the_route(monkeypatch, gateway, book):
     assert response.headers["content-type"].startswith("text/event-stream")
     assert MASK in response.text and "SECRET" not in response.text
     _settled_once(book)
+
+
+def _quoting():
+    """A provider that refuses what its model wrote, and quotes it."""
+    body = json.dumps({"error": {"code": "tool_use_failed", "failed_generation": WORD}})
+    return ProviderCallError(litellm.BadRequestError(message=body, model="m", llm_provider="groq"))
+
+
+def _fails(monkeypatch, error):
+    async def fail():
+        raise error
+
+    _provider(monkeypatch, error)
+    _stream(monkeypatch, [], then=fail)
+
+
+@either_way
+async def test_an_error_that_quotes_the_answer_is_logged_without_it(monkeypatch, gateway, book, caplog, streamed):
+    caplog.set_level(logging.DEBUG)
+    _fails(monkeypatch, _quoting())
+    response = await gateway["call"](stream=streamed)
+    assert response.status_code == 502
+    assert WORD not in response.text + caplog.text + str(book)
+    assert "BadRequestError 400" in caplog.text
+
+
+@either_way
+async def test_a_429_keeps_its_text_in_the_log(monkeypatch, gateway, book, caplog, streamed):
+    _fails(monkeypatch, litellm.RateLimitError(message="slow down", model="m", llm_provider="openai"))
+    assert (await gateway["call"](stream=streamed)).status_code == 502
+    assert "slow down" in caplog.text
+
+
+@either_way
+async def test_without_a_rule_for_answers_the_log_keeps_the_error(monkeypatch, gateway, book, caplog, streamed):
+    gateway["config"] = _config(scope="input")
+    _fails(monkeypatch, _quoting())
+    await gateway["call"](stream=streamed)
+    assert WORD in caplog.text
+
+
+async def test_an_error_after_a_failed_call_does_not_come_from_it(monkeypatch, book):
+    """The server prints an error nothing catches, with those it came from."""
+    async def broken(*_args):
+        raise ValueError("database down")
+
+    _provider(monkeypatch, _quoting())
+    monkeypatch.setattr(proxy_router, "resolve_endpoint_by_id", broken)
+    with pytest.raises(ValueError) as raised:
+        await _complete(_config(), {**ENDPOINT, "fallback_endpoint_id": 8})
+    assert WORD not in "".join(traceback.format_exception(raised.value))
 
 
 async def test_a_blocked_stream_through_the_route(monkeypatch, gateway, book):

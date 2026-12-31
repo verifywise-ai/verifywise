@@ -24,7 +24,7 @@ import re
 import time
 from contextlib import aclosing
 from dataclasses import dataclass
-from typing import Any, AsyncIterator, Awaitable, Optional, Sequence
+from typing import Any, AsyncIterator, Awaitable, Optional
 
 from fastapi import HTTPException, Request
 from fastapi.responses import Response
@@ -33,18 +33,19 @@ from sqlalchemy import text
 from config import settings
 from database.db import get_db
 from services.answer_scan import BLOCKED, AnswerBlocked, scanner_for
-from services.chat_chunks import checked_chat_stream
+from services.chat_chunks import checked_chat_stream, first_message
 from services.collected_stream import respond
 from services.cost_service import (
     _safe_cost, calculate_stream_cost, estimate_endpoint_prompt_cost, failed_stream_cost, whole_tokens,
 )
 from services.detached import finish_detached, start_detached
 from services.llm_service import (
-    ProviderCallError, chat_completion, embedding, is_provider_timeout, stream_chat_completion,
+    chat_completion, embedding, is_provider_timeout, stream_chat_completion, unquoted,
 )
 from services.log_redaction import NOT_REDACTED
 from services.mcp_guardrail_service import clean_cut
 from services.proxy_service import (
+    GATEWAY_FIELDS,
     MODEL_CHARS,
     PROVIDER_CHARS,
     check_org_budget,
@@ -59,7 +60,7 @@ from services.proxy_service import (
 )
 from services import budget_alerts, log_redaction, prompt_log, raw_prompt_writer
 from services.raw_prompt_writer import RawPrompt
-from utils.error_text import error_for_log, error_type, prompts_kept
+from utils.error_text import error_for_log, prompts_kept
 from utils.pg_text import error_name, storable_json, storable_text
 from utils.vertex import VertexConfigError, VertexRequestError, check_embedding_input, check_messages
 
@@ -75,32 +76,6 @@ CUSTOM_SERVER_ERROR = "The model server returned an error."
 def _provider_error_detail(endpoint: dict, error: Exception) -> str:
     """The 502 detail: a hosted provider's error text, or a fixed message for a custom server."""
     return CUSTOM_SERVER_ERROR if endpoint.get("api_base") else str(error)
-
-
-class _UnquotedError(ProviderCallError):
-    """The failure of a provider whose answer was to be checked. Its text can
-    quote that answer, so it is kept only when the provider refused the request
-    or it was never sent: then there is no answer."""
-
-    def __init__(self, cause: Exception, has_begun: bool):
-        super().__init__(cause)
-        cause = cause.cause if isinstance(cause, ProviderCallError) else cause
-        status = getattr(cause, "status_code", None)
-        refused = isinstance(status, int) and 400 <= status < 500 or isinstance(cause, VertexConfigError)
-        if has_begun or not refused:
-            self.args = (f"The model provider failed ({error_type(cause)}).",)
-
-
-async def _unquoted(call: Awaitable, chunks: Sequence[str] = ()) -> Any:
-    """The provider's answer, or an _UnquotedError. chunks: what it streamed, as
-    the call adds to them."""
-    try:
-        return await call
-    except HTTPException:
-        raise
-    except Exception as e:
-        failure = _UnquotedError(e, bool(chunks))
-    raise failure  # outside the except, or the provider's error would be its context
 
 
 # ─── Endpoint Resolution ─────────────────────────────────────────────────────
@@ -721,7 +696,7 @@ async def _checked_messages(
     stored_metadata = {
         k: v for k, v in stored_metadata.items()
         # A value an earlier endpoint's template used is prompt text here too.
-        if k not in prompt_keys and not _is_reference(k)
+        if k not in prompt_keys and storable_text(k) not in GATEWAY_FIELDS  # stored without NUL
     }
     if endpoint.get("vertex"):
         check_messages(final_messages)
@@ -796,7 +771,7 @@ async def tenant_chat_completion(
             temperature=temperature if temperature is not None else endpoint.get("temperature"),
             top_p=top_p,
         )
-        result = await (_unquoted(call) if scanner else call)
+        result = await (unquoted(call) if scanner else call)
 
         latency_ms = int((time.time() - start_time) * 1000)
         if scanner:
@@ -804,7 +779,7 @@ async def tenant_chat_completion(
             result = await scanner.chat_completion(result)
 
         settled = True
-        await settle(response_text=result.get("choices", [{}])[0].get("message", {}).get("content"))
+        await settle(response_text=(first_message(result) or {}).get("content"))
 
         return result
 
@@ -995,7 +970,7 @@ async def tenant_stream_completion(
 
         events: list[str] = []
         if scanner:
-            await _unquoted(collect(), chunks)
+            await unquoted(collect(), chunks)
             events, _messages = await checked_chat_stream(chunks, scanner)
         else:
             async for chunk in stream:
