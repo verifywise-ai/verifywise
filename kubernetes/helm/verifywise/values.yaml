@@ -253,9 +253,37 @@ persistence:
     # Empty = cluster default StorageClass. Examples: "standard" (minikube),
     # "gp2" (EKS), "pd-standard" (GKE).
     storageClass: ""
+    # Keep the volume of the chart's own PostgreSQL after switching to
+    # externalDatabase. `helm upgrade` keeps an existing volume by itself. Set
+    # this to true when a tool renders the chart without access to the cluster,
+    # such as Argo CD; it would delete the volume otherwise.
+    keepVolume: false
   evalServer:
     size: 5Gi
     storageClass: ""
+
+# ---------------------------------------------------------------------------
+# External PostgreSQL database (Cloud SQL, RDS, ...)
+# ---------------------------------------------------------------------------
+# When enabled, the chart does not run its own PostgreSQL. Create the database
+# and its user first; the user must own the database. Set them in secrets.db
+# (user, password, name) or in your existing Secret (DB_USER, DB_PASSWORD,
+# DB_NAME). No data is copied: see "Use an external PostgreSQL database" in
+# docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md for moving an existing one.
+externalDatabase:
+  enabled: false
+  # Host name or IP address, without a port.
+  host: ""
+  port: 5432
+  # disable | require | verify-ca | verify-full
+  # require encrypts without checking the server's certificate. verify-ca also
+  # checks that it comes from the CA in caSecretName. verify-full also checks
+  # that it names `host`.
+  sslMode: require
+  # Existing Secret holding the CA certificate in PEM format. Required for
+  # verify-ca. With verify-full and no Secret, public CAs count.
+  caSecretName: ""
+  caSecretKey: server-ca.pem
 
 # ---------------------------------------------------------------------------
 # Non-secret application config (rendered into the ConfigMap)

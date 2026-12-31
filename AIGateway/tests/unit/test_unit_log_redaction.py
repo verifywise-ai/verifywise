@@ -1129,9 +1129,14 @@ def test_secrets_in_text_that_a_quote_does_not_end(without_model):
 
 
 def test_many_labels_in_one_word_are_read_once(without_model):
-    began = time.process_time()
-    assert _redact("password=," * 20_000) == "password=[redacted]"
-    assert time.process_time() - began < 3  # 0.1 s, and 9 s when each label reads the rest
+    def seconds(labels):
+        began = time.process_time()
+        assert _redact("password=," * labels) == "password=[redacted]"
+        return time.process_time() - began
+
+    # Four times the labels take about 4 times as long, and about 11 times when
+    # each label reads the rest. A limit in seconds depends on the machine.
+    assert seconds(20_000) < 8 * seconds(5_000)
     assert _redact('password=,token="a b" c') == 'password=[redacted]" c'
 
 

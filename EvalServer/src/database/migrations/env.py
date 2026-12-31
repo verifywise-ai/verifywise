@@ -11,10 +11,12 @@ from alembic import context
 # access to the values within the .ini file in use.
 from database.db import Base
 from database.config import settings
+from database.db_ssl import database_ssl
 config = context.config
 config.set_main_option(
     "sqlalchemy.url",
-    settings.sqlalchemy_database_url
+    # The ini parser reads % as the start of a reference.
+    settings.sqlalchemy_database_url.replace("%", "%%")
 )
 
 # Interpret the config file for Python logging.
@@ -90,6 +92,7 @@ async def run_async_migrations():
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=database_ssl(),
     )
 
     async with connectable.connect() as connection:
