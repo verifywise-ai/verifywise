@@ -173,7 +173,9 @@ const startReceiver = async () => {
       };
       received.push(request);
       res.setHeader("Connection", "close");
-      (answers.get(path) ?? status(204))(res, request);
+      const answer = answers.get(path);
+      if (typeof answer === "function") answer(res, request);
+      else status(204)(res, request);
     });
   });
   await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve));
