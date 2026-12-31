@@ -43,22 +43,24 @@ choice per endpoint.
 |---|---|
 | Text, of every choice | As prompt text |
 | Refusal text | As prompt text |
-| Tool call arguments | Every string value in the JSON, with the keys around it, so that a number under `ssn` is seen as one. Arguments that are not valid JSON, such as those cut off by the token limit, are checked as text, and again with their escapes undone. A match that would be masked but is seen only then refuses the answer, because it cannot be masked in place. A value that starts like JSON (`{` or `[`) and holds a backslash is read the same way, up to three levels deep; more levels refuse the answer. Any other value is read as it stands, because a backslash is ordinary in a path, code or a regular expression: an escape in it can hide a match |
+| Tool call arguments | Every string value in the JSON, with the keys around it, so that a number under `ssn` is seen as one. Arguments that are not valid JSON, such as those cut off by the token limit, are checked as text, and again with their escapes undone. A match that would be masked but is seen only then refuses the answer, because it cannot be masked in place. A value that is JSON itself, or starts like it (`{` or `[`) and may be cut off, and holds a backslash is read the same way, up to three levels deep; more levels refuse the answer. Any other value is read as it stands, because a backslash is ordinary in a path, code or a regular expression: an escape in it can hide a match |
 | Reasoning text | A match that would be masked removes all reasoning text of the message, in every field, because the same words come in several. Signatures stay, because the provider checks them when the conversation goes on |
 | Transcript of an audio answer | A match that would be masked refuses the answer: the sound says the same and cannot be masked |
 | Citations and annotations | One in which a match would be masked is removed. When the text they belong to was masked, all of them are removed, because they quote it |
 | Code the provider ran, and what its tools returned (output, errors, text, fetched pages) | As prompt text |
 | The model's web searches | The queries, as prompt text |
 | Summary of a compacted conversation | As prompt text |
-| A block of another type, or an unknown field of a tool call | Every string in it, as prompt text. Only its own type, ids, signature and encrypted content are left alone. Inside the data a tool returned, an id is checked like any other string |
+| A block of another type, or an unknown field of a tool call | Every string in it, as prompt text. Only its own type, ids and signature are left alone. Inside the data a tool returned, an id is checked like any other string |
 | A provider's field that the gateway does not know | Every string. The field is removed when a match would be masked |
 
 In every part, a match with a blocking rule refuses the answer.
 
 Not checked: images, the sound of an audio answer, files (a fetched PDF), and
-the results of a web search, which are public pages. Encrypted content is left
-alone where the providers are known to put it. Under another name it is checked
-like text.
+the results of a web search, which are public pages. Files and encrypted content
+are left alone only where the provider's own tools are known to put them: files
+and encrypted output of code execution, the file of a fetched page when it is
+valid base64, a compacted conversation, and web search citations. Anywhere else,
+such as in the result of an MCP tool, they are checked like text.
 
 Numbers, object keys and tool names are not changed, nor are the types, ids and
 signatures of blocks and calls: a masked one would break the tool call or the

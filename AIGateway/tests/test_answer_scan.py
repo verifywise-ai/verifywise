@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import sys
+import threading
 from contextlib import asynccontextmanager
 
 import pytest
@@ -603,7 +604,7 @@ async def test_web_search_results_and_files_are_not_checked():
         {"type": "web_search_tool_result", "tool_use_id": "t", "content": [
             {"type": "web_search_result", "title": WORD, "url": "https://example.com", "encrypted_content": "x"}]},
         {"type": "web_fetch_tool_result", "tool_use_id": "t", "content": {"type": "web_fetch_result", "content": {
-            "type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": WORD}}}},
+            "type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": f"{WORD}+A"}}}},
     ]
     assert await _scanner("block").message_blocks(blocks) is blocks
     message = {"content": "hi", "provider_specific_fields": {"web_search_results": blocks}}
@@ -901,3 +902,108 @@ async def test_reasoning_among_results_is_checked(field, kind):
         await _scanner("block").chat_message(message(WORD))
     clean = message("fine")
     assert await _scanner("block").chat_message(clean) is clean
+
+
+# ─── Files and encrypted content only where a provider puts them ─────────────
+
+
+BASE64 = "U1NOIDUzNi0yMi0xMjM0"
+PRETENDED = {
+    "a file": {"type": "document", "source": {"type": "base64", "media_type": "x", "data": WORD}},
+    "a file id": {"type": "code_execution_output", "file_id": WORD},
+    "a file id of bash": {"type": "bash_code_execution_output", "file_id": WORD},
+    "encrypted output": {"type": "encrypted_code_execution_result", "encrypted_stdout": WORD},
+    "an encrypted page": {"type": "web_search_result", "encrypted_content": WORD},
+    "an encrypted index": {"type": "web_search_result_location", "encrypted_index": WORD},
+}
+
+
+@pytest.mark.parametrize("shape", PRETENDED)
+@pytest.mark.parametrize("kind", ["mcp_tool_result", "new_block"])
+async def test_a_tool_cannot_copy_an_exempt_shape(shape, kind):
+    def blocks(data):
+        return [{"type": kind, "tool_use_id": "t", "content": data}]
+
+    masked = json.loads(json.dumps(PRETENDED[shape]).replace(WORD, MASK))
+    assert await _scanner().message_blocks(blocks(PRETENDED[shape])) == blocks(masked)
+    with pytest.raises(AnswerBlocked):
+        await _scanner("block").message_blocks(blocks([PRETENDED[shape]]))
+
+
+@pytest.mark.parametrize("kind, shape", [
+    ("web_fetch_tool_result", "a file id"), ("web_fetch_tool_result", "encrypted output"),
+    ("bash_code_execution_tool_result", "a file"), ("code_execution_tool_result", "an encrypted index"),
+])
+async def test_one_provider_tool_has_not_the_shapes_of_another(kind, shape):
+    with pytest.raises(AnswerBlocked):
+        await _scanner("block").message_blocks([{"type": kind, "tool_use_id": "t", "content": PRETENDED[shape]}])
+
+
+async def test_encrypted_content_of_an_unknown_block_is_checked():
+    block = {"type": "new_block", "encrypted_content": WORD}
+    assert await _scanner().message_blocks([block]) == [{**block, "encrypted_content": MASK}]
+
+
+async def test_the_encrypted_index_of_a_citation_stays():
+    blocks = _cited("hi", {"type": "web_search_result_location", "url": "https://example.com", "encrypted_index": WORD})
+    assert await _scanner("block").message_blocks(blocks) is blocks
+
+
+def _fetched(data):
+    return [{"type": "web_fetch_tool_result", "tool_use_id": "t", "content": {"type": "web_fetch_result", "content": {
+        "type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": data}}}}]
+
+
+@pytest.mark.parametrize("data", [
+    f"ssn {WORD}", f"{WORD}é", f"{BASE64}={WORD}", f"{BASE64}==={BASE64}{WORD}", f"{WORD}x",
+    "A" * (4 << 20) + f"{WORD} x",
+], ids=["text", "no ASCII", "padding", "more padding", "a wrong length", "after a long part"])
+async def test_a_file_that_is_no_base64_is_checked_as_text(data):
+    with pytest.raises(AnswerBlocked):
+        await scanner_for(ORG, ENDPOINT, ([_rule("block", config={"type": "regex", "pattern": WORD})], {})).message_blocks(
+            _fetched(data))
+
+
+@pytest.mark.parametrize("data", ["", BASE64, "QQ==", "A" * (4 << 20) + "QQ=="])
+async def test_a_real_file_is_not_scanned_nor_read_on_the_event_loop(monkeypatch, scanned, data):
+    threads = []
+    is_base64 = answer_scan._is_base64
+
+    def recorded(text):
+        threads.append(threading.current_thread())
+        return is_base64(text)
+
+    monkeypatch.setattr(answer_scan, "_is_base64", recorded)
+    blocks = _fetched(data)
+    assert await _scanner("block").message_blocks(blocks) is blocks
+    assert data not in [text for text in scanned if text]
+    assert len(threads) == 1 and threads[0] is not threading.current_thread()
+
+
+# ─── Which values are read again ─────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("value", [
+    r'"\u0053ECRETWORD"', ' "\\u0053ECRETWORD"\n', '"two\nlines \\u0053ECRETWORD"',
+    '\ufeff{"a": "\\u0053ECRETWORD"}', '\u200b\u2060 ["\\u0053ECRETWORD"]', '\ufeff\u200b"\\u0053ECRETWORD"',
+    '\ufeff{"a": "\\u0053ECRETWORD',  # cut off
+    json.dumps(r'"\u0053ECRETWORD"'),
+])
+@pytest.mark.parametrize("read", [False, True])
+async def test_any_json_in_a_value_is_read_again(value, read):
+    with pytest.raises(AnswerBlocked) as refused:
+        if read:
+            await _scanner().message_blocks([{"type": "tool_use", "id": "t", "name": "f", "input": {"a": value}}])
+        else:
+            await _scanner().arguments(json.dumps({"a": value}))
+    assert refused.value.detail == REFUSAL
+
+
+@pytest.mark.parametrize("value", [
+    r'"C:\u0053ECRETWORD\new" /s', r'\ufeff\u0053ECRETWORD', r'"a" + "\u0053ECRETWORD"', "\ufeffC:\\u0053ECRETWORD",
+    r'"\d+\u0053ECRETWORD"',  # not JSON: \d is no escape
+])
+async def test_paths_and_code_with_quotes_are_read_once(scanned, value):
+    raw = json.dumps({"value": value})
+    assert await _scanner("block").arguments(raw) is raw
+    assert scanned == [value]

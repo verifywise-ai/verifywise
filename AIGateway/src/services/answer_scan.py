@@ -4,7 +4,7 @@ Guardrail rules on a finished model answer.
 Checked with the rules for answers (scope "output" or "both"):
 - text, refusals and summaries of a compacted conversation, like prompt text
 - each string value of a tool call's arguments, with the keys around it. Arguments
-  cut off by the token limit, and a value that starts like JSON, are read again
+  cut off by the token limit, and a value that is JSON itself, are read again
   with their escapes undone: a match seen only then refuses the answer. Any other
   value is read as it stands, so an escape in it, as in code, can hide a match
 - reasoning: all of a message's is emptied when a rule would mask something in it
@@ -17,8 +17,9 @@ Checked with the rules for answers (scope "output" or "both"):
   text; a field of the message is removed
 
 Not checked: images, the sound itself, files, and the pages a web search found,
-which are public. Encrypted content is left alone where the providers are known to
-put it; under another name it is checked like text. Numbers, object keys, tool
+which are public. Files and encrypted content are left alone only in the results of
+the provider's own tools that are known to hold them; anywhere else, such as in the
+result of an MCP tool, they are checked like text. Numbers, object keys, tool
 names, and the types, ids and signatures of blocks and calls are left alone,
 because a changed one breaks the tool call or the next turn. Inside the data a
 tool returned an id is checked like any other string.
@@ -30,19 +31,21 @@ An answer that breaks a blocking rule, or that could not be checked, raises
 AnswerBlocked. Neither its text nor a log line quotes the answer.
 """
 
+import asyncio
+import binascii
 import functools
 import json
 import logging
 import re
 from bisect import bisect_right
 from dataclasses import replace
-from typing import Any, Awaitable, Callable, Optional
+from typing import Any, Awaitable, Callable, NamedTuple, Optional
 
 from fastapi import HTTPException
 
 from services.guardrail_service import ScanResult, block_reason
 from services.proxy_service import log_detections, rules_for, scan_with
-from services.text_positions import MAX_ESCAPED, Reading, field_name, unescape
+from services.text_positions import MAX_ESCAPED, Reading, field_name, unescape, visible
 from utils.error_text import error_for_log
 
 logger = logging.getLogger(__name__)
@@ -58,7 +61,7 @@ _REASONING_FIELDS = frozenset({
 })
 _REASONING_BLOCKS = frozenset({"thinking", "redacted_thinking", "reasoning"})
 # Beside the labels; data is encrypted reasoning.
-_NOT_REASONING_TEXT = frozenset({"data", "format", "status", "role"})
+_NOT_REASONING_TEXT = frozenset({"data", "encrypted_content", "format", "status", "role"})
 
 # Sources of the text. One that is a list stays, without the entries removed.
 _CITATIONS = frozenset({"citations", "citation", "citationsContent", "annotations"})
@@ -74,16 +77,19 @@ _BLOCK_FIELDS = frozenset({
 # Pages of the web with encrypted content, and images.
 _UNCHECKED_BLOCKS = frozenset({"web_search_tool_result", "image", "image_url"})
 # Labels of a block or a tool call itself, beside every key that ends with _id.
-_LABELS = frozenset({"type", "id", "signature", "encrypted_content"})
+_LABELS = frozenset({"type", "id", "signature"})
 # Inside a result or a citation a name says nothing: a tool's data can hold a
-# customer_id. There a string is left alone only as (type of its object, its key).
+# customer_id, and copy any shape. So a string is left alone there only by the type
+# of the whole block, that of the object it is in, and its key.
+_CITATION = "a citation"  # stands for the type of the block
 _KNOWN_FILES_AND_ENCRYPTED = frozenset({
-    ("code_execution_output", "file_id"),
-    ("bash_code_execution_output", "file_id"),
-    ("encrypted_code_execution_result", "encrypted_stdout"),
-    ("web_search_result", "encrypted_content"),
-    ("web_search_result_location", "encrypted_index"),
+    ("code_execution_tool_result", "code_execution_output", "file_id"),
+    ("code_execution_tool_result", "encrypted_code_execution_result", "encrypted_stdout"),
+    ("bash_code_execution_tool_result", "bash_code_execution_output", "file_id"),
+    ("compaction", "compaction", "encrypted_content"),
+    (_CITATION, "web_search_result_location", "encrypted_index"),
 })
+_BASE64_PART = 1 << 20  # characters read at a time, a multiple of 4
 
 # A string in valid JSON, group 2 set when it is an object key; or a bracket.
 _JSON_TOKEN = re.compile(r'("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|[{}\[\]]')
@@ -134,18 +140,64 @@ def _is_scalar(value: Any) -> bool:
 
 
 def _is_label(key: Any, value: Any) -> bool:
-    """A type, an id, a signature or encrypted content of a block itself."""
+    """A type, an id or a signature of a block itself."""
     return isinstance(value, str) and (key in _LABELS or isinstance(key, str) and key.endswith("_id"))
 
 
-def _is_file_or_encrypted(key: Any, value: Any, holder: dict, under: tuple[Any, Any]) -> bool:
-    """A string inside a block that is no text, by the shapes the providers use.
-    under: the key the holder lies under, and the type of the object with that key."""
+def _is_base64(text: str) -> bool:
+    """In parts, so that other threads run in between."""
+    if len(text) % 4:
+        return False
+    try:
+        for start in range(0, len(text), _BASE64_PART):
+            part = text[start:start + _BASE64_PART]
+            decoded = binascii.a2b_base64(part, strict_mode=True)
+            is_last = start + _BASE64_PART >= len(text)
+            if not is_last and len(decoded) != len(part) // 4 * 3:
+                return False  # padding before the end
+    except ValueError:
+        return False
+    return True
+
+
+class _Place(NamedTuple):
+    """Where a value of a block lies."""
+
+    block: Any  # the type of the whole block
+    key: Any = None  # the key of the value
+    holder: Any = None  # the type of the object with that key
+
+
+async def _is_file_or_encrypted(key: Any, value: Any, holder: dict, place: _Place) -> bool:
+    """A string that is no text, where a provider puts one. place: that of the holder."""
     if not isinstance(value, str):
         return False
-    if key == "data" and holder.get("type") == "base64" and isinstance(holder.get("media_type"), str):
-        return under in (("source", "document"), ("source", "image"))
-    return (holder.get("type"), key) in _KNOWN_FILES_AND_ENCRYPTED
+    if (place.block, holder.get("type"), key) in _KNOWN_FILES_AND_ENCRYPTED:
+        return True
+    is_file = (
+        key == "data"
+        and place == ("web_fetch_tool_result", "source", "document")
+        and holder.get("type") == "base64"
+        and isinstance(holder.get("media_type"), str)
+    )
+    return is_file and await asyncio.to_thread(_is_base64, value)
+
+
+def _is_json(value: str) -> bool:
+    """Whether escapes in the value are JSON's: it is JSON, or starts like an object
+    or a list and may be cut off. Characters nobody sees do not count."""
+    if "\\" not in value:
+        return False
+    value = visible(value).strip()
+    if value.startswith(("{", "[")):
+        return True
+    if not value.startswith('"'):
+        return False  # a number or a word, which have no escapes
+    try:
+        json.loads(value, strict=False)
+    except ValueError:
+        return False
+    return True
 
 
 def _merged(spans: list[tuple[int, int]]) -> tuple[list[int], list[int]]:
@@ -356,10 +408,10 @@ class AnswerScanner:
         await self._log(result)
 
     async def _argument(self, value: str, names: tuple[str, ...] = ()) -> str:
-        """A string value of a tool call's arguments. One that looks like JSON can
+        """A string value of a tool call's arguments. One that is JSON can
         hide a match behind escapes of its own. In any other a backslash is one: a
         Windows path, code or a regular expression."""
-        if "\\" in value and value.lstrip().startswith(("{", "[")):
+        if _is_json(value):
             return await self._text_with_escapes(value, names)
         return await self._text(value, names)
 
@@ -399,23 +451,23 @@ class AnswerScanner:
         value: Any,
         names: tuple[str, ...] = (),
         text: Optional[Callable[..., Awaitable[str]]] = None,
-        under: Optional[tuple[Any, Any]] = None,
+        place: Optional[_Place] = None,
     ) -> Any:
         """Every string in the value masked with text(string, names), _text when
-        not given. under: see _is_file_or_encrypted; without it no string is left out."""
+        not given. place: that of the value; without one no string is left out."""
         if _is_scalar(value):
             return value
         if isinstance(value, dict):
             async def field(key: Any, item: Any) -> Any:
-                if under and _is_file_or_encrypted(key, item, value, under):
+                if place and await _is_file_or_encrypted(key, item, value, place):
                     return item
-                inside = under and (key, value.get("type"))
+                inside = place and _Place(place.block, key, value.get("type"))
                 return await self._values(item, (*names, *field_name(key)), text, inside)
 
             return await _replaced(value, field)
         if isinstance(value, list):
             async def entry(_key: Any, item: Any) -> Any:
-                return await self._values(item, names, text, under)
+                return await self._values(item, names, text, place)
 
             return await _replaced(value, entry)
         if not isinstance(value, str):
@@ -424,9 +476,10 @@ class AnswerScanner:
 
     async def _part(self, key: Any, value: Any, holder: dict) -> Any:
         """A field of a block or a call: a label, or anything with text in it."""
-        if _is_label(key, value):
+        kind = holder.get("type")
+        if _is_label(key, value) or await _is_file_or_encrypted(key, value, holder, _Place(kind)):
             return value
-        return await self._values(value, field_name(key), under=(key, holder.get("type")))
+        return await self._values(value, field_name(key), place=_Place(kind, key, kind))
 
     async def _arguments_field(self, value: Any) -> Any:
         """Arguments as JSON text, or already read into an object."""
@@ -467,7 +520,7 @@ class AnswerScanner:
         async def citation(_key: Any, item: Any) -> Any:
             if isinstance(item, list):
                 return await _replaced(item, citation)
-            return item if await self._values(item, under=(None, None)) is item else _REMOVED
+            return item if await self._values(item, place=_Place(_CITATION)) is item else _REMOVED
 
         if not value:
             return value
