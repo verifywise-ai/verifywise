@@ -3,19 +3,28 @@ Guardrail rules on a finished model answer.
 
 Checked with the rules for answers (scope "output" or "both"):
 - text, refusals and summaries of a compacted conversation, like prompt text
-- each string value of a tool call's arguments, with the keys around it
+- each string value of a tool call's arguments, with the keys around it. Arguments
+  cut off by the token limit, and a value that starts like JSON, are read again
+  with their escapes undone: a match seen only then refuses the answer. Any other
+  value is read as it stands, so an escape in it, as in code, can hide a match
 - reasoning: all of a message's is emptied when a rule would mask something in it
 - the transcript of an audio answer: a rule that would mask something in it
   refuses the answer, because the sound says the same
 - citations: one a rule would mask something in is removed, and all of a text
   that was masked
 - code the provider ran and what its tools returned, and the model's web searches
-- any other field or block: a block is masked like text, a field is removed
+- any other field or block: a block, or a field of a tool call, is masked like
+  text; a field of the message is removed
 
-Not checked: images, the sound itself, files, encrypted content, and the pages a
-web search found, which are public. Numbers, object keys, tool names, ids and
-signatures are left alone, because a changed one breaks the tool call or the next
-turn. An answer in a form this module does not know is refused.
+Not checked: images, the sound itself, files, and the pages a web search found,
+which are public. Encrypted content is left alone where the providers are known to
+put it; under another name it is checked like text. Numbers, object keys, tool
+names, and the types, ids and signatures of blocks and calls are left alone,
+because a changed one breaks the tool call or the next turn. Inside the data a
+tool returned an id is checked like any other string.
+
+A part of another type than its format has, such as a list where a text belongs,
+refuses the answer.
 
 An answer that breaks a blocking rule, or that could not be checked, raises
 AnswerBlocked. Neither its text nor a log line quotes the answer.
@@ -25,6 +34,7 @@ import functools
 import json
 import logging
 import re
+from bisect import bisect_right
 from dataclasses import replace
 from typing import Any, Awaitable, Callable, Optional
 
@@ -32,7 +42,7 @@ from fastapi import HTTPException
 
 from services.guardrail_service import ScanResult, block_reason
 from services.proxy_service import log_detections, rules_for, scan_with
-from services.text_positions import Reading, field_name, unescape
+from services.text_positions import MAX_ESCAPED, Reading, field_name, unescape
 from utils.error_text import error_for_log
 
 logger = logging.getLogger(__name__)
@@ -47,7 +57,7 @@ _REASONING_FIELDS = frozenset({
     "reasoning_items", "reasoning_details", "reasoningContentBlocks",
 })
 _REASONING_BLOCKS = frozenset({"thinking", "redacted_thinking", "reasoning"})
-# Beside the keys of _is_no_text; data is encrypted reasoning.
+# Beside the labels; data is encrypted reasoning.
 _NOT_REASONING_TEXT = frozenset({"data", "format", "status", "role"})
 
 # Sources of the text. One that is a list stays, without the entries removed.
@@ -63,8 +73,16 @@ _BLOCK_FIELDS = frozenset({
 })
 # Pages of the web with encrypted content, and images.
 _UNCHECKED_BLOCKS = frozenset({"web_search_tool_result", "image", "image_url"})
-_NO_TEXT_KEYS = frozenset({
-    "type", "id", "signature", "encrypted_content", "encrypted_index", "media_type",
+# Labels of a block or a tool call itself, beside every key that ends with _id.
+_LABELS = frozenset({"type", "id", "signature", "encrypted_content"})
+# Inside a result or a citation a name says nothing: a tool's data can hold a
+# customer_id. There a string is left alone only as (type of its object, its key).
+_KNOWN_FILES_AND_ENCRYPTED = frozenset({
+    ("code_execution_output", "file_id"),
+    ("bash_code_execution_output", "file_id"),
+    ("encrypted_code_execution_result", "encrypted_stdout"),
+    ("web_search_result", "encrypted_content"),
+    ("web_search_result_location", "encrypted_index"),
 })
 
 # A string in valid JSON, group 2 set when it is an object key; or a bracket.
@@ -115,13 +133,32 @@ def _is_scalar(value: Any) -> bool:
     return value is None or isinstance(value, (bool, int, float))
 
 
-def _is_no_text(key: Any, holder: dict) -> bool:
-    """A key of a block whose value is a type, an id, a signature or a file."""
-    return (
-        key in _NO_TEXT_KEYS
-        or isinstance(key, str) and key.endswith("_id")
-        or key == "data" and holder.get("type") == "base64"
-    )
+def _is_label(key: Any, value: Any) -> bool:
+    """A type, an id, a signature or encrypted content of a block itself."""
+    return isinstance(value, str) and (key in _LABELS or isinstance(key, str) and key.endswith("_id"))
+
+
+def _is_file_or_encrypted(key: Any, value: Any, holder: dict, under: tuple[Any, Any]) -> bool:
+    """A string inside a block that is no text, by the shapes the providers use.
+    under: the key the holder lies under, and the type of the object with that key."""
+    if not isinstance(value, str):
+        return False
+    if key == "data" and holder.get("type") == "base64" and isinstance(holder.get("media_type"), str):
+        return under in (("source", "document"), ("source", "image"))
+    return (holder.get("type"), key) in _KNOWN_FILES_AND_ENCRYPTED
+
+
+def _merged(spans: list[tuple[int, int]]) -> tuple[list[int], list[int]]:
+    """The starts and the ends of the spans, those that touch as one."""
+    starts: list[int] = []
+    ends: list[int] = []
+    for start, end in sorted(spans):
+        if ends and start <= ends[-1]:
+            ends[-1] = max(ends[-1], end)
+        else:
+            starts.append(start)
+            ends.append(end)
+    return starts, ends
 
 
 async def _reasoning_strings(key: Any, value: Any, change: Callable[[str], Awaitable[str]]) -> Any:
@@ -136,7 +173,7 @@ async def _reasoning_strings(key: Any, value: Any, change: Callable[[str], Await
         return value
     if not isinstance(value, str):
         raise TypeError("reasoning of an unknown type")
-    return value if key in _NOT_REASONING_TEXT or _is_no_text(key, {}) else await change(value)
+    return value if key in _NOT_REASONING_TEXT or _is_label(key, value) else await change(value)
 
 
 async def _reasoning_in_blocks(blocks: list, change: Callable[[str], Awaitable[str]]) -> list:
@@ -149,16 +186,16 @@ async def _reasoning_in_blocks(blocks: list, change: Callable[[str], Awaitable[s
 
 async def _reasoning_in_message(message: dict, change: Callable[[str], Awaitable[str]]) -> dict:
     async def field(key: Any, value: Any) -> Any:
-        if key in _REASONING_FIELDS:
-            return await _reasoning_strings(key, value, change)
         if key == "content" and isinstance(value, list):
             return await _reasoning_in_blocks(value, change)
         if key == "provider_specific_fields":
-            return await _each(value, dict, provider_field)
-        return value
+            return await _each(value, dict, other_field)
+        return await other_field(key, value)
 
-    async def provider_field(key: Any, value: Any) -> Any:
-        return await _reasoning_strings(key, value, change) if key in _REASONING_FIELDS else value
+    async def other_field(key: Any, value: Any) -> Any:
+        if key in _REASONING_FIELDS:
+            return await _reasoning_strings(key, value, change)
+        return await _reasoning_in_blocks(value, change) if key in _BLOCK_FIELDS and value else value
 
     return await _replaced(message, field)
 
@@ -208,7 +245,7 @@ class AnswerScanner:
         except ValueError:
             is_json = False
         if not is_json:  # outside the except: the error holds the arguments
-            return await self._cut_off_arguments(raw)
+            return await self._text_with_escapes(raw)
 
         parts, done = [], 0
         names: tuple[str, ...] = ()  # the keys around the next value
@@ -218,7 +255,7 @@ class AnswerScanner:
                 names = (*around[-1], *field_name(json.loads(token[1])))
             elif token[1]:
                 value = json.loads(token[1])
-                masked = await self._text(value, names)
+                masked = await self._argument(value, names)
                 if masked is not value:
                     parts += [raw[done:token.start(1)], json.dumps(masked)]
                     done = token.end(1)
@@ -318,56 +355,88 @@ class AnswerScanner:
             result = replace(result, blocked=True, block_reason=block_reason(masks[0]))
         await self._log(result)
 
-    async def _cut_off_arguments(self, raw: str) -> str:
-        """Arguments that are not valid JSON, checked as text. An escape can hide
-        a match from that, so they are read with the escapes undone too. A match
-        seen only then cannot be masked in place, so it refuses the answer."""
-        seen = await self._scan(raw)
+    async def _argument(self, value: str, names: tuple[str, ...] = ()) -> str:
+        """A string value of a tool call's arguments. One that looks like JSON can
+        hide a match behind escapes of its own. In any other a backslash is one: a
+        Windows path, code or a regular expression."""
+        if "\\" in value and value.lstrip().startswith(("{", "[")):
+            return await self._text_with_escapes(value, names)
+        return await self._text(value, names)
+
+    async def _text_with_escapes(self, text: str, names: tuple[str, ...] = ()) -> str:
+        """JSON, valid or cut off, checked as text and then with its escapes
+        undone, those of JSON in a string of it too. A match seen only then cannot
+        be masked in place, so it refuses the answer, as do more levels than are read."""
+        seen = await self._scan(text, names)
         await self._log(seen)
-        undone = Reading.of(raw).unescaped(read=unescape)
-        if undone:
-            masked = [range(d.start, d.end) for d in seen.detections or [] if d.action == "mask"]
+        starts, ends = _merged([(d.start, d.end) for d in seen.detections or [] if d.action == "mask"])
 
-            def is_masked(d: Any) -> bool:
-                if d.start == d.end:
-                    return True  # nothing to hide
-                return all(any(i in span for span in masked) for i in range(*undone.origin(d.start, d.end)))
+        def is_hidden(d: Any, reading: Reading) -> bool:
+            if d.action != "mask":
+                return d.action == "block"
+            if d.start == d.end:
+                return False
+            start, end = reading.origin(d.start, d.end)
+            at = bisect_right(starts, start) - 1
+            return at < 0 or ends[at] < end
 
-            result = await self._scan(undone.text)
-            await self._refuse_masks(replace(result, detections=[
-                d for d in result.detections or []
-                if d.action == "block" or d.action == "mask" and not is_masked(d)
-            ]))
-        return raw if seen.masked_text in (None, raw) else seen.masked_text
+        reading = Reading.of(text).unescaped(read=unescape)
+        for _ in range(MAX_ESCAPED):
+            if not reading:
+                break
+            result = await self._scan(reading.text, names)
+            hidden = [d for d in result.detections or [] if is_hidden(d, reading)]
+            await self._refuse_masks(replace(result, detections=hidden))
+            reading = reading.unescaped(read=unescape)
+        if reading:
+            raise ValueError("more levels of escapes than are read")
+        return text if seen.masked_text in (None, text) else seen.masked_text
 
     # ─── Parts of an answer ──────────────────────────────────────────────────
 
-    async def _values(self, value: Any, names: tuple[str, ...] = (), every: bool = True) -> Any:
-        """Every string in the value masked. every False: not those that
-        _is_no_text names."""
+    async def _values(
+        self,
+        value: Any,
+        names: tuple[str, ...] = (),
+        text: Optional[Callable[..., Awaitable[str]]] = None,
+        under: Optional[tuple[Any, Any]] = None,
+    ) -> Any:
+        """Every string in the value masked with text(string, names), _text when
+        not given. under: see _is_file_or_encrypted; without it no string is left out."""
         if _is_scalar(value):
             return value
         if isinstance(value, dict):
             async def field(key: Any, item: Any) -> Any:
-                if not every and _is_no_text(key, value):
+                if under and _is_file_or_encrypted(key, item, value, under):
                     return item
-                return await self._values(item, (*names, *field_name(key)), every)
+                inside = under and (key, value.get("type"))
+                return await self._values(item, (*names, *field_name(key)), text, inside)
 
             return await _replaced(value, field)
         if isinstance(value, list):
             async def entry(_key: Any, item: Any) -> Any:
-                return await self._values(item, names, every)
+                return await self._values(item, names, text, under)
 
             return await _replaced(value, entry)
-        return await self._text(value, names)
+        if not isinstance(value, str):
+            raise TypeError("a value of an unknown type")
+        return await (text or self._text)(value, names)
+
+    async def _part(self, key: Any, value: Any, holder: dict) -> Any:
+        """A field of a block or a call: a label, or anything with text in it."""
+        if _is_label(key, value):
+            return value
+        return await self._values(value, field_name(key), under=(key, holder.get("type")))
 
     async def _arguments_field(self, value: Any) -> Any:
         """Arguments as JSON text, or already read into an object."""
-        return await self.arguments(value) if isinstance(value, str) else await self._values(value)
+        if isinstance(value, str):
+            return await self.arguments(value)
+        return await self._values(value, text=self._argument)
 
     async def _block(self, _key: Any, block: Any) -> Any:
         """A content block of either format, or the result of a tool the provider
-        ran. Reasoning is left for _all_reasoning."""
+        ran. Reasoning is left for _all_reasoning, which visits the same places."""
         if not isinstance(block, dict):
             raise TypeError("a block that is no dict")
         if block.get("type") in _REASONING_BLOCKS | _UNCHECKED_BLOCKS:
@@ -380,11 +449,11 @@ class AnswerScanner:
                 return await self._arguments_field(value)
             if key in ("audio", "input_audio"):
                 return await self._audio(value)
-            if key in _CITATIONS or _is_no_text(key, block):
+            if key in _CITATIONS:
                 return value
-            if key in ("name", "server_name") and "input" in block:
+            if key in ("name", "server_name") and "input" in block and isinstance(value, str):
                 return value  # of the tool that is called
-            return await self._values(value, field_name(key), every=False)
+            return await self._part(key, value, block)
 
         async def citations(key: Any, value: Any) -> Any:
             return await self._citations(value, checked is not block) if key in _CITATIONS else value
@@ -398,7 +467,7 @@ class AnswerScanner:
         async def citation(_key: Any, item: Any) -> Any:
             if isinstance(item, list):
                 return await _replaced(item, citation)
-            return item if await self._values(item, every=False) is item else _REMOVED
+            return item if await self._values(item, under=(None, None)) is item else _REMOVED
 
         if not value:
             return value
@@ -428,30 +497,33 @@ class AnswerScanner:
                 return await _each(value, dict, self._function_field)
             if key == "custom":  # a tool that takes free text instead of JSON
                 return await _each(value, dict, custom_field)
-            return await _each(value, dict, self._other_field) if key == "provider_specific_fields" else value
+            if key == "provider_specific_fields":
+                return await _each(value, dict, self._other_field)
+            return await self._part(key, value, call)
 
         async def custom_field(key: Any, value: Any) -> Any:
-            return await self._text_or_none(value) if key == "input" else value
+            return await self._text_or_none(value) if key == "input" else await self._function_field(key, value)
 
         if call is None:
             raise TypeError("a tool call that is no dict")
         return await _each(call, dict, field)
 
     async def _function_field(self, key: Any, value: Any) -> Any:
+        if key == "arguments":
+            return await self._arguments_field(value)
         if key == "provider_specific_fields":
             return await _each(value, dict, self._other_field)
-        return await self._arguments_field(value) if key == "arguments" else value
+        if key == "name" and isinstance(value, str):
+            return value
+        return await self._part(key, value, {})
 
     async def _web_search_call(self, _key: Any, call: Any) -> Any:
         """The model's queries, not the pages found."""
         async def field(key: Any, value: Any) -> Any:
-            if key == "action":
-                return await _each(value, dict, action_field)
-            return value if _is_no_text(key, call) else await self._values(value, every=False)
+            return await _each(value, dict, action_field) if key == "action" else await self._part(key, value, call)
 
         async def action_field(key: Any, value: Any) -> Any:
-            is_unchecked = key == "sources" or _is_no_text(key, {})
-            return value if is_unchecked else await self._values(value, every=False)
+            return value if key == "sources" else await self._part(key, value, {})
 
         if call is None:
             raise TypeError("a search that is no dict")

@@ -43,23 +43,29 @@ choice per endpoint.
 |---|---|
 | Text, of every choice | As prompt text |
 | Refusal text | As prompt text |
-| Tool call arguments | Every string value in the JSON, with the keys around it, so that a number under `ssn` is seen as one. Arguments that are not valid JSON, such as those cut off by the token limit, are checked as text, and again with their escapes undone. A match that would be masked but is seen only then refuses the answer, because it cannot be masked in place |
+| Tool call arguments | Every string value in the JSON, with the keys around it, so that a number under `ssn` is seen as one. Arguments that are not valid JSON, such as those cut off by the token limit, are checked as text, and again with their escapes undone. A match that would be masked but is seen only then refuses the answer, because it cannot be masked in place. A value that starts like JSON (`{` or `[`) and holds a backslash is read the same way, up to three levels deep; more levels refuse the answer. Any other value is read as it stands, because a backslash is ordinary in a path, code or a regular expression: an escape in it can hide a match |
 | Reasoning text | A match that would be masked removes all reasoning text of the message, in every field, because the same words come in several. Signatures stay, because the provider checks them when the conversation goes on |
 | Transcript of an audio answer | A match that would be masked refuses the answer: the sound says the same and cannot be masked |
 | Citations and annotations | One in which a match would be masked is removed. When the text they belong to was masked, all of them are removed, because they quote it |
 | Code the provider ran, and what its tools returned (output, errors, text, fetched pages) | As prompt text |
 | The model's web searches | The queries, as prompt text |
 | Summary of a compacted conversation | As prompt text |
-| A block of another type | Every string in it, as prompt text, except types, ids, signatures and encrypted content |
+| A block of another type, or an unknown field of a tool call | Every string in it, as prompt text. Only its own type, ids, signature and encrypted content are left alone. Inside the data a tool returned, an id is checked like any other string |
 | A provider's field that the gateway does not know | Every string. The field is removed when a match would be masked |
 
 In every part, a match with a blocking rule refuses the answer.
 
-Not checked: images, the sound of an audio answer, files, encrypted content, and
-the results of a web search, which are public pages with encrypted content.
-Numbers, object keys, tool names and ids are not changed: a masked one would
-break the tool call. An answer in a form the gateway does not know, such as a
-list where a text belongs, is refused.
+Not checked: images, the sound of an audio answer, files (a fetched PDF), and
+the results of a web search, which are public pages. Encrypted content is left
+alone where the providers are known to put it. Under another name it is checked
+like text.
+
+Numbers, object keys and tool names are not changed, nor are the types, ids and
+signatures of blocks and calls: a masked one would break the tool call or the
+next turn.
+
+A part of another type than its format has, such as a list where a text belongs,
+refuses the answer.
 
 `pii_on_error` and `content_filter_on_error` apply as they do for prompts.
 

@@ -716,3 +716,188 @@ async def test_arguments_deeper_than_the_limit_are_refused():
     assert await _scanner().arguments(nested(answer_scan._MAX_DEPTH - 1)) == nested(answer_scan._MAX_DEPTH - 1)
     with pytest.raises(AnswerBlocked):
         await _scanner().arguments(nested(answer_scan._MAX_DEPTH))
+
+
+# ─── Ids and encrypted content inside what a tool returned ───────────────────
+
+
+@pytest.fixture
+def scanned(monkeypatch):
+    """The texts given to the scan."""
+    texts = []
+    scan = proxy_service.scan_text_async
+
+    async def recorded(**kwargs):
+        texts.append(kwargs["text"])
+        return await scan(**kwargs)
+
+    monkeypatch.setattr(proxy_service, "scan_text_async", recorded)
+    return texts
+
+
+def _result(content):
+    return [{"type": "mcp_tool_result", "tool_use_id": WORD, "id": WORD, "content": content}]
+
+
+@pytest.mark.parametrize("data", [
+    {"customer_id": WORD}, {"id": WORD}, {"rows": [{"signature": WORD}]}, {"media_type": WORD}, {"encrypted_x": WORD},
+    {"type": "base64", "data": WORD}, {"type": "base64", "media_type": "text/plain", "data": WORD},
+    {"type": "document", "source": {"type": "base64", "data": WORD}},
+    {"file_id": WORD}, {"type": "other", "file_id": WORD}, {"type": "other", "encrypted_content": WORD},
+    {"type": "code_execution_output", "file_id": [WORD]},
+])
+async def test_a_value_in_a_tools_data_is_not_exempt_by_its_name(data):
+    masked = json.loads(json.dumps(data).replace(WORD, MASK))
+    assert await _scanner().message_blocks(_result(data)) == _result(masked)
+    with pytest.raises(AnswerBlocked):
+        await _scanner("block").message_blocks(_result([data]))
+
+
+async def test_known_files_and_encrypted_content_stay(scanned):
+    pdf = WORD * 200_000
+    blocks = [
+        {"type": "web_fetch_tool_result", "tool_use_id": "t", "content": {"type": "web_fetch_result", "content": {
+            "type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": pdf}}}},
+        {"type": "code_execution_tool_result", "tool_use_id": "t", "content": {
+            "type": "encrypted_code_execution_result", "encrypted_stdout": WORD, "stderr": "", "return_code": 0,
+            "content": [{"type": "code_execution_output", "file_id": WORD}]}},
+        {"type": "bash_code_execution_tool_result", "tool_use_id": "t", "content": {
+            "type": "bash_code_execution_result", "stdout": "ok", "stderr": "", "return_code": 0,
+            "content": [{"type": "bash_code_execution_output", "file_id": WORD}]}},
+    ]
+    assert await _scanner("block").message_blocks(blocks) is blocks
+    assert not any(WORD in text for text in scanned)
+    message = {"content": "hi", "provider_specific_fields": {"tool_results": blocks}}
+    assert await _scanner("block").chat_message(message) is message
+
+
+async def test_the_rest_of_an_encrypted_result_is_checked():
+    def block(word):
+        return [{"type": "code_execution_tool_result", "tool_use_id": "t", "content": {
+            "type": "encrypted_code_execution_result", "encrypted_stdout": WORD, "stderr": word, "content": []}}]
+
+    assert await _scanner().message_blocks(block(WORD)) == block(MASK)
+
+
+# ─── JSON in a string of the arguments ───────────────────────────────────────
+
+
+def _nested(text, levels):
+    """text as the value in JSON in a string in JSON..., its first letter escaped."""
+    inner = '{"note": "\\u%04x%s"}' % (ord(text[0]), text[1:])
+    for _ in range(levels - 1):
+        inner = json.dumps({"note": inner})
+    return inner
+
+
+@pytest.mark.parametrize("action", ["mask", "block"])
+@pytest.mark.parametrize("read", [False, True])
+@pytest.mark.parametrize("value", [
+    _nested(WORD, 1), _nested(WORD, 2), _nested(WORD, 3), "\n " + _nested(WORD, 1), f"[{_nested(WORD, 1)}, 1]",
+    '{"note": "\\u0053ECRETWORD',  # cut off
+])
+async def test_a_match_behind_escapes_in_a_value_refuses(logged, action, read, value):
+    arguments = {"rows": [{"body": value}]}
+    with pytest.raises(AnswerBlocked) as refused:
+        if read:
+            await _scanner(action).message_blocks([{"type": "tool_use", "id": "t", "name": "f", "input": arguments}])
+        else:
+            await _scanner(action).arguments(json.dumps(arguments))
+    assert refused.value.detail == REFUSAL
+    assert [row["action_taken"] for row in logged] == ["blocked"]
+
+
+async def test_more_levels_than_are_read_refuse():
+    for raw in (json.dumps({"body": _nested("clean", 5)}), '{"body": "cut ' + "\\" * 32):
+        with pytest.raises(AnswerBlocked) as refused:
+            await _scanner().arguments(raw)
+        assert answer_scan.NOT_CHECKED in refused.value.detail
+
+
+async def test_json_in_a_value_that_is_seen_as_it_stands_is_masked(logged):
+    raw = json.dumps({"body": json.dumps({"a": f'say "{WORD}"\n', "b": "é"})})
+    assert await _scanner().arguments(raw) == raw.replace(WORD, MASK)
+    assert len(logged) == 1
+    clean = raw.replace(WORD, "x")
+    assert await _scanner("block").arguments(clean) is clean
+
+
+@pytest.mark.parametrize("value", [
+    r"C:\u0053ECRETWORD\new", r"^\u0053ECRETWORD\d+$", r'print("\u0053ECRETWORD")',
+])
+async def test_another_value_with_a_backslash_is_read_once(scanned, value):
+    raw = json.dumps({"value": value})
+    assert await _scanner("block").arguments(raw) is raw
+    assert scanned == [value]
+
+
+async def test_the_names_around_json_in_a_value_count(engine):
+    raw = json.dumps({"ssn": r'["\u0035\u0033\u0036-22-1234"]'})
+    with pytest.raises(AnswerBlocked):
+        await scanner_for(ORG, ENDPOINT, ([SSN_RULE], {})).arguments(raw)
+
+
+async def test_the_work_for_escaped_arguments_grows_with_their_size():
+    async def work(matches):
+        steps = 0
+
+        def trace(frame, _event, _arg):
+            nonlocal steps
+            if frame.f_code.co_filename != answer_scan.__file__:
+                return None
+            steps += 1
+            return trace
+
+        raw = '{"a": "' + f"{WORD} \\n " * matches
+        before = sys.gettrace()
+        sys.settrace(trace)
+        try:
+            masked = await _scanner().arguments(raw)
+        finally:
+            sys.settrace(before)
+        assert masked == raw.replace(WORD, MASK)
+        return steps
+
+    assert await work(200) < 3 * await work(100)
+
+
+# ─── Unknown keys of a tool call, reasoning in results ───────────────────────
+
+
+@pytest.mark.parametrize("call", [
+    lambda word: {"id": WORD, "type": "mcp", "index": 0, "mcp": {"server": "s", "arguments": {"to": word}}},
+    lambda word: _call("{}", parsed_arguments={"to": [word]}),
+    lambda word: {**_call("{}"), "output": word},
+    lambda word: {"id": "c", "type": "custom", "custom": {"name": WORD, "input": "x", "note": word}},
+], ids=["another type", "of the function", "of the call", "of a custom tool"])
+@pytest.mark.parametrize("field", ["tool_calls", "server_tool_calls"])
+async def test_unknown_keys_of_a_tool_call_are_checked(call, field):
+    def message(word):
+        calls = {field: [call(word)]}
+        return calls if field == "tool_calls" else {"provider_specific_fields": calls}
+
+    assert await _scanner().chat_message(message(WORD)) == message(MASK)
+    with pytest.raises(AnswerBlocked):
+        await _scanner("block").chat_message(message(WORD))
+    clean = message("fine")
+    assert await _scanner("block").chat_message(clean) is clean
+
+
+async def test_unknown_keys_of_a_function_call_are_checked():
+    message = {"function_call": {"name": WORD, "arguments": "{}", "parsed_arguments": {"a": WORD}}}
+    out = await _scanner().chat_message(message)
+    assert out == {"function_call": {"name": WORD, "arguments": "{}", "parsed_arguments": {"a": MASK}}}
+
+
+@pytest.mark.parametrize("field", ["tool_results", "compaction_blocks", "code_interpreter_results", "web_search_results"])
+@pytest.mark.parametrize("kind", ["thinking", "reasoning"])
+async def test_reasoning_among_results_is_checked(field, kind):
+    def message(text, other="first"):
+        return {"reasoning_content": other, "provider_specific_fields": {
+            field: [{"type": kind, "thinking": text, "signature": "s"}]}}
+
+    assert await _scanner().chat_message(message(WORD)) == message("", "")
+    with pytest.raises(AnswerBlocked):
+        await _scanner("block").chat_message(message(WORD))
+    clean = message("fine")
+    assert await _scanner("block").chat_message(clean) is clean
