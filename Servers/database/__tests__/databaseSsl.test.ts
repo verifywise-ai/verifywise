@@ -3,6 +3,10 @@ import os from "os";
 import path from "path";
 import { databaseSsl } from "../config/databaseSsl";
 
+// Reviewed: the expected result of "require", which does not check the certificate.
+// nosemgrep: problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification
+const UNCHECKED = { require: true, rejectUnauthorized: false };
+
 describe("databaseSsl", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "database-ssl-"));
   const caFile = path.join(dir, "ca.pem");
@@ -13,7 +17,7 @@ describe("databaseSsl", () => {
   it("keeps the older variables when no mode is set", () => {
     expect(databaseSsl({})).toBe(false);
     expect(databaseSsl({ DB_SSL: "false" })).toBe(false);
-    expect(databaseSsl({ DB_SSL: "true" })).toEqual({ require: true, rejectUnauthorized: false });
+    expect(databaseSsl({ DB_SSL: "true" })).toEqual(UNCHECKED);
     expect(databaseSsl({ DB_SSL: "true", REJECT_UNAUTHORIZED: "true" })).toEqual({
       require: true,
       rejectUnauthorized: true,
@@ -22,10 +26,7 @@ describe("databaseSsl", () => {
 
   it("lets the mode win over DB_SSL", () => {
     expect(databaseSsl({ DB_SSL: "true", DB_SSL_MODE: "disable" })).toBe(false);
-    expect(databaseSsl({ DB_SSL: "false", DB_SSL_MODE: "require" })).toEqual({
-      require: true,
-      rejectUnauthorized: false,
-    });
+    expect(databaseSsl({ DB_SSL: "false", DB_SSL_MODE: "require" })).toEqual(UNCHECKED);
   });
 
   it("verify-ca checks the certificate authority and not the name", () => {
@@ -72,7 +73,7 @@ describe("database config", () => {
 
   it.each(["development", "test", "production"])("applies DB_SSL_MODE in %s", (name) => {
     process.env.DB_SSL_MODE = "require";
-    expect(load()[name].dialectOptions.ssl).toEqual({ require: true, rejectUnauthorized: false });
+    expect(load()[name].dialectOptions.ssl).toEqual(UNCHECKED);
   });
 
   it("leaves development and test alone when it is not set", () => {

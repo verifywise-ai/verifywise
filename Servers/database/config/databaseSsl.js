@@ -28,7 +28,12 @@ function databaseSsl(env = process.env) {
     throw new Error(`DB_SSL_MODE must be one of ${MODES.join(", ")}`);
   }
   if (mode === "disable") return false;
-  if (mode === "require") return { require: true, rejectUnauthorized: false };
+  if (mode === "require") {
+    // Reviewed: "require" means encrypted without a certificate check, as in
+    // PostgreSQL itself. verify-ca and verify-full check it.
+    // nosemgrep: problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification
+    return { require: true, rejectUnauthorized: false };
+  }
   if (mode === "verify-ca" && !caFile) {
     throw new Error("DB_SSL_MODE=verify-ca needs DB_SSL_CA_FILE");
   }

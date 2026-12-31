@@ -460,7 +460,7 @@ The Helm chart can use a PostgreSQL server you run or rent, such as Google Cloud
 
    The pods read the password when they start. After changing only the password, restart them: `kubectl rollout restart deployment backend worker ai-gateway eval-server -n verifywise`.
 
-`sslMode` is `require` unless you change it: the connection is encrypted, but the server's certificate is not checked. Use `verify-ca` when the certificate does not name the address you connect to, which is common with a Cloud SQL private IP address. Use `verify-full` when it does.
+`sslMode` is `require` unless you change it: the connection is encrypted, but the server's certificate is not checked, so someone who can intercept the traffic could pose as the database. In production, use a mode that checks it. Use `verify-ca` when the certificate does not name the address you connect to, which is common with a Cloud SQL private IP address. Use `verify-full` when it does.
 
 Each service keeps its own pool of connections. Make sure the server's connection limit covers all pods, including the most AI Gateway pods autoscaling may start.
 
