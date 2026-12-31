@@ -46,9 +46,10 @@ from services.proxy_service import (
 from services.detached import finish_detached as _finish_detached, start_detached
 from services.detached import wait_for_stream_accounting  # noqa: F401 (app.py)
 from services.answer_scan import AnswerBlocked, scanner_for
-from services.collected_stream import checked_chat_stream, delta_text as _delta_text, respond
-from services.collected_stream import finished_tool_calls as _finished_tool_calls
-from services.collected_stream import merge_tool_call_deltas as _merge_tool_call_deltas
+from services.chat_chunks import checked_chat_stream, delta_text as _delta_text
+from services.chat_chunks import finished_tool_calls as _finished_tool_calls
+from services.chat_chunks import merge_tool_call_deltas as _merge_tool_call_deltas
+from services.collected_stream import respond
 from services import budget_alerts, lookup_cache, prompt_log, raw_prompt_writer, spend_limits, spend_writer
 from services.cache_service import generate_cache_key, check_cache, store_in_cache, is_cache_globally_enabled
 from services.cost_service import (
