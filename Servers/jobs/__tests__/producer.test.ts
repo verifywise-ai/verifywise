@@ -226,6 +226,7 @@ describe("addAllJobs", () => {
         "policy_review_reminder_sweep",
         "send_report_notification",
         "extension_sync_tick",
+        "webhook_retention",
       ]),
     );
     // The Slack queue has no scheduler any more: the policy review reminder sweep sends the Slack

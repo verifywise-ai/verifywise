@@ -22,9 +22,12 @@ function checked(statements: string[]): string[] {
   return list.split(", ").map((value) => value.replace(/'/g, ""));
 }
 
+/** What the backend recorded when this migration was written. */
+const TYPES = RETENTION_RECORD_TYPES.filter((type) => type !== "webhook_events");
+
 describe("data-retention-raw-prompts migration", () => {
-  it("accepts every record type the backend records", async () => {
-    expect(checked(await run("up")).sort()).toEqual([...RETENTION_RECORD_TYPES].sort());
+  it("accepts every record type the backend recorded then", async () => {
+    expect(checked(await run("up")).sort()).toEqual([...TYPES].sort());
   });
 
   it("restores the old list on rollback, deleting only rows of the new type", async () => {
@@ -34,7 +37,7 @@ describe("data-retention-raw-prompts migration", () => {
     ]);
     expect(statements[0]).toMatch(/^DELETE/);
     expect(checked(statements).sort()).toEqual(
-      RETENTION_RECORD_TYPES.filter((type) => type !== "ai_gateway_raw_prompts").sort(),
+      TYPES.filter((type) => type !== "ai_gateway_raw_prompts").sort(),
     );
   });
 });
