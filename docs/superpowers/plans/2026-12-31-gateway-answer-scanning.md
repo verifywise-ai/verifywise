@@ -127,6 +127,8 @@ Behavior the tests pin:
 
 - [ ] "Applies to" select in both rule forms: Prompts (`input`, default), Answers (`output`), Prompts and answers (`both`). Hint when answers are included: "Streamed answers arrive all at once, after the check."
 - [ ] The rules list shows "Answers" or "Prompts and answers"; nothing for prompts. The log shows "Answer" for `direction: "output"`.
+- [ ] `routers/guardrails.py` (Test guardrails): takes an optional `direction` (`input` by default) and runs only the rules of that side; the page offers the same choice as "Prompt" and "Answer".
+- [ ] The `no_guardrails` risk condition (`services/risk_conditions.py`): prompts count as unguarded when no active rule has `input` or `both`. A rule for answers only does not clear it. Test both.
 - [ ] Tests: the chosen value is posted; the hint shows only for the two values; the list shows no label for `input`.
 - [ ] `npm run typecheck`, `npm run i18n:audit:strict`, `npm run format-check`, `npm run build` in Clients.
 - [ ] Commit `feat(ai-gateway): choose what a guardrail rule checks`.
