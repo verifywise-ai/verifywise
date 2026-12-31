@@ -591,7 +591,9 @@ export const getWebhookEndpointAddress = (
 
 /**
  * Deletes up to `batchSize` events that happened before `before`, with their
- * deliveries and attempts. Returns the number of events deleted.
+ * deliveries and attempts. Returns the number of events deleted. An event with
+ * a delivery that is being sent is left for the next run, and does not count
+ * towards the batch.
  */
 export const pruneWebhookEvents = (
   organizationId: number,
@@ -602,9 +604,13 @@ export const pruneWebhookEvents = (
     const deleted = await sequelize.query(
       `DELETE FROM webhook_events
         WHERE organization_id = :organizationId AND id IN (
-          SELECT id FROM webhook_events
-           WHERE organization_id = :organizationId AND occurred_at < :before
-           ORDER BY occurred_at LIMIT :batchSize)
+          SELECT e.id FROM webhook_events e
+           WHERE e.organization_id = :organizationId AND e.occurred_at < :before
+             AND NOT EXISTS (
+               SELECT 1 FROM webhook_deliveries d
+                WHERE d.organization_id = :organizationId AND d.event_id = e.id
+                  AND d.lease_until > now())
+           ORDER BY e.occurred_at LIMIT :batchSize)
         RETURNING id`,
       {
         replacements: { organizationId, before, batchSize },

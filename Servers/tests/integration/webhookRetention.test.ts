@@ -96,6 +96,24 @@ it("deletes events older than 30 days with their deliveries and attempts, and re
   ]);
 });
 
+it("ends as a success after one batch when every old event is being sent", async () => {
+  const kept = await addEvent(orgA, 31);
+  await sequelize.query(
+    `UPDATE webhook_deliveries
+        SET status = 'pending', lease_until = now() + interval '1 minute',
+            lease_token = gen_random_uuid()
+      WHERE event_id = :kept`,
+    { replacements: { kept } },
+  );
+  const prune = jest.spyOn(deliveryState, "pruneWebhookEvents");
+
+  await runWebhookRetentionAllOrgs();
+
+  expect(await left()).toEqual([[kept, 1, 1]]);
+  expect(prune.mock.calls.filter(([org]) => org === orgA)).toHaveLength(1);
+  expect((await runs())[0]).toMatchObject({ organization_id: orgA, deleted: 0, status: "success" });
+});
+
 it("leaves an organization alone when its own cleanup fails, and cleans the other", async () => {
   const kept = await addEvent(orgA, 31);
   await addEvent(orgB, 31);

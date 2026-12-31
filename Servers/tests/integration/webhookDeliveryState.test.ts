@@ -1196,6 +1196,36 @@ describe("pruning", () => {
       1,
     );
   });
+
+  it("keeps an event while one of its deliveries is being sent, and deletes it afterwards", async () => {
+    const endpointId = await addEndpoint();
+    const age = (id: number, days: number) =>
+      sequelize.query(
+        `UPDATE webhook_events SET occurred_at = now() - make_interval(days => :days)
+          WHERE id = (SELECT event_id FROM webhook_deliveries WHERE id = :id)`,
+        { replacements: { id, days } },
+      );
+    const sending = await addDelivery(endpointId, { leaseFor: MINUTE });
+    const crashed = await addDelivery(endpointId, { leaseFor: -SECOND });
+    const due = await addDelivery(endpointId);
+    const waiting = await addDelivery(endpointId, { dueIn: HOUR });
+    await age(sending, 40);
+    for (const id of [crashed, due, waiting]) await age(id, 31);
+
+    // The event that is kept is the oldest, and does not take a place in the batch.
+    const before = new Date(Date.now() - 30 * DAY);
+    const prune = () => inOrg(orgA, () => pruneWebhookEvents(orgA, before, 3));
+    expect([await prune(), await prune()]).toEqual([3, 0]);
+    for (const id of [crashed, due, waiting]) expect(await delivery(id)).toBeUndefined();
+    expect(await delivery(sending)).toBeDefined();
+
+    await sequelize.query(
+      `UPDATE webhook_deliveries SET lease_until = now() - interval '1 second' WHERE id = :id`,
+      { replacements: { id: sending } },
+    );
+    expect(await prune()).toBe(1);
+    expect(await delivery(sending)).toBeUndefined();
+  });
 });
 
 it("runs every statement on a transaction bound to the organization", async () => {

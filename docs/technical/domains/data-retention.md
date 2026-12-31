@@ -78,7 +78,7 @@ The row is saved through `PUT /api/v1/copilot-usage/settings`. `editable` is tru
 
 ## Webhook events
 
-`webhook_retention`, cron `45 4 * * *`, action `services/automations/actions/webhookRetention.ts`. For every organization it deletes the `webhook_events` that happened more than 30 days ago (`occurred_at`). Their deliveries and attempts go with them, whatever the status of the delivery. The period is fixed and the tab has no row for it, as webhooks have no screen yet.
+`webhook_retention`, cron `45 4 * * *`, action `services/automations/actions/webhookRetention.ts`. For every organization it deletes the `webhook_events` that happened more than 30 days ago (`occurred_at`). Their deliveries and attempts go with them, whatever the status of the delivery. The exception is an event with a delivery that is being sent at that moment (`lease_until` in the future): the next run deletes it. The period is fixed and the tab has no row for it, as webhooks have no screen yet.
 
 Batches of 10,000 events, each its own transaction, at most 500 per organization per run; then the run is `capped` and the next day goes on. A failed batch, such as a deadlock with a delivery that ends at that moment, is logged and the run goes on. After three failed batches in a row it stops as `failed`. A failed run stores a fixed sentence, never the database error. One organization's failure does not stop the others.
 
