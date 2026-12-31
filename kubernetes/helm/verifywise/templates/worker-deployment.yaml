@@ -14,6 +14,9 @@ spec:
       component: worker
   template:
     metadata:
+      {{- with include "verifywise.databaseAnnotations" . }}
+      {{- . | nindent 6 }}
+      {{- end }}
       labels:
         {{- include "verifywise.selectorLabels" . | nindent 8 }}
         component: worker
@@ -71,6 +74,9 @@ spec:
         - name: DB_SSL
           valueFrom:
             configMapKeyRef: { name: verifywise-config, key: DB_SSL }
+        {{- with include "verifywise.databaseSslEnv" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
         - name: DB_USER
           valueFrom:
             secretKeyRef: { name: {{ include "verifywise.secretName" . }}, key: DB_USER }
@@ -129,3 +135,9 @@ spec:
           periodSeconds: 30
           timeoutSeconds: 5
           failureThreshold: 3
+        {{- if include "verifywise.databaseCaMount" . }}
+        volumeMounts:
+        {{- include "verifywise.databaseCaMount" . | nindent 8 }}
+      volumes:
+      {{- include "verifywise.databaseCaVolume" . | nindent 6 }}
+        {{- end }}

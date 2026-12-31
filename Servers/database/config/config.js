@@ -1,4 +1,5 @@
 require("dotenv").config();
+const { databaseSsl } = require("./databaseSsl");
 
 // RLS Phase 2 runtime-role split (docs/technical/security/rls-rollout.md):
 // when enforcement is enabled AND dedicated app-role credentials exist, the
@@ -40,19 +41,6 @@ module.exports = {
     dialect: "postgres",
     schema: "verifywise",
     migrationStorageTableSchema: "verifywise",
-    ...(process.env.DB_SSL === "true"
-      ? {
-          dialectOptions: {
-            ssl: {
-              require: true,
-              rejectUnauthorized: process.env.REJECT_UNAUTHORIZED === "true",
-            },
-          },
-        }
-      : {
-          dialectOptions: {
-            ssl: false,
-          },
-        }),
+    dialectOptions: { ssl: databaseSsl() },
   },
 };

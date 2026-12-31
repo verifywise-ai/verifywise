@@ -422,6 +422,66 @@ Note: Migrations run automatically on service startup via the `start` script. Ma
 docker compose exec backend npx sequelize db:migrate:undo
 ```
 
+### Use an external PostgreSQL database
+
+The Helm chart can use a PostgreSQL server you run or rent, such as Google Cloud SQL or Amazon RDS, instead of starting its own. The cluster must reach the server by host name or IP address. For Cloud SQL, that means a private IP address on the cluster's network. The chart does not run the Cloud SQL Auth Proxy and signs in with a user and password, not with IAM.
+
+1. Create a database and a user that owns it. VerifyWise creates its own schema and tables there, so the user must own the database. It does not have to be a superuser.
+
+   ```sql
+   CREATE ROLE verifywise LOGIN PASSWORD 'choose-a-password';
+   GRANT verifywise TO CURRENT_USER;
+   CREATE DATABASE verifywise OWNER verifywise;
+   ```
+
+2. Put the server's CA certificate in a Secret in the release's namespace. Cloud SQL offers it as `server-ca.pem` on the instance's Connections page.
+
+   ```bash
+   kubectl create secret generic verifywise-db-ca -n verifywise --from-file=server-ca.pem
+   ```
+
+3. Set the values and install or upgrade:
+
+   ```yaml
+   externalDatabase:
+     enabled: true
+     host: 10.20.0.3
+     port: 5432
+     sslMode: verify-ca
+     caSecretName: verifywise-db-ca
+   secrets:
+     db:
+       user: verifywise
+       password: choose-a-password
+       name: verifywise
+   ```
+
+   With `secrets.create=false`, put `DB_USER`, `DB_PASSWORD` and `DB_NAME` in your own Secret instead of `secrets.db`.
+
+   The pods read the password when they start. After changing only the password, restart them: `kubectl rollout restart deployment backend worker ai-gateway eval-server -n verifywise`.
+
+`sslMode` is `require` unless you change it: the connection is encrypted, but the server's certificate is not checked. Use `verify-ca` when the certificate does not name the address you connect to, which is common with a Cloud SQL private IP address. Use `verify-full` when it does.
+
+Each service keeps its own pool of connections. Make sure the server's connection limit covers all pods, including the most AI Gateway pods autoscaling may start.
+
+#### Move the data of an existing release
+
+Switching does not copy any data. Stop VerifyWise first, so that nothing is written during the copy. If the AI Gateway autoscales, delete its autoscaler first (`kubectl delete hpa ai-gateway -n verifywise`); the upgrade creates it again.
+
+```bash
+kubectl scale deployment backend worker ai-gateway eval-server -n verifywise --replicas=0
+
+kubectl exec -n verifywise deploy/postgresdb -- \
+  sh -c 'pg_dump -U "$POSTGRES_USER" -Fc --no-owner --no-acl "$POSTGRES_DB"' > verifywise.dump
+
+pg_restore --no-owner --no-acl --exit-on-error \
+  -h 10.20.0.3 -U verifywise -d verifywise verifywise.dump
+```
+
+Then upgrade with the values above and check that your data is there. The upgrade removes the old PostgreSQL pod and keeps its volume, `postgres-pvc`, so you can go back by turning `externalDatabase.enabled` off and restoring the old `secrets.db` values. Anything written after the switch stays in the external database.
+
+The chart finds that volume by asking the cluster. Tools that render the chart without access to the cluster, such as Argo CD, do not see it and may delete it. Keep the dump until you no longer need the old data.
+
 ### Connection poolers and the AI Gateway
 
 The AI Gateway checks MCP tool definitions every 10 minutes and holds a Postgres session advisory lock on a dedicated connection, so that only one gateway process runs the check at a time. A pooler in transaction mode (for example PgBouncer) between the gateway and Postgres breaks that lock. Connect the gateway to the database directly, or use session pooling.
