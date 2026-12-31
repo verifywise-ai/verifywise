@@ -55,3 +55,32 @@ describe("databaseSsl", () => {
     ).toThrow("ENOENT");
   });
 });
+
+describe("database config", () => {
+  const saved = { ...process.env };
+  const load = () => {
+    let config: any;
+    jest.isolateModules(() => {
+      config = require("../config/config");
+    });
+    return config;
+  };
+
+  afterEach(() => {
+    process.env = { ...saved };
+  });
+
+  it.each(["development", "test", "production"])("applies DB_SSL_MODE in %s", (name) => {
+    process.env.DB_SSL_MODE = "require";
+    expect(load()[name].dialectOptions.ssl).toEqual({ require: true, rejectUnauthorized: false });
+  });
+
+  it("leaves development and test alone when it is not set", () => {
+    process.env.DB_SSL_MODE = "";
+    process.env.DB_SSL = "true";
+    const config = load();
+    expect(config.development).not.toHaveProperty("dialectOptions");
+    expect(config.test).not.toHaveProperty("dialectOptions");
+    expect(config.production.dialectOptions.ssl).toBeTruthy();
+  });
+});

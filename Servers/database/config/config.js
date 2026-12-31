@@ -11,6 +11,10 @@ const useAppRole = rlsEnabled && !!process.env.DB_APP_USER;
 const username = useAppRole ? process.env.DB_APP_USER : process.env.DB_USER;
 const password = useAppRole ? process.env.DB_APP_PASSWORD : process.env.DB_PASSWORD;
 
+// Outside production only an explicit DB_SSL_MODE counts, so DB_SSL keeps doing
+// nothing there.
+const sslWhenSet = process.env.DB_SSL_MODE ? { dialectOptions: { ssl: databaseSsl() } } : {};
+
 module.exports = {
   development: {
     username,
@@ -21,6 +25,7 @@ module.exports = {
     dialect: "postgres",
     schema: "verifywise",
     migrationStorageTableSchema: "verifywise",
+    ...sslWhenSet,
   },
   test: {
     username,
@@ -31,6 +36,7 @@ module.exports = {
     dialect: "postgres",
     schema: "verifywise",
     migrationStorageTableSchema: "verifywise",
+    ...sslWhenSet,
   },
   production: {
     username,
