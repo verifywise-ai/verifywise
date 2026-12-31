@@ -129,6 +129,8 @@ Behavior the tests pin:
 - [ ] The rules list shows "Answers" or "Prompts and answers"; nothing for prompts. The log shows "Answer" for `direction: "output"`.
 - [ ] `routers/guardrails.py` (Test guardrails): takes an optional `direction` (`input` by default) and runs only the rules of that side; the page offers the same choice as "Prompt" and "Answer".
 - [ ] The `no_guardrails` risk condition (`services/risk_conditions.py`): prompts count as unguarded when no active rule has `input` or `both`. A rule for answers only does not clear it. Test both.
+- [ ] The PII exposure risk (`_evaluate_pii_exposure`) says "in Requests": count only detections in prompts there. Test it with a detection in an answer.
+- [ ] `shared/user-guide-content/content/ai-gateway/siem-export.ts`: the example `guardrail_decision` event has `direction`.
 - [ ] Tests: the chosen value is posted; the hint shows only for the two values; the list shows no label for `input`.
 - [ ] `npm run typecheck`, `npm run i18n:audit:strict`, `npm run format-check`, `npm run build` in Clients.
 - [ ] Commit `feat(ai-gateway): choose what a guardrail rule checks`.
