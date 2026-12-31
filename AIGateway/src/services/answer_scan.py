@@ -58,6 +58,9 @@ logger = logging.getLogger(__name__)
 # The reason given when the scan itself went wrong.
 NOT_CHECKED = "the answer could not be checked"
 
+# What the spend row of a call says whose answer was refused.
+BLOCKED = {"response_blocked": True}
+
 # For all parts of one answer together. More than the longest scan of one text, whose
 # own limit is for the settings that say what a failed scan does.
 ANSWER_SCAN_SECONDS = 60.0

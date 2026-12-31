@@ -24,7 +24,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from routers import proxy
 from services import messages_service, prompt_log, raw_prompt_writer
-from services.cost_service import count_text_tokens, price_of
+from services.cost_service import count_text_tokens, failed_call_cost, price_of
 from services.detached import finish_detached
 from services.messages_service import MessagesCallError, cost_of, prompt_tokens, serves_messages
 from services.prompt_errors import PromptRoute
@@ -231,7 +231,7 @@ async def _send(call: _Call, prompt: Prompt, params: dict, headers, stream: bool
             )
             raise
 
-        cost, extra = proxy._failed_call_cost(error.timed_out, call.estimated_cost)
+        cost, extra = failed_call_cost(error.timed_out, call.estimated_cost)
         await call.settle(cost=cost, extra=extra, status_code=error.status_code)
         call.estimated_cost = 0
         fallback = None

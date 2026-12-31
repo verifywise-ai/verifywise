@@ -45,7 +45,7 @@ from services.proxy_service import (
 )
 from services.detached import finish_detached as _finish_detached, start_detached
 from services.detached import wait_for_stream_accounting  # noqa: F401 (app.py)
-from services.answer_scan import AnswerBlocked, scanner_for
+from services.answer_scan import BLOCKED, AnswerBlocked, scanner_for
 from services.chat_chunks import checked_chat_stream, delta_text as _delta_text
 from services.chat_chunks import finished_tool_calls as _finished_tool_calls
 from services.chat_chunks import merge_tool_call_deltas as _merge_tool_call_deltas
@@ -54,7 +54,7 @@ from services import budget_alerts, lookup_cache, prompt_log, raw_prompt_writer,
 from services.cache_service import generate_cache_key, check_cache, store_in_cache, is_cache_globally_enabled
 from services.cost_service import (
     calculate_stream_cost, estimate_endpoint_prompt_cost, estimate_endpoint_tokens,
-    tool_definitions, whole_tokens,
+    failed_call_cost, failed_stream_cost, tool_definitions, whole_tokens,
 )
 from services.llm_service import chat_completion, embedding, is_provider_timeout, stream_chat_completion
 from services.log_redaction import PendingRedaction
@@ -90,8 +90,6 @@ GATEWAY_FIELDS = frozenset({
     "timed_out", "cost_estimated", "client_aborted", "raw_prompt_ref",
     "response_blocked",
 })
-# What the spend row of a call says whose answer a guardrail refused.
-_BLOCKED = {"response_blocked": True}
 
 
 def _tag_text(value, max_length: int) -> Optional[str]:
@@ -175,25 +173,6 @@ def _build_llm_kwargs(body: ProxyChatRequest, endpoint: dict) -> dict:
         kwargs["top_p"] = body.top_p
     kwargs.update(_tool_params(body))
     return kwargs
-
-
-def _failed_call_cost(timed_out: bool, estimated_cost: float) -> tuple[float, Optional[dict]]:
-    """Cost and spend-log metadata of a failed provider call.
-
-    A call that errored costs nothing. A call the gateway cut off at the
-    timeout has an unknown outcome: the provider may have processed the prompt
-    and generated output it still bills. Such a call keeps its budget
-    reservation, recorded as an estimated cost; recording 0 would let slow
-    calls be repeated without ever counting against the budget.
-
-    A timed-out call is marked even when it is free (a custom server), so its
-    token reservation on the spend limits stays too.
-    """
-    if not timed_out:
-        return 0, None
-    if estimated_cost > 0:
-        return estimated_cost, {"timed_out": True, "cost_estimated": True}
-    return 0, {"timed_out": True}
 
 
 def _response_text(message: Optional[dict]) -> Optional[str]:
@@ -531,7 +510,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
             total_tokens=cache_hit.get("total_tokens", 0),
             cost_usd=0.0,
             latency_ms=0,
-            metadata=_spend_metadata(vk, {**cache_metadata, **(_BLOCKED if blocked else {})}, log),
+            metadata=_spend_metadata(vk, {**cache_metadata, **(BLOCKED if blocked else {})}, log),
             agent_run_id=agent_run_id, agent_run_path=agent_run_path,
             request_messages=log.request_messages,
             response_text=cache_resp_text,
@@ -654,7 +633,7 @@ async def _handle_completion(
     except Exception as e:
         latency_ms = int((time.time() - start_time) * 1000)
         timed_out = is_provider_timeout(e)
-        failed_cost, failed_metadata = _failed_call_cost(timed_out, estimated_cost)
+        failed_cost, failed_metadata = failed_call_cost(timed_out, estimated_cost)
 
         # Log failed request
         await _settle(
@@ -697,7 +676,7 @@ async def _handle_completion(
         raise
 
     # Outside the try: nothing that goes wrong here may lead to a fallback.
-    await _finish_detached(settle_answer(_BLOCKED, status_code=blocked.status_code))
+    await _finish_detached(settle_answer(BLOCKED, status_code=blocked.status_code))
     raise blocked
 
 
@@ -908,7 +887,7 @@ async def _handle_stream(
             events, checked = await checked_chat_stream(chunks, scanner)
         except AnswerBlocked as e:
             refusal = e
-            settlement = settle(_BLOCKED, status_code=e.status_code)
+            settlement = settle(BLOCKED, status_code=e.status_code)
         except VertexRequestError as e:  # before it was sent
             refusal = e
             settlement = _release_call(org_id, estimated_cost)
@@ -941,11 +920,9 @@ async def _handle_stream(
         gets to see, and at least what an unstreamed call would be charged."""
         if usage.billed:
             return None
-        least, metadata = _failed_call_cost(timed_out, estimated_cost)
         if has_begun:
             count_streamed_part()
-            metadata = {**(metadata or {}), "cost_estimated": True}
-        usage.cost = max(usage.cost, least)
+        usage.cost, metadata = failed_stream_cost(timed_out, estimated_cost, usage.cost if has_begun else None)
         return metadata
 
     if scanner:
@@ -1063,7 +1040,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
     except Exception as e:
         latency_ms = int((time.time() - start_time) * 1000)
         timed_out = is_provider_timeout(e)
-        failed_cost, failed_metadata = _failed_call_cost(timed_out, estimated_cost)
+        failed_cost, failed_metadata = failed_call_cost(timed_out, estimated_cost)
         await _settle(
             estimated_cost,
             organization_id=org_id, endpoint_id=endpoint["id"],

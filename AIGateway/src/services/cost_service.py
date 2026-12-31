@@ -155,6 +155,36 @@ def calculate_stream_cost(
         return 0.0, usage
 
 
+def failed_call_cost(timed_out: bool, estimated_cost: float) -> tuple[float, Optional[dict]]:
+    """Cost and spend-log metadata of a failed provider call.
+
+    A call that errored costs nothing. A call the gateway cut off at the
+    timeout has an unknown outcome: the provider may have processed the prompt
+    and generated output it still bills. Such a call keeps its budget
+    reservation, recorded as an estimated cost; recording 0 would let slow
+    calls be repeated without ever counting against the budget.
+
+    A timed-out call is marked even when it is free (a custom server), so its
+    token reservation on the spend limits stays too.
+    """
+    if not timed_out:
+        return 0, None
+    if estimated_cost > 0:
+        return estimated_cost, {"timed_out": True, "cost_estimated": True}
+    return 0, {"timed_out": True}
+
+
+def failed_stream_cost(
+    timed_out: bool, estimated_cost: float, streamed_cost: Optional[float],
+) -> tuple[float, Optional[dict]]:
+    """failed_call_cost of a stream that nobody got to see. streamed_cost: of the
+    prompt and the part the provider streamed, None when nothing came."""
+    least, metadata = failed_call_cost(timed_out, estimated_cost)
+    if streamed_cost is None:
+        return least, metadata
+    return max(streamed_cost, least), {**(metadata or {}), "cost_estimated": True}
+
+
 def validate_model(model: str) -> Optional[dict]:
     """
     Check if a model string is in LiteLLM's supported model list.
