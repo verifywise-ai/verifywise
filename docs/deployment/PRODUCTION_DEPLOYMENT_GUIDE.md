@@ -466,21 +466,39 @@ Each service keeps its own pool of connections. Make sure the server's connectio
 
 #### Move the data of an existing release
 
-Switching does not copy any data. Stop VerifyWise first, so that nothing is written during the copy. If the AI Gateway autoscales, delete its autoscaler first (`kubectl delete hpa ai-gateway -n verifywise`); the upgrade creates it again.
+Switching does not copy any data. If the release was installed before the shared schema existed, start it once on its present version and check that the backend log says the data migration is complete: finishing that migration takes a superuser, which most managed databases do not offer.
 
-```bash
-kubectl scale deployment backend worker ai-gateway eval-server -n verifywise --replicas=0
+1. Save the present database login. The upgrade replaces it, and a password the chart generated is stored nowhere else.
 
-kubectl exec -n verifywise deploy/postgresdb -- \
-  sh -c 'pg_dump -U "$POSTGRES_USER" -Fc --no-owner --no-acl "$POSTGRES_DB"' > verifywise.dump
+   ```bash
+   for key in DB_USER DB_PASSWORD DB_NAME; do
+     printf '%s=' "$key"
+     kubectl get secret verifywise-secrets -n verifywise -o jsonpath="{.data.$key}" | base64 -d
+     echo
+   done
+   ```
 
-pg_restore --no-owner --no-acl --exit-on-error \
-  -h 10.20.0.3 -U verifywise -d verifywise verifywise.dump
-```
+2. Stop VerifyWise, so that nothing is written during the copy. If the AI Gateway autoscales, delete its autoscaler first (`kubectl delete hpa ai-gateway -n verifywise`); the upgrade creates it again.
 
-Then upgrade with the values above and check that your data is there. The upgrade removes the old PostgreSQL pod and keeps its volume, `postgres-pvc`, so you can go back by turning `externalDatabase.enabled` off and restoring the old `secrets.db` values. Anything written after the switch stays in the external database.
+   ```bash
+   kubectl scale deployment backend worker ai-gateway eval-server -n verifywise --replicas=0
+   ```
 
-The chart finds that volume by asking the cluster. Tools that render the chart without access to the cluster, such as Argo CD, do not see it and may delete it. Keep the dump until you no longer need the old data.
+3. Copy the data:
+
+   ```bash
+   kubectl exec -n verifywise deploy/postgresdb -- \
+     sh -c 'pg_dump -U "$POSTGRES_USER" -Fc --no-owner --no-acl "$POSTGRES_DB"' > verifywise.dump
+
+   pg_restore --no-owner --no-acl --exit-on-error \
+     -h 10.20.0.3 -U verifywise -d verifywise verifywise.dump
+   ```
+
+4. Only if a tool renders the chart without access to the cluster, such as Argo CD: set `persistence.postgres.keepVolume` to `true` together with the values above. Without it, that tool deletes the old volume.
+
+5. Upgrade with the values above and check that your data is there.
+
+The upgrade removes the old PostgreSQL pod and keeps its volume, `postgres-pvc`. To go back, set `externalDatabase.enabled` to `false` and put the login you saved in step 1 in `secrets.db`. The password must be set: left empty, the chart keeps the one of the external database, which the old database refuses. Anything written after the switch stays in the external database.
 
 ### Connection poolers and the AI Gateway
 

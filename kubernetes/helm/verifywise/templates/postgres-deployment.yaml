@@ -1,7 +1,9 @@
 {{- $external := include "verifywise.externalDatabase" . }}
 {{- /* An upgrade that switches to an external database must not delete the
-data of the chart's own one, so a volume that exists stays in the release. */}}
-{{- if or (not $external) (lookup "v1" "PersistentVolumeClaim" .Release.Namespace "postgres-pvc") }}
+data of the chart's own one, so a volume that exists stays in the release.
+lookup finds nothing when the chart is rendered without access to the cluster
+(Argo CD, helm template): keepVolume is for them. */}}
+{{- if or (not $external) .Values.persistence.postgres.keepVolume (lookup "v1" "PersistentVolumeClaim" .Release.Namespace "postgres-pvc") }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

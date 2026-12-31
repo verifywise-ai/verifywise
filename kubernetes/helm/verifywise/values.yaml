@@ -253,6 +253,11 @@ persistence:
     # Empty = cluster default StorageClass. Examples: "standard" (minikube),
     # "gp2" (EKS), "pd-standard" (GKE).
     storageClass: ""
+    # Keep the volume of the chart's own PostgreSQL after switching to
+    # externalDatabase. `helm upgrade` keeps an existing volume by itself. Set
+    # this to true when a tool renders the chart without access to the cluster,
+    # such as Argo CD; it would delete the volume otherwise.
+    keepVolume: false
   evalServer:
     size: 5Gi
     storageClass: ""

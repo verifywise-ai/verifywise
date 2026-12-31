@@ -214,6 +214,7 @@ Highlights:
 | `externalDatabase.caSecretName` / `externalDatabase.caSecretKey` | Existing Secret with the CA certificate of the database, for `verify-ca` and `verify-full` | `""` / `server-ca.pem` |
 | `persistence.postgres.size` | Postgres PVC size | `10Gi` |
 | `persistence.postgres.storageClass` | Empty = cluster default | `""` |
+| `persistence.postgres.keepVolume` | Keep the volume of the chart's own PostgreSQL with an external database, also when the chart is rendered without access to the cluster (Argo CD) | `false` |
 | `secrets.create` | Chart creates the Secret | `true` |
 | `secrets.existingSecret` | Reference a pre-existing Secret instead | `""` |
 
