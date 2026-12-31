@@ -224,6 +224,13 @@ frontendUrl: http://localhost
 # forward (kubectl port-forward) while frontendUrl stays the domain.
 corsAllowLocalhost: false
 
+# Extensions and webhooks call addresses an Admin enters. Set this to true to
+# refuse private network addresses there, for a hosted deployment where they
+# should only reach the internet. Applies to the backend and the worker. It also
+# refuses an OIDC sign-in provider on a private network, and the check of an LLM
+# key with a custom URL there.
+outboundBlockPrivateNetworks: false
+
 # Cluster DNS domain, used for the backend address the frontend's nginx
 # proxies /api and /v1 to. Change it only if your cluster is not cluster.local.
 clusterDomain: cluster.local

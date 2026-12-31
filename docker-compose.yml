@@ -59,6 +59,9 @@ services:
       - DB_APP_PASSWORD=${DB_APP_PASSWORD:-}
       - SMTP_HOST=smtp.gmail.com
       - SMTP_PORT=587
+      # Set to true to refuse private network addresses for extensions and
+      # webhooks. Read by the backend and the worker; unset by default.
+      - OUTBOUND_BLOCK_PRIVATE_NETWORKS
       - LLM_EVALS_URL=http://eval_server:8000
       - REDIS_URL=redis://redis:6379/0
       - ENCRYPTION_KEY=${ENCRYPTION_KEY:?ENCRYPTION_KEY must be set in the env file before starting}
@@ -132,6 +135,22 @@ services:
       # The worker runs the daily retention purge, which calls the AI Gateway.
       - AI_GATEWAY_URL=http://ai_gateway:8100
       - AI_GATEWAY_INTERNAL_KEY=${AI_GATEWAY_INTERNAL_KEY:?AI_GATEWAY_INTERNAL_KEY must be set in the env file before starting}
+      # Jobs send emails with links to the app. A name without a value is taken
+      # from the env file, and stays unset when it is not there.
+      - FRONTEND_URL
+      - EMAIL_PROVIDER
+      - EMAIL_ID
+      - SMTP_HOST=${SMTP_HOST:-smtp.gmail.com}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_SECURE
+      - SMTP_USER
+      - SMTP_PASS
+      - RESEND_API_KEY
+      - EXCHANGE_ONLINE_USER
+      - EXCHANGE_ONLINE_PASS
+      # Set to true to refuse private network addresses for extensions and
+      # webhooks. Read by the backend and the worker; unset by default.
+      - OUTBOUND_BLOCK_PRIVATE_NETWORKS
       # Locked log copy (off by default): while on, cleanup waits for the copy.
       # See docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md, Locked copy of logs.
       - LOG_EXPORT_ENABLED=${LOG_EXPORT_ENABLED:-false}

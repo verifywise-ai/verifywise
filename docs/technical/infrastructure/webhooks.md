@@ -138,7 +138,7 @@ A `POST` with a JSON body. The body holds ids and field keys, like the event:
 
 - **Signature:** the headers `webhook-id`, `webhook-timestamp` and `webhook-signature` follow [Standard Webhooks](https://www.standardwebhooks.com). While a replaced secret is still valid, the request carries a signature for each of the two.
 - **Extra header:** an endpoint can have one of its own. It cannot replace the headers above, `Content-Type` or `User-Agent`.
-- **Address:** `https` only, and redirects are not followed. The checks of `utils/safeOutboundUrl.ts` apply: loopback and cloud metadata addresses are refused, private networks only when `OUTBOUND_BLOCK_PRIVATE_NETWORKS` is `true`. With `OUTBOUND_ALLOW_LOOPBACK` set to `true`, a loopback address is accepted, also over `http`.
+- **Address:** `https` only, and redirects are not followed. The checks of `utils/safeOutboundUrl.ts` apply: loopback and cloud metadata addresses are refused, private networks only when `OUTBOUND_BLOCK_PRIVATE_NETWORKS` is `true`. Set it on the backend and the worker: the worker sends the requests and checks the address a name resolves to. A receiver with a private CA needs `NODE_EXTRA_CA_CERTS` on the worker, see the [configuration reference](../../deployment/CONFIGURATION_REFERENCE.md#extension-outbound-requests). With `OUTBOUND_ALLOW_LOOPBACK` set to `true`, a loopback address is accepted, also over `http`.
 - **Answer:** any 2xx status within 15 seconds is a success. The response body is never read.
 
 The secrets and the header value are stored encrypted. If the secret or the header value cannot be decrypted, nothing is sent and the attempt fails with `secret_unreadable`. If only the replaced secret cannot be decrypted, the request is signed with the current one and a warning is logged.
@@ -166,7 +166,7 @@ An endpoint is turned off in two cases:
 - `failing`: a delivery failed for good and the endpoint has had no success for at least 5 days.
 - `gone`: the receiver answered 410.
 
-Its waiting deliveries are cancelled, except those of `webhook.test`. A request in flight is not cancelled either: its result is saved, and a failed one is not tried again. After that is committed, `onWebhookTurnedOff` runs once:
+Its waiting deliveries are cancelled, except those of `webhook.test`. A request in flight is not cancelled either: its result is saved, and a failed one is not tried again, except a `webhook.test`, whose retries a turn-off does not change. After that is committed, `onWebhookTurnedOff` runs once:
 
 - If the audit ledger of the organization is on, it gets an `event_log` entry by the system, with `entity_type` `webhook_endpoint`.
 - Every Admin gets a notice in the app and an email. If the organization has no Admin, every user gets them. The notice and the subject of the email are in the reader's language, the text of the email is English. Both link to `/settings`.

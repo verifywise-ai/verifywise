@@ -52,6 +52,10 @@ spec:
         - name: CORS_ALLOW_LOCALHOST
           value: "true"
         {{- end }}
+        {{- if .Values.outboundBlockPrivateNetworks }}
+        - name: OUTBOUND_BLOCK_PRIVATE_NETWORKS
+          value: "true"
+        {{- end }}
 
         - name: DB_HOST
           valueFrom:
