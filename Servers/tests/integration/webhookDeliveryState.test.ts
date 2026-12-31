@@ -6,6 +6,7 @@ jest.setTimeout(120000);
  * its endpoint. No request is sent here.
  */
 
+import { randomUUID } from "node:crypto";
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { isRlsEnforcementEnabled } from "../../middleware/rls.middleware";
@@ -827,6 +828,45 @@ describe("finish", () => {
       await finish(await claimed(), success());
       expect(await manualFlags(id)).toEqual([true, false]);
     });
+  });
+
+  // A second update in the transaction makes PostgreSQL check the foreign key to
+  // the event again, which can deadlock with pruning.
+  it.each([
+    ["success", success(), "enabled"],
+    ["planned retry", failure(), "enabled"],
+    ["cancelled delivery", failure(), "disabled"],
+  ])("updates the delivery once and clears the resend mark: %s", async (_name, result, status) => {
+    const endpointId = await addEndpoint();
+    const id = await addDelivery(endpointId);
+    await sequelize.query(`UPDATE webhook_deliveries SET resent = true WHERE id = :id`, {
+      replacements: { id },
+    });
+    const claim = await claimed();
+    await setStatus(endpointId, status);
+
+    const query = jest.spyOn(sequelize, "query");
+    let updates: string[];
+    try {
+      expect((await finish(claim, result)).saved).toBe(true);
+      updates = query.mock.calls
+        .map(([sql]) => String(sql))
+        .filter((sql) => sql.includes("UPDATE webhook_deliveries"));
+    } finally {
+      query.mockRestore();
+    }
+    expect(updates).toHaveLength(1);
+    expect((await delivery(id)).resent).toBe(false);
+  });
+
+  it("leaves the resend mark when the result is refused", async () => {
+    const id = await addDelivery(await addEndpoint());
+    await sequelize.query(`UPDATE webhook_deliveries SET resent = true WHERE id = :id`, {
+      replacements: { id },
+    });
+    const stale = { ...(await claimed()), leaseToken: randomUUID() };
+    expect((await finish(stale, failure())).saved).toBe(false);
+    expect((await delivery(id)).resent).toBe(true);
   });
 
   it.each([

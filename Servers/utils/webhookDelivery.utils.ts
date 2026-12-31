@@ -336,12 +336,6 @@ const saveAttempt = async (
       transaction,
     },
   );
-  // The retries that follow are automatic.
-  await sequelize.query(
-    `UPDATE webhook_deliveries SET resent = false
-      WHERE organization_id = :organizationId AND id = :deliveryId AND resent`,
-    { replacements: { organizationId, deliveryId: claimed.id }, transaction },
-  );
 };
 
 const recordOnEndpoint = async (
@@ -369,6 +363,10 @@ const recordOnEndpoint = async (
   );
 };
 
+// A finish updates its delivery once, in endDelivery or planRetry. A second
+// update in the transaction would check the foreign key to the event again,
+// which can deadlock with pruning. Both clear `resent`, which saveAttempt has
+// read by then: the retries that follow are automatic.
 const endDelivery = async (
   organizationId: number,
   deliveryId: number,
@@ -376,7 +374,7 @@ const endDelivery = async (
   transaction: Transaction,
 ): Promise<void> => {
   await sequelize.query(
-    `UPDATE webhook_deliveries SET status = :status, ${ENDED}
+    `UPDATE webhook_deliveries SET status = :status, resent = false, ${ENDED}
       WHERE organization_id = :organizationId AND id = :deliveryId`,
     { replacements: { organizationId, deliveryId, status }, transaction },
   );
@@ -397,7 +395,7 @@ const planRetry = async (
   const [planned] = await sequelize.query<{ next_attempt_at: Date }>(
     `UPDATE webhook_deliveries
         SET next_attempt_at = now() + :delayMs * interval '1 millisecond',
-            lease_until = NULL, lease_token = NULL
+            resent = false, lease_until = NULL, lease_token = NULL
       WHERE organization_id = :organizationId AND id = :deliveryId
       RETURNING next_attempt_at`,
     {
@@ -516,6 +514,15 @@ export const failExhaustedDeliveries = async (
     }
   }
   return turnedOff;
+};
+
+/** For the sweep. This table has no row-level security. */
+export const listOrganizationIds = async (): Promise<number[]> => {
+  const organizations = await sequelize.query<{ id: number }>(
+    `SELECT id FROM organizations ORDER BY id`,
+    { type: QueryTypes.SELECT },
+  );
+  return organizations.map(({ id }) => id);
 };
 
 /**
