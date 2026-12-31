@@ -6,6 +6,9 @@ jest.setTimeout(120000);
  * and `asRuntime` run as the app role when row-level security is on.
  */
 
+// The committed events must not reach the queue of a running application.
+jest.mock("../../services/webhooks/queue", () => ({ nudgeWebhookDelivery: jest.fn() }));
+
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { ApprovalResult, EntityType } from "../../domain.layer/enums/approval-workflow.enum";

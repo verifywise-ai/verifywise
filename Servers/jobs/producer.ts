@@ -6,6 +6,7 @@ import {
 } from "../services/slack/slackProducer";
 import { scheduleVendorResearchScan } from "../services/vendorResearch/queue";
 import { scheduleVendorRiskDatabaseLoad } from "../services/vendorResearch/vrdb/queue";
+import { scheduleWebhookSweep } from "../services/webhooks/queue";
 import logger from "../utils/logger/fileLogger";
 import { removeLegacyRepeatableJobs } from "./legacyRepeatableJobs";
 import {
@@ -114,6 +115,7 @@ export async function addAllJobs(): Promise<void> {
   await safeSchedule("vendor-risk-database-load", scheduleVendorRiskDatabaseLoad); // loads the bundled lists; nothing while VENDOR_RESEARCH_RECORDS is false
   await safeSchedule("ai-trust-index-sync", scheduleAiTrustIndexSync);
   await safeSchedule("extension-sync-tick", scheduleExtensionSyncTick);
+  await safeSchedule("webhook-sweep", scheduleWebhookSweep);
 }
 
 if (require.main === module) {

@@ -7,6 +7,7 @@ import { createNotificationWorker } from "../services/slack/slackWorker";
 import { createAutomationWorker } from "../services/automations/automationWorker";
 import { createVrdbWorker } from "../services/vendorResearch/vrdb/worker";
 import { createVendorResearchWorker } from "../services/vendorResearch/worker";
+import { createWebhookWorker } from "../services/webhooks/worker";
 import logger from "../utils/logger/fileLogger";
 import { warnIfGatewayKeyMissing } from "../utils/aiGatewayKeyCheck";
 
@@ -19,9 +20,16 @@ const automationWorker = createAutomationWorker();
 const vendorResearchWorker = createVendorResearchWorker();
 // The load of the bundled lists of the vendor risk database, one job at a time; it loads nothing while VENDOR_RESEARCH_RECORDS is false.
 const vrdbWorker = createVrdbWorker(1);
+const webhookWorker = createWebhookWorker();
 
 // Add workers here as you add on new workers within the application
-const workers: Worker[] = [notificationWorker, automationWorker, vendorResearchWorker, vrdbWorker];
+const workers: Worker[] = [
+  notificationWorker,
+  automationWorker,
+  vendorResearchWorker,
+  vrdbWorker,
+  webhookWorker,
+];
 
 // Global error handler for all workers
 workers.forEach((worker) => {

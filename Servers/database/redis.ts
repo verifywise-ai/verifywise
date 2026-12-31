@@ -1,7 +1,8 @@
 import IORedis from "ioredis";
 import logger from "../utils/logger/fileLogger";
+import { REDIS_URL } from "./redisUrl";
 
-export const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379/0";
+export { REDIS_URL };
 
 const redisClient = new IORedis(REDIS_URL, {
   maxRetriesPerRequest: null,

@@ -104,6 +104,12 @@ jest.mock("bullmq", () => {
       this.schedulers.clear();
     }
 
+    on() {
+      return this;
+    }
+
+    async waitUntilReady() {}
+
     private jobHandle(id: string) {
       return {
         id,
@@ -123,6 +129,12 @@ jest.mock("bullmq", () => {
       ),
   };
 });
+
+// The webhook queue opens a connection of its own.
+jest.mock("ioredis", () => ({
+  __esModule: true,
+  default: jest.fn(() => ({ on: jest.fn(), disconnect: jest.fn() })),
+}));
 
 jest.mock("../../database/redis", () => ({
   REDIS_URL: "redis://localhost:6379",
@@ -219,6 +231,7 @@ describe("addAllJobs", () => {
     // The Slack queue has no scheduler any more: the policy review reminder sweep sends the Slack
     // messages itself.
     expect([...slackQueue().schedulers.keys()]).toEqual([]);
+    expect([...queue("webhooks").schedulers.keys()]).toEqual(["webhook_sweep"]);
   });
 
   it("removes the two policy schedulers that the policy review reminder sweep replaced", async () => {
