@@ -1,9 +1,12 @@
 """Which side of a call a guardrail rule checks: prompts (input), answers
 (output) or both. No live services."""
 
+import importlib.util
 import os
 import sys
 from contextlib import asynccontextmanager
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI, HTTPException, Request
@@ -209,3 +212,27 @@ def test_a_new_rule_checks_prompts_and_a_change_of_another_field_keeps_the_scope
     assert statements[0][1]["scope"] == "input"
     assert client.patch("/guardrails/1", json={"action": "mask"}).status_code == 200
     assert "scope" not in statements[1][1]
+
+
+# ─── The migration ───────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("step", ["upgrade", "downgrade"])
+def test_the_migration_locks_the_log_before_the_rules(monkeypatch, step):
+    # The Logs page reads the log, then joins the rules. The other order here
+    # could deadlock with it, and would lock the rules while the log is scanned.
+    path = Path(__file__).resolve().parents[1] / "src/database/migrations/versions/a0031_guardrail_scope.py"
+    spec = importlib.util.spec_from_file_location("a0031_for_test", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    sent = []
+    monkeypatch.setattr(migration, "op", SimpleNamespace(execute=sent.append))
+
+    getattr(migration, step)()
+
+    locking = [sql for sql in sent if sql.startswith(("ALTER TABLE", "LOCK TABLE", "UPDATE"))]
+    tables = ["log" if "ai_gateway_guardrail_logs" in sql else "rules" for sql in locking]
+    assert set(tables) == {"log", "rules"}
+    assert tables == sorted(tables)  # every "log" before the first "rules"
+    # A stronger lock taken later on a table can deadlock too: the first is the strongest.
+    assert locking[tables.index("rules")].startswith(("LOCK TABLE", "ALTER TABLE"))

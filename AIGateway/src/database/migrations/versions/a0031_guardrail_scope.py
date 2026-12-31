@@ -80,11 +80,9 @@ def _with_direction(sql: str) -> str:
 def upgrade() -> None:
     op.execute("SET search_path TO verifywise")
 
-    op.execute(f"UPDATE {RULES_TABLE} SET scope = 'input' WHERE scope <> 'input'")
-    op.execute(
-        f"ALTER TABLE {RULES_TABLE} ADD CONSTRAINT {SCOPE_CHECK} "
-        "CHECK (scope IN ('input', 'output', 'both'))"
-    )
+    # The log before the rules, the order in which the Logs page reads them: the
+    # other way round the two can deadlock. The rules are then not locked either
+    # while the log is scanned for the new column's CHECK.
     op.execute(
         f"ALTER TABLE {LOG_TABLE} ADD COLUMN direction VARCHAR(10) NOT NULL DEFAULT 'input' "
         f"CONSTRAINT {LOG_TABLE}_direction_check CHECK (direction IN ('input', 'output'))"
@@ -92,11 +90,21 @@ def upgrade() -> None:
     for sql in _row_functions():
         op.execute(_with_direction(sql))
 
+    # Locked before the UPDATE: a rule being saved could otherwise wait for a row
+    # changed here while the ALTER waits for that save.
+    op.execute(f"LOCK TABLE {RULES_TABLE} IN ACCESS EXCLUSIVE MODE")
+    op.execute(f"UPDATE {RULES_TABLE} SET scope = 'input' WHERE scope <> 'input'")
+    op.execute(
+        f"ALTER TABLE {RULES_TABLE} ADD CONSTRAINT {SCOPE_CHECK} "
+        "CHECK (scope IN ('input', 'output', 'both'))"
+    )
+
 
 def downgrade() -> None:
     op.execute("SET search_path TO verifywise")
 
-    # Locked first, so that no detection is written between the check and the drop.
+    # Locked first, so that no detection is written between the check and the
+    # drop, and before the rules, as in upgrade().
     op.execute(f"LOCK TABLE {LOG_TABLE} IN ACCESS EXCLUSIVE MODE")
     op.execute(
         f"""
