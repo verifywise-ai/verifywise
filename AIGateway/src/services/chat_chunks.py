@@ -10,7 +10,7 @@ import asyncio
 import json
 import logging
 from itertools import chain
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from services.answer_scan import CHOICE_LABELS, COMPLETION_LABELS, NOT_CHECKED, AnswerBlocked, AnswerScanner
 
@@ -27,7 +27,7 @@ _SNAPSHOTS = frozenset({
 _WHOLE = frozenset({
     "role", "type", "id", "signature", "thought_signature", "format", "status", "stop_reason", "native_finish_reason",
 })
-# Random padding that OpenAI adds to the chunks of a stream. It is not checked.
+# Random padding that OpenAI adds to the chunks of a stream. A string there is not checked.
 _PADDING = "obfuscation"
 # Labels that come whole in every chunk: OpenRouter's name of the company that
 # answered, and Azure's rating of the content.
@@ -40,17 +40,23 @@ async def checked_chat_stream(chunks: list[str], scanner: AnswerScanner) -> tupl
     """The chunks that may be sent, and the message of each choice in them. The
     very list it was given when nothing changed. Raises AnswerBlocked, also when
     the chunks do not add up to an answer."""
-    unread = None
-    try:
-        answer = await asyncio.to_thread(chat_answer, chunks)
-    except Exception as e:
-        unread = type(e).__name__
-    if unread:  # outside the except: the error can quote the answer
-        logger.error(f"Streamed answer could not be put together: {unread}")
-        raise AnswerBlocked(NOT_CHECKED)
+    answer = await _off_the_loop(chat_answer, chunks)
     checked = await scanner.chat_completion(answer)
     messages = {choice["index"]: choice["message"] for choice in checked["choices"]}
-    return (chunks if checked is answer else rewrite_chat_stream(chunks, messages)), messages
+    if checked is not answer:
+        chunks = await _off_the_loop(rewrite_chat_stream, chunks, messages)
+    return chunks, messages
+
+
+async def _off_the_loop(work: Callable, *args: Any) -> Any:
+    """work(*args) in a thread, as it reads every chunk. An error refuses the answer."""
+    try:
+        return await asyncio.to_thread(work, *args)
+    except Exception as e:
+        failed = type(e).__name__
+    # Outside the except: the error can quote the answer.
+    logger.error(f"Chunks of a streamed answer could not be read: {failed}")
+    raise AnswerBlocked(NOT_CHECKED)
 
 
 def chat_answer(chunks: list[str]) -> dict:
@@ -107,7 +113,8 @@ def _joined_fields(parts: list[dict]) -> dict:
     each repeats is not joined, or it would read as one long word. Its different
     values are listed, so each is checked by itself."""
     joined = _joined_dicts([
-        {k: v for k, v in part.items() if k != _PADDING and k not in _REPEATED} for part in parts
+        {k: v for k, v in part.items() if k not in _REPEATED and not (k == _PADDING and isinstance(v, str))}
+        for part in parts
     ])
     for key in _REPEATED:
         values = {json.dumps(part[key]): part[key] for part in parts if part.get(key) is not None}
@@ -213,20 +220,24 @@ def _joined_calls(deltas: Iterable) -> list[dict]:
 def rewrite_chat_stream(chunks: list[str], messages: dict[int, dict]) -> list[str]:
     """A stream for these messages, by choice index, in place of the one that was
     collected: per choice one delta with its text and its other fields, one with
-    its tool calls and one with its finish reason. The usage and cost at the end
-    are the original ones. All else of the chunks is left out."""
+    its tool calls and one with its finish reason. The provider's last usage, with
+    its details, and the gateway's usage and cost are the original ones. All else
+    of the chunks is left out."""
     parsed = list(_parsed(chunks))
     first = next((chunk for chunk in parsed if chunk.get("id")), {})
+    head = {"id": first.get("id"), "object": "chat.completion.chunk", "created": first.get("created"),
+            "model": first.get("model")}
     finish: dict[int, str] = {}
+    usage = None
     for chunk in parsed:
+        if not _is_own(chunk) and isinstance(chunk.get("usage"), dict):
+            usage = chunk["usage"]
         for choice in _list(chunk.get("choices")):
             if choice.get("finish_reason"):
                 finish[choice.get("index") or 0] = choice["finish_reason"]
 
     def event(index: int, delta: dict, finish_reason: Optional[str] = None) -> str:
         choice = {"index": index, "finish_reason": finish_reason, "delta": delta}
-        head = {"id": first.get("id"), "object": "chat.completion.chunk", "created": first.get("created"),
-                "model": first.get("model")}
         return f"data: {json.dumps({**head, 'choices': [choice]})}\n\n"
 
     events = []
@@ -240,12 +251,14 @@ def rewrite_chat_stream(chunks: list[str], messages: dict[int, dict]) -> list[st
             events.append(event(index, calls))
         if index in finish:
             events.append(event(index, {}, finish[index]))
-    return [*events, *(chunk for chunk in chunks if _is_end(chunk))]
+    if usage is not None:
+        events.append(f"data: {json.dumps({**head, 'choices': [], 'usage': usage})}\n\n")
+    return [*events, *(chunk for chunk in chunks if chunk.strip() == _DONE or _is_own(json.loads(chunk[6:])))]
 
 
-def _is_end(chunk: str) -> bool:
-    """The gateway's own chunk with the usage and the cost, or the end mark."""
-    return chunk.strip() == _DONE or json.loads(chunk[6:]).keys() <= {"cost_usd", "usage"}
+def _is_own(chunk: dict) -> bool:
+    """The gateway's own chunk, with the usage and the cost."""
+    return chunk.keys() <= {"cost_usd", "usage"}
 
 
 def _parsed(chunks: list[str]) -> Iterable[dict]:

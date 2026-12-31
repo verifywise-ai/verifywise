@@ -4,12 +4,13 @@ put together from them, and the stream written for one that was changed."""
 import json
 import os
 import sys
+import threading
 
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from services import answer_scan  # noqa: E402
+from services import answer_scan, chat_chunks  # noqa: E402
 from services.chat_chunks import chat_answer, checked_chat_stream, rewrite_chat_stream  # noqa: E402
 
 
@@ -159,6 +160,13 @@ async def test_a_label_of_every_chunk_is_not_read_as_one_text(no_log, at, label,
     assert (await checked_chat_stream(chunks, _scanner(joined)))[0] is chunks
 
 
+@pytest.mark.parametrize("padding", [{"note": "SECRET"}, ["SECRET"]])
+async def test_padding_that_is_no_string_is_checked(no_log, padding):
+    chunks = [_chunk(_delta(content="a", obfuscation="x")), _chunk(_delta(content="b", obfuscation=padding))]
+    with pytest.raises(answer_scan.AnswerBlocked):
+        await checked_chat_stream(chunks, _scanner("SECRET"))
+
+
 @pytest.mark.parametrize("at", ["chunk", "choice", "delta"])
 async def test_text_split_over_a_field_nobody_named_is_found(no_log, at):
     chunks = [_labelled(at, tag="a SEC"), _labelled(at, tag="RET b")]
@@ -236,3 +244,48 @@ def test_a_rewritten_legacy_function_call():
     deltas = [json.loads(event[6:])["choices"][0]["delta"] for event in events[:-1]]
     assert {"function_call": {"name": "f", "arguments": "{}"}} in deltas
     assert events[-1] == DONE
+
+
+USAGE = {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3,
+         "completion_tokens_details": {"reasoning_tokens": 1}, "prompt_tokens_details": None}
+
+
+async def test_a_masked_stream_keeps_both_usages(no_log):
+    """That of the provider has details the gateway's own leaves out."""
+    chunks = [_chunk(_delta(content="a SECRET")), _chunk(_delta(finish="stop")), _chunk(usage=USAGE, note="n"), COST, DONE]
+    events, _messages = await checked_chat_stream(chunks, _scanner("SECRET", "mask"))
+    assert "SECRET" not in "".join(events) and events[-2:] == [COST, DONE]
+    provider, own = [json.loads(event[6:]) for event in events[-3:-1]]
+    assert provider == {
+        "id": "c1", "object": "chat.completion.chunk", "created": 5, "model": "m", "choices": [], "usage": USAGE,
+    }
+    assert own["usage"] == {"prompt_tokens": 1, "completion_tokens": 2}
+
+
+def test_only_the_last_of_growing_usages_is_kept():
+    chunks = [_chunk(_delta(content="a"), usage={"total_tokens": n}) for n in (1, 2)]
+    events = rewrite_chat_stream(chunks, {0: {"content": "A"}})
+    assert [json.loads(event[6:]).get("usage") for event in events] == [None, {"total_tokens": 2}]
+
+
+async def test_a_stream_is_rewritten_off_the_event_loop(no_log, monkeypatch):
+    threads, real = [], chat_chunks.rewrite_chat_stream
+
+    def rewrite(*args):
+        threads.append(threading.get_ident())
+        return real(*args)
+
+    monkeypatch.setattr(chat_chunks, "rewrite_chat_stream", rewrite)
+    await checked_chat_stream([_chunk(_delta(content="SECRET")), DONE], _scanner("SECRET", "mask"))
+    assert threads and threading.get_ident() not in threads
+
+
+async def test_a_stream_that_cannot_be_rewritten_is_refused(no_log, monkeypatch, caplog):
+    def rewrite(*_args):
+        raise RuntimeError("quoted SECRET")
+
+    monkeypatch.setattr(chat_chunks, "rewrite_chat_stream", rewrite)
+    with pytest.raises(answer_scan.AnswerBlocked) as refused:
+        await checked_chat_stream([_chunk(_delta(content="SECRET")), DONE], _scanner("SECRET", "mask"))
+    assert answer_scan.NOT_CHECKED in refused.value.detail and refused.value.__context__ is None
+    assert "SECRET" not in caplog.text
