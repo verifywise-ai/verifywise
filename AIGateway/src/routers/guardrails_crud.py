@@ -36,6 +36,9 @@ router = APIRouter(prefix="/guardrails", tags=["guardrails-crud"])
 
 VALID_GUARDRAIL_TYPES = {"pii", "content_filter"}
 VALID_ACTIONS = {"block", "mask"}
+# What a rule checks: prompts, answers or both. A tuple, because a request can
+# send any JSON value and a list cannot be looked up in a set.
+VALID_SCOPES = ("both", "input", "output")
 
 
 def get_date_range(period: str) -> tuple[datetime, datetime]:
@@ -62,6 +65,13 @@ def _validate_regex(pattern: str) -> bool:
         return True
     except re.error:
         return False
+
+
+def _validate_scope(body: dict) -> None:
+    """400 for a scope that is sent and is none of the three. Left out, a new
+    rule checks prompts and a changed one keeps its scope."""
+    if "scope" in body and body["scope"] not in VALID_SCOPES:
+        raise HTTPException(status_code=400, detail=f"scope must be one of {list(VALID_SCOPES)}")
 
 
 # ---------------------------------------------------------------------------
@@ -106,6 +116,8 @@ async def create_guardrail_rule(request: Request):
             detail=f"action must be one of {sorted(VALID_ACTIONS)}",
         )
 
+    _validate_scope(body)
+
     # Validate regex pattern if content_filter
     if guardrail_type == "content_filter":
         config = body.get("config", {})
@@ -149,6 +161,8 @@ async def update_guardrail_rule(rule_id: int, request: Request):
             status_code=400,
             detail=f"action must be one of {sorted(VALID_ACTIONS)}",
         )
+
+    _validate_scope(body)
 
     # Validate regex if config contains a pattern
     config = body.get("config", {})

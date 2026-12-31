@@ -707,6 +707,15 @@ Index `(organization_id, id DESC)`.
 
 The same migration adds to `ai_gateway_guardrail_settings`: `store_raw_prompts` (BOOLEAN, default false), `raw_prompt_retention_days` (INTEGER NULL, 1 to 3650; NULL keeps indefinitely), `raw_prompts_not_stored` (INTEGER, default 0) and `raw_prompts_not_stored_at` (TIMESTAMPTZ NULL). It also adds `raw_prompt` to the `log_type` checks of the seal, checkpoint, removal and export tables. A downgrade refuses to run while the table has rows.
 
+### AI Gateway guardrail scope and direction (Alembic `a0031`)
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `ai_gateway_guardrails.scope` | VARCHAR(20) NOT NULL | what the rule checks: `input` (prompts, default), `output` (answers) or `both`; CHECK `ai_gateway_guardrails_scope_check`. The column exists since `a0001`, but nothing read it before; the migration sets every rule to `input` |
+| `ai_gateway_guardrail_logs.direction` | VARCHAR(10) NOT NULL | where the detection was: `input` (default) or `output`. Part of the row's sealed hash and text only when it is not `input`, so older seals still verify |
+
+A downgrade refuses to run while the log has rows with `output`.
+
 ---
 
 ## Agent Skill Tables

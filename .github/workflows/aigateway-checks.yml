@@ -109,6 +109,7 @@ jobs:
             tests/test_endpoint_delete_keeps_key_limits.py \
             tests/test_guardrail_test_route.py \
             tests/test_guardrail_logs_route.py \
+            tests/test_guardrail_scope.py \
             tests/test_spend_log_body_route.py \
             tests/test_mcp_run_detail_bodies.py \
             tests/test_guardrail_scan_offload.py \
