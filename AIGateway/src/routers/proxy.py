@@ -10,7 +10,8 @@ These endpoints handle the full request lifecycle:
     3. Check budget + rate limits
     4. Run guardrails on input
     5. Forward to LLM via litellm
-    6. Log spend + reconcile budget
+    6. Run guardrails on the answer, when a rule covers answers
+    7. Log spend + reconcile budget
 """
 
 import asyncio
@@ -19,6 +20,7 @@ import logging
 import re
 import time
 from contextvars import ContextVar
+from contextlib import aclosing
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -43,6 +45,10 @@ from services.proxy_service import (
 )
 from services.detached import finish_detached as _finish_detached, start_detached
 from services.detached import wait_for_stream_accounting  # noqa: F401 (app.py)
+from services.answer_scan import AnswerBlocked, scanner_for
+from services.collected_stream import checked_chat_stream, delta_text as _delta_text, respond
+from services.collected_stream import finished_tool_calls as _finished_tool_calls
+from services.collected_stream import merge_tool_call_deltas as _merge_tool_call_deltas
 from services import budget_alerts, lookup_cache, prompt_log, raw_prompt_writer, spend_limits, spend_writer
 from services.cache_service import generate_cache_key, check_cache, store_in_cache, is_cache_globally_enabled
 from services.cost_service import (
@@ -81,7 +87,10 @@ _TAG_KEY_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 GATEWAY_FIELDS = frozenset({
     "virtual_key_id", "end_user", "cache_hit", "original_cost_usd",
     "timed_out", "cost_estimated", "client_aborted", "raw_prompt_ref",
+    "response_blocked",
 })
+# What the spend row of a call says whose answer a guardrail refused.
+_BLOCKED = {"response_blocked": True}
 
 
 def _tag_text(value, max_length: int) -> Optional[str]:
@@ -447,6 +456,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
     # provider, so the estimate is given back. A cache hit settles below.
     prompt_hash = None
     cache_hit = None
+    blocked = None
     try:
         original = raw_prompt_writer.capture(
             _gr_settings, organization_id=org_id, source="api", messages=body.messages,
@@ -484,9 +494,18 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
 
         if cache_hit is not None:
             cached_response = json.loads(cache_hit["response_body"])
+            # Again with the rules of today, which can be stricter than when it was stored.
+            scanner = scanner_for(org_id, endpoint["id"], _gr_config)
+            if scanner:
+                try:
+                    cached_response = await scanner.chat_completion(cached_response)
+                except AnswerBlocked as e:
+                    blocked = e
             # Capture request/response for the run drawer when the org opts in, so a
             # served-from-cache call doesn't wrongly show "(body logging disabled)".
-            cache_resp_text = _response_text(_first_message(cached_response)) if capture_response else None
+            cache_resp_text = (
+                _response_text(_first_message(cached_response)) if capture_response and not blocked else None
+            )
         else:
             # Build final messages (system prompt prepended if configured)
             final_messages = scanned_messages
@@ -498,6 +517,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
         raise
 
     if cache_hit is not None:
+        cache_metadata = {"cache_hit": True, "original_cost_usd": float(cache_hit.get("cost_usd", 0))}
         await _settle(
             estimated_cost,  # released in full: a cache hit is free
             organization_id=org_id,
@@ -510,13 +530,14 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
             total_tokens=cache_hit.get("total_tokens", 0),
             cost_usd=0.0,
             latency_ms=0,
-            metadata=_spend_metadata(
-                vk, {"cache_hit": True, "original_cost_usd": float(cache_hit.get("cost_usd", 0))}, log,
-            ),
+            metadata=_spend_metadata(vk, {**cache_metadata, **(_BLOCKED if blocked else {})}, log),
             agent_run_id=agent_run_id, agent_run_path=agent_run_path,
             request_messages=log.request_messages,
             response_text=cache_resp_text,
+            **({"status_code": blocked.status_code} if blocked else {}),
         )
+        if blocked:
+            raise blocked
         return JSONResponse(
             content=cached_response,
             headers={"x-vw-cache": "HIT"},
@@ -528,7 +549,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
         return await _handle_stream(
             org_id, vk, endpoint, final_messages, kwargs, estimated_cost, start_time,
             agent_run_id=agent_run_id, agent_run_path=agent_run_path, log=log,
-            capture_response=capture_response,
+            capture_response=capture_response, guardrail_config=_gr_config, request=request,
         )
 
     return await _handle_completion(
@@ -536,7 +557,7 @@ async def proxy_chat(request: Request, body: ProxyChatRequest):
         _prompt_hash=prompt_hash,
         _scanned_messages=scanned_messages if prompt_hash else None,
         agent_run_id=agent_run_id, agent_run_path=agent_run_path, log=log,
-        capture_response=capture_response,
+        capture_response=capture_response, guardrail_config=_gr_config,
     )
 
 
@@ -550,9 +571,35 @@ async def _handle_completion(
     agent_run_id: Optional[str] = None, agent_run_path: Optional[str] = None,
     log: PromptLog = NOTHING_LOGGED,
     capture_response: bool = False,
+    guardrail_config: Optional[tuple] = None,
 ):
     """Non-streaming completion with fallback support and optional cache store."""
+    scanner = scanner_for(org_id, endpoint["id"], guardrail_config) if guardrail_config else None
     answered = False
+    checking = False
+    blocked = None
+
+    async def settle_answer(extra: Optional[dict] = None, **spend) -> None:
+        """Record a call the provider answered, at its own usage and cost."""
+        usage = result.get("usage", {})
+        await _settle(
+            estimated_cost,
+            organization_id=org_id,
+            endpoint_id=endpoint["id"],
+            virtual_key_id=vk["id"],
+            provider=endpoint["provider"],
+            model=result.get("model", endpoint["model"]),
+            prompt_tokens=usage.get("prompt_tokens", 0),
+            completion_tokens=usage.get("completion_tokens", 0),
+            total_tokens=usage.get("total_tokens", 0),
+            cost_usd=result.get("cost_usd", 0),
+            latency_ms=latency_ms,
+            metadata=_spend_metadata(vk, extra, log),
+            agent_run_id=agent_run_id, agent_run_path=agent_run_path,
+            request_messages=log.request_messages,
+            **spend,
+        )
+
     try:
         result = await chat_completion(
             model=endpoint["model"],
@@ -565,50 +612,38 @@ async def _handle_completion(
         answered = True
 
         latency_ms = int((time.time() - start_time) * 1000)
-        usage = result.get("usage", {})
-        cost = result.get("cost_usd", 0)
+        if scanner:
+            checking = True
+            try:
+                result = await scanner.chat_completion(result)
+            except AnswerBlocked as e:
+                blocked = e
+            checking = False
+        if blocked is None:
+            await settle_answer(response_text=_response_text(_first_message(result)) if capture_response else None)
 
-        resp_text = _response_text(_first_message(result)) if capture_response else None
+            # Store in cache if caching enabled. A tool-call response is not cached:
+            # replaying it would hand another caller the same tool_call ids, merging
+            # unrelated runs in run correlation and agent logs.
+            first = _first_message(result)
+            usage = result.get("usage", {})
+            if _prompt_hash and not (first and (first.get("tool_calls") or first.get("function_call"))):
+                await store_in_cache(
+                    organization_id=org_id,
+                    endpoint_id=endpoint["id"],
+                    prompt_hash=_prompt_hash,
+                    model=result.get("model", endpoint["model"]),
+                    messages=_scanned_messages or messages,
+                    response_body=json.dumps(result),
+                    prompt_tokens=usage.get("prompt_tokens", 0),
+                    completion_tokens=usage.get("completion_tokens", 0),
+                    total_tokens=usage.get("total_tokens", 0),
+                    cost_usd=result.get("cost_usd", 0),
+                    ttl_seconds=endpoint.get("cache_ttl_seconds", 14400),
+                    prompt_kept=log.ref is not None,
+                )
 
-        await _settle(
-            estimated_cost,
-            organization_id=org_id,
-            endpoint_id=endpoint["id"],
-            virtual_key_id=vk["id"],
-            provider=endpoint["provider"],
-            model=result.get("model", endpoint["model"]),
-            prompt_tokens=usage.get("prompt_tokens", 0),
-            completion_tokens=usage.get("completion_tokens", 0),
-            total_tokens=usage.get("total_tokens", 0),
-            cost_usd=cost,
-            latency_ms=latency_ms,
-            metadata=_spend_metadata(vk, log=log),
-            agent_run_id=agent_run_id, agent_run_path=agent_run_path,
-            request_messages=log.request_messages,
-            response_text=resp_text,
-        )
-
-        # Store in cache if caching enabled. A tool-call response is not cached:
-        # replaying it would hand another caller the same tool_call ids, merging
-        # unrelated runs in run correlation and agent logs.
-        first = _first_message(result)
-        if _prompt_hash and not (first and (first.get("tool_calls") or first.get("function_call"))):
-            await store_in_cache(
-                organization_id=org_id,
-                endpoint_id=endpoint["id"],
-                prompt_hash=_prompt_hash,
-                model=result.get("model", endpoint["model"]),
-                messages=_scanned_messages or messages,
-                response_body=json.dumps(result),
-                prompt_tokens=usage.get("prompt_tokens", 0),
-                completion_tokens=usage.get("completion_tokens", 0),
-                total_tokens=usage.get("total_tokens", 0),
-                cost_usd=cost,
-                ttl_seconds=endpoint.get("cache_ttl_seconds", 14400),
-                prompt_kept=log.ref is not None,
-            )
-
-        return JSONResponse(content=result, headers={"x-vw-cache": "MISS" if _prompt_hash else "DISABLED"})
+            return JSONResponse(content=result, headers={"x-vw-cache": "MISS" if _prompt_hash else "DISABLED"})
 
     except VertexRequestError:
         # Refused before it was sent, as when the fallback is on Vertex AI
@@ -641,14 +676,12 @@ async def _handle_completion(
                     org_id, vk, fallback, messages, kwargs, 0, time.time(), _depth + 1,
                     _prompt_hash=None, _scanned_messages=None,
                     agent_run_id=agent_run_id, agent_run_path=agent_run_path, log=log,
-                    capture_response=capture_response,
+                    capture_response=capture_response, guardrail_config=guardrail_config,
                 )
 
         about = error_for_log(e, log.ref is not None, organization_id=org_id, endpoint_id=endpoint["id"])
         logger.error(f"LLM provider error: {about}")
-        if timed_out:
-            raise HTTPException(status_code=504, detail="LLM provider timed out")
-        raise HTTPException(status_code=502, detail="LLM provider request failed")
+        raise _provider_failure(timed_out)
 
     except BaseException:
         # Cancelled while waiting for the provider. After it answered, the
@@ -658,7 +691,13 @@ async def _handle_completion(
                 estimated_cost, start_time, org_id, vk, endpoint,
                 agent_run_id=agent_run_id, agent_run_path=agent_run_path, log=log,
             )
+        elif checking:
+            await _finish_detached(settle_answer({"client_aborted": True}))
         raise
+
+    # Outside the try: nothing that goes wrong here may lead to a fallback.
+    await _finish_detached(settle_answer(_BLOCKED, status_code=blocked.status_code))
+    raise blocked
 
 
 def _key_may_use(vk: dict, endpoint: dict) -> bool:
@@ -684,6 +723,62 @@ def _streamed_text(content: list[str], tool_calls: dict[int, dict]) -> str:
     return "".join(parts)
 
 
+class _StreamUsage:
+    """What a stream has given so far, read from its chunks for the spend log."""
+
+    def __init__(self, model: str) -> None:
+        self.model = model
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
+        self.cost = 0.0
+        # The provider's own cost arrived (the chunk before [DONE]). From then
+        # on the stream is paid for exactly, whenever the client leaves.
+        self.billed = False
+        self.content: list[str] = []
+        self.tool_calls: dict[int, dict] = {}
+
+    def read(self, chunk_str: str) -> None:
+        if not chunk_str.startswith("data: ") or chunk_str.strip() == "data: [DONE]":
+            return
+        chunk = json.loads(chunk_str[6:])
+        # Usage-only final chunk has "choices": [] (key present but
+        # empty) — guard against IndexError so usage/cost/model below
+        # still parse for that chunk.
+        choices = chunk.get("choices") or []
+        delta_obj = (choices[0].get("delta") or {}) if choices else {}
+        delta = delta_obj.get("content")
+        # Kept for every stream, not only when the response is
+        # logged: a cut-off stream is billed from this text.
+        if isinstance(delta, str) and delta:
+            self.content.append(delta)
+        _merge_tool_call_deltas(self.tool_calls, delta_obj.get("tool_calls"))
+        if delta_obj.get("function_call"):
+            _merge_tool_call_deltas(
+                self.tool_calls, [{"function": delta_obj["function_call"]}], legacy=True,
+            )
+        # The final cost chunk can carry "usage": null or null
+        # counts; only whole numbers may reach the spend log sums.
+        usage = chunk.get("usage")
+        if isinstance(usage, dict):
+            self.prompt_tokens = _token_count(usage.get("prompt_tokens"), self.prompt_tokens)
+            self.completion_tokens = _token_count(usage.get("completion_tokens"), self.completion_tokens)
+        cost_usd = chunk.get("cost_usd")
+        # NaN/Infinity from json.loads are dropped by log_spend and
+        # reconcile_budget, which both apply _safe_cost.
+        if isinstance(cost_usd, (int, float)) and not isinstance(cost_usd, bool):
+            self.cost = cost_usd
+        if "cost_usd" in chunk:
+            self.billed = True
+        if isinstance(chunk.get("model"), str):
+            self.model = chunk["model"]
+
+    def response_text(self) -> Optional[str]:
+        return _response_text({
+            "content": "".join(self.content) or None,
+            "tool_calls": _finished_tool_calls(self.tool_calls),
+        })
+
+
 async def _handle_stream(
     org_id: int, vk: dict, endpoint: dict,
     messages: list[dict], kwargs: dict,
@@ -691,58 +786,85 @@ async def _handle_stream(
     agent_run_id: Optional[str] = None, agent_run_path: Optional[str] = None,
     log: PromptLog = NOTHING_LOGGED,
     capture_response: bool = False,
+    guardrail_config: Optional[tuple] = None,
+    request: Optional[Request] = None,
 ):
-    """Streaming completion — returns SSE response."""
+    """Streaming completion — returns SSE response. With a rule for answers the
+    stream is collected and checked before any of it is sent."""
+    scanner = scanner_for(org_id, endpoint["id"], guardrail_config) if guardrail_config else None
     started = False
+    usage = _StreamUsage(endpoint["model"])
 
     def about(error: Exception) -> str:
         return error_for_log(error, log.ref is not None, organization_id=org_id, endpoint_id=endpoint["id"])
 
-    async def _account(
-        completed: bool, failed: bool, billed: bool, acc: list[str], streamed_tool_calls: dict,
-        total_prompt: int, total_completion: int, total_cost: float, final_model: str,
-    ) -> None:
-        latency_ms = int((time.time() - start_time) * 1000)
-        metadata = _spend_metadata(vk, log=log)
-        client_aborted = not completed and not failed and not billed
-        if client_aborted:
-            metadata["client_aborted"] = True
-            # The provider's usage and cost come in the last chunks, which
-            # never arrived. It still bills the prompt and what it generated,
-            # so count the prompt and the text streamed so far, as for a
-            # provider that sends no usage. The prompt counts even when
-            # nothing was streamed yet: otherwise a client that always
-            # disconnects before the first token would never touch its budget.
-            try:
-                total_cost, usage = calculate_stream_cost(
-                    endpoint["model"], messages, _streamed_text(acc, streamed_tool_calls),
-                    tools=tool_definitions(kwargs),
-                )
-                total_prompt = usage["prompt_tokens"]
-                total_completion = usage["completion_tokens"]
-            except Exception as estimate_err:
-                logger.warning(f"Could not estimate the cost of a cut-off stream: {about(estimate_err)}")
-            if endpoint.get("api_base"):
-                total_cost = 0.0  # a custom server is never priced
-            logger.info(
-                f"Client disconnected mid-stream: endpoint_id={endpoint['id']} "
-                f"completion_tokens={total_completion}"
+    def provider_stream():
+        return stream_chat_completion(
+            model=endpoint["model"],
+            messages=messages,
+            api_key=endpoint["decrypted_key"],
+            api_base=endpoint.get("api_base"),
+            vertex=endpoint.get("vertex"),
+            **kwargs,
+        )
+
+    def read(chunk_str: str) -> None:
+        """Parse SSE for usage data"""
+        try:
+            usage.read(chunk_str)
+        except Exception as parse_err:
+            # This side path only feeds the spend log and usage;
+            # a chunk it cannot read must never end the client's stream.
+            logger.debug(f"Could not parse stream chunk for logging: {about(parse_err)}")
+
+    def count_streamed_part() -> None:
+        """The provider's usage and cost come in the last chunks, which
+        never arrived. It still bills the prompt and what it generated,
+        so count the prompt and the text streamed so far, as for a
+        provider that sends no usage. The prompt counts even when
+        nothing was streamed yet: otherwise a client that always
+        disconnects before the first token would never touch its budget."""
+        try:
+            usage.cost, counted = calculate_stream_cost(
+                endpoint["model"], messages, _streamed_text(usage.content, usage.tool_calls),
+                tools=tool_definitions(kwargs),
             )
+            usage.prompt_tokens = counted["prompt_tokens"]
+            usage.completion_tokens = counted["completion_tokens"]
+        except Exception as estimate_err:
+            logger.warning(f"Could not estimate the cost of a cut-off stream: {about(estimate_err)}")
+        if endpoint.get("api_base"):
+            usage.cost = 0.0  # a custom server is never priced
+
+    async def settle(extra: Optional[dict], **spend) -> None:
         await _settle(
             estimated_cost,
             organization_id=org_id, endpoint_id=endpoint["id"],
             virtual_key_id=vk["id"], provider=endpoint["provider"],
-            model=final_model,
-            prompt_tokens=total_prompt, completion_tokens=total_completion,
-            total_tokens=total_prompt + total_completion,
-            cost_usd=total_cost, latency_ms=latency_ms,
-            metadata=metadata,
+            model=usage.model,
+            prompt_tokens=usage.prompt_tokens, completion_tokens=usage.completion_tokens,
+            total_tokens=usage.prompt_tokens + usage.completion_tokens,
+            cost_usd=usage.cost, latency_ms=int((time.time() - start_time) * 1000),
+            metadata=_spend_metadata(vk, extra, log),
             agent_run_id=agent_run_id, agent_run_path=agent_run_path,
             request_messages=log.request_messages,
-            response_text=_response_text({
-                "content": "".join(acc) or None,
-                "tool_calls": _finished_tool_calls(streamed_tool_calls),
-            }) if capture_response else None,
+            **spend,
+        )
+
+    def log_disconnect() -> None:
+        logger.info(
+            f"Client disconnected mid-stream: endpoint_id={endpoint['id']} "
+            f"completion_tokens={usage.completion_tokens}"
+        )
+
+    async def _account(completed: bool, failed: bool) -> None:
+        client_aborted = not completed and not failed and not usage.billed
+        if client_aborted:
+            count_streamed_part()
+            log_disconnect()
+        await settle(
+            {"client_aborted": True} if client_aborted else None,
+            response_text=usage.response_text() if capture_response else None,
         )
 
     async def _if_never_started() -> None:
@@ -750,97 +872,100 @@ async def _handle_stream(
         # runs. The generator is what calls the provider: nothing was sent, so
         # the whole estimate is given back.
         if not started:
-            await _finish_detached(_settle(
-                estimated_cost,
-                organization_id=org_id, endpoint_id=endpoint["id"],
-                virtual_key_id=vk["id"], provider=endpoint["provider"],
-                model=endpoint["model"], prompt_tokens=0, completion_tokens=0,
-                total_tokens=0, cost_usd=0.0,
-                latency_ms=int((time.time() - start_time) * 1000),
-                metadata=_spend_metadata(vk, {"client_aborted": True}, log),
-                agent_run_id=agent_run_id, agent_run_path=agent_run_path,
-                request_messages=log.request_messages,
-            ))
+            await _finish_detached(settle({"client_aborted": True}))
 
     async def _stream_generator():
         nonlocal started
         started = True
-        total_prompt = 0
-        total_completion = 0
-        total_cost = 0.0
-        final_model = endpoint["model"]
-        acc = []
-        streamed_tool_calls: dict[int, dict] = {}
         # How the stream ended. Neither set means it was cut off from outside:
         # the client disconnected and the server cancelled this task.
         completed = False
         failed = False
-        # The provider's own cost arrived (the chunk before [DONE]). From then
-        # on the stream is paid for exactly, whenever the client leaves.
-        billed = False
 
         try:
-            async for chunk_str in stream_chat_completion(
-                model=endpoint["model"],
-                messages=messages,
-                api_key=endpoint["decrypted_key"],
-                api_base=endpoint.get("api_base"),
-                vertex=endpoint.get("vertex"),
-                **kwargs,
-            ):
+            async for chunk_str in provider_stream():
                 yield chunk_str
-
-                # Parse SSE for usage data
-                if chunk_str.startswith("data: ") and chunk_str.strip() != "data: [DONE]":
-                    try:
-                        chunk = json.loads(chunk_str[6:])
-                        # Usage-only final chunk has "choices": [] (key present but
-                        # empty) — guard against IndexError so usage/cost/model below
-                        # still parse for that chunk.
-                        choices = chunk.get("choices") or []
-                        delta_obj = (choices[0].get("delta") or {}) if choices else {}
-                        delta = delta_obj.get("content")
-                        # Kept for every stream, not only when the response is
-                        # logged: a cut-off stream is billed from this text.
-                        if isinstance(delta, str) and delta:
-                            acc.append(delta)
-                        _merge_tool_call_deltas(streamed_tool_calls, delta_obj.get("tool_calls"))
-                        if delta_obj.get("function_call"):
-                            _merge_tool_call_deltas(
-                                streamed_tool_calls, [{"function": delta_obj["function_call"]}], legacy=True,
-                            )
-                        # The final cost chunk can carry "usage": null or null
-                        # counts; only whole numbers may reach the spend log sums.
-                        usage = chunk.get("usage")
-                        if isinstance(usage, dict):
-                            total_prompt = _token_count(usage.get("prompt_tokens"), total_prompt)
-                            total_completion = _token_count(usage.get("completion_tokens"), total_completion)
-                        cost_usd = chunk.get("cost_usd")
-                        # NaN/Infinity from json.loads are dropped by log_spend and
-                        # reconcile_budget, which both apply _safe_cost.
-                        if isinstance(cost_usd, (int, float)) and not isinstance(cost_usd, bool):
-                            total_cost = cost_usd
-                        if "cost_usd" in chunk:
-                            billed = True
-                        if isinstance(chunk.get("model"), str):
-                            final_model = chunk["model"]
-                    except Exception as parse_err:
-                        # This side path only feeds the spend log and usage;
-                        # a chunk it cannot read must never end the client's stream.
-                        logger.debug(f"Could not parse stream chunk for logging: {about(parse_err)}")
+                read(chunk_str)
             completed = True
 
         except Exception as e:
             failed = True
             logger.error(f"Stream error: {about(e)}")
-            yield f"data: {json.dumps({'error': 'LLM provider stream failed'})}\n\n"
+            yield _STREAM_FAILED
         finally:
-            await _finish_detached(_account(
-                completed, failed, billed, acc, streamed_tool_calls,
-                total_prompt, total_completion, total_cost, final_model,
-            ))
+            await _finish_detached(_account(completed, failed))
 
+    async def _collect() -> list[str]:
+        """The events of the whole stream once checked. Settles the call on
+        every way out, and raises what the caller is told."""
+        chunks: list[str] = []
+        try:
+            async with aclosing(provider_stream()) as stream:
+                async for chunk_str in stream:
+                    chunks.append(chunk_str)
+                    read(chunk_str)
+            events, checked = await checked_chat_stream(chunks, scanner)
+        except AnswerBlocked as e:
+            refusal = e
+            settlement = settle(_BLOCKED, status_code=e.status_code)
+        except VertexRequestError as e:  # before it was sent
+            refusal = e
+            settlement = _release_call(org_id, estimated_cost)
+        except Exception as e:
+            logger.error(f"Stream error: {about(e)}")
+            timed_out = is_provider_timeout(e)
+            refusal = _provider_failure(timed_out)
+            settlement = settle(
+                count_failed_part(timed_out, bool(chunks)), status_code=504 if timed_out else 500,
+            )
+        except BaseException:
+            if not usage.billed:
+                count_streamed_part()
+            log_disconnect()
+            await _finish_detached(settle({"client_aborted": True}))
+            raise
+        else:
+            refusal = None
+            first = checked[min(checked)] if checked else None
+            settlement = settle(None, response_text=(_response_text(first) or None) if capture_response else None)
+        # Outside the except: the provider's error, which can quote the answer,
+        # is not the context of what is raised.
+        await _finish_detached(settlement)
+        if refusal:
+            raise refusal
+        return events
+
+    def count_failed_part(timed_out: bool, has_begun: bool) -> Optional[dict]:
+        """Charge what the provider streamed before it failed, which nobody
+        gets to see, and at least what an unstreamed call would be charged."""
+        if usage.billed:
+            return None
+        least, metadata = _failed_call_cost(timed_out, estimated_cost)
+        if has_begun:
+            count_streamed_part()
+            metadata = {**(metadata or {}), "cost_estimated": True}
+        usage.cost = max(usage.cost, least)
+        return metadata
+
+    if scanner:
+        return await respond(_collect(), _error_event, request)
     return _AccountedStream(_stream_generator(), _if_never_started, media_type="text/event-stream")
+
+
+_STREAM_FAILED = f"data: {json.dumps({'error': 'LLM provider stream failed'})}\n\n"
+
+
+def _error_event(error: Exception) -> str:
+    """The last event of a stream that began while its answer was collected."""
+    if isinstance(error, AnswerBlocked):
+        return f"data: {json.dumps({'error': error.detail})}\n\n"
+    return _STREAM_FAILED
+
+
+def _provider_failure(timed_out: bool) -> HTTPException:
+    if timed_out:
+        return HTTPException(status_code=504, detail="LLM provider timed out")
+    return HTTPException(status_code=502, detail="LLM provider request failed")
 
 
 class _AccountedStream(StreamingResponse):
@@ -860,103 +985,10 @@ class _AccountedStream(StreamingResponse):
             await self._if_never_started()
 
 
-def _merge_tool_call_deltas(
-    calls: dict[int, dict], deltas: Optional[list], legacy: bool = False,
-) -> None:
-    """Rebuild streamed tool calls from their deltas.
-
-    The id and name normally arrive in a call's first delta and the arguments
-    in later fragments, all with the same int `index`. Adapters differ, so:
-    a delta with an id joins the call with that id (unless that call has a
-    different index, as with servers that reuse one id), else the latest
-    id-less call with its index, else starts a new call; a delta without an
-    id joins the latest call with its index, or the latest call when it has
-    no index. Legacy `function_call` deltas (`legacy=True`) only ever join
-    each other.
-
-    Name fragments are appended. Some adapters repeat the whole name on every
-    delta, so once arguments have started a name equal to the current one is
-    a repeat and is not appended again. A different name at that point, or
-    the same name with a fragment that opens a new JSON value after the
-    current arguments already form complete JSON, is a new call that reuses
-    the slot.
-
-    This only feeds the response log, so malformed values are coerced to text
-    rather than raised: a bad delta must never abort the client's stream.
-    """
-    for d in deltas or []:
-        if not isinstance(d, dict):
-            continue
-        cid = d.get("id") or None
-        idx = d.get("index") if isinstance(d.get("index"), int) else None
-        fn = d.get("function") if isinstance(d.get("function"), dict) else {}
-        name = _delta_text(fn.get("name"))
-        arguments = _delta_text(fn.get("arguments"))
-        group = {k: c for k, c in calls.items() if c["_legacy"] == legacy}
-        key = None
-        if cid:
-            key = max((k for k, c in group.items()
-                       if c["id"] == cid and (idx is None or c["_index"] in (idx, None))), default=None)
-            if key is None and idx is not None:
-                key = max((k for k, c in group.items() if c["_index"] == idx and not c["id"]), default=None)
-        elif idx is not None:
-            key = max((k for k, c in group.items() if c["_index"] == idx), default=None)
-        elif group:
-            key = max(group)
-        if key is not None:
-            current = calls[key]["function"]
-            if name and current["arguments"] and (
-                name != current["name"]
-                or (arguments.lstrip()[:1] in ("{", "[") and _is_complete_json(current["arguments"]))
-            ):
-                key = None
-        if key is None:
-            key = max(calls) + 1 if calls else 0
-            calls[key] = {"id": None, "type": "function", "function": {"name": "", "arguments": ""},
-                          "_index": idx, "_legacy": legacy}
-        call = calls[key]
-        if cid:
-            call["id"] = cid
-        if call["_index"] is None and idx is not None:
-            call["_index"] = idx
-        current = call["function"]
-        if name and not (name == current["name"] and (current["arguments"] or arguments)):
-            current["name"] += name
-        current["arguments"] += arguments
-
-
-def _delta_text(value) -> str:
-    """A streamed name or arguments fragment as text ("" when absent)."""
-    if value is None:
-        return ""
-    return value if isinstance(value, str) else json.dumps(value, default=str)
-
-
-def _is_complete_json(text: str) -> bool:
-    try:
-        json.loads(text)
-        return True
-    except (ValueError, RecursionError):
-        return False
-
-
 def _token_count(value, fallback: int) -> int:
     """A usage token count, or `fallback` when it is missing or not a whole number."""
     count = whole_tokens(value)
     return fallback if count is None else count
-
-
-def _finished_tool_calls(calls: dict[int, dict]) -> list[dict]:
-    """Tool calls in arrival order, without the merge bookkeeping. Legacy
-    function calls have no id, as in the non-streamed log."""
-    finished = []
-    for key in sorted(calls):
-        call = calls[key]
-        entry = {k: v for k, v in call.items() if not k.startswith("_")}
-        if call["_legacy"] and entry["id"] is None:
-            del entry["id"]
-        finished.append(entry)
-    return finished
 
 
 # ─── Embeddings ──────────────────────────────────────────────────────────────

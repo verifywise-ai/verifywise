@@ -15,7 +15,7 @@ from fastapi import HTTPException
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from services import answer_scan, presidio_engine, proxy_service  # noqa: E402
+from services import answer_scan, guardrail_service, presidio_engine, proxy_service  # noqa: E402
 from services.answer_scan import AnswerBlocked, scanner_for  # noqa: E402
 
 ORG, ENDPOINT = 7, 3
@@ -1205,3 +1205,87 @@ async def test_a_full_answer_without_a_match_comes_back_as_it_was(engine, logged
     assert await scanner.message_blocks(blocks) is blocks
     assert json.dumps([blocks, message]) == before
     assert logged == []
+
+
+# ─── A whole chat completion ─────────────────────────────────────────────────
+
+
+def _completion(*choices, **fields):
+    return {"id": "c", "object": "chat.completion", "created": 1, "model": "m", "choices": list(choices),
+            "usage": {"prompt_tokens": 1}, "cost_usd": 0.1, **fields}
+
+
+def _choice(content, index=0, **fields):
+    return {"index": index, "finish_reason": "stop", "message": {"role": "assistant", "content": content}, **fields}
+
+
+async def test_a_clean_completion_is_the_same_object():
+    completion = _completion(_choice("fine", logprobs={"content": [{"token": "fine"}]}), citations=["u"])
+    assert await _scanner().chat_completion(completion) is completion
+
+
+async def test_every_choice_is_checked_and_a_masked_one_loses_its_logprobs():
+    logprobs = {"content": [{"token": "SECRET"}, {"token": "WORD"}]}
+    completion = _completion(_choice("fine", logprobs=logprobs), _choice(WORD, 1, logprobs=logprobs))
+    checked = await _scanner().chat_completion(completion)
+    assert checked["choices"] == [_choice("fine", logprobs=logprobs), _choice(MASK, 1)]
+    assert completion["choices"][1]["logprobs"] is logprobs
+
+
+async def test_fields_beside_the_message_and_the_choices_are_checked():
+    fields = {"finish_message": WORD, "native_finish_reason": "STOP"}
+    completion = _completion(
+        _choice("fine", provider_specific_fields=fields, note=WORD), grounding=[{"text": WORD}], kept=["a"],
+    )
+    checked = await _scanner().chat_completion(completion)
+    assert checked["choices"] == [_choice("fine", provider_specific_fields={"native_finish_reason": "STOP"})]
+    assert "grounding" not in checked and checked["kept"] == ["a"]
+
+
+async def test_a_match_in_any_choice_blocks_the_completion():
+    with pytest.raises(AnswerBlocked) as refused:
+        await _scanner("block").chat_completion(_completion(_choice("fine"), _choice(WORD, 1)))
+    assert refused.value.detail == REFUSAL
+
+
+@pytest.mark.parametrize("choices", ["x", ["x"], [{"index": 0, "message": "x"}]])
+async def test_a_completion_of_an_unknown_shape_is_refused(choices):
+    with pytest.raises(AnswerBlocked) as refused:
+        await _scanner().chat_completion({**_completion(), "choices": choices})
+    assert answer_scan.NOT_CHECKED in refused.value.detail
+
+
+@pytest.mark.parametrize("choices", [None, [], [_choice(None)], [_choice("")], [{"index": 0, "message": None}]])
+async def test_an_empty_completion_passes(choices):
+    completion = {**_completion(), "choices": choices}
+    assert await _scanner().chat_completion(completion) is completion
+
+
+# ─── The time limit of a whole answer ────────────────────────────────────────
+
+
+async def test_an_answer_whose_checks_take_too_long_is_refused(monkeypatch):
+    async def never(*_args, **_options):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(answer_scan, "scan_with", never)
+    monkeypatch.setattr(answer_scan, "ANSWER_SCAN_SECONDS", 0)
+    # Neither setting lets it pass: they are for one text whose scan fails.
+    scanner = _scanner(pii_on_error="allow", content_filter_on_error="allow")
+    with pytest.raises(AnswerBlocked) as refused:
+        await scanner.chat_completion(_completion(_choice("fine")))
+    assert answer_scan.NOT_CHECKED in refused.value.detail
+
+
+async def test_the_parts_of_an_answer_share_one_time_limit(monkeypatch):
+    scanner = _scanner()
+    await scanner.text("one")
+    # The first check started the clock; a later one does not start it again.
+    monkeypatch.setattr(scanner, "_deadline", asyncio.get_running_loop().time() - 1)
+    with pytest.raises(AnswerBlocked):
+        await scanner.text("two")
+
+
+async def test_the_limit_leaves_time_for_the_longest_scan_of_one_text():
+    longest = presidio_engine.PII_SCAN_SECONDS + guardrail_service.REGEX_SCAN_SECONDS
+    assert answer_scan.ANSWER_SCAN_SECONDS > longest

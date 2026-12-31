@@ -14,7 +14,8 @@ Checked with the rules for answers (scope "output" or "both"):
   that was masked
 - code the provider ran and what its tools returned, and the model's web searches
 - any other field or block: a block, or a field of a tool call, is masked like
-  text; a field of the message is removed
+  text; a field of the message is removed, and one beside it in a chat completion
+- the logprobs of a changed message spell it out, so they are removed
 
 Not checked: images, the sound itself, files, and the pages a web search found,
 which are public. Files and encrypted content are left alone only in the results of
@@ -28,8 +29,9 @@ found and the tool_id of a call's caller are left alone.
 A part of another type than its format has, such as a list where a text belongs,
 refuses the answer.
 
-An answer that breaks a blocking rule, or that could not be checked, raises
-AnswerBlocked. Neither its text nor a log line quotes the answer.
+An answer that breaks a blocking rule, or that could not be checked in
+ANSWER_SCAN_SECONDS, raises AnswerBlocked. Neither its text nor a log line quotes
+the answer.
 """
 
 import asyncio
@@ -53,6 +55,16 @@ logger = logging.getLogger(__name__)
 
 # The reason given when the scan itself went wrong.
 NOT_CHECKED = "the answer could not be checked"
+
+# For all parts of one answer together. More than the longest scan of one text, whose
+# own limit is for the settings that say what a failed scan does.
+ANSWER_SCAN_SECONDS = 60.0
+
+# Fields of a chat completion, and of a choice, without the model's words.
+COMPLETION_LABELS = frozenset({
+    "id", "object", "created", "model", "usage", "cost_usd", "system_fingerprint", "service_tier",
+})
+CHOICE_LABELS = frozenset({"index", "message", "finish_reason", "logprobs"})
 
 # Where a chat message holds reasoning. LiteLLM keeps the names a provider uses
 # itself, and copies of thinking_blocks, in provider_specific_fields.
@@ -264,12 +276,16 @@ async def _reasoning_in_message(message: dict, change: Callable[[str], Awaitable
 
 
 def _refuses_unchecked(method):
-    """An error that is no block refuses the answer instead of letting it through."""
+    """An error that is no block, or no time left, refuses the answer instead of
+    letting it through."""
 
     @functools.wraps(method)
     async def checked(self, part):
+        if self._deadline is None:
+            self._deadline = asyncio.get_running_loop().time() + ANSWER_SCAN_SECONDS
         try:
-            return await method(self, part)
+            async with asyncio.timeout_at(self._deadline):
+                return await method(self, part)
         except AnswerBlocked:
             raise
         except Exception as e:
@@ -291,6 +307,7 @@ class AnswerScanner:
         self._endpoint_id = endpoint_id
         self._rules = rules  # those for answers only
         self._settings = settings
+        self._deadline: Optional[float] = None  # set by the first check
 
     @_refuses_unchecked
     async def text(self, text: str) -> str:
@@ -380,6 +397,31 @@ class AnswerScanner:
         text_changed = checked is not message
         checked = await _replaced(checked, field)
         return await self._all_reasoning(checked, _reasoning_in_message)
+
+    @_refuses_unchecked
+    async def chat_completion(self, completion: dict) -> dict:
+        """A whole chat completion, with every choice."""
+        async def choice(_key: Any, value: Any) -> Any:
+            if not isinstance(value, dict):
+                raise TypeError("a choice that is no dict")
+            message = value.get("message")
+            checked = message if message is None else await self.chat_message(message)
+            result = await self._beside(value, CHOICE_LABELS)
+            if checked is message:
+                return result
+            return {**{k: v for k, v in result.items() if k != "logprobs"}, "message": checked}
+
+        choices = await _each(completion["choices"], list, choice)
+        result = await self._beside(completion, COMPLETION_LABELS | {"choices"})
+        return result if choices is completion["choices"] else {**result, "choices": choices}
+
+    async def _beside(self, holder: dict, known: frozenset) -> dict:
+        """The holder with its other fields checked like those of a message."""
+        others = {key: value for key, value in holder.items() if key not in known}
+        checked = await self.chat_message(others)
+        if checked is others:
+            return holder
+        return {k: checked.get(k, v) for k, v in holder.items() if k in known or k in checked}
 
     @_refuses_unchecked
     async def message_blocks(self, blocks: list[dict]) -> list[dict]:
