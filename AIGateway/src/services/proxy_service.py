@@ -665,7 +665,10 @@ async def scan_and_log(
             return replacement_for(detection.guardrail_type, detection.entity_type, settings)
         return getattr(detection, "matched_text", "")
 
-    result = await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=settings, **options)
+    # No log line may quote an answer: for one, the scan logs its errors without
+    # their text, as it does for an organization with the restricted store on.
+    scan_settings = {**settings, "store_raw_prompts": True} if direction == "output" else settings
+    result = await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=scan_settings, **options)
 
     for detection in (result.detections or []):
         await _log_guardrail_detection(
