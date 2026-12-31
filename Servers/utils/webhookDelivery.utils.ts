@@ -575,6 +575,20 @@ export const nextWebhookAttemptAt = (organizationId: number): Promise<Date | nul
     return next;
   });
 
+/** The name and address of an endpoint, or null when it is deleted. */
+export const getWebhookEndpointAddress = (
+  organizationId: number,
+  endpointId: number,
+): Promise<{ name: string; url: string } | null> =>
+  withOrganizationScope(organizationId, async (transaction) => {
+    const [endpoint] = await sequelize.query<{ name: string; url: string }>(
+      `SELECT name, url FROM webhook_endpoints
+        WHERE organization_id = :organizationId AND id = :endpointId`,
+      { replacements: { organizationId, endpointId }, type: QueryTypes.SELECT, transaction },
+    );
+    return endpoint ?? null;
+  });
+
 /**
  * Deletes up to `batchSize` events that happened before `before`, with their
  * deliveries and attempts. Returns the number of events deleted.
