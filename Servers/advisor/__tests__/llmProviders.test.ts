@@ -4,7 +4,7 @@ import { describe, it, expect, jest } from "@jest/globals";
 jest.mock("../../database/db", () => ({ sequelize: { query: jest.fn() } }));
 
 import { createModelFromKey, resolveModelId } from "../llmModelFactory";
-import { LLM_PROVIDER_NAMES, getProviderSpec } from "../llmProviders";
+import { ANTHROPIC_DEFAULT_MODEL, LLM_PROVIDER_NAMES, getProviderSpec } from "../llmProviders";
 import { getLLMProviderUrl, isValidLLMProvider } from "../../utils/llmKey.utils";
 
 /** The model objects carry `provider` and `modelId` at runtime. */
@@ -70,9 +70,21 @@ describe("llmProviders registry", () => {
 
   it("resolveModelId uses the registry default", () => {
     expect(resolveModelId({ name: "Gemini", model: "" })).toBe("gemini-3.8-flash");
-    expect(resolveModelId({ name: "Anthropic" })).toBe("claude-sonnet-4-20250514");
+    expect(resolveModelId({ name: "Anthropic" })).toBe(ANTHROPIC_DEFAULT_MODEL);
     expect(resolveModelId({ name: "OpenAI" })).toBe("gpt-4o-mini");
     expect(resolveModelId({ name: "Gemini", model: "gemini-2.5-pro" })).toBe("gemini-2.5-pro");
+  });
+
+  it("gives an Anthropic key without a model the current default, not the retired model", () => {
+    expect(ANTHROPIC_DEFAULT_MODEL).toBe("claude-sonnet-5-5");
+    expect(resolveModelId({ name: "Anthropic", model: null })).toBe(ANTHROPIC_DEFAULT_MODEL);
+    expect(resolveModelId({ name: "Anthropic", model: "" })).toBe(ANTHROPIC_DEFAULT_MODEL);
+    expect(resolveModelId({ name: "My Claude key", model: null })).toBe(ANTHROPIC_DEFAULT_MODEL);
+    expect(resolveModelId({ name: "Anthropic" })).not.toBe("claude-sonnet-4-20250514");
+  });
+
+  it("keeps an explicit Anthropic model over the default", () => {
+    expect(resolveModelId({ name: "Anthropic", model: "claude-opus-5-5" })).toBe("claude-opus-5-5");
   });
 
   it.each([

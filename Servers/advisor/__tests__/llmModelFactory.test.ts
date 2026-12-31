@@ -16,6 +16,7 @@ jest.mock("@ai-sdk/anthropic", () => ({
 }));
 
 import { createModelFromKey, detectProvider } from "../llmModelFactory";
+import { ANTHROPIC_DEFAULT_MODEL } from "../llmProviders";
 
 /** The plain callable the factory returned for the current test's call. */
 const openaiCallable = () => mockOpenAIFactory.mock.results[0].value as unknown as jest.Mock;
@@ -91,7 +92,7 @@ describe("llmModelFactory", () => {
       name: "claude",
       key: "sk-ant",
       url: null,
-      model: "claude-sonnet-4-20250514",
+      model: "claude-opus-5-5",
       custom_headers: null,
     });
     expect(mockAnthropicFactory).toHaveBeenCalledWith({
@@ -99,7 +100,7 @@ describe("llmModelFactory", () => {
       baseURL: undefined,
       headers: undefined,
     });
-    expect(anthropicCallable()).toHaveBeenCalledWith("claude-sonnet-4-20250514");
+    expect(anthropicCallable()).toHaveBeenCalledWith("claude-opus-5-5");
     expect(mockOpenAIFactory).not.toHaveBeenCalled();
     expect(model).toBe("anthropic-model");
   });
@@ -109,7 +110,7 @@ describe("llmModelFactory", () => {
       name: "anthropic-proxy",
       key: "sk-ant",
       url: "https://proxy.internal/v1",
-      model: "claude-sonnet-4-20250514",
+      model: "claude-opus-5-5",
       custom_headers: { "x-tenant": "acme" },
     });
     expect(mockAnthropicFactory).toHaveBeenCalledWith({
@@ -117,7 +118,7 @@ describe("llmModelFactory", () => {
       baseURL: "https://proxy.internal/v1",
       headers: { "x-tenant": "acme" },
     });
-    expect(anthropicCallable()).toHaveBeenCalledWith("claude-sonnet-4-20250514");
+    expect(anthropicCallable()).toHaveBeenCalledWith("claude-opus-5-5");
     expect(model).toBe("anthropic-model");
   });
 
@@ -127,6 +128,6 @@ describe("llmModelFactory", () => {
 
     mockAnthropicFactory.mockClear();
     createModelFromKey({ name: "claude", key: "sk-ant", url: null, custom_headers: null });
-    expect(anthropicCallable()).toHaveBeenCalledWith("claude-sonnet-4-20250514");
+    expect(anthropicCallable()).toHaveBeenCalledWith(ANTHROPIC_DEFAULT_MODEL);
   });
 });

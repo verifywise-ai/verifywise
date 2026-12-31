@@ -33,6 +33,7 @@ jest.mock("../../utils/aiDetectionRiskScoring.utils", () => ({
 jest.mock("../../services/llmKeyVerification", () => ({ verifyLLMKey: jest.fn() }));
 
 import { createLLMKey, createLLMKeyV1, updateLLMKey, updateLLMKeyV1 } from "../llmKey.ctrl";
+import { ANTHROPIC_DEFAULT_MODEL } from "../../advisor/llmProviders";
 import {
   createLLMKeyQuery,
   getLLMKeyWithKeyByIdQuery,
@@ -281,7 +282,7 @@ describe("createLLMKeyV1 details", () => {
   });
 
   it.each([
-    ["Anthropic", undefined, "claude-sonnet-4-20250514"],
+    ["Anthropic", undefined, ANTHROPIC_DEFAULT_MODEL],
     ["OpenAI", "", "gpt-4o-mini"],
     ["OpenRouter", null, "gpt-4o-mini"],
   ])(

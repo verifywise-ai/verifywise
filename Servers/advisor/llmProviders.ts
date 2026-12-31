@@ -125,6 +125,9 @@ export function isChatModelId(id: string): boolean {
 /** The Anthropic API version every request to Anthropic sends. */
 export const ANTHROPIC_VERSION = "2023-06-01";
 
+/** Model an Anthropic key falls back to when it has no model set. */
+export const ANTHROPIC_DEFAULT_MODEL = "claude-sonnet-5-5";
+
 /** Gemini names its models "models/gemini-3.8-flash"; the key stores "gemini-3.8-flash". */
 export const withoutModelsPrefix = (id: string): string =>
   id.startsWith("models/") ? id.slice("models/".length) : id;
@@ -218,7 +221,7 @@ const SPECS: LLMProviderSpec[] = [
   {
     name: "Anthropic",
     defaultUrl: "https://api.anthropic.com/v1",
-    defaultModel: "claude-sonnet-4-20250514",
+    defaultModel: ANTHROPIC_DEFAULT_MODEL,
     openAiEmbeddings: false,
     jsonFallback: never,
     build: ({ apiKey, baseURL, headers, modelId }) =>

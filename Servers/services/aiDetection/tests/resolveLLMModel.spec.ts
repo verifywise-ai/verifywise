@@ -10,7 +10,7 @@ jest.mock("../../../utils/llmKey.utils");
 
 import { getLLMKeysWithKeyQuery } from "../../../utils/llmKey.utils";
 import { resolveLLMModel } from "../riskScoring";
-import { getProviderSpec } from "../../../advisor/llmProviders";
+import { ANTHROPIC_DEFAULT_MODEL } from "../../../advisor/llmProviders";
 
 const mockKeys = getLLMKeysWithKeyQuery as jest.MockedFunction<typeof getLLMKeysWithKeyQuery>;
 
@@ -79,8 +79,8 @@ describe("aiDetection resolveLLMModel", () => {
   it("gives an Anthropic key without a model the registry default", async () => {
     const model = await resolve({ name: "Anthropic", url: null, model: null });
     expect(model.provider.startsWith("anthropic")).toBe(true);
-    expect(model.modelId).toBe(getProviderSpec("Anthropic")!.defaultModel);
-    expect(model.modelId).not.toBe("claude-sonnet-4-5-20250514");
+    expect(model.modelId).toBe(ANTHROPIC_DEFAULT_MODEL);
+    expect(model.modelId).not.toBe("claude-sonnet-4-20250514");
   });
 
   it("builds a Gemini key through the Google provider", async () => {
