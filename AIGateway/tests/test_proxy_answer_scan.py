@@ -601,6 +601,14 @@ async def test_a_cached_answer_is_checked_with_the_rules_of_today(gateway, book)
     assert row["cost_usd"] == 0 and row["response_text"] == MASK
 
 
+async def test_a_cached_answer_that_is_masked_now_keeps_no_quote_of_it(gateway, book):
+    gateway["hit"] = {**_hit(""), "response_body": json.dumps({**_answer(f"a {WORD}"), "citations": ["a quote"]})}
+    answer = (await gateway["call"]()).json()
+    assert answer["choices"][0]["message"]["content"] == f"a {MASK}" and "citations" not in answer
+    gateway["hit"]["response_body"] = json.dumps({**_answer("fine"), "citations": ["a quote"]})
+    assert (await gateway["call"]()).json()["citations"] == ["a quote"]
+
+
 async def test_a_cached_answer_that_is_blocked_now_is_refused(gateway, book):
     gateway["config"] = _config("block", log_response_body=True)
     gateway["hit"] = _hit(WORD)

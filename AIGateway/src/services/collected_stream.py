@@ -133,6 +133,11 @@ _SNAPSHOTS = frozenset({
 _WHOLE = frozenset({
     "role", "type", "id", "signature", "thought_signature", "format", "status", "stop_reason", "native_finish_reason",
 })
+# Random padding that OpenAI adds to the chunks of a stream. It is not checked.
+_PADDING = "obfuscation"
+# Labels that come whole in every chunk: OpenRouter's name of the company that
+# answered, and Azure's rating of the content.
+_REPEATED = frozenset({"provider", "content_filter_results"})
 # Blocks that come in fragments, also without an index.
 _FRAGMENTS = frozenset({"thinking", "text"})
 
@@ -156,7 +161,8 @@ async def checked_chat_stream(chunks: list[str], scanner: AnswerScanner) -> tupl
 
 def chat_answer(chunks: list[str]) -> dict:
     """The answer a stream spells out, in the shape of one that is not streamed.
-    Nothing that was streamed is left out, but logprobs, which repeat the text.
+    Nothing that was streamed is left out, but logprobs, which repeat the text, and
+    OpenAI's padding.
     Raises for a chunk it cannot read."""
     fields: list[dict] = []
     choices: dict[int, list[dict]] = {}
@@ -165,7 +171,7 @@ def chat_answer(chunks: list[str]) -> dict:
         for choice in _list(chunk.get("choices")):
             choices.setdefault(_dict(choice).get("index") or 0, []).append(choice)
     return {
-        **_joined_dicts(fields),
+        **_joined_fields(fields),
         "choices": [{**_joined_choice(parts), "index": index} for index, parts in sorted(choices.items())],
     }
 
@@ -177,12 +183,12 @@ def _joined_choice(parts: list[dict]) -> dict:
     beside = [
         _provider_fields({k: v for k, v in part.items() if k not in CHOICE_LABELS and k != "delta"}) for part in parts
     ]
-    message = _joined_dicts([
+    message = _joined_fields([
         _provider_fields({k: v for k, v in delta.items() if k != "tool_calls"}) for delta in deltas
     ])
     calls = _joined_calls(chain.from_iterable(_list(delta.get("tool_calls")) for delta in deltas))
     return {
-        **_joined_dicts(beside),
+        **_joined_fields(beside),
         "finish_reason": next((p["finish_reason"] for p in reversed(parts) if p.get("finish_reason")), None),
         "message": {**message, "tool_calls": calls} if calls else message,
     }
@@ -200,6 +206,20 @@ def _provider_fields(part: dict) -> dict:
     if isinstance(fields.get("web_search_calls"), dict):  # by id
         fields["web_search_calls"] = list(fields["web_search_calls"].values())
     return {**part, "provider_specific_fields": fields}
+
+
+def _joined_fields(parts: list[dict]) -> dict:
+    """The fields of the chunks, the choices or the deltas themselves. A label that
+    each repeats is not joined, or it would read as one long word. Its different
+    values are listed, so each is checked by itself."""
+    joined = _joined_dicts([
+        {k: v for k, v in part.items() if k != _PADDING and k not in _REPEATED} for part in parts
+    ])
+    for key in _REPEATED:
+        values = {json.dumps(part[key]): part[key] for part in parts if part.get(key) is not None}
+        if values:
+            joined[key] = list(values.values()) if len(values) > 1 else next(iter(values.values()))
+    return joined
 
 
 def _joined_dicts(parts: list[dict]) -> dict:

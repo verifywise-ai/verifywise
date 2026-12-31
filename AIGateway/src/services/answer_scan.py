@@ -15,6 +15,8 @@ Checked with the rules for answers (scope "output" or "both"):
 - code the provider ran and what its tools returned, and the model's web searches
 - any other field or block: a block, or a field of a tool call, is masked like
   text; a field of the message is removed, and one beside it in a chat completion
+- those beside the messages are all removed once a message changed, because they can
+  quote it
 - the logprobs of a changed message spell it out, so they are removed
 
 Not checked: images, the sound itself, files, and the pages a web search found,
@@ -147,6 +149,10 @@ async def _each(container: Any, kind: type, change: Callable[[Any, Any], Awaitab
     if not isinstance(container, kind):
         raise TypeError(f"{kind.__name__} expected")
     return await _replaced(container, change)
+
+
+def _only(holder: dict, known: frozenset) -> dict:
+    return {key: value for key, value in holder.items() if key in known}
 
 
 def _is_scalar(value: Any) -> bool:
@@ -400,19 +406,28 @@ class AnswerScanner:
 
     @_refuses_unchecked
     async def chat_completion(self, completion: dict) -> dict:
-        """A whole chat completion, with every choice."""
+        """A whole chat completion, with every choice. Once a message changed, no
+        unknown field beside one is kept: it can quote the text without a match of
+        its own. All are checked first, since one can still block the answer."""
+        changed = False
+
         async def choice(_key: Any, value: Any) -> Any:
             if not isinstance(value, dict):
                 raise TypeError("a choice that is no dict")
+            nonlocal changed
             message = value.get("message")
             checked = message if message is None else await self.chat_message(message)
             result = await self._beside(value, CHOICE_LABELS)
             if checked is message:
                 return result
+            changed = True
             return {**{k: v for k, v in result.items() if k != "logprobs"}, "message": checked}
 
         choices = await _each(completion["choices"], list, choice)
         result = await self._beside(completion, COMPLETION_LABELS | {"choices"})
+        if changed:
+            choices = [_only(choice, CHOICE_LABELS) for choice in choices]
+            result = _only(result, COMPLETION_LABELS)
         return result if choices is completion["choices"] else {**result, "choices": choices}
 
     async def _beside(self, holder: dict, known: frozenset) -> dict:

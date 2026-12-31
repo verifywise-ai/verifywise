@@ -12,8 +12,8 @@ from fastapi import HTTPException
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from services import collected_stream  # noqa: E402
-from services.collected_stream import chat_answer, respond, rewrite_chat_stream  # noqa: E402
+from services import answer_scan, collected_stream  # noqa: E402
+from services.collected_stream import chat_answer, checked_chat_stream, respond, rewrite_chat_stream  # noqa: E402
 
 COMMENT = b": checking\n\n"
 
@@ -287,6 +287,66 @@ def test_each_citation_is_kept():
 def test_fields_beside_the_choices_are_kept():
     answer = chat_answer([_chunk(_delta(content="a"), citations=["u"], note="x"), _chunk(citations=["u"], note="y")])
     assert (answer["citations"], answer["note"]) == (["u"], "xy")
+
+
+FILTERED = {"hate": {"filtered": False, "severity": "safe"}}
+
+
+@pytest.fixture
+def no_log(monkeypatch):
+    async def log_detections(*_args):
+        pass
+
+    monkeypatch.setattr(answer_scan, "log_detections", log_detections)
+
+
+def _scanner(pattern, action="block"):
+    rule = {"id": 1, "guardrail_type": "content_filter", "name": "word", "scope": "output",
+            "config": {"type": "keyword", "pattern": pattern}, "action": action}
+    return answer_scan.scanner_for(1, 2, ([rule], {}))
+
+
+def _labelled(at, **labels):
+    """A chunk with the labels where LiteLLM passes them on: chunk, choice or delta."""
+    choice = _delta(content="a ")
+    {"chunk": {}, "choice": choice, "delta": choice["delta"]}[at].update(labels)
+    return _chunk(choice, **(labels if at == "chunk" else {}))
+
+
+@pytest.mark.parametrize("at", ["chunk", "choice", "delta"])
+@pytest.mark.parametrize("label, first, second, joined", [
+    ("obfuscation", "SEC", "RET", "SECRET"),
+    ("provider", "OpenAI", "OpenAI", "OpenAIOpenAI"),
+    ("provider", "OpenAI", "Azure", "OpenAIAzure"),
+    ("content_filter_results", FILTERED, FILTERED, "safesafe"),
+])
+async def test_a_label_of_every_chunk_is_not_read_as_one_text(no_log, at, label, first, second, joined):
+    chunks = [_labelled(at, **{label: first}), _labelled(at, **{label: second}), DONE]
+    assert (await checked_chat_stream(chunks, _scanner(joined)))[0] is chunks
+
+
+@pytest.mark.parametrize("at", ["chunk", "choice", "delta"])
+async def test_text_split_over_a_field_nobody_named_is_found(no_log, at):
+    chunks = [_labelled(at, tag="a SEC"), _labelled(at, tag="RET b")]
+    with pytest.raises(answer_scan.AnswerBlocked):
+        await checked_chat_stream(chunks, _scanner("SECRET"))
+
+
+async def test_a_label_inside_another_field_is_joined(no_log):
+    chunks = [_labelled("chunk", tag={"provider": "SEC"}), _labelled("chunk", tag={"provider": "RET"})]
+    with pytest.raises(answer_scan.AnswerBlocked):
+        await checked_chat_stream(chunks, _scanner("SECRET"))
+
+
+@pytest.mark.parametrize("at", ["chunk", "choice", "delta"])
+@pytest.mark.parametrize("label, value", [
+    ("provider", "SECRET"), ("content_filter_results", {"custom": {"severity": "SECRET"}}),
+])
+async def test_every_value_of_a_label_is_checked(no_log, at, label, value):
+    """Also one that others replaced."""
+    chunks = [_labelled(at, **{label: "a"}), _labelled(at, **{label: value}), _labelled(at, **{label: "b"})]
+    with pytest.raises(answer_scan.AnswerBlocked):
+        await checked_chat_stream(chunks, _scanner("SECRET"))
 
 
 @pytest.mark.parametrize("chunk", [

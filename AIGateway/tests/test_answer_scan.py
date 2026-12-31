@@ -1242,6 +1242,40 @@ async def test_fields_beside_the_message_and_the_choices_are_checked():
     assert "grounding" not in checked and checked["kept"] == ["a"]
 
 
+def _quoting(**top):
+    """Two choices, one with text a rule masks. The fields beside them hold what is
+    left of it without the words that make it a match."""
+    fields = {"grounding": [{"segment": {"text": "John Smith was seen"}}]}
+    return _completion(
+        _choice("Patient: John Smith was seen", **fields), _choice("fine", 1, note="John Smith", logprobs={"content": []}),
+        citations=["John Smith"], service_tier="default", **top,
+    )
+
+
+def _patient_scanner(*more):
+    rule = _rule(config={"type": "regex", "pattern": r"Patient: \w+ \w+"})
+    return scanner_for(ORG, ENDPOINT, ([rule, *more], {}))
+
+
+async def test_quotes_of_a_masked_text_go_with_it():
+    completion = _quoting()
+    checked = await _patient_scanner().chat_completion(completion)
+    assert checked == _completion(
+        _choice(f"{MASK} was seen"), _choice("fine", 1, logprobs={"content": []}), service_tier="default",
+    )
+    assert completion == _quoting()
+
+
+@pytest.mark.parametrize("place", ["choice", "top"])
+async def test_a_field_that_would_go_can_still_block(place):
+    completion = _quoting(**({"more": WORD} if place == "top" else {}))
+    if place == "choice":
+        completion["choices"][1]["more"] = WORD
+    with pytest.raises(AnswerBlocked) as refused:
+        await _patient_scanner(_rule("block", id=2)).chat_completion(completion)
+    assert refused.value.detail == REFUSAL
+
+
 async def test_a_match_in_any_choice_blocks_the_completion():
     with pytest.raises(AnswerBlocked) as refused:
         await _scanner("block").chat_completion(_completion(_choice("fine"), _choice(WORD, 1)))
