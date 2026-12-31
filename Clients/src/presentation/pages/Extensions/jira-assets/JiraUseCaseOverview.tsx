@@ -25,6 +25,7 @@ import useFormattedDate from "../../../../application/hooks/useFormattedDate";
 import useTranslation from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
 import { syncStatusLabel } from "./syncStatusLabel";
+import { progressLabel } from "../../../components/Cards/GroupStatsCard";
 import { palette, radiusPx } from "../../../themes/palette";
 import { scoreColor } from "../../../themes/chartTheme";
 
@@ -216,7 +217,7 @@ function GroupStatsCard({
           <Stack key={stat.label} sx={{ gap: "2px" }}>
             <ProgressBar progress={stat.progress} />
             <Typography sx={{ color: palette.text.accent, fontSize: 13 }}>
-              {`${stat.completed} ${stat.label} out of ${stat.total} is completed`}
+              {progressLabel(stat.completed, stat.total, stat.label)}
             </Typography>
           </Stack>
         ))}
