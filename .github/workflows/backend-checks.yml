@@ -253,11 +253,12 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-      # Only the vendor research suites need a real Redis (vendorResearch.enqueue
-      # queues through BullMQ); every other suite mocks it in tests/integration/setup.ts.
+      # Only the vendor research suites (vendorResearch.enqueue) and webhookDelivery in the
+      # regression suites need a real Redis, as they queue through BullMQ; every other suite
+      # mocks it in tests/integration/setup.ts.
       # An empty image starts no service container.
       redis:
-        image: ${{ matrix.suite == 'vendor-research' && 'redis:7' || '' }}
+        image: ${{ contains(fromJSON('["regression-suites", "vendor-research"]'), matrix.suite) && 'redis:7' || '' }}
         ports:
           - 6379:6379
         options: >-
@@ -321,10 +322,14 @@ jobs:
       # from this group was covered; the rest were only run locally). Keep the
       # regex anchored to `tests/integration/(` so tenant-isolation/ subdir
       # files are picked up by the isolation-matrix step, not double-run here.
+      #
+      # webhookDelivery sends through a real queue, so this job has Redis.
       - name: Run database-backed regression suites
         if: matrix.suite == 'regression-suites'
+        env:
+          REDIS_URL: redis://localhost:6379/0
         run: |
-          npm run test:integration -- --testPathPatterns='tests/integration/(login|projects|tasks|vendors|workflow-audit-log|user-deletion-fks|reporting-rls-policies|report-run-visibility|framework-gap-workflow|readinessEvidence|readinessPrivateResults|report-scope-membership|report-scope-authorization|workflow-approval-gate|audit-ledger-retention|file-manager|approval-workflows|rate-limiting/limiter-wiring|governance-os\.cross-tenant|home-queue-sources|modelWriteRules|modelRiskFormula|modelRiskFormula\.migration|useCaseBundledFrameworks|advisorUseCaseWrites|advisorUseCaseScope|advisorNoteTools|aiDetectionScanCancel|framework-text-sync|nist-measure-subcategories|scheduled-report-visibility|policyClauses|policyClauses\.rls|batchedWrites|bulkActions\.batched|ceMarkingLinks|frameworkBuild\.batched|frameworkRiskLinks\.orgScope|frameworkTrees\.batchReads|governanceActivationAssignees|hotlist\.batchReads|insertRows\.chunks|nistRiskLinks|pageLoadReads|shadowAiRuleRecipients|trustCentreVisibility|writePaths\.batched|agentSkills|copilotUsage\.(connection|teams|purposes|approvals|people|findings|saveStep|sync|syncPrivacy|retention|coverage|notifications|findingsList)|mfaReenrolment|rolePermissionGrants|shareLinkPermissions|shadowAiAgentAlertRule|shadowAiAiUsage|shadowAiDemoDataDelete|approvalAccess|aiDetectionScanScope|aiDetectionNotifications|advisorPrivacy|advisorToolPermissions|complianceReferences|organization-deletion|accountAndSsoSettings|modelEvaluations\.tenant|automationSending|sharingAndSearch|changeHistoryGaps|webhookCapture|webhookApprovalCapture)\.test\.ts'
+          npm run test:integration -- --testPathPatterns='tests/integration/(login|projects|tasks|vendors|workflow-audit-log|user-deletion-fks|reporting-rls-policies|report-run-visibility|framework-gap-workflow|readinessEvidence|readinessPrivateResults|report-scope-membership|report-scope-authorization|workflow-approval-gate|audit-ledger-retention|file-manager|approval-workflows|rate-limiting/limiter-wiring|governance-os\.cross-tenant|home-queue-sources|modelWriteRules|modelRiskFormula|modelRiskFormula\.migration|useCaseBundledFrameworks|advisorUseCaseWrites|advisorUseCaseScope|advisorNoteTools|aiDetectionScanCancel|framework-text-sync|nist-measure-subcategories|scheduled-report-visibility|policyClauses|policyClauses\.rls|batchedWrites|bulkActions\.batched|ceMarkingLinks|frameworkBuild\.batched|frameworkRiskLinks\.orgScope|frameworkTrees\.batchReads|governanceActivationAssignees|hotlist\.batchReads|insertRows\.chunks|nistRiskLinks|pageLoadReads|shadowAiRuleRecipients|trustCentreVisibility|writePaths\.batched|agentSkills|copilotUsage\.(connection|teams|purposes|approvals|people|findings|saveStep|sync|syncPrivacy|retention|coverage|notifications|findingsList)|mfaReenrolment|rolePermissionGrants|shareLinkPermissions|shadowAiAgentAlertRule|shadowAiAiUsage|shadowAiDemoDataDelete|approvalAccess|aiDetectionScanScope|aiDetectionNotifications|advisorPrivacy|advisorToolPermissions|complianceReferences|organization-deletion|accountAndSsoSettings|modelEvaluations\.tenant|automationSending|sharingAndSearch|changeHistoryGaps|webhookCapture|webhookApprovalCapture|webhookDeliveryState|webhookDelivery|webhookTurnedOff|webhookRetention)\.test\.ts'
 
       # The risk link suites (tests/integration/riskLinks.*.test.ts) used to run
       # only locally, so when c1047bb7c narrowed recompute to derived related_to

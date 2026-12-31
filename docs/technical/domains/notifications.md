@@ -188,6 +188,16 @@ Nothing is sent when that person made the decision or is no longer a member of t
 
 One message per person and check, dedup by `copilot_usage_findings.notified_at`. Rules in [Extensions](../infrastructure/extensions.md#finding-notifications). Link: `/shadow-ai/copilot?tab=findings`. `metadata`: `{ finding_ids }`.
 
+### Webhook turned off
+
+Sent by `onWebhookTurnedOff` in `services/webhooks/webhookTurnedOff.ts`, through `notifyProactive`, after an outbound webhook was turned off. Type `system`, no entity; the link opens `/settings`.
+
+| Type | Trigger | Delivery | Recipients |
+|------|---------|----------|------------|
+| `system` | Every delivery failed for at least 5 days, or the receiver answered that it is gone | In-app + Email | Org Admins |
+
+It names the webhook and the host of its address, never the full address. See [Webhooks](../infrastructure/webhooks.md#when-an-endpoint-is-turned-off).
+
 ### Shadow AI alerts
 
 Sent by `sendRuleAlert` in `services/shadowAiAlertNotification.service.ts` when a Shadow AI rule fires. Type `shadow_ai_alert`, entity type `shadow_ai_tool`; the link opens `/shadow-ai/rules`.
@@ -274,6 +284,7 @@ const rateLimitConfig = {
 | `POLICY_REVIEW_REMINDER` | Policy review due soon or overdue (daily sweep) |
 | `AI_DETECTION_SCAN_ALERT` | AI Detection scan needs attention, or a scheduled/webhook scan failed |
 | `COPILOT_USAGE_FINDING` | New findings of Copilot usage (`findingNotifications.service.ts`), in the recipient's language |
+| `WEBHOOK_TURNED_OFF` | An outbound webhook was turned off (`webhookTurnedOff.ts`) |
 | `ASSIGNMENT_NOTIFICATION` | "You have been assigned" for a vendor, risk, project, model and so on (`notifyUserAssigned`) |
 
 ### Assignment emails

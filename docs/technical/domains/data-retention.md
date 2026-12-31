@@ -15,6 +15,7 @@ Admins see and set how long each kind of record is kept in **Settings → Data r
 | Evidence files | org default in `file_org_settings`, per-file `retention_policy` | never deleted (archived) |
 | Shadow AI events, daily rollups, alert history | Shadow AI settings | `shadowAiAggregation.service.ts` |
 | Copilot usage findings (the flagged prompts, `copilot_usage_occurrences`; shown only to an organization with a connection row) | `copilot_usage_connections.retention_days` (30 to 365, default 90) | `copilot_usage_retention`, see [below](#copilot-usage) |
+| Webhook events (`webhook_events`) with their deliveries and attempts | not configurable: 30 days | `webhook_retention`, see [below](#webhook-events) |
 | Super admin activity (`super_admin_activity`) | not configurable | never deleted (kept indefinitely), see below |
 | MCP call log (`mcp_call_logs`) | the audit records period (it is in `AUDIT_RECORD_TABLES`) | `data_retention_prune`; rows without an organization (a pure super admin's calls, and super admins' calls to the deployment tools) are deployment-wide and kept, like super admin activity |
 | MCP sign-in (`oauth_clients`, `oauth_authorization_codes`, `oauth_grants`, `oauth_refresh_tokens`) | not configurable: codes a day past expiry, refresh tokens at expiry, connections 30 days after revocation or once no live refresh token is left, clients 30 days old that no connection or code uses | daily job `mcp_oauth_cleanup` at 3:45 (`actions/mcpOAuthCleanup.ts`) |
@@ -51,7 +52,7 @@ Every retention change leaves a ledger entry (`entity_type` `data_retention`, `e
 - Order per org: audit ledger, then each table in `AUDIT_RECORD_TABLES` (`utils/dataRetention.utils.ts`: `event_logs`, the change history tables, `ai_action_audit_log`, `file_access_logs`, `jira_incident_sync_events`, the Jira incidents sync activity, by `created_at`, and `mcp_call_logs`, the MCP call log, by `created_at`) with `WHERE organization_id = :org AND <timestamp> < :cutoff`. Whether each table exists is checked once per run with `auditTableExists` (`deleteAuditRowsBatch` assumes the table exists). A failing table is recorded and the rest continue.
 - Every transaction calls `set_config('app.current_org', :orgId, true)`.
 - If anything was deleted, one ledger entry is appended: "Retention removed N audit records before <date>".
-- Each run writes a row to `data_retention_runs` (`record_type`, `cutoff`, `deleted_count`, `status` of `success`, `capped` or `failed`, `error`); the tab reads it for "Last cleanup". The MRM prune and the Shadow AI cleanup also record runs there. All three go through `safeRecordRetentionRun`, which logs a recording failure and never fails the cleanup.
+- Each run writes a row to `data_retention_runs` (`record_type`, `cutoff`, `deleted_count`, `status` of `success`, `capped` or `failed`, `error`); the tab reads it for "Last cleanup". The MRM prune, the Shadow AI cleanup, the Copilot usage cleanup and the webhook cleanup also record runs there. All of them go through `safeRecordRetentionRun`, which logs a recording failure and never fails the cleanup.
 - After the audit work the job calls the AI Gateway (below).
 - Last, it deletes `data_retention_runs` rows older than 13 months, keeping the latest row per (org, record type) so "Last cleanup" always has a value (`pruneRetentionRunHistory`, batched per org).
 - The MRM prune and the Shadow AI cleanup record a `failed` run when they fail (Shadow AI: per cleanup type whose period is above 0; the other types still run). When the Shadow AI settings cannot be read, a `failed` run with no cutoff is recorded for each of the three Shadow AI types, as the MRM prune does when its settings read fails.
@@ -74,6 +75,14 @@ Findings are never changed or deleted, so they keep their prompt and people coun
 Each batch of 10,000 rows is its own transaction. It locks the connection row first, as a sync's save does, and then reads `retention_days`, so a running save waits for one batch at most and a person who just got an occurrence is not deleted. At most 500 batches per organization per run, all steps together; then the run is `capped` and the next day goes on. The run is recorded as `copilot_usage_occurrences` and counts occurrences only. A failed run stores a fixed sentence, never the database error.
 
 The row is saved through `PUT /api/v1/copilot-usage/settings`. `editable` is true when that route would let the caller in: the extension is available and enabled, and the caller holds `extension.admin`. Otherwise the tab shows "Read-only". When the extension being off is the only reason, the row also carries `readOnlyReason: "extension_off"`, and the tab says that the period can be changed while the extension is on. The tab asks before a shorter period is saved.
+
+## Webhook events
+
+`webhook_retention`, cron `45 4 * * *`, action `services/automations/actions/webhookRetention.ts`. For every organization it deletes the `webhook_events` that happened more than 30 days ago (`occurred_at`). Their deliveries and attempts go with them, whatever the status of the delivery. The period is fixed and the tab has no row for it, as webhooks have no screen yet.
+
+Batches of 10,000 events, each its own transaction, at most 500 per organization per run; then the run is `capped` and the next day goes on. A failed batch, such as a deadlock with a delivery that ends at that moment, is logged and the run goes on. After three failed batches in a row it stops as `failed`. A failed run stores a fixed sentence, never the database error. One organization's failure does not stop the others.
+
+The run is recorded as `webhook_events` and counts events only.
 
 ## Audit ledger pruning and why verification still holds
 

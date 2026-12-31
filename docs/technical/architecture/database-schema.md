@@ -646,7 +646,7 @@ One row per organization and record type per cleanup run; read by the Data reten
 |--------|------|-------|
 | `id` | BIGSERIAL PK | |
 | `organization_id` | INTEGER NOT NULL | FK `organizations(id)` ON DELETE CASCADE |
-| `record_type` | VARCHAR(40) | `audit_records`, `ai_gateway_guardrail_logs`, `ai_gateway_spend_logs`, `ai_gateway_raw_prompts` (Servers migration `20261224175946`), `mrm_metrics`, `shadow_ai_events`, `shadow_ai_daily_rollups`, `shadow_ai_alert_history` |
+| `record_type` | VARCHAR(40) | `audit_records`, `ai_gateway_guardrail_logs`, `ai_gateway_spend_logs`, `ai_gateway_raw_prompts` (Servers migration `20261224175946`), `mrm_metrics`, `shadow_ai_events`, `shadow_ai_daily_rollups`, `shadow_ai_alert_history`, `copilot_usage_occurrences`, `webhook_events` (Servers migration `20261231150000`) |
 | `ran_at` | TIMESTAMPTZ | default `now()` |
 | `cutoff` | TIMESTAMPTZ NULL | |
 | `deleted_count` | INTEGER | default 0 |
@@ -786,9 +786,9 @@ Index `idx_agent_skill_change_history_org_changed (organization_id, changed_at)`
 
 ## Webhook Tables
 
-Outbound webhooks. Events are captured; sending them is not built yet, so nothing writes the other three tables. See [Webhooks](../infrastructure/webhooks.md). All four tables have `organization_id INTEGER NOT NULL` (FK `organizations(id)` ON DELETE CASCADE) and row-level security. Links between them are on (`id`, `organization_id`) with ON DELETE CASCADE, so a row cannot point into another organization. Times are `TIMESTAMP WITH TIME ZONE`. Columns are NOT NULL unless marked NULL.
+Outbound webhooks: the endpoints, the events, one delivery per event and endpoint, and the attempts of each delivery. Nothing creates an endpoint yet, as there is no API or screen for it. The daily job `webhook_retention` deletes events older than 30 days with their deliveries and attempts. See [Webhooks](../infrastructure/webhooks.md). All four tables have `organization_id INTEGER NOT NULL` (FK `organizations(id)` ON DELETE CASCADE) and row-level security. Links between them are on (`id`, `organization_id`) with ON DELETE CASCADE, so a row cannot point into another organization. Times are `TIMESTAMP WITH TIME ZONE`. Columns are NOT NULL unless marked NULL.
 
-Error reasons are `timeout`, `connection`, `dns`, `tls`, `redirect`, `blocked_address` and `http_status`.
+Error reasons are `timeout`, `connection`, `dns`, `tls`, `redirect`, `blocked_address`, `http_status` and `secret_unreadable` (the stored secret or header value cannot be decrypted; Servers migration `20261231120000`).
 
 ### webhook_endpoints
 
@@ -841,6 +841,7 @@ UNIQUE `webhook_events_source_key (organization_id, source_tx, event_type, recor
 | `attempt_count`, `max_attempts` | INTEGER | default 0 / 10 |
 | `next_attempt_at`, `lease_until` | TIMESTAMPTZ NULL | |
 | `lease_token` | UUID NULL | |
+| `resent` | BOOLEAN | default false; true from a request to resend until the next attempt is saved, which is then marked `manual` (Servers migration `20261231120000`). Nothing sets it yet |
 | `created_at` | TIMESTAMPTZ | default `now()` |
 | `finished_at` | TIMESTAMPTZ NULL | |
 
