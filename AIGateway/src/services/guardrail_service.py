@@ -185,9 +185,11 @@ def _scan_pii(
     settings: dict,
     deadline: float | None = None,
     context: list[str] | None = None,
+    hide_text: bool = False,
 ) -> list[Detection]:
     """Run Presidio PII scan. deadline: when it must be done (time.monotonic),
     PII_SCAN_SECONDS from now when not given. context: see analyze_text.
+    hide_text: see detect_text.
 
     An entity the rule's config.entities lists takes its own action ("block"
     or "mask"; anything else falls back to the rule's action). An entity it
@@ -245,7 +247,7 @@ def _scan_pii(
         except PiiTextTooLong as e:
             # Refused whatever pii_on_error says: that setting is for a scanner
             # that fails, and here the caller chose the text.
-            logger.warning(f"PII scan refused: {error_for_log(e, prompts_kept(settings))}")
+            logger.warning(f"PII scan refused: {error_for_log(e, hide_text or prompts_kept(settings))}")
             detections.append(
                 Detection(
                     guardrail_id=rule.get("id"),
@@ -261,7 +263,7 @@ def _scan_pii(
             )
             break
         except Exception as e:
-            logger.error(f"Presidio analysis failed: {error_for_log(e, prompts_kept(settings))}")
+            logger.error(f"Presidio analysis failed: {error_for_log(e, hide_text or prompts_kept(settings))}")
             if settings.get("pii_on_error", "block") == "block":
                 detections.append(
                     Detection(
@@ -307,8 +309,10 @@ def _scan_content_filter(
     guardrail_rules: list[dict],
     settings: dict,
     strict: bool = False,
+    hide_text: bool = False,
 ) -> list[Detection]:
-    """Run content filter (keywords + regex) scan."""
+    """Run content filter (keywords + regex) scan. hide_text: see detect_text."""
+    hide_text = hide_text or prompts_kept(settings)
     detections = []
     deadline = time.monotonic() + REGEX_SCAN_SECONDS  # for all rules together
     for rule in guardrail_rules:
@@ -343,7 +347,7 @@ def _scan_content_filter(
                 continue
 
             matches = _run_regex_safe(
-                compiled, text, strict=strict, deadline=deadline, hide_text=prompts_kept(settings),
+                compiled, text, strict=strict, deadline=deadline, hide_text=hide_text,
             )
             for m in matches:
                 detections.append(
@@ -378,7 +382,7 @@ def _scan_content_filter(
             break
 
         except Exception as e:
-            logger.warning(f"Content filter rule '{rule_name}' failed: {error_for_log(e, prompts_kept(settings))}")
+            logger.warning(f"Content filter rule '{rule_name}' failed: {error_for_log(e, hide_text)}")
             if settings.get("content_filter_on_error", "allow") == "block":
                 detections.append(
                     Detection(
@@ -463,9 +467,12 @@ def detect_text(
     strict: bool = False,
     pii_deadline: float | None = None,
     pii_context: list[str] | None = None,
+    hide_text: bool = False,
 ) -> list[Detection]:
     """Every PII and content filter detection in text, block and mask alike.
     pii_context: words that count as if they stood next to every match.
+    hide_text: an error is logged by its type, as its text can quote the text;
+    that is so anyway for an organization with prompts_kept.
 
     strict: scan the whole text (regexes too; the caller bounds its length)
     and raise GuardrailScanError when any rule could not be checked (Presidio
@@ -479,10 +486,10 @@ def detect_text(
     detections: list[Detection] = []
     pii_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "pii"]
     if pii_rules:
-        detections.extend(_scan_pii(text, pii_rules, settings, pii_deadline, pii_context))
+        detections.extend(_scan_pii(text, pii_rules, settings, pii_deadline, pii_context, hide_text))
     cf_rules = [r for r in guardrail_rules if r.get("guardrail_type") == "content_filter"]
     if cf_rules:
-        detections.extend(_scan_content_filter(text, cf_rules, settings, strict=strict))
+        detections.extend(_scan_content_filter(text, cf_rules, settings, strict=strict, hide_text=hide_text))
     if strict:
         failed = next((d for d in detections if d.error), None)
         if failed is not None:
@@ -592,7 +599,7 @@ def _detect_in_values(
     return found
 
 
-def _block_reason(d: Detection) -> str:
+def block_reason(d: Detection) -> str:
     if d.too_long and d.guardrail_type == "pii":
         return "pii: text too long to check"
     return f"{d.guardrail_type}: {d.entity_type} detected"
@@ -665,6 +672,8 @@ def scan_text(
     guardrail_rules: list[dict],
     settings: dict,
     within: list[tuple[int, int]] | None = None,
+    pii_context: list[str] | None = None,
+    hide_text: bool = False,
 ) -> ScanResult:
     """
     Main entry point. Scans text against all active guardrail rules.
@@ -675,6 +684,7 @@ def scan_text(
         settings: Org guardrail settings dict
         within: when given, the (start, end) spans of values filled into a trusted
             text; only what the values cause counts (_detect_in_values).
+        pii_context, hide_text: see detect_text. Not used with within.
 
     Returns:
         ScanResult with blocked status, detections, and optionally masked text
@@ -685,7 +695,9 @@ def scan_text(
         return ScanResult()
 
     if within is None:
-        all_detections = detect_text(text, guardrail_rules, settings)
+        all_detections = detect_text(
+            text, guardrail_rules, settings, pii_context=pii_context, hide_text=hide_text,
+        )
     else:
         all_detections = _detect_in_values(text, within, guardrail_rules, settings)
 
@@ -695,7 +707,7 @@ def scan_text(
         first_block = block_detections[0]
         return ScanResult(
             blocked=True,
-            block_reason=_block_reason(first_block),
+            block_reason=block_reason(first_block),
             detections=all_detections,
             execution_time_ms=int((time.time() - start_time) * 1000),
         )

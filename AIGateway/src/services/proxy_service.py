@@ -637,6 +637,21 @@ def rules_for(rules: list[dict], direction: str) -> list[dict]:
     return [r for r in rules if (r.get("scope") or "input") in (direction, "both")]
 
 
+async def scan_with(
+    text: str, rules: list[dict], settings: dict, direction: str = "input", **options,
+) -> ScanResult:
+    """Scan one text with the given rules, all of them: choose them with
+    rules_for first. options go to scan_text_async."""
+    guardrail_rules = [
+        {"guardrail_type": r["guardrail_type"], "config": r["config"],
+         "action": r["action"], "is_active": True, "id": r["id"], "name": r["name"]}
+        for r in rules
+    ]
+    if direction == "output":
+        options["hide_text"] = True  # no log line may quote an answer
+    return await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=settings, **options)
+
+
 async def scan_and_log(
     organization_id: int,
     endpoint_id: int,
@@ -646,16 +661,17 @@ async def scan_and_log(
     direction: str = "input",
     **options,
 ) -> ScanResult:
-    """Scan one text with the given rules and log each detection with its
-    direction. A block is in the result, not raised.
+    """scan_with, and log each detection with its direction. A block is in the
+    result, not raised."""
+    result = await scan_with(text, rules, settings, direction, **options)
+    await log_detections(organization_id, endpoint_id, result, settings, direction)
+    return result
 
-    Every rule given is used: choose them with rules_for first. options go to
-    scan_text_async."""
-    guardrail_rules = [
-        {"guardrail_type": r["guardrail_type"], "config": r["config"],
-         "action": r["action"], "is_active": True, "id": r["id"], "name": r["name"]}
-        for r in rules
-    ]
+
+async def log_detections(
+    organization_id: int, endpoint_id: int, result: ScanResult, settings: dict, direction: str,
+) -> None:
+    """Store each detection of a scan in the guardrail log."""
     prompt_kept = prompts_kept(settings)
 
     def logged_match(detection) -> str:
@@ -664,11 +680,6 @@ async def scan_and_log(
         if prompt_kept and not getattr(detection, "error", False):
             return replacement_for(detection.guardrail_type, detection.entity_type, settings)
         return getattr(detection, "matched_text", "")
-
-    # No log line may quote an answer: for one, the scan logs its errors without
-    # their text, as it does for an organization with the restricted store on.
-    scan_settings = {**settings, "store_raw_prompts": True} if direction == "output" else settings
-    result = await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=scan_settings, **options)
 
     for detection in (result.detections or []):
         await _log_guardrail_detection(
@@ -683,7 +694,6 @@ async def scan_and_log(
             prompt_kept=prompt_kept,
             direction=direction,
         )
-    return result
 
 
 async def run_guardrails(

@@ -379,3 +379,340 @@ async def test_an_answer_too_long_to_check_is_refused_whatever_the_setting(monke
     with pytest.raises(AnswerBlocked) as refused:
         await scanner_for(ORG, ENDPOINT, ([PII_RULE], {"pii_on_error": "allow"})).text("hello")
     assert refused.value.detail == "Response blocked by guardrail: pii: text too long to check"
+
+
+# ─── The shipped rules on tool calls, with the real engine ───────────────────
+
+
+# As the guardrails page creates them (Guardrails/index.tsx, pii-ssn and pii-phone).
+SSN_RULE = _rule("block", guardrail_type="pii", name="US Social Security numbers", config={
+    "entities": {"US_SSN": "block"}, "score_thresholds": {"ALL": 0.8}, "language": "en"})
+PHONE_RULE = _rule("mask", guardrail_type="pii", name="Phone numbers", config={
+    "entities": {"PHONE_NUMBER": "mask"}, "score_thresholds": {"ALL": 0.7}, "language": "en"})
+SSN, PHONE = "536-22-1234", "416-555-1234"
+
+
+@pytest.fixture(scope="module")
+def engine():
+    if not presidio_engine.is_available() or presidio_engine._missing_spacy_models():
+        pytest.skip("Presidio or its spaCy model is not installed")
+    presidio_engine.warm_up()
+
+
+@pytest.mark.parametrize("arguments", [
+    {"ssn": SSN}, {"customer": {"ssn": [SSN]}}, {"ssn": {"value": SSN}}, {"a": [{"b": 1}], "rows": [{"SSN": SSN}]},
+])
+@pytest.mark.parametrize("read", [False, True])
+async def test_the_field_name_counts_for_a_number_in_arguments(engine, arguments, read):
+    scanner = scanner_for(ORG, ENDPOINT, ([SSN_RULE], {}))
+    with pytest.raises(AnswerBlocked) as refused:
+        if read:
+            await scanner.message_blocks([{"type": "tool_use", "id": "t", "name": "f", "input": arguments}])
+        else:
+            await scanner.arguments(json.dumps(arguments))
+    assert refused.value.detail == "Response blocked by guardrail: pii: US_SSN detected"
+
+
+async def test_only_the_names_around_a_value_count(engine):
+    scanner = scanner_for(ORG, ENDPOINT, ([PHONE_RULE], {}))
+    raw = '{"phone": ["%s", {"x": "%s"}], "order": "%s", "list": [{"phone": "1"}, "%s"]}' % ((PHONE,) * 4)
+    masked = {"phone": ["<PHONE_NUMBER>", {"x": "<PHONE_NUMBER>"}], "order": PHONE, "list": [{"phone": "1"}, PHONE]}
+    assert json.loads(await scanner.arguments(raw)) == masked
+    [block] = await scanner.message_blocks([{"type": "tool_use", "input": json.loads(raw)}])
+    assert block["input"] == masked
+
+
+# ─── Arguments that are not JSON ─────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("raw", [
+    r'{"a": "x \u0053ECRETWORD", "b": "cut',
+    r'{"a": "clean", "b": "\u0053ECRETWORD',  # the last string never ends
+    r'{"a": "SECRETWORD", "b": "\u0053ECRETWORD',  # one is seen, one is not
+    r'{"a": "x \u0053ECRETWORD \u00',
+])
+@pytest.mark.parametrize("action", ["mask", "block"])
+async def test_a_match_behind_escapes_refuses_arguments_cut_off(logged, raw, action):
+    with pytest.raises(AnswerBlocked) as refused:
+        await _scanner(action).arguments(raw)
+    assert refused.value.detail == REFUSAL
+    assert logged[-1]["action_taken"] == "blocked"
+
+
+async def test_what_is_seen_in_the_raw_text_is_masked_once(logged):
+    raw = r'{"a": "one\nSECRETWORD\ttwo \"x\"", "b": "cut \u00'
+    rule = _rule(config={"type": "regex", "pattern": WORD})
+    assert await scanner_for(ORG, ENDPOINT, ([rule], {})).arguments(raw) == raw.replace(WORD, MASK)
+    assert len(logged) == 1
+
+
+@pytest.mark.parametrize("raw", [r'{"a": "clean\n\u00e9", "b": "cut \u00', '{"a": "\\', r'{"a": "\ud83d'])
+async def test_clean_arguments_cut_off_in_an_escape_pass(logged, raw):
+    assert await _scanner("block").arguments(raw) is raw
+    assert logged == []
+
+
+async def test_the_field_name_counts_behind_escapes(engine):
+    raw = r'{"ssn": "\u0035\u0033\u0036-22-1234", "b": "cut'
+    with pytest.raises(AnswerBlocked):
+        await scanner_for(ORG, ENDPOINT, ([SSN_RULE], {})).arguments(raw)
+
+
+# ─── Reasoning, all or nothing ───────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("field, clean, emptied", [
+    ("reasoning_items", [{"id": "r", "summary": ["ok", WORD]}], [{"id": "r", "summary": ["", ""]}]),
+    ("reasoning_details", [{"type": "reasoning.text", "text": WORD}], [{"type": "reasoning.text", "text": ""}]),
+])
+async def test_strings_in_a_list_of_reasoning_are_checked(field, clean, emptied):
+    assert await _scanner().chat_message({field: clean}) == {field: emptied}
+    with pytest.raises(AnswerBlocked):
+        await _scanner("block").chat_message({field: clean})
+    message = {field: [{"id": "r", "summary": ["ok"]}]}
+    assert await _scanner("block").chat_message(message) is message
+
+
+async def test_one_match_empties_all_reasoning_of_a_message():
+    thinking = [{"type": "thinking", "thinking": "first", "signature": "s1"},
+                {"type": "thinking", "thinking": WORD, "signature": "s2"}]
+    emptied = [{**block, "thinking": ""} for block in thinking]
+    out = await _scanner().chat_message({
+        "content": [{"type": "thinking", "thinking": [{"type": "text", "text": "clean"}]}, {"type": "text", "text": "hi"}],
+        "reasoning_content": f"first{WORD}", "thinking_blocks": thinking,
+        "provider_specific_fields": {"reasoning": "first", "thinking": "first", "reasoning_text": "first"},
+    })
+    assert out == {
+        "content": [{"type": "thinking", "thinking": [{"type": "text", "text": ""}]}, {"type": "text", "text": "hi"}],
+        "reasoning_content": "", "thinking_blocks": emptied,
+        "provider_specific_fields": {"reasoning": "", "thinking": "", "reasoning_text": ""},
+    }
+    text = {"type": "text", "text": "hi"}
+    assert await _scanner().message_blocks([*thinking, text]) == [*emptied, text]
+
+
+# ─── Audio ───────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("action", ["mask", "block"])
+async def test_a_match_in_a_transcript_refuses_the_answer(logged, action):
+    audio = {"id": "a", "data": "UklGRg==", "transcript": f"it is {WORD}", "expires_at": 1}
+    with pytest.raises(AnswerBlocked) as refused:
+        await _scanner(action).chat_message({"content": None, "audio": audio})
+    assert refused.value.detail == REFUSAL
+    assert [(row["action_taken"], row["direction"]) for row in logged] == [("blocked", "output")]
+
+
+async def test_a_clean_transcript_passes_and_the_sound_is_not_checked(logged):
+    message = {"content": None, "audio": {"id": "a", "data": WORD, "transcript": "hello", "expires_at": 1}}
+    assert await _scanner("block").chat_message(message) is message
+    assert logged == []
+
+
+# ─── Citations ───────────────────────────────────────────────────────────────
+
+
+def _cited(text, *citations):
+    return [{"type": "text", "text": text, "citations": list(citations)}]
+
+
+GOOD = {"type": "char_location", "cited_text": "a source", "document_title": "Report", "start_char_index": 0}
+
+
+@pytest.mark.parametrize("field", ["cited_text", "document_title", "url"])
+async def test_a_citation_with_a_match_is_removed(field):
+    bad = {**GOOD, field: f"x {WORD}"}
+    assert await _scanner().message_blocks(_cited("hi", GOOD, bad)) == _cited("hi", GOOD)
+    with pytest.raises(AnswerBlocked):
+        await _scanner("block").message_blocks(_cited("hi", GOOD, bad))
+
+
+async def test_the_citations_of_a_changed_text_are_removed():
+    blocks = _cited(WORD, GOOD) + _cited("hi", GOOD)
+    assert await _scanner().message_blocks(blocks) == _cited(MASK) + _cited("hi", GOOD)
+
+
+async def test_clean_citations_are_the_same_object():
+    for blocks in (_cited("hi", GOOD), [{"type": "text", "text": "hi", "citations": None}]):
+        assert await _scanner("block").message_blocks(blocks) is blocks
+
+
+ANNOTATION = {"type": "url_citation", "url_citation": {"title": "Report", "url": "https://example.com", "start_index": 0}}
+SOURCES = {
+    "citations": [[{**GOOD, "supported_text": "hi"}], ["https://example.com"]],
+    "citationsContent": [{"content": [{"text": "hi"}], "citations": [{"title": "Report", "source": "x"}]}],
+}
+
+
+async def test_annotations_and_provider_citations():
+    clean = {"content": "hi", "annotations": [ANNOTATION], "provider_specific_fields": SOURCES}
+    assert await _scanner("block").chat_message(clean) is clean
+
+    # The text changed: none of them stays.
+    out = await _scanner().chat_message({**clean, "content": WORD})
+    assert out == {"content": MASK, "annotations": [],
+                   "provider_specific_fields": {"citations": [], "citationsContent": []}}
+
+    # One of them has a match: that one goes.
+    bad = {"type": "url_citation", "url_citation": {"title": WORD, "url": "https://example.com"}}
+    message = {"content": "hi", "annotations": [ANNOTATION, bad], "provider_specific_fields": {
+        "citations": [[GOOD, {**GOOD, "cited_text": WORD}], [f"https://example.com/{WORD}"]],
+        "citationsContent": [*SOURCES["citationsContent"], {"content": [{"text": WORD}], "citations": []}],
+    }}
+    assert await _scanner().chat_message(message) == {
+        "content": "hi", "annotations": [ANNOTATION],
+        "provider_specific_fields": {"citations": [[GOOD], []], "citationsContent": SOURCES["citationsContent"]},
+    }
+    with pytest.raises(AnswerBlocked):
+        await _scanner("block").chat_message(message)
+
+
+# ─── Results of tools the provider ran, and other blocks ─────────────────────
+
+
+BLOCKS = {
+    "code output": lambda word: {
+        "type": "bash_code_execution_tool_result", "tool_use_id": WORD,
+        "content": {"type": "bash_code_execution_result", "stdout": word, "stderr": f"e {word}", "return_code": 0}},
+    "lines of a file": lambda word: {
+        "type": "text_editor_code_execution_tool_result", "tool_use_id": "t",
+        "content": {"type": "text_editor_code_execution_str_replace_result", "lines": ["-a", word]}},
+    "text of a tool": lambda word: {
+        "type": "mcp_tool_result", "tool_use_id": "t", "is_error": False, "content": [{"type": "text", "text": word}]},
+    "a plain string": lambda word: {"type": "mcp_tool_result", "tool_use_id": "t", "content": word},
+    "a fetched page": lambda word: {
+        "type": "web_fetch_tool_result", "tool_use_id": "t", "content": {"type": "web_fetch_result", "content": {
+            "type": "document", "source": {"type": "text", "media_type": "text/plain", "data": word}}}},
+    "a summary": lambda word: {"type": "compaction", "content": word, "encrypted_content": WORD},
+    "a type of tomorrow": lambda word: {"type": "new_block", "words": [word], "signature": WORD},
+}
+
+
+@pytest.mark.parametrize("name", BLOCKS)
+async def test_other_blocks_are_checked_like_text(name):
+    block = BLOCKS[name]
+    assert await _scanner().message_blocks([block(WORD)]) == [block(MASK)]
+    with pytest.raises(AnswerBlocked):
+        await _scanner("block").message_blocks([block(WORD)])
+    clean = [block("fine")]
+    assert await _scanner("block").message_blocks(clean) is clean
+
+
+async def test_web_search_results_and_files_are_not_checked():
+    blocks = [
+        {"type": "web_search_tool_result", "tool_use_id": "t", "content": [
+            {"type": "web_search_result", "title": WORD, "url": "https://example.com", "encrypted_content": "x"}]},
+        {"type": "web_fetch_tool_result", "tool_use_id": "t", "content": {"type": "web_fetch_result", "content": {
+            "type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": WORD}}}},
+    ]
+    assert await _scanner("block").message_blocks(blocks) is blocks
+    message = {"content": "hi", "provider_specific_fields": {"web_search_results": blocks}}
+    assert await _scanner("block").chat_message(message) is message
+
+
+def _code(word):
+    return [{"type": "code_interpreter_call", "id": "c", "code": f"print('{word}')", "container_id": WORD,
+             "status": "completed", "outputs": [{"type": "logs", "logs": word}]}]
+
+
+# Each field as LiteLLM gives it, with a word; the word is masked in its place.
+PROVIDER_FIELDS = {
+    "code_interpreter_results": _code,
+    "tool_results": lambda word: [BLOCKS["code output"](word), BLOCKS["lines of a file"](word)],
+    "compaction_blocks": lambda word: [{"type": "compaction", "content": word}],
+    "server_tool_calls": lambda word: [_call('{"command": "%s"}' % word)],
+    "web_search_calls": lambda word: [{"type": "web_search_call", "id": "w", "status": "completed", "action": {
+        "type": "search", "query": word, "queries": [word], "sources": [{"type": "url", "url": WORD}]}}],
+}
+
+
+@pytest.mark.parametrize("field", PROVIDER_FIELDS)
+async def test_provider_fields_are_checked_by_kind(field):
+    value = PROVIDER_FIELDS[field]
+    assert await _scanner().chat_message({"provider_specific_fields": {field: value(WORD)}}) == {
+        "provider_specific_fields": {field: value(MASK)}}
+    with pytest.raises(AnswerBlocked):
+        await _scanner("block").chat_message({"provider_specific_fields": {field: value(WORD)}})
+    clean = {"provider_specific_fields": {field: value("fine")}}
+    assert await _scanner("block").chat_message(clean) is clean
+
+
+async def test_an_unknown_field_with_a_match_is_dropped():
+    fields = {"notes": {"a": [WORD]}, "stop_details": {"explanation": "fine", "n": 1}, "signature": WORD}
+    kept = {"stop_details": fields["stop_details"], "signature": WORD}
+    assert await _scanner().chat_message({"provider_specific_fields": fields}) == {"provider_specific_fields": kept}
+    assert await _scanner().chat_message({"content": "hi", "notes": WORD}) == {"content": "hi"}
+    with pytest.raises(AnswerBlocked):
+        await _scanner("block").chat_message({"provider_specific_fields": fields})
+    message = {"provider_specific_fields": kept}
+    assert await _scanner("block").chat_message(message) is message
+
+
+# ─── Shapes the scanner does not know ────────────────────────────────────────
+
+
+class Model:
+    """An object with the text in an attribute, as a provider library returns it."""
+
+    text = content = arguments = WORD
+
+
+@pytest.mark.parametrize("message", [
+    Model(), None, [], "text",
+    {"content": Model()}, {"content": {"text": "hi"}}, {"content": [Model()]}, {"content": ["hi"]},
+    {"content": [{"type": "text", "text": Model()}]}, {"refusal": Model()}, {"audio": Model()},
+    {"audio": {"transcript": Model()}}, {"tool_calls": Model()}, {"tool_calls": [Model()]},
+    {"tool_calls": [{"function": Model()}]}, {"tool_calls": [{"function": {"arguments": Model()}}]},
+    {"tool_calls": [{"custom": {"input": Model()}}]}, {"function_call": Model()}, {"reasoning_content": Model()},
+    {"thinking_blocks": [Model()]}, {"annotations": Model()}, {"annotations": [Model()]},
+    {"provider_specific_fields": Model()}, {"provider_specific_fields": {"notes": Model()}},
+    {"provider_specific_fields": {"tool_results": Model()}},
+], ids=str)
+async def test_a_chat_message_of_another_shape_is_refused(message):
+    with pytest.raises(AnswerBlocked) as refused:
+        await _scanner().chat_message(message)
+    assert answer_scan.NOT_CHECKED in refused.value.detail
+
+
+@pytest.mark.parametrize("blocks", [
+    Model(), None, {}, "text", [Model()], [None], ["hi"], [{"type": "text", "text": Model()}],
+    [{"type": "text", "text": "hi", "citations": Model()}], [{"type": "tool_use", "input": Model()}],
+    [{"type": "thinking", "thinking": Model()}], [{"type": "new", "content": Model()}],
+])
+async def test_blocks_of_another_shape_are_refused(blocks):
+    with pytest.raises(AnswerBlocked) as refused:
+        await _scanner().message_blocks(blocks)
+    assert answer_scan.NOT_CHECKED in refused.value.detail
+
+
+@pytest.mark.parametrize("call", ["text", "arguments", "reasoning"])
+@pytest.mark.parametrize("value", [None, 5, Model()])
+async def test_a_part_that_is_no_string_is_refused(call, value):
+    with pytest.raises(AnswerBlocked):
+        await getattr(_scanner(), call)(value)
+
+
+async def test_an_error_is_hidden_without_changing_the_settings(monkeypatch):
+    given = {}
+
+    async def scan(**kwargs):
+        given.update(kwargs)
+        return proxy_service.ScanResult()
+
+    monkeypatch.setattr(proxy_service, "scan_text_async", scan)
+    settings = {"pii_on_error": "allow"}
+    await scanner_for(ORG, ENDPOINT, ([_rule()], settings)).text("hi")
+    assert given["settings"] == settings and given["hide_text"] is True
+    given.clear()
+    await proxy_service.run_guardrails(
+        ORG, [{"role": "user", "content": "hi"}], ENDPOINT, config=([_rule(scope="input")], settings))
+    assert set(given) == {"text", "guardrail_rules", "settings"}  # a prompt as before
+
+
+async def test_arguments_deeper_than_the_limit_are_refused():
+    def nested(depth):
+        return '{"a":' * depth + '"x"' + "}" * depth
+
+    assert await _scanner().arguments(nested(answer_scan._MAX_DEPTH - 1)) == nested(answer_scan._MAX_DEPTH - 1)
+    with pytest.raises(AnswerBlocked):
+        await _scanner().arguments(nested(answer_scan._MAX_DEPTH))

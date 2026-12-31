@@ -942,8 +942,8 @@ def test_a_backspace_in_json_does_not_hide_a_match(jane, text, escape):
 def test_an_invisible_character_in_a_name_changes_nothing(without_model, hidden):
     assert json.loads(_redact((f"Fal{hidden}con", f"a{hidden}"), [RULE])) == ["[REDACTED]", "a"]
     assert _redact("two words", context=(f"pass{hidden}word",)) == "[redacted]"
-    assert "password" in lr._field_name(f"pass{hidden * 300}word")
-    assert lr._field_name(hidden) == ()
+    assert "password" in lr.field_name(f"pass{hidden * 300}word")
+    assert lr.field_name(hidden) == ()
 
 
 def test_a_rule_that_holds_an_invisible_character_still_finds_its_word(without_model):
@@ -1011,7 +1011,7 @@ def test_an_own_rule_with_an_invisible_character_matches_the_text_as_sent(withou
 @pytest.mark.parametrize("name", ["pass\u200bword", "db\u200bpassword", "x\u200bsecret"])
 def test_a_field_name_counts_in_either_reading(without_model, name):
     assert _redact("two words", context=(name,)) == "[redacted]"
-    assert _redact("two words", context=lr._field_name(name)) == "[redacted]"
+    assert _redact("two words", context=lr.field_name(name)) == "[redacted]"
     clean = name.replace("\u200b", "")
     assert _redact(json.dumps({name: "two words"}, ensure_ascii=False)) == json.dumps({clean: "[redacted]"})
     assert json.loads(_redact(json.dumps({name: "two words"}))) == {name: "[redacted]"}

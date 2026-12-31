@@ -3,7 +3,8 @@ Where each character of a text came from, so that what is found in a text with i
 escapes undone, or inside a JSON string, is replaced in the text as it was sent.
 Everything else comes back character for character, and JSON stays JSON.
 
-Used by the log redaction. Nothing here decides what personal data is.
+Used by the log redaction and the scan of answers. Nothing here decides what
+personal data is.
 """
 
 import json
@@ -66,6 +67,17 @@ def spaced(text: str) -> str:
 def both_readings(name: str) -> tuple[str, ...]:
     """A name as it was sent, and without the characters nobody sees."""
     return tuple(dict.fromkeys((name, visible(name))))
+
+
+def field_name(key: Any) -> tuple[str, ...]:
+    """The name of a field, cut when it is long. With characters nobody sees in it
+    also without them, as either can be the one that says what the value is."""
+    if not isinstance(key, str) or not visible(key):
+        return ()
+    return tuple(
+        name if len(name) <= 2 * CONTEXT_CHARS else f"{name[:CONTEXT_CHARS]} {name[-CONTEXT_CHARS:]}"
+        for name in both_readings(key)
+    )
 
 
 def _from_pair(high: str, low: str) -> str:
@@ -345,7 +357,7 @@ _ESCAPE = re.compile(
 _ESCAPED = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
 
 
-def _unescape(match: re.Match) -> str:
+def unescape(match: re.Match) -> str:
     high, low, code, letter = match.groups()
     if high:
         return _from_pair(high, low)
@@ -357,12 +369,12 @@ def _unescape(match: re.Match) -> str:
 
 
 def _unescape_visible(match: re.Match) -> str:
-    return _unescape(match) if match[4] else visible(_unescape(match))
+    return unescape(match) if match[4] else visible(unescape(match))
 
 
 def _unescape_visible_json(match: re.Match) -> str:
     """In JSON, where \\b and \\f are characters nobody sees as well."""
-    return visible(_unescape(match))
+    return visible(unescape(match))
 
 
 def _escapes(text: str, placeholders: Optional[re.Pattern]) -> list[re.Match]:
@@ -497,7 +509,7 @@ class Json:
             return [text]
         sent = self._as_sent.cut(*self._as_sent.find(box.start, box.end))
         for _ in range(depth + 1):
-            sent = sent.unescaped(read=_unescape) or sent
+            sent = sent.unescaped(read=unescape) or sent
         return [text] if sent.text == text else [text, sent.text]
 
     def _read_string(self, reading: Reading, token: re.Match, depth: int, named: Named) -> None:
@@ -548,7 +560,7 @@ class Masked:
         return True
 
     def unescape(self) -> bool:
-        reading = self.reading.unescaped(self._placeholders, _unescape if self._with_hidden else None)
+        reading = self.reading.unescaped(self._placeholders, unescape if self._with_hidden else None)
         if reading is None:
             return False
         self.reading = reading
