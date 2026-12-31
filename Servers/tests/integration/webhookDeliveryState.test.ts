@@ -12,6 +12,7 @@ import { isRlsEnforcementEnabled } from "../../middleware/rls.middleware";
 import type { SendResult } from "../../services/webhooks/sendWebhook";
 import { newWebhookEventId } from "../../services/webhooks/webhookEvents";
 import { asyncLocalStorage } from "../../utils/context/context";
+import logger from "../../utils/logger/fileLogger";
 import {
   claimWebhookDelivery,
   ClaimedDelivery,
@@ -24,7 +25,7 @@ import {
 } from "../../utils/webhookDelivery.utils";
 import { cleanupDatabase, createTestOrganization } from "./helpers";
 
-const migration = require("../../database/migrations/20261231120000-webhook-secret-unreadable-reason");
+const migration = require("../../database/migrations/20261231120000-webhook-error-reason-and-resend-marker");
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -232,14 +233,19 @@ async function untilBlocked(): Promise<void> {
         WHERE datname = current_database() AND wait_event_type = 'Lock'`,
     );
     if (waiting > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
   }
   throw new Error("Nothing waited for a lock");
 }
 
-/** Runs `work` while a transaction that ran `hold` is open, then commits that. */
+/**
+ * Runs `work` while a transaction that ran `hold` is open. Commits that once
+ * `work` waits for it and `beforeRelease` is done.
+ */
 async function whileHolding<T>(
   hold: (transaction: Transaction) => Promise<unknown>,
   work: () => Promise<T>,
+  beforeRelease?: () => Promise<unknown>,
 ): Promise<T> {
   const transaction = await sequelize.transaction();
   let running: Promise<T>;
@@ -249,6 +255,7 @@ async function whileHolding<T>(
     // Awaited below; a rejection meanwhile must not end the process.
     running.catch(() => undefined);
     await untilBlocked();
+    await beforeRelease?.();
   } catch (error) {
     await transaction.rollback();
     throw error;
@@ -447,6 +454,15 @@ describe("claim", () => {
     expect([(await claimed()).id, (await claimed()).id]).toEqual([earlier, later]);
   });
 
+  it("takes a due webhook.test before older deliveries of its endpoint", async () => {
+    const endpointId = await addEndpoint();
+    const older = await addDelivery(endpointId, { dueIn: -HOUR });
+    const test = await addDelivery(endpointId, { type: "webhook.test" });
+    await addDelivery(endpointId, { type: "webhook.test", dueIn: HOUR });
+    expect([(await claimed()).id, (await claimed()).id]).toEqual([test, older]);
+    expect(await claim()).toBeNull();
+  });
+
   it.each([
     ["not due yet", { dueIn: MINUTE }],
     ["leased", { leaseFor: MINUTE }],
@@ -560,6 +576,25 @@ describe("claim", () => {
       );
     }, claim);
     expect(result?.endpointId).toBe(other);
+  });
+
+  it("starts the lease after waiting for the endpoint", async () => {
+    const endpointId = await addEndpoint();
+    const id = await addDelivery(endpointId);
+    let releasedAt = new Date(NaN);
+    await whileHolding(
+      (transaction) =>
+        sequelize.query(
+          `SELECT 1 FROM webhook_endpoints WHERE id = :endpointId FOR NO KEY UPDATE`,
+          { replacements: { endpointId }, transaction },
+        ),
+      claim,
+      async () => {
+        [{ releasedAt }] = await rows(`SELECT clock_timestamp() AS "releasedAt"`);
+      },
+    );
+    const { lease_until } = await delivery(id);
+    expect(lease_until.getTime() - MINUTE).toBeGreaterThanOrEqual(releasedAt.getTime());
   });
 
   it("reads the endpoint again after waiting for it", async () => {
@@ -751,21 +786,46 @@ describe("finish", () => {
       expect(await manualFlags(id)).toEqual([true]);
     });
 
+    /** What a resend does. */
+    const resend = (id: number) =>
+      sequelize.query(
+        `UPDATE webhook_deliveries SET status = 'pending', attempt_count = 0, resent = true,
+                next_attempt_at = now(), finished_at = NULL WHERE id = :id`,
+        { replacements: { id } },
+      );
+
     it("for the first attempt after a resend, not for its retries", async () => {
       const id = await addDelivery(await addEndpoint(), { max: 2 });
       await finish(await claimed(), failure());
       await makeDue(id);
       await finish(await claimed(), failure());
-      // What a resend does.
-      await sequelize.query(
-        `UPDATE webhook_deliveries SET status = 'pending', attempt_count = 0,
-                next_attempt_at = now(), finished_at = NULL WHERE id = :id`,
-        { replacements: { id } },
-      );
+      await resend(id);
       await finish(await claimed(), failure());
       await makeDue(id);
       await finish(await claimed(), success());
       expect(await manualFlags(id)).toEqual([false, false, true, false]);
+    });
+
+    it("for the resend of a delivery that was cancelled before any attempt", async () => {
+      const id = await addDelivery(await addEndpoint(), { status: "cancelled", dueIn: null });
+      await resend(id);
+      await finish(await claimed(), failure());
+      await makeDue(id);
+      await finish(await claimed(), success());
+      expect(await manualFlags(id)).toEqual([true, false]);
+    });
+
+    it("for the next attempt when the worker stopped during a resend", async () => {
+      const id = await addDelivery(await addEndpoint(), { status: "failed", dueIn: null });
+      await resend(id);
+      await claimed();
+      await expireLease(id);
+      const second = await claimed();
+      expect(second.attemptCount).toBe(2);
+      await finish(second, failure());
+      await makeDue(id);
+      await finish(await claimed(), success());
+      expect(await manualFlags(id)).toEqual([true, false]);
     });
   });
 
@@ -935,6 +995,36 @@ describe("failing exhausted deliveries", () => {
     expect(await failExhausted()).toEqual([]);
   });
 
+  it("still reports the others when one endpoint cannot be handled", async () => {
+    const endpoints: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const endpointId = await addEndpoint({ failingFor: 9 * DAY });
+      await addDelivery(endpointId, { attempts: 10, leaseFor: -SECOND });
+      endpoints.push(endpointId);
+    }
+    const [first, broken, last] = endpoints;
+    const logged = jest.spyOn(logger, "error").mockImplementation(() => logger);
+    const original = sequelize.query;
+    (sequelize as any).query = async (sql: string, options: any) => {
+      if (options?.replacements?.endpointId === broken) throw new Error("connection lost");
+      return (original as any).call(sequelize, sql, options);
+    };
+    try {
+      const reports = await failExhausted();
+      expect(reports.map(({ endpointId }) => endpointId).sort((a, b) => a - b)).toEqual([
+        first,
+        last,
+      ]);
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(logged.mock.calls[0][0]).toContain(`endpoint ${broken}`);
+    } finally {
+      (sequelize as any).query = original;
+      logged.mockRestore();
+    }
+    expect((await endpoint(broken)).status).toBe("enabled");
+    expect(await failExhausted()).toEqual([{ endpointId: broken, reason: "failing" }]);
+  });
+
   it("does not turn off for a webhook.test, nor an endpoint that is already off", async () => {
     const tested = await addEndpoint({ failingFor: 9 * DAY });
     const test = await addDelivery(tested, {
@@ -1092,7 +1182,16 @@ describe("the migration", () => {
 
   afterEach(() => migration.up(queryInterface()));
 
-  it("can run twice, and down removes the reason and what used it", async () => {
+  const hasMarker = async () =>
+    (
+      await rows(
+        `SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'verifywise' AND table_name = 'webhook_deliveries'
+            AND column_name = 'resent' AND is_nullable = 'NO' AND column_default = 'false'`,
+      )
+    ).length === 1;
+
+  it("can run twice, and down removes the marker, the reason and what used it", async () => {
     await migration.up(queryInterface());
     const endpointId = await addEndpoint({ lastError: "secret_unreadable" });
     const id = await addDelivery(endpointId);
@@ -1103,7 +1202,10 @@ describe("the migration", () => {
     );
     await expect(addEndpoint({ lastError: "unknown" })).rejects.toThrow(/last_error_reason_check/);
 
+    expect(await hasMarker()).toBe(true);
+
     await migration.down(queryInterface());
+    expect(await hasMarker()).toBe(false);
     expect((await endpoint(endpointId)).last_error_reason).toBeNull();
     expect((await attempts(id))[0].error_reason).toBeNull();
     await expect(addEndpoint({ lastError: "secret_unreadable" })).rejects.toThrow(

@@ -2,9 +2,11 @@
  * The state of webhook deliveries. Every function works on one organization,
  * in short transactions, and none of them sends anything.
  *
- * Whoever needs both locks the endpoint before its deliveries, and never holds
- * two endpoints exclusively, so that claims, results and fan-out cannot
- * deadlock.
+ * Claims and results lock the endpoint before its deliveries, and only one
+ * endpoint per transaction, so they and fan-out wait for each other in one
+ * order. Pruning does not: deleting an event locks its deliveries without the
+ * endpoint. It can deadlock with a result that turns an endpoint off, and
+ * PostgreSQL then ends one of the two.
  */
 
 import { randomUUID } from "node:crypto";
@@ -13,6 +15,7 @@ import { sequelize } from "../database/db";
 import { nextAttemptDelayMs } from "../services/webhooks/retrySchedule";
 import type { SendResult } from "../services/webhooks/sendWebhook";
 import { StoredWebhookEvent, webhookBody } from "../services/webhooks/webhookPayload";
+import logger from "./logger/fileLogger";
 import { withOrganizationScope } from "./rlsScope.utils";
 
 export interface ClaimedDelivery {
@@ -196,7 +199,10 @@ const pickEndpoint = async (
   return endpoint?.id ?? null;
 };
 
-/** Claims the oldest due delivery of an endpoint, if it still has a place for one. */
+/**
+ * Claims the oldest due delivery of an endpoint, if it still has a place for
+ * one. A webhook.test goes first: an Admin is waiting for its result.
+ */
 const claimFrom = async (
   organizationId: number,
   endpointId: number,
@@ -217,16 +223,17 @@ const claimFrom = async (
     `SELECT d.id FROM ${DELIVERIES}
       WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId
         AND ${DUE} AND ${MAY_BE_SENT}
-      ORDER BY d.next_attempt_at, d.id LIMIT 1
+      ORDER BY e.event_type = '${TEST_EVENT}' DESC, d.next_attempt_at, d.id LIMIT 1
         FOR UPDATE OF d SKIP LOCKED`,
     { replacements: { organizationId, endpointId }, type: QueryTypes.SELECT, transaction },
   );
   if (!delivery) return null;
 
+  // clock_timestamp(), as now() is from before the wait for the lock.
   const [claimed] = await sequelize.query<ClaimedDelivery>(
     `UPDATE webhook_deliveries d
         SET attempt_count = d.attempt_count + 1, lease_token = :leaseToken,
-            lease_until = now() + interval '${LEASE_SECONDS} seconds'
+            lease_until = clock_timestamp() + interval '${LEASE_SECONDS} seconds'
        FROM webhook_events e, webhook_endpoints p
       WHERE d.organization_id = :organizationId AND d.id = :deliveryId
         AND e.organization_id = d.organization_id AND e.id = d.event_id
@@ -302,21 +309,20 @@ const turnOff = async (
 const RETRY_AFTER_STATUSES = [429, 503];
 const GONE_STATUS = 410;
 
+/** Logs the attempt, as manual if an Admin asked for it: a test, or the first one after a resend. */
 const saveAttempt = async (
   organizationId: number,
   claimed: ClaimedDelivery,
   result: SendResult,
   transaction: Transaction,
 ): Promise<void> => {
-  // A resend starts counting again, so a first attempt that is not the first
-  // one of the delivery was asked for by an Admin.
   await sequelize.query(
     `INSERT INTO webhook_attempts
        (organization_id, delivery_id, started_at, duration_ms, status_code, error_reason, manual)
-     SELECT :organizationId, :deliveryId, :startedAt, :durationMs, :statusCode, :errorReason,
-            :isTest OR (:attemptCount = 1 AND EXISTS (
-              SELECT 1 FROM webhook_attempts
-               WHERE organization_id = :organizationId AND delivery_id = :deliveryId))`,
+     SELECT organization_id, id, :startedAt, :durationMs, :statusCode, :errorReason,
+            :isTest OR resent
+       FROM webhook_deliveries
+      WHERE organization_id = :organizationId AND id = :deliveryId`,
     {
       replacements: {
         organizationId,
@@ -326,10 +332,15 @@ const saveAttempt = async (
         statusCode: result.statusCode,
         errorReason: result.errorReason,
         isTest: claimed.eventType === TEST_EVENT,
-        attemptCount: claimed.attemptCount,
       },
       transaction,
     },
+  );
+  // The retries that follow are automatic.
+  await sequelize.query(
+    `UPDATE webhook_deliveries SET resent = false
+      WHERE organization_id = :organizationId AND id = :deliveryId AND resent`,
+    { replacements: { organizationId, deliveryId: claimed.id }, transaction },
   );
 };
 
@@ -489,10 +500,20 @@ export const failExhaustedDeliveries = async (
   );
   const turnedOff: TurnedOffEndpoint[] = [];
   for (const { endpoint_id: endpointId } of endpoints) {
-    const isOff = await withOrganizationScope(organizationId, (transaction) =>
-      failExhaustedOf(organizationId, endpointId, transaction),
-    );
-    if (isOff) turnedOff.push({ endpointId, reason: "failing" });
+    // Each endpoint is committed on its own, so an error must not lose the
+    // reports of those already turned off. The next run tries this one again.
+    try {
+      const isOff = await withOrganizationScope(organizationId, (transaction) =>
+        failExhaustedOf(organizationId, endpointId, transaction),
+      );
+      if (isOff) turnedOff.push({ endpointId, reason: "failing" });
+    } catch (error) {
+      logger.error(
+        `Crashed webhook deliveries not ended (organization ${organizationId}, endpoint ${endpointId}): ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
   return turnedOff;
 };
