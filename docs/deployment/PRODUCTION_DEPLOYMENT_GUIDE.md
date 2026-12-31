@@ -468,7 +468,7 @@ Each service keeps its own pool of connections. Make sure the server's connectio
 
 Switching does not copy any data. If the release was installed before the shared schema existed, start it once on its present version and check that the backend log says the data migration is complete: finishing that migration takes a superuser, which most managed databases do not offer.
 
-1. Save the present database login. The upgrade replaces it, and a password the chart generated is stored nowhere else.
+1. Save the present database login, because the upgrade replaces it. With your own Secret (`secrets.existingSecret`), use its name here and save the login before you edit it.
 
    ```bash
    for key in DB_USER DB_PASSWORD DB_NAME; do
@@ -494,11 +494,17 @@ Switching does not copy any data. If the release was installed before the shared
      -h 10.20.0.3 -U verifywise -d verifywise verifywise.dump
    ```
 
-4. Only if a tool renders the chart without access to the cluster, such as Argo CD: set `persistence.postgres.keepVolume` to `true` together with the values above. Without it, that tool deletes the old volume.
+4. Only if a tool renders the chart without access to the cluster, such as Argo CD: set `persistence.postgres.keepVolume` to `true` together with the values above. Without it, a tool that prunes deletes the old volume.
 
 5. Upgrade with the values above and check that your data is there.
 
-The upgrade removes the old PostgreSQL pod and keeps its volume, `postgres-pvc`. To go back, set `externalDatabase.enabled` to `false` and put the login you saved in step 1 in `secrets.db`. The password must be set: left empty, the chart keeps the one of the external database, which the old database refuses. Anything written after the switch stays in the external database.
+6. If the AI Gateway autoscales, start it again. The autoscaler does not start a deployment that was scaled to 0:
+
+   ```bash
+   kubectl scale deployment ai-gateway -n verifywise --replicas=1
+   ```
+
+The upgrade removes the old PostgreSQL pod and keeps its volume, `postgres-pvc`. To go back, set `externalDatabase.enabled` to `false` and put the login you saved in step 1 back in `secrets.db`, or in your own Secret. With `secrets.db`, the password must be set: left empty, the chart keeps the one of the external database, which the old database refuses. Anything written after the switch stays in the external database.
 
 ### Connection poolers and the AI Gateway
 
