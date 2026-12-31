@@ -111,7 +111,7 @@ describe("VWProjectOverview EU AI Act (organization) card", () => {
 
     renderWithProviders(<VWProjectOverview project={orgProject()} />);
 
-    expect(await screen.findByText("12 Requirements out of 30 is completed")).toBeInTheDocument();
+    expect(await screen.findByText("12 of 30 requirements completed")).toBeInTheDocument();
     errorSpy.mockRestore();
     vi.mocked(getEntityById).mockResolvedValue({ data: null });
   });
