@@ -109,7 +109,7 @@ Await a capture, or the history helper that calls it, before issuing other state
 
 1. When the transaction that stored an event commits, the process queues a run for the organization (a nudge). A nudge never waits and never fails a save.
 2. The run creates one delivery per event and endpoint (fan-out), and stores the request body on the event. An endpoint gets an event when it is enabled, picked the event type and existed when the change happened.
-3. The run claims due deliveries one by one, sends each and saves the result. It ends when nothing is due, or takes no more after 5 minutes, and queues the next run for the time of the next attempt.
+3. The run claims due deliveries one by one, sends each and saves the result. While a request or a [turn-off notice](#when-an-endpoint-is-turned-off) is open, it looks for new events and due deliveries again every 2 seconds. It ends when nothing is due or open, or takes no more after 5 minutes, and queues the next run for the time of the next attempt.
 
 What is due is stored in PostgreSQL, not in Redis. A sweep queues a run every 30 seconds for each organization that has work, so a lost nudge or a Redis outage delays deliveries and loses none. See [Webhooks queue](automations.md#webhooks-queue).
 
@@ -166,16 +166,16 @@ An endpoint is turned off in two cases:
 - `failing`: a delivery failed for good and the endpoint has had no success for at least 5 days.
 - `gone`: the receiver answered 410.
 
-Its waiting deliveries are cancelled. After that is committed, `onWebhookTurnedOff` runs once:
+Its waiting deliveries are cancelled, except those of `webhook.test`. A request in flight is not cancelled either: its result is saved, and a failed one is not tried again. After that is committed, `onWebhookTurnedOff` runs once:
 
-- The audit ledger gets an `event_log` entry by the system, with `entity_type` `webhook_endpoint`.
-- Every Admin gets a notice in the app and an email. The notice and the subject of the email are in the reader's language, the text of the email is English. Both link to `/settings`.
+- If the audit ledger of the organization is on, it gets an `event_log` entry by the system, with `entity_type` `webhook_endpoint`.
+- Every Admin gets a notice in the app and an email. If the organization has no Admin, every user gets them. The notice and the subject of the email are in the reader's language, the text of the email is English. Both link to `/settings`.
 
 The notice, the email and the entry give the name of the webhook and the host of its address, never the full address. A failure to send or record is only logged. If the process stops between the commit and these steps, they are not made up for: the endpoint stays off without a notice.
 
 ## Cleanup
 
-`webhook_retention` runs daily at 04:45 and deletes events older than 30 days with their deliveries and attempts, whatever their status. See [Data retention](../domains/data-retention.md#webhook-events).
+`webhook_retention` runs daily at 04:45 and deletes events older than 30 days with their deliveries and attempts, whatever their status. An event with a delivery that is being sent is left for the next run. See [Data retention](../domains/data-retention.md#webhook-events).
 
 ## Adding a record type
 

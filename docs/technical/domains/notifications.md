@@ -194,7 +194,7 @@ Sent by `onWebhookTurnedOff` in `services/webhooks/webhookTurnedOff.ts`, through
 
 | Type | Trigger | Delivery | Recipients |
 |------|---------|----------|------------|
-| `system` | Every delivery failed for at least 5 days, or the receiver answered that it is gone | In-app + Email | Org Admins |
+| `system` | Every delivery failed for at least 5 days, or the receiver answered that it is gone | In-app + Email | Org Admins, or every user if the organization has no Admin |
 
 It names the webhook and the host of its address, never the full address. See [Webhooks](../infrastructure/webhooks.md#when-an-endpoint-is-turned-off).
 

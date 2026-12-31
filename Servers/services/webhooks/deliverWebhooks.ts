@@ -121,12 +121,13 @@ export const deliverWebhooks = async (
       );
     }
   };
-  /** Nothing that is sent waits for a notice, only the end of the run does. */
-  const reports: Promise<void>[] = [];
+  /** The run ends after its notices, and goes on sending while one is slow. */
+  const reports = new Set<Promise<void>>();
   const report = ({ endpointId, reason }: TurnedOffEndpoint): void => {
-    reports.push(
-      attempt("turn-off notice", () => onWebhookTurnedOff(organizationId, endpointId, reason)),
-    );
+    const notice = attempt("turn-off notice", () =>
+      onWebhookTurnedOff(organizationId, endpointId, reason),
+    ).finally(() => reports.delete(notice));
+    reports.add(notice);
   };
   const fanOut = () => attempt("fan-out", () => fanOutWebhookEvents(organizationId));
 
@@ -173,15 +174,15 @@ export const deliverWebhooks = async (
     (await failExhaustedDeliveries(organizationId)).forEach(report);
   });
   startLoop();
-  while (loops.size > 0) {
-    await settledWithin(loops, LOOK_AGAIN_MS);
-    // A dead endpoint can keep the run going for minutes. What is new or due
-    // since for the other endpoints does not wait for that.
-    if (loops.size === 0 || mustStop()) continue;
+  const busy = () => loops.size > 0 || reports.size > 0;
+  while (busy()) {
+    await settledWithin([...loops, ...reports], LOOK_AGAIN_MS);
+    // A dead endpoint or a slow notice can keep the run going for minutes. What
+    // is new or due since for the other endpoints does not wait for that.
+    if (!busy() || mustStop()) continue;
     await fanOut();
     startLoop();
   }
-  await Promise.all(reports);
 
   await attempt("planning the next run", async () => {
     const next = await nextWebhookAttemptAt(organizationId);

@@ -788,4 +788,29 @@ describe("what a run finds out about an endpoint", () => {
       clearInterval(timer);
     }
   });
+
+  it("delivers a new event of another endpoint while a turn-off notice hangs", async () => {
+    let finishNotice = () => {};
+    (onWebhookTurnedOff as jest.Mock).mockReturnValue(
+      new Promise<void>((resolve) => (finishNotice = resolve)),
+    );
+    answers.set("/a1", status(410));
+    await addDue(await addEndpoint("/a1"), 1);
+    await addEndpoint("/a2");
+    let ended = false;
+    const run = deliver().then(() => (ended = true));
+    try {
+      await until("the notice", () => (onWebhookTurnedOff as jest.Mock).mock.calls.length === 1);
+      // Two, so that the run goes on looking after the first.
+      for (const count of [1, 2]) {
+        await change();
+        await until("the new event", () => at("/a2").length === count, 5_000);
+      }
+      expect(ended).toBe(false);
+    } finally {
+      finishNotice();
+      await run;
+    }
+    expect(onWebhookTurnedOff).toHaveBeenCalledTimes(1);
+  });
 });
