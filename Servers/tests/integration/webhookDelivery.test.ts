@@ -538,6 +538,16 @@ describe("a run", () => {
     expect(await allSucceeded()).toBe(true);
   });
 
+  it("keeps two runs of one organization within 10 requests together", async () => {
+    for (const path of ["/a1", "/a2", "/a3"]) {
+      answers.set(path, (res) => void setTimeout(() => res.writeHead(204).end(), 100));
+      await addDue(await addEndpoint(path), 15);
+    }
+    await Promise.all([deliver(), deliver()]);
+    expect(received).toHaveLength(45);
+    expect(mostOpen.get("a")).toBe(10);
+  });
+
   it("does not let a dead endpoint hold up the others", async () => {
     answers.set("/a1", never);
     await addDue(await addEndpoint("/a1"), 1_000);
@@ -670,9 +680,19 @@ describe("secrets", () => {
     ["is valid", { previous: encrypt(OLD_SECRET) }, true],
     ["has expired", { previous: encrypt(OLD_SECRET), previousFor: -1 }, false],
     ["is unreadable", { previous: "00:11:22" }, false],
-  ])("signs with the current secret, and the previous while it %s", async (_name, set, both) => {
-    await addDue(await addEndpoint("/a1", set), 1);
+  ])("signs with the current secret, and the previous while it %s", async (name, set, both) => {
+    const endpointId = await addEndpoint("/a1", set);
+    await addDue(endpointId, 1);
     await deliver();
+    expect(logLines).toEqual(
+      name === "is unreadable"
+        ? [
+            JSON.stringify(
+              `Webhook previous secret not readable, signed with the current one only (organization ${orgA}, endpoint ${endpointId})`,
+            ),
+          ]
+        : [],
+    );
     const [{ body, headers }] = received;
     expect(new Webhook(SECRET).verify(body, headers)).toBeTruthy();
     const verifyOld = () => new Webhook(OLD_SECRET).verify(body, headers);
@@ -731,5 +751,41 @@ describe("what a run finds out about an endpoint", () => {
     ]);
     expect(at("/a3")).toHaveLength(10);
     expect(linesWith("turn-off notice failed")).toHaveLength(2);
+  });
+
+  it("gives the place back before the turn-off notice, and waits for the notice", async () => {
+    let finishNotice = () => {};
+    (onWebhookTurnedOff as jest.Mock).mockReturnValue(
+      new Promise<void>((resolve) => (finishNotice = resolve)),
+    );
+    answers.set("/a1", status(410));
+    await addDue(await addEndpoint("/a1"), 1);
+    let ended = false;
+    const first = deliver().then(() => (ended = true));
+    await until("the notice", () => (onWebhookTurnedOff as jest.Mock).mock.calls.length === 1);
+
+    // All 20 places are free for the others.
+    const held: http.ServerResponse[] = [];
+    const organizations = [orgB, await createTestOrganization("Organization C")];
+    for (const [index, org] of organizations.entries()) {
+      for (const number of [1, 2]) {
+        const path = `/${"bc"[index]}${number}`;
+        answers.set(path, (res) => held.push(res));
+        await addDue(await addEndpoint(path, { org }), 5, org);
+      }
+    }
+    const others = organizations.map((org) => deliver(org));
+    try {
+      await until("20 open requests", () => held.length === 20, 5_000);
+      expect(ended).toBe(false);
+    } finally {
+      finishNotice();
+      const timer = setInterval(
+        () => held.splice(0).forEach((res) => res.writeHead(204).end()),
+        10,
+      );
+      await Promise.all([first, ...others]);
+      clearInterval(timer);
+    }
   });
 });

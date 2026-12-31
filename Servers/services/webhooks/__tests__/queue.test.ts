@@ -1,4 +1,15 @@
+import { EventEmitter } from "node:events";
+
 const openConnection = jest.fn();
+const mockAdd = jest.fn();
+jest.mock("bullmq", () => ({
+  Queue: class {
+    add = mockAdd;
+    on = jest.fn();
+    waitUntilReady = jest.fn().mockResolvedValue(undefined);
+    close = jest.fn().mockResolvedValue(undefined);
+  },
+}));
 jest.mock("ioredis", () => ({
   __esModule: true,
   default: jest.fn((...args: unknown[]) => openConnection(...args)),
@@ -25,5 +36,28 @@ describe("the webhook queue", () => {
     expect(nudgeWebhookDelivery(1)).toBeUndefined();
     expect(openConnection).toHaveBeenCalledTimes(1);
     expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs a later outage too when the connection was never lost", async () => {
+    (logger.error as jest.Mock).mockClear();
+    const client = Object.assign(new EventEmitter(), { disconnect: jest.fn() });
+    openConnection.mockImplementation(() => client);
+    const nudge = async (result: "added" | "timed out") => {
+      if (result === "added") mockAdd.mockResolvedValueOnce({});
+      else mockAdd.mockRejectedValueOnce(new Error("Command timed out"));
+      nudgeWebhookDelivery(1);
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    await nudge("added");
+    client.emit("ready");
+
+    await nudge("timed out");
+    await nudge("timed out");
+    expect(logger.error).toHaveBeenCalledTimes(1);
+
+    await nudge("added");
+    await nudge("timed out");
+    expect(logger.error).toHaveBeenCalledTimes(2);
+    await closeWebhookQueue();
   });
 });

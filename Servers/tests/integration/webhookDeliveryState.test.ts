@@ -455,6 +455,22 @@ describe("claim", () => {
     expect([(await claimed()).id, (await claimed()).id]).toEqual([earlier, later]);
   });
 
+  it.each(["timeout", "connection", "dns"])(
+    "serves an endpoint that last failed with %s after the others",
+    async (lastError) => {
+      const silentId = await addEndpoint({ lastError });
+      await addDelivery(silentId, { dueIn: -HOUR });
+      const refusing = await addDelivery(await addEndpoint({ lastError: "http_status" }), {
+        dueIn: -MINUTE,
+      });
+      const fine = await addDelivery(await addEndpoint(), { dueIn: -SECOND });
+
+      expect((await claim())?.id).toBe(refusing);
+      expect((await claim())?.id).toBe(fine);
+      expect((await claim())?.endpointId).toBe(silentId);
+    },
+  );
+
   it("takes a due webhook.test before older deliveries of its endpoint", async () => {
     const endpointId = await addEndpoint();
     const older = await addDelivery(endpointId, { dueIn: -HOUR });

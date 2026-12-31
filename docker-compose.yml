@@ -118,6 +118,8 @@ services:
     image: ghcr.io/verifywise-ai/verifywise-backend:${IMAGE_TAG:-latest}
     pull_policy: always
     command: ["node", "dist/jobs/worker.js"]
+    # A stop waits for running jobs. A webhook request alone can take 15 seconds.
+    stop_grace_period: 30s
     environment:
       - DB_HOST=postgresdb
       - DB_USER=$DB_USER

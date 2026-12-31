@@ -46,6 +46,11 @@ const noteOutage = (state: Producer, error: unknown): void => {
   );
 };
 
+const noteRecovery = (state: Producer): void => {
+  if (state.outageLogged) logger.info("Webhook queue available again");
+  state.outageLogged = false;
+};
+
 /** Opened on first use: change history imports this file, and with it nearly everything. */
 const getProducer = (): Producer => {
   if (producer) return producer;
@@ -65,8 +70,7 @@ const getProducer = (): Producer => {
   };
   client.on("ready", () => {
     state.hasConnected = true;
-    if (state.outageLogged) logger.info("Webhook queue available again");
-    state.outageLogged = false;
+    noteRecovery(state);
   });
   queue.on("error", (error) => noteOutage(state, error));
   // A queue whose first commands failed stays unusable, so the next use opens another.
@@ -111,6 +115,8 @@ const enqueue = async (state: Producer, organizationId: number, delayMs: number)
     }
   }
   await add(state, organizationId, delayMs);
+  // A command can also time out on a connection that stays open.
+  noteRecovery(state);
 };
 
 /**

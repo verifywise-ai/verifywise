@@ -15,13 +15,14 @@ import {
   hasWebhookWork,
   listOrganizationIds,
   nextWebhookAttemptAt,
+  TurnedOffEndpoint,
 } from "../../utils/webhookDelivery.utils";
 import { nudgeWebhookDelivery } from "./queue";
 import { sendWebhook, WebhookRequest } from "./sendWebhook";
 import { onWebhookTurnedOff } from "./webhookTurnedOff";
 
 const REQUESTS_PER_PROCESS = 20;
-const LOOPS_PER_ORGANIZATION = 10;
+const REQUESTS_PER_ORGANIZATION = 10;
 const RUN_MS = 5 * 60_000;
 /** How long a new event may wait behind the slow requests of a run. */
 const LOOK_AGAIN_MS = 2_000;
@@ -44,11 +45,21 @@ const places = {
   },
 };
 
+/**
+ * The loops that send for an organization, each with one request at most.
+ * Counted per process and not per run: BullMQ starts a second run of an
+ * organization when it takes the first for stalled.
+ */
+const loopsOf = new Map<number, number>();
+
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The secrets to sign with, current first, and the extra header. Throws if one can't be decrypted. */
-const readSecrets = (claimed: ClaimedDelivery): Pick<WebhookRequest, "secrets" | "header"> => {
-  const { secret, previousSecret, headerName, headerValue } = claimed;
+const readSecrets = (
+  organizationId: number,
+  claimed: ClaimedDelivery,
+): Pick<WebhookRequest, "secrets" | "header"> => {
+  const { endpointId, secret, previousSecret, headerName, headerValue } = claimed;
   const secrets = [decrypt(secret)];
   const header =
     headerName && headerValue ? { name: headerName, value: decrypt(headerValue) } : undefined;
@@ -56,17 +67,20 @@ const readSecrets = (claimed: ClaimedDelivery): Pick<WebhookRequest, "secrets" |
     try {
       secrets.push(decrypt(previousSecret));
     } catch {
-      // The current secret is enough.
+      // The current secret is enough. The error is left out, as it could quote the value.
+      logger.warn(
+        `Webhook previous secret not readable, signed with the current one only (organization ${organizationId}, endpoint ${endpointId})`,
+      );
     }
   }
   return { secrets, header };
 };
 
-const send = (claimed: ClaimedDelivery) => {
+const send = (organizationId: number, claimed: ClaimedDelivery) => {
   const { url, eventId, body } = claimed;
   let readable: Pick<WebhookRequest, "secrets" | "header">;
   try {
-    readable = readSecrets(claimed);
+    readable = readSecrets(organizationId, claimed);
   } catch {
     // Without a secret nothing is sent, and the result says secret_unreadable.
     readable = { secrets: [] };
@@ -107,14 +121,20 @@ export const deliverWebhooks = async (
       );
     }
   };
-  const report = (endpointId: number, reason: Parameters<typeof onWebhookTurnedOff>[2]) =>
-    attempt("turn-off notice", () => onWebhookTurnedOff(organizationId, endpointId, reason));
+  /** Nothing that is sent waits for a notice, only the end of the run does. */
+  const reports: Promise<void>[] = [];
+  const report = ({ endpointId, reason }: TurnedOffEndpoint): void => {
+    reports.push(
+      attempt("turn-off notice", () => onWebhookTurnedOff(organizationId, endpointId, reason)),
+    );
+  };
   const fanOut = () => attempt("fan-out", () => fanOutWebhookEvents(organizationId));
 
   const loops = new Set<Promise<void>>();
 
   const sendWhileDue = async (): Promise<void> => {
     for (;;) {
+      let turnedOffEndpoint: TurnedOffEndpoint | undefined;
       // The place comes before the claim, or the lease would run while waiting for one.
       await places.take();
       try {
@@ -122,27 +142,35 @@ export const deliverWebhooks = async (
         const claimed = await claimWebhookDelivery(organizationId);
         if (!claimed) return;
         startLoop();
-        const result = await send(claimed);
+        const result = await send(organizationId, claimed);
         const { turnedOff } = await finishWebhookDelivery(organizationId, claimed, result);
-        if (turnedOff) await report(claimed.endpointId, turnedOff);
+        if (turnedOff) {
+          turnedOffEndpoint = { endpointId: claimed.endpointId, reason: turnedOff };
+        }
       } finally {
         places.giveBack();
       }
+      if (turnedOffEndpoint) report(turnedOffEndpoint);
     }
   };
 
   /** Each loop that finds a delivery starts another, so that there are as many as there is work. */
   const startLoop = (): void => {
-    if (loops.size >= LOOPS_PER_ORGANIZATION || mustStop()) return;
-    const loop = attempt("sending", sendWhileDue).finally(() => loops.delete(loop));
+    const count = loopsOf.get(organizationId) ?? 0;
+    if (count >= REQUESTS_PER_ORGANIZATION || mustStop()) return;
+    loopsOf.set(organizationId, count + 1);
+    const loop = attempt("sending", sendWhileDue).finally(() => {
+      loops.delete(loop);
+      const left = loopsOf.get(organizationId)! - 1;
+      if (left > 0) loopsOf.set(organizationId, left);
+      else loopsOf.delete(organizationId);
+    });
     loops.add(loop);
   };
 
   await fanOut();
   await attempt("ending crashed deliveries", async () => {
-    for (const { endpointId, reason } of await failExhaustedDeliveries(organizationId)) {
-      await report(endpointId, reason);
-    }
+    (await failExhaustedDeliveries(organizationId)).forEach(report);
   });
   startLoop();
   while (loops.size > 0) {
@@ -153,6 +181,7 @@ export const deliverWebhooks = async (
     await fanOut();
     startLoop();
   }
+  await Promise.all(reports);
 
   await attempt("planning the next run", async () => {
     const next = await nextWebhookAttemptAt(organizationId);

@@ -40,12 +40,22 @@ workers.forEach((worker) => {
 
 logger.debug("All workers started and waiting for jobs...");
 
-// Graceful shutdown
-process.on("SIGINT", async () => {
+// Graceful shutdown. Closing a worker waits for its running jobs. Docker and
+// Kubernetes send SIGTERM, Ctrl+C sends SIGINT, and a second signal waits too.
+let shutdown: Promise<void> | undefined;
+
+const closeAll = async (): Promise<void> => {
   logger.debug("Shutting down all workers...");
-  await Promise.all(workers.map((worker) => worker.close()));
-  logger.debug("All workers shut down successfully");
-  notificationWorker.close();
-  automationWorker.close();
+  const results = await Promise.allSettled(workers.map((worker) => worker.close()));
+  results.forEach((result, index) => {
+    if (result.status === "rejected") {
+      logger.error(`Worker ${workers[index].name} not closed:`, result.reason);
+    }
+  });
+  logger.debug("All workers shut down");
   process.exit(0);
-});
+};
+
+const stop = (): Promise<void> => (shutdown ??= closeAll());
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);

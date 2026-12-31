@@ -80,9 +80,11 @@ const IN_FLIGHT = `LATERAL (SELECT count(*)::int AS requests FROM webhook_delive
   WHERE l.organization_id = p.organization_id AND l.endpoint_id = p.id
     AND l.status = 'pending' AND l.lease_until > now()) in_flight`;
 
+/** The latest attempt got no answer. */
+const SILENT = `(COALESCE(p.last_error_reason, '') IN ('timeout', 'connection', 'dns'))`;
+
 /** One request at a time shows whether a silent receiver is back. */
-const PLACES = `(CASE WHEN p.last_error_reason IN ('timeout', 'connection', 'dns')
-  THEN 1 ELSE ${PLACES_PER_ENDPOINT} END)`;
+const PLACES = `(CASE WHEN ${SILENT} THEN 1 ELSE ${PLACES_PER_ENDPOINT} END)`;
 
 const DELIVERIES = `webhook_deliveries d
   JOIN webhook_events e ON e.id = d.event_id AND e.organization_id = d.organization_id
@@ -174,7 +176,10 @@ const lockEndpoint = async (
   return endpoint;
 };
 
-/** The endpoint to serve next: fewest requests in flight, then longest waiting. */
+/**
+ * The endpoint to serve next: fewest requests in flight, then those that
+ * answer before silent ones, then longest waiting.
+ */
 const pickEndpoint = async (
   organizationId: number,
   skippedIds: number[],
@@ -193,7 +198,7 @@ const pickEndpoint = async (
          ORDER BY d.next_attempt_at LIMIT 1) oldest
       WHERE p.organization_id = :organizationId AND p.id <> ALL (ARRAY[:skippedIds]::int[])
         AND in_flight.requests < ${PLACES}
-      ORDER BY in_flight.requests, oldest.next_attempt_at, p.id LIMIT 1`,
+      ORDER BY in_flight.requests, ${SILENT}, oldest.next_attempt_at, p.id LIMIT 1`,
     { replacements: { organizationId, skippedIds }, type: QueryTypes.SELECT, transaction },
   );
   return endpoint?.id ?? null;
