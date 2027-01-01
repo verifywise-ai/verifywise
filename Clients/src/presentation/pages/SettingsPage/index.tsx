@@ -17,6 +17,7 @@ import {
   UserCog,
   Users,
   UsersRound,
+  Webhook,
   Zap,
 } from "lucide-react";
 import Profile from "./Profile/index";
@@ -36,6 +37,7 @@ import EntraIdConfig from "./EntraIdConfig";
 import { useSsoFeatureEnabled } from "../../../application/hooks/useSsoFeatureEnabled";
 import CustomFieldsTab from "./CustomFields";
 import AIApprovalRules from "./AIApprovalRules";
+import Webhooks from "./Webhooks";
 import RolesTab from "./Roles";
 import GroupsTab from "./Groups";
 import SectionSidebar, { SectionItem } from "../../components/SectionSidebar";
@@ -59,6 +61,7 @@ const BUILT_IN_TABS = [
   "organization",
   "features",
   "apikeys",
+  "webhooks",
   "mcp",
   "audit-ledger",
   "data-retention",
@@ -92,6 +95,8 @@ export default function ProfilePage() {
   const canAdministerOrganization = useCan("organization.admin");
   // Roles admin: the roles.manage permission its routes authorize on (#5253).
   const canManageRoles = useCan("roles.manage");
+  // The permission its routes authorize on.
+  const canManageWebhooks = useCan("webhooks.admin");
   // Settled: a built-in role at once, a custom role once its permissions
   // arrived or failed. A disabled query (no user yet) is not settled.
   const permissionsResolved = usePermissionsSettled();
@@ -127,19 +132,18 @@ export default function ProfilePage() {
     }
   }, [tab, validTabs, navigate]);
 
-  // The Data retention and Use case templates panels only render when
-  // permitted, so a direct link without the permission would show an empty
-  // page. Once permissions are known, fall back to the default tab instead.
+  // These panels only render when permitted, so a direct link without the
+  // permission would show an empty page. Once permissions are known, fall back
+  // to the default tab instead.
+  const isTabRefused =
+    (ORGANIZATION_ADMIN_TABS.includes(activeTab) && !canAdministerOrganization) ||
+    (activeTab === "webhooks" && !canManageWebhooks);
   useEffect(() => {
-    if (
-      ORGANIZATION_ADMIN_TABS.includes(activeTab) &&
-      permissionsResolved &&
-      !canAdministerOrganization
-    ) {
+    if (isTabRefused && permissionsResolved) {
       navigate("/settings", { replace: true });
       setActiveTab(defaultTab);
     }
-  }, [activeTab, permissionsResolved, canAdministerOrganization, navigate]);
+  }, [isTabRefused, permissionsResolved, navigate]);
 
   // Handle navigation state from command palette
   useEffect(() => {
@@ -211,6 +215,16 @@ export default function ProfilePage() {
       disabledTooltip: NO_ACCESS_HINT,
       tooltip: "Generate keys for programmatic API access",
     },
+    ...(canManageWebhooks
+      ? [
+          {
+            id: "webhooks",
+            label: "Webhooks",
+            Icon: Webhook,
+            tooltip: "Tell another system when a record changes",
+          },
+        ]
+      : []),
     ...(!isMcpHidden
       ? [
           {
@@ -348,6 +362,8 @@ export default function ProfilePage() {
           {activeTab === "features" && <Features />}
 
           {activeTab === "apikeys" && <ApiKeys />}
+
+          {canManageWebhooks && activeTab === "webhooks" && <Webhooks />}
 
           {!isMcpHidden && activeTab === "mcp" && (
             <McpConnect

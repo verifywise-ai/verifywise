@@ -90,6 +90,7 @@ function Checkbox({
   id,
   label,
   ariaLabel,
+  ariaDescribedBy,
   size = "medium",
   isChecked,
   isIndeterminate,
@@ -121,6 +122,7 @@ function Checkbox({
       disabled={isDisabled}
       inputProps={{
         "aria-label": ariaLabel || label || "controlled checkbox",
+        "aria-describedby": ariaDescribedBy,
         "id": id,
       }}
       sx={{

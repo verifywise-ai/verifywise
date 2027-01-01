@@ -1,0 +1,247 @@
+import { useState } from "react";
+import {
+  Link,
+  Skeleton,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Typography,
+} from "@mui/material";
+import { AlertTriangle, ChevronRight, Webhook as WebhookIcon } from "lucide-react";
+import { Link as RouterLink, useSearchParams } from "react-router";
+import { CustomizableButton } from "../../../components/button/customizable-button";
+import { EmptyState } from "../../../components/EmptyState";
+import singleTheme from "../../../themes/v1SingleTheme";
+import { useTranslation } from "../../../../application/hooks/useTranslation";
+import { useWebhookEndpoints } from "../../../../application/hooks/useWebhookEndpoints";
+import {
+  MAX_WEBHOOKS,
+  readWebhookError,
+  type WebhookEndpoint,
+  type WebhookEndpointWithSecret,
+} from "../../../../application/repository/webhookEndpoints.repository";
+import WebhookDetail from "./WebhookDetail";
+import WebhookFormModal from "./WebhookFormModal";
+import WebhookSecretModal from "./WebhookSecretModal";
+import { lastResult } from "./webhookLabels";
+
+/** The open webhook: /settings/webhooks?webhook=7 */
+const WEBHOOK_PARAM = "webhook";
+const LIMIT_HINT_ID = "webhooks-limit";
+const SKELETON_ROWS = [1, 2, 3];
+
+const table = singleTheme.tableStyles.primary;
+const ellipsis = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } as const;
+const clickableRow = { ...table.body.row, cursor: "pointer" } as const;
+
+function WebhookTable({
+  webhooks,
+  onOpen,
+}: {
+  /** Null while they load. */
+  webhooks: WebhookEndpoint[] | null;
+  onOpen: (id: number) => void;
+}) {
+  const { t, lang } = useTranslation();
+
+  return (
+    <TableContainer sx={{ ...table.frame, overflowX: "auto" }}>
+      <Table sx={{ tableLayout: "fixed", minWidth: "640px" }} aria-busy={webhooks === null}>
+        <TableHead>
+          <TableRow sx={table.header.row}>
+            <TableCell sx={{ ...table.header.cell, width: "22%" }}>{t("Name")}</TableCell>
+            <TableCell sx={{ ...table.header.cell, width: "34%" }}>{t("Address")}</TableCell>
+            <TableCell sx={{ ...table.header.cell, width: "96px" }}>{t("Events")}</TableCell>
+            <TableCell sx={table.header.cell}>{t("Last result")}</TableCell>
+            <TableCell sx={{ ...table.header.cell, width: "40px" }} />
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {webhooks === null
+            ? SKELETON_ROWS.map((row) => (
+                <TableRow key={row} sx={table.body.row}>
+                  {["60%", "80%", "24px", "50%", "0"].map((width, cell) => (
+                    <TableCell key={cell} sx={table.body.cell}>
+                      <Skeleton variant="text" sx={{ width, fontSize: "13px" }} />
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))
+            : webhooks.map((webhook) => {
+                const result = lastResult(webhook, t, lang);
+                return (
+                  <TableRow
+                    key={webhook.id}
+                    hover
+                    sx={clickableRow}
+                    data-testid={`webhook-row-${webhook.id}`}
+                    onClick={(event) => {
+                      // The name is a link of its own, for the keyboard and for a new browser tab.
+                      if (!(event.target as HTMLElement).closest("a")) onOpen(webhook.id);
+                    }}
+                  >
+                    <TableCell
+                      sx={{ ...table.body.cell, ...ellipsis }}
+                      title={webhook.name}
+                      data-vw-no-translate="true"
+                    >
+                      <Link
+                        component={RouterLink}
+                        to={{ search: `?${WEBHOOK_PARAM}=${webhook.id}` }}
+                        underline="hover"
+                        sx={{ color: "text.primary", fontSize: "13px", fontWeight: 500 }}
+                      >
+                        {webhook.name}
+                      </Link>
+                    </TableCell>
+                    <TableCell
+                      sx={{ ...table.body.cell, ...ellipsis }}
+                      title={webhook.url}
+                      data-vw-no-translate="true"
+                    >
+                      {webhook.url}
+                    </TableCell>
+                    <TableCell sx={table.body.cell}>{webhook.event_types.length}</TableCell>
+                    <TableCell
+                      sx={{
+                        ...table.body.cell,
+                        whiteSpace: "normal",
+                        ...(result.isProblem && { color: "status.error.text" }),
+                      }}
+                    >
+                      {result.text}
+                    </TableCell>
+                    <TableCell sx={table.body.cell}>
+                      <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+        </TableBody>
+      </Table>
+    </TableContainer>
+  );
+}
+
+function WebhookList({ onAdd, onOpen }: { onAdd: () => void; onOpen: (id: number) => void }) {
+  const { t } = useTranslation();
+  const { data: webhooks, error, isPending, refetch } = useWebhookEndpoints();
+  const isFull = (webhooks?.length ?? 0) >= MAX_WEBHOOKS;
+
+  const addButton = (
+    <CustomizableButton
+      variant="contained"
+      text={t("Add webhook")}
+      onClick={onAdd}
+      isDisabled={isFull}
+      ariaDescribedBy={isFull ? LIMIT_HINT_ID : undefined}
+      testId="add-webhook"
+      sx={{ flexShrink: 0 }}
+    />
+  );
+
+  const renderContent = () => {
+    if (isPending) return <WebhookTable webhooks={null} onOpen={onOpen} />;
+    // A failed load must not look like an empty list.
+    if (!webhooks) {
+      const message = t(readWebhookError(error).message ?? "The webhooks could not be loaded.");
+      return (
+        <EmptyState icon={AlertTriangle} message={message} imageAlt={message}>
+          <Stack sx={{ alignItems: "center", pb: "32px" }}>
+            <CustomizableButton
+              variant="outlined"
+              text={t("Try again")}
+              onClick={() => refetch()}
+              testId="webhooks-retry"
+            />
+          </Stack>
+        </EmptyState>
+      );
+    }
+    if (webhooks.length === 0) {
+      return (
+        <EmptyState
+          icon={WebhookIcon}
+          message={t("No webhooks yet")}
+          imageAlt={t("No webhooks yet")}
+        >
+          <Stack sx={{ alignItems: "center", pb: "32px" }}>{addButton}</Stack>
+        </EmptyState>
+      );
+    }
+    return <WebhookTable webhooks={webhooks} onOpen={onOpen} />;
+  };
+
+  return (
+    <Stack sx={{ gap: "16px" }}>
+      <Stack
+        direction="row"
+        sx={{ justifyContent: "space-between", alignItems: "flex-start", gap: "16px" }}
+      >
+        <Stack sx={{ gap: "4px" }}>
+          <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600, color: "text.black" }}>
+            {t("Webhooks")}
+          </Typography>
+          <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
+            {t("Tell another system when a record changes.")}
+          </Typography>
+        </Stack>
+        {webhooks && webhooks.length > 0 && (
+          <Stack direction="row" sx={{ alignItems: "center", gap: "12px" }}>
+            {isFull && (
+              <Typography id={LIMIT_HINT_ID} sx={{ fontSize: 13, color: "text.secondary" }}>
+                {t("You can add up to 10 webhooks.")}
+              </Typography>
+            )}
+            {addButton}
+          </Stack>
+        )}
+      </Stack>
+      {renderContent()}
+    </Stack>
+  );
+}
+
+/** Settings, Webhooks: the list, or the webhook that the URL names. */
+export default function Webhooks() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [isAdding, setIsAdding] = useState(false);
+  // The only place that holds the secret, until its modal closes.
+  const [created, setCreated] = useState<WebhookEndpointWithSecret | null>(null);
+
+  const param = searchParams.get(WEBHOOK_PARAM) ?? "";
+  const openId = /^[1-9]\d*$/.test(param) ? Number(param) : null;
+  const open = (id: number) => setSearchParams({ [WEBHOOK_PARAM]: String(id) });
+
+  return (
+    <>
+      {openId === null ? (
+        <WebhookList onAdd={() => setIsAdding(true)} onOpen={open} />
+      ) : (
+        <WebhookDetail key={openId} webhookId={openId} onBack={() => setSearchParams({})} />
+      )}
+      {isAdding && (
+        <WebhookFormModal
+          onClose={() => setIsAdding(false)}
+          onCreated={(answer) => {
+            setIsAdding(false);
+            setCreated(answer);
+          }}
+        />
+      )}
+      {created && (
+        <WebhookSecretModal
+          secret={created.secret}
+          onClose={() => {
+            setCreated(null);
+            open(created.endpoint.id);
+          }}
+        />
+      )}
+    </>
+  );
+}

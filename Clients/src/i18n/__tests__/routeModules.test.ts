@@ -28,6 +28,7 @@ describe("modulesForPath", () => {
   });
 
   it("loads the MCP tab's strings on both pages that show it", () => {
+    expect(modulesForPath("/settings/webhooks")).toContain("webhooks");
     expect(modulesForPath("/settings/mcp")).toEqual(
       expect.arrayContaining(["settings", "mcpConnect"]),
     );

@@ -51,6 +51,7 @@ export const I18N_MODULE_IDS = [
   "useCaseLifecycle",
   "useCases",
   "vendors",
+  "webhooks",
 ] as const;
 
 export type I18nModuleId = (typeof I18N_MODULE_IDS)[number];
@@ -105,7 +106,7 @@ const PREFIX_RULES: ReadonlyArray<{ prefix: string; modules: readonly I18nModule
     modules: ["useCases", "intakeLiveChecks", "intakeLogic", "intakePreview"],
   },
   { prefix: "/intake/", modules: ["useCases", "intakeLiveChecks", "intakeLogic", "intakePreview"] },
-  { prefix: "/settings", modules: ["settings", "mcpConnect", "mfa", "rawPrompts"] },
+  { prefix: "/settings", modules: ["settings", "mcpConnect", "mfa", "rawPrompts", "webhooks"] },
   { prefix: "/organization", modules: ["settings"] },
   { prefix: "/extensions", modules: ["settings"] },
   { prefix: "/super-admin", modules: ["superAdmin", "mcpConnect"] },

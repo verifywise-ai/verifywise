@@ -15,6 +15,7 @@ vi.mock("../../../../application/hooks/useAuth", () => ({
   }),
 }));
 let mockHasRolesManage = false;
+let mockHasWebhooksAdmin = false;
 vi.mock("../../../../application/hooks/useMyPermissions", () => ({
   // While loading (or disabled, before a user is known) React Query has no
   // data; v5 reports a disabled query as not loading.
@@ -24,6 +25,7 @@ vi.mock("../../../../application/hooks/useMyPermissions", () => ({
       : [
           ...(mockHasOrganizationAdmin ? ["organization.admin"] : []),
           ...(mockHasRolesManage ? ["roles.manage"] : []),
+          ...(mockHasWebhooksAdmin ? ["webhooks.admin"] : []),
         ],
     isLoading: false,
     error: null,
@@ -33,7 +35,8 @@ vi.mock("../../../../application/hooks/useCan", () => {
   const useCan = (key: string) =>
     !mockPermissionsLoading &&
     ((key === "organization.admin" && mockHasOrganizationAdmin) ||
-      (key === "roles.manage" && mockHasRolesManage));
+      (key === "roles.manage" && mockHasRolesManage) ||
+      (key === "webhooks.admin" && mockHasWebhooksAdmin));
   return {
     useCan,
     useCanCheck: () => useCan,
@@ -81,6 +84,10 @@ vi.mock("../ApiKeys", () => ({
   default: () => <div data-testid="apikeys-tab" />,
 }));
 
+vi.mock("../Webhooks", () => ({
+  default: () => <div data-testid="webhooks-tab" />,
+}));
+
 vi.mock("../McpConnect", () => ({
   default: ({ disabledReason }: { disabledReason?: string }) => (
     <div data-testid="mcp-tab">
@@ -113,7 +120,12 @@ vi.mock("../../../components/HelperIcon", () => ({
 import ProfilePage from "../index";
 
 function PathProbe() {
-  return <div data-testid="path">{useLocation().pathname}</div>;
+  const { pathname, search } = useLocation();
+  return (
+    <div data-testid="path" data-search={search}>
+      {pathname}
+    </div>
+  );
 }
 
 /** Render the page under the real /settings/:tab route, as the app does. */
@@ -141,6 +153,8 @@ describe("SettingsPage", () => {
     mockHasOrganizationAdmin = true;
     mockPermissionsLoading = false;
     mockIsSuperAdmin = false;
+    mockHasRolesManage = false;
+    mockHasWebhooksAdmin = false;
   });
 
   it("opens the Data retention tab from a direct link when permitted", () => {
@@ -270,6 +284,38 @@ describe("SettingsPage", () => {
     renderAt("/settings/mcp");
     expect(screen.getByTestId("path")).toHaveTextContent(/^\/settings$/);
     expect(screen.queryByTestId("mcp-tab")).not.toBeInTheDocument();
+  });
+
+  it("offers Webhooks after API keys, and opens a link to one, with webhooks.admin", () => {
+    mockRole = "Integrations lead";
+    mockHasOrganizationAdmin = false;
+    mockHasWebhooksAdmin = true;
+    renderAt("/settings/webhooks?webhook=7");
+    expect(screen.getByTestId("webhooks-tab")).toBeInTheDocument();
+    expect(screen.getByTestId("path")).toHaveTextContent("/settings/webhooks");
+    expect(screen.getByTestId("path")).toHaveAttribute("data-search", "?webhook=7");
+    const tabs = screen.getAllByRole("button").map((button) => button.textContent);
+    expect(tabs.indexOf("Webhooks")).toBe(tabs.indexOf("API keys") + 1);
+  });
+
+  it("hides Webhooks without webhooks.admin, whatever the role is called", () => {
+    renderAt("/settings");
+    expect(screen.queryByText("Webhooks")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the default tab on a direct Webhooks link without webhooks.admin", () => {
+    renderAt("/settings/webhooks?webhook=7");
+    expect(screen.getByTestId("path")).toHaveTextContent(/^\/settings$/);
+    expect(screen.getByTestId("profile-tab")).toBeInTheDocument();
+    expect(screen.queryByTestId("webhooks-tab")).not.toBeInTheDocument();
+  });
+
+  it("keeps a direct Webhooks link while the permissions load", () => {
+    mockPermissionsLoading = true;
+    renderAt("/settings/webhooks?webhook=7");
+    expect(screen.getByTestId("path")).toHaveTextContent("/settings/webhooks");
+    expect(screen.getByTestId("path")).toHaveAttribute("data-search", "?webhook=7");
+    expect(screen.queryByTestId("webhooks-tab")).not.toBeInTheDocument();
   });
 
   it("renders without crashing", () => {
