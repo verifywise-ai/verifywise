@@ -20,7 +20,7 @@ from config import settings
 from database.db import get_db
 from services import lookup_cache
 from services.cost_service import _safe_cost
-from services.guardrail_service import ScanResult, replacement_for, scan_text_async
+from services.guardrail_service import ScanResult, replacement_for, run_on_scan_thread, scan_numbers, scan_text_async
 from services.spend_quota import (
     OrgSpendQuotaExceeded,
     active_quota_tiers,
@@ -646,16 +646,25 @@ def rules_for(rules: list[dict], direction: str) -> list[dict]:
     return [r for r in rules if (r.get("scope") or "input") in (direction, "both")]
 
 
+def _as_scanned(rules: list[dict]) -> list[dict]:
+    return [
+        {"guardrail_type": r["guardrail_type"], "config": r["config"],
+         "action": r["action"], "is_active": True, "id": r["id"], "name": r["name"]}
+        for r in rules
+    ]
+
+
+async def scan_answer_numbers(numbers: list[tuple[str, tuple[str, ...]]], rules: list[dict], settings: dict) -> ScanResult:
+    """scan_numbers for an answer, on the scan thread. rules: as for scan_with."""
+    return await run_on_scan_thread(scan_numbers, numbers, _as_scanned(rules), settings, hide_text=True)
+
+
 async def scan_with(
     text: str, rules: list[dict], settings: dict, direction: str = "input", **options,
 ) -> ScanResult:
     """Scan one text with the given rules, all of them: choose them with
     rules_for first. options go to scan_text_async."""
-    guardrail_rules = [
-        {"guardrail_type": r["guardrail_type"], "config": r["config"],
-         "action": r["action"], "is_active": True, "id": r["id"], "name": r["name"]}
-        for r in rules
-    ]
+    guardrail_rules = _as_scanned(rules)
     if direction == "output":
         options["hide_text"] = True  # no log line may quote an answer
     return await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=settings, **options)

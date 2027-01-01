@@ -3,7 +3,10 @@ Guardrail rules on a finished model answer.
 
 Checked with the rules for answers (scope "output" or "both"):
 - text and refusals, like prompt text
-- each string value of a tool call's arguments, with the keys around it. Arguments
+- each string value of a tool call's arguments, with the keys around it, and each
+  number as the model wrote it. A match in a number refuses the answer, since a mask
+  is no number. Personal data is looked for in whole numbers only, and only the types
+  with a fixed format (PII_FOUND_BY): names, places and dates are not. Arguments
   cut off by the token limit, and a value that is JSON itself, are read again
   with their escapes undone: a match seen only then refuses the answer. Any other
   value is read as it stands, so an escape in it, as in code, can hide a match
@@ -25,8 +28,8 @@ Checked with the rules for answers (scope "output" or "both"):
 Not checked: images, the sound itself, files, and the pages a web search found,
 which are public. Files and encrypted content are left alone only in the results of
 the provider's own tools that are known to hold them; anywhere else, such as in the
-result of an MCP tool, they are checked like text. Numbers, object keys, tool
-names, and the types, ids and signatures of blocks and calls are left alone,
+result of an MCP tool, they are checked like text. Object keys, the numbers
+outside a tool call's arguments, tool names, and the types, ids and signatures of blocks and calls are left alone,
 because a changed one breaks the tool call or the next turn. Inside the data a
 tool returned an id is checked like any other string; the names a tool search
 found and the tool_id of a call's caller are left alone.
@@ -53,11 +56,11 @@ from fastapi import HTTPException
 
 from services import library_logs
 from services.guardrail_service import ScanResult, block_reason
-from services.proxy_service import log_detections, rules_for, scan_with
+from services.proxy_service import log_detections, rules_for, scan_answer_numbers, scan_with
 from services.text_positions import MAX_ESCAPED, Reading, field_name, unescape, visible
 from utils.error_text import error_for_log
 from utils.fragments import Mixed, Readings
-from utils.messages_format import MESSAGE_LABELS, message_labels
+from utils.messages_format import MESSAGE_LABELS, message_labels, number_as_written
 from utils.provider_labels import is_block_label, is_provider_label, names_a_company, without_labels
 
 logger = logging.getLogger(__name__)
@@ -132,8 +135,18 @@ _NO_TEXT_IN_BLOCKS = frozenset({
 })
 _BASE64_PART = 1 << 20  # characters read at a time, a multiple of 4
 
-# A string in valid JSON, group 2 set when it is an object key; or a bracket.
-_JSON_TOKEN = re.compile(r'("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|[{}\[\]]')
+# The commas in front of it, and a part of JSON: a string, with a colon when it is an
+# object key; a bracket; a number, which can be cut off; a word; or a string that the
+# text ends in, without half an escape.
+_JSON_TOKEN = re.compile(
+    r'''([\s,]*)(?:
+        (?P<string>"[^"\\]*(?:\\.[^"\\]*)*")(?P<colon>\s*:)?
+        | (?P<bracket>[{}\[\]])
+        | (?P<number>-?[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]*)?)
+        | (?P<word>true|false|null|NaN|-?Infinity)
+        | (?P<cut>"[^"\\]*(?:\\(?:[^u]|u[0-9a-fA-F]{4})[^"\\]*)*)(?:\\(?:u[0-9a-fA-F]{0,3})?)?\Z
+    )''', re.VERBOSE)
+_JSON_WORDS = ("true", "false", "null", "NaN", "-Infinity", "Infinity")
 # Deeper arguments are refused. The names around a value are kept per level.
 _MAX_DEPTH = 500
 
@@ -285,29 +298,99 @@ def _is_json(value: str) -> bool:
     return True
 
 
-def _strings_in_json(raw: str) -> Optional[list[tuple[int, int, str, tuple[str, ...]]]]:
-    """(start, end, value, the keys around it) of each string value in the JSON, one
-    under a repeated key included; None when it is none."""
+_Names = tuple[str, ...]  # the keys around a value
+
+
+class _Json(NamedTuple):
+    """The values in a text that is JSON, those under a repeated key included."""
+
+    strings: list[tuple[int, int, str, _Names]]  # (start, end, value, names)
+    numbers: list[tuple[str, _Names]]  # as they are written
+
+
+def _json_in(raw: str) -> Optional[_Json]:
+    """What is in this text when it is JSON, whole or cut off; None for any other, such
+    as a sentence that begins with a bracket, and for one nested too deep."""
+    found = _Json([], [])
+    names: _Names = ()  # the keys around the next value
+    around = [names]  # those around the values of each open object or list
+    is_open = ""  # the brackets of those
+    is_value = True  # whether a value can come without a comma
+    done = 0
+    while token := _JSON_TOKEN.match(raw, done):
+        done = token.end()
+        kind, text = token.lastgroup, token[token.lastgroup]
+        if text in ("}", "]"):
+            if is_open[-1:] != {"}": "{", "]": "["}[text]:
+                return None
+            around.pop()
+            names, is_open, is_value = around[-1], is_open[:-1], False
+            continue
+        value = None
+        if kind in ("string", "colon", "cut"):
+            try:
+                value = json.loads(token["string"] or text + '"', strict=False)
+            except ValueError:
+                return None  # an escape that JSON does not have
+        if kind == "colon":
+            names, is_value = (*around[-1], *field_name(value)), True
+            continue
+        if value is not None and is_open[-1:] == "{" and not is_value and not raw[done:].strip():
+            continue  # a key that is cut off
+        if not is_value and not (is_open[-1:] == "[" and "," in token[1]):
+            return None
+        is_value = text in ("{", "[")
+        if is_value:
+            around.append(names)
+            is_open += text
+            is_value = text == "["
+            if len(around) > _MAX_DEPTH:
+                return None
+        elif kind == "number":
+            found.numbers.append((text, names))
+        elif value is not None:
+            found.strings.append((token.start(kind), token.end(kind), value, names))
+    left = raw[done:].strip(" \t\r\n,")
+    return found if any(word.startswith(left) for word in _JSON_WORDS) else None
+
+
+def _with_json_inside(found: _Json) -> list[tuple[str, _Names]]:
+    """Its numbers, and those of JSON in a string of it, at any depth."""
+    numbers = list(found.numbers)
+    for _, _, value, names in found.strings:
+        numbers += _numbers_in_text(value, names)
+    return numbers
+
+
+def _numbers_in_text(text: str, names: _Names = ()) -> list[tuple[str, _Names]]:
+    """The numbers of a value that is JSON. Digits alone are text like any other."""
+    inner = _json_in(text) if text.lstrip()[:1] in ("{", "[", '"') else None
+    return [(number, (*names, *around)) for number, around in _with_json_inside(inner)] if inner else []
+
+
+def _numbers_in(value: Any, names: _Names = ()) -> list[tuple[str, _Names]]:
+    """The numbers of arguments that were read into an object already."""
+    if isinstance(value, dict):
+        return [number for key, item in value.items() for number in _numbers_in(item, (*names, *field_name(key)))]
+    if isinstance(value, list):
+        return [number for item in value for number in _numbers_in(item, names)]
+    if isinstance(value, str):
+        return _numbers_in_text(value, names)
+    is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    return [(number_as_written(value), names)] if is_number else []
+
+
+def _read_arguments(raw: str) -> tuple[Optional[list[tuple[int, int, str, _Names]]], list[tuple[str, _Names]]]:
+    """The strings of the JSON, None when it is none or is cut off, and the numbers."""
     try:
         json.loads(raw, parse_int=str)  # str: no limit on the digits
+        is_whole = True
     except ValueError:
-        return None
-    found = []
-    names: tuple[str, ...] = ()  # the keys around the next value
-    around = [names]  # those around the values of each open object or list
-    for token in _JSON_TOKEN.finditer(raw):
-        if token[2]:
-            names = (*around[-1], *field_name(json.loads(token[1])))
-        elif token[1]:
-            found.append((token.start(1), token.end(1), json.loads(token[1]), names))
-        elif token[0] in "{[":
-            around.append(names)
-            if len(around) > _MAX_DEPTH:
-                raise ValueError("arguments nested too deep")
-        else:
-            around.pop()
-            names = around[-1]
-    return found
+        is_whole = False
+    found = _json_in(raw)
+    if is_whole and not found:
+        raise ValueError("arguments nested too deep")
+    return (found.strings if is_whole else None), (_with_json_inside(found) if found else [])
 
 
 def _merged(spans: list[tuple[int, int]]) -> tuple[list[int], list[int]]:
@@ -408,8 +491,10 @@ class AnswerScanner:
     async def arguments(self, raw: str) -> str:
         """A tool call's arguments with the string values of the JSON masked, in
         place: all else stays as the model wrote it, a repeated key included. The
-        keys around a value help to tell what it is."""
-        values = await _read(raw, _strings_in_json, raw)
+        keys around a value help to tell what it is. A match in a number refuses the
+        answer."""
+        values, numbers = await _read(raw, _read_arguments, raw)
+        await self._numbers(numbers)
         if values is None:
             return await self._text_with_escapes(raw)
         parts, done = [], 0
@@ -591,6 +676,12 @@ class AnswerScanner:
             result = replace(result, blocked=True, block_reason=block_reason(masks[0]))
         await self._log(result)
 
+    async def _numbers(self, numbers: list[tuple[str, _Names]]) -> None:
+        """Refuse the answer for a match in a number: a mask in its place is no number,
+        and the tool gets a value of another type or no JSON at all."""
+        if numbers:
+            await self._refuse_masks(await scan_answer_numbers(numbers, self._rules, self._settings))
+
     async def _argument(self, value: str, names: tuple[str, ...] = ()) -> str:
         """A string value of a tool call's arguments. One that is JSON can
         hide a match behind escapes of its own. In any other a backslash is one: a
@@ -677,6 +768,7 @@ class AnswerScanner:
         """Arguments as JSON text, or already read into an object."""
         if isinstance(value, str):
             return await self.arguments(value)
+        await self._numbers(await asyncio.to_thread(_numbers_in, value))
         return await self._values(value, text=self._argument)
 
     async def _block(self, _key: Any, block: Any) -> Any:

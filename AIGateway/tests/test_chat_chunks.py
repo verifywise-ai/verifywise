@@ -512,6 +512,21 @@ def _beside(**fields):
     return f"data: {json.dumps({'id': 'c1', 'choices': [_delta(content='ok ')], **fields})}\n\n"
 
 
+@pytest.mark.parametrize("action", ["mask", "block"])
+async def test_a_number_in_the_pieces_of_a_tool_call_refuses_the_answer(no_log, action):
+    def stream(number):
+        calls = [{"index": 0, "id": "t", "type": "function", "function": {"name": "f", "arguments": '{"n": ' + number[:2]}},
+                 {"index": 0, "function": {"arguments": number[2:]}}, {"index": 0, "function": {"arguments": "}"}}]
+        return [*(_chunk(_delta(tool_calls=[call])) for call in calls), DONE]
+
+    for number in ("1e16", "4711", "-4711"):
+        with pytest.raises(answer_scan.AnswerBlocked) as refused:
+            await checked_chat_stream(stream(number), _scanner(f"^{number}$", action, type="regex"))
+        assert answer_scan.NOT_CHECKED not in refused.value.detail
+    chunks = stream("4712")
+    assert (await checked_chat_stream(chunks, _scanner("^4711$", action, type="regex")))[0] is chunks
+
+
 @pytest.mark.parametrize("number", [60, 400])
 @pytest.mark.parametrize("provider", LABELS)
 async def test_labels_of_a_provider_in_every_chunk_are_no_text(no_log, provider, number):

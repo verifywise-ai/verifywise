@@ -561,7 +561,30 @@ def _loads(text: str) -> Any:
             raise ValueError("a repeated key")
         return found
 
-    return json.loads(text, object_pairs_hook=once)
+    return json.loads(text, object_pairs_hook=once, parse_float=_WrittenFloat, parse_int=_int)
+
+
+class _WrittenFloat(float):
+    """A number that remembers how it was written, for the scan of answers: 1e16 and
+    1.50 would be 1e+16 and 1.5. Else it is a float like any other, in JSON too."""
+
+    def __init__(self, written: str):
+        self.written = written
+
+
+class _WrittenInt(int):
+    def __init__(self, written: str):
+        self.written = written
+
+
+def _int(written: str) -> int:
+    return _WrittenInt(written) if written == "-0" else int(written)  # any other looks the same
+
+
+def number_as_written(value: int | float) -> str:
+    """As the model wrote it when the gateway read it from a stream, or else as it goes
+    out in the answer."""
+    return getattr(value, "written", None) or json.dumps(value)
 
 
 def _text(value: Any) -> str:

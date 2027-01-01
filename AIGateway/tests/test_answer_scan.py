@@ -5,9 +5,11 @@ import asyncio
 import json
 import os
 import random
+import re
 import string
 import sys
 import threading
+import time
 from contextlib import asynccontextmanager
 
 import pytest
@@ -124,11 +126,115 @@ async def test_numbers_keys_and_spacing_are_not_touched():
     assert await _scanner().arguments(raw) == raw.replace(f'"to":"{WORD}"', f'"to":"{MASK}"')
 
 
-async def test_a_number_that_matches_a_rule_is_not_checked(logged):
-    rule = _rule("block", config={"type": "regex", "pattern": r"\d+"})
-    raw = '{"id": 4711}'
-    assert await scanner_for(ORG, ENDPOINT, ([rule], {})).arguments(raw) is raw
-    assert logged == []
+NUMBER = "4111111111111111"
+NUMBERS = {  # arguments with this number in them
+    "a value": '{"id": %s}',
+    "in a list": '{"rows": [{"a": "x"}, [1, %s]]}',
+    "alone": "%s",
+    "under a repeated key": '{"id": %s, "id": 1}',
+    "cut off after it": '{"to": "x", "id": %s, "b": "cut',
+    "cut off in a key": '{"to": "x", "id": %s, "b',
+    "cut off after a key": '{"to": "x", "id": [%s], "b"',
+    "cut off in a word": '{"to": "x", "id": {"n": %s, "b": fal',
+    "cut off in it": '{"to": "x", "id": %s',
+    "JSON in a value": '{"body": "{\\"id\\": %s}"}',
+    "JSON in JSON in a value": '{"body": "{\\"b\\": \\"[%s]\\"}"}',
+    "JSON in a value cut off": '{"body": "{\\"id\\": %s, \\"b\\": \\"\\u00',
+}
+
+
+@pytest.mark.parametrize("action", ["mask", "block"])
+@pytest.mark.parametrize("name", NUMBERS)
+async def test_a_match_in_a_number_refuses_the_answer(logged, name, action):
+    """A mask in its place would be no JSON any more."""
+    scanner = scanner_for(ORG, ENDPOINT, ([_rule(action, config={"type": "regex", "pattern": "^4111[0-9]+$"})], {}))
+    raw = NUMBERS[name] % NUMBER
+    with pytest.raises(AnswerBlocked) as refused:
+        await scanner.arguments(raw)
+    assert refused.value.detail == REFUSAL and [row["action_taken"] for row in logged] == ["blocked"]
+    clean = NUMBERS[name] % "42"
+    assert await scanner.arguments(clean) is clean
+    if name not in ("under a repeated key",) and "cut" not in name:
+        parsed = json.loads(raw)
+        for block in ({"type": "tool_use", "input": parsed}, {"type": "server_tool_use", "input": {"deep": [parsed]}}):
+            with pytest.raises(AnswerBlocked):
+                await scanner.message_blocks([block])
+
+
+@pytest.mark.parametrize("literal", [
+    "1e16", "1E+16", "-7", "-0", "0.10", "1.50", "12345678901234567890123", "0.1234567890123456789", "1e400",
+])
+async def test_a_number_is_read_as_the_model_wrote_it(literal):
+    rule = _rule("block", config={"type": "regex", "pattern": f"^{re.escape(literal)}$"})
+    with pytest.raises(AnswerBlocked):
+        await scanner_for(ORG, ENDPOINT, ([rule], {})).arguments('{"n": [%s]}' % literal)
+    if literal[0] == "-":
+        return  # a keyword stands at a word boundary, and a minus at none
+    rule = _rule("block", config={"type": "keyword", "pattern": literal})
+    with pytest.raises(AnswerBlocked):
+        await scanner_for(ORG, ENDPOINT, ([rule], {})).arguments('{"n": [%s]}' % literal)
+
+
+def test_the_numbers_of_json_cut_off_anywhere_are_found():
+    """Whole, each value comes as a parser has it. Cut off, all that came before."""
+    rng = random.Random(3)
+
+    def value(depth):
+        kind = rng.randrange(8 if depth < 4 else 5)
+        if kind > 5:
+            return {rng.choice(["a", "b\"", "\u00e9", "c,1"]) + str(n): value(depth + 1) for n in range(rng.randrange(4))}
+        if kind == 5:
+            return [value(depth + 1) for _ in range(rng.randrange(4))]
+        return [rng.randint(-99, 10 ** 12), rng.random(), rng.choice([True, None]), "x 12, \\ \" [3]", "\u00e9"][kind]
+
+    def numbers(item):
+        if isinstance(item, (dict, list)):
+            return [n for one in (item.values() if isinstance(item, dict) else item) for n in numbers(one)]
+        return [json.dumps(item)] if type(item) in (int, float) else []
+
+    for _ in range(150):
+        given = {"k": value(0), "l": [value(0)]}
+        raw = json.dumps(given, indent=rng.choice([None, 1]))
+        whole = [n for n, _ in answer_scan._json_in(raw).numbers]
+        assert whole == numbers(given)
+        for end in range(1, len(raw)):
+            *before, last = [n for n, _ in answer_scan._json_in(raw[:end]).numbers] or [""]
+            assert before == whole[:len(before)] and (whole[len(before):] or [""])[0].startswith(last)
+
+
+async def test_what_is_no_number_of_its_own_is_masked_as_text():
+    """Text that only starts like JSON, and keys, true and null."""
+    scanner = scanner_for(ORG, ENDPOINT, ([_rule(config={"type": "regex", "pattern": "4111[0-9]*|true"})], {}))
+    for text in ("[Note] call 4111", "{4111}", "[4111-22]", "[1 4111", '["a"] 4111', '"a" 4111', r'["C:\d", 4111]', "[1}4111", "[[1}, 4111", "[" * 600 + "4111", "4111 x", "4111"):
+        assert json.loads(await scanner.arguments(json.dumps({"a": text, "4111": True}))) == {
+            "a": text.replace("4111", MASK), "4111": True}
+    parsed = {"4111": True, "a": [None, False, 1]}
+    assert (await scanner.message_blocks([{"type": "tool_use", "input": parsed}]))[0]["input"] is parsed
+
+
+async def test_a_mask_rule_that_matches_nothing_in_a_number_lets_it_pass(logged):
+    raw = '{"n": 42}'
+    scanner = scanner_for(ORG, ENDPOINT, ([_rule(config={"type": "regex", "pattern": "x*"})], {}))
+    assert await scanner.arguments(raw) is raw and logged == []
+
+
+@pytest.mark.parametrize("on_error, refused", [("block", True), ("allow", False)])
+async def test_a_broken_rule_on_a_number_follows_the_setting(logged, on_error, refused):
+    rule = _rule(config={"type": "regex", "pattern": "("})
+    scanner = scanner_for(ORG, ENDPOINT, ([rule], {"content_filter_on_error": on_error}))
+    raw = '{"n": [1, 2, 3]}'
+    if refused:
+        with pytest.raises(AnswerBlocked):
+            await scanner.arguments(raw)
+        assert len(logged) == 1
+    else:
+        assert await scanner.arguments(raw) is raw
+
+
+async def test_too_many_numbers_for_the_time_are_refused_whatever_the_setting(monkeypatch):
+    monkeypatch.setattr(guardrail_service, "REGEX_SCAN_SECONDS", -1)
+    with pytest.raises(AnswerBlocked):
+        await _scanner(content_filter_on_error="allow").arguments('{"n": 1}')
 
 
 async def test_both_values_of_a_repeated_key_are_checked():
@@ -423,6 +529,98 @@ async def test_only_the_names_around_a_value_count(engine):
     assert json.loads(await scanner.arguments(raw)) == masked
     [block] = await scanner.message_blocks([{"type": "tool_use", "input": json.loads(raw)}])
     assert block["input"] == masked
+
+
+def _pii(*types, action="block", **config):
+    rule = _rule(action, guardrail_type="pii", config={"entities": dict.fromkeys(types, action), **config})
+    return scanner_for(ORG, ENDPOINT, ([rule], {}))
+
+
+@pytest.mark.parametrize("action", ["mask", "block"])
+async def test_personal_data_in_a_whole_number_refuses_the_answer(engine, logged, action):
+    for raw in ('{"a": 1, "card": %s}', '{"card": [%s', '{"body": "{\\"card\\": %s}"}'):
+        logged.clear()
+        with pytest.raises(AnswerBlocked) as refused:
+            await _pii("CREDIT_CARD", action=action).arguments(raw % NUMBER)
+        assert refused.value.detail == "Response blocked by guardrail: pii: CREDIT_CARD detected" and len(logged) == 1
+    for literal in (f"{NUMBER}.5", f"{NUMBER}e0", f"{NUMBER}.0", f"0.{NUMBER}"):
+        raw = '{"card": %s}' % literal
+        assert await _pii("CREDIT_CARD", action=action).arguments(raw) is raw
+
+
+async def test_names_places_and_dates_are_not_looked_for_in_numbers(engine):
+    raw = json.dumps({"created": 1767225600, "year": 2026, "ms": [1767225600123, 20260101], "person": 1234567})
+    for types in (("PERSON", "LOCATION", "DATE_TIME", "NRP"), ("DATE_TIME", "CREDIT_CARD")):
+        assert await _pii(*types).arguments(raw) is raw
+
+
+async def test_the_field_names_around_json_in_a_value_count_for_its_numbers(engine):
+    scanner = scanner_for(ORG, ENDPOINT, ([PHONE_RULE], {}))
+    for raw, refused in (('{"phone": "[4165551234]"}', True), ('{"x": "{\\"phone\\": 4165551234}"}', True),
+                         ('{"phone": 4165551234}', True), ('{"phone": "x", "order": 4165551234}', False)):
+        if refused:
+            with pytest.raises(AnswerBlocked):
+                await scanner.arguments(raw)
+        else:
+            assert await scanner.arguments(raw) is raw
+
+
+def test_only_sorted_types_with_a_format_are_asked_for_in_numbers(engine, monkeypatch):
+    asked = []
+    monkeypatch.setattr(presidio_engine._analyzer, "analyze", lambda **options: asked.append(options["entities"]) or [])
+    for types in (["DATE_TIME", "US_SSN", "A_NEW_TYPE"], None, ["PERSON"]):
+        presidio_engine.analyze_numbers([("1", ())], types)
+    by_format = {t for t, by in presidio_engine.PII_FOUND_BY.items() if by == "format"}
+    assert asked[0] == ["US_SSN"] and set(asked[1]) == by_format and len(asked) == 2
+
+
+def test_numbers_done_after_the_deadline_are_refused_too(engine, monkeypatch):
+    monkeypatch.setattr(presidio_engine._analyzer, "analyze", lambda **options: time.sleep(0.02) or [])
+    with pytest.raises(presidio_engine.PiiTextTooLong):
+        presidio_engine.analyze_numbers([("1", ())], ["US_SSN"], deadline=time.monotonic() + 0.01)
+
+
+async def test_a_rule_without_types_reads_numbers_for_all_with_a_format(engine):
+    with pytest.raises(AnswerBlocked):
+        await _pii().arguments('{"n": %s}' % NUMBER)
+    raw = '{"year": 2026}'
+    assert await _pii().arguments(raw) is raw
+
+
+def test_every_type_of_personal_data_is_sorted(engine):
+    """A new one: is it found by its format, or by language? See PII_FOUND_BY."""
+    assert set(presidio_engine.supported_entities()) == set(presidio_engine.PII_FOUND_BY)
+    assert set(presidio_engine.PII_FOUND_BY.values()) == {"format", "language"}
+
+
+async def test_numbers_read_together_are_found_as_each_one_alone(engine):
+    """One run of the analyzer for all of them, each with its own names only."""
+    rng = random.Random(7)
+    names = [(), ("ssn",), ("phone",), ("id",), ("account",), ("itin", "tax"), ("passport",), ("nhs",)]
+    numbers = [(f"{rng.choice(['', '', '-'])}{rng.randrange(10 ** rng.randint(1, 19))}", rng.choice(names)) for _ in range(600)]
+    numbers += [(NUMBER, ()), ("536904399", ("ssn",)), ("10000000146", ()), ("4165551234", ("phone",))]
+    types = [t for t, by in presidio_engine.PII_FOUND_BY.items() if by == "format"]
+    together = {}
+    for d in presidio_engine.analyze_numbers(numbers, None):
+        together.setdefault(d["number"], set()).add((d["entity_type"], d["start"], d["end"], d["score"], d["text"]))
+    for at, (literal, around) in enumerate(numbers):
+        alone = presidio_engine.analyze_text(literal, entities=types, context=list(around))
+        assert together.get(at, set()) == {(d["entity_type"], d["start"], d["end"], d["score"], d["text"]) for d in alone}, literal
+
+
+async def test_many_numbers_take_few_runs_of_the_analyzer(engine, monkeypatch):
+    runs, analyze = [], presidio_engine._analyzer.analyze
+    monkeypatch.setattr(presidio_engine._analyzer, "analyze", lambda **options: runs.append(1) or analyze(**options))
+    raw = json.dumps({f"id_{n}": 10 ** 7 + n for n in range(5000)})
+    assert await _pii("US_SSN", "CREDIT_CARD").arguments(raw) is raw
+    assert len(runs) <= 10
+
+
+async def test_numbers_that_take_too_long_are_refused(engine, monkeypatch):
+    monkeypatch.setattr(presidio_engine, "PII_SCAN_SECONDS", -1)
+    with pytest.raises(AnswerBlocked) as refused:
+        await _pii("CREDIT_CARD").arguments('{"n": 1}')
+    assert "too long" in refused.value.detail
 
 
 # ─── Arguments that are not JSON ─────────────────────────────────────────────

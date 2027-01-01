@@ -698,6 +698,43 @@ async def test_the_first_piece_of_a_card_number_does_not_go_out(gateway, provide
         assert _full_blocks(response.content) == [{"type": kind, **sent, "more": {"note": "one ", "status": "done"}}]
 
 
+@pytest.mark.parametrize("action", ["mask", "block"])
+@pytest.mark.parametrize("literal", ["1e16", "1.50", "-0", "41111111111111112222"])
+async def test_a_number_in_the_input_of_a_tool_is_read_as_it_was_written(gateway, provider, action, literal):
+    half = len(literal) // 2
+    in_deltas = [_start(0, type="tool_use", id="t", name="f", input={}),
+                 _delta(0, type="input_json_delta", partial_json='{"a": [' + literal[:half]),
+                 _delta(0, type="input_json_delta", partial_json=literal[half:] + "]}"), _stop(0)]
+    at_once = [_start(0, type="tool_use", id="t", name="f", input={"a": "HERE"}).replace(b'"HERE"', literal.encode()), _stop(0)]
+    for events in (in_deltas, at_once):
+        for pattern, status in ((f"^{literal}$", 400), ("^(1e[+]16|1[.]5|0)$", 200)):  # as the gateway would write it
+            gateway.rules = [{**_rule(action), "config": {"type": "regex", "pattern": pattern}}]
+            provider.answers = [[BEGIN, *events, *END]]
+            response = await gateway.post(stream=True)
+            assert response.status_code == status
+            assert response.content == b"".join([BEGIN, *events, *END]) if status == 200 else REFUSAL in response.text
+
+
+@pytest.mark.parametrize("action", ["mask", "block"])
+async def test_a_number_in_an_answer_that_is_not_streamed_is_read_as_it_goes_out(gateway, provider, action):
+    """LiteLLM has read it before the gateway gets it."""
+    gateway.rules = [{**_rule(action), "config": {"type": "regex", "pattern": "^(1e[+]16|-7|4711)$"}}]
+    for number in (1e16, -7, 4711, 4712):
+        block = {"type": "tool_use", "id": "t", "name": "f", "input": {"a": [{"b": number}], "c": True}}
+        provider.answers = [{**ANSWER, "content": [block]}]
+        assert (await gateway.post()).status_code == (200 if number == 4712 else 400)
+
+
+async def test_numbers_stay_as_they_were_written_beside_a_masked_text(gateway, provider):
+    written = '{"a": 1e16, "b": 1.50, "c": [12345678901234567890123]}'
+    gateway.rules = [_rule("mask")]
+    provider.answers = [[BEGIN, _start(0, type="text", text=""), _delta(0, type="text_delta", text=WORD), _stop(0),
+                         _start(1, type="tool_use", id="t", name="f", input={}),
+                         _delta(1, type="input_json_delta", partial_json=written), _stop(1), *END]]
+    sent = (await gateway.post(stream=True)).content
+    assert json.dumps(written).encode() in sent and WORD.encode() not in sent
+
+
 async def test_known_fields_stay_when_a_new_delta_repeats_them(gateway, provider):
     """Such as a last delta with the whole text. The signature covers the whole thinking."""
     gateway.rules = [{**_rule("mask"), "config": {"type": "regex", "pattern": WORD}}]

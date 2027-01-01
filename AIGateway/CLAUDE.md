@@ -128,7 +128,8 @@ returns the metadata to store without them. For PII, the
 language model reads at most `PII_SCAN_CHARS` (20,000) characters at a time,
 because its memory grows with the text (`presidio_engine._nlp_artifacts`);
 Presidio's patterns still run on the whole text, so no pattern match is cut. Always scan
-through `analyze_text`, never the analyzer itself. A text over `PII_MAX_CHARS`
+through `analyze_text` (`analyze_numbers` for the numbers of a tool call), never the analyzer itself. A new
+type of personal data must be sorted into `PII_FOUND_BY`; a test fails until it is. A text over `PII_MAX_CHARS`
 (1,000,000), one whose PII scans take over `PII_SCAN_SECONDS`
 (30, for all rules and all template values together; a single text of one piece
 is not cut short; masking in a process of its own passes its own limit,

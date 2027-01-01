@@ -186,8 +186,10 @@ def _scan_pii(
     deadline: float | None = None,
     context: list[str] | None = None,
     hide_text: bool = False,
+    numbers: list[tuple[str, tuple[str, ...]]] | None = None,
 ) -> list[Detection]:
-    """Run Presidio PII scan. deadline: when it must be done (time.monotonic),
+    """Run Presidio PII scan. numbers: read instead of the text, see analyze_numbers.
+    deadline: when it must be done (time.monotonic),
     PII_SCAN_SECONDS from now when not given. context: see analyze_text.
     hide_text: see detect_text.
 
@@ -197,7 +199,7 @@ def _scan_pii(
     sets "unlisted_entity_action": "rule", in which case the rule's own action
     applies. MCP guardrail rules set it (see mcp_guardrail_service); LLM
     gateway rules do not."""
-    from services.presidio_engine import PII_SCAN_SECONDS, PiiTextTooLong, analyze_text, is_available
+    from services.presidio_engine import PII_SCAN_SECONDS, PiiTextTooLong, analyze_numbers, analyze_text, is_available
 
     if not is_available():
         if settings.get("pii_on_error", "block") == "block":
@@ -236,14 +238,14 @@ def _scan_pii(
             # ones (rules, template values) can add up to as much.
             if time.monotonic() > deadline:
                 raise PiiTextTooLong("no time left for this rule or value")
-            results = analyze_text(
-                text=text,
-                entities=entity_types,
-                language=language,
-                score_thresholds=score_thresholds,
-                deadline=deadline,
-                context=context,
-            )
+            options = {
+                "entities": entity_types, "language": language,
+                "score_thresholds": score_thresholds, "deadline": deadline,
+            }
+            if numbers is None:
+                results = analyze_text(text=text, context=context, **options)
+            else:
+                results = analyze_numbers(numbers, **options)
         except PiiTextTooLong as e:
             # Refused whatever pii_on_error says: that setting is for a scanner
             # that fails, and here the caller chose the text.
@@ -310,11 +312,16 @@ def _scan_content_filter(
     settings: dict,
     strict: bool = False,
     hide_text: bool = False,
+    deadline: float | None = None,
 ) -> list[Detection]:
-    """Run content filter (keywords + regex) scan. hide_text: see detect_text."""
+    """Run content filter (keywords + regex) scan. hide_text: see detect_text.
+    deadline: of a scan of many texts, checked before each rule; when not given this
+    text has REGEX_SCAN_SECONDS of its own."""
     hide_text = hide_text or prompts_kept(settings)
     detections = []
-    deadline = time.monotonic() + REGEX_SCAN_SECONDS  # for all rules together
+    is_one_of_many = deadline is not None
+    if deadline is None:
+        deadline = time.monotonic() + REGEX_SCAN_SECONDS  # for all rules together
     for rule in guardrail_rules:
         if rule.get("guardrail_type") != "content_filter" or not rule.get("is_active", True):
             continue
@@ -346,6 +353,8 @@ def _scan_content_filter(
                     )
                 continue
 
+            if is_one_of_many and time.monotonic() > deadline:
+                raise ScanTimeout()
             matches = _run_regex_safe(
                 compiled, text, strict=strict, deadline=deadline, hide_text=hide_text,
             )
@@ -723,6 +732,49 @@ def scan_text(
         detections=all_detections,
         masked_text=masked_text,
         execution_time_ms=int((time.time() - start_time) * 1000),
+    )
+
+
+_WHOLE_NUMBER = re.compile(r"-?[0-9]+")
+
+
+def scan_numbers(
+    numbers: list[tuple[str, tuple[str, ...]]],
+    guardrail_rules: list[dict],
+    settings: dict,
+    hide_text: bool = False,
+) -> ScanResult:
+    """scan_text for the numbers of a tool call, each (as it was written, the names it
+    lies under) on its own. Content filters read all of them. Personal data is looked
+    for in whole numbers, and only the types with a format: see PII_FOUND_BY.
+
+    Nothing is masked: a detection's start and end are those in its number."""
+    started = time.time()
+    numbers = list(dict.fromkeys(numbers))
+    detections: list[Detection] = []
+    whole = [number for number in numbers if _WHOLE_NUMBER.fullmatch(number[0])]
+    if whole and any(r.get("guardrail_type") == "pii" for r in guardrail_rules):
+        detections += _scan_pii("", guardrail_rules, settings, hide_text=hide_text, numbers=whole)
+
+    deadline = time.monotonic() + REGEX_SCAN_SECONDS  # for all numbers and rules together
+    literals = list(dict.fromkeys(literal for literal, _ in numbers))
+    for rule in guardrail_rules:
+        if any(d.too_long for d in detections):
+            break  # refused either way
+        for literal in literals:
+            found = _scan_content_filter(literal, [rule], settings, hide_text=hide_text, deadline=deadline)
+            detections += found
+            if any(d.error for d in found):
+                break  # of the rule or the time, so of every number
+
+    # A match of no characters is nothing to mask
+    detections = [d for d in detections if d.action != "mask" or d.end > d.start]
+    blocks = [d for d in detections if d.action == "block"]
+    return ScanResult(
+        blocked=bool(blocks),
+        block_reason=block_reason(blocks[0]) if blocks else "",
+        detections=detections,
+        execution_time_ms=int((time.time() - started) * 1000),
     )
 
 
