@@ -67,11 +67,12 @@ export function buildDecisionRecord(args: {
   assessment: IRiskAssessmentV2 | null;
   override: { tier: string; overriddenBy: number } | null;
   lane: ReviewLane | null;
+  prohibitedJustification?: string | null;
 }): IDecisionRecord {
   const finalScore = args.assessment?.finalScore ?? null;
   const computedBand = finalScore === null ? null : bandFor(finalScore);
   const bandInForce = args.override?.tier ?? computedBand;
-  return {
+  const record: IDecisionRecord = {
     level: args.level,
     computedBand,
     bandInForce,
@@ -79,6 +80,10 @@ export function buildDecisionRecord(args: {
     overriddenBy: args.override?.overriddenBy ?? null,
     lane: args.lane,
   };
+  if (args.prohibitedJustification) {
+    record.prohibitedJustification = args.prohibitedJustification;
+  }
+  return record;
 }
 
 /** True with probability `rate` percent. */

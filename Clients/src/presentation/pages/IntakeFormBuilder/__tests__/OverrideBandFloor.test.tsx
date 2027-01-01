@@ -120,6 +120,9 @@ describe("override band floor", () => {
     fireEvent.change(document.getElementById("override-justification")!, {
       target: { value: "Worse than the score shows" },
     });
+    fireEvent.change(document.getElementById("eu-ai-act-justification")!, {
+      target: { value: "Approved for an internal test only" },
+    });
     fireEvent.click(screen.getByText("Approve and create use case"));
     await waitFor(() => expect(approveSubmission).toHaveBeenCalled());
     const payload = vi.mocked(approveSubmission).mock.calls[0][1]!;

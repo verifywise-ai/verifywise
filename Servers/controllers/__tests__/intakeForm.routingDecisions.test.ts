@@ -262,6 +262,39 @@ describe("approve: who may decide", () => {
       level: "Prohibited",
       computedBand: "Critical",
       lane: "senior",
+      prohibitedJustification: "social scoring of applicants",
+    });
+  });
+
+  it("blocks approving a computed Prohibited intake without a written justification", async () => {
+    data.rescoreStoredRun.mockReturnValue(rescoredAs("Prohibited"));
+    const r = await approve(SENIOR);
+    expect(r.status).toBe(400);
+    expect(r.body.data).toBe(
+      "A justification of at least 10 characters is required to approve a prohibited use case",
+    );
+    expect(tx.rollback).toHaveBeenCalled();
+    expect(intake.approveSubmissionQuery).not.toHaveBeenCalled();
+  });
+
+  it("blocks approving a computed Prohibited intake when justification is under 10 chars", async () => {
+    data.rescoreStoredRun.mockReturnValue(rescoredAs("Prohibited"));
+    const r = await approve(SENIOR, { prohibitedJustification: "too short" });
+    expect(r.status).toBe(400);
+    expect(tx.rollback).toHaveBeenCalled();
+    expect(intake.approveSubmissionQuery).not.toHaveBeenCalled();
+  });
+
+  it("allows approving a computed Prohibited intake with a written justification and stores it", async () => {
+    data.rescoreStoredRun.mockReturnValue(rescoredAs("Prohibited"));
+    const reason = "Authorized exception for controlled legal compliance testing";
+    const r = await approve(SENIOR, { prohibitedJustification: reason });
+    expect(r.status).toBe(200);
+    expect(tx.commit).toHaveBeenCalled();
+    expect(intake.setDecisionRecordQuery.mock.calls[0][1]).toMatchObject({
+      level: "Prohibited",
+      lane: "senior",
+      prohibitedJustification: reason,
     });
   });
 
@@ -393,12 +426,26 @@ describe("approve: a use case without a stored EU AI Act run", () => {
   });
 
   it("a senior reviewer can, and the record carries the level", async () => {
-    const r = await approve(SENIOR, prohibitedEntity);
+    const r = await approve(SENIOR, {
+      ...prohibitedEntity,
+      prohibitedJustification: "Approved strictly for isolated internal red-team evaluation",
+    });
     expect(r.status).toBe(200);
     expect(intake.setDecisionRecordQuery.mock.calls[0][1]).toMatchObject({
       level: "Prohibited",
       lane: "senior",
+      prohibitedJustification: "Approved strictly for isolated internal red-team evaluation",
     });
+  });
+
+  it("blocks approving a Prohibited entity intake without a written justification", async () => {
+    const r = await approve(SENIOR, prohibitedEntity);
+    expect(r.status).toBe(400);
+    expect(r.body.data).toBe(
+      "A justification of at least 10 characters is required to approve a prohibited use case",
+    );
+    expect(tx.rollback).toHaveBeenCalled();
+    expect(projects.createNewProjectQuery).not.toHaveBeenCalled();
   });
 
   it("a lower mapped level stays standard", async () => {

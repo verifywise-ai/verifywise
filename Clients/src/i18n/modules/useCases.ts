@@ -660,6 +660,12 @@ export const de: Record<string, string> = {
   "Answer these questions about the AI system first. They follow the EU AI Act.":
     "Beantworten Sie zunächst diese Fragen zum KI-System. Sie folgen der EU-KI-Verordnung.",
   "Answers": "Antworten",
+  "A justification of at least 10 characters is required to approve a prohibited use case.":
+    "Für die Genehmigung eines verbotenen Anwendungsfalls ist eine Begründung mit mindestens 10 Zeichen erforderlich.",
+  "Explain why you are approving a prohibited use case (min. 10 characters)":
+    "Erläutern Sie, warum Sie einen verbotenen Anwendungsfall genehmigen (mind. 10 Zeichen)",
+  "Justification for approving a prohibited use case":
+    "Begründung für die Genehmigung eines verbotenen Anwendungsfalls",
   "Approving creates a use case classified as prohibited.":
     "Bei Genehmigung wird ein als verboten eingestufter Anwendungsfall erstellt.",
   "Classification for the new use case": "Klassifizierung für den neuen Anwendungsfall",
@@ -1527,6 +1533,12 @@ export const fr: Record<string, string> = {
   "Answer these questions about the AI system first. They follow the EU AI Act.":
     "Répondez d'abord à ces questions sur le système d'IA. Elles suivent le règlement IA de l'UE.",
   "Answers": "Réponses",
+  "A justification of at least 10 characters is required to approve a prohibited use case.":
+    "Une justification d'au moins 10 caractères est requise pour approuver un cas d'usage interdit.",
+  "Explain why you are approving a prohibited use case (min. 10 characters)":
+    "Expliquez pourquoi vous approuvez un cas d'usage interdit (10 caractères min.)",
+  "Justification for approving a prohibited use case":
+    "Justification de l'approbation d'un cas d'usage interdit",
   "Approving creates a use case classified as prohibited.":
     "L'approbation crée un cas d'usage classé comme interdit.",
   "Classification for the new use case": "Classification du nouveau cas d'usage",
@@ -2388,6 +2400,12 @@ export const es: Record<string, string> = {
   "Answer these questions about the AI system first. They follow the EU AI Act.":
     "Responda primero a estas preguntas sobre el sistema de IA. Siguen el Reglamento de IA de la UE.",
   "Answers": "Respuestas",
+  "A justification of at least 10 characters is required to approve a prohibited use case.":
+    "Se requiere una justificación de al menos 10 caracteres para aprobar un caso de uso prohibido.",
+  "Explain why you are approving a prohibited use case (min. 10 characters)":
+    "Explique por qué aprueba un caso de uso prohibido (mín. 10 caracteres)",
+  "Justification for approving a prohibited use case":
+    "Justificación de la aprobación de un caso de uso prohibido",
   "Approving creates a use case classified as prohibited.":
     "Al aprobar se crea un caso de uso clasificado como prohibido.",
   "Classification for the new use case": "Clasificación del nuevo caso de uso",

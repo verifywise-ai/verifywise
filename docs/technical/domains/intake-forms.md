@@ -210,7 +210,9 @@ The client copies of `laneFor`, `canDecideLane`, `laneReviewerIdsFor`, `laneAtDe
 
 ### Decision record
 
-Approve and reject both write `intake_submissions.decision_record` through `buildDecisionRecord`: `{ level, computedBand, bandInForce, bandChanged, overriddenBy, lane }`. `bandChanged` is true when the band in force at the decision differs from the computed one. Oversight reads it.
+Approve and reject both write `intake_submissions.decision_record` through `buildDecisionRecord`: `{ level, computedBand, bandInForce, bandChanged, overriddenBy, lane, prohibitedJustification? }`. `bandChanged` is true when the band in force at the decision differs from the computed one. Oversight reads it.
+
+Approving a use case whose decided level (`entityLevel`: the EU AI Act run's, else the mapped `ai_risk_classification`) is Prohibited needs a justification of at least 10 characters, else 400. Both approve routes take it as `prohibitedJustification`; when the reviewer changed the level to Prohibited, `euAiActOverride.justification` is used if it is missing. It is stored as `decision_record.prohibitedJustification`. The review dialog runs the client copy of `entityLevel` to show the field, in the EU AI Act panel or, without one, in the use case preview, and shows the stored text on a decided submission.
 
 ## Second review
 
