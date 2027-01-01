@@ -37,7 +37,7 @@ With no active rule for answers, nothing is buffered and the bytes of a stream a
 |---|---|
 | Text, refusals, code the provider ran, tool output, search queries | replaces the match |
 | String values in the arguments of a tool call | replaces the match inside the value |
-| Numbers in the arguments of a tool call | refuses the answer: a mask is no number, so the tool would get invalid arguments |
+| Numbers in the arguments of a tool call | refuses the answer: a mask is no number, so the tool would get invalid arguments. Arguments that are already invalid JSON, but not cut off, are masked in place |
 | Reasoning | empties all reasoning of the message, because its signature covers the whole |
 | Citations | removes the citation; once the text was masked, all of its citations |
 | Transcript of a spoken answer | refuses the answer, because the sound says the same |
@@ -54,7 +54,7 @@ Numbers in tool call arguments go through `scan_numbers`, each on its own with t
 - Rules for personal data read whole numbers, without decimals or an exponent, and only for types with a fixed format. `PII_FOUND_BY` in `presidio_engine.py` sorts every type; a test fails for one that is not in it. PERSON, LOCATION, DATE_TIME and NRP are left out, because the language model guesses: `DATE_TIME` matches about 85 % of Unix timestamps and 70 % of ids with five or more digits.
 - JSON inside a string value and arguments that are cut off are also read as text, as before, and there every type counts.
 
-At the thresholds of the rule templates a `CREDIT_CARD` rule refuses about 4 to 9 % of ordinary numbers with 12 to 16 digits, such as long ids and timestamps in microseconds, because they pass the card check digit. `TR_TCKN` refuses about 1 % of 11-digit ids. A US SSN without hyphens scores 0.4 and is not found at the threshold of 0.8, and a phone number is found only under a field name such as `phone`. Without thresholds far more match: 99 % of 9-digit ids as US_SSN.
+At the thresholds of the rule templates a `CREDIT_CARD` rule refuses about 4 to 10 % of ordinary numbers with 13 to 16 digits, such as long ids and timestamps in microseconds, because they pass the card check digit. `TR_TCKN` refuses about 1 % of 11-digit ids. A US SSN without hyphens scores 0.4 and is not found at the threshold of 0.8, and a phone number is found only under a field name such as `phone`. Without thresholds far more match: 99 % of 9-digit ids as US_SSN.
 
 `analyze_numbers` reads many numbers in one run, without the language model: about 0.13 ms per number. Over `PII_SCAN_SECONDS` or `REGEX_SCAN_SECONDS` the answer is refused.
 

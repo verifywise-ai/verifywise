@@ -182,7 +182,7 @@ export const guardrailsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'In the arguments of a tool call, numbers written without quotes are checked too. Content filters read every number. PII rules read whole numbers only, and don\'t look for names, locations, dates or nationalities in them. A rule for card numbers can take a long ID or a timestamp in microseconds for a card number, and then the whole tool call is refused, for Mask as well as for Block. In our tests that happened to 4 to 9 in 100 ordinary numbers with 12 to 16 digits. A US SSN written as a number has no hyphens and is not found at the default threshold. A phone number is found only when the field name says so, such as `phone`.',
+      text: 'In the arguments of a tool call, numbers written without quotes are checked too. Content filters read every number. PII rules read whole numbers only, and don\'t look for names, locations, dates or nationalities in them. A rule for card numbers can take a long ID or a timestamp in microseconds for a card number, and then the whole tool call is refused, for Mask as well as for Block. In our tests that happened to about 4 to 10 in 100 ordinary numbers with 13 to 16 digits. A US SSN written as a number has no hyphens and is not found at the default threshold. A phone number is found only when the field name says so, such as `phone`.',
     },
     {
       type: 'heading',
