@@ -42,17 +42,28 @@ _REFUSED_FIRST = frozenset({401, 403, 404, 429})
 def refused_before_answering(error: BaseException) -> bool:
     """Whether a provider refused the call before its model wrote anything, so
     that the error cannot quote an answer. A 400 can: a provider refuses a tool
-    call or JSON that does not fit, with the model's words. LiteLLM turns a 400
-    into a 429 when its text speaks of a rate limit, so the errors it came from
-    must agree."""
-    statuses: set[int] = set()
+    call or JSON that does not fit, with the model's words. LiteLLM makes a 429 of
+    any error whose text speaks of a rate limit, also one in an answer that began
+    with a 200, so each error it came from must have such a status too."""
+    seen: set[int] = set()
     came_from: Optional[BaseException] = error
-    while came_from is not None:
-        status = getattr(came_from, "status_code", None)
-        if isinstance(status, int):
-            statuses.add(status)
+    while came_from is not None and id(came_from) not in seen:
+        if _status_of(came_from) not in _REFUSED_FIRST:
+            return False
+        seen.add(id(came_from))  # a cause set by hand can lead back to it
         came_from = came_from.__cause__ or came_from.__context__
-    return bool(statuses) and statuses <= _REFUSED_FIRST
+    return True
+
+
+def _status_of(error: BaseException) -> Optional[int]:
+    """The provider's status. The HTTP client's error has it in its response, and
+    that of LiteLLM's compiled part, which serves /v1/messages, as its first argument."""
+    status = getattr(error, "status_code", None)
+    if status is None:
+        status = getattr(getattr(error, "response", None), "status_code", None)
+    if status is None and type(error).__name__ == "RustUpstreamError":
+        status = next(iter(error.args), None)
+    return status if isinstance(status, int) else None
 
 
 def _ids(about: dict) -> str:

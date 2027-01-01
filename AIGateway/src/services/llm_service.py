@@ -49,7 +49,9 @@ class _UnquotedError(ProviderCallError):
     def __init__(self, error: Exception, has_begun: bool):
         cause = error.cause if isinstance(error, ProviderCallError) else error
         super().__init__(cause)
-        if has_begun or not (isinstance(cause, VertexConfigError) or refused_before_answering(cause)):
+        # The text of a VertexCallError is that of the error it was raised for
+        provider_error = cause.__context__ or cause if isinstance(cause, VertexCallError) else cause
+        if has_begun or not (isinstance(cause, VertexConfigError) or refused_before_answering(provider_error)):
             self.args = (f"The model provider failed ({error_type(cause)}).",)
 
 
