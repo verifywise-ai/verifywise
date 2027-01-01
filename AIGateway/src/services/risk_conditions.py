@@ -39,7 +39,7 @@ async def _fetch_all(query: str, params: dict):
 # ---------------------------------------------------------------------------
 
 async def _evaluate_pii_exposure(org_id: int, threshold: dict) -> dict:
-    """Count PII detections in guardrail_logs within the last N days."""
+    """Count PII detections in prompts within the last N days."""
     days = threshold.get("days", 7)
     min_count = threshold.get("min_count", 1)
 
@@ -49,6 +49,7 @@ async def _evaluate_pii_exposure(org_id: int, threshold: dict) -> dict:
         FROM ai_gateway_guardrail_logs gl
         WHERE gl.organization_id = :org_id
           AND gl.guardrail_type = 'pii'
+          AND gl.direction = 'input'
           AND gl.created_at >= NOW() - INTERVAL '1 day' * :days
         """,
         {"org_id": org_id, "days": days},
@@ -62,7 +63,7 @@ async def _evaluate_pii_exposure(org_id: int, threshold: dict) -> dict:
         "condition_id": "pii_exposure",
         "title": "PII Exposure Detected in Requests",
         "description": (
-            f"{pii_count} PII detection(s) found in guardrail logs over the last {days} day(s). "
+            f"{pii_count} PII detection(s) found in prompts over the last {days} day(s). "
             "Sensitive data may be leaking through AI requests."
         ),
         "severity": "high",
@@ -76,7 +77,7 @@ async def _evaluate_pii_exposure(org_id: int, threshold: dict) -> dict:
 
 
 async def _evaluate_no_guardrails(org_id: int, threshold: dict) -> dict:
-    """Find active endpoints with zero active guardrail rules."""
+    """Find active endpoints whose prompts no active guardrail rule checks."""
     rows = await _fetch_all(
         """
         SELECT ep.id, ep.display_name AS name
@@ -87,6 +88,7 @@ async def _evaluate_no_guardrails(org_id: int, threshold: dict) -> dict:
               SELECT 1 FROM ai_gateway_guardrails g
               WHERE g.organization_id = ep.organization_id
                 AND g.is_active = TRUE
+                AND g.scope IN ('input', 'both')
           )
         ORDER BY ep.id
         """,
@@ -101,14 +103,14 @@ async def _evaluate_no_guardrails(org_id: int, threshold: dict) -> dict:
         "condition_id": "no_guardrails",
         "title": "Active Endpoints Without Guardrails",
         "description": (
-            f"{len(unprotected)} active endpoint(s) have no active guardrail rules configured. "
+            f"{len(unprotected)} active endpoint(s) have no active guardrail rule that checks prompts. "
             "These endpoints are unprotected."
         ),
         "severity": "medium",
         "evidence": {"unprotected_endpoints": unprotected, "count": len(unprotected)},
         "compliance_tags": ["EU AI Act Art. 9", "ISO 42001"],
         "suggested_mitigation": (
-            "Add at least one active guardrail rule to every active endpoint. "
+            "Add at least one active guardrail rule that checks prompts. "
             "Consider enabling default PII and prompt-injection rules."
         ),
     }

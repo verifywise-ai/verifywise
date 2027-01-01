@@ -343,7 +343,7 @@
   "Apply guardrails globally or restrict them to specific MCP tools. For example, block PII only when invoking database-query tools.": "Guardrails global anwenden oder auf bestimmte MCP-Tools beschränken. Beispiel: PII nur beim Aufruf von Datenbankabfrage-Tools blockieren.",
   "Choose from PII detection, content filtering, or prompt injection detection. Each rule can either block the request or mask matched content.": "Wählen Sie zwischen PII-Erkennung, Inhaltsfilterung oder Prompt-Injection-Erkennung. Jede Regel kann entweder die Anfrage blockieren oder erkannte Inhalte maskieren.",
   "Click a row to expand and see full request/response details": "Klicken Sie auf eine Zeile, um vollständige Anfrage-/Antwortdetails einzublenden",
-  "Content filters execute in-process with no external API calls. Rules are evaluated before the request reaches the LLM provider.": "Inhaltsfilter laufen in-process ohne externe API-Aufrufe. Regeln werden ausgewertet, bevor die Anfrage den LLM-Anbieter erreicht.",
+  "Content filters execute in-process with no external API calls.": "Inhaltsfilter laufen in-process ohne externe API-Aufrufe.",
   "Error Rate": "Fehlerrate",
   "Error behavior": "Fehlerverhalten",
   "Every request through the gateway is logged with cost, tokens, and latency. Set a monthly budget to prevent unexpected cost overruns.": "Jede Anfrage durch das Gateway wird mit Kosten, Tokens und Latenz protokolliert. Legen Sie ein monatliches Budget fest, um unerwartete Kostenüberschreitungen zu vermeiden.",
@@ -378,7 +378,7 @@
   "Mask": "Maskieren",
   "Keyword": "Schlüsselwort",
   "Regex pattern": "Regex-Muster",
-  "PII entities covered by this rule will no longer be detected or masked in LLM requests.": "Die von dieser Regel abgedeckten PII-Entitäten werden in LLM-Anfragen nicht mehr erkannt oder maskiert.",
+  "PII entities covered by this rule will no longer be detected or masked.": "Die von dieser Regel abgedeckten PII-Entitäten werden nicht mehr erkannt oder maskiert.",
   "Content matching this filter pattern will no longer be blocked or masked.": "Inhalte, die diesem Filtermuster entsprechen, werden nicht mehr blockiert oder maskiert.",
   "You can re-enable this guardrail at any time from the catalog or by creating a new rule.": "Sie können dieses Guardrail jederzeit aus dem Katalog oder durch Erstellen einer neuen Regel wieder aktivieren.",
   "Content safety": "Inhaltssicherheit",
@@ -758,5 +758,12 @@
   "guardrail decision": "Guardrail-Entscheidungen",
   "Agent Control action": "Agent-Control-Aktionen",
   "Agent Control final state": "Agent-Control-Endzustände",
-  "Some risk conditions could not be checked": "Einige Risikobedingungen konnten nicht geprüft werden"
+  "Some risk conditions could not be checked": "Einige Risikobedingungen konnten nicht geprüft werden",
+  "FOUND IN": "GEFUNDEN IN",
+  "Answers": "Antworten",
+  "Prompts and answers": "Prompts und Antworten",
+  "Model answer": "Antwort",
+  "Test as": "Testen als",
+  "Streamed answers arrive all at once, after the check.": "Gestreamte Antworten kommen nach der Prüfung auf einmal an.",
+  "Answers often contain person names, places and dates, also in the tool calls of agents, so this rule can block or mask ordinary answers.": "Antworten enthalten oft Personennamen, Orte und Datumsangaben, auch in den Tool-Aufrufen von Agenten. Diese Regel kann daher gewöhnliche Antworten blockieren oder maskieren."
 }

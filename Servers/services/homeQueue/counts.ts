@@ -95,7 +95,7 @@ const policyReviewsDue: CountLoader = (ctx) =>
     policyReviewDueReplacements(ctx.organizationId, ctx.today),
   );
 
-/** Prompts the guardrails blocked or masked in the last 24 hours. */
+/** What the guardrails blocked or masked, in prompts and answers, in the last 24 hours. */
 const promptsBlockedMasked24h: CountLoader = async (ctx) => {
   // No internal key means there is no gateway on this deployment: omit the
   // count (a dash would read as a failure). A configured gateway that errors

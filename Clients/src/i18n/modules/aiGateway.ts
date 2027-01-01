@@ -425,8 +425,8 @@ export const de: Record<string, string> = {
     "Wählen Sie zwischen PII-Erkennung, Inhaltsfilterung oder Prompt-Injection-Erkennung. Jede Regel kann entweder die Anfrage blockieren oder erkannte Inhalte maskieren.",
   "Click a row to expand and see full request/response details":
     "Klicken Sie auf eine Zeile, um vollständige Anfrage-/Antwortdetails einzublenden",
-  "Content filters execute in-process with no external API calls. Rules are evaluated before the request reaches the LLM provider.":
-    "Inhaltsfilter laufen in-process ohne externe API-Aufrufe. Regeln werden ausgewertet, bevor die Anfrage den LLM-Anbieter erreicht.",
+  "Content filters execute in-process with no external API calls.":
+    "Inhaltsfilter laufen in-process ohne externe API-Aufrufe.",
   "Error Rate": "Fehlerrate",
   "Error behavior": "Fehlerverhalten",
   "Every request through the gateway is logged with cost, tokens, and latency. Set a monthly budget to prevent unexpected cost overruns.":
@@ -468,8 +468,8 @@ export const de: Record<string, string> = {
   "Mask": "Maskieren",
   "Keyword": "Schlüsselwort",
   "Regex pattern": "Regex-Muster",
-  "PII entities covered by this rule will no longer be detected or masked in LLM requests.":
-    "Die von dieser Regel abgedeckten PII-Entitäten werden in LLM-Anfragen nicht mehr erkannt oder maskiert.",
+  "PII entities covered by this rule will no longer be detected or masked.":
+    "Die von dieser Regel abgedeckten PII-Entitäten werden nicht mehr erkannt oder maskiert.",
   "Content matching this filter pattern will no longer be blocked or masked.":
     "Inhalte, die diesem Filtermuster entsprechen, werden nicht mehr blockiert oder maskiert.",
   "You can re-enable this guardrail at any time from the catalog or by creating a new rule.":
@@ -972,6 +972,15 @@ export const de: Record<string, string> = {
   "Agent Control final state": "Agent-Control-Endzustände",
   "Some risk conditions could not be checked":
     "Einige Risikobedingungen konnten nicht geprüft werden",
+  "FOUND IN": "GEFUNDEN IN",
+  "Answers": "Antworten",
+  "Prompts and answers": "Prompts und Antworten",
+  "Model answer": "Antwort",
+  "Test as": "Testen als",
+  "Streamed answers arrive all at once, after the check.":
+    "Gestreamte Antworten kommen nach der Prüfung auf einmal an.",
+  "Answers often contain person names, places and dates, also in the tool calls of agents, so this rule can block or mask ordinary answers.":
+    "Antworten enthalten oft Personennamen, Orte und Datumsangaben, auch in den Tool-Aufrufen von Agenten. Diese Regel kann daher gewöhnliche Antworten blockieren oder maskieren.",
 };
 
 export const fr: Record<string, string> = {
@@ -1401,8 +1410,8 @@ export const fr: Record<string, string> = {
     "Choisissez entre la détection de données personnelles, le filtrage de contenu ou la détection d'injection de prompt. Chaque règle peut bloquer la requête ou masquer le contenu correspondant.",
   "Click a row to expand and see full request/response details":
     "Cliquez sur une ligne pour l'étendre et voir les détails complets de la requête/réponse",
-  "Content filters execute in-process with no external API calls. Rules are evaluated before the request reaches the LLM provider.":
-    "Les filtres de contenu s'exécutent in-process sans appels API externes. Les règles sont évaluées avant que la requête n'atteigne le fournisseur LLM.",
+  "Content filters execute in-process with no external API calls.":
+    "Les filtres de contenu s'exécutent in-process sans appels API externes.",
   "Error Rate": "Taux d'erreur",
   "Error behavior": "Comportement en cas d'erreur",
   "Every request through the gateway is logged with cost, tokens, and latency. Set a monthly budget to prevent unexpected cost overruns.":
@@ -1445,8 +1454,8 @@ export const fr: Record<string, string> = {
   "Mask": "Masquer",
   "Keyword": "Mot-clé",
   "Regex pattern": "Motif regex",
-  "PII entities covered by this rule will no longer be detected or masked in LLM requests.":
-    "Les entités de données personnelles couvertes par cette règle ne seront plus détectées ni masquées dans les requêtes LLM.",
+  "PII entities covered by this rule will no longer be detected or masked.":
+    "Les entités de données personnelles couvertes par cette règle ne seront plus détectées ni masquées.",
   "Content matching this filter pattern will no longer be blocked or masked.":
     "Le contenu correspondant à ce motif de filtre ne sera plus bloqué ni masqué.",
   "You can re-enable this guardrail at any time from the catalog or by creating a new rule.":
@@ -1952,6 +1961,15 @@ export const fr: Record<string, string> = {
   "Agent Control final state": "états finaux Agent Control",
   "Some risk conditions could not be checked":
     "Certaines conditions de risque n'ont pas pu être vérifiées",
+  "FOUND IN": "TROUVÉ DANS",
+  "Answers": "Réponses",
+  "Prompts and answers": "Prompts et réponses",
+  "Model answer": "Réponse",
+  "Test as": "Tester comme",
+  "Streamed answers arrive all at once, after the check.":
+    "Les réponses en streaming arrivent en une seule fois, après la vérification.",
+  "Answers often contain person names, places and dates, also in the tool calls of agents, so this rule can block or mask ordinary answers.":
+    "Les réponses contiennent souvent des noms de personnes, des lieux et des dates, y compris dans les appels d'outils des agents. Cette règle peut donc bloquer ou masquer des réponses ordinaires.",
 };
 
 export const es: Record<string, string> = {
@@ -2380,8 +2398,8 @@ export const es: Record<string, string> = {
     "Elija entre detección de PII, filtrado de contenido o detección de inyección de prompts. Cada regla puede bloquear la solicitud o enmascarar el contenido coincidente.",
   "Click a row to expand and see full request/response details":
     "Haga clic en una fila para expandirla y ver todos los detalles de la solicitud/respuesta",
-  "Content filters execute in-process with no external API calls. Rules are evaluated before the request reaches the LLM provider.":
-    "Los filtros de contenido se ejecutan en el propio proceso, sin llamadas a API externas. Las reglas se evalúan antes de que la solicitud llegue al proveedor del LLM.",
+  "Content filters execute in-process with no external API calls.":
+    "Los filtros de contenido se ejecutan en el propio proceso, sin llamadas a API externas.",
   "Error Rate": "Tasa de error",
   "Error behavior": "Comportamiento de error",
   "Every request through the gateway is logged with cost, tokens, and latency. Set a monthly budget to prevent unexpected cost overruns.":
@@ -2423,8 +2441,8 @@ export const es: Record<string, string> = {
   "Mask": "Enmascarar",
   "Keyword": "Palabra clave",
   "Regex pattern": "Patrón de expresión regular",
-  "PII entities covered by this rule will no longer be detected or masked in LLM requests.":
-    "Las entidades de PII cubiertas por esta regla dejarán de detectarse o enmascararse en las solicitudes al LLM.",
+  "PII entities covered by this rule will no longer be detected or masked.":
+    "Las entidades de PII cubiertas por esta regla dejarán de detectarse o enmascararse.",
   "Content matching this filter pattern will no longer be blocked or masked.":
     "El contenido que coincida con este patrón de filtro dejará de bloquearse o enmascararse.",
   "You can re-enable this guardrail at any time from the catalog or by creating a new rule.":
@@ -2928,4 +2946,13 @@ export const es: Record<string, string> = {
   "Agent Control final state": "estados finales de Agent Control",
   "Some risk conditions could not be checked":
     "No se pudieron comprobar algunas condiciones de riesgo",
+  "FOUND IN": "ENCONTRADO EN",
+  "Answers": "Respuestas",
+  "Prompts and answers": "Prompts y respuestas",
+  "Model answer": "Respuesta",
+  "Test as": "Probar como",
+  "Streamed answers arrive all at once, after the check.":
+    "Las respuestas en streaming llegan de una sola vez, después de la comprobación.",
+  "Answers often contain person names, places and dates, also in the tool calls of agents, so this rule can block or mask ordinary answers.":
+    "Las respuestas suelen contener nombres de personas, lugares y fechas, también en las llamadas a herramientas de los agentes. Por eso esta regla puede bloquear o enmascarar respuestas corrientes.",
 };
