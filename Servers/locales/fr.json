@@ -78,6 +78,7 @@
   "A folder with this name already exists in the same location": "Un dossier portant ce nom existe déjà au même emplacement",
   "A framework with this name already exists for this organization": "Un cadre portant ce nom existe déjà pour cette organisation",
   "A group can have at most 500 members": "Un groupe peut compter au maximum 500 membres",
+  "A justification of at least 10 characters is required to approve a prohibited use case": "Une justification d'au moins 10 caractères est requise pour approuver un cas d'usage interdit",
   "A justification of at least 10 characters is required when changing the computed EU AI Act classification": "Une justification d'au moins 10 caractères est requise pour modifier la classification calculée selon l'AI Act de l'UE",
   "A metric is required": "Une métrique est requise",
   "A metric key is required": "Une clé de métrique est requise",

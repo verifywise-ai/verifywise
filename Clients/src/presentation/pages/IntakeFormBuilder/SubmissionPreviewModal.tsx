@@ -54,7 +54,10 @@ import {
   classificationRoles,
   normalizeHighRiskRoles,
 } from "../../../application/utils/highRiskRoles";
+import { entityLevel } from "../../../application/utils/intakeRouting/routingRules";
+import VWAlert from "../../components/Alert";
 import ApplicantTierResponse from "./ApplicantTierResponse";
+import ApprovalJustificationField, { MIN_JUSTIFICATION_LENGTH } from "./ApprovalJustificationField";
 import EuAiActClassificationPanel, {
   type EuAiActClassificationData,
 } from "./EuAiActClassificationPanel";
@@ -124,6 +127,7 @@ interface PreviewData {
   laneReviewers: Array<{ id: number; name: string }>;
   isSeniorReviewer: boolean;
   reviewedBy: number | null;
+  prohibitedJustification: string | null;
   /** Null when the server could not list them; custom-mapped answers then show with the others. */
   customFields: SubmissionCustomFieldPreview[] | null;
   /** The form has an AI model that can draft a rejection. */
@@ -387,6 +391,7 @@ function SubmissionPreviewModal({
           laneReviewers: response.data.laneReviewers ?? [],
           isSeniorReviewer: response.data.isSeniorReviewer ?? false,
           reviewedBy: sub?.reviewedBy ?? null,
+          prohibitedJustification: sub?.decisionRecord?.prohibitedJustification ?? null,
           customFields: Array.isArray(response.data.customFields)
             ? response.data.customFields
             : null,
@@ -529,16 +534,15 @@ function SubmissionPreviewModal({
 
     const euAi = previewData?.euAiActClassification;
     const changedLevel = Boolean(euAi && euAiActLevel !== euAi.current.level);
-    const isProhibited = Boolean(euAi && euAiActLevel === AiRiskClassification.PROHIBITED);
-    if (changedLevel && euAiActJustification.trim().length < 10) {
+    if (changedLevel && euAiActJustification.trim().length < MIN_JUSTIFICATION_LENGTH) {
       setApproveError(
         "A justification of at least 10 characters is required when changing the EU AI Act classification.",
       );
       return;
     }
-    if (isProhibited && euAiActJustification.trim().length < 10) {
+    if (approvesProhibited && euAiActJustification.trim().length < MIN_JUSTIFICATION_LENGTH) {
       setApproveError(
-        "A written justification of at least 10 characters is required to approve a Prohibited EU AI Act intake.",
+        "A justification of at least 10 characters is required to approve a prohibited use case.",
       );
       return;
     }
@@ -570,7 +574,7 @@ function SubmissionPreviewModal({
           justification: euAiActJustification.trim(),
         };
       }
-      if (isProhibited) {
+      if (approvesProhibited) {
         payload.prohibitedJustification = euAiActJustification.trim();
       }
 
@@ -672,6 +676,11 @@ function SubmissionPreviewModal({
   // Approval overwrites the classification (and role) with the computed values, so
   // fields mapped to them are hidden while the EU AI Act panel is shown.
   const euAiAct = previewData?.euAiActClassification ?? null;
+  // The level the server will decide on: the panel's, else the mapped field's as
+  // edited here. A Prohibited one needs a justification either way.
+  const approvesProhibited =
+    entityLevel(previewData?.entityType ?? "", euAiAct ? euAiActLevel : null, editedEntityData) ===
+    AiRiskClassification.PROHIBITED;
   const mappedFields =
     previewData?.formSchema?.fields?.filter((field) => {
       if (!field.entityFieldMapping) return false;
@@ -1010,6 +1019,17 @@ function SubmissionPreviewModal({
             />
           )}
 
+          {previewData?.prohibitedJustification && (
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+              <Typography sx={{ fontSize: "13px", fontWeight: 600 }}>
+                Justification for approving a prohibited use case
+              </Typography>
+              <Typography sx={{ fontSize: "13px", wordBreak: "break-word" }}>
+                {previewData.prohibitedJustification}
+              </Typography>
+            </Box>
+          )}
+
           {euAiAct && submissionId !== null && (
             <ApplicantTierResponse submissionId={submissionId} />
           )}
@@ -1127,6 +1147,21 @@ function SubmissionPreviewModal({
                       </Box>
                     );
                   })}
+                </Box>
+              )}
+              {!euAiAct && approvesProhibited && (
+                <Box sx={{ display: "flex", flexDirection: "column", gap: "16px", mt: "16px" }}>
+                  <VWAlert
+                    variant="warning"
+                    body="Approving creates a use case classified as prohibited."
+                    isToast={false}
+                    inline
+                  />
+                  <ApprovalJustificationField
+                    changed={false}
+                    value={euAiActJustification}
+                    onChange={setEuAiActJustification}
+                  />
                 </Box>
               )}
             </Box>

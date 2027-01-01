@@ -285,6 +285,8 @@ export interface IntakeSubmission {
   riskAssessment?: RiskAssessment | RiskAssessmentV2 | null;
   riskTier?: string | null;
   riskOverride?: RiskOverride | null;
+  /** What was decided on, null while pending. */
+  decisionRecord?: { prohibitedJustification?: string | null } | null;
   suggestedRisks?: SuggestedRisksBlock | null;
   /** The lane decision, null until the submission is routed. */
   routing?: SubmissionRouting | null;

@@ -3,13 +3,13 @@ import { Scale } from "lucide-react";
 import ReasonList from "../../components/EuAiActQuestionnaire/ReasonList";
 import Alert from "../../components/Alert";
 import Chip from "../../components/Chip";
-import Field from "../../components/Inputs/Field";
 import Select from "../../components/Inputs/Select";
 import { AiRiskClassification } from "../../../domain/enums/aiRiskClassification.enum";
 import type { EuAiActClassificationPreview } from "../../../application/repository/intakeForm.repository";
 import { visibleQuestions } from "../../../application/utils/euAiActQuestionnaire";
 import { classificationRoles } from "../../../application/utils/highRiskRoles";
 import { radiusPx } from "../../themes/palette";
+import ApprovalJustificationField from "./ApprovalJustificationField";
 
 export type EuAiActClassificationData = EuAiActClassificationPreview;
 
@@ -44,7 +44,6 @@ export default function EuAiActClassificationPanel({
   const changed = selectedLevel !== current.level;
   const isProhibited = selectedLevel === AiRiskClassification.PROHIBITED;
   const needsJustification = changed || isProhibited;
-  const trimmedLength = justification.trim().length;
 
   const answered = visibleQuestions(questionnaire, answers).filter(
     (question) => answers[question.id] !== undefined,
@@ -118,28 +117,16 @@ export default function EuAiActClassificationPanel({
             items={LEVEL_ITEMS}
           />
           {needsJustification && (
-            <Field
-              id="eu-ai-act-justification"
-              label={changed ? "Justification" : "Justification for approving Prohibited intake"}
-              placeholder={
-                changed
-                  ? "Explain why you are changing the computed classification (min. 10 characters)"
-                  : "Explain why this Prohibited EU AI Act intake is being approved (min. 10 characters)"
-              }
+            <ApprovalJustificationField
+              changed={changed}
               value={justification}
-              onChange={(e) => onJustificationChange(e.target.value)}
-              rows={2}
-              error={
-                trimmedLength > 0 && trimmedLength < 10
-                  ? "Justification must be at least 10 characters"
-                  : undefined
-              }
+              onChange={onJustificationChange}
             />
           )}
           {isProhibited && (
             <Alert
               variant="warning"
-              body="Approving creates a use case classified as prohibited. A written justification is required."
+              body="Approving creates a use case classified as prohibited."
               isToast={false}
               inline
             />

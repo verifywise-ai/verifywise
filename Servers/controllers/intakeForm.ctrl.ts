@@ -2665,7 +2665,7 @@ async function approve(
           .json(
             STATUS_CODE[400](
               req.t!(
-                "A written justification of at least 10 characters is required to approve a Prohibited EU AI Act intake",
+                "A justification of at least 10 characters is required to approve a prohibited use case",
               ),
             ),
           );

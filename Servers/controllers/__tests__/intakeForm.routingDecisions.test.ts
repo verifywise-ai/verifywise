@@ -271,7 +271,7 @@ describe("approve: who may decide", () => {
     const r = await approve(SENIOR);
     expect(r.status).toBe(400);
     expect(r.body.data).toBe(
-      "A written justification of at least 10 characters is required to approve a Prohibited EU AI Act intake",
+      "A justification of at least 10 characters is required to approve a prohibited use case",
     );
     expect(tx.rollback).toHaveBeenCalled();
     expect(intake.approveSubmissionQuery).not.toHaveBeenCalled();
@@ -442,7 +442,7 @@ describe("approve: a use case without a stored EU AI Act run", () => {
     const r = await approve(SENIOR, prohibitedEntity);
     expect(r.status).toBe(400);
     expect(r.body.data).toBe(
-      "A written justification of at least 10 characters is required to approve a Prohibited EU AI Act intake",
+      "A justification of at least 10 characters is required to approve a prohibited use case",
     );
     expect(tx.rollback).toHaveBeenCalled();
     expect(projects.createNewProjectQuery).not.toHaveBeenCalled();

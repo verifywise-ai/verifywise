@@ -77,7 +77,7 @@ describe("SubmissionPreviewModal Prohibited EU AI Act approval (#5251)", () => {
 
     expect(
       await screen.findByText(
-        "A written justification of at least 10 characters is required to approve a Prohibited EU AI Act intake.",
+        "A justification of at least 10 characters is required to approve a prohibited use case.",
       ),
     ).toBeInTheDocument();
     expect(approveSubmission).not.toHaveBeenCalled();
@@ -87,7 +87,7 @@ describe("SubmissionPreviewModal Prohibited EU AI Act approval (#5251)", () => {
     mockProhibitedPreview();
     renderModal();
 
-    const input = await screen.findByLabelText("Justification for approving Prohibited intake");
+    const input = await screen.findByLabelText("Justification");
     fireEvent.change(input, {
       target: { value: "Approved strictly for isolated internal compliance testing" },
     });
@@ -102,6 +102,86 @@ describe("SubmissionPreviewModal Prohibited EU AI Act approval (#5251)", () => {
           prohibitedJustification: "Approved strictly for isolated internal compliance testing",
         }),
       );
+    });
+  });
+
+  describe("on a form without the EU AI Act step", () => {
+    function mockMappedLevel(level: string, submission: object = { status: "pending" }) {
+      vi.mocked(getSubmissionPreview).mockResolvedValue({
+        data: {
+          submission,
+          riskAssessment: null,
+          entityPreview: { ai_risk_classification: level },
+          canDecide: true,
+          form: {
+            id: 1,
+            name: "Intake",
+            entityType: "use_case",
+            schema: {
+              version: "1.0",
+              fields: [
+                {
+                  id: "f1",
+                  label: "Risk level",
+                  type: "select",
+                  entityFieldMapping: "ai_risk_classification",
+                },
+              ],
+            },
+          },
+          euAiActClassification: null,
+        },
+      } as never);
+    }
+
+    // "unacceptable" is an older answer value the server reads as Prohibited.
+    it.each(["Prohibited", "unacceptable"])("asks for a justification at %s", async (level) => {
+      mockMappedLevel(level);
+      renderModal();
+      const input = await screen.findByLabelText("Justification");
+      fireEvent.click(screen.getByRole("button", { name: /approve/i }));
+      expect(
+        await screen.findByText(
+          "A justification of at least 10 characters is required to approve a prohibited use case.",
+        ),
+      ).toBeInTheDocument();
+      expect(approveSubmission).not.toHaveBeenCalled();
+
+      fireEvent.change(input, { target: { value: "Approved for an internal test only" } });
+      fireEvent.click(screen.getByRole("button", { name: /approve/i }));
+      await waitFor(() =>
+        expect(approveSubmission).toHaveBeenCalledWith(
+          5,
+          expect.objectContaining({
+            prohibitedJustification: "Approved for an internal test only",
+          }),
+        ),
+      );
+    });
+
+    it("follows the level as the reviewer edits it", async () => {
+      mockMappedLevel("High risk");
+      renderModal();
+      const level = await screen.findByLabelText("Risk level");
+      expect(screen.queryByLabelText("Justification")).toBeNull();
+      fireEvent.change(level, { target: { value: "Prohibited" } });
+      expect(screen.getByLabelText("Justification")).toBeInTheDocument();
+      fireEvent.change(level, { target: { value: "High risk" } });
+      fireEvent.click(screen.getByRole("button", { name: /approve/i }));
+      await waitFor(() => expect(approveSubmission).toHaveBeenCalled());
+      expect(vi.mocked(approveSubmission).mock.calls[0][1]).not.toHaveProperty(
+        "prohibitedJustification",
+      );
+    });
+
+    it("shows the saved justification on a decided submission", async () => {
+      mockMappedLevel("Prohibited", {
+        status: "approved",
+        decisionRecord: { prohibitedJustification: "Approved for an internal test only" },
+      });
+      renderModal();
+      expect(await screen.findByText("Approved for an internal test only")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Justification")).toBeNull();
     });
   });
 });
