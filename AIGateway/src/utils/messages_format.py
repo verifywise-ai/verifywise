@@ -6,12 +6,11 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from itertools import chain
 from typing import Any, Awaitable, Callable, Iterable, Iterator, Optional
 
 from fastapi import HTTPException
 
-from utils.fragments import Readings, readings, without
+from utils.fragments import Part, Readings, readings, without
 
 # What a caller may set. Names LiteLLM uses for itself (api_base, fallbacks,
 # model_info, ...) must never come from a request, so this lists what is allowed.
@@ -467,6 +466,8 @@ _TEXT_DELTAS = {"text_delta": ("text", "text"), "thinking_delta": ("thinking", "
                 "compaction_delta": ("content", "compaction")}
 # What comes whole
 _WHOLE_DELTAS = {"signature_delta": ("signature", "thinking"), "compaction_delta": ("encrypted_content", "compaction")}
+# Known, but no text that a rule is asked about
+_NOT_CHECKED = frozenset({"name", "signature", "encrypted_content"})
 _LINE_END = re.compile(r"\r\n|\n|\r")
 
 
@@ -478,14 +479,15 @@ class _Block:
     incomplete: bool = False  # the provider gave it up
     whole: dict = field(default_factory=dict)  # with what its deltas added, after join()
     written: str = ""  # its input, as the model wrote it
-    unknown: Readings = Readings([], [])  # what its deltas hold of no known use
+    unknown: Readings = Readings([], [], [])  # what its deltas hold of no known use
 
     def join(self) -> None:
         """Fill `whole`, `written` and `unknown`. Nothing unknown becomes part of the block."""
         block, texts, given, unknown = dict(self.start), {}, [], []
-        kind = block.get("type")
+        kind, known = block.get("type"), self._known()
+        parts = [Part({k: v for k, v in block.items() if (k in known) == is_known}, known=is_known) for is_known in (True, False)]
         for delta in self.deltas:
-            of, rest = delta.get("type"), {}
+            of, rest, used = delta.get("type"), {}, {}
             for key, value in delta.items():
                 if value is None or key == "type" and of in _DELTAS:
                     continue
@@ -499,26 +501,43 @@ class _Block:
                     given.append(_text(value))
                 else:
                     rest[key] = value
+                    continue
+                used[key] = value
+            if used:
+                parts.append(Part(used, of, known=True))
             if rest:
-                unknown.append(rest)
-        for key, parts in texts.items():
-            block[key] = parts if key == "citations" else "".join(parts)
+                unknown.append(Part(rest, of))
+                parts.append(unknown[-1])
+        for key, pieces in texts.items():
+            block[key] = pieces if key == "citations" else "".join(pieces)
         if written := "".join(given):
             if block["input"]:
                 raise ValueError("an input that is given twice")
             block["input"], self.written = _input(written), written
         self.whole = block
-        self.unknown = readings(unknown, [self.start, *self.deltas]) if unknown else Readings([], [])
+        self.unknown = readings(unknown, parts, labels=False) if unknown else Readings([], [], [])
 
-    def leave_out(self, joined: list[dict]) -> None:
-        """Empty what the block began with where a rule found something in the joined
-        text: it can be the first piece of that. Known text keeps what its own check left."""
+    def _known(self) -> set[str]:
+        """The fields of its start that the gateway knows."""
         kind = self.start.get("type")
         known = {"text", "citations"} if kind == "text" else {"input", "name"} if "input" in self.start else set()
-        known |= {key for key, of in (*_TEXT_DELTAS.values(), *_WHOLE_DELTAS.values()) if of == kind}
-        for reading in joined:
+        return known | {key for key, of in (*_TEXT_DELTAS.values(), *_WHOLE_DELTAS.values()) if of == kind}
+
+    def leave_out(self, found: Readings) -> None:
+        """Empty what the block began with where a rule found something in the deltas:
+        the same text, or the first piece of a joined one. Known text keeps what its own
+        check left. Raises for a block that is none without what has to go."""
+        known = self._known()
+        whole = self.whole
+        for reading in found.joined:
             if not known & reading.keys():
-                self.whole.update(without(self.whole, reading, ""))
+                whole = without(whole, reading, "")
+        for reading in found.came:
+            if not (known - _NOT_CHECKED) & reading.keys():
+                whole = without(whole, reading, "", holding=True)
+        if any(whole.get(key) != self.whole.get(key) for key in ("type", "id", "tool_use_id", *_NOT_CHECKED)):
+            raise ValueError("a match in a label")
+        self.whole.update(whole)
 
 
 _DELTAS = frozenset({*_TEXT_DELTAS, *_WHOLE_DELTAS, "citations_delta", "input_json_delta"})
@@ -567,8 +586,8 @@ class _Spelled:
     ends: list[dict] = field(default_factory=list)  # the events with the reason it stopped
     stopped: bool = False
     # What is unknown, in groups: text can come in pieces there too
-    beside: dict[Optional[int], list[dict]] = field(default_factory=dict)  # fields, by block
-    events: dict[tuple, list[dict]] = field(default_factory=dict)  # by type and index
+    beside: dict[Optional[int], list[Part]] = field(default_factory=dict)  # fields, by block
+    events: dict[tuple, list[Part]] = field(default_factory=dict)  # by type and index
     lines: list[str] = field(default_factory=list)  # that belong to no event
 
     @classmethod
@@ -585,7 +604,7 @@ class _Spelled:
 
         def rest(holder: dict, *known: str) -> None:
             if fields := {key: value for key, value in holder.items() if key not in known}:
-                self.beside.setdefault(block, []).append(fields)
+                self.beside.setdefault(block, []).append(Part(fields, kind))
 
         if kind == "message_start":
             message = event["message"]
@@ -619,15 +638,16 @@ class _Spelled:
         elif kind == "error":
             raise ValueError("an error among the events")
         else:
-            self.events.setdefault((str(kind), str(event.get("index"))), []).append(event)
+            self.events.setdefault((str(kind), str(event.get("index"))), []).append(Part(event, kind))
 
     def message(self) -> dict:
         """The blocks as `content` and all else by name, or as `events`: as it came
         and joined. What the blocks' own deltas hold stays with the blocks."""
         found: dict[str, list] = {}
-        events = [*dict.fromkeys(self.lines), *(text for group in self.events.values() for text in chain(*readings(group)))]
-        for fields in self.beside.values():
-            for reading in chain(*readings(fields)):
+        unknown = [readings(group, labels=False) for group in self.events.values()]
+        events = [*dict.fromkeys(self.lines), *(text for texts in unknown for text in (*texts.came, *texts.joined))]
+        for fields in map(readings, self.beside.values()):
+            for reading in (*fields.came, *fields.joined):
                 [(name, value)] = reading.items()
                 if name in ("content", "events") or name in MESSAGE_LABELS:  # where the answer has none
                     events.append(reading)

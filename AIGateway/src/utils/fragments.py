@@ -10,6 +10,8 @@ one text. Nothing about the strings decides between the two.
 from itertools import chain
 from typing import Any, Iterable, Iterator, NamedTuple, Optional
 
+from utils.provider_labels import RATING_FIELDS, is_provider_label
+
 # Lists a provider sends whole every time, with what came since the last one.
 _SNAPSHOTS = frozenset({
     "annotations", "citations", "code_interpreter_results", "compaction_blocks", "images",
@@ -21,53 +23,105 @@ WHOLE = frozenset({
 })
 # Random characters that OpenAI adds to the chunks of a stream.
 PADDING = "obfuscation"
-# Fields that repeat in every chunk: OpenRouter's name of the company that answered,
-# and Azure's rating of the content.
-_REPEATED = frozenset({"provider", "content_filter_results", PADDING})
+# Fields that repeat in every chunk: OpenRouter's name of the company that answered, and the
+# ratings of Azure and Google.
+_REPEATED = frozenset({"provider", "content_filter_results", *RATING_FIELDS, PADDING})
 # Blocks that come in fragments, also without an index.
 _FRAGMENTS = frozenset({"thinking", "text"})
 _GONE = object()
+
+
+class Part(NamedTuple):
+    """Fields of one event. kind: its type, or that of its delta. known: text of the
+    answer, which is checked elsewhere too."""
+
+    fields: dict
+    kind: Any = None
+    known: bool = False
+
+
+class Mixed(NamedTuple):
+    """A joined text that is known in part."""
+
+    text: dict
+    begins_known: bool
+    borders: tuple[int, ...]  # where known text becomes unknown, or the other way
 
 
 class Readings(NamedTuple):
     """Each text in the objects around it, such as {"tag": {"note": "text"}}."""
 
     came: list[dict]
-    joined: list[dict]
+    joined: list[dict]  # of unknown texts only
+    mixed: list[Mixed]
 
 
-def readings(unknown: list[dict], among: Optional[list[dict]] = None) -> Readings:
+class _Piece(NamedTuple):
+    text: str
+    place: tuple  # what a client can tell apart: the kind, and each index around it
+    known: bool
+
+
+def readings(unknown: list[Part], among: Optional[list[Part]] = None, labels: bool = True) -> Readings:
     """The strings of these parts as they came, without repeats, and the text of each
     path joined in the order it came. A path is the names of the keys: a place in a
-    list does not count. among: all parts in order, when a known text can go on in
-    the unknown ones."""
-    came = _by_path(unknown)
-    whole = came if among is None else _by_path(among)
-    found = Readings([], [])
-    for path, texts in came.items():
-        found.came.extend(_at(path, text) for text in dict.fromkeys(texts))
-        if len(whole[path]) > 1 and path[-1] not in WHOLE and path[0] not in _REPEATED:
-            found.joined.append(_at(path, "".join(whole[path])))
+    list does not count. A path with more than one kind or `index` is joined once more
+    for each of these, since a client can read them as texts of their own. Nothing else is
+    joined: a text spread over places that differ in path, kind and index together, or
+    over entries of a list without an index by turns with others, is not put together.
+    That risk is accepted. among: all parts in order, when a known text can go on in the unknown
+    ones. labels: the parts are fields of the answer itself, where a provider puts its
+    labels."""
+    came = _by_path(unknown, labels)
+    whole = came if among is None else _by_path(among, labels)
+    found = Readings([], [], [])
+    for path, pieces in came.items():
+        found.came.extend(_at(path, text) for text in dict.fromkeys(piece.text for piece in pieces))
+        if path[-1] in WHOLE or path[0] in _REPEATED:
+            continue
+        places: dict[tuple, list[_Piece]] = {}
+        for piece in whole[path]:
+            places.setdefault(piece.place, []).append(piece)
+        for group in (whole[path], *(places.values() if len(places) > 1 else ())):
+            if len(group) < 2 or all(piece.known for piece in group):
+                continue
+            text, borders = _at(path, "".join(piece.text for piece in group)), _borders(group)
+            if borders:
+                found.mixed.append(Mixed(text, group[0].known, borders))
+            else:
+                found.joined.append(text)
     return found
 
 
-def _by_path(parts: list[dict]) -> dict[tuple, list[str]]:
-    found: dict[tuple, list[str]] = {}
+def _borders(pieces: list[_Piece]) -> tuple[int, ...]:
+    found, end = [], 0
+    for piece, after in zip(pieces, pieces[1:]):
+        end += len(piece.text)
+        if piece.known != after.known:
+            found.append(end)
+    return tuple(found)
+
+
+def _by_path(parts: list[Part], labels: bool) -> dict[tuple, list[_Piece]]:
+    found: dict[tuple, list[_Piece]] = {}
     for part in parts:
-        for path, text in _strings(part, ()):
-            found.setdefault(path, []).append(text)
+        for path, place, text in _strings(part.fields, (), (str(part.kind),)):
+            if not (labels and is_provider_label(path, text)):
+                found.setdefault(path, []).append(_Piece(text, place, part.known))
     return found
 
 
-def _strings(value: Any, path: tuple) -> Iterator[tuple[tuple, str]]:
+def _strings(value: Any, path: tuple, place: tuple) -> Iterator[tuple[tuple, tuple, str]]:
     if isinstance(value, str) and value:
-        yield path, value
+        yield path, place, value
     elif isinstance(value, dict):
+        if type(value.get("index")) is int:
+            place = (*place, value["index"])
         for key, item in value.items():
-            yield from _strings(item, (*path, key))
+            yield from _strings(item, (*path, key), place)
     elif isinstance(value, list):
         for item in value:
-            yield from _strings(item, path)
+            yield from _strings(item, path, place)
 
 
 def _at(path: tuple, text: str) -> dict:
@@ -77,16 +131,16 @@ def _at(path: tuple, text: str) -> dict:
     return value
 
 
-def without(value: Any, reading: Any, instead: Any = _GONE) -> Any:
+def without(value: Any, reading: Any, instead: Any = _GONE, holding: bool = False) -> Any:
     """The value without the strings on the path of a reading, or with something else
-    instead of each."""
+    instead of each. holding: only those that hold the text of the reading."""
     if isinstance(value, list):
-        return [new for item in value if (new := without(item, reading, instead)) is not _GONE]
+        return [new for item in value if (new := without(item, reading, instead, holding)) is not _GONE]
     if isinstance(reading, str):
-        return instead if isinstance(value, str) else value
+        return instead if isinstance(value, str) and (not holding or reading in value) else value
     if not isinstance(value, dict):
         return value
-    new = {key: without(item, reading[key], instead) if key in reading else item for key, item in value.items()}
+    new = {key: without(item, reading[key], instead, holding) if key in reading else item for key, item in value.items()}
     return {key: item for key, item in new.items() if item is not _GONE}
 
 

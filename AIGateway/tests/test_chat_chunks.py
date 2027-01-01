@@ -5,8 +5,10 @@ import json
 import os
 import sys
 import threading
+from random import Random
 
 import pytest
+from stream_test_support import UNKNOWN, chunk as _chunk, delta as _delta, labelled as _labelled, random_pieces
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -16,14 +18,6 @@ from utils.fragments import Readings  # noqa: E402
 
 
 # ─── The message of a stream ─────────────────────────────────────────────────
-
-
-def _chunk(*choices, **fields):
-    return f"data: {json.dumps({'id': 'c1', 'created': 5, 'model': 'm', 'choices': list(choices), **fields})}\n\n"
-
-
-def _delta(index=0, finish=None, **delta):
-    return {"index": index, "finish_reason": finish, "delta": delta}
 
 
 COST = 'data: {"cost_usd": 0.5, "usage": {"prompt_tokens": 1, "completion_tokens": 2}}\n\n'
@@ -124,7 +118,7 @@ def test_each_citation_is_kept():
 def test_fields_beside_the_choices_are_kept():
     answer, unknown = chat_answer([_chunk(_delta(content="a"), citations=["u"], note="x"), _chunk(citations=["u"], note="y")])
     assert (answer["citations"], answer["note"]) == (["u"], "x")
-    assert unknown == [(answer, Readings([{"note": "x"}, {"note": "y"}], [{"note": "xy"}]))]
+    assert unknown == [(answer, Readings([{"note": "x"}, {"note": "y"}], [{"note": "xy"}], []))]
 
 
 FILTERED = {"hate": {"filtered": False, "severity": "safe"}}
@@ -142,13 +136,6 @@ def _scanner(pattern, action="block", type="keyword"):
     rule = {"id": 1, "guardrail_type": "content_filter", "name": "word", "scope": "output",
             "config": {"type": type, "pattern": pattern}, "action": action}
     return answer_scan.scanner_for(1, 2, ([rule], {}))
-
-
-def _labelled(at, **labels):
-    """A chunk with the labels where LiteLLM passes them on: chunk, choice or delta."""
-    choice = _delta(content="a ")
-    {"chunk": {}, "choice": choice, "delta": choice["delta"]}[at].update(labels)
-    return _chunk(choice, **(labels if at == "chunk" else {}))
 
 
 @pytest.mark.parametrize("at", ["chunk", "choice", "delta"])
@@ -185,7 +172,7 @@ async def test_a_label_inside_another_field_is_joined(no_log):
 
 @pytest.mark.parametrize("at", ["chunk", "choice", "delta"])
 @pytest.mark.parametrize("label, value", [
-    ("provider", "SECRET"), ("content_filter_results", {"custom": {"severity": "SECRET"}}),
+    ("provider", {"name": "SECRET"}), ("content_filter_results", {"custom": {"severity": "SECRET"}}),
 ])
 async def test_every_value_of_a_label_is_checked(no_log, at, label, value):
     """Also one that others replaced."""
@@ -207,28 +194,6 @@ async def test_a_name_in_equal_fragments_is_checked_as_a_whole_too(no_log, at, f
     assert (await checked_chat_stream(chunks, _scanner("SECRET")))[0] is chunks
 
 
-def _in_a_call(**call):
-    return lambda part: _chunk(_delta(tool_calls=[{"index": 0, "id": "t", "type": "function", **{
-        key: {value: part} if value else part for key, value in call.items()
-    }}]))
-
-
-UNKNOWN = {
-    **{at: lambda part, at=at: _labelled(at, tag=part) for at in ("chunk", "choice", "delta")},
-    "an object": lambda part: _labelled("delta", tag={"text": part}),
-    "a list": lambda part: _labelled("delta", tag=[part]),
-    "objects in a list": lambda part: _labelled("delta", tag=[{"text": part}]),
-    "a name": lambda part: _labelled("delta", name=part),
-    "content beside the choices": lambda part: _labelled("chunk", content=part),
-    "a field of the provider": lambda part: _labelled("delta", provider_specific_fields={"tag": part}),
-    "a tool call": _in_a_call(tag=None),
-    "a function": _in_a_call(function="tag"),
-    "a custom tool": _in_a_call(custom="tag"),
-    "a field of the provider in a call": _in_a_call(provider_specific_fields="tag"),
-    "a legacy function call": lambda part: _chunk(_delta(function_call={"tag": part})),
-}
-
-
 @pytest.mark.parametrize("place", UNKNOWN)
 async def test_unknown_fields_are_checked_as_they_came_and_joined(no_log, place):
     word = "SECRETWORD"
@@ -243,6 +208,44 @@ async def test_unknown_fields_are_checked_as_they_came_and_joined(no_log, place)
         assert (await checked_chat_stream(chunks, _scanner("OTHER", "mask")))[0] is chunks
 
 
+async def test_random_pieces_in_unknown_fields(no_log):
+    random, word = Random(20261231), "SECRETWORD"
+    for _ in range(400):
+        place = random.choice(list(UNKNOWN))
+        chunks = [*map(UNKNOWN[place], random_pieces(random, word)), DONE]
+        with pytest.raises(answer_scan.AnswerBlocked):
+            await checked_chat_stream(chunks, _scanner(word, type="regex"))
+        sent, messages = await checked_chat_stream(chunks, _scanner(word, "mask", type="regex"))
+        for said in ("".join(sent), json.dumps(messages)):
+            assert word not in said, place
+
+
+async def test_a_tool_call_that_loses_its_id_or_type_refuses_the_answer(no_log):
+    for label in ({"id": {"x": "SECRET"}}, {"id": "t", "type": ["SECRET"]}):
+        chunks = [_chunk(_delta(tool_calls=[{"index": 0, **label, "function": {"name": "f", "arguments": "{}"}}])), DONE]
+        with pytest.raises(answer_scan.AnswerBlocked):
+            await checked_chat_stream(chunks, _scanner("SECRET", "mask"))
+
+
+async def test_a_summary_keeps_its_whole_text_when_another_part_is_masked(no_log):
+    """As LiteLLM streams the compaction of Anthropic."""
+    def part(**fields):
+        return _chunk(_delta(content="SECRET ", provider_specific_fields=fields))
+
+    chunks = [
+        part(compaction_start={"type": "compaction", "content": None}),
+        part(compaction_delta={"type": "compaction_delta", "content": "The user asked for "}),
+        part(compaction_delta={"type": "compaction_delta", "content": "the SECRET order."}),
+        part(compaction_delta={"type": "compaction_delta", "content": None, "encrypted_content": "SECRET"}), DONE,
+    ]
+    _, messages = await checked_chat_stream(chunks, _scanner("SECRET", "mask"))
+    assert messages[0]["provider_specific_fields"] == {
+        "compaction_start": {"type": "compaction", "content": None},
+        "compaction_delta": {
+            "type": "compaction_delta", "content": "The user asked for the [REDACTED] order.", "encrypted_content": "SECRET"},
+    }
+
+
 async def test_an_unknown_field_goes_out_as_it_came_first(no_log):
     """A signature in a field of a call is needed in the next request; a name stays a string."""
     signed = {"google": {"thought_signature": "c2ln"}}
@@ -254,6 +257,101 @@ async def test_an_unknown_field_goes_out_as_it_came_first(no_log):
     sent, messages = await checked_chat_stream(chunks, _scanner("SECRET", "mask"))
     assert messages[0]["name"] == "bot" and messages[0]["tool_calls"][0]["extra_content"] == signed
     assert "abc" not in "".join(sent)
+
+
+# The rules the guardrails page offers
+ENTITIES = (
+    "PERSON", "LOCATION", "DATE_TIME", "NRP", "EMAIL_ADDRESS", "PHONE_NUMBER", "CREDIT_CARD", "US_SSN", "IBAN_CODE",
+    "IP_ADDRESS", "MEDICAL_LICENSE", "EU_PHONE", "TR_TCKN",
+)
+RATINGS = [[
+    {"category": f"HARM_CATEGORY_{kind}", "probability": "NEGLIGIBLE", "probabilityScore": 0.1, "severity": "HARM_SEVERITY_NEGLIGIBLE"}
+    for kind in ("SEXUALLY_EXPLICIT", "HATE_SPEECH", "HARASSMENT", "DANGEROUS_CONTENT")
+]]
+# As LiteLLM passes them on, in every chunk or answer
+LABELS = {
+    "gemini": {"vertex_ai_safety_ratings": RATINGS, "vertex_ai_safety_results": RATINGS},
+    "perplexity": {"search_results": [{"title": "a page", "source": "web"}, {"title": "more", "source": "web"}]},
+    "openrouter": {"provider": "OpenAI"},
+}
+
+
+def _pii(entity):
+    return answer_scan.scanner_for(1, 2, ([{
+        "id": 2, "guardrail_type": "pii", "name": entity, "scope": "output", "action": "block",
+        "config": {"entities": {entity: "block"}, "score_thresholds": {"ALL": 0.6}, "language": "en"},
+    }], {}))
+
+
+def _beside(**fields):
+    """A chunk with these fields beside its choices."""
+    return f"data: {json.dumps({'id': 'c1', 'choices': [_delta(content='ok ')], **fields})}\n\n"
+
+
+@pytest.mark.parametrize("number", [60, 400])
+@pytest.mark.parametrize("provider", LABELS)
+async def test_labels_of_a_provider_in_every_chunk_are_no_text(no_log, provider, number):
+    chunks = [*[_beside(**LABELS[provider])] * number, DONE]
+    for entity in ENTITIES:
+        assert (await checked_chat_stream(chunks, _pii(entity)))[0] is chunks, entity
+
+
+@pytest.mark.parametrize("labels", [
+    *LABELS.values(),
+    {"context_management": {"applied_edits": [
+        {"type": kind} for kind in ("clear_tool_uses_20250919", "clear_thinking_20251015", "compact_20260112")]}},
+    {"block_reason": "PROHIBITED_CONTENT"},
+])
+async def test_labels_of_a_provider_in_a_whole_answer_are_no_text(no_log, labels):
+    answers = [{"choices": [{"index": 0, "message": {"content": "ok"}}], **labels}]
+    if "provider" not in labels:
+        answers += [{"choices": [{"index": 0, "message": {"content": "ok", "provider_specific_fields": labels}}]}]
+    for entity in ENTITIES:
+        for answer in answers:
+            assert await _pii(entity).chat_completion(answer) is answer, entity
+
+
+@pytest.mark.parametrize("fields", [
+    {"vertex_ai_safety_ratings": [[{"category": "SECRET", "probability": "LOW"}]]},
+    {"vertex_ai_safety_results": [[{"category": "HARM_CATEGORY_HARASSMENT", "note": "SECRET"}]]},
+    {"search_results": [{"title": "SECRET", "source": "web"}]},
+    {"provider": "x" * 60 + " SECRET"}, {"provider": "a\nSECRET"}, {"provider": ["SECRET"]}, {"provider": {"name": "SECRET"}},
+])
+async def test_other_words_in_place_of_a_label_are_checked(no_log, fields):
+    chunk = _beside(**fields)
+    with pytest.raises(answer_scan.AnswerBlocked):
+        await checked_chat_stream([chunk, chunk, DONE], _scanner("SECRET"))
+    with pytest.raises(answer_scan.AnswerBlocked):
+        await _scanner("SECRET").chat_completion({"choices": [], **fields})
+
+
+@pytest.mark.parametrize("fields", [
+    {"source": "web"}, {"provider": "OpenAI"}, {"tag": {"provider": "OpenAI"}}, {"category": "HARM_CATEGORY_HARASSMENT"},
+    {"tag": {"block_reason": "SAFETY"}}, {"tag": {"expires_at": "2026-05-23T21:13:31Z"}},
+])
+async def test_a_label_is_one_only_in_its_place(no_log, fields):
+    value = json.dumps(fields).rsplit('"', 2)[1]
+    with pytest.raises(answer_scan.AnswerBlocked):
+        await _scanner(value).chat_completion({"choices": [{"index": 0, "message": {"content": "ok", **fields}}]})
+    with pytest.raises(answer_scan.AnswerBlocked):
+        await checked_chat_stream([_chunk(_delta(content="ok", **fields)), DONE], _scanner(value))
+
+
+@pytest.mark.parametrize("fields", [
+    {"web_search_calls": [{"id": "w", "action": {"query": "q", "sources": [{"note": "SECRET"}]}}]},
+    {"tool_results": [{"type": "web_search_tool_result", "content": [{"note": "SECRET"}]}]},
+    {"web_search_results": [{"type": "web_search_tool_result", "content": [{"note": "SECRET"}]}]},
+])
+async def test_pages_of_a_search_are_not_checked(no_log, fields):
+    chunks = [*[_chunk(_delta(provider_specific_fields=fields))] * 2, DONE]
+    assert (await checked_chat_stream(chunks, _scanner("SECRET")))[0] is chunks
+
+
+async def test_a_call_has_no_labels_of_an_answer(no_log):
+    chunks = [_chunk(_delta(tool_calls=[{"index": 0, "id": "t", "container": {"expires_at": time}}]))
+              for time in ("2026-05-23T21:13:31Z", "2026-05-24T21:13:31Z")]
+    with pytest.raises(answer_scan.AnswerBlocked):
+        await checked_chat_stream(chunks, _scanner("2026-05-24", type="regex"))
 
 
 async def test_an_id_of_a_call_is_no_text(no_log):

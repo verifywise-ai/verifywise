@@ -108,7 +108,7 @@ async def checked_stream(answer: StreamedAnswer, scanner: AnswerScanner) -> tupl
     for block in answer.spelled_blocks:
         found = await scanner.matches(block.unknown)
         if any(found):
-            block.leave_out(found.joined)
+            await off_the_loop(block.leave_out, found)
             changed = True
     allowed = await scanner.message(message)
     if allowed is message and not changed:

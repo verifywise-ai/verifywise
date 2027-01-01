@@ -892,6 +892,11 @@ async def test_unknown_keys_of_a_function_call_are_checked():
     assert out == {"function_call": {"name": WORD, "arguments": "{}", "parsed_arguments": {"a": MASK}}}
 
 
+async def test_what_stands_beside_a_transcript_is_checked():
+    audio = {"id": WORD, "data": WORD, "expires_at": 1, "transcript": "fine", "note": WORD}
+    assert (await _scanner().chat_message({"audio": audio}))["audio"] == {**audio, "note": MASK}
+
+
 @pytest.mark.parametrize("field", ["tool_results", "compaction_blocks", "code_interpreter_results", "web_search_results"])
 @pytest.mark.parametrize("kind", ["thinking", "reasoning"])
 async def test_reasoning_among_results_is_checked(field, kind):

@@ -15,8 +15,9 @@ from random import Random
 
 import pytest
 from messages_test_support import (  # noqa: F401 (the fixtures)
-    ANSWER, BEGIN, COST, END, STREAM, TEXT, USAGE, event, failure, gateway, provider,
+    ANSWER, BEGIN, COST, END, STREAM, TEXT, TOOL, USAGE, event, failure, gateway, provider,
 )
+from stream_test_support import random_pieces
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -458,7 +459,22 @@ def _after_a_start_with_text(*parts):
     return [_start(0, type="text", text=parts[0]), *(_delta(0, type="new_delta", text=part) for part in parts[1:]), _stop(0)]
 
 
+def _by_turns_with_the_text(*parts):
+    return [_start(0, type="text", text=""), *(each for part in parts for each in (
+        _delta(0, type="new_delta", text=part), _delta(0, type="text_delta", text="hey "))), _stop(0)]
+
+
+def _two_new_deltas_by_turns(*parts):
+    return [_start(0, type="text", text=""), *(each for part in parts for each in (
+        _delta(0, type="new_delta", note=part), _delta(0, type="other_delta", note="x "))), _stop(0)]
+
+
+# Where a rule can find something that is known text in part
+WITH_KNOWN_TEXT = ("a new delta after the text", "a new delta before the text", "a new delta after a start with text")
 FRAGMENTS = {
+    "a new delta by turns with the text": _by_turns_with_the_text,
+    "two new deltas by turns": _two_new_deltas_by_turns,
+    "objects with an index in lists": _in_lists(lambda part: [{"index": 0, "text": part}, {"index": 1, "text": "x "}]),
     "unknown events": _new_events,
     "unknown events by index": _two_new_events_by_turns,
     "a field beside a delta": _beside_deltas,
@@ -500,13 +516,17 @@ def _joined_texts(raw):
     return texts.values()
 
 
-async def _never_gets_out(gateway, provider, stream, config):
+async def _never_gets_out(gateway, provider, name, parts, config):
+    stream = FRAGMENTS[name](*parts)
     provider.answers = [[BEGIN, *stream, *END]]
     gateway.rules = [{**_rule("block"), "config": config}]
     response = await gateway.post(stream=True)
     assert response.status_code == 400 and WORD not in response.text
     gateway.rules = [{**_rule("mask"), "config": config}]
     response = await gateway.post(stream=True)
+    if response.status_code == 400:
+        assert name in WITH_KNOWN_TEXT and WORD not in parts and WORD not in response.text
+        return
     assert response.status_code == 200 and _events(response.content)[-1] == {"type": "message_stop"}
     assert WORD not in response.text and not any(WORD in text for text in _joined_texts(response.content))
 
@@ -515,7 +535,7 @@ async def _never_gets_out(gateway, provider, stream, config):
 @pytest.mark.parametrize("config", [KEYWORD, BOUNDED], ids=["keyword", "regex"])
 async def test_unknown_content_is_checked_as_it_came_and_joined(gateway, provider, name, config):
     for parts in PIECES:
-        await _never_gets_out(gateway, provider, FRAGMENTS[name](*parts), config)
+        await _never_gets_out(gateway, provider, name, parts, config)
 
 
 @in_fragments
@@ -526,18 +546,83 @@ async def test_equal_pieces_are_checked_both_ways(gateway, provider, name):
         assert (await gateway.post(stream=True)).status_code == 400
 
 
+CONTAINER = {"id": "container_011CPR5CNjB747bTd36fQLFk", "expires_at": "2026-05-23T21:13:31.749448Z"}
+
+
+def _times(action="block"):
+    return {"id": 3, "guardrail_type": "pii", "name": "Times", "scope": "output", "action": action,
+            "config": {"entities": {"DATE_TIME": action}}}
+
+
+async def test_the_time_a_container_expires_is_no_text(gateway, provider):
+    """It comes with every answer that ran code, at the start and at the end."""
+    gateway.rules = [_times()]
+    begin = event("message_start", message={**ANSWER, "content": [], "container": CONTAINER})
+    end = event("message_delta", delta={"stop_reason": "end_turn", "container": CONTAINER}, usage={"output_tokens": 2})
+    stream = [begin, *TEXT, end, event("message_stop")]
+    provider.answers = [stream]
+    assert (await gateway.post(stream=True)).content == b"".join(stream)
+    provider.answers = [{**ANSWER, "container": CONTAINER}]
+    assert (await gateway.post()).json()["container"] == CONTAINER
+
+
+@pytest.mark.parametrize("fields", [
+    {"container": {"expires_at": "on 2026-05-23T21:13:31Z"}}, {"container": {"expires_at": ["x", "2026-05-23"]}},
+    {"container": {"note": "2026-05-23T21:13:31Z"}}, {"expires_at": "2026-05-23T21:13:31Z"},
+])
+async def test_a_time_elsewhere_is_checked(gateway, provider, fields):
+    gateway.rules = [_times()]
+    provider.answers = [[BEGIN, *TEXT, event("ping", **fields), *END]]
+    assert (await gateway.post(stream=True)).status_code == 400
+    provider.answers = [{**ANSWER, **fields}]
+    assert (await gateway.post()).status_code == 400
+
+
+async def test_a_new_event_has_no_labels_of_an_answer(gateway, provider):
+    gateway.rules = [_times()]
+    provider.answers = [[BEGIN, *TEXT, event("new_event", container=CONTAINER), *END]]
+    assert (await gateway.post(stream=True)).status_code == 400
+
+
 async def test_random_pieces_in_unknown_places(gateway, provider):
     random = Random(20261231)
     config = {"type": "regex", "pattern": WORD}
     for _ in range(150):
         name = random.choice(list(FRAGMENTS))
-        text = random.choice(["", "a "]) + WORD + random.choice(["", " b"])
-        cuts = sorted(random.sample(range(1, len(text)), random.choice([1, 2])))
-        parts = [text[a:b] for a, b in zip([0, *cuts], [*cuts, len(text)])]
-        if random.random() < 0.5:
-            parts = ["x"] * random.choice([1, 2])
-            parts.insert(random.randint(0, len(parts)), WORD)
-        await _never_gets_out(gateway, provider, FRAGMENTS[name](*parts), config)
+        parts = random_pieces(random, WORD)
+        await _never_gets_out(gateway, provider, name, parts, config)
+
+
+@pytest.mark.parametrize("name", WITH_KNOWN_TEXT)
+async def test_a_mask_across_known_and_unknown_text_refuses_the_answer(gateway, provider, name):
+    """The known part would go out. One that lies in either part alone is masked there."""
+    gateway.rules = [{**_rule("mask"), "config": {"type": "regex", "pattern": WORD}}]
+    for parts, status in ((("SECRET", "WORD"), 400), (("SE", "CRET", "WORD"), 400), ((WORD, "x"), 200), (("x", WORD), 200)):
+        provider.answers = [[BEGIN, *FRAGMENTS[name](*parts), *END]]
+        response = await gateway.post(stream=True)
+        assert response.status_code == status and "SECRET" not in response.text
+
+
+async def test_a_text_over_two_kinds_of_new_deltas_does_not_go_out(gateway, provider):
+    """The known text before it stays."""
+    gateway.rules = [{**_rule("mask"), "config": {"type": "regex", "pattern": WORD}}]
+    provider.answers = [[BEGIN, *TEXT[:2], _delta(0, type="one", text="SECRET"), _delta(0, type="two", text="WORD"), _stop(0), *END]]
+    response = await gateway.post(stream=True)
+    assert _full_blocks(response.content) == [{"type": "text", "text": "Dear"}] and "SECRET" not in response.text
+
+
+async def test_a_mask_in_the_input_of_a_tool_and_an_unknown_delta_refuses_the_answer(gateway, provider):
+    gateway.rules = [{**_rule("mask"), "config": {"type": "regex", "pattern": WORD}}]
+    provider.answers = [[BEGIN, *TOOL[:1], _delta(1, type="input_json_delta", partial_json='{"a": "SECRET'),
+                         _delta(1, type="new_delta", partial_json='WORD"}'), _stop(1), *END]]
+    assert (await gateway.post(stream=True)).status_code == 400
+
+
+async def test_what_matched_in_a_delta_is_not_left_in_a_label_of_the_start(masking, provider):
+    provider.answers = [[BEGIN, _start(0, type="new_block", x_id=WORD, y_id="b"), _delta(0, type="new_delta", x_id=WORD), _stop(0), *END]]
+    assert _full_blocks((await masking.post(stream=True)).content) == [{"type": "new_block", "x_id": "", "y_id": "b"}]
+    provider.answers = [[BEGIN, _start(0, type="new_block", id=WORD), _delta(0, type="new_delta", id=WORD), _stop(0), *END]]
+    assert (await masking.post(stream=True)).status_code == 400
 
 
 async def test_a_new_block_goes_out_as_it_began_when_another_is_masked(masking, provider):

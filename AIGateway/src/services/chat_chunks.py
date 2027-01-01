@@ -11,9 +11,10 @@ from itertools import chain
 from typing import Any, Iterable, Optional
 
 from services.answer_scan import (
-    CHAT_FIELDS, CHOICE_LABELS, COMPLETION_LABELS, PROVIDER_FIELDS, AnswerScanner, is_label, off_the_loop,
+    CHAT_FIELDS, CHOICE_LABELS, NO_TEXT_FIELDS, NOT_CHECKED, PROVIDER_FIELDS, UNCHECKED_BLOCKS, AnswerBlocked,
+    AnswerScanner, completion_labels, is_label, off_the_loop,
 )
-from utils.fragments import PADDING, Readings, joined_dicts, readings, without
+from utils.fragments import PADDING, Part, Readings, joined_dicts, readings, without
 
 _DONE = "data: [DONE]"
 # What a rule has to see in both readings, with the object that holds the first value of each field
@@ -25,19 +26,32 @@ async def checked_chat_stream(chunks: list[str], scanner: AnswerScanner) -> tupl
     very list it was given when nothing changed. Raises AnswerBlocked, also when
     the chunks do not add up to an answer."""
     answer, unknown = await off_the_loop(chat_answer, chunks)
+    calls = _labels_of_calls(answer)
     changed = False
     for holder, texts in unknown:
         found = await scanner.matches(texts)
         changed = changed or any(found)
+        kept = holder
         for reading in found.joined:  # the first value is the first piece of it
-            kept = without(holder, reading)
+            kept = without(kept, reading)
+        for reading in found.came:
+            kept = without(kept, reading, holding=True)
+        if kept is not holder:
             holder.clear()
             holder.update(kept)
+    if _labels_of_calls(answer) != calls:  # no client can use such a call
+        raise AnswerBlocked(NOT_CHECKED)
     checked = await scanner.chat_completion(answer)
     messages = {choice["index"]: choice["message"] for choice in checked["choices"]}
     if changed or checked is not answer:
         chunks = await off_the_loop(rewrite_chat_stream, chunks, messages)
     return chunks, messages
+
+
+def _labels_of_calls(answer: dict) -> list[tuple]:
+    return [
+        (call["id"], call["type"]) for choice in answer["choices"] for call in choice["message"].get("tool_calls") or []
+    ]
 
 
 def chat_answer(chunks: list[str]) -> tuple[dict, Unknown]:
@@ -51,7 +65,8 @@ def chat_answer(chunks: list[str]) -> tuple[dict, Unknown]:
     choices: dict[int, list[dict]] = {}
     unknown: Unknown = []
     for chunk in _parsed(chunks):
-        fields.append({k: v for k, v in chunk.items() if k not in COMPLETION_LABELS and k != "choices"})
+        labels = completion_labels(chunk)
+        fields.append({k: v for k, v in chunk.items() if k not in labels and k != "choices"})
         for choice in _list(chunk.get("choices")):
             choices.setdefault(_dict(choice).get("index") or 0, []).append(choice)
     answer = _joined_fields(fields, PROVIDER_FIELDS, unknown)
@@ -82,6 +97,38 @@ _INSIDE = {
 }
 
 
+# Fields of the objects and lists in the known fields: of text, sources, tool calls, tool
+# results and sound. A string in any other is unknown, as is all below one.
+_KNOWN_INSIDE = frozenset({
+    "text", "thinking", "summary", "content", "refusal", "data", "encrypted_content", "format", "status", "role", "index",
+    "input", "name", "arguments", "function", "custom", "caller", "reasoningText", "redactedContent", "image_url",
+    "url_citation", "file_citation", "url", "title", "cited_text", "document_title", "encrypted_index", "quote", "filename",
+    "source", "citationsContent", "citations", "location", "sourceContent",
+    "action", "query", "queries", "stdout", "stderr", "encrypted_stdout", "error_code", "media_type", "retrieved_at",
+    "code", "outputs", "logs", "tool_references", "tool_name", "transcript", "expires_at",
+})
+# Pages that a search found, which no rule is asked about
+_PAGES = frozenset({"web_search_results", "sources"})
+
+
+def _unknown_in(value: Any) -> Any:
+    """What is unknown in a known object or list, in its place; None for nothing."""
+    if isinstance(value, list):
+        return [inner for item in value if (inner := _unknown_in(item)) is not None] or None
+    if not isinstance(value, dict) or isinstance(value.get("type"), str) and value["type"] in UNCHECKED_BLOCKS:
+        return None
+    found = {}
+    for key, item in value.items():
+        if key in _PAGES or is_label(key, item):
+            continue
+        inner = _unknown_in(item) if key in _KNOWN_INSIDE else item
+        if inner is not None:
+            found[key] = inner
+    if found and type(value.get("index")) is int:
+        found["index"] = value["index"]
+    return found or None
+
+
 def _joined_fields(parts: list[dict], known: frozenset, unknown: Unknown) -> dict:
     """The fields of the chunks, the choices, the deltas or an object in them: the
     known ones joined, of each other one the first value."""
@@ -97,8 +144,13 @@ def _joined_fields(parts: list[dict], known: frozenset, unknown: Unknown) -> dic
     for key in _INSIDE.keys() & known:
         if inside := [_dict(part[key]) for part in parts if part.get(key) is not None]:
             joined[key] = _joined_fields(inside, _INSIDE[key], unknown)
+    inside = known - _INSIDE.keys() - NO_TEXT_FIELDS - _PAGES
+    for part, fields in zip(parts, rest):
+        for key in part.keys() & inside:
+            if (inner := _unknown_in(part[key])) is not None:
+                fields[key] = inner
     if any(rest):
-        unknown.append((joined, readings(rest)))
+        unknown.append((joined, readings([Part(fields) for fields in rest], labels=known >= PROVIDER_FIELDS)))
     return joined
 
 

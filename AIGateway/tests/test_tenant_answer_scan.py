@@ -9,6 +9,7 @@ import logging
 import os
 import sys
 from contextlib import asynccontextmanager
+from random import Random
 from types import SimpleNamespace
 
 import httpx
@@ -16,6 +17,7 @@ import litellm
 import pytest
 from fastapi import FastAPI, HTTPException
 from starlette.requests import Request
+from stream_test_support import UNKNOWN, random_pieces
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -260,6 +262,21 @@ async def test_a_value_split_over_two_chunks_is_masked(app, path):
     assert _text(response.text) == f"a {MASK} b" and response.text.endswith(COST_CHUNK + DONE)
     row = app.settled()
     assert (row["cost_usd"], row["total_tokens"], row["status_code"]) == (COST, 18, 200)
+
+
+@streams
+async def test_random_pieces_in_unknown_fields(app, path):
+    random = Random(20261231)
+    for _ in range(60):
+        place = random.choice(list(UNKNOWN))
+        parts = random_pieces(random, WORD)
+        for action in ("block", "mask"):
+            app.config = _config(action)
+            app.config[0][0]["config"]["type"] = "regex"
+            app.answers(*map(UNKNOWN[place], parts), _chunk(finish="stop"), COST_CHUNK, DONE)
+            response = await app.post(path)
+            assert WORD not in response.text, place
+            assert response.status_code == (400 if action == "block" else 200), place
 
 
 @streams

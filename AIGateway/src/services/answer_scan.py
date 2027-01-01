@@ -54,8 +54,9 @@ from services.guardrail_service import ScanResult, block_reason
 from services.proxy_service import log_detections, rules_for, scan_with
 from services.text_positions import MAX_ESCAPED, Reading, field_name, unescape, visible
 from utils.error_text import error_for_log
-from utils.fragments import Readings
+from utils.fragments import Mixed, Readings
 from utils.messages_format import MESSAGE_LABELS, message_labels
+from utils.provider_labels import is_provider_label, names_a_company, without_labels
 
 logger = logging.getLogger(__name__)
 
@@ -89,26 +90,29 @@ _NOT_REASONING_TEXT = frozenset({"data", "encrypted_content", "format", "status"
 _CITATIONS = frozenset({"citations", "citation", "citationsContent", "annotations"})
 # Fields of a chat message, or of its provider_specific_fields, without the
 # model's words. A field that is not known is checked.
-_NO_TEXT_FIELDS = frozenset({
+NO_TEXT_FIELDS = frozenset({
     "role", "id", "image", "images", "signature", "thought_signature", "thought_signatures",
     "container", "stop_reason", "native_finish_reason",
 })
 _BLOCK_FIELDS = frozenset({
     "code_interpreter_results", "tool_results", "compaction_blocks", "web_search_results",
 })
+# Such a block in the chunks of a stream, as LiteLLM passes it on
+_STREAMED_BLOCKS = frozenset({"compaction_start", "compaction_delta"})
 # The fields chat_message() knows, here and in provider_specific_fields.
 PROVIDER_FIELDS = (
-    _REASONING_FIELDS | _CITATIONS | _NO_TEXT_FIELDS | _BLOCK_FIELDS
+    _REASONING_FIELDS | _CITATIONS | NO_TEXT_FIELDS | _BLOCK_FIELDS | _STREAMED_BLOCKS
     | {"server_tool_calls", "web_search_calls", "provider_specific_fields"}
 )
 CHAT_FIELDS = PROVIDER_FIELDS | {"content", "refusal", "audio", "tool_calls", "function_call"}
+_AUDIO_FIELDS = frozenset({"id", "data", "format", "expires_at", "transcript"})
 _CALLED_BLOCKS = frozenset({"tool_use", "server_tool_use", "mcp_tool_use", "web_fetch_tool_result"})
 # Fields beside the blocks of a message that the provider fills in, ids included.
 _PROVIDER_FIELDS = frozenset({
     "container", "context_management", "diagnostics", "input_transformations", "stop_details",
 })
 # Pages of the web with encrypted content, and images.
-_UNCHECKED_BLOCKS = frozenset({"web_search_tool_result", "image", "image_url"})
+UNCHECKED_BLOCKS = frozenset({"web_search_tool_result", "image", "image_url"})
 # Labels of a block or a tool call itself, beside every key that ends with _id.
 _LABELS = frozenset({"type", "id", "signature"})
 # Inside a result or a citation a name says nothing: a tool's data can hold a
@@ -120,6 +124,7 @@ _NO_TEXT_IN_BLOCKS = frozenset({
     ("code_execution_tool_result", "encrypted_code_execution_result", "encrypted_stdout"),
     ("bash_code_execution_tool_result", "bash_code_execution_output", "file_id"),
     ("compaction", "compaction", "encrypted_content"),
+    ("compaction_delta", "compaction_delta", "encrypted_content"),
     (_CITATION, "web_search_result_location", "encrypted_index"),
 })
 _BASE64_PART = 1 << 20  # characters read at a time, a multiple of 4
@@ -197,6 +202,11 @@ def _type_of(holder: dict) -> Optional[str]:
 def is_label(key: Any, value: Any) -> bool:
     """A type, an id or a signature of a block itself."""
     return isinstance(value, str) and (key in _LABELS or isinstance(key, str) and key.endswith("_id"))
+
+
+def completion_labels(completion: dict) -> frozenset:
+    """The fields of this completion, or of a chunk, without the model's words."""
+    return COMPLETION_LABELS | ({"provider"} if names_a_company(completion.get("provider")) else set())
 
 
 def _is_base64(text: str) -> bool:
@@ -421,6 +431,8 @@ class AnswerScanner:
                 return await self._citations(value, text_changed)
             if key in _BLOCK_FIELDS:
                 return await _each(value, list, self._block)
+            if key in _STREAMED_BLOCKS and value is not None:
+                return await self._block(key, value)
             if key == "server_tool_calls":
                 return await _each(value, list, self._tool_call)
             if key == "web_search_calls":
@@ -452,7 +464,7 @@ class AnswerScanner:
             return {**{k: v for k, v in result.items() if k != "logprobs"}, "message": checked}
 
         choices = await _each(completion["choices"], list, choice)
-        result = await self._beside(completion, COMPLETION_LABELS | {"choices"})
+        result = await self._beside(completion, completion_labels(completion) | {"choices"})
         if changed:
             choices = [_only(choice, CHOICE_LABELS) for choice in choices]
             result = _only(result, COMPLETION_LABELS)
@@ -486,7 +498,7 @@ class AnswerScanner:
             if key in MESSAGE_LABELS:
                 return value
             by_provider = key in _PROVIDER_FIELDS
-            checked = await (self._provider_field(key, value) if by_provider else self._values(value, field_name(key)))
+            checked = await (self._provider_field((key,), value) if by_provider else self._values(value, field_name(key)))
             return value if checked is value else _REMOVED
 
         checked = await _replaced(message, field)
@@ -497,8 +509,24 @@ class AnswerScanner:
 
     @_refuses_unchecked
     async def matches(self, unknown: Readings) -> Readings:
-        """Those in which a rule masks something."""
-        return Readings(*[[text for text in texts if await self._values(text) is not text] for texts in unknown])
+        """Those in which a rule masks something. Of a mixed one only the unknown text
+        counts, since the known text is masked where it stands. A mask across the two
+        refuses the answer: the known part of it would go out."""
+        came, joined = [[text for text in texts if await self._values(text) is not text] for texts in unknown[:2]]
+        return Readings(came, joined, [mixed for mixed in unknown.mixed if await self._is_in_unknown(mixed)])
+
+    async def _is_in_unknown(self, mixed: Mixed) -> bool:
+        text, names = mixed.text, ()
+        while isinstance(text, dict):
+            [(key, text)] = text.items()
+            names += field_name(key)
+        result = await self._scan(text, names)
+        masks = [d for d in result.detections or [] if d.action == "mask"]
+        across = [d for d in masks if any(d.start < border < d.end for border in mixed.borders)]
+        if across:
+            await self._refuse_masks(replace(result, detections=across))
+        await self._log(result)
+        return any(mixed.begins_known == bisect_right(mixed.borders, d.start) % 2 for d in masks)
 
     # ─── One text ────────────────────────────────────────────────────────────
 
@@ -615,7 +643,7 @@ class AnswerScanner:
         ran. Reasoning is left for _all_reasoning, which visits the same places."""
         if not isinstance(block, dict):
             raise TypeError("a block that is no dict")
-        if _type_of(block) in _REASONING_BLOCKS | _UNCHECKED_BLOCKS:
+        if _type_of(block) in _REASONING_BLOCKS | UNCHECKED_BLOCKS:
             return block
 
         async def field(key: Any, value: Any) -> Any:
@@ -656,24 +684,28 @@ class AnswerScanner:
 
     async def _other_field(self, key: Any, value: Any) -> Any:
         """A field nobody told us about goes when a rule would mask something in it."""
-        if key in _NO_TEXT_FIELDS:
+        if key in NO_TEXT_FIELDS:
             return value
-        return value if await self._values(value, field_name(key)) is value else _REMOVED
+        words = without_labels(value, (key,))
+        return value if await self._values(words, field_name(key)) is words else _REMOVED
 
-    async def _provider_field(self, key: Any, value: Any) -> Any:
+    async def _provider_field(self, path: tuple, value: Any) -> Any:
         """A field the provider fills in: its types and ids are left alone."""
-        if is_label(key, value):
+        async def field(key: Any, item: Any) -> Any:
+            return await self._provider_field((*path, key) if isinstance(value, dict) else path, item)
+
+        if is_label(path[-1], value) or isinstance(value, str) and is_provider_label(path, value):
             return value
         if isinstance(value, (dict, list)):
-            return await _replaced(value, self._provider_field, key)
-        return await self._values(value, field_name(key))
+            return await _replaced(value, field)
+        return await self._values(value, field_name(path[-1]))
 
     async def _audio(self, audio: Any) -> Any:
         """The sound says what the transcript says, and cannot be masked."""
         async def field(key: Any, value: Any) -> Any:
             if key == "transcript" and value is not None:
                 await self._refuse_masks(await self._scan(value))
-            return value
+            return value if key in _AUDIO_FIELDS else await self._values(value, field_name(key))
 
         return await _each(audio, dict, field)
 
