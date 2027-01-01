@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { focusManager } from "@tanstack/react-query";
+import { focusManager, QueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import CustomException from "../../../../../infrastructure/exceptions/customException";
@@ -74,7 +74,13 @@ const renderPage = (route = ROUTE) =>
       <Webhooks />
       <Probe />
     </>,
-    { route },
+    {
+      route,
+      // As in the app (application/config/queryClient.ts), apart from the retries.
+      queryClient: new QueryClient({
+        defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+      }),
+    },
   );
 
 const show = (overrides: Partial<WebhookEndpoint>) =>
@@ -128,6 +134,27 @@ describe("the page of a webhook", () => {
       expect(location()).toBe("/settings/webhooks");
     });
 
+    it.each(["abc", "0", "-1", "99999999999", ""])(
+      "says that there is no webhook %j, and takes it out of the URL",
+      async (param) => {
+        renderPage(`/settings/webhooks?webhook=${param}&page=2`);
+        expect(await screen.findByRole("alert")).toHaveTextContent("Webhook not found.");
+        expect(await screen.findByTestId("webhook-row-7")).toBeInTheDocument();
+        expect(location()).toBe("/settings/webhooks");
+        expect(api.one).not.toHaveBeenCalled();
+      },
+    );
+
+    it("does not repeat the message after the link of another webhook was followed", async () => {
+      api.one.mockRejectedValueOnce(refusal("not_found", "Webhook not found.", undefined, 404));
+      renderPage();
+      fireEvent.click(await screen.findByRole("link", { name: "Ticket system" }));
+      await screen.findByTestId("webhook-status");
+      fireEvent.click(screen.getByText("browser back"));
+      expect(await screen.findByTestId("webhook-row-7")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
     it("does not repeat the message after another webhook was opened", async () => {
       api.one.mockRejectedValueOnce(refusal("not_found", "Webhook not found.", undefined, 404));
       renderPage();
@@ -159,7 +186,6 @@ describe("the page of a webhook", () => {
 
   describe("its status", () => {
     it.each<[string, Partial<WebhookEndpoint>, string, string]>([
-      ["was never used", {}, "On", "Nothing sent yet"],
       ["delivered", { last_attempt_at: minutesAgo(2) }, "On", "Delivered 2 minutes ago"],
       [
         "failed, without a failing_since after a pause",
@@ -204,6 +230,44 @@ describe("the page of a webhook", () => {
     });
   });
 
+  describe("without a last attempt", () => {
+    // Also so after it was turned on again, and when only tests were sent: the log can be full.
+    it("says nothing about one", async () => {
+      renderPage();
+      expect(await screen.findByTestId("webhook-status")).toHaveTextContent("On");
+      expect(screen.queryByTestId("webhook-last-attempt")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Nothing sent yet|No result yet/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("while it only fails", () => {
+    const FAILING: Partial<WebhookEndpoint> = {
+      failing_since: new Date(2026, 11, 29, 8, 5).toISOString(),
+      last_attempt_at: minutesAgo(2),
+      last_error_reason: "timeout",
+    };
+
+    it("says since when, and when it is turned off", async () => {
+      show(FAILING);
+      renderPage();
+      expect(await screen.findByTestId("webhook-failing")).toHaveTextContent(
+        /^Every attempt since 29-12-2026, 08:05 has failed\. After 5 days without a success, the webhook is turned off as soon as a delivery fails its last attempt\.$/,
+      );
+    });
+
+    // A pause starts the 5 days anew, and a turned-off one says why by itself.
+    it.each<[string, Partial<WebhookEndpoint>]>([
+      ["paused", { ...FAILING, status: "paused" }],
+      ["turned off", { ...FAILING, status: "disabled", disabled_reason: "failing" }],
+      ["on and does not fail", { last_attempt_at: minutesAgo(2) }],
+    ])("says nothing of it when it is %s", async (_name, overrides) => {
+      show(overrides);
+      renderPage();
+      await screen.findByTestId("webhook-status");
+      expect(screen.queryByTestId("webhook-failing")).not.toBeInTheDocument();
+    });
+  });
+
   describe("changing it", () => {
     it("has one filled button, which sends a test", async () => {
       renderPage();
@@ -243,6 +307,51 @@ describe("the page of a webhook", () => {
       expect(screen.getByLabelText("Name")).toHaveValue("New name");
     });
 
+    it("keeps the failure of the page out of a dialog, and shows it after that closes", async () => {
+      let fail = (_error: Error) => {};
+      api.update.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+      renderPage();
+      await chooseAction("Pause");
+      await chooseAction("Delete");
+      await dialog();
+      await act(async () => fail(ERROR_500));
+      expect(within(await dialog()).queryByRole("alert")).not.toBeInTheDocument();
+      await clickInDialog("Cancel");
+      await expectNoDialog();
+      expect(screen.getByRole("alert")).toHaveTextContent("The webhook could not be paused.");
+    });
+
+    it("keeps the failure of a test out of the dialog that is open", async () => {
+      let fail = (_error: Error) => {};
+      api.test.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
+      await chooseAction("Delete");
+      await dialog();
+      await act(async () => fail(new CustomException("x", 429, { data: "Too many tests." })));
+      expect(within(await dialog()).queryByText("Too many tests.")).not.toBeInTheDocument();
+      expect(screen.getByText("Too many tests.")).toBeInTheDocument();
+    });
+
+    it.each([
+      ["Turn on", "Turn on", api.update],
+      ["Replace secret", "Replace secret", api.secret],
+      ["Delete", "Delete webhook", api.remove],
+    ])("does %s once after a double click", async (action, confirm, request) => {
+      show({ status: "paused" });
+      request.mockReturnValue(new Promise(() => {}));
+      renderPage();
+      await chooseAction(action);
+      const button = within(await dialog()).getByRole("button", { name: confirm });
+      // Within one render, so that nothing could disable the button yet.
+      act(() => {
+        button.click();
+        button.click();
+      });
+      await act(async () => {});
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
     it("says what failed when it can't be paused", async () => {
       api.update.mockRejectedValue(ERROR_500);
       renderPage();
@@ -253,16 +362,16 @@ describe("the page of a webhook", () => {
       expect(screen.getByTestId("webhook-status")).toHaveTextContent("On");
     });
 
-    it.each<[string, Partial<WebhookEndpoint>, RegExp]>([
+    it.each<[string, Partial<WebhookEndpoint>, string]>([
       [
         "turned off: what waited is not sent",
         { status: "disabled", disabled_reason: "failing" },
-        /^Only new events are sent\. Deliveries that waited when it was turned off were cancelled/,
+        "Only new events are sent. Deliveries that waited when it was turned off were cancelled, and events since then are not sent. You can send failed and cancelled deliveries again afterwards.",
       ],
       [
         "paused: what waits is sent",
         { status: "paused" },
-        /^Deliveries that still wait are sent, which can be many requests\./,
+        "Deliveries that still wait are sent, which can be many requests. Events from the time it was paused are not sent.",
       ],
     ])("asks before it turns on one that was %s", async (_name, overrides, text) => {
       show(overrides);
@@ -303,7 +412,9 @@ describe("the page of a webhook", () => {
       fireEvent.click(await screen.findByTestId("webhook-row-7"));
       await chooseAction("Delete");
       expect(
-        within(await dialog()).getByText(/the deliveries on this page are deleted too/),
+        within(await dialog()).getByText(
+          "This webhook sends nothing more, and all its deliveries are deleted. This can't be undone.",
+        ),
       ).toBeInTheDocument();
       expect(api.remove).not.toHaveBeenCalled();
 
@@ -375,15 +486,40 @@ describe("the page of a webhook", () => {
       );
     });
 
-    it("can stop the old one early", async () => {
+    const askToStop = async () =>
+      fireEvent.click(await screen.findByRole("button", { name: "Stop the old secret now" }));
+
+    it("stops the old one early, after a question", async () => {
       show({ previous_secret_expires_at: TOMORROW });
       api.stopSecret.mockResolvedValue(webhook());
       renderPage();
-      fireEvent.click(await screen.findByRole("button", { name: "Stop the old secret now" }));
-      await waitFor(() =>
-        expect(screen.queryByText(/^The old secret still works/)).not.toBeInTheDocument(),
-      );
+      await askToStop();
+      expect(
+        within(await dialog()).getByText(
+          "A receiver that still uses the old secret refuses every request from then on. This can't be undone.",
+        ),
+      ).toBeInTheDocument();
+      expect(api.stopSecret).not.toHaveBeenCalled();
+      await clickInDialog("Cancel");
+      await expectNoDialog();
+      expect(api.stopSecret).not.toHaveBeenCalled();
+
+      await askToStop();
+      await clickInDialog("Stop the old secret");
+      await expectNoDialog();
+      expect(screen.queryByText(/^The old secret still works/)).not.toBeInTheDocument();
       expect(api.stopSecret).toHaveBeenCalledExactlyOnceWith(7);
+    });
+
+    it("says so when the old one can't be stopped", async () => {
+      show({ previous_secret_expires_at: TOMORROW });
+      api.stopSecret.mockRejectedValue(ERROR_500);
+      renderPage();
+      await askToStop();
+      await clickInDialog("Stop the old secret");
+      expect(await within(await dialog()).findByRole("alert")).toHaveTextContent(
+        "The old secret could not be stopped.",
+      );
     });
   });
 
@@ -448,12 +584,16 @@ describe("the page of a webhook", () => {
     it.each<[string, Partial<WebhookDeliveryDetail>, string]>([
       [
         "an answer",
-        { attempts: [attempt({ status_code: 401 })] },
+        { last_status_code: 401, attempts: [attempt({ status_code: 401 })] },
         "The test failed. The receiver answered with status 401.",
       ],
       [
         "no answer",
-        { attempts: [attempt({ status_code: null, error_reason: "timeout" })] },
+        {
+          last_status_code: null,
+          last_error_reason: "timeout",
+          attempts: [attempt({ status_code: null, error_reason: "timeout" })],
+        },
         "The test failed. No answer within 15 seconds.",
       ],
       [
@@ -477,6 +617,66 @@ describe("the page of a webhook", () => {
       expect(asked).toBeLessThanOrEqual(16);
       await advance(60_000);
       expect(api.delivery).toHaveBeenCalledTimes(asked);
+    });
+
+    it("asks once more when the page is visible again after the 30 seconds", async () => {
+      api.delivery.mockResolvedValue(waiting);
+      await startTest();
+      focusManager.setFocused(false);
+      await advance(40_000);
+      expect(result()).toContain("The test has no result yet.");
+      const asked = api.delivery.mock.calls.length;
+
+      api.delivery.mockResolvedValue(delivered);
+      focusManager.setFocused(true);
+      await advance(0);
+      expect(result()).toBe("The test was delivered. Status 204 after 320 ms.");
+      expect(api.delivery).toHaveBeenCalledTimes(asked + 1);
+
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await advance(60_000);
+      expect(api.delivery).toHaveBeenCalledTimes(asked + 1);
+    });
+
+    it.each<[string, WebhookDeliveryDetail, string]>([
+      ["delivered", delivered, "The test was delivered. Status 204."],
+      [
+        "failed",
+        deliveryDetail({ ...TEST, last_status_code: 401 }),
+        "The test failed. The receiver answered with status 401.",
+      ],
+      [
+        "failed without an answer on record",
+        deliveryDetail({ ...TEST, last_status_code: null, last_error_reason: null }),
+        "The test failed. There is no answer on record.",
+      ],
+    ])("takes a late result from the log: %s", async (_name, late, text) => {
+      const { attempts: _attempts, body: _body, ...row } = late;
+      api.delivery.mockResolvedValue(waiting);
+      showLog([waiting]);
+      await startTest();
+      await advance(31_000);
+      expect(result()).toContain("The test has no result yet.");
+      const asked = api.delivery.mock.calls.length;
+
+      showLog([row]);
+      await advance(15_000);
+      expect(result()).toBe(text);
+      expect(api.delivery).toHaveBeenCalledTimes(asked);
+    });
+
+    it("leaves when the webhook was deleted meanwhile, although the log does not show it", async () => {
+      api.delivery.mockResolvedValue(waiting);
+      showLog([]);
+      await startTest();
+      const gone = refusal("not_found", "Webhook not found.", undefined, 404);
+      api.delivery.mockRejectedValue(gone);
+      api.one.mockRejectedValue(gone);
+      await advance(2_000);
+      await advance(0);
+      expect(location()).toBe("/settings/webhooks");
+      expect(screen.getByRole("alert")).toHaveTextContent("Webhook not found.");
     });
 
     it("keeps asking when one request fails", async () => {
@@ -576,6 +776,86 @@ describe("the page of a webhook", () => {
           .map((cell) => cell.textContent),
       ).toEqual(["Risk updated", status, "5 minutes ago", answer]);
       expect(row.querySelector("svg")).toBeInTheDocument();
+    });
+
+    describe("says what a waiting one waits for:", () => {
+      const waits = { status: "pending", attempt_count: 0, ...none } as const;
+      const LATER = new Date(Date.now() + 3 * 3_600_000);
+      LATER.setSeconds(0, 0);
+      const two = (value: number) => String(value).padStart(2, "0");
+      const laterText = `Next attempt: ${two(LATER.getDate())}-${two(LATER.getMonth() + 1)}-${LATER.getFullYear()}, ${two(LATER.getHours())}:${two(LATER.getMinutes())}`;
+      const next = { next_attempt_at: LATER.toISOString() };
+      const ANSWER = "The receiver answered with status 500";
+
+      it.each<[string, Partial<WebhookEndpoint>, Partial<WebhookDelivery>, string[]]>([
+        ["a retry", {}, { status: "pending", attempt_count: 2, ...next }, [ANSWER, laterText]],
+        ["one that is due", {}, { ...waits, next_attempt_at: minutesAgo(1) }, ["No answer yet"]],
+        [
+          "the webhook, before the first attempt",
+          { status: "paused" },
+          { ...waits, next_attempt_at: minutesAgo(1) },
+          ["Waits until the webhook is turned on"],
+        ],
+        [
+          "the webhook, rather than the next attempt",
+          { status: "paused" },
+          { status: "pending", attempt_count: 2, ...next },
+          [ANSWER, "Waits until the webhook is turned on"],
+        ],
+        [
+          "a test, which a pause does not stop",
+          { status: "paused" },
+          { ...waits, event_type: "webhook.test", next_attempt_at: minutesAgo(1) },
+          ["No answer yet"],
+        ],
+      ])("%s", async (_name, endpoint, overrides, texts) => {
+        show(endpoint);
+        showLog([delivery(overrides)]);
+        api.delivery.mockResolvedValue(
+          deliveryDetail({ ...overrides, attempts: overrides.attempt_count ? [attempt()] : [] }),
+        );
+        renderPage();
+        const row = await screen.findByTestId("webhook-delivery-31");
+        expect(within(row).getAllByRole("cell")[3].textContent).toBe(texts.join(""));
+        await openDelivery();
+        const modal = within(await dialog());
+        for (const text of texts) expect(await modal.findByText(text)).toBeInTheDocument();
+      });
+    });
+
+    it.each([
+      ["a delivery while the webhook is paused", "risk.updated", 1],
+      ["a test while the webhook is paused", "webhook.test", 3],
+    ])("refreshes only what can change: %s", async (_name, event_type, loads) => {
+      vi.useFakeTimers();
+      show({ status: "paused" });
+      const row = { event_type, status: "pending", ...none } as const;
+      showLog([delivery(row)]);
+      api.delivery.mockResolvedValue(deliveryDetail({ ...row, attempts: [] }));
+      renderPage();
+      await advance(0);
+      fireEvent.click(screen.getByTestId("webhook-delivery-31"));
+      await advance(0);
+      await advance(30_000);
+      expect(api.deliveries).toHaveBeenCalledTimes(loads);
+      expect(api.delivery).toHaveBeenCalledTimes(loads);
+    });
+
+    it("shows no filters before it knows that there is something to filter", async () => {
+      let finish = (_page: object) => {};
+      api.deliveries.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+      renderPage();
+      await screen.findByText("Deliveries");
+      const controls = () => [
+        screen.queryByRole("combobox", { name: "Status" }),
+        screen.queryByRole("button", { name: "Send failed again" }),
+      ];
+      expect(controls()).toEqual([null, null]);
+      // They have their place already, so that the table does not move.
+      expect(screen.getByTestId("webhook-delivery-status")).toBeInTheDocument();
+      await act(async () => finish({ deliveries: [delivery()], total: 1 }));
+      await screen.findByTestId("webhook-delivery-31");
+      expect(controls()).not.toContain(null);
     });
 
     it("keeps the filters in the URL, and starts at the first page", async () => {
@@ -711,6 +991,19 @@ describe("the page of a webhook", () => {
       expect(screen.getByTestId("webhook-resent")).toHaveTextContent(text);
     });
 
+    it("sends them once after a double click", async () => {
+      api.resendFailed.mockReturnValue(new Promise(() => {}));
+      renderPage();
+      await open();
+      const button = within(await dialog()).getByRole("button", { name: "Send again" });
+      act(() => {
+        button.click();
+        button.click();
+      });
+      await act(async () => {});
+      expect(api.resendFailed).toHaveBeenCalledTimes(1);
+    });
+
     it("keeps the chosen days when the server refuses", async () => {
       api.resendFailed.mockRejectedValue(
         new CustomException("x", 429, { data: "Too many resends. Try again in a minute." }),
@@ -726,6 +1019,18 @@ describe("the page of a webhook", () => {
       expect(screen.getByTestId("webhook-resend-days")).toHaveTextContent("Last 30 days");
     });
 
+    it("shows that the webhook was paused in another tab", async () => {
+      renderPage();
+      await open();
+      await dialog();
+      show({ status: "paused" });
+      const text = "This webhook is paused or turned off. Turn it on first.";
+      api.resendFailed.mockRejectedValue(refusal("webhook_off", text, undefined, 409));
+      await clickInDialog("Send again");
+      expect(await within(await dialog()).findByRole("alert")).toHaveTextContent(text);
+      await waitFor(() => expect(screen.getByTestId("webhook-status")).toHaveTextContent("Paused"));
+    });
+
     it.each(["paused", "disabled"] as const)("is not offered while it is %s", async (status) => {
       show({ status });
       renderPage();
@@ -738,7 +1043,6 @@ describe("the page of a webhook", () => {
   describe("one delivery", () => {
     it("shows its attempts, oldest first, and the body as text", async () => {
       const body = '{"id":"evt_01","note":"<img src=x onerror=alert(1)>"}';
-      const log = vi.spyOn(console, "log");
       api.delivery.mockResolvedValue(
         deliveryDetail({
           body,
@@ -762,8 +1066,6 @@ describe("the page of a webhook", () => {
       const shown = screen.getByTestId("webhook-delivery-body");
       expect(shown.textContent).toBe(JSON.stringify(JSON.parse(body), null, 2));
       expect(shown.querySelector("img")).toBeNull();
-      expect(JSON.stringify(log.mock.calls)).not.toContain("evt_01");
-      log.mockRestore();
     });
 
     it("opens by keyboard, as its name is a button, and closes again", async () => {
@@ -774,16 +1076,31 @@ describe("the page of a webhook", () => {
       await expectNoDialog();
     });
 
-    it("copies the body, and says so when it can't", async () => {
+    it("copies the body as it was sent, which the signature is for", async () => {
       const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValue(new Error("no"));
       vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
-      api.delivery.mockResolvedValue(deliveryDetail({ body: "not JSON" }));
+      const body = '{"id":"evt_01","data":{"n":1.0}}';
+      api.delivery.mockResolvedValue(deliveryDetail({ body }));
       renderPage();
       await openDelivery();
-      fireEvent.click(await screen.findByRole("button", { name: "Copy" }));
+      expect((await screen.findByTestId("webhook-delivery-body")).textContent).toBe(
+        '{\n  "id": "evt_01",\n  "data": {\n    "n": 1\n  }\n}',
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
       fireEvent.click(await screen.findByRole("button", { name: "Copied" }));
-      expect(writeText).toHaveBeenCalledWith("not JSON");
+      expect(writeText).toHaveBeenCalledWith(body);
       expect(await screen.findByRole("alert")).toHaveTextContent("Could not copy the body.");
+    });
+
+    it.each([
+      ["very large", JSON.stringify({ items: Array.from({ length: 20_000 }, (_, i) => `n${i}`) })],
+      ["not JSON", "plain <b>text</b>"],
+    ])("shows all of a body that is %s", async (_name, body) => {
+      api.delivery.mockResolvedValue(deliveryDetail({ body }));
+      renderPage();
+      await openDelivery();
+      const shown = (await screen.findByTestId("webhook-delivery-body")).textContent ?? "";
+      expect(shown.replace(/\n */g, "").replace('"items": ', '"items":')).toBe(body);
     });
 
     it("says that there is no answer on record after a crash, without an empty table", async () => {

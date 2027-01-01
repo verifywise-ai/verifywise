@@ -33,7 +33,10 @@ import {
   durationLabel,
   eventTypeLabel,
   hasAnswer,
+  isUnderWay,
   noAnswerLabel,
+  TEST_EVENT,
+  waitingLabel,
 } from "./webhookLabels";
 
 interface Props {
@@ -42,7 +45,6 @@ interface Props {
   onClose: () => void;
 }
 
-const TEST_EVENT = "webhook.test";
 const REFRESH_MS = 15_000;
 const table = singleTheme.tableStyles.primary;
 const textSx = { fontSize: 13, color: "text.secondary" } as const;
@@ -58,11 +60,18 @@ const formatBody = (body: string): string => {
   }
 };
 
-function Attempts({ delivery }: { delivery: WebhookDeliveryDetail }) {
+function Attempts({
+  delivery,
+  webhook,
+}: {
+  delivery: WebhookDeliveryDetail;
+  webhook: WebhookEndpoint;
+}) {
   const { t, lang } = useTranslation();
   const formatDate = useFormattedDate();
   const { attempts } = delivery;
   const isTest = delivery.event_type === TEST_EVENT;
+  const waiting = waitingLabel(delivery, webhook, t, formatDate);
 
   return (
     <Stack sx={{ gap: "8px" }}>
@@ -106,7 +115,10 @@ function Attempts({ delivery }: { delivery: WebhookDeliveryDetail }) {
           </Table>
         </TableContainer>
       )}
-      {!hasAnswer(delivery) && <Typography sx={textSx}>{noAnswerLabel(delivery, t)}</Typography>}
+      {!hasAnswer(delivery) && !waiting && (
+        <Typography sx={textSx}>{noAnswerLabel(delivery, t)}</Typography>
+      )}
+      {waiting && <Typography sx={textSx}>{waiting}</Typography>}
     </Stack>
   );
 }
@@ -114,12 +126,12 @@ function Attempts({ delivery }: { delivery: WebhookDeliveryDetail }) {
 function Body({ body }: { body: string }) {
   const { t } = useTranslation();
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
-  const text = formatBody(body);
 
   const copy = async () => {
     try {
       if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
-      await navigator.clipboard.writeText(text);
+      // Not as it is shown: the signature is for the text that was sent.
+      await navigator.clipboard.writeText(body);
       setCopyState("copied");
     } catch {
       setCopyState("failed");
@@ -156,7 +168,7 @@ function Body({ body }: { body: string }) {
           overflowWrap: "anywhere",
         }}
       >
-        {text}
+        {formatBody(body)}
       </Box>
       {copyState === "failed" && (
         <Typography role="alert" sx={errorSx}>
@@ -179,7 +191,8 @@ export default function WebhookDeliveryModal({ webhook, deliveryId, onClose }: P
     isPending,
     refetch,
   } = useWebhookDelivery(webhook.id, deliveryId, {
-    refetchInterval: ({ state }) => (state.data?.status === "pending" ? REFRESH_MS : false),
+    refetchInterval: ({ state }) =>
+      state.data && isUnderWay(state.data, webhook) ? REFRESH_MS : false,
   });
 
   // What the server always refuses. It also refuses an event of more than 30 days ago.
@@ -213,7 +226,7 @@ export default function WebhookDeliveryModal({ webhook, deliveryId, onClose }: P
           {canResend && !isOn && !failure && (
             <Typography sx={textSx}>{t("Turn the webhook on first.")}</Typography>
           )}
-          <Attempts delivery={delivery} />
+          <Attempts delivery={delivery} webhook={webhook} />
           {delivery.body !== null && <Body body={delivery.body} />}
         </>
       );

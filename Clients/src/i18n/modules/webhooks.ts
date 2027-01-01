@@ -20,7 +20,7 @@ export const de: Record<string, string> = {
   "The webhook could not be loaded.": "Der Webhook konnte nicht geladen werden.",
   "Address": "Adresse",
   "Last result": "Letztes Ergebnis",
-  "Nothing sent yet": "Noch nichts gesendet",
+  "No result yet": "Noch kein Ergebnis",
   "Delivered {time}": "Zugestellt {time}",
   "Failed {time}: {reason}": "Fehlgeschlagen {time}: {reason}",
   "Turned off": "Deaktiviert",
@@ -124,8 +124,8 @@ export const de: Record<string, string> = {
     "Der Inhalt konnte nicht kopiert werden. Markieren und kopieren Sie ihn selbst.",
   "Delete this webhook?": "Diesen Webhook löschen?",
   "Delete webhook": "Webhook löschen",
-  "This webhook sends nothing more, and the deliveries on this page are deleted too. This can't be undone.":
-    "Dieser Webhook sendet nichts mehr, und auch die Zustellungen auf dieser Seite werden gelöscht. Das kann nicht rückgängig gemacht werden.",
+  "This webhook sends nothing more, and all its deliveries are deleted. This can't be undone.":
+    "Dieser Webhook sendet nichts mehr, und alle seine Zustellungen werden gelöscht. Das kann nicht rückgängig gemacht werden.",
   "Deliveries": "Zustellungen",
   "Delivery": "Zustellung",
   "Deliveries that still wait are sent, which can be many requests. Events from the time it was paused are not sent.":
@@ -181,6 +181,15 @@ export const de: Record<string, string> = {
   "The webhook could not be deleted.": "Der Webhook konnte nicht gelöscht werden.",
   "The webhook could not be paused.": "Der Webhook konnte nicht pausiert werden.",
   "The webhook could not be turned on.": "Der Webhook konnte nicht eingeschaltet werden.",
+  "The test was delivered. {answer}.": "Der Test wurde zugestellt. {answer}.",
+  "Waits until the webhook is turned on": "Wartet, bis der Webhook eingeschaltet wird",
+  "Next attempt: {time}": "Nächster Versuch: {time}",
+  "Every attempt since {time} has failed. After 5 days without a success, the webhook is turned off as soon as a delivery fails its last attempt.":
+    "Seit {time} ist jeder Versuch fehlgeschlagen. Nach 5 Tagen ohne Erfolg wird der Webhook deaktiviert, sobald bei einer Zustellung auch der letzte Versuch fehlschlägt.",
+  "Stop the old secret now?": "Altes Geheimnis jetzt ungültig machen?",
+  "Stop the old secret": "Altes Geheimnis ungültig machen",
+  "A receiver that still uses the old secret refuses every request from then on. This can't be undone.":
+    "Ein Empfänger, der noch das alte Geheimnis verwendet, lehnt ab dann jede Anfrage ab. Das kann nicht rückgängig gemacht werden.",
 
   // The server's texts.
   "The request is not valid.": "Die Anfrage ist ungültig.",
@@ -238,7 +247,7 @@ export const fr: Record<string, string> = {
   "The webhook could not be loaded.": "Le webhook n'a pas pu être chargé.",
   "Address": "Adresse",
   "Last result": "Dernier résultat",
-  "Nothing sent yet": "Rien envoyé pour le moment",
+  "No result yet": "Pas encore de résultat",
   "Delivered {time}": "Livré {time}",
   "Failed {time}: {reason}": "Échec {time} : {reason}",
   "Turned off": "Désactivé",
@@ -341,8 +350,8 @@ export const fr: Record<string, string> = {
     "Impossible de copier le corps. Sélectionnez-le et copiez-le vous-même.",
   "Delete this webhook?": "Supprimer ce webhook ?",
   "Delete webhook": "Supprimer le webhook",
-  "This webhook sends nothing more, and the deliveries on this page are deleted too. This can't be undone.":
-    "Ce webhook n'envoie plus rien, et les envois affichés sur cette page sont supprimés aussi. Cette action est irréversible.",
+  "This webhook sends nothing more, and all its deliveries are deleted. This can't be undone.":
+    "Ce webhook n'envoie plus rien, et tous ses envois sont supprimés. Cette action est irréversible.",
   "Deliveries": "Envois",
   "Delivery": "Envoi",
   "Deliveries that still wait are sent, which can be many requests. Events from the time it was paused are not sent.":
@@ -396,6 +405,15 @@ export const fr: Record<string, string> = {
   "The webhook could not be deleted.": "Le webhook n'a pas pu être supprimé.",
   "The webhook could not be paused.": "Le webhook n'a pas pu être mis en pause.",
   "The webhook could not be turned on.": "Le webhook n'a pas pu être activé.",
+  "The test was delivered. {answer}.": "Le test a été livré. {answer}.",
+  "Waits until the webhook is turned on": "Attend que le webhook soit activé",
+  "Next attempt: {time}": "Prochaine tentative : {time}",
+  "Every attempt since {time} has failed. After 5 days without a success, the webhook is turned off as soon as a delivery fails its last attempt.":
+    "Toutes les tentatives ont échoué depuis le {time}. Après 5 jours sans succès, le webhook est désactivé dès que la dernière tentative d'un envoi échoue.",
+  "Stop the old secret now?": "Désactiver l'ancien secret maintenant ?",
+  "Stop the old secret": "Désactiver l'ancien secret",
+  "A receiver that still uses the old secret refuses every request from then on. This can't be undone.":
+    "Un destinataire qui utilise encore l'ancien secret refuse dès lors toutes les requêtes. Cette action est irréversible.",
 
   // The server's texts.
   "The request is not valid.": "La requête n'est pas valide.",
@@ -449,7 +467,7 @@ export const es: Record<string, string> = {
   "The webhook could not be loaded.": "No se pudo cargar el webhook.",
   "Address": "Dirección",
   "Last result": "Último resultado",
-  "Nothing sent yet": "Aún no se ha enviado nada",
+  "No result yet": "Aún sin resultado",
   "Delivered {time}": "Entregado {time}",
   "Failed {time}: {reason}": "Error {time}: {reason}",
   "Turned off": "Desactivado",
@@ -552,8 +570,8 @@ export const es: Record<string, string> = {
     "No se pudo copiar el cuerpo. Selecciónelo y cópielo usted mismo.",
   "Delete this webhook?": "¿Eliminar este webhook?",
   "Delete webhook": "Eliminar webhook",
-  "This webhook sends nothing more, and the deliveries on this page are deleted too. This can't be undone.":
-    "Este webhook deja de enviar, y las entregas de esta página también se eliminan. Esta acción no se puede deshacer.",
+  "This webhook sends nothing more, and all its deliveries are deleted. This can't be undone.":
+    "Este webhook deja de enviar y se eliminan todas sus entregas. Esta acción no se puede deshacer.",
   "Deliveries": "Entregas",
   "Delivery": "Entrega",
   "Deliveries that still wait are sent, which can be many requests. Events from the time it was paused are not sent.":
@@ -608,6 +626,15 @@ export const es: Record<string, string> = {
   "The webhook could not be deleted.": "No se pudo eliminar el webhook.",
   "The webhook could not be paused.": "No se pudo pausar el webhook.",
   "The webhook could not be turned on.": "No se pudo activar el webhook.",
+  "The test was delivered. {answer}.": "La prueba se entregó. {answer}.",
+  "Waits until the webhook is turned on": "Espera a que se active el webhook",
+  "Next attempt: {time}": "Próximo intento: {time}",
+  "Every attempt since {time} has failed. After 5 days without a success, the webhook is turned off as soon as a delivery fails its last attempt.":
+    "Todos los intentos han fallado desde el {time}. Tras 5 días sin éxito, el webhook se desactiva en cuanto falla el último intento de una entrega.",
+  "Stop the old secret now?": "¿Desactivar el secreto antiguo ahora?",
+  "Stop the old secret": "Desactivar el secreto antiguo",
+  "A receiver that still uses the old secret refuses every request from then on. This can't be undone.":
+    "Un receptor que aún use el secreto antiguo rechaza todas las solicitudes a partir de ese momento. Esta acción no se puede deshacer.",
 
   // The server's texts.
   "The request is not valid.": "La solicitud no es válida.",

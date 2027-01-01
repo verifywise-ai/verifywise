@@ -42,15 +42,29 @@ const ATTEMPTS = [
   attempt({ started_at: STARTED.toISOString(), status_code: null, error_reason: "timeout" }),
 ];
 
+const NEXT = new Date(2099, 0, 2, 11, 45);
+/** On, failing, with a delivery that waits for its next attempt. */
+const FAILING = webhook({
+  id: 4,
+  last_attempt_at: FAILED_AT,
+  last_error_reason: "dns",
+  failing_since: new Date(2026, 11, 30, 8, 5).toISOString(),
+});
+const RETRIED = {
+  status: "pending",
+  created_at: FAILED_AT,
+  next_attempt_at: NEXT.toISOString(),
+} as const;
+
 const create = vi.hoisted(() => vi.fn());
 vi.mock("../../../../../application/repository/webhookEndpoints.repository", async (original) => ({
   ...(await original<object>()),
   listWebhookEndpoints: async () => WEBHOOKS,
   listWebhookEventTypes: async () => EVENT_TYPES,
   createWebhookEndpoint: create,
-  getWebhookEndpoint: async () => OPENED,
-  listWebhookDeliveries: async () => ({
-    deliveries: [delivery({ created_at: FAILED_AT })],
+  getWebhookEndpoint: async (id: number) => (id === 4 ? FAILING : OPENED),
+  listWebhookDeliveries: async (id: number) => ({
+    deliveries: [delivery(id === 4 ? RETRIED : { created_at: FAILED_AT })],
     total: 1,
   }),
   getWebhookDelivery: async () => deliveryDetail({ attempts: ATTEMPTS }),
@@ -144,6 +158,11 @@ describe.each(LANGS)("the webhooks tab in %s", (lang) => {
       expect(await screen.findByRole("dialog")).toHaveTextContent(tr(lang, title));
       await closeDialog("Cancel");
     }
+    fireEvent.click(screen.getByTestId("webhook-stop-old-secret"));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      tr(lang, "Stop the old secret now?"),
+    );
+    await closeDialog("Cancel");
 
     fireEvent.click(screen.getByTestId("webhook-delivery-31"));
     expect(await screen.findByTestId("webhook-attempt-1")).toHaveTextContent(
@@ -153,5 +172,28 @@ describe.each(LANGS)("the webhooks tab in %s", (lang) => {
     await waitFor(() =>
       expectNoUntranslatedText(lang, new Set([ago, "01-01-2027, 09:30:15", "120 ms", OPENED.url])),
     );
+  });
+
+  it("has no English text for a webhook that fails and a delivery that waits", async () => {
+    renderWithProviders(<Webhooks />, { route: "/settings/webhooks?webhook=4" });
+    expect(await screen.findByTestId("webhook-failing")).toHaveTextContent(
+      tr(
+        lang,
+        "Every attempt since {time} has failed. After 5 days without a success, the webhook is turned off as soon as a delivery fails its last attempt.",
+        { time: "30-12-2026, 08:05" },
+      ),
+    );
+    expect(
+      await screen.findByText(tr(lang, "Next attempt: {time}", { time: "02-01-2099, 11:45" })),
+    ).toBeInTheDocument();
+    const reason = tr(lang, "the host name could not be found");
+    const time = formatRelativeDate(FAILED_AT, lang);
+    expect(
+      screen.getByText(tr(lang, "Failed {time}: {reason}", { time, reason })),
+    ).toBeInTheDocument();
+    const answer = tr(lang, "the receiver answered with status {code}", { code: 500 });
+    const sentence = plain(answer.charAt(0).toLocaleUpperCase(lang) + answer.slice(1));
+    expect(screen.getByText(sentence)).toBeInTheDocument();
+    await waitFor(() => expectNoUntranslatedText(lang, new Set([time, FAILING.url, FAILING.name])));
   });
 });

@@ -39,12 +39,17 @@ import {
 import { formatRelativeDate } from "../../../../application/utils/dateFormatter";
 import { fill, pluralKey } from "../../../../i18n/fill";
 import WebhookDeliveryModal from "./WebhookDeliveryModal";
+import { useSingleRun } from "./useSingleRun";
 import {
   DELIVERY_STATUS_LABELS,
   deliveryStatusLabel,
   EVENT_TYPE_LABELS,
   eventTypeLabel,
+  hasAnswer,
+  isUnderWay,
   lastAnswerLabel,
+  TEST_EVENT,
+  waitingLabel,
 } from "./webhookLabels";
 
 /** /settings/webhooks?webhook=7&status=failed&event=risk.updated&page=2 */
@@ -54,7 +59,6 @@ const PAGE_PARAM = "page";
 
 const PER_PAGE = 20;
 const ALL = "all";
-const TEST_EVENT = "webhook.test";
 const REFRESH_MS = 15_000;
 const TURN_ON_HINT_ID = "webhook-turn-on-first";
 const STATUSES = Object.keys(DELIVERY_STATUS_LABELS) as WebhookDeliveryStatus[];
@@ -80,6 +84,7 @@ function ResendFailedModal({
   const { t } = useTranslation();
   const [days, setDays] = useState(DAYS[0]._id);
   const [failure, setFailure] = useState<string | null>(null);
+  const sendOnce = useSingleRun();
   const resend = useResendFailedWebhookDeliveries();
   const reloadWebhook = useReloadWebhook(webhookId);
 
@@ -105,7 +110,7 @@ function ResendFailedModal({
       description={t(
         "Every failed or cancelled delivery from the chosen time is sent again, except test messages. This can be many requests.",
       )}
-      onSubmit={send}
+      onSubmit={() => sendOnce(send)}
       submitButtonText={t("Send again")}
       cancelButtonText={t("Cancel")}
       isSubmitting={resend.isPending}
@@ -134,10 +139,12 @@ function ResendFailedModal({
 }
 
 function DeliveryTable({
+  webhook,
   deliveries,
   isOutdated,
   onOpen,
 }: {
+  webhook: WebhookEndpoint;
   /** Null while they load. */
   deliveries: WebhookDelivery[] | null;
   /** They are of the filters or page from before. */
@@ -146,6 +153,16 @@ function DeliveryTable({
 }) {
   const { t, lang } = useTranslation();
   const formatDate = useFormattedDate();
+
+  const renderAnswer = (delivery: WebhookDelivery) => {
+    const waiting = waitingLabel(delivery, webhook, t, formatDate);
+    return (
+      <>
+        {(hasAnswer(delivery) || !waiting) && <div>{lastAnswerLabel(delivery, t, lang)}</div>}
+        {waiting && <Box sx={{ color: "text.secondary" }}>{waiting}</Box>}
+      </>
+    );
+  };
 
   return (
     <TableContainer sx={{ ...table.frame, overflowX: "auto", ...(isOutdated && { opacity: 0.6 }) }}>
@@ -215,7 +232,7 @@ function DeliveryTable({
                     {formatRelativeDate(delivery.created_at, lang)}
                   </TableCell>
                   <TableCell sx={{ ...table.body.cell, whiteSpace: "normal" }}>
-                    {lastAnswerLabel(delivery, t, lang)}
+                    {renderAnswer(delivery)}
                   </TableCell>
                   <TableCell sx={table.body.cell}>
                     <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -229,7 +246,14 @@ function DeliveryTable({
 }
 
 /** What was sent to a webhook in the last 30 days, newest first. */
-export default function WebhookDeliveries({ webhook }: { webhook: WebhookEndpoint }) {
+export default function WebhookDeliveries({
+  webhook,
+  onLoaded,
+}: {
+  webhook: WebhookEndpoint;
+  /** With the deliveries of the page that is shown, every time they are loaded. */
+  onLoaded: (deliveries: WebhookDelivery[]) => void;
+}) {
   const { t, lang } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [openId, setOpenId] = useState<number | null>(null);
@@ -261,7 +285,10 @@ export default function WebhookDeliveries({ webhook }: { webhook: WebhookEndpoin
       offset: (page - 1) * PER_PAGE,
     },
     {
-      refetchInterval: ({ state }) => (state.data?.deliveries.some(isWaiting) ? REFRESH_MS : false),
+      refetchInterval: ({ state }) =>
+        state.data?.deliveries.some((delivery) => isUnderWay(delivery, webhook))
+          ? REFRESH_MS
+          : false,
     },
   );
 
@@ -286,6 +313,10 @@ export default function WebhookDeliveries({ webhook }: { webhook: WebhookEndpoin
     hadWaiting.current = data.deliveries.some(isWaiting);
   }, [data, reloadWebhook]);
 
+  useEffect(() => {
+    if (data) onLoaded(data.deliveries);
+  }, [data, onLoaded]);
+
   const isGone = error !== null && readWebhookError(error).code === "not_found";
   useEffect(() => {
     if (isGone) reloadWebhook();
@@ -305,7 +336,9 @@ export default function WebhookDeliveries({ webhook }: { webhook: WebhookEndpoin
 
   const renderContent = () => {
     if (isPending || isPastTheEnd) {
-      return <DeliveryTable deliveries={null} isOutdated={false} onOpen={setOpenId} />;
+      return (
+        <DeliveryTable webhook={webhook} deliveries={null} isOutdated={false} onOpen={setOpenId} />
+      );
     }
     // A failed load must not look like an empty log.
     if (!data) {
@@ -332,6 +365,7 @@ export default function WebhookDeliveries({ webhook }: { webhook: WebhookEndpoin
     return (
       <Box>
         <DeliveryTable
+          webhook={webhook}
           deliveries={data.deliveries}
           isOutdated={isPlaceholderData}
           onOpen={setOpenId}
@@ -374,7 +408,16 @@ export default function WebhookDeliveries({ webhook }: { webhook: WebhookEndpoin
         {t("Deliveries")}
       </Typography>
       {!isEmptyLog && (
-        <Stack direction="row" sx={{ flexWrap: "wrap", alignItems: "center", gap: "8px" }}>
+        <Stack
+          direction="row"
+          sx={{
+            flexWrap: "wrap",
+            alignItems: "center",
+            gap: "8px",
+            // An empty log has none of this, so it only takes its place until that is known.
+            ...(isPending && !isFiltered && { visibility: "hidden" }),
+          }}
+        >
           <Select
             id="webhook-delivery-status"
             ariaLabel={t("Status")}

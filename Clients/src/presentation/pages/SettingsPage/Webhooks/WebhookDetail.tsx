@@ -24,10 +24,12 @@ import { fill } from "../../../../i18n/fill";
 import WebhookDeliveries from "./WebhookDeliveries";
 import WebhookFormModal from "./WebhookFormModal";
 import WebhookSecretModal from "./WebhookSecretModal";
+import { useSingleRun } from "./useSingleRun";
 import { useWebhookTest, type WebhookTest } from "./useWebhookTest";
 import {
   answerLabel,
   durationLabel,
+  hasAnswer,
   lastAttempt,
   lastResult,
   webhookStatusLabel,
@@ -45,6 +47,7 @@ type Dialog =
   | { kind: "edit" }
   | { kind: "turnOn" }
   | { kind: "replaceSecret" }
+  | { kind: "stopOldSecret" }
   | { kind: "delete" }
   // The only place that holds the secret, until its dialog closes.
   | { kind: "secret"; secret: string };
@@ -120,19 +123,23 @@ function TestResult({ test }: { test: WebhookTest }) {
     if (state === "late" || !result) {
       return { text: t("The test has no result yet. It will be in the deliveries below.") };
     }
-    const attempt = result.attempts[result.attempts.length - 1];
-    if (!attempt) {
+    if (!hasAnswer(result)) {
       return { text: t("The test failed. There is no answer on record."), isProblem: true };
     }
-    const answer = answerLabel(attempt.status_code, attempt.error_reason, t, lang);
-    return result.status === "succeeded"
-      ? {
-          text: fill(t("The test was delivered. {answer} after {duration}."), {
+    const answer = answerLabel(result.last_status_code, result.last_error_reason, t, lang);
+    if (result.status !== "succeeded") {
+      return { text: fill(t("The test failed. {answer}."), { answer }), isProblem: true };
+    }
+    // A test has one attempt.
+    const attempt = result.attempts?.[0];
+    return {
+      text: attempt
+        ? fill(t("The test was delivered. {answer} after {duration}."), {
             answer,
             duration: durationLabel(attempt.duration_ms, lang),
-          }),
-        }
-      : { text: fill(t("The test failed. {answer}."), { answer }), isProblem: true };
+          })
+        : fill(t("The test was delivered. {answer}."), { answer }),
+    };
   };
 
   const shown = text();
@@ -156,8 +163,11 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
   const { t, lang } = useTranslation();
   const formatDate = useFormattedDate();
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  // Apart, as an action of the page can fail while a dialog is open.
+  const [pageFailure, setPageFailure] = useState<string | null>(null);
+  const [dialogFailure, setDialogFailure] = useState<string | null>(null);
 
+  const confirmOnce = useSingleRun();
   const reload = useReloadWebhook(webhook.id);
   const update = useUpdateWebhook();
   const remove = useDeleteWebhook();
@@ -170,12 +180,18 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
   const attempt = lastAttempt(webhook, t, lang);
   const oldSecretEnds = webhook.previous_secret_expires_at;
 
-  const openDialog = (next: Dialog | null) => {
-    setFailure(null);
+  const openDialog = (next: Dialog) => {
+    setPageFailure(null);
+    setDialogFailure(null);
     setDialog(next);
   };
+  const closeDialog = () => setDialog(null);
 
-  const attemptTo = async (action: () => Promise<unknown>, fallback: string) => {
+  const attemptTo = async (
+    setFailure: (failure: string | null) => void,
+    action: () => Promise<unknown>,
+    fallback: string,
+  ) => {
     setFailure(null);
     try {
       await action();
@@ -199,18 +215,18 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
       action: string;
       isRunning: boolean;
       isDanger?: boolean;
-      onConfirm: () => void;
+      onConfirm: () => Promise<void>;
     },
     extra?: ReactNode,
   ) => (
     <StandardModal
       isOpen
       onClose={() => {
-        if (!props.isRunning) openDialog(null);
+        if (!props.isRunning) closeDialog();
       }}
       title={props.title}
       description={props.description}
-      onSubmit={props.onConfirm}
+      onSubmit={() => confirmOnce(props.onConfirm)}
       submitButtonText={props.action}
       cancelButtonText={t("Cancel")}
       isSubmitting={props.isRunning}
@@ -219,12 +235,12 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
       fitContent
       compact
     >
-      {(extra || failure) && (
+      {(extra || dialogFailure) && (
         <Stack sx={{ gap: "8px" }}>
           {extra}
-          {failure && (
+          {dialogFailure && (
             <Typography role="alert" sx={errorSx}>
-              {failure}
+              {dialogFailure}
             </Typography>
           )}
         </Stack>
@@ -235,9 +251,9 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
   const renderDialog = () => {
     switch (dialog?.kind) {
       case "edit":
-        return <WebhookFormModal webhook={webhook} onClose={() => openDialog(null)} />;
+        return <WebhookFormModal webhook={webhook} onClose={closeDialog} />;
       case "secret":
-        return <WebhookSecretModal secret={dialog.secret} onClose={() => openDialog(null)} />;
+        return <WebhookSecretModal secret={dialog.secret} onClose={closeDialog} />;
       case "turnOn":
         return confirmation({
           title: t("Turn on this webhook?"),
@@ -245,7 +261,11 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
           action: t("Turn on"),
           isRunning: update.isPending,
           onConfirm: () =>
-            attemptTo(() => setStatus("enabled"), "The webhook could not be turned on."),
+            attemptTo(
+              setDialogFailure,
+              () => setStatus("enabled"),
+              "The webhook could not be turned on.",
+            ),
         });
       case "replaceSecret":
         return confirmation(
@@ -257,11 +277,15 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
             action: t("Replace secret"),
             isRunning: replaceSecret.isPending,
             onConfirm: () =>
-              attemptTo(async () => {
-                const { secret } = await replaceSecret.mutateAsync(webhook.id);
-                setDialog({ kind: "secret", secret });
-                replaceSecret.reset();
-              }, "The secret could not be replaced."),
+              attemptTo(
+                setDialogFailure,
+                async () => {
+                  const { secret } = await replaceSecret.mutateAsync(webhook.id);
+                  setDialog({ kind: "secret", secret });
+                  replaceSecret.reset();
+                },
+                "The secret could not be replaced.",
+              ),
           },
           oldSecretEnds && (
             <Typography sx={textSx}>
@@ -269,20 +293,43 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
             </Typography>
           ),
         );
+      case "stopOldSecret":
+        return confirmation({
+          title: t("Stop the old secret now?"),
+          description: t(
+            "A receiver that still uses the old secret refuses every request from then on. This can't be undone.",
+          ),
+          action: t("Stop the old secret"),
+          isRunning: stopOldSecret.isPending,
+          isDanger: true,
+          onConfirm: () =>
+            attemptTo(
+              setDialogFailure,
+              async () => {
+                await stopOldSecret.mutateAsync(webhook.id);
+                closeDialog();
+              },
+              "The old secret could not be stopped.",
+            ),
+        });
       case "delete":
         return confirmation({
           title: t("Delete this webhook?"),
           description: t(
-            "This webhook sends nothing more, and the deliveries on this page are deleted too. This can't be undone.",
+            "This webhook sends nothing more, and all its deliveries are deleted. This can't be undone.",
           ),
           action: t("Delete webhook"),
           isRunning: remove.isPending,
           isDanger: true,
           onConfirm: () =>
-            attemptTo(async () => {
-              await remove.mutateAsync(webhook.id);
-              onDeleted();
-            }, "The webhook could not be deleted."),
+            attemptTo(
+              setDialogFailure,
+              async () => {
+                await remove.mutateAsync(webhook.id);
+                onDeleted();
+              },
+              "The webhook could not be deleted.",
+            ),
         });
       default:
         return null;
@@ -325,13 +372,26 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
                   ? lastResult(webhook, t, lang).text
                   : webhookStatusLabel(webhook.status, t)}
               </Typography>
-              <Typography
-                data-testid="webhook-last-attempt"
-                sx={attempt.isProblem ? errorSx : textSx}
-              >
-                {attempt.text}
-              </Typography>
+              {attempt && (
+                <Typography
+                  data-testid="webhook-last-attempt"
+                  sx={attempt.isProblem ? errorSx : textSx}
+                >
+                  {attempt.text}
+                </Typography>
+              )}
             </Stack>
+            {/* A pause starts the 5 days anew. */}
+            {isOn && webhook.failing_since && (
+              <Typography data-testid="webhook-failing" sx={textSx}>
+                {fill(
+                  t(
+                    "Every attempt since {time} has failed. After 5 days without a success, the webhook is turned off as soon as a delivery fails its last attempt.",
+                  ),
+                  { time: formatDate(webhook.failing_since, { includeTime: true }) },
+                )}
+              </Typography>
+            )}
           </Stack>
           <Stack direction="row" sx={{ gap: "8px" }}>
             <ActionsMenu
@@ -339,7 +399,11 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
               onEdit={() => openDialog({ kind: "edit" })}
               onPause={() => {
                 if (update.isPending) return;
-                void attemptTo(() => setStatus("paused"), "The webhook could not be paused.");
+                void attemptTo(
+                  setPageFailure,
+                  () => setStatus("paused"),
+                  "The webhook could not be paused.",
+                );
               }}
               onTurnOn={() => openDialog({ kind: "turnOn" })}
               onReplaceSecret={() => openDialog({ kind: "replaceSecret" })}
@@ -348,7 +412,7 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
             <CustomizableButton
               variant="contained"
               text={t("Send test")}
-              onClick={() => attemptTo(test.send, "The test could not be sent.")}
+              onClick={() => attemptTo(setPageFailure, test.send, "The test could not be sent.")}
               isDisabled={test.state === "waiting"}
               testId="webhook-send-test"
             />
@@ -365,13 +429,7 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
               })}
             </Typography>
             <VWLink
-              onClick={() => {
-                if (stopOldSecret.isPending) return;
-                void attemptTo(
-                  () => stopOldSecret.mutateAsync(webhook.id),
-                  "The old secret could not be stopped.",
-                );
-              }}
+              onClick={() => openDialog({ kind: "stopOldSecret" })}
               showUnderline={false}
               testId="webhook-stop-old-secret"
             >
@@ -380,13 +438,13 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
           </Stack>
         )}
         <TestResult test={test} />
-        {failure && !dialog && (
+        {pageFailure && (
           <Typography role="alert" sx={errorSx}>
-            {failure}
+            {pageFailure}
           </Typography>
         )}
       </Stack>
-      <WebhookDeliveries webhook={webhook} />
+      <WebhookDeliveries webhook={webhook} onLoaded={test.onLogLoaded} />
       {renderDialog()}
     </>
   );

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Link,
   Skeleton,
@@ -31,6 +31,10 @@ import { lastResult } from "./webhookLabels";
 
 /** The open webhook: /settings/webhooks?webhook=7 */
 const WEBHOOK_PARAM = "webhook";
+/** The largest id the server can have. */
+const MAX_ID = 2_147_483_647;
+/** What the server says of an unknown id. */
+const NOT_FOUND = "Webhook not found.";
 const LIMIT_HINT_ID = "webhooks-limit";
 const SKELETON_ROWS = [1, 2, 3];
 
@@ -41,10 +45,13 @@ const clickableRow = { ...table.body.row, cursor: "pointer" } as const;
 function WebhookTable({
   webhooks,
   onOpen,
+  onFollowLink,
 }: {
   /** Null while they load. */
   webhooks: WebhookEndpoint[] | null;
   onOpen: (id: number) => void;
+  /** The link opens the webhook by itself. */
+  onFollowLink: () => void;
 }) {
   const { t, lang } = useTranslation();
 
@@ -81,7 +88,8 @@ function WebhookTable({
                     data-testid={`webhook-row-${webhook.id}`}
                     onClick={(event) => {
                       // The name is a link of its own, for the keyboard and for a new browser tab.
-                      if (!(event.target as HTMLElement).closest("a")) onOpen(webhook.id);
+                      if ((event.target as HTMLElement).closest("a")) onFollowLink();
+                      else onOpen(webhook.id);
                     }}
                   >
                     <TableCell
@@ -131,11 +139,13 @@ function WebhookList({
   notice,
   onAdd,
   onOpen,
+  onFollowLink,
 }: {
   /** Why the webhook that the user opened is not shown. */
   notice: string | null;
   onAdd: () => void;
   onOpen: (id: number) => void;
+  onFollowLink: () => void;
 }) {
   const { t } = useTranslation();
   const { data: webhooks, error, isPending, refetch } = useWebhookEndpoints();
@@ -154,7 +164,9 @@ function WebhookList({
   );
 
   const renderContent = () => {
-    if (isPending) return <WebhookTable webhooks={null} onOpen={onOpen} />;
+    if (isPending) {
+      return <WebhookTable webhooks={null} onOpen={onOpen} onFollowLink={onFollowLink} />;
+    }
     // A failed load must not look like an empty list.
     if (!webhooks) {
       const message = t(readWebhookError(error).message ?? "The webhooks could not be loaded.");
@@ -182,7 +194,7 @@ function WebhookList({
         </EmptyState>
       );
     }
-    return <WebhookTable webhooks={webhooks} onOpen={onOpen} />;
+    return <WebhookTable webhooks={webhooks} onOpen={onOpen} onFollowLink={onFollowLink} />;
   };
 
   return (
@@ -227,8 +239,9 @@ export default function Webhooks() {
   // The only place that holds the secret, until its modal closes.
   const [created, setCreated] = useState<WebhookEndpointWithSecret | null>(null);
 
-  const param = searchParams.get(WEBHOOK_PARAM) ?? "";
-  const openId = /^[1-9]\d*$/.test(param) ? Number(param) : null;
+  const param = searchParams.get(WEBHOOK_PARAM);
+  const openId =
+    param !== null && /^[1-9]\d*$/.test(param) && Number(param) <= MAX_ID ? Number(param) : null;
   const [notice, setNotice] = useState<string | null>(null);
 
   // Both replace every parameter, so the filters of a delivery log stay with its webhook.
@@ -240,6 +253,12 @@ export default function Webhooks() {
     setNotice(message);
     setSearchParams({}, { replace: true });
   };
+  // No webhook can have this id, so there is nothing to ask the server.
+  const isWrongId = param !== null && openId === null;
+  if (isWrongId && notice !== NOT_FOUND) setNotice(NOT_FOUND);
+  useEffect(() => {
+    if (isWrongId) setSearchParams({}, { replace: true });
+  }, [isWrongId, setSearchParams]);
 
   return (
     <>
@@ -251,6 +270,7 @@ export default function Webhooks() {
             setIsAdding(true);
           }}
           onOpen={open}
+          onFollowLink={() => setNotice(null)}
         />
       ) : (
         <WebhookDetail

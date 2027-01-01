@@ -7,6 +7,7 @@ import type {
 import { formatRelativeDate } from "../../../../application/utils/dateFormatter";
 import type { Lang } from "../../../../i18n/types";
 import { fill } from "../../../../i18n/fill";
+import type { FormatDateOptions } from "../../../../application/hooks/useFormattedDate";
 
 /**
  * What the webhook screens call event types, statuses and failure reasons. English is the
@@ -15,6 +16,9 @@ import { fill } from "../../../../i18n/fill";
  */
 
 type Translate = (text: string) => string;
+type FormatDate = (date: string, options: FormatDateOptions) => string;
+
+export const TEST_EVENT = "webhook.test";
 
 export const EVENT_TYPE_LABELS: Record<string, string> = {
   "use_case.created": "Use case created",
@@ -55,7 +59,7 @@ export const EVENT_TYPE_LABELS: Record<string, string> = {
   "approval.rejected": "Approval rejected",
   "approval.withdrawn": "Approval withdrawn",
   // Only in the delivery log; nobody can choose it.
-  "webhook.test": "Test message",
+  [TEST_EVENT]: "Test message",
 };
 
 export const RECORD_TYPE_LABELS: Record<string, string> = {
@@ -151,9 +155,12 @@ export interface LastResult {
   isProblem: boolean;
 }
 
-/** How the latest attempt ended, whatever the status of the webhook is. Tests do not count. */
-export function lastAttempt(webhook: WebhookEndpoint, t: Translate, lang: Lang): LastResult {
-  if (!webhook.last_attempt_at) return { text: t("Nothing sent yet"), isProblem: false };
+/**
+ * How the latest attempt ended, whatever the status of the webhook is. Null does not mean that
+ * nothing was sent: tests do not count, and turning a turned-off webhook on forgets the attempt.
+ */
+export function lastAttempt(webhook: WebhookEndpoint, t: Translate, lang: Lang): LastResult | null {
+  if (!webhook.last_attempt_at) return null;
 
   const time = formatRelativeDate(webhook.last_attempt_at, lang);
   if (!webhook.last_error_reason) {
@@ -180,7 +187,7 @@ export function lastResult(webhook: WebhookEndpoint, t: Translate, lang: Lang): 
     };
   }
   if (webhook.status === "paused") return { text: t("Paused"), isProblem: false };
-  return lastAttempt(webhook, t, lang);
+  return lastAttempt(webhook, t, lang) ?? { text: t("No result yet"), isProblem: false };
 }
 
 /** What one attempt was answered with, as a text of its own: "Status 200". */
@@ -219,6 +226,31 @@ export const lastAnswerLabel = (delivery: WebhookDelivery, t: Translate, lang: L
   hasAnswer(delivery)
     ? answerLabel(delivery.last_status_code, delivery.last_error_reason, t, lang)
     : noAnswerLabel(delivery, t);
+
+/** A pause stops every delivery but a test. */
+export const waitsForWebhook = (
+  { status, event_type }: Pick<WebhookDelivery, "status" | "event_type">,
+  webhook: WebhookEndpoint,
+): boolean => status === "pending" && webhook.status === "paused" && event_type !== TEST_EVENT;
+
+/** Waits for something that can happen at any time, so it is worth asking again. */
+export const isUnderWay = (
+  delivery: Pick<WebhookDelivery, "status" | "event_type">,
+  webhook: WebhookEndpoint,
+): boolean => delivery.status === "pending" && !waitsForWebhook(delivery, webhook);
+
+/** What a waiting delivery waits for. Null when it is over, or due now. */
+export const waitingLabel = (
+  delivery: WebhookDelivery,
+  webhook: WebhookEndpoint,
+  t: Translate,
+  formatDate: FormatDate,
+): string | null => {
+  if (waitsForWebhook(delivery, webhook)) return t("Waits until the webhook is turned on");
+  const next = delivery.next_attempt_at;
+  if (delivery.status !== "pending" || !next || new Date(next).getTime() <= Date.now()) return null;
+  return fill(t("Next attempt: {time}"), { time: formatDate(next, { includeTime: true }) });
+};
 
 /** "120 ms" or "1.5 s", the same units in every language. */
 export const durationLabel = (milliseconds: number, lang: Lang): string =>

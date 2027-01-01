@@ -49,7 +49,10 @@ export const webhookKeys = {
 const FORGET_AT_ONCE = { gcTime: 0 } as const;
 
 /** Polling pauses by itself while the page is hidden. */
-type Polling<T> = Pick<UseQueryOptions<T, Error>, "enabled" | "refetchInterval">;
+type Polling<T> = Pick<
+  UseQueryOptions<T, Error>,
+  "enabled" | "refetchInterval" | "refetchOnWindowFocus"
+>;
 
 export const useWebhookEndpoints = () =>
   useQuery({

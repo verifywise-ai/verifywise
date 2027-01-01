@@ -57,7 +57,7 @@ describe("the webhooks tab", () => {
 
   describe("the list", () => {
     it.each<[string, Partial<WebhookEndpoint>, string]>([
-      ["was never used", {}, "Nothing sent yet"],
+      ["was never used", {}, "No result yet"],
       ["delivered", { last_attempt_at: minutesAgo(2) }, "Delivered 2 minutes ago"],
       [
         "delivered after failures",
@@ -119,7 +119,7 @@ describe("the webhooks tab", () => {
       renderTab();
       const row = await screen.findByTestId("webhook-row-7");
       expect(row.querySelector("svg")).toBeInTheDocument();
-      fireEvent.click(within(row).getByText("Nothing sent yet"));
+      fireEvent.click(within(row).getByText("No result yet"));
       expect(screen.getByTestId("location")).toHaveTextContent("/settings/webhooks?webhook=7");
     });
 
