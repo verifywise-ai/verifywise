@@ -190,6 +190,7 @@
     "patch-package": "^8.0.1",
     "prettier": "^3.10.3",
     "sequelize-cli": "^6.6.5",
+    "standardwebhooks": "^1.4.2",
     "supertest": "^7.3.2",
     "swagger-jsdoc": "^6.2.8",
     "swagger-ui-express": "^5.0.1",

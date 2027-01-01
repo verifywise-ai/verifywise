@@ -6,6 +6,9 @@ jest.setTimeout(120000);
  * at the cost of the caller's own write.
  */
 
+// The committed events must not reach the queue of a running application.
+jest.mock("../../services/webhooks/queue", () => ({ nudgeWebhookDelivery: jest.fn() }));
+
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { runInSavepoint } from "../../config/changeHistory.config";
