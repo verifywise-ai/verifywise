@@ -159,15 +159,30 @@ export const webhooksContent: ArticleContent = {
       text: 'The address must belong to a program that understands this request and checks its signature. Your developer writes it, or sets it up in a tool you already use.',
     },
 
-    { type: 'heading', id: 'add', level: 2, text: 'Add a webhook' },
+    { type: 'heading', id: 'turn-on-webhooks', level: 2, text: 'Turn on webhooks' },
     {
       type: 'paragraph',
-      text: 'In the sidebar, under **Workspace**, open **Settings > Settings** and select the **Webhooks** tab. Admins see it, and so do custom roles with the permission "Manage webhooks".',
+      text: 'Webhooks are off for your organization until an Admin turns them on. In the sidebar, under **Workspace**, open **Settings > Settings**, select the **Webhooks** tab and then **Turn on webhooks**. Admins see the tab, and so do custom roles with the permission "Manage webhooks".',
     },
+    {
+      type: 'paragraph',
+      text: 'To stop all webhooks at once, select **Turn off webhooks** in the same tab and confirm. This is what happens:',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { text: 'Nothing new is sent, not even a test. A request that is being sent at that moment can still arrive.' },
+        { text: 'Deliveries that wait are cancelled. Once webhooks are back on, you can [[send them again]](integrations/webhooks#resend).' },
+        { text: 'Events that happen while webhooks are off are not sent later either.' },
+        { text: 'Your webhooks are kept, and you can still read, edit, pause and delete them. Each has the same status as before when you turn webhooks back on.' },
+      ],
+    },
+
+    { type: 'heading', id: 'add', level: 2, text: 'Add a webhook' },
     {
       type: 'ordered-list',
       items: [
-        { text: 'Select **Add webhook**.' },
+        { text: 'In the **Webhooks** tab, select **Add webhook**.' },
         { text: 'Enter a **Name** that tells you later where the requests go.' },
         { text: 'Enter the **Address** you got from your developer. It must start with `https://`. See [[Which addresses work]](integrations/webhooks#addresses).' },
         { text: 'Choose the **Events**. **All events** picks the ones that exist today. Events that VerifyWise adds later are not included.' },
@@ -194,7 +209,7 @@ export const webhooksContent: ArticleContent = {
     { type: 'heading', id: 'test', level: 2, text: 'Send a test' },
     {
       type: 'paragraph',
-      text: 'Open the webhook in the list and select **Send test**. VerifyWise sends one request with the type `webhook.test` and shows the answer on the page. A test that fails is not tried again and never turns the webhook off. You can also test a webhook that is paused or turned off.',
+      text: 'Open the webhook in the list and select **Send test**. VerifyWise sends one request with the type `webhook.test` and shows the answer on the page. A test that fails is not tried again and never turns the webhook off. You can also test a webhook that is paused or turned off, as long as webhooks are on for your organization.',
     },
 
     { type: 'heading', id: 'events', level: 2, text: 'Events' },
@@ -240,7 +255,7 @@ export const webhooksContent: ArticleContent = {
         { bold: 'Waiting', text: 'It was not sent yet, or it failed and will be tried again. The page says what it waits for.' },
         { bold: 'Delivered', text: 'The receiver accepted it.' },
         { bold: 'Failed', text: 'The last attempt failed. It is not tried again.' },
-        { bold: 'Cancelled', text: 'The webhook was turned off while the delivery waited.' },
+        { bold: 'Cancelled', text: 'The webhook was turned off while the delivery waited, or webhooks were turned off for your organization.' },
       ],
     },
     {
@@ -257,7 +272,7 @@ export const webhooksContent: ArticleContent = {
     { type: 'heading', id: 'resend', level: 3, text: 'Send a delivery again' },
     {
       type: 'paragraph',
-      text: 'Open a delivery and select **Send again**. To repeat all failed and cancelled deliveries of the last 24 hours, 7 days or 30 days, select **Send failed again** and choose the **Period**. The webhook must be on.',
+      text: 'Open a delivery and select **Send again**. To repeat all failed and cancelled deliveries of the last 24 hours, 7 days or 30 days, select **Send failed again** and choose the **Period**. The webhook must be on, and so must webhooks for your organization.',
     },
     {
       type: 'paragraph',

@@ -25,7 +25,7 @@ import {
 import { deleteProjectWithSideEffects } from "../../utils/projectDeletion.utils";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { createTestFile, createTestProject, createTestVendor } from "../factories";
-import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
+import { cleanupDatabase, createTestOrganization, createTestUser, turnWebhooksOn } from "./helpers";
 import { createTestApp, testRequest } from "./setup";
 
 const ROLES = { Admin: 1, Editor: 3 } as const;
@@ -131,6 +131,7 @@ const forget = () => sequelize.query("DELETE FROM webhook_events");
 
 beforeEach(async () => {
   org = await createTestOrganization();
+  await turnWebhooksOn(org);
   [requester, approver, secondApprover] = [
     await user("Admin"),
     await user("Admin"),

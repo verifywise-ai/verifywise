@@ -788,6 +788,8 @@ Index `idx_agent_skill_change_history_org_changed (organization_id, changed_at)`
 
 Outbound webhooks: the endpoints, the events, one delivery per event and endpoint, and the attempts of each delivery. Admins create endpoints over `/api/v1/webhook-endpoints`. The daily job `webhook_retention` deletes events older than 30 days with their deliveries and attempts. See [Webhooks](../infrastructure/webhooks.md). All four tables have `organization_id INTEGER NOT NULL` (FK `organizations(id)` ON DELETE CASCADE) and row-level security. Links between them are on (`id`, `organization_id`) with ON DELETE CASCADE, so a row cannot point into another organization. Times are `TIMESTAMP WITH TIME ZONE`. Columns are NOT NULL unless marked NULL.
 
+Migration `20270101180000` adds the switch of an organization to `feature_settings`: `webhooks_enabled` (BOOLEAN NOT NULL, default false) and `webhooks_enabled_at` (TIMESTAMPTZ NULL, when they were last turned on; required while they are on, `feature_settings_webhooks_enabled_at_check`). It also adds the index `idx_feature_settings_organization (organization_id)`.
+
 Error reasons are `timeout`, `connection`, `dns`, `tls`, `redirect`, `blocked_address`, `http_status` and `secret_unreadable` (the stored secret or header value cannot be decrypted; Servers migration `20261231120000`).
 
 ### webhook_endpoints

@@ -34,7 +34,13 @@ import { asyncLocalStorage } from "../../utils/context/context";
 import { decrypt, encrypt } from "../../utils/encryption.utils";
 import logger, { logStructured } from "../../utils/logger/fileLogger";
 import { fanOutWebhookEvents } from "../../utils/webhookDelivery.utils";
-import { cleanupDatabase, createTestOrganization, createTestUser, whileHolding } from "./helpers";
+import {
+  cleanupDatabase,
+  createTestOrganization,
+  createTestUser,
+  whileHolding,
+  turnWebhooksOn,
+} from "./helpers";
 import { createTestApp, testRequest } from "./setup";
 
 const BASE = "/api/v1/webhook-endpoints";
@@ -74,6 +80,7 @@ const signedIn = async (role: string, roleId: number): Promise<{ id: number; age
 
 beforeEach(async () => {
   org = await createTestOrganization();
+  await turnWebhooksOn(org);
   ({ id: adminId, agent: admin } = await signedIn("Admin", 1));
   nudge.mockReset();
   append.mockClear();

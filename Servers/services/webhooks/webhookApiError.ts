@@ -16,6 +16,7 @@ export const WEBHOOK_API_ERRORS = {
   not_found: [404, "Webhook not found."],
   delivery_not_found: [404, "Delivery not found."],
   still_waiting: [409, "This delivery is still waiting to be sent."],
+  webhooks_off: [409, "Turn on webhooks for your organization first."],
   webhook_off: [409, "Turn the webhook on first."],
   test_not_resendable: [409, "Send a new test instead."],
   not_resendable: [409, "This delivery can't be sent again."],

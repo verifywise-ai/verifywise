@@ -26,7 +26,7 @@ import {
   pruneWebhookEvents,
 } from "../../utils/webhookDelivery.utils";
 import { insertTestDelivery } from "../../utils/webhookDeliveryLog.utils";
-import { cleanupDatabase, createTestOrganization, whileHolding } from "./helpers";
+import { cleanupDatabase, createTestOrganization, whileHolding, turnWebhooksOn } from "./helpers";
 
 const migration = require("../../database/migrations/20261231120000-webhook-error-reason-and-resend-marker");
 
@@ -42,6 +42,7 @@ let nextRecord = 1;
 beforeEach(async () => {
   orgA = await createTestOrganization();
   orgB = await createTestOrganization();
+  await turnWebhooksOn(orgA, orgB);
 });
 
 afterEach(async () => {

@@ -15,6 +15,9 @@
  *   POST   /:id/deliveries/:deliveryId/resend  sends it again, with the same id and body
  *   POST   /:id/deliveries/resend-failed       sends again what failed in the last `days` days
  *
+ * While webhooks are off for the organization (webhookSettings.route.ts), adding, turning on,
+ * testing and resending answer 409 with `webhooks_off`.
+ *
  * Header values are never returned. No answer may be stored, as two of them hold a secret.
  */
 import express from "express";

@@ -31,7 +31,7 @@ import * as auditLedger from "../../utils/auditLedger.utils";
 import { asyncLocalStorage } from "../../utils/context/context";
 import { encrypt } from "../../utils/encryption.utils";
 import logger from "../../utils/logger/fileLogger";
-import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
+import { cleanupDatabase, createTestOrganization, createTestUser, turnWebhooksOn } from "./helpers";
 
 const ADMIN = 1;
 const EDITOR = 3;
@@ -132,6 +132,7 @@ beforeEach(async () => {
   mockEmail.mockResolvedValue(undefined);
   org = await createTestOrganization("Organization A");
   otherOrg = await createTestOrganization("Organization B");
+  await turnWebhooksOn(org, otherOrg);
   const suffix = Date.now();
   admins = [
     await createTestUser(org, ADMIN, `one-${suffix}@example.com`, "Password123!"),

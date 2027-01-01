@@ -26,6 +26,7 @@ import {
   updateWebhookEndpoint,
   type WebhookEndpointRow,
 } from "../../utils/webhookEndpoint.utils";
+import { lockWebhookSwitch } from "../../utils/webhookSwitch.utils";
 import { nudgeWebhookDelivery } from "./queue";
 import type { WebhookErrorReason } from "./sendWebhook";
 import { newWebhookSecret } from "./signWebhook";
@@ -155,6 +156,9 @@ export const createEndpoint = async (
   const { name, url, eventTypes, header } = parseCreateInput(body);
   const secret = newWebhookSecret();
   const row = await withOrganizationScope(organizationId, async (transaction) => {
+    if (!(await lockWebhookSwitch(organizationId, transaction))) {
+      throw new WebhookApiError("webhooks_off");
+    }
     if ((await lockAndCountWebhookEndpoints(organizationId, transaction)) >= MAX_ENDPOINTS) {
       throw new WebhookApiError("too_many_webhooks");
     }
@@ -276,7 +280,11 @@ export const updateEndpoint = async (
   const { before, after, changes } = await withDeadlockRetry(
     organizationId,
     async (transaction) => {
+      // The switch is locked before the endpoint (webhookSwitch.utils.ts).
+      const mayTurnOn =
+        input.status !== "enabled" || (await lockWebhookSwitch(organizationId, transaction));
       const before = found(await lockWebhookEndpoint(organizationId, endpointId, transaction));
+      if (!mayTurnOn && before.status !== "enabled") throw new WebhookApiError("webhooks_off");
       const url = input.url ?? before.url;
       const header = nextHeader(before, input, url !== before.url);
       const proposed: WebhookEndpointRow = {

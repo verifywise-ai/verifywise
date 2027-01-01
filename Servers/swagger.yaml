@@ -8122,6 +8122,8 @@ tags:
   -
     name: 'v1: V1/Webhook Endpoints'
   -
+    name: 'v1: V1/Webhook Settings'
+  -
     name: 'v1: Vendor Research'
   -
     name: 'v1: Vendor Risk Findings'
@@ -34226,7 +34228,7 @@ paths:
           bearerAuth: []
     post:
       summary: 'Add a webhook endpoint'
-      description: 'Needs the webhooks.admin permission. The answer holds the signing secret, which is not shown again. An organization can have 10.'
+      description: 'Needs the webhooks.admin permission. The answer holds the signing secret, which is not shown again. An organization can have 10. Refused while webhooks are off for the organization.'
       requestBody:
         required: true
         content:
@@ -34270,6 +34272,8 @@ paths:
           description: Unauthorized
         '403':
           description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
+        '409':
+          description: 'data is { message, code } with code webhooks_off: webhooks are off for the organization'
         '500':
           description: 'Internal server error. error is the message, a plain string'
       tags:
@@ -34342,7 +34346,7 @@ paths:
           bearerAuth: []
     patch:
       summary: 'Change a webhook endpoint'
-      description: 'Needs the webhooks.admin permission. Only the fields that are sent change. Before status or event_types change, the events stored so far are handed out under the old ones. If that fails, the endpoint is not turned on and the answer is 500; other changes are still made.'
+      description: 'Needs the webhooks.admin permission. Only the fields that are sent change. Before status or event_types change, the events stored so far are handed out under the old ones. If that fails, the endpoint is not turned on and the answer is 500; other changes are still made. While webhooks are off for the organization, status can not be enabled.'
       parameters:
         -
           name: id
@@ -34396,6 +34400,8 @@ paths:
           description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '404':
           description: 'data is { message, code } with code not_found'
+        '409':
+          description: 'data is { message, code } with code webhooks_off: webhooks are off for the organization'
         '500':
           description: 'Internal server error. error is the message, a plain string'
       tags:
@@ -34514,7 +34520,7 @@ paths:
   '/v1/webhook-endpoints/{id}/test':
     post:
       summary: 'Send a test message to a webhook endpoint'
-      description: 'Needs the webhooks.admin permission. Works for an endpoint that is paused or turned off too. One attempt is made, and its result is in the delivery log. 10 a minute per organization.'
+      description: 'Needs the webhooks.admin permission. Works for an endpoint that is paused or turned off too, but not while webhooks are off for the organization. One attempt is made, and its result is in the delivery log. 10 a minute per organization.'
       parameters:
         -
           name: id
@@ -34539,6 +34545,8 @@ paths:
           description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '404':
           description: 'data is { message, code } with code not_found'
+        '409':
+          description: 'data is { message, code } with code webhooks_off: webhooks are off for the organization'
         '429':
           description: 'Too many tests. data is the message, a plain string'
         '500':
@@ -34707,7 +34715,7 @@ paths:
         '404':
           description: 'data is { message, code } with code not_found'
         '409':
-          description: 'data is { message, code } with code webhook_off'
+          description: 'data is { message, code } with code webhooks_off or webhook_off'
         '429':
           description: 'Too many resends. data is the message, a plain string'
         '500':
@@ -34756,7 +34764,7 @@ paths:
         '404':
           description: 'data is { message, code } with code not_found or delivery_not_found'
         '409':
-          description: 'data is { message, code } with code still_waiting, webhook_off, test_not_resendable, not_resendable or too_old'
+          description: 'data is { message, code } with code still_waiting, webhooks_off, webhook_off, test_not_resendable, not_resendable or too_old'
         '429':
           description: 'Too many resends. data is the message, a plain string'
         '500':
@@ -34766,6 +34774,70 @@ paths:
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: resendWebhookDelivery
+      security:
+        -
+          bearerAuth: []
+  /v1/webhook-settings:
+    get:
+      summary: 'Get whether webhooks are on for the organization'
+      description: 'Needs the webhooks.admin permission. They are off until they are turned on.'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {enabled: {type: boolean}}}
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
+        '500':
+          description: 'Internal server error. error is the message, a plain string'
+      tags:
+        - 'v1: V1/Webhook Settings'
+      operationId: getWebhookSettings
+      security:
+        -
+          bearerAuth: []
+    patch:
+      summary: 'Turn webhooks on or off for the organization'
+      description: 'Needs the webhooks.admin permission. Turning them off cancels the deliveries that wait, tests included. The endpoints keep their own status. While webhooks are off, no event is stored and nothing is sent.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - enabled
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: {type: string, example: OK}
+                  data: {type: object, properties: {enabled: {type: boolean}}}
+        '400':
+          description: 'data is { message, code } with code invalid_request'
+        '401':
+          description: Unauthorized
+        '403':
+          description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
+        '500':
+          description: 'Internal server error. error is the message, a plain string'
+      tags:
+        - 'v1: V1/Webhook Settings'
+      operationId: updateWebhookSettings
       security:
         -
           bearerAuth: []

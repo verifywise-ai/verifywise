@@ -2028,6 +2028,7 @@
   "Choose a number of days from 1 to 30.": "Choose a number of days from 1 to 30.",
   "Delivery not found.": "Delivery not found.",
   "This delivery is still waiting to be sent.": "This delivery is still waiting to be sent.",
+  "Turn on webhooks for your organization first.": "Turn on webhooks for your organization first.",
   "Turn the webhook on first.": "Turn the webhook on first.",
   "Send a new test instead.": "Send a new test instead.",
   "This delivery can't be sent again.": "This delivery can't be sent again.",

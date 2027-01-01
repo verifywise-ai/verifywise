@@ -34,6 +34,7 @@ import {
   createTestUser,
   untilBlocked,
   whileHolding,
+  turnWebhooksOn,
 } from "./helpers";
 import { createTestApp, testRequest } from "./setup";
 
@@ -50,6 +51,7 @@ let admin: Agent;
 
 beforeEach(async () => {
   org = await createTestOrganization();
+  await turnWebhooksOn(org);
   adminId = await createTestUser(org, 1, `log-${Date.now()}@test.com`, "Password123!");
   admin = testRequest(
     await createTestApp({

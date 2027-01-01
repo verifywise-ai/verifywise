@@ -15964,7 +15964,7 @@ export const v1V1webhookEndpointsEndpoints: Endpoint[] = [
     method: 'POST',
     path: '/v1/webhook-endpoints',
     summary: "Add a webhook endpoint",
-    description: "Needs the webhooks.admin permission. The answer holds the signing secret, which is not shown again. An organization can have 10.",
+    description: "Needs the webhooks.admin permission. The answer holds the signing secret, which is not shown again. An organization can have 10. Refused while webhooks are off for the organization.",
     requiresAuth: true,
     requestBody: {
       "name": "string (required)",
@@ -15977,6 +15977,7 @@ export const v1V1webhookEndpointsEndpoints: Endpoint[] = [
       { status: 400, description: "data is { message, code } with code invalid_request, invalid_name, not_https, address_refused, no_events, header_name_refused, header_value_refused or too_many_webhooks. address_refused also has a reason: invalid-url, credentials or blocked-address" },
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - the role does not hold webhooks.admin. data is the message, a plain string" },
+      { status: 409, description: "data is { message, code } with code webhooks_off: webhooks are off for the organization" },
       { status: 500, description: "Internal server error. error is the message, a plain string" },
     ],
     tag: "v1: V1/Webhook Endpoints",
@@ -16017,7 +16018,7 @@ export const v1V1webhookEndpointsEndpoints: Endpoint[] = [
     method: 'PATCH',
     path: '/v1/webhook-endpoints/{id}',
     summary: "Change a webhook endpoint",
-    description: "Needs the webhooks.admin permission. Only the fields that are sent change. Before status or event_types change, the events stored so far are handed out under the old ones. If that fails, the endpoint is not turned on and the answer is 500; other changes are still made.",
+    description: "Needs the webhooks.admin permission. Only the fields that are sent change. Before status or event_types change, the events stored so far are handed out under the old ones. If that fails, the endpoint is not turned on and the answer is 500; other changes are still made. While webhooks are off for the organization, status can not be enabled.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
@@ -16035,6 +16036,7 @@ export const v1V1webhookEndpointsEndpoints: Endpoint[] = [
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - the role does not hold webhooks.admin. data is the message, a plain string" },
       { status: 404, description: "data is { message, code } with code not_found" },
+      { status: 409, description: "data is { message, code } with code webhooks_off: webhooks are off for the organization" },
       { status: 500, description: "Internal server error. error is the message, a plain string" },
     ],
     tag: "v1: V1/Webhook Endpoints",
@@ -16097,7 +16099,7 @@ export const v1V1webhookEndpointsEndpoints: Endpoint[] = [
     method: 'POST',
     path: '/v1/webhook-endpoints/{id}/test',
     summary: "Send a test message to a webhook endpoint",
-    description: "Needs the webhooks.admin permission. Works for an endpoint that is paused or turned off too. One attempt is made, and its result is in the delivery log. 10 a minute per organization.",
+    description: "Needs the webhooks.admin permission. Works for an endpoint that is paused or turned off too, but not while webhooks are off for the organization. One attempt is made, and its result is in the delivery log. 10 a minute per organization.",
     requiresAuth: true,
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
@@ -16107,6 +16109,7 @@ export const v1V1webhookEndpointsEndpoints: Endpoint[] = [
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - the role does not hold webhooks.admin. data is the message, a plain string" },
       { status: 404, description: "data is { message, code } with code not_found" },
+      { status: 409, description: "data is { message, code } with code webhooks_off: webhooks are off for the organization" },
       { status: 429, description: "Too many tests. data is the message, a plain string" },
       { status: 500, description: "Internal server error. error is the message, a plain string" },
       { status: 503, description: "The limit can not be checked right now. error is the message, a plain string" },
@@ -16173,7 +16176,7 @@ export const v1V1webhookEndpointsEndpoints: Endpoint[] = [
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - the role does not hold webhooks.admin. data is the message, a plain string" },
       { status: 404, description: "data is { message, code } with code not_found" },
-      { status: 409, description: "data is { message, code } with code webhook_off" },
+      { status: 409, description: "data is { message, code } with code webhooks_off or webhook_off" },
       { status: 429, description: "Too many resends. data is the message, a plain string" },
       { status: 500, description: "Internal server error. error is the message, a plain string" },
       { status: 503, description: "The limit can not be checked right now. error is the message, a plain string" },
@@ -16195,12 +16198,48 @@ export const v1V1webhookEndpointsEndpoints: Endpoint[] = [
       { status: 401, description: "Unauthorized" },
       { status: 403, description: "Forbidden - the role does not hold webhooks.admin. data is the message, a plain string" },
       { status: 404, description: "data is { message, code } with code not_found or delivery_not_found" },
-      { status: 409, description: "data is { message, code } with code still_waiting, webhook_off, test_not_resendable, not_resendable or too_old" },
+      { status: 409, description: "data is { message, code } with code still_waiting, webhooks_off, webhook_off, test_not_resendable, not_resendable or too_old" },
       { status: 429, description: "Too many resends. data is the message, a plain string" },
       { status: 500, description: "Internal server error. error is the message, a plain string" },
       { status: 503, description: "The limit can not be checked right now. error is the message, a plain string" },
     ],
     tag: "v1: V1/Webhook Endpoints",
+  },
+];
+
+// v1: V1/Webhook Settings endpoints
+export const v1V1webhookSettingsEndpoints: Endpoint[] = [
+  {
+    method: 'GET',
+    path: '/v1/webhook-settings',
+    summary: "Get whether webhooks are on for the organization",
+    description: "Needs the webhooks.admin permission. They are off until they are turned on.",
+    requiresAuth: true,
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - the role does not hold webhooks.admin. data is the message, a plain string" },
+      { status: 500, description: "Internal server error. error is the message, a plain string" },
+    ],
+    tag: "v1: V1/Webhook Settings",
+  },
+  {
+    method: 'PATCH',
+    path: '/v1/webhook-settings',
+    summary: "Turn webhooks on or off for the organization",
+    description: "Needs the webhooks.admin permission. Turning them off cancels the deliveries that wait, tests included. The endpoints keep their own status. While webhooks are off, no event is stored and nothing is sent.",
+    requiresAuth: true,
+    requestBody: {
+      "enabled": "boolean (required)",
+    },
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "data is { message, code } with code invalid_request" },
+      { status: 401, description: "Unauthorized" },
+      { status: 403, description: "Forbidden - the role does not hold webhooks.admin. data is the message, a plain string" },
+      { status: 500, description: "Internal server error. error is the message, a plain string" },
+    ],
+    tag: "v1: V1/Webhook Settings",
   },
 ];
 
@@ -16828,6 +16867,7 @@ export const allEndpoints = {
   v1V1useCaseLifecycle: v1V1useCaseLifecycleEndpoints,
   v1V1vendorRisks: v1V1vendorRisksEndpoints,
   v1V1webhookEndpoints: v1V1webhookEndpointsEndpoints,
+  v1V1webhookSettings: v1V1webhookSettingsEndpoints,
   vendor: vendorEndpoints,
   vendorResearch: vendorResearchEndpoints,
   vendorRisk: vendorRiskEndpoints,

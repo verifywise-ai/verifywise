@@ -4,7 +4,9 @@
 
 Outbound webhooks tell a customer's system that a record changed. A change stores an event, and the worker sends it as a signed request to every endpoint that wants it.
 
-Admins manage endpoints, and see what was sent, in the Webhooks tab of Settings (`Clients/src/presentation/pages/SettingsPage/Webhooks/`) or over the [API](#api). The customer guide is `shared/user-guide-content/content/integrations/webhooks.ts`; its receiver examples and event list are tested in `services/webhooks/__tests__/webhooksGuide.test.ts`. An organization without an endpoint stores no events.
+Webhooks are off for every organization until an Admin [turns them on](#on-or-off-for-an-organization).
+
+Admins manage endpoints, and see what was sent, in the Webhooks tab of Settings (`Clients/src/presentation/pages/SettingsPage/Webhooks/`) or over the [API](#api). The customer guide is `shared/user-guide-content/content/integrations/webhooks.ts`; its receiver examples and event list are tested in `services/webhooks/__tests__/webhooksGuide.test.ts`. An organization without an endpoint, or with webhooks off, stores no events.
 
 | File | Contents |
 |------|----------|
@@ -20,11 +22,37 @@ Admins manage endpoints, and see what was sent, in the Webhooks tab of Settings 
 | `Servers/routes/v1/webhookEndpoints.route.ts`, `Servers/controllers/webhookEndpoint.ctrl.ts` | The API |
 | `Servers/services/webhooks/webhookEndpointInput.ts`, `webhookApiError.ts` | What the API accepts, and its refusals |
 | `Servers/services/webhooks/webhookEndpoints.service.ts`, `Servers/utils/webhookEndpoint.utils.ts` | Managing endpoints, and its SQL |
+| `Servers/routes/v1/webhookSettings.route.ts`, `Servers/services/webhooks/webhookSettings.service.ts`, `Servers/utils/webhookSwitch.utils.ts` | The switch of an organization |
 | `Servers/services/webhooks/webhookDeliveries.service.ts`, `Servers/utils/webhookDeliveryLog.utils.ts` | Tests, the delivery log and resending, and their SQL |
 | `Servers/services/webhooks/webhookTurnedOff.ts` | The notice and the audit ledger entry when an endpoint is turned off |
 | `Servers/services/automations/actions/webhookRetention.ts` | The daily cleanup |
 
 The tables are described in [Database schema](../architecture/database-schema.md#webhook-tables).
+
+## On or off for an organization
+
+`feature_settings.webhooks_enabled` is the switch. It is `false` by default, and an organization without a row has webhooks off. `webhooks_enabled_at` is the time they were last turned on. `GET` and `PATCH /api/v1/webhook-settings` read and change it as `{ enabled }`, with the permission `webhooks.admin`. `/api/feature-settings` does not return it. A change is recorded in the audit ledger like a change of an endpoint, with `entity_type` `webhook_endpoint` and no id.
+
+While webhooks are off:
+
+- No event is stored, also with enabled endpoints, and the worker sends nothing, tests included.
+- Adding, testing and turning on an endpoint and both resends answer 409 with the code `webhooks_off`. Reading, editing, pausing and deleting still work, and so does replacing a secret.
+- The endpoints keep their own status.
+
+Turning off hands out the events stored so far and then cancels every delivery that waits, in the transaction of the switch. So these end as `cancelled` and can be resent later. A request in flight may finish and its result is saved, but a failed one is cancelled and not tried again. If handing out fails, webhooks are turned off all the same and the error is logged.
+
+Turning on sends nothing from before. Events that happened before `webhooks_enabled_at` are not handed out, which covers a save that was still open when webhooks were turned off and on again. What is still pending is cancelled, requests in flight included.
+
+Every transaction that needs several of these locks takes them in this order: events, the switch, endpoints, deliveries.
+
+| Transaction | Lock on the switch |
+|-------------|--------------------|
+| Turning webhooks on or off | The row itself, then all endpoints by id |
+| Fan-out, adding, testing, resending, turning on an endpoint | `FOR SHARE`, so these wait for a turn-off and it waits for them |
+| Claiming a delivery, saving a result | None. They read the switch after they locked the endpoint, which a turn-off locks too |
+| Storing an event | None, so that a save never waits. An event stored while webhooks are turned off is handed out to nobody |
+
+If a worker stopped during a request, the sweep finds its delivery after the claim ran out and cancels it (`cancelDeliveriesWhileOff`).
 
 ## Event types
 
@@ -95,8 +123,8 @@ After a record is created and deleted in one transaction no row is left, so a la
 
 ## Decisions
 
-- An event is stored when an enabled endpoint of the organization wants any event of that record type, not only this one. A stored `created` is what stops a later `updated`, also for an endpoint that picked only `updated`. Which endpoint gets which event is decided at [fan-out](#from-event-to-delivery).
-- The endpoints are read once per transaction and organization. An organization with no endpoint for the type pays for that one lookup.
+- An event is stored when webhooks are on and an enabled endpoint of the organization wants any event of that record type, not only this one. A stored `created` is what stops a later `updated`, also for an endpoint that picked only `updated`. Which endpoint gets which event is decided at [fan-out](#from-event-to-delivery).
+- The endpoints are read once per transaction and organization. The same lookup reads the switch. An organization with webhooks off, or with no endpoint for the type, pays for that one lookup.
 - A capture must not fail the user's save. It runs in a savepoint of its own, and an error is logged as `Webhook event not stored` and swallowed.
 - Several fields recorded by one call are captured with one statement.
 
@@ -112,7 +140,7 @@ Await a capture, or the history helper that calls it, before issuing other state
 ## From event to delivery
 
 1. When the transaction that stored an event commits, the process queues a run for the organization (a nudge). A nudge never waits and never fails a save.
-2. The run creates one delivery per event and endpoint (fan-out), and stores the request body on the event. An endpoint gets an event when it is enabled, picked the event type and existed when the change happened.
+2. The run creates one delivery per event and endpoint (fan-out), and stores the request body on the event. An endpoint gets an event when webhooks are on for the organization and were when the change happened, and the endpoint is enabled, picked the event type and existed when the change happened.
 3. The run claims due deliveries one by one, sends each and saves the result. While a request or a [turn-off notice](#when-an-endpoint-is-turned-off) is open, it looks for new events and due deliveries again every 2 seconds. It ends when nothing is due or open, or takes no more after 5 minutes, and queues the next run for the time of the next attempt.
 
 What is due is stored in PostgreSQL, not in Redis. A sweep queues a run every 30 seconds for each organization that has work, so a lost nudge or a Redis outage delays deliveries and loses none. See [Webhooks queue](automations.md#webhooks-queue).
@@ -179,7 +207,7 @@ The notice, the email and the entry give the name of the webhook and the host of
 
 ## API
 
-Every route is under `/api/v1/webhook-endpoints` and needs the permission `webhooks.admin`, which the Admin role has and a custom role can be given. An id of another organization is answered like one that does not exist, with 404. Answers are not cached (`Cache-Control: no-store`).
+The switch has [routes of its own](#on-or-off-for-an-organization). Every other route is under `/api/v1/webhook-endpoints`. All need the permission `webhooks.admin`, which the Admin role has and a custom role can be given. An id of another organization is answered like one that does not exist, with 404. Answers are not cached (`Cache-Control: no-store`).
 
 | Route | What it does |
 |-------|--------------|
@@ -235,7 +263,7 @@ Who gets an event is decided at fan-out. So before the status changes, the event
 
 ### Tests
 
-A test stores an event of type `webhook.test` and a delivery with one attempt. It works for an endpoint that is paused or turned off too. Its result is in the delivery log and changes nothing on the endpoint: not `failing_since`, and not the status.
+A test stores an event of type `webhook.test` and a delivery with one attempt. It works for an endpoint that is paused or turned off too, but not while webhooks are off for the organization. Its result is in the delivery log and changes nothing on the endpoint: not `failing_since`, and not the status.
 
 ### Resending
 
@@ -248,6 +276,7 @@ A resend starts the same delivery over, with the same event id and body, so a re
 | `too_old` | Its event is older than 30 days |
 | `not_resendable` | Its event has no stored body |
 | `webhook_off` | The endpoint is paused or turned off |
+| `webhooks_off` | Webhooks are off for the organization |
 
 `resend-failed` takes the `failed` and `cancelled` deliveries whose event happened in the last `days` days, and leaves out those that could not be resent one by one. It answers with the number, which can be 0.
 

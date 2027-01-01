@@ -9,7 +9,7 @@
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../../database/db";
 import { deleteOrganization } from "../../../services/superAdmin.service";
-import { cleanupDatabase, seedTwoOrgsAndUsers, type TwoOrgsSeed } from "../helpers";
+import { cleanupDatabase, seedTwoOrgsAndUsers, type TwoOrgsSeed, turnWebhooksOn } from "../helpers";
 import { createTestApp, testRequest } from "../setup";
 
 jest.setTimeout(60_000);
@@ -113,6 +113,7 @@ describe("Webhooks tenant isolation", () => {
   beforeEach(async () => {
     await cleanupDatabase();
     seed = await seedTwoOrgsAndUsers();
+    await turnWebhooksOn(seed.orgA, seed.orgB);
     webhookA = await seedWebhook(seed.orgA);
     webhookB = await seedWebhook(seed.orgB);
   });
