@@ -2004,5 +2004,15 @@
   "Failed to fetch the commits to scan": "Failed to fetch the commits to scan",
   "Webhook turned off": "Webhook turned off",
   "{name} ({host}) was turned off because every delivery failed for at least 5 days.": "{name} ({host}) was turned off because every delivery failed for at least 5 days.",
-  "{name} ({host}) was turned off because the receiver answered that it no longer exists.": "{name} ({host}) was turned off because the receiver answered that it no longer exists."
+  "{name} ({host}) was turned off because the receiver answered that it no longer exists.": "{name} ({host}) was turned off because the receiver answered that it no longer exists.",
+  "The request is not valid.": "The request is not valid.",
+  "Enter a name of up to 255 characters.": "Enter a name of up to 255 characters.",
+  "Enter an address that starts with https://": "Enter an address that starts with https://",
+  "This address can't be used.": "This address can't be used.",
+  "Choose at least one event.": "Choose at least one event.",
+  "This header name can't be used.": "This header name can't be used.",
+  "This header value can't be used.": "This header value can't be used.",
+  "Enter the header value again, because the address changed.": "Enter the header value again, because the address changed.",
+  "You can add up to 10 webhooks.": "You can add up to 10 webhooks.",
+  "Webhook not found.": "Webhook not found."
 }

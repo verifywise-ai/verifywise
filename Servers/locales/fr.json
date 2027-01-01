@@ -2004,5 +2004,15 @@
   "Failed to fetch the commits to scan": "Impossible de récupérer les commits à analyser",
   "Webhook turned off": "Webhook désactivé",
   "{name} ({host}) was turned off because every delivery failed for at least 5 days.": "{name} ({host}) a été désactivé, car tous les envois ont échoué pendant au moins 5 jours.",
-  "{name} ({host}) was turned off because the receiver answered that it no longer exists.": "{name} ({host}) a été désactivé, car le destinataire a répondu qu'il n'existe plus."
+  "{name} ({host}) was turned off because the receiver answered that it no longer exists.": "{name} ({host}) a été désactivé, car le destinataire a répondu qu'il n'existe plus.",
+  "The request is not valid.": "La requête n'est pas valide.",
+  "Enter a name of up to 255 characters.": "Saisissez un nom de 255 caractères maximum.",
+  "Enter an address that starts with https://": "Saisissez une adresse qui commence par https://",
+  "This address can't be used.": "Cette adresse ne peut pas être utilisée.",
+  "Choose at least one event.": "Choisissez au moins un événement.",
+  "This header name can't be used.": "Ce nom d'en-tête ne peut pas être utilisé.",
+  "This header value can't be used.": "Cette valeur d'en-tête ne peut pas être utilisée.",
+  "Enter the header value again, because the address changed.": "Saisissez à nouveau la valeur de l'en-tête, car l'adresse a changé.",
+  "You can add up to 10 webhooks.": "Vous pouvez ajouter jusqu'à 10 webhooks.",
+  "Webhook not found.": "Webhook introuvable."
 }

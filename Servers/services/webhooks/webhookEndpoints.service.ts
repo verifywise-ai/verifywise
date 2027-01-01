@@ -1,0 +1,335 @@
+/**
+ * Managing webhook endpoints: the rules of an edit, the encryption of what is
+ * secret and the audit ledger. The ledger and the worker hear of a change after
+ * it is committed, and neither can undo it.
+ */
+
+import { appendToAuditLedger } from "../../utils/auditLedger.utils";
+import { describeError } from "../../utils/describeError.utils";
+import { encrypt } from "../../utils/encryption.utils";
+import logger from "../../utils/logger/fileLogger";
+import { withOrganizationScope } from "../../utils/rlsScope.utils";
+import { cancelIdleDeliveries, fanOutWebhookEvents } from "../../utils/webhookDelivery.utils";
+import {
+  clearPreviousWebhookSecret,
+  deleteWebhookEndpoint,
+  getWebhookEndpoint,
+  insertWebhookEndpoint,
+  listWebhookEndpoints,
+  lockAndCountWebhookEndpoints,
+  lockWebhookEndpoint,
+  replaceWebhookSecret,
+  updateWebhookEndpoint,
+  type WebhookEndpointRow,
+} from "../../utils/webhookEndpoint.utils";
+import { nudgeWebhookDelivery } from "./queue";
+import type { WebhookErrorReason } from "./sendWebhook";
+import { newWebhookSecret } from "./signWebhook";
+import { WebhookApiError } from "./webhookApiError";
+import {
+  parseCreateInput,
+  parseUpdateInput,
+  type UpdateWebhookEndpointInput,
+} from "./webhookEndpointInput";
+import { WEBHOOK_EVENT_TYPES } from "./webhookEvents";
+
+export { WebhookApiError } from "./webhookApiError";
+
+const MAX_ENDPOINTS = 10;
+
+/** Who asks, and for which organization. */
+export interface WebhookAdmin {
+  organizationId: number;
+  userId: number;
+}
+
+/** An endpoint as the API shows it. */
+export interface WebhookEndpointView {
+  id: number;
+  name: string;
+  url: string;
+  event_types: string[];
+  status: "enabled" | "paused" | "disabled";
+  disabled_reason: "failing" | "gone" | null;
+  header_name: string | null;
+  has_header_value: boolean;
+  previous_secret_expires_at: string | null;
+  failing_since: string | null;
+  last_attempt_at: string | null;
+  last_error_reason: WebhookErrorReason | null;
+  created_by: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** The only answer that holds the secret: to creating an endpoint, and to replacing its secret. */
+export interface WebhookEndpointWithSecret {
+  endpoint: WebhookEndpointView;
+  secret: string;
+}
+
+const toView = (row: WebhookEndpointRow): WebhookEndpointView => ({
+  ...row,
+  previous_secret_expires_at: row.previous_secret_expires_at?.toISOString() ?? null,
+  failing_since: row.failing_since?.toISOString() ?? null,
+  last_attempt_at: row.last_attempt_at?.toISOString() ?? null,
+  created_at: row.created_at.toISOString(),
+  updated_at: row.updated_at.toISOString(),
+});
+
+const found = (row: WebhookEndpointRow | undefined): WebhookEndpointRow => {
+  if (!row) throw new WebhookApiError("not_found");
+  return row;
+};
+
+/** With the port. The path and the query can be a secret, so they are never recorded. */
+const hostOf = (url: string): string => new URL(url).host;
+
+interface FieldChange {
+  fieldName: string;
+  oldValue: string | null;
+  newValue: string;
+}
+
+/** Adds an entry to the audit ledger. The change is saved by then, so a failure is only logged. */
+const record = async (
+  { organizationId, userId }: WebhookAdmin,
+  endpoint: WebhookEndpointRow,
+  eventType: "Create" | "Update" | "Delete",
+  what: string,
+  change?: FieldChange,
+): Promise<void> => {
+  try {
+    await appendToAuditLedger({
+      organizationId,
+      entryType: "event_log",
+      userId,
+      eventType,
+      entityType: "webhook_endpoint",
+      entityId: endpoint.id,
+      description: `Webhook "${endpoint.name}" (${hostOf(endpoint.url)}): ${what}`,
+      ...change,
+    });
+  } catch (error) {
+    logger.error(
+      `Webhook change not recorded in the audit ledger (organization ${organizationId}, endpoint ${endpoint.id}):`,
+      error,
+    );
+  }
+};
+
+export const listEventTypes = () =>
+  WEBHOOK_EVENT_TYPES.map((type) => {
+    const [record_type, action] = type.split(".");
+    return { type, record_type, action };
+  });
+
+export const listEndpoints = async ({
+  organizationId,
+}: WebhookAdmin): Promise<WebhookEndpointView[]> => {
+  const rows = await withOrganizationScope(organizationId, (transaction) =>
+    listWebhookEndpoints(organizationId, transaction),
+  );
+  return rows.map(toView);
+};
+
+export const getEndpoint = async (
+  { organizationId }: WebhookAdmin,
+  endpointId: number,
+): Promise<WebhookEndpointView> => {
+  const row = await withOrganizationScope(organizationId, (transaction) =>
+    getWebhookEndpoint(organizationId, endpointId, transaction),
+  );
+  return toView(found(row));
+};
+
+export const createEndpoint = async (
+  admin: WebhookAdmin,
+  body: unknown,
+): Promise<WebhookEndpointWithSecret> => {
+  const { organizationId, userId } = admin;
+  const { name, url, eventTypes, header } = parseCreateInput(body);
+  const secret = newWebhookSecret();
+  const row = await withOrganizationScope(organizationId, async (transaction) => {
+    if ((await lockAndCountWebhookEndpoints(organizationId, transaction)) >= MAX_ENDPOINTS) {
+      throw new WebhookApiError("too_many_webhooks");
+    }
+    return insertWebhookEndpoint(
+      organizationId,
+      {
+        name,
+        url,
+        eventTypes,
+        headerName: header?.name ?? null,
+        headerValue: header ? encrypt(header.value) : null,
+        secret: encrypt(secret),
+        createdBy: userId,
+      },
+      transaction,
+    );
+  });
+  await record(admin, row, "Create", "added");
+  return { endpoint: toView(row), secret };
+};
+
+/**
+ * The header after an edit, where a `value` of undefined keeps the stored one.
+ * The stored value is never sent to an address it was not entered for.
+ */
+const nextHeader = (
+  stored: WebhookEndpointRow,
+  { header }: UpdateWebhookEndpointInput,
+  urlChanged: boolean,
+): { name: string | null; value: string | null | undefined } => {
+  if (header === null) return { name: null, value: null };
+  if (header?.value !== undefined) return { name: header.name, value: header.value };
+  if (header && !stored.has_header_value) throw new WebhookApiError("header_value_refused");
+  if (urlChanged && stored.has_header_value) throw new WebhookApiError("header_value_needed");
+  return { name: header?.name ?? stored.header_name, value: undefined };
+};
+
+/** What an edit changed, field by field. */
+const changesBetween = (
+  before: WebhookEndpointRow,
+  after: WebhookEndpointRow,
+  newHeaderValue: boolean,
+): FieldChange[] => {
+  const changes: FieldChange[] = [];
+  const add = (fieldName: string, oldValue: string | null, newValue: string) =>
+    changes.push({ fieldName, oldValue, newValue });
+
+  if (before.name !== after.name) add("name", before.name, after.name);
+  if (before.url !== after.url) {
+    const [from, to] = [hostOf(before.url), hostOf(after.url)];
+    if (from === to) add("url", null, "path changed");
+    else add("url", from, to);
+  }
+  const [oldTypes, newTypes] = [before, after].map(({ event_types }) => event_types.join(", "));
+  if (oldTypes !== newTypes) add("event_types", oldTypes, newTypes);
+  if (!after.header_name) {
+    if (before.header_name) add("header", null, "removed");
+  } else if (!before.header_name) add("header", null, "set");
+  else if (newHeaderValue || before.header_name !== after.header_name) {
+    add("header", null, "replaced");
+  }
+  if (before.status !== after.status) add("status", before.status, after.status);
+  return changes;
+};
+
+/**
+ * Who gets an event is decided when it is fanned out. Called before a status
+ * changes, so that the events stored so far go by the status they happened under.
+ * A failure must not keep an Admin from pausing, so it is only logged.
+ */
+const fanOutStoredEvents = async (organizationId: number): Promise<void> => {
+  try {
+    await fanOutWebhookEvents(organizationId);
+  } catch (error) {
+    logger.error(
+      `Webhook events not fanned out before a status change (organization ${organizationId}): ${describeError(error)}`,
+    );
+  }
+};
+
+export const updateEndpoint = async (
+  admin: WebhookAdmin,
+  endpointId: number,
+  body: unknown,
+): Promise<WebhookEndpointView> => {
+  const { organizationId } = admin;
+  const input = parseUpdateInput(body);
+  if (input.status) await fanOutStoredEvents(organizationId);
+
+  const { before, after, changes } = await withOrganizationScope(
+    organizationId,
+    async (transaction) => {
+      const before = found(await lockWebhookEndpoint(organizationId, endpointId, transaction));
+      const url = input.url ?? before.url;
+      const header = nextHeader(before, input, url !== before.url);
+      const proposed: WebhookEndpointRow = {
+        ...before,
+        name: input.name ?? before.name,
+        url,
+        event_types: input.eventTypes ?? before.event_types,
+        status: input.status ?? before.status,
+        header_name: header.name,
+      };
+      const changes = changesBetween(before, proposed, typeof header.value === "string");
+      if (changes.length === 0) return { before, after: before, changes };
+
+      const turnedBackOn = before.status === "disabled" && proposed.status !== "disabled";
+      const after = await updateWebhookEndpoint(
+        organizationId,
+        endpointId,
+        {
+          name: proposed.name,
+          url,
+          eventTypes: proposed.event_types,
+          status: proposed.status,
+          headerName: header.name,
+          headerValue: header.value && encrypt(header.value),
+          turnedBackOn,
+        },
+        transaction,
+      );
+      // Left by a worker that crashed. Nobody asked for these to be sent this late.
+      if (turnedBackOn) await cancelIdleDeliveries(organizationId, endpointId, transaction);
+      return { before, after, changes };
+    },
+  );
+
+  if (after.status === "enabled" && before.status !== "enabled") {
+    nudgeWebhookDelivery(organizationId);
+  }
+  for (const change of changes) {
+    await record(admin, after, "Update", `${change.fieldName} changed`, change);
+  }
+  return toView(after);
+};
+
+export const deleteEndpoint = async (
+  admin: WebhookAdmin,
+  endpointId: number,
+): Promise<WebhookEndpointView> => {
+  const { organizationId } = admin;
+  const row = found(
+    await withOrganizationScope(organizationId, (transaction) =>
+      deleteWebhookEndpoint(organizationId, endpointId, transaction),
+    ),
+  );
+  await record(admin, row, "Delete", "deleted");
+  return toView(row);
+};
+
+/** Requests are signed with both secrets for 24 hours, so that the receiver can switch. */
+export const replaceSecret = async (
+  admin: WebhookAdmin,
+  endpointId: number,
+): Promise<WebhookEndpointWithSecret> => {
+  const { organizationId } = admin;
+  const secret = newWebhookSecret();
+  const row = found(
+    await withOrganizationScope(organizationId, (transaction) =>
+      replaceWebhookSecret(organizationId, endpointId, encrypt(secret), transaction),
+    ),
+  );
+  await record(admin, row, "Update", "secret replaced");
+  return { endpoint: toView(row), secret };
+};
+
+/** Ends the 24 hours early. Fine to ask for when there is no old secret. */
+export const stopPreviousSecret = async (
+  admin: WebhookAdmin,
+  endpointId: number,
+): Promise<WebhookEndpointView> => {
+  const { organizationId } = admin;
+  const { row, stopped } = await withOrganizationScope(organizationId, async (transaction) => {
+    const before = found(await lockWebhookEndpoint(organizationId, endpointId, transaction));
+    return {
+      row: await clearPreviousWebhookSecret(organizationId, endpointId, transaction),
+      stopped: before.previous_secret_expires_at !== null,
+    };
+  });
+  if (stopped) await record(admin, row, "Update", "old secret stopped");
+  return toView(row);
+};

@@ -183,6 +183,7 @@ const USE_CAN_KEYS: UiPermissionKey[] = [
   "agentSkill.write",
   "agentSkill.audit",
   "gatewayRawPrompts.read",
+  "webhooks.admin",
 ];
 
 describe("BUILTIN_UI_PERMISSIONS", () => {

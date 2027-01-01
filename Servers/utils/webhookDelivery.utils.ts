@@ -284,6 +284,26 @@ export const claimWebhookDelivery = async (
 };
 
 /**
+ * Cancels what the endpoint has waiting, for an endpoint the caller has locked.
+ * Tests stay, and so does a delivery with a request in flight.
+ */
+export const cancelIdleDeliveries = async (
+  organizationId: number,
+  endpointId: number,
+  transaction: Transaction,
+): Promise<void> => {
+  await sequelize.query(
+    `UPDATE webhook_deliveries d SET status = 'cancelled', ${ENDED}
+       FROM webhook_events e
+      WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId
+        AND ${IDLE}
+        AND e.organization_id = d.organization_id AND e.id = d.event_id
+        AND e.event_type <> '${TEST_EVENT}'`,
+    { replacements: { organizationId, endpointId }, transaction },
+  );
+};
+
+/**
  * Turns off an endpoint that the caller has locked and found on, and cancels
  * what waits for it. A request in flight still gets to save its result.
  */
@@ -299,15 +319,7 @@ const turnOff = async (
       WHERE organization_id = :organizationId AND id = :endpointId`,
     { replacements: { organizationId, endpointId, reason }, transaction },
   );
-  await sequelize.query(
-    `UPDATE webhook_deliveries d SET status = 'cancelled', ${ENDED}
-       FROM webhook_events e
-      WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId
-        AND ${IDLE}
-        AND e.organization_id = d.organization_id AND e.id = d.event_id
-        AND e.event_type <> '${TEST_EVENT}'`,
-    { replacements: { organizationId, endpointId }, transaction },
-  );
+  await cancelIdleDeliveries(organizationId, endpointId, transaction);
 };
 
 /** Only these answers may ask us to come back later. */

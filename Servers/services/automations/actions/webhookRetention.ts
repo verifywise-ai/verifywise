@@ -4,6 +4,7 @@ import {
   RetentionRunStatus,
   safeRecordRetentionRun,
 } from "../../../utils/dataRetention.utils";
+import { describeError } from "../../../utils/describeError.utils";
 import logger from "../../../utils/logger/fileLogger";
 import { getAllOrganizationsQuery } from "../../../utils/organization.utils";
 import { inOrganizationQueryScope } from "../../../utils/rlsScope.utils";
@@ -15,11 +16,6 @@ const KEEP_DAYS = 30;
 const MAX_FAILED_IN_A_ROW = 3;
 /** Stored with a failed run. A database error could quote its statement, so it is not. */
 const FAILED = "The cleanup of webhook events did not finish.";
-
-const causeOf = (error: unknown): string => {
-  const { name, original } = (error ?? {}) as { name?: string; original?: { code?: string } };
-  return [name ?? "unknown error", original?.code].filter(Boolean).join(" ");
-};
 
 /**
  * Deletes the webhook events of one organization that are older than 30 days,
@@ -48,7 +44,7 @@ export const runWebhookRetention = (
         }
       } catch (error) {
         logger.error(
-          `Webhook retention: a batch failed (organization ${organizationId}): ${causeOf(error)}`,
+          `Webhook retention: a batch failed (organization ${organizationId}): ${describeError(error)}`,
         );
         failedInARow += 1;
         if (failedInARow === MAX_FAILED_IN_A_ROW) {
@@ -77,7 +73,7 @@ export const runWebhookRetentionAllOrgs = async (): Promise<void> => {
       const deleted = await runWebhookRetention(id);
       if (deleted > 0) logger.info(`Webhook retention (organization ${id}): ${deleted} events`);
     } catch (error) {
-      logger.error(`Webhook retention failed (organization ${id}): ${causeOf(error)}`);
+      logger.error(`Webhook retention failed (organization ${id}): ${describeError(error)}`);
     }
   }
 };
