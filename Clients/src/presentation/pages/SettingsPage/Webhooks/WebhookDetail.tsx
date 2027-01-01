@@ -177,11 +177,13 @@ const OFF_ID = "webhooks-off";
 function Loaded({
   webhook,
   areWebhooksOn,
+  onBack,
   onDeleted,
 }: {
   webhook: WebhookEndpoint;
   /** For the organization. */
   areWebhooksOn: boolean;
+  onBack: () => void;
   onDeleted: () => void;
 }) {
   const { t, lang } = useTranslation();
@@ -450,9 +452,17 @@ function Loaded({
           </Stack>
         </Stack>
         {!areWebhooksOn && (
-          <Typography id={OFF_ID} sx={{ fontSize: 13, color: "text.primary" }}>
-            {t(OFF_TEXT)}
-          </Typography>
+          <Stack
+            direction="row"
+            sx={{ flexWrap: "wrap", alignItems: "center", columnGap: "12px", rowGap: "4px" }}
+          >
+            <Typography id={OFF_ID} sx={{ fontSize: 13, color: "text.primary" }}>
+              {t(OFF_TEXT)}
+            </Typography>
+            <VWLink onClick={onBack} showUnderline={false} testId="webhook-to-switch">
+              {t("Turn them on in the list of webhooks")}
+            </VWLink>
+          </Stack>
         )}
         {oldSecretEnds && (
           <Stack
@@ -512,6 +522,7 @@ export default function WebhookDetail({ webhookId, onBack, onGone }: Props) {
           webhook={webhook}
           // Unknown after a failure: the server then refuses what can't be done.
           areWebhooksOn={settings.data?.enabled !== false}
+          onBack={onBack}
           onDeleted={() => onGone(null)}
         />
       );

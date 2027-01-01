@@ -7,7 +7,13 @@ import { readWebhookError } from "../../../../application/repository/webhookEndp
 import { useSingleRun } from "./useSingleRun";
 
 /** Asks before webhooks are turned off for the whole organization. */
-export default function TurnOffWebhooksModal({ onClose }: { onClose: () => void }) {
+export default function TurnOffWebhooksModal({
+  onClose,
+  onTurnedOff,
+}: {
+  onClose: () => void;
+  onTurnedOff: () => void;
+}) {
   const { t } = useTranslation();
   const [failure, setFailure] = useState<string | null>(null);
   const runOnce = useSingleRun();
@@ -17,7 +23,7 @@ export default function TurnOffWebhooksModal({ onClose }: { onClose: () => void 
     setFailure(null);
     try {
       await mutateAsync(false);
-      onClose();
+      onTurnedOff();
     } catch (error) {
       setFailure(t(readWebhookError(error).message ?? "Webhooks could not be turned off."));
     }

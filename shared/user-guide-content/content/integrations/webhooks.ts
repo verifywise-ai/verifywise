@@ -307,7 +307,7 @@ export const webhooksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'While a webhook fails, its page shows since when, so you can repair the receiver before the 5 days are over. One delivered event starts the count again. A test does not.',
+      text: 'While a webhook fails, its page shows since when, so you can repair the receiver before the 5 days are over. One delivered event starts the count again, and so does turning webhooks on for your organization. A test does not.',
     },
     {
       type: 'paragraph',

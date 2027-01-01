@@ -113,6 +113,7 @@
   "Not sent": "No enviado",
   "Pause": "Pausar",
   "Webhooks are off for your organization.": "Los webhooks están desactivados para su organización.",
+  "Turn them on in the list of webhooks": "Activarlos en la lista de webhooks",
   "Turn on webhooks for your organization first.": "Active primero los webhooks para su organización.",
   "Turn on webhooks": "Activar los webhooks",
   "Turn off webhooks": "Desactivar los webhooks",

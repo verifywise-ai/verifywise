@@ -143,6 +143,7 @@ export const de: Record<string, string> = {
   "Not sent": "Nicht gesendet",
   "Pause": "Pausieren",
   "Webhooks are off for your organization.": "Webhooks sind für Ihre Organisation ausgeschaltet.",
+  "Turn them on in the list of webhooks": "In der Liste der Webhooks einschalten",
   "Turn on webhooks for your organization first.":
     "Schalten Sie zuerst Webhooks für Ihre Organisation ein.",
   "Turn on webhooks": "Webhooks einschalten",
@@ -384,6 +385,7 @@ export const fr: Record<string, string> = {
   "Pause": "Mettre en pause",
   "Webhooks are off for your organization.":
     "Les webhooks sont désactivés pour votre organisation.",
+  "Turn them on in the list of webhooks": "Les activer dans la liste des webhooks",
   "Turn on webhooks for your organization first.":
     "Activez d'abord les webhooks pour votre organisation.",
   "Turn on webhooks": "Activer les webhooks",
@@ -619,6 +621,7 @@ export const es: Record<string, string> = {
   "Pause": "Pausar",
   "Webhooks are off for your organization.":
     "Los webhooks están desactivados para su organización.",
+  "Turn them on in the list of webhooks": "Activarlos en la lista de webhooks",
   "Turn on webhooks for your organization first.":
     "Active primero los webhooks para su organización.",
   "Turn on webhooks": "Activar los webhooks",

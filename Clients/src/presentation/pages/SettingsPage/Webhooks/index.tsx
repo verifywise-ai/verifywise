@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Link,
   Skeleton,
@@ -160,6 +160,10 @@ function WebhookList({
   const turnOnOnce = useSingleRun();
   const [turnOnFailure, setTurnOnFailure] = useState<string | null>(null);
   const [isTurningOff, setIsTurningOff] = useState(false);
+  /** The button that turns webhooks on or off, whichever is shown. */
+  const switchButton = useRef<HTMLButtonElement>(null);
+  /** What webhooks were just set to, until the keyboard is on the button for the other way. */
+  const [justSetTo, setJustSetTo] = useState<boolean | null>(null);
 
   // Both or neither, so that the page never shows one state and then the other.
   const isPending = list.isPending || settings.isPending;
@@ -168,8 +172,17 @@ function WebhookList({
   const hasWebhooks = (webhooks?.length ?? 0) > 0;
   const isFull = (webhooks?.length ?? 0) >= MAX_WEBHOOKS;
 
+  // The button that was used is gone, and the keyboard with it. A user who moved on is left alone.
+  const isShown = justSetTo !== null && settings.data?.enabled === justSetTo;
+  useEffect(() => {
+    if (!isShown) return;
+    if (document.activeElement === document.body) switchButton.current?.focus();
+    setJustSetTo(null);
+  }, [isShown]);
+
   const addButton = (
     <CustomizableButton
+      key="add"
       variant="contained"
       text={t("Add webhook")}
       onClick={onAdd}
@@ -182,6 +195,8 @@ function WebhookList({
 
   const turnOnButton = (
     <CustomizableButton
+      key="turn-on"
+      ref={switchButton}
       variant="contained"
       text={t("Turn on webhooks")}
       onClick={() =>
@@ -189,6 +204,7 @@ function WebhookList({
           setTurnOnFailure(null);
           try {
             await turnOn.mutateAsync(true);
+            setJustSetTo(true);
           } catch (failure) {
             setTurnOnFailure(
               t(readWebhookError(failure).message ?? "Webhooks could not be turned on."),
@@ -281,6 +297,7 @@ function WebhookList({
           <Stack direction="row" sx={{ flexWrap: "wrap", gap: "8px" }}>
             {!isOff && (
               <CustomizableButton
+                ref={switchButton}
                 variant="outlined"
                 text={t("Turn off webhooks")}
                 onClick={() => {
@@ -306,7 +323,15 @@ function WebhookList({
         </Typography>
       )}
       {renderContent()}
-      {isTurningOff && <TurnOffWebhooksModal onClose={() => setIsTurningOff(false)} />}
+      {isTurningOff && (
+        <TurnOffWebhooksModal
+          onClose={() => setIsTurningOff(false)}
+          onTurnedOff={() => {
+            setIsTurningOff(false);
+            setJustSetTo(false);
+          }}
+        />
+      )}
     </Stack>
   );
 }

@@ -1348,6 +1348,15 @@ describe("the page of a webhook", () => {
       expect(resend).toHaveAccessibleDescription(OFF);
     });
 
+    it("leads to the list, where they are turned on", async () => {
+      renderPage();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Turn them on in the list of webhooks" }),
+      );
+      expect(location()).toBe("/settings/webhooks");
+      expect(await screen.findByRole("button", { name: "Turn on webhooks" })).toBeEnabled();
+    });
+
     it("can be edited, paused and deleted, but not turned on", async () => {
       renderPage();
       fireEvent.click(await screen.findByTestId("webhook-actions"));

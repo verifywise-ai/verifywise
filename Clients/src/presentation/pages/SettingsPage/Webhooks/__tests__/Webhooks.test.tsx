@@ -257,6 +257,60 @@ describe("the webhooks tab", () => {
       await waitFor(() => expect(api.turn).toHaveBeenCalledTimes(1));
     });
 
+    it.each([
+      ["with a webhook", [webhook()]],
+      ["without one", []],
+    ])("puts the keyboard on the button to turn them off again, %s", async (_case, webhooks) => {
+      api.settings.mockResolvedValueOnce({ enabled: false });
+      api.list.mockResolvedValue(webhooks);
+      renderTab();
+      const on = await turnOn();
+      on.focus();
+      fireEvent.click(on);
+      await waitFor(() => expect(button("Turn off webhooks")).toHaveFocus());
+    });
+
+    it.each([
+      ["with a webhook", [webhook()]],
+      ["without one", []],
+    ])(
+      "puts the keyboard on the button to turn them on again after the dialog, %s",
+      async (_case, webhooks) => {
+        api.settings.mockResolvedValueOnce({ enabled: true }).mockResolvedValue({ enabled: false });
+        api.list.mockResolvedValue(webhooks);
+        renderTab();
+        (await screen.findByRole("button", { name: "Turn off webhooks" })).focus();
+        const dialog = await openTurnOff();
+        fireEvent.click(dialog.getByRole("button", { name: "Turn off webhooks" }));
+        await waitFor(() => expect(button("Turn on webhooks")).toHaveFocus());
+        expect(button("Turn on webhooks")).toBeEnabled();
+      },
+    );
+
+    it("goes back to the button that opened the dialog after Cancel", async () => {
+      renderTab();
+      const off = await screen.findByRole("button", { name: "Turn off webhooks" });
+      off.focus();
+      const dialog = await openTurnOff();
+      fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(off).toHaveFocus());
+    });
+
+    it("leaves the keyboard where the user moved it meanwhile", async () => {
+      let answer: (settings: { enabled: boolean }) => void = () => {};
+      api.settings.mockResolvedValueOnce({ enabled: false });
+      api.turn.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      renderTab();
+      fireEvent.click(await turnOn());
+      const link = await screen.findByRole("link", { name: "Ticket system" });
+      link.focus();
+      await waitFor(() => expect(api.turn).toHaveBeenCalled());
+      answer({ enabled: true });
+      await screen.findByRole("button", { name: "Turn off webhooks" });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(link).toHaveFocus();
+    });
+
     it("says why they could not be turned on, and stays off", async () => {
       api.settings.mockResolvedValue({ enabled: false });
       api.turn.mockRejectedValue(new Error("Network Error"));
