@@ -165,14 +165,19 @@ async def test_no_fallback_after_a_block_whose_settlement_fails(monkeypatch, boo
     async def fallback(_org_id, _endpoint_id):
         return ENDPOINT
 
-    async def log_spend(**_row):
-        raise RuntimeError("database down")
+    real, settling = proxy_router.log_spend, []
+
+    async def log_spend(**row):
+        settling.append(row)
+        if len(settling) == 1:  # a wrong fallback could settle its own call
+            raise RuntimeError("database down")
+        await real(**row)
 
     monkeypatch.setattr(proxy_router, "resolve_endpoint_by_id", fallback)
     monkeypatch.setattr(proxy_router, "log_spend", log_spend)
     with pytest.raises((HTTPException, RuntimeError)):
         await _complete(_config("block"), {**ENDPOINT, "fallback_endpoint_id": 8})
-    assert len(called) == 1
+    assert len(called) == 1 and len(settling) == 1
 
 
 async def test_the_answer_of_a_fallback_is_checked_with_its_own_endpoint(monkeypatch, book):
