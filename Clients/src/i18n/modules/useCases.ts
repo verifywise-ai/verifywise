@@ -238,6 +238,30 @@ export const de: Record<string, string> = {
   "Project Details": "Projektdetails",
   "Provider information used": "Verwendete Anbieterinformationen",
   "Reason for rejection": "Ablehnungsgrund",
+  "Explain what the submitter should change before resubmitting (min. 10 characters)":
+    "Erklären Sie, was der Einreichende vor der erneuten Einreichung ändern sollte (mind. 10 Zeichen)",
+  "Rejection reason:": "Ablehnungsgrund:",
+  "Suggested fix": "Vorgeschlagene Korrektur",
+  "Suggested fix:": "Vorgeschlagene Korrektur:",
+  "Draft with AI": "Mit KI entwerfen",
+  "Draft from risk results": "Aus Risikoergebnissen entwerfen",
+  "Drafting suggestion...": "Vorschlag wird entworfen...",
+  "Sends the answers, the risk results, and policy titles and summaries to the form's AI model.":
+    "Sendet die Antworten, die Risikoergebnisse sowie Titel und Zusammenfassungen von Richtlinien an das KI-Modell des Formulars.",
+  "Pre-filled by AI from the answers, the risk results and your policies. You can edit both fields before rejecting.":
+    "Von der KI aus den Antworten, den Risikoergebnissen und Ihren Richtlinien vorausgefüllt. Sie können beide Felder vor dem Ablehnen bearbeiten.",
+  "Pre-filled from the risk results. You can edit both fields before rejecting.":
+    "Aus den Risikoergebnissen vorausgefüllt. Sie können beide Felder vor dem Ablehnen bearbeiten.",
+  "The AI draft failed. Empty fields were filled from the risk results.":
+    "Der KI-Entwurf ist fehlgeschlagen. Leere Felder wurden aus den Risikoergebnissen ausgefüllt.",
+  "Could not draft the rejection. Try again or write both fields.":
+    "Die Ablehnung konnte nicht entworfen werden. Versuchen Sie es erneut oder füllen Sie beide Felder selbst aus.",
+  "Please provide a suggested fix.": "Bitte geben Sie eine vorgeschlagene Korrektur an.",
+  "Suggested fix must be at least 10 characters.":
+    "Die vorgeschlagene Korrektur muss mindestens 10 Zeichen lang sein.",
+  "Please provide a reason for rejection.": "Bitte geben Sie einen Ablehnungsgrund an.",
+  "Rejection reason must be at least 10 characters.":
+    "Der Ablehnungsgrund muss mindestens 10 Zeichen lang sein.",
   "Redress and contestability process": "Beschwerde- und Anfechtungsverfahren",
   "Registration date": "Registrierungsdatum",
   "Required field": "Pflichtfeld",
@@ -1084,6 +1108,30 @@ export const fr: Record<string, string> = {
   "Project Details": "Détails du projet",
   "Provider information used": "Informations fournisseur utilisées",
   "Reason for rejection": "Motif de rejet",
+  "Explain what the submitter should change before resubmitting (min. 10 characters)":
+    "Expliquez ce que le demandeur doit modifier avant de soumettre à nouveau (min. 10 caractères)",
+  "Rejection reason:": "Motif de rejet :",
+  "Suggested fix": "Correction suggérée",
+  "Suggested fix:": "Correction suggérée :",
+  "Draft with AI": "Rédiger avec l'IA",
+  "Draft from risk results": "Rédiger à partir des résultats de risque",
+  "Drafting suggestion...": "Rédaction de la suggestion...",
+  "Sends the answers, the risk results, and policy titles and summaries to the form's AI model.":
+    "Envoie les réponses, les résultats de risque ainsi que les titres et résumés des politiques au modèle d'IA du formulaire.",
+  "Pre-filled by AI from the answers, the risk results and your policies. You can edit both fields before rejecting.":
+    "Prérempli par l'IA à partir des réponses, des résultats de risque et de vos politiques. Vous pouvez modifier les deux champs avant de rejeter.",
+  "Pre-filled from the risk results. You can edit both fields before rejecting.":
+    "Prérempli à partir des résultats de risque. Vous pouvez modifier les deux champs avant de rejeter.",
+  "The AI draft failed. Empty fields were filled from the risk results.":
+    "La rédaction par l'IA a échoué. Les champs vides ont été remplis à partir des résultats de risque.",
+  "Could not draft the rejection. Try again or write both fields.":
+    "Impossible de rédiger le rejet. Réessayez ou remplissez les deux champs.",
+  "Please provide a suggested fix.": "Veuillez indiquer une correction suggérée.",
+  "Suggested fix must be at least 10 characters.":
+    "La correction suggérée doit comporter au moins 10 caractères.",
+  "Please provide a reason for rejection.": "Veuillez indiquer un motif de rejet.",
+  "Rejection reason must be at least 10 characters.":
+    "Le motif de rejet doit comporter au moins 10 caractères.",
   "Redress and contestability process": "Processus de recours et de contestation",
   "Registration date": "Date d'enregistrement",
   "Required field": "Champ requis",
@@ -1925,6 +1973,30 @@ export const es: Record<string, string> = {
   "Project Details": "Detalles del proyecto",
   "Provider information used": "Información del proveedor utilizada",
   "Reason for rejection": "Motivo del rechazo",
+  "Explain what the submitter should change before resubmitting (min. 10 characters)":
+    "Explique qué debe cambiar el remitente antes de volver a enviar (mín. 10 caracteres)",
+  "Rejection reason:": "Motivo del rechazo:",
+  "Suggested fix": "Solución sugerida",
+  "Suggested fix:": "Solución sugerida:",
+  "Draft with AI": "Redactar con IA",
+  "Draft from risk results": "Redactar a partir de los resultados de riesgo",
+  "Drafting suggestion...": "Redactando la sugerencia...",
+  "Sends the answers, the risk results, and policy titles and summaries to the form's AI model.":
+    "Envía las respuestas, los resultados de riesgo y los títulos y resúmenes de las políticas al modelo de IA del formulario.",
+  "Pre-filled by AI from the answers, the risk results and your policies. You can edit both fields before rejecting.":
+    "Rellenado por la IA a partir de las respuestas, los resultados de riesgo y sus políticas. Puede editar ambos campos antes de rechazar.",
+  "Pre-filled from the risk results. You can edit both fields before rejecting.":
+    "Rellenado a partir de los resultados de riesgo. Puede editar ambos campos antes de rechazar.",
+  "The AI draft failed. Empty fields were filled from the risk results.":
+    "El borrador de la IA ha fallado. Los campos vacíos se han rellenado a partir de los resultados de riesgo.",
+  "Could not draft the rejection. Try again or write both fields.":
+    "No se pudo redactar el rechazo. Inténtelo de nuevo o escriba ambos campos.",
+  "Please provide a suggested fix.": "Indique una solución sugerida.",
+  "Suggested fix must be at least 10 characters.":
+    "La solución sugerida debe tener al menos 10 caracteres.",
+  "Please provide a reason for rejection.": "Indique un motivo de rechazo.",
+  "Rejection reason must be at least 10 characters.":
+    "El motivo de rechazo debe tener al menos 10 caracteres.",
   "Redress and contestability process": "Proceso de reparación y recurribilidad",
   "Registration date": "Fecha de registro",
   "Required field": "Campo obligatorio",

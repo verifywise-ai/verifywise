@@ -38,6 +38,12 @@ export const POLICY_STATUS_ENUM = [
   "Deprecated",
 ] as const;
 
+/** The statuses of a policy people have to follow: approved, whether or not published yet. */
+export const POLICY_STATUSES_IN_FORCE: ReadonlyArray<(typeof POLICY_STATUS_ENUM)[number]> = [
+  "Approved",
+  "Published",
+];
+
 /**
  * Status changes a policy may never make, whoever makes them. Shared by the
  * status gate (utils/policyStatus.utils.ts) and validatePolicyUpdateBusinessRules.
