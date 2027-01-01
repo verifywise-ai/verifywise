@@ -1,4 +1,5 @@
 import type {
+  WebhookDelivery,
   WebhookDeliveryStatus,
   WebhookEndpoint,
   WebhookStatus,
@@ -150,18 +151,8 @@ export interface LastResult {
   isProblem: boolean;
 }
 
-/** How a webhook is doing, in one line. */
-export function lastResult(webhook: WebhookEndpoint, t: Translate, lang: Lang): LastResult {
-  if (webhook.status === "disabled") {
-    const reason = webhook.disabled_reason;
-    return {
-      text: reason
-        ? fill(t("Turned off: {reason}"), { reason: label(DISABLED_REASON_LABELS, reason, t) })
-        : t("Turned off"),
-      isProblem: true,
-    };
-  }
-  if (webhook.status === "paused") return { text: t("Paused"), isProblem: false };
+/** How the latest attempt ended, whatever the status of the webhook is. Tests do not count. */
+export function lastAttempt(webhook: WebhookEndpoint, t: Translate, lang: Lang): LastResult {
   if (!webhook.last_attempt_at) return { text: t("Nothing sent yet"), isProblem: false };
 
   const time = formatRelativeDate(webhook.last_attempt_at, lang);
@@ -176,3 +167,61 @@ export function lastResult(webhook: WebhookEndpoint, t: Translate, lang: Lang): 
     isProblem: true,
   };
 }
+
+/** How a webhook is doing, in one line. */
+export function lastResult(webhook: WebhookEndpoint, t: Translate, lang: Lang): LastResult {
+  if (webhook.status === "disabled") {
+    const reason = webhook.disabled_reason;
+    return {
+      text: reason
+        ? fill(t("Turned off: {reason}"), { reason: label(DISABLED_REASON_LABELS, reason, t) })
+        : t("Turned off"),
+      isProblem: true,
+    };
+  }
+  if (webhook.status === "paused") return { text: t("Paused"), isProblem: false };
+  return lastAttempt(webhook, t, lang);
+}
+
+/** What one attempt was answered with, as a text of its own: "Status 200". */
+export const answerLabel = (
+  statusCode: number | null,
+  reason: string | null,
+  t: Translate,
+  lang: Lang,
+): string => {
+  if (!reason) return fill(t("Status {code}"), { code: statusCode ?? "" }).trim();
+  const text = errorReasonLabel(reason, t, statusCode);
+  return text.charAt(0).toLocaleUpperCase(lang) + text.slice(1);
+};
+
+/** For a delivery whose latest attempt left no result. */
+export const noAnswerLabel = (
+  { status, attempt_count }: Pick<WebhookDelivery, "status" | "attempt_count">,
+  t: Translate,
+): string => {
+  if (status === "pending") return t("No answer yet");
+  if (status === "cancelled" && attempt_count === 0) return t("Not sent");
+  // The server stopped during the attempt.
+  return t("No answer on record");
+};
+
+/**
+ * Whether the latest attempt on record belongs to how the delivery ended. One that failed after
+ * an attempt that succeeded was sent again, and the server stopped during that.
+ */
+export const hasAnswer = (delivery: WebhookDelivery): boolean =>
+  delivery.last_error_reason !== null ||
+  (delivery.last_status_code !== null && delivery.status !== "failed");
+
+/** The last answer of a delivery. While a resent one waits, it is the answer from before. */
+export const lastAnswerLabel = (delivery: WebhookDelivery, t: Translate, lang: Lang): string =>
+  hasAnswer(delivery)
+    ? answerLabel(delivery.last_status_code, delivery.last_error_reason, t, lang)
+    : noAnswerLabel(delivery, t);
+
+/** "120 ms" or "1.5 s", the same units in every language. */
+export const durationLabel = (milliseconds: number, lang: Lang): string =>
+  milliseconds < 1000
+    ? `${milliseconds} ms`
+    : `${(milliseconds / 1000).toLocaleString(lang, { maximumFractionDigits: 1 })} s`;

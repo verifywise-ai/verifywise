@@ -118,6 +118,69 @@ export const de: Record<string, string> = {
   "Requested": "Angefordert",
   "Withdrawn": "Zurückgezogen",
   "Test message": "Testnachricht",
+  "Answer": "Antwort",
+  "Attempts": "Versuche",
+  "Could not copy the body. Select it and copy it yourself.":
+    "Der Inhalt konnte nicht kopiert werden. Markieren und kopieren Sie ihn selbst.",
+  "Delete this webhook?": "Diesen Webhook löschen?",
+  "Delete webhook": "Webhook löschen",
+  "This webhook sends nothing more, and the deliveries on this page are deleted too. This can't be undone.":
+    "Dieser Webhook sendet nichts mehr, und auch die Zustellungen auf dieser Seite werden gelöscht. Das kann nicht rückgängig gemacht werden.",
+  "Deliveries": "Zustellungen",
+  "Delivery": "Zustellung",
+  "Deliveries that still wait are sent, which can be many requests. Events from the time it was paused are not sent.":
+    "Zustellungen, die noch warten, werden gesendet. Das können viele Anfragen sein. Ereignisse aus der Zeit der Pause werden nicht gesendet.",
+  "Only new events are sent. Deliveries that waited when it was turned off were cancelled, and events since then are not sent. You can send failed and cancelled deliveries again afterwards.":
+    "Nur neue Ereignisse werden gesendet. Zustellungen, die beim Deaktivieren warteten, wurden abgebrochen, und Ereignisse seitdem werden nicht gesendet. Fehlgeschlagene und abgebrochene Zustellungen können Sie danach erneut senden.",
+  "Every failed or cancelled delivery from the chosen time is sent again, except test messages. This can be many requests.":
+    "Jede fehlgeschlagene oder abgebrochene Zustellung aus dem gewählten Zeitraum wird erneut gesendet, außer Testnachrichten. Das können viele Anfragen sein.",
+  "Last answer": "Letzte Antwort",
+  "Loading the delivery": "Zustellung wird geladen",
+  "No answer on record": "Keine Antwort verzeichnet",
+  "No answer yet": "Noch keine Antwort",
+  "No deliveries in the last 30 days": "Keine Zustellungen in den letzten 30 Tagen",
+  "No deliveries match the filters": "Keine Zustellungen entsprechen den Filtern",
+  "Not sent": "Nicht gesendet",
+  "Pause": "Pausieren",
+  "Turn on this webhook?": "Diesen Webhook einschalten?",
+  "Replace secret": "Geheimnis ersetzen",
+  "Replace the signing secret?": "Signaturgeheimnis ersetzen?",
+  "You get a new secret to enter in the receiver. The current one still works for 24 hours.":
+    "Sie erhalten ein neues Geheimnis, das Sie beim Empfänger eingeben. Das aktuelle gilt noch 24 Stunden.",
+  "The old secret from the last replacement stops working at once.":
+    "Das alte Geheimnis der letzten Ersetzung gilt sofort nicht mehr.",
+  "The old secret still works until {time}.": "Das alte Geheimnis gilt noch bis {time}.",
+  "Stop the old secret now": "Altes Geheimnis jetzt ungültig machen",
+  "Request body": "Inhalt der Anfrage",
+  "Send again": "Erneut senden",
+  "Send failed again": "Fehlgeschlagene erneut senden",
+  "Send failed deliveries again": "Fehlgeschlagene Zustellungen erneut senden",
+  "Send test": "Test senden",
+  "Sent again by a person": "Von einer Person erneut gesendet",
+  "Status {code}": "Status {code}",
+  "The test failed. There is no answer on record.":
+    "Der Test ist fehlgeschlagen. Es ist keine Antwort verzeichnet.",
+  "The test failed. {answer}.": "Der Test ist fehlgeschlagen. {answer}.",
+  "The test has no result yet. It will be in the deliveries below.":
+    "Der Test hat noch kein Ergebnis. Sie finden es später unten in den Zustellungen.",
+  "The test was delivered. {answer} after {duration}.":
+    "Der Test wurde zugestellt. {answer} nach {duration}.",
+  "Waiting for the answer to the test.": "Warten auf die Antwort auf den Test.",
+  "There was nothing to send again.": "Es gab nichts erneut zu senden.",
+  "{count} delivery is being sent again.": "{count} Zustellung wird erneut gesendet.",
+  "{count} deliveries are being sent again.": "{count} Zustellungen werden erneut gesendet.",
+  "The deliveries could not be loaded.": "Die Zustellungen konnten nicht geladen werden.",
+  "The deliveries could not be sent again.":
+    "Die Zustellungen konnten nicht erneut gesendet werden.",
+  "The delivery could not be loaded.": "Die Zustellung konnte nicht geladen werden.",
+  "The delivery could not be sent again.": "Die Zustellung konnte nicht erneut gesendet werden.",
+  "The old secret could not be stopped.":
+    "Das alte Geheimnis konnte nicht ungültig gemacht werden.",
+  "The secret could not be replaced.": "Das Geheimnis konnte nicht ersetzt werden.",
+  "The test could not be sent.": "Der Test konnte nicht gesendet werden.",
+  "The webhook could not be deleted.": "Der Webhook konnte nicht gelöscht werden.",
+  "The webhook could not be paused.": "Der Webhook konnte nicht pausiert werden.",
+  "The webhook could not be turned on.": "Der Webhook konnte nicht eingeschaltet werden.",
 
   // The server's texts.
   "The request is not valid.": "Die Anfrage ist ungültig.",
@@ -135,7 +198,7 @@ export const de: Record<string, string> = {
   "Choose a number of days from 1 to 30.": "Wählen Sie eine Anzahl von Tagen von 1 bis 30.",
   "Delivery not found.": "Zustellung nicht gefunden.",
   "This delivery is still waiting to be sent.": "Diese Zustellung wartet noch auf den Versand.",
-  "Turn the webhook on first.": "Aktivieren Sie zuerst den Webhook.",
+  "Turn the webhook on first.": "Schalten Sie zuerst den Webhook ein.",
   "Send a new test instead.": "Senden Sie stattdessen einen neuen Test.",
   "This delivery can't be sent again.": "Diese Zustellung kann nicht erneut gesendet werden.",
   "This delivery is older than 30 days and can't be sent again.":
@@ -272,6 +335,67 @@ export const fr: Record<string, string> = {
   "Requested": "Demandé",
   "Withdrawn": "Retiré",
   "Test message": "Message de test",
+  "Answer": "Réponse",
+  "Attempts": "Tentatives",
+  "Could not copy the body. Select it and copy it yourself.":
+    "Impossible de copier le corps. Sélectionnez-le et copiez-le vous-même.",
+  "Delete this webhook?": "Supprimer ce webhook ?",
+  "Delete webhook": "Supprimer le webhook",
+  "This webhook sends nothing more, and the deliveries on this page are deleted too. This can't be undone.":
+    "Ce webhook n'envoie plus rien, et les envois affichés sur cette page sont supprimés aussi. Cette action est irréversible.",
+  "Deliveries": "Envois",
+  "Delivery": "Envoi",
+  "Deliveries that still wait are sent, which can be many requests. Events from the time it was paused are not sent.":
+    "Les envois encore en attente sont effectués, ce qui peut représenter de nombreuses requêtes. Les événements survenus pendant la pause ne sont pas envoyés.",
+  "Only new events are sent. Deliveries that waited when it was turned off were cancelled, and events since then are not sent. You can send failed and cancelled deliveries again afterwards.":
+    "Seuls les nouveaux événements sont envoyés. Les envois en attente lors de la désactivation ont été annulés, et les événements survenus depuis ne sont pas envoyés. Vous pourrez ensuite renvoyer les envois échoués et annulés.",
+  "Every failed or cancelled delivery from the chosen time is sent again, except test messages. This can be many requests.":
+    "Chaque envoi échoué ou annulé de la période choisie est renvoyé, sauf les messages de test. Cela peut représenter de nombreuses requêtes.",
+  "Last answer": "Dernière réponse",
+  "Loading the delivery": "Chargement de l'envoi",
+  "No answer on record": "Aucune réponse enregistrée",
+  "No answer yet": "Pas encore de réponse",
+  "No deliveries in the last 30 days": "Aucun envoi au cours des 30 derniers jours",
+  "No deliveries match the filters": "Aucun envoi ne correspond aux filtres",
+  "Not sent": "Non envoyé",
+  "Pause": "Mettre en pause",
+  "Turn on this webhook?": "Activer ce webhook ?",
+  "Replace secret": "Remplacer le secret",
+  "Replace the signing secret?": "Remplacer le secret de signature ?",
+  "You get a new secret to enter in the receiver. The current one still works for 24 hours.":
+    "Vous obtenez un nouveau secret à saisir chez le destinataire. Le secret actuel reste valable 24 heures.",
+  "The old secret from the last replacement stops working at once.":
+    "L'ancien secret du dernier remplacement cesse de fonctionner immédiatement.",
+  "The old secret still works until {time}.": "L'ancien secret reste valable jusqu'au {time}.",
+  "Stop the old secret now": "Désactiver l'ancien secret maintenant",
+  "Request body": "Corps de la requête",
+  "Send again": "Renvoyer",
+  "Send failed again": "Renvoyer les échecs",
+  "Send failed deliveries again": "Renvoyer les envois échoués",
+  "Send test": "Envoyer un test",
+  "Sent again by a person": "Renvoyé par une personne",
+  "Status {code}": "Statut {code}",
+  "The test failed. There is no answer on record.":
+    "Le test a échoué. Aucune réponse n'est enregistrée.",
+  "The test failed. {answer}.": "Le test a échoué. {answer}.",
+  "The test has no result yet. It will be in the deliveries below.":
+    "Le test n'a pas encore de résultat. Il apparaîtra dans les envois ci-dessous.",
+  "The test was delivered. {answer} after {duration}.":
+    "Le test a été livré. {answer} après {duration}.",
+  "Waiting for the answer to the test.": "En attente de la réponse au test.",
+  "There was nothing to send again.": "Il n'y avait rien à renvoyer.",
+  "{count} delivery is being sent again.": "{count} envoi est renvoyé.",
+  "{count} deliveries are being sent again.": "{count} envois sont renvoyés.",
+  "The deliveries could not be loaded.": "Les envois n'ont pas pu être chargés.",
+  "The deliveries could not be sent again.": "Les envois n'ont pas pu être renvoyés.",
+  "The delivery could not be loaded.": "L'envoi n'a pas pu être chargé.",
+  "The delivery could not be sent again.": "L'envoi n'a pas pu être renvoyé.",
+  "The old secret could not be stopped.": "L'ancien secret n'a pas pu être désactivé.",
+  "The secret could not be replaced.": "Le secret n'a pas pu être remplacé.",
+  "The test could not be sent.": "Le test n'a pas pu être envoyé.",
+  "The webhook could not be deleted.": "Le webhook n'a pas pu être supprimé.",
+  "The webhook could not be paused.": "Le webhook n'a pas pu être mis en pause.",
+  "The webhook could not be turned on.": "Le webhook n'a pas pu être activé.",
 
   // The server's texts.
   "The request is not valid.": "La requête n'est pas valide.",
@@ -422,6 +546,68 @@ export const es: Record<string, string> = {
   "Requested": "Solicitado",
   "Withdrawn": "Retirado",
   "Test message": "Mensaje de prueba",
+  "Answer": "Respuesta",
+  "Attempts": "Intentos",
+  "Could not copy the body. Select it and copy it yourself.":
+    "No se pudo copiar el cuerpo. Selecciónelo y cópielo usted mismo.",
+  "Delete this webhook?": "¿Eliminar este webhook?",
+  "Delete webhook": "Eliminar webhook",
+  "This webhook sends nothing more, and the deliveries on this page are deleted too. This can't be undone.":
+    "Este webhook deja de enviar, y las entregas de esta página también se eliminan. Esta acción no se puede deshacer.",
+  "Deliveries": "Entregas",
+  "Delivery": "Entrega",
+  "Deliveries that still wait are sent, which can be many requests. Events from the time it was paused are not sent.":
+    "Se envían las entregas que siguen en espera, lo que puede suponer muchas solicitudes. Los eventos ocurridos durante la pausa no se envían.",
+  "Only new events are sent. Deliveries that waited when it was turned off were cancelled, and events since then are not sent. You can send failed and cancelled deliveries again afterwards.":
+    "Solo se envían los eventos nuevos. Las entregas que esperaban cuando se desactivó se cancelaron, y los eventos ocurridos desde entonces no se envían. Después puede volver a enviar las entregas fallidas y canceladas.",
+  "Every failed or cancelled delivery from the chosen time is sent again, except test messages. This can be many requests.":
+    "Cada entrega fallida o cancelada del periodo elegido se vuelve a enviar, excepto los mensajes de prueba. Pueden ser muchas solicitudes.",
+  "Last answer": "Última respuesta",
+  "Loading the delivery": "Cargando la entrega",
+  "No answer on record": "No hay ninguna respuesta registrada",
+  "No answer yet": "Aún sin respuesta",
+  "No deliveries in the last 30 days": "No hay entregas en los últimos 30 días",
+  "No deliveries match the filters": "Ninguna entrega coincide con los filtros",
+  "Not sent": "No enviado",
+  "Pause": "Pausar",
+  "Turn on this webhook?": "¿Activar este webhook?",
+  "Replace secret": "Reemplazar el secreto",
+  "Replace the signing secret?": "¿Reemplazar el secreto de firma?",
+  "You get a new secret to enter in the receiver. The current one still works for 24 hours.":
+    "Recibirá un secreto nuevo para introducirlo en el receptor. El actual sigue funcionando durante 24 horas.",
+  "The old secret from the last replacement stops working at once.":
+    "El secreto antiguo del último reemplazo deja de funcionar de inmediato.",
+  "The old secret still works until {time}.":
+    "El secreto antiguo sigue funcionando hasta el {time}.",
+  "Stop the old secret now": "Desactivar el secreto antiguo ahora",
+  "Request body": "Cuerpo de la solicitud",
+  "Send again": "Volver a enviar",
+  "Send failed again": "Reenviar las fallidas",
+  "Send failed deliveries again": "Volver a enviar las entregas fallidas",
+  "Send test": "Enviar prueba",
+  "Sent again by a person": "Reenviado por una persona",
+  "Status {code}": "Estado {code}",
+  "The test failed. There is no answer on record.":
+    "La prueba falló. No hay ninguna respuesta registrada.",
+  "The test failed. {answer}.": "La prueba falló. {answer}.",
+  "The test has no result yet. It will be in the deliveries below.":
+    "La prueba aún no tiene resultado. Aparecerá en las entregas de abajo.",
+  "The test was delivered. {answer} after {duration}.":
+    "La prueba se entregó. {answer} después de {duration}.",
+  "Waiting for the answer to the test.": "Esperando la respuesta a la prueba.",
+  "There was nothing to send again.": "No había nada que volver a enviar.",
+  "{count} delivery is being sent again.": "Se vuelve a enviar {count} entrega.",
+  "{count} deliveries are being sent again.": "Se vuelven a enviar {count} entregas.",
+  "The deliveries could not be loaded.": "No se pudieron cargar las entregas.",
+  "The deliveries could not be sent again.": "No se pudieron volver a enviar las entregas.",
+  "The delivery could not be loaded.": "No se pudo cargar la entrega.",
+  "The delivery could not be sent again.": "No se pudo volver a enviar la entrega.",
+  "The old secret could not be stopped.": "No se pudo desactivar el secreto antiguo.",
+  "The secret could not be replaced.": "No se pudo reemplazar el secreto.",
+  "The test could not be sent.": "No se pudo enviar la prueba.",
+  "The webhook could not be deleted.": "No se pudo eliminar el webhook.",
+  "The webhook could not be paused.": "No se pudo pausar el webhook.",
+  "The webhook could not be turned on.": "No se pudo activar el webhook.",
 
   // The server's texts.
   "The request is not valid.": "La solicitud no es válida.",

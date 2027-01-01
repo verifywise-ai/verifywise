@@ -114,7 +114,7 @@ const SERVER_TEXTS = [
   (limitValue("RATE_LIMIT_UNAVAILABLE_MESSAGE") as ts.StringLiteral).text,
 ];
 
-/** Every literal inside a call of t(). */
+/** Every literal inside a call of t(), or of attemptTo(), whose last one is the text of a failure. */
 const stringsInCode = (): string[] => {
   const keys: string[] = [];
   for (const file of readdirSync(TAB).filter((name) => /\.tsx?$/.test(name))) {
@@ -124,9 +124,11 @@ const stringsInCode = (): string[] => {
       if (
         ts.isCallExpression(node) &&
         ts.isIdentifier(node.expression) &&
-        node.expression.text === "t"
+        (node.expression.text === "t" || node.expression.text === "attemptTo")
       ) {
-        node.arguments.forEach((argument) => keys.push(...literalsIn(argument)));
+        const isFailure = node.expression.text === "attemptTo";
+        const texts = isFailure ? node.arguments.slice(-1) : node.arguments;
+        texts.forEach((argument) => keys.push(...literalsIn(argument)));
       }
       ts.forEachChild(node, visit);
     };
@@ -160,6 +162,9 @@ describe("the webhooks tab's strings", () => {
     ...constant("WebhookFormModal.tsx", '"blocked-address":'),
     ...constant("WebhookFormModal.tsx", '"invalid-url":'),
     ...constant("WebhookFormModal.tsx", "HEADER_NAME_ADVICE ="),
+    ...constant("WebhookDetail.tsx", "paused:"),
+    ...constant("WebhookDetail.tsx", "disabled:"),
+    ...[1, 7, 30].flatMap((days) => constant("WebhookDeliveries.tsx", `_id: ${days}, name:`)),
     // The sidebar of the settings page, which the DOM translator translates.
     "Webhooks",
     "Tell another system when a record changes",
@@ -203,7 +208,13 @@ describe("the webhooks tab's strings", () => {
     expect(keys).toContain("the receiver answered with status {code}");
     expect(keys).toContain("Remove the user name and password from the address.");
     expect(keys).toContain("Something went wrong, please try again");
-    expect(keys.size).toBeGreaterThan(110);
+    expect(keys).toContain("The webhook could not be turned on.");
+    expect(keys).toContain("{count} deliveries are being sent again.");
+    expect(
+      [...keys].filter((key) => /^(Deliveries that still wait|Only new events)/.test(key)),
+    ).toHaveLength(2);
+    expect([...keys].filter((key) => /^Last \d+ /.test(key))).toHaveLength(3);
+    expect(keys.size).toBeGreaterThan(160);
   });
 
   it.each(["de", "fr", "es"] as const)(

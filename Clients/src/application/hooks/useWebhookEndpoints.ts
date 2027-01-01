@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import {
   keepPreviousData,
   useMutation,
@@ -34,6 +35,7 @@ export const webhookKeys = {
   detail: (id: number) => [ROOT, "detail", id] as const,
   /** Every page of the delivery log and every opened delivery of one webhook. */
   deliveries: (id: number) => [ROOT, "deliveries", id] as const,
+  deliveryPages: (id: number) => [ROOT, "deliveries", id, "page"] as const,
   deliveryPage: (id: number, filters: WebhookDeliveryFilters) =>
     [ROOT, "deliveries", id, "page", filters] as const,
   delivery: (id: number, deliveryId: number | null) =>
@@ -91,6 +93,24 @@ export const useWebhookDelivery = (
     ...polling,
     enabled: deliveryId === null ? false : polling.enabled,
   });
+
+/** Loads a webhook and the list again, for what the server changes by itself. */
+export const useReloadWebhook = (id: number) => {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: webhookKeys.detail(id) });
+    void queryClient.invalidateQueries({ queryKey: webhookKeys.list });
+  }, [queryClient, id]);
+};
+
+/** Loads the delivery log of a webhook again, without the delivery that is open. */
+export const useReloadWebhookDeliveryPages = (id: number) => {
+  const queryClient = useQueryClient();
+  return useCallback(
+    () => void queryClient.invalidateQueries({ queryKey: webhookKeys.deliveryPages(id) }),
+    [queryClient, id],
+  );
+};
 
 /** Shows a changed webhook at once, and reloads the list. */
 const useShowChanged = () => {
@@ -174,11 +194,20 @@ export const useSendWebhookTest = () => {
 };
 
 export const useResendWebhookDelivery = () => {
+  const queryClient = useQueryClient();
   const reload = useReloadDeliveries();
   return useMutation({
     mutationFn: ({ id, deliveryId }: { id: number; deliveryId: number }) =>
       resendWebhookDelivery(id, deliveryId),
-    onSuccess: (_delivery, { id }) => reload(id),
+    onSuccess: (delivery, { id, deliveryId }) => {
+      // Waiting at once, so that it can't be sent again meanwhile.
+      queryClient.setQueryData<WebhookDeliveryDetail>(
+        webhookKeys.delivery(id, deliveryId),
+        (shown) => shown && { ...shown, ...delivery },
+      );
+    },
+    // After a refusal too: then it is not as it was shown.
+    onSettled: (_delivery, _error, { id }) => reload(id),
   });
 };
 

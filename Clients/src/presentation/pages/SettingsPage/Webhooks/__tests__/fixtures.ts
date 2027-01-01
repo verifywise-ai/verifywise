@@ -1,5 +1,8 @@
 import CustomException from "../../../../../infrastructure/exceptions/customException";
 import type {
+  WebhookAttempt,
+  WebhookDelivery,
+  WebhookDeliveryDetail,
   WebhookEndpoint,
   WebhookEventType,
 } from "../../../../../application/repository/webhookEndpoints.repository";
@@ -41,8 +44,8 @@ export const EVENT_TYPES = eventTypes(
 );
 
 /** A refusal as apiServices throws it. */
-export const refusal = (code: string, message: string, reason?: string) =>
-  new CustomException(message, 400, {
+export const refusal = (code: string, message: string, reason?: string, status = 400) =>
+  new CustomException(message, status, {
     message: "Bad Request",
     data: { message, code, ...(reason && { reason }) },
   });
@@ -61,3 +64,37 @@ export const cacheText = (queryClient: {
       ({ state }) => state,
     ),
   );
+
+/** Failed after one attempt that was answered with a 500. */
+export const delivery = (overrides: Partial<WebhookDelivery> = {}): WebhookDelivery => ({
+  id: 31,
+  event_id: "evt_01",
+  event_type: "risk.updated",
+  status: "failed",
+  attempt_count: 10,
+  max_attempts: 10,
+  next_attempt_at: null,
+  created_at: minutesAgo(5),
+  finished_at: minutesAgo(1),
+  last_status_code: 500,
+  last_error_reason: "http_status",
+  ...overrides,
+});
+
+export const attempt = (overrides: Partial<WebhookAttempt> = {}): WebhookAttempt => ({
+  started_at: minutesAgo(4),
+  duration_ms: 120,
+  status_code: 500,
+  error_reason: "http_status",
+  manual: false,
+  ...overrides,
+});
+
+export const deliveryDetail = (
+  overrides: Partial<WebhookDeliveryDetail> = {},
+): WebhookDeliveryDetail => ({
+  ...delivery(),
+  body: '{"id":"evt_01","type":"risk.updated","data":{"record":{"type":"risk","id":42}}}',
+  attempts: [attempt()],
+  ...overrides,
+});

@@ -4,12 +4,21 @@ import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import {
   expectNoUntranslatedText,
   LANGS,
+  plain,
   resetAudit,
   setLanguage,
   tr,
 } from "../../../../../test/i18nHelpers";
 import { formatRelativeDate } from "../../../../../application/utils/dateFormatter";
-import { EVENT_TYPES, minutesAgo, refusal, webhook } from "./fixtures";
+import {
+  attempt,
+  delivery,
+  deliveryDetail,
+  EVENT_TYPES,
+  minutesAgo,
+  refusal,
+  webhook,
+} from "./fixtures";
 
 const FAILED_AT = minutesAgo(5);
 // Named as a word of the dictionary: a name must stay as it was typed.
@@ -18,12 +27,33 @@ const WEBHOOKS = [
   webhook({ id: 2, name: "Hook B", status: "disabled", disabled_reason: "gone" }),
 ];
 
+const OLD_SECRET_ENDS = new Date(2027, 0, 2, 10, 15);
+const OPENED = webhook({
+  id: 3,
+  name: "Risks",
+  status: "paused",
+  last_attempt_at: FAILED_AT,
+  last_error_reason: "dns",
+  previous_secret_expires_at: OLD_SECRET_ENDS.toISOString(),
+});
+const STARTED = new Date(2027, 0, 1, 9, 30, 15);
+const ATTEMPTS = [
+  attempt({ started_at: STARTED.toISOString(), manual: true }),
+  attempt({ started_at: STARTED.toISOString(), status_code: null, error_reason: "timeout" }),
+];
+
 const create = vi.hoisted(() => vi.fn());
 vi.mock("../../../../../application/repository/webhookEndpoints.repository", async (original) => ({
   ...(await original<object>()),
   listWebhookEndpoints: async () => WEBHOOKS,
   listWebhookEventTypes: async () => EVENT_TYPES,
   createWebhookEndpoint: create,
+  getWebhookEndpoint: async () => OPENED,
+  listWebhookDeliveries: async () => ({
+    deliveries: [delivery({ created_at: FAILED_AT })],
+    total: 1,
+  }),
+  getWebhookDelivery: async () => deliveryDetail({ attempts: ATTEMPTS }),
 }));
 
 import Webhooks from "../index";
@@ -73,6 +103,55 @@ describe.each(LANGS)("the webhooks tab in %s", (lang) => {
         lang,
         new Set([message, "Hook B", WEBHOOKS[0].url, "2", "https://"]),
       ),
+    );
+  });
+
+  it("has no English text on the page of a webhook and in its dialogs", async () => {
+    renderWithProviders(<Webhooks />, { route: "/settings/webhooks?webhook=3" });
+    const ago = formatRelativeDate(FAILED_AT, lang);
+    const sentence = (text: string) =>
+      plain(text.charAt(0).toLocaleUpperCase(lang) + text.slice(1));
+    const answer = sentence(tr(lang, "the receiver answered with status {code}", { code: 500 }));
+    expect(
+      await screen.findByText(
+        tr(lang, "Failed {time}: {reason}", {
+          time: ago,
+          reason: tr(lang, "the host name could not be found"),
+        }),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        tr(lang, "The old secret still works until {time}.", {
+          time: "02-01-2027, 10:15",
+        }),
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(answer)).toBeInTheDocument();
+
+    const button = (name: string) => screen.findByRole("button", { name: tr(lang, name) });
+    const closeDialog = async (name: string) => {
+      fireEvent.click(await button(name));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    };
+    for (const [action, title] of [
+      ["turn-on", "Turn on this webhook?"],
+      ["replace-secret", "Replace the signing secret?"],
+      ["delete", "Delete this webhook?"],
+    ]) {
+      fireEvent.click(screen.getByTestId("webhook-actions"));
+      fireEvent.click(await screen.findByTestId(`webhook-action-${action}`));
+      expect(await screen.findByRole("dialog")).toHaveTextContent(tr(lang, title));
+      await closeDialog("Cancel");
+    }
+
+    fireEvent.click(screen.getByTestId("webhook-delivery-31"));
+    expect(await screen.findByTestId("webhook-attempt-1")).toHaveTextContent(
+      sentence(tr(lang, "no answer within 15 seconds")),
+    );
+    expect(screen.getByText(tr(lang, "Sent again by a person"))).toBeInTheDocument();
+    await waitFor(() =>
+      expectNoUntranslatedText(lang, new Set([ago, "01-01-2027, 09:30:15", "120 ms", OPENED.url])),
     );
   });
 });

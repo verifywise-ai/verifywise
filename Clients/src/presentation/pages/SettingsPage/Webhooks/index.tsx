@@ -127,7 +127,16 @@ function WebhookTable({
   );
 }
 
-function WebhookList({ onAdd, onOpen }: { onAdd: () => void; onOpen: (id: number) => void }) {
+function WebhookList({
+  notice,
+  onAdd,
+  onOpen,
+}: {
+  /** Why the webhook that the user opened is not shown. */
+  notice: string | null;
+  onAdd: () => void;
+  onOpen: (id: number) => void;
+}) {
   const { t } = useTranslation();
   const { data: webhooks, error, isPending, refetch } = useWebhookEndpoints();
   const isFull = (webhooks?.length ?? 0) >= MAX_WEBHOOKS;
@@ -201,6 +210,11 @@ function WebhookList({ onAdd, onOpen }: { onAdd: () => void; onOpen: (id: number
           </Stack>
         )}
       </Stack>
+      {notice && (
+        <Typography role="alert" sx={{ fontSize: 13, color: "status.error.text" }}>
+          {t(notice)}
+        </Typography>
+      )}
       {renderContent()}
     </Stack>
   );
@@ -215,14 +229,39 @@ export default function Webhooks() {
 
   const param = searchParams.get(WEBHOOK_PARAM) ?? "";
   const openId = /^[1-9]\d*$/.test(param) ? Number(param) : null;
-  const open = (id: number) => setSearchParams({ [WEBHOOK_PARAM]: String(id) });
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Both replace every parameter, so the filters of a delivery log stay with its webhook.
+  const open = (id: number) => {
+    setNotice(null);
+    setSearchParams({ [WEBHOOK_PARAM]: String(id) });
+  };
+  const leaveMissing = (message: string | null) => {
+    setNotice(message);
+    setSearchParams({}, { replace: true });
+  };
 
   return (
     <>
       {openId === null ? (
-        <WebhookList onAdd={() => setIsAdding(true)} onOpen={open} />
+        <WebhookList
+          notice={notice}
+          onAdd={() => {
+            setNotice(null);
+            setIsAdding(true);
+          }}
+          onOpen={open}
+        />
       ) : (
-        <WebhookDetail key={openId} webhookId={openId} onBack={() => setSearchParams({})} />
+        <WebhookDetail
+          key={openId}
+          webhookId={openId}
+          onBack={() => {
+            setNotice(null);
+            setSearchParams({});
+          }}
+          onGone={leaveMissing}
+        />
       )}
       {isAdding && (
         <WebhookFormModal

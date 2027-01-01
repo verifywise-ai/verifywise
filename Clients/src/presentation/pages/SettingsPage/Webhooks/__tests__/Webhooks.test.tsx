@@ -7,13 +7,20 @@ import CustomException from "../../../../../infrastructure/exceptions/customExce
 import type { WebhookEndpoint } from "../../../../../application/repository/webhookEndpoints.repository";
 import { cacheText, EVENT_TYPES, minutesAgo, webhook } from "./fixtures";
 
-const api = vi.hoisted(() => ({ list: vi.fn(), types: vi.fn(), one: vi.fn(), create: vi.fn() }));
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  types: vi.fn(),
+  one: vi.fn(),
+  create: vi.fn(),
+  deliveries: vi.fn(),
+}));
 vi.mock("../../../../../application/repository/webhookEndpoints.repository", async (original) => ({
   ...(await original<object>()),
   listWebhookEndpoints: () => api.list(),
   listWebhookEventTypes: () => api.types(),
   getWebhookEndpoint: (id: number) => api.one(id),
   createWebhookEndpoint: (input: unknown) => api.create(input),
+  listWebhookDeliveries: () => api.deliveries(),
 }));
 
 import Webhooks from "../index";
@@ -44,6 +51,7 @@ describe("the webhooks tab", () => {
     vi.clearAllMocks();
     api.list.mockResolvedValue([webhook()]);
     api.types.mockResolvedValue(EVENT_TYPES);
+    api.deliveries.mockResolvedValue({ deliveries: [], total: 0 });
     api.one.mockImplementation(async (id: number) => webhook({ id }));
   });
 
@@ -247,7 +255,11 @@ describe("the webhooks tab", () => {
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
       expect(screen.getByTestId("location")).toHaveTextContent("/settings/webhooks?webhook=12");
       expect(document.documentElement.outerHTML).not.toContain(SECRET);
-      expect(document.querySelector("input, textarea")).toBeNull();
+      // What is typed into a field is not in the HTML.
+      const values = [...document.querySelectorAll<HTMLInputElement>("input, textarea")].map(
+        ({ value }) => value,
+      );
+      expect(values).not.toContain(SECRET);
       await waitFor(() => expect(cacheText(queryClient)).not.toContain(SECRET));
       expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain(SECRET);
     });
