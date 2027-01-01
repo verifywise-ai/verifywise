@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { Suspense, useState, useEffect, useMemo } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { Box, Stack } from "@mui/material";
 import {
@@ -37,12 +37,15 @@ import EntraIdConfig from "./EntraIdConfig";
 import { useSsoFeatureEnabled } from "../../../application/hooks/useSsoFeatureEnabled";
 import CustomFieldsTab from "./CustomFields";
 import AIApprovalRules from "./AIApprovalRules";
-import Webhooks from "./Webhooks";
 import RolesTab from "./Roles";
 import GroupsTab from "./Groups";
 import SectionSidebar, { SectionItem } from "../../components/SectionSidebar";
 import Select from "../../components/Inputs/Select";
 import { PageHeaderExtended } from "../../components/Layout/PageHeaderExtended";
+import { LazyFallback, lazyRoute } from "../../../application/utils/lazyRoute";
+
+// Loaded when its tab is opened: most people who open Settings never do.
+const Webhooks = lazyRoute(() => import("./Webhooks"));
 
 // Built-in tabs (defined outside component to avoid recreation on each render)
 // Feature flag: the AI Approval Rules tab governs the in-platform AI agent /
@@ -364,7 +367,11 @@ export default function ProfilePage() {
 
           {activeTab === "apikeys" && <ApiKeys />}
 
-          {canManageWebhooks && activeTab === "webhooks" && <Webhooks />}
+          {canManageWebhooks && activeTab === "webhooks" && (
+            <Suspense fallback={<LazyFallback />}>
+              <Webhooks />
+            </Suspense>
+          )}
 
           {!isMcpHidden && activeTab === "mcp" && (
             <McpConnect

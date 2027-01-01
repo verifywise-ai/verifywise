@@ -286,12 +286,12 @@ describe("SettingsPage", () => {
     expect(screen.queryByTestId("mcp-tab")).not.toBeInTheDocument();
   });
 
-  it("offers Webhooks after API keys, and opens a link to one, with webhooks.admin", () => {
+  it("offers Webhooks after API keys, and opens a link to one, with webhooks.admin", async () => {
     mockRole = "Integrations lead";
     mockHasOrganizationAdmin = false;
     mockHasWebhooksAdmin = true;
     renderAt("/settings/webhooks?webhook=7");
-    expect(screen.getByTestId("webhooks-tab")).toBeInTheDocument();
+    expect(await screen.findByTestId("webhooks-tab")).toBeInTheDocument();
     expect(screen.getByTestId("path")).toHaveTextContent("/settings/webhooks");
     expect(screen.getByTestId("path")).toHaveAttribute("data-search", "?webhook=7");
     const tabs = screen.getAllByRole("button").map((button) => button.textContent);
