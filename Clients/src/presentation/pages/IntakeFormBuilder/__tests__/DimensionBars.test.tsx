@@ -1,5 +1,6 @@
-import { screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
+import { LANGS, setLanguage, tr } from "../../../../test/i18nHelpers";
 import DimensionBars, { dimensionBarColor } from "../assessment/DimensionBars";
 import { riskMark } from "../../../themes/palette";
 
@@ -54,7 +55,25 @@ describe("DimensionBars", () => {
     );
     expect(screen.getByText("Data sensitivity")).toBeInTheDocument();
     expect(screen.getByText("20% weight")).toBeInTheDocument();
-    expect(screen.getByText("medical · biometric")).toBeInTheDocument();
+    expect(screen.getByText("medical")).toBeInTheDocument();
+    expect(screen.getByText("biometric")).toBeInTheDocument();
     expect(screen.queryByTestId("intake-tier-thresholds")).toBeNull();
+  });
+
+  it.each(LANGS)("translates the weight and the score bands in %s", async (lang) => {
+    await setLanguage(lang);
+    try {
+      renderWithProviders(
+        <DimensionBars dimensions={[{ label: "Data sensitivity", weight: 0.2, score: 85 }]} />,
+      );
+      expect(screen.getByText(tr(lang, "{weight}% weight", { weight: 20 }))).toBeInTheDocument();
+      for (const band of ["Low (0-25)", "Medium (26-50)", "High (51-75)", "Critical (76-100)"]) {
+        expect(screen.getByText(tr(lang, band))).toBeInTheDocument();
+        expect(screen.queryByText(band)).toBeNull();
+      }
+    } finally {
+      cleanup();
+      await setLanguage("en");
+    }
   });
 });

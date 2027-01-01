@@ -87,6 +87,7 @@
   "Basic keyword score": "Puntuación básica por palabras clave",
   "No LLM key was available when this was scored, so the score comes from matching keywords in the answers. With an LLM key on the form, new submissions get a much more accurate score and suggested risks.": "No había ninguna clave LLM disponible al puntuar, así que la puntuación sale de las palabras clave de las respuestas. Con una clave LLM en el formulario, los nuevos envíos obtienen una puntuación mucho más precisa y riesgos sugeridos.",
   "Keyword score": "Puntuación por palabras clave",
+  "{weight}% weight": "Peso del {weight} %",
   "Weighted average of six risk dimensions, from keywords in the answers. No LLM key was available when this was scored.": "Media ponderada de seis dimensiones de riesgo, a partir de las palabras clave de las respuestas. No había ninguna clave LLM disponible al puntuar.",
   "The final score is the higher of the rule minimum and the keyword score.": "La puntuación final es la más alta entre el mínimo de las reglas y la puntuación por palabras clave.",
   "Reasons": "Motivos",

@@ -1,4 +1,6 @@
 import { Box, LinearProgress, Typography, useTheme } from "@mui/material";
+import { useTranslation } from "../../../../application/hooks/useTranslation";
+import { fill } from "../../../../i18n/fill";
 import { radiusPx, riskMark } from "../../../themes/palette";
 import {
   bandFor,
@@ -31,6 +33,7 @@ export function dimensionBarColor(score: number): string {
 /** Tier threshold legend derived from SCORE_BANDS, optionally highlighting the active band. */
 export function ScoreBandLegend({ activeBand }: { activeBand?: ScoreBand | null }) {
   const theme = useTheme();
+  const { t } = useTranslation();
   return (
     <Box
       data-testid="intake-tier-thresholds"
@@ -59,7 +62,7 @@ export function ScoreBandLegend({ activeBand }: { activeBand?: ScoreBand | null 
                 color: isActive ? theme.palette.text.primary : theme.palette.text.secondary,
               }}
             >
-              {`${item.band} (${item.min}-${item.max})`}
+              {t(`${item.band} (${item.min}-${item.max})`)}
             </Typography>
           </Box>
         );
@@ -79,6 +82,7 @@ function DimensionBars({
   activeBand?: ScoreBand | null;
 }) {
   const theme = useTheme();
+  const { t } = useTranslation();
   if (dimensions.length === 0) return null;
 
   return (
@@ -106,8 +110,8 @@ function DimensionBars({
                   {dimLabel}
                 </Typography>
                 {weightPct !== null && (
-                  <Typography sx={{ fontSize: "12px", color: theme.palette.text.secondary }}>
-                    {`${weightPct}% weight`}
+                  <Typography sx={{ fontSize: "13px", color: theme.palette.text.secondary }}>
+                    {fill(t("{weight}% weight"), { weight: weightPct })}
                   </Typography>
                 )}
               </Box>
@@ -130,9 +134,16 @@ function DimensionBars({
               }}
             />
             {dim.signals && dim.signals.length > 0 && (
-              <Typography sx={{ fontSize: "12px", color: theme.palette.text.secondary, mt: "4px" }}>
-                {dim.signals.join(" · ")}
-              </Typography>
+              <Box sx={{ display: "flex", flexDirection: "column", gap: "4px", mt: "4px" }}>
+                {dim.signals.map((signal, signalIdx) => (
+                  <Typography
+                    key={`${signal}-${signalIdx}`}
+                    sx={{ fontSize: "13px", color: theme.palette.text.secondary }}
+                  >
+                    {signal}
+                  </Typography>
+                ))}
+              </Box>
             )}
           </Box>
         );
