@@ -191,6 +191,30 @@ async def test_every_value_of_a_label_is_checked(no_log, at, label, value):
         await checked_chat_stream(chunks, _scanner("SECRET"))
 
 
+@pytest.mark.parametrize("field", [{"name": "12"}, {"tag": {"name": "12"}}])
+@pytest.mark.parametrize("at", ["chunk", "choice", "delta"])
+async def test_a_name_in_equal_fragments_is_checked_as_a_whole_too(no_log, at, field):
+    """And by itself: it can be repeated, or come in pieces."""
+    chunks = [_labelled(at, **field), _labelled(at, **field), DONE]
+    for pattern in ("1212", "12"):
+        with pytest.raises(answer_scan.AnswerBlocked):
+            await checked_chat_stream(chunks, _scanner(pattern))
+    sent, _ = await checked_chat_stream(chunks, _scanner("1212", "mask"))
+    assert sent is not chunks and '"12"' not in "".join(sent)
+    assert (await checked_chat_stream(chunks, _scanner("SECRET")))[0] is chunks
+
+
+@pytest.mark.parametrize("delta", [
+    {"function_call": {"name": "f", "arguments": "{}"}},
+    {"tool_calls": [{"index": 0, "id": "t", "type": "custom", "custom": {"name": "f", "input": "x"}}]},
+])
+def test_the_name_of_a_tool_that_is_repeated_stays_a_name(delta):
+    """Names of tools are not checked, and the call must name its tool."""
+    message = _message(delta, delta)
+    call = message["function_call"] if "function_call" in message else message["tool_calls"][0]["custom"]
+    assert call["name"] == "f"
+
+
 @pytest.mark.parametrize("chunk", [
     "event: x\n\n", "data: {\n\n", "data: []\n\n", _chunk("x"), _chunk({"delta": "x"}), _chunk({"delta": {"tool_calls": ["x"]}}),
     _chunk({"delta": {"tool_calls": "x"}}), _chunk({"delta": {"tool_calls": [{"function": "x"}]}}),

@@ -3,7 +3,10 @@ Puts the values together that a field has in the events of a stream.
 
 With `every`, for a stream that is replayed once it was checked, no value is left
 out: where one replaces another they are listed, and where the types differ those of
-each type are joined. Without it, values of different types raise.
+each type are joined. Equal strings can be a label that each event repeats or a text
+in equal pieces, so both are given: the one and the joined. Without it, values of
+different types raise, and equal strings are joined like others, but a `name` is given
+both ways unless it is a tool's.
 """
 
 import json
@@ -25,6 +28,9 @@ _PADDING = "obfuscation"
 # Labels that come whole in every chunk: OpenRouter's name of the company that
 # answered, and Azure's rating of the content.
 _REPEATED = frozenset({"provider", "content_filter_results"})
+_LABELS = _REPEATED | {_PADDING}
+# What holds the name of a tool, which some providers repeat in every chunk.
+_TOOLS = frozenset({"custom", "function", "function_call"})
 # Blocks that come in fragments, also without an index.
 _FRAGMENTS = frozenset({"thinking", "text"})
 
@@ -33,7 +39,7 @@ def joined_fields(parts: list[dict], every: bool = False) -> dict:
     """The fields of the chunks, the choices or the deltas themselves. A label that
     each repeats is not joined, or it would read as one long word. Its different
     values are listed, so each is checked by itself."""
-    labels = _REPEATED | {_PADDING} if every else _REPEATED
+    labels = _LABELS if every else _REPEATED
     joined = joined_dicts([
         {k: v for k, v in part.items() if k not in labels and not (k == _PADDING and isinstance(v, str))}
         for part in parts
@@ -45,15 +51,15 @@ def joined_fields(parts: list[dict], every: bool = False) -> dict:
     return joined
 
 
-def joined_dicts(parts: list[dict], every: bool = False) -> dict:
+def joined_dicts(parts: list[dict], every: bool = False, of_tool: bool = False) -> dict:
     values: dict[Any, list] = {}
     for part in parts:
         for key, value in part.items():
             values.setdefault(key, []).append(value)
-    return {key: _joined(key, items, every) for key, items in values.items()}
+    return {key: _joined(key, items, every, of_tool) for key, items in values.items()}
 
 
-def _joined(key: Any, values: list, every: bool) -> Any:
+def _joined(key: Any, values: list, every: bool, of_tool: bool = False) -> Any:
     """One value from those of a field in several deltas."""
     given = [value for value in values if value is not None]
     parts = [value for value in given if value not in ("", [], {})]
@@ -61,13 +67,16 @@ def _joined(key: Any, values: list, every: bool) -> Any:
         return (parts or given or [None])[-1]
     if all(isinstance(part, str) for part in parts):
         different = list(dict.fromkeys(parts))
-        if every and len(different) == 1:  # a label in each event, not a text
-            return parts[0]
-        if key in WHOLE or key == "name" and len(different) == 1:
+        if key in WHOLE and len(different) > 1:
             return different if every else parts[-1]
+        if len(different) == 1:
+            if key in WHOLE or (key in _LABELS if every else of_tool and key == "name"):
+                return parts[0]
+            if every or key == "name":
+                return [parts[0], "".join(parts)]
         return "".join(parts)
     if all(isinstance(part, dict) for part in parts):
-        return joined_dicts(parts, every)
+        return joined_dicts(parts, every, of_tool=key in _TOOLS)
     if all(isinstance(part, list) for part in parts):
         if key in _SNAPSHOTS:
             return list(chain.from_iterable(parts)) if every else _last_snapshot(parts)

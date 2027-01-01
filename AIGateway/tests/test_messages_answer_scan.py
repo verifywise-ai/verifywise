@@ -461,6 +461,52 @@ async def test_text_in_fragments_is_checked_as_a_whole(gateway, provider, name):
         assert not any(part.encode() in response.content for part in parts)
 
 
+def _named(*parts):
+    return [event("new_delta", name=part) for part in parts]
+
+
+@pytest.mark.parametrize("part", ["12", "SECRET"])
+@pytest.mark.parametrize("name", [*FRAGMENTS, "events with a name"])
+async def test_text_in_equal_fragments_is_checked_as_a_whole_too(gateway, provider, name, part):
+    provider.answers = [[BEGIN, *{**FRAGMENTS, "events with a name": _named}[name](part, part), *END]]
+    config = {"type": "keyword", "pattern": part * 2}
+    gateway.rules = [{**_rule("block"), "config": config}]
+    assert (await gateway.post(stream=True)).status_code == 400
+    gateway.rules = [{**_rule("mask"), "config": config}]
+    response = await gateway.post(stream=True)
+    assert response.status_code == 200 and _events(response.content)[-1] == {"type": "message_stop"}
+    assert f'"{part}"' not in response.text and part * 2 not in response.text
+
+
+async def test_each_of_equal_fragments_is_checked_by_itself(blocking, provider):
+    """As the whole word that only the single value is."""
+    blocking.rules = [{**_rule("block"), "config": {"type": "regex", "pattern": r"\b12\b"}}]
+    for name, of in FRAGMENTS.items():
+        provider.answers = [[BEGIN, *of("12", "12"), *END]]
+        assert (await blocking.post(stream=True)).status_code == 400, name
+
+
+async def test_a_new_block_of_equal_fragments_keeps_its_text_when_another_is_masked(masking, provider):
+    provider.answers = [[BEGIN, *_new_block("ha ", "ha "), *_text(WORD, index=1), *END]]
+    blocks = _full_blocks((await masking.post(stream=True)).content)
+    assert blocks == [{"type": "new_block", "words": "ha ha "}, {"type": "text", "text": MASK}]
+
+
+async def test_a_new_block_whose_field_changes_its_type_is_still_sent(blocking, provider):
+    for first, then in (("one", 2), ("one", ["two"]), ({"a": 1}, "two")):
+        stream = [BEGIN, *_new_block(first, then), *END]
+        provider.answers = [stream]
+        assert (await blocking.post(stream=True)).content == b"".join(stream)
+        for bad in ((WORD, 2), (first, [WORD])):
+            provider.answers = [[BEGIN, *_new_block(*bad), *END]]
+            assert (await blocking.post(stream=True)).json() == REFUSED
+
+
+async def test_what_a_new_block_began_with_is_checked_when_a_delta_replaces_it(blocking, provider):
+    provider.answers = [[BEGIN, *_new_block({"status": WORD}, {"status": "x"}), *END]]
+    assert (await blocking.post(stream=True)).json() == REFUSED
+
+
 @in_fragments
 async def test_a_clean_stream_in_fragments_is_replayed_byte_for_byte(gateway, provider, name):
     stream = [BEGIN, *FRAGMENTS[name]("one ", "two ", "three"), *END]
@@ -471,15 +517,24 @@ async def test_a_clean_stream_in_fragments_is_replayed_byte_for_byte(gateway, pr
 
 
 @pytest.mark.parametrize("fields", [
-    {"label": "ABAB"}, {"status": "ABAB"}, {"provider": "ABAB"}, {"obfuscation": "ABAB"},
+    {"status": "ABAB"}, {"provider": "ABAB"}, {"obfuscation": "ABAB"},
 ], ids=lambda fields: next(iter(fields)))
 @pytest.mark.parametrize("of", [_new_events, _beside_deltas, _new_block, _object_in_a_delta])
 async def test_a_label_of_every_event_is_not_read_as_one_text(gateway, provider, of, fields):
     """Joined they would read ABABABAB."""
     stream = [BEGIN, *of("one ", "two ", "three", **fields), *END]
     provider.answers = [stream]
-    gateway.rules = [{**_rule("block"), "config": {"type": "keyword", "pattern": "ABABABAB"}}]
+    gateway.rules = [{**_rule("block"), "config": {"type": "regex", "pattern": "ABABABAB"}}]
     assert (await gateway.post(stream=True)).content == b"".join(stream)
+
+
+@pytest.mark.parametrize("of", [_new_events, _beside_deltas, _new_block, _object_in_a_delta])
+async def test_a_clean_stream_with_an_unknown_label_in_every_event_stays(gateway, provider, of):
+    stream = [BEGIN, *of("one ", "two ", "three", label="ABAB", name="n"), *END]
+    provider.answers = [stream]
+    for action in ("block", "mask"):
+        gateway.rules = [_rule(action)]
+        assert (await gateway.post(stream=True)).content == b"".join(stream)
 
 
 @pytest.mark.parametrize("label", ["status", "provider", "obfuscation", "citations"])

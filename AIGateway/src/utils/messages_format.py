@@ -5,6 +5,7 @@ import copy
 import json
 import re
 import time
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Iterable, Iterator, Optional
 
@@ -500,12 +501,18 @@ class _Block:
             if block["input"]:
                 raise ValueError("an input that is given twice")
             block["input"], self.written = _input(written), written
-        added = {key for delta in unknown for key in delta}
         # They can go on with what the block holds
-        if begun := {key: block[key] for key in added - WHOLE if block.get(key)}:
-            block |= joined_fields([begun, *({k: v for k, v in delta.items() if k in begun} for delta in unknown)], every=True)
+        begun: dict[str, list[dict]] = {}
+        for delta in unknown:
+            for key, value in delta.items():
+                if key not in WHOLE and block.get(key):
+                    begun.setdefault(key, [{key: block[key]}]).append({key: value})
+        before = {key: block[key] for key in begun}
+        for parts in begun.values():
+            with suppress(TypeError):  # of different types: what came first stays
+                block |= joined_fields(parts)
         self.whole = block
-        return joined_fields(unknown, every=True)
+        return joined_fields([before, *unknown] if before else unknown, every=True)
 
 
 _DELTAS = frozenset({*_TEXT_DELTAS, *_WHOLE_DELTAS, "citations_delta", "input_json_delta"})
