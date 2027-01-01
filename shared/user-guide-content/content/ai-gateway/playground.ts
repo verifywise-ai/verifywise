@@ -23,7 +23,7 @@ export const playgroundContent: ArticleContent = {
       items: [
         { text: 'Select an endpoint from the dropdown. Only active endpoints appear, filtered by your role.' },
         { text: 'Type a message and press Enter (or click the send button).' },
-        { text: 'The response streams in real-time with markdown rendering.' },
+        { text: 'The response streams in real-time with markdown rendering. If a guardrail rule checks answers, it appears all at once, after the check.' },
         { text: 'Continue the conversation. Full message history is sent with each request.' },
       ],
     },
@@ -56,13 +56,13 @@ export const playgroundContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'If guardrail rules are active, the Playground respects them. A message containing blocked content (e.g., personal data when PII detection is enabled) will be rejected before reaching the LLM. Masked content will be replaced with placeholders.',
+      text: 'If guardrail rules are active, the Playground respects them. A message containing blocked content (e.g., personal data when PII detection is enabled) will be rejected before reaching the LLM. Masked content will be replaced with placeholders. Rules that apply to answers check the reply before you see it.',
     },
     {
       type: 'callout',
       variant: 'info',
       title: 'Guardrail errors',
-      text: 'When a guardrail blocks a request, the Playground shows an error instead of a reply. To see which rule fired, open **AI Gateway > Logs** and select the **Guardrail logs** tab. Good way to verify rules work before going to production.',
+      text: 'When a guardrail blocks your message or the reply, the Playground shows the reason instead of a reply. To see which rule fired, open **AI Gateway > Logs** and select the **Guardrail logs** tab. Good way to verify rules work before going to production.',
     },
     {
       type: 'heading',

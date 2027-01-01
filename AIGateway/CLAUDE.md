@@ -248,7 +248,7 @@ A prompt label is written only when the version belongs to the prompt and the pr
 
 ## Risk suggestions
 
-`services/risk_conditions.py` and `routers/risk.py` (`/internal/risk`). Eight conditions read the spend, guardrail, budget, key and endpoint tables of one organization; `POST /risk/detect` (the daily backend job, or an Admin) stores one pending suggestion per detected condition, with the saved threshold and severity override applied. A condition that fails is logged and reported as `Evaluation failed`; the others still run. Accept and dismiss are Admin only; accept writes `risks`, so it sets `app.current_org` for the row-level security on that table. `tests/test_risk_conditions_db.py` runs only with `RISK_TEST_DB_NAME`.
+`services/risk_conditions.py` and `routers/risk.py` (`/internal/risk`). Eight conditions read the spend, guardrail, budget, key and endpoint tables of one organization; `POST /risk/detect` (the daily backend job, or an Admin) stores one pending suggestion per detected condition, with the saved threshold and severity override applied. Two are about prompts only: `pii_exposure` counts detections with `direction = 'input'`, and `no_guardrails` holds while no active rule has the scope `input` or `both`. A condition that fails is logged and reported as `Evaluation failed`; the others still run. Accept and dismiss are Admin only; accept writes `risks`, so it sets `app.current_org` for the row-level security on that table. `tests/test_risk_conditions_db.py` runs only with `RISK_TEST_DB_NAME`.
 
 ---
 
@@ -280,6 +280,7 @@ Config changes reach the Express backend through `utils/notifications.py`. Build
 |---------------------|---------------|
 | Agent Control (native tool-call hook, file-write gating, approval, result capture, run correlation) | `docs/technical/domains/agent-control.md` |
 | Agent Control developer/integrator guide (connect any agent: Claude Code, Cursor, generic) | `shared/user-guide-content/content/developers/` |
+| Guardrails on prompts and answers, provider labels | `docs/technical/domains/gateway-guardrails.md` |
 | AI Advisor | `docs/technical/infrastructure/ai-advisor.md` |
 | Integrations (Slack, GitHub) | `docs/technical/infrastructure/integrations.md` |
 
