@@ -420,7 +420,7 @@ MLflow, Azure AI Foundry, Jira Assets, Jira incidents and outbound webhooks call
 
 | Variable | Description | Default | Required |
 |----------|-------------|---------|----------|
-| `OUTBOUND_BLOCK_PRIVATE_NETWORKS` | `true` also refuses 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 and `fc00::/7`. Use it on hosted deployments where extensions and webhooks should only reach the internet. It also refuses an OIDC sign-in provider on a private network, and the check of an LLM key with a custom URL there. Helm: `outboundBlockPrivateNetworks: true` sets it on both | off | No |
+| `OUTBOUND_BLOCK_PRIVATE_NETWORKS` | `true` also refuses 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 and `fc00::/7`. Use it on hosted deployments where extensions and webhooks should only reach the internet. It also refuses an OIDC sign-in provider on a private network, and the check of an LLM key with a custom URL there. Helm: `outboundBlockPrivateNetworks: true` sets it on both. The Ansible playbooks set it on both for servers under `verifywise.ai`; `outbound_block_private_networks` in the inventory overrides that | off | No |
 | `OUTBOUND_ALLOW_LOOPBACK` | `true` allows loopback addresses (only loopback, never link-local or metadata) for local development and tests. Never set it on a shared deployment | off | No |
 
 A webhook receiver whose certificate comes from a private certificate authority needs that authority's certificate in the worker: mount the PEM file into the worker container and set `NODE_EXTRA_CA_CERTS` to its path. With Docker Compose, add both to the `worker` service in an override file. The Helm chart has no value for it.
