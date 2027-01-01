@@ -7,6 +7,12 @@ frontend_port: 8080
 node_env: production
 multi_tenancy_enabled: "false"
 
+# Refuse private network addresses in extensions, webhooks and sign-in providers.
+# Unset: "true" for servers under verifywise.ai, "false" for all others. Set it in
+# the inventory of a server to override. Every update writes .env.prod again, so a
+# value typed into that file on the server is lost.
+# outbound_block_private_networks: "true"
+
 # Shadow AI syslog listener (TCP, off by default). Quote the booleans: only the
 # string "true" turns a flag on. Enabling also needs a TLS certificate and key
 # (set the two *_file paths) or shadow_ai_syslog_allow_plaintext: "true", and
