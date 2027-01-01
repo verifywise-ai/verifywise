@@ -49,7 +49,7 @@ import {
   validateUpdateFileMetadata,
 } from "../middleware/validators/fileManager.validator";
 import multer from "multer";
-import { createUploadErrorHandler } from "../utils/upload.utils";
+import { createUploadErrorHandler, UPLOAD_NAME_CHARSET } from "../utils/upload.utils";
 import * as path from "path";
 import { ALLOWED_MIME_TYPES } from "../utils/validations/fileManagerValidation.utils";
 
@@ -82,6 +82,7 @@ const FILE_MANAGER_MAX_BYTES = 30 * 1024 * 1024; // 30MB
 const handleUploadError = createUploadErrorHandler(FILE_MANAGER_MAX_BYTES);
 
 const upload = multer({
+  defParamCharset: UPLOAD_NAME_CHARSET,
   storage: storage,
   limits: {
     fileSize: FILE_MANAGER_MAX_BYTES,

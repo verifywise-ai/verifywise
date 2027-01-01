@@ -401,6 +401,7 @@ export async function analyzeFileForUser(input: AnalyzeFileInput): Promise<Analy
       promptSummary: `Analyzed file ${file.filename}: ${complianceAreas.length} compliance areas, ${
         Array.isArray(keyFindings) ? keyFindings.length : 0
       } findings`,
+      visibility,
     },
     userId,
   ).catch(() => {});

@@ -795,3 +795,15 @@ The 26 bundled frameworks (ids 5–28, 30 and 31) store all their evidence this 
 - [Architecture Overview](../architecture/overview.md)
 - [Database Schema](../architecture/database-schema.md)
 - [API Endpoints](../api/endpoints.md)
+
+## File names
+
+`files.filename` keeps the name as the person wrote it, minus characters a file
+system rejects. Two rules follow:
+
+- A multer instance whose file name is stored or shown sets
+  `defParamCharset: UPLOAD_NAME_CHARSET` (`Servers/utils/upload.utils.ts`).
+  Without it multer reads UTF-8 names as latin1.
+- A download names the file with `res.attachment(name)`, before setting
+  `Content-Type`. A stored name put straight into the header throws on any
+  character outside latin1.

@@ -2001,5 +2001,8 @@
   "Organization-level report automations require the Admin role": "Les automatisations de rapports au niveau de l'organisation nécessitent le rôle Admin",
   "This automation was created by a user who is not an Admin, so its organization-level report would never be sent. Create a new automation instead": "Cette automatisation a été créée par un utilisateur qui n'est pas Admin, son rapport au niveau de l'organisation ne serait donc jamais envoyé. Créez plutôt une nouvelle automatisation",
   "supported_scopes must be a list of 'project' and 'organization'": "supported_scopes doit être une liste contenant « project » et « organization »",
-  "Failed to fetch the commits to scan": "Impossible de récupérer les commits à analyser"
+  "Failed to fetch the commits to scan": "Impossible de récupérer les commits à analyser",
+  "Webhook turned off": "Webhook désactivé",
+  "{name} ({host}) was turned off because every delivery failed for at least 5 days.": "{name} ({host}) a été désactivé, car tous les envois ont échoué pendant au moins 5 jours.",
+  "{name} ({host}) was turned off because the receiver answered that it no longer exists.": "{name} ({host}) a été désactivé, car le destinataire a répondu qu'il n'existe plus."
 }

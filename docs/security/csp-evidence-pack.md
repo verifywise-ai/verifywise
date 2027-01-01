@@ -1,92 +1,54 @@
 # CSP Evidence Pack
 
-Issue #4686-a — how Content-Security-Policy violations are captured,
-aggregated, and turned into an enforcement decision for the VerifyWise
-client.
+Issue #4686-a and issue #4647 item 9 — how Content-Security-Policy violations are captured, reviewed, and enforced.
 
-## Current policy state (as of 2026-10-20)
+## Current policy state: ENFORCED
 
-`Clients/nginx.conf` ships a **Report-Only** header (line 26):
+`Clients/nginx.conf` ships an enforced **`Content-Security-Policy`** header (no `-Report-Only` header):
 
 ```
-Content-Security-Policy-Report-Only:
-  default-src 'self';
-  script-src 'self' 'unsafe-inline';
-  style-src  'self' 'unsafe-inline';
-  img-src    'self' data: https:;
-  font-src   'self' data:;
-  connect-src 'self' https:;
-  frame-ancestors 'self';
-  base-uri 'self';
-  form-action 'self'
+default-src 'self';
+script-src 'self';
+style-src 'self' 'unsafe-inline';
+img-src 'self' data: blob: http: https:;
+font-src 'self' data:;
+connect-src 'self' https: wss: http://localhost:* http://127.0.0.1:*;
+worker-src 'self' blob:;
+frame-src 'self' blob:;
+media-src 'self' https: blob: data:;
+frame-ancestors 'self';
+base-uri 'self';
+form-action 'self'
 ```
 
-Notable gaps the policy itself acknowledges (comments in nginx.conf,
-lines 12–25):
+Changes made during item 9 promotion:
 
-- `'unsafe-inline'` in `script-src` / `style-src` — promotion path is to
-  move inline scripts/styles to external files or use nonces/hashes.
-- **No `report-uri` / `report-to` directive** — browsers have no collector
-  endpoint; violations surface only as in-page `securitypolicyviolation`
-  events.
-- HSTS is intentionally not set in this container (plain HTTP); it is set
-  at the TLS-terminating layer.
+- Moved the pre-paint dark-mode inline script from `index.html` to `/theme-init.js`, removing `'unsafe-inline'` from `script-src`.
+- Added `frame-src 'self' blob:` for the report PDF preview iframe and explicit `worker-src` / `media-src` defaults. This was necessary because `default-src 'self'` alone blocks `blob:` iframe documents.
+- Added `http://localhost:*` and `http://127.0.0.1:*` to `connect-src` for a build whose `VITE_APP_API_BASE_URL` is a backend on the same machine. A build that calls a plain HTTP API elsewhere must list its origin in `VW_CSP_CONNECT_SRC`; the published image calls its own origin and needs nothing.
+- Allowed `http:` in `img-src`, for images linked in policy texts on a plain HTTP install.
+- Added `blob:` to `img-src`: organization logos, profile photos and policy images are fetched with the session and shown from a blob URL. The review window below ran without it and recorded no violation, so a clean run is no proof that uploaded images were covered.
+- nginx serves `/theme-init.js` with `Cache-Control: no-cache`, since its file name does not change between releases.
+- Retained `'unsafe-inline'` in `style-src` because MUI Emotion and the splash screen inject runtime `<style>` tags. Nonce-based style CSP remains follow-up hardening.
 
 ## How violations are captured
 
-`Clients/e2e/helpers/csp.helper.ts` (`CspCollector`) captures both browser
-report channels:
+1. **Browser `securitypolicyviolation` events:** `Clients/e2e/helpers/csp.helper.ts` installs a listener before page load (`page.addInitScript`), recording both DOM events and any intercepted CSP report POSTs.
+2. **Canary artifact:** `Clients/e2e/canary/csp-capture.spec.ts` writes `Clients/test-results/csp-violations.json`, attaches it to the Playwright report, and `.github/workflows/canary.yml` uploads both the HTML report and that JSON file.
 
-1. **`securitypolicyviolation` DOM events** — via `page.addInitScript` so
-   the listener is installed before page load (early violations are not
-   missed). This is the live channel today.
-2. **Reporting-API / `report-uri` / `report-to` POSTs** — the collector
-   routes any POST that looks like a CSP report
-   (`application/csp-report`, `application/reports+json`, or a `/report*`
-   path) and records the body. Future-proof for when a collector endpoint
-   is added to the policy.
+## Promotion review record (issue #4647 item 9)
 
-## Where artifacts land
+A report-only review was run against the new policy (before `blob:` was added to `img-src`) before flipping the header name, using a local full stack (PostgreSQL 16, Redis, seeded backend on port 3000, production Vite build served by official nginx):
 
-`Clients/e2e/canary/csp-capture.spec.ts` (tagged `@canary`) loads the main
-pages (`/login`, `/`, `/overview`, `/project-view`) and writes:
+| Window                                                              | Mode                                                               | Scope                                                                                                                                                                                                                                                                                                                       | Result                                                                                                                                                                                                          |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-29 11:46:17Z → 12:06:25Z UTC (**1,208 s**)                  | `Content-Security-Policy-Report-Only` with the new policy, without `img-src blob:` | Authenticated UI login, **34 full passes × 33 routes = 1,122 page loads** (dashboard, project view, vendors, frameworks, risks, tasks, incidents, reporting, policies, settings, extensions, files, evals, training, trust center, AI apps/gateway, model inventory, automations, governance, StyleGuide, public/404 paths) | **0 violations**, **0 unique directives/resources**, **0 CSP console errors**                                                                                                                                   |
+| Post-promotion (`enforced-sweep.json`)                              | `Content-Security-Policy` enforced                                 | Same **33 routes** + dark-mode reload                                                                                                                                                                                                                                                                                       | **0 violations**; enforced header on all navigation responses; no Report-Only header; external `/theme-init.js` applied dark mode; injected inline script blocked (`disposition: "enforce"`, `script-src-elem`) |
 
-```
-Clients/test-results/csp-violations.json
-```
+The repository's scheduled canary has `CANARY_BASE_URL` unset in repository variables today, so no production report-only artifacts exist to claim. The promotion above therefore rests on the documented local full-stack review window and enforced sweep, with the live canary upgraded to fail on any violation once its environment secrets are configured.
 
-Schema: `{ generatedAt, baseUrl, pages, policyMode, violationCount,
-violatedDirectives[], violations[] }` where each violation carries
-`source`, `pageUrl`, `violatedDirective`, `blockedUri`, `disposition`,
-`sourceFile`, and `capturedAt`.
+## Ongoing enforcement policy
 
-The spec **never hard-fails** on violations — Report-Only mode means
-violations are evidence, not errors. The artifact is uploaded as a CI
-artifact by the scheduled canary workflow so weekly aggregation always has
-input.
-
-## Weekly aggregation & the enforcement policy
-
-1. **Collect** — every scheduled canary run (staging + prod) produces a
-   `csp-violations.json` artifact.
-2. **Aggregate** — weekly, the set of `violatedDirectives` (e.g.
-   `script-src`, `connect-src`) from all runs is compared against the
-   **baseline** stored in this repo (kept in the tracker table below / a
-   future `docs/security/csp-baseline.json`).
-3. **Policy: fail on any NEW violation directive.**
-   - A violation whose directive is **already in the baseline** → evidence
-     only, tracked as tech-debt toward removing `'unsafe-inline'`.
-   - A violation in a **newly violated directive** (e.g. `img-src` starts
-     tripping) → enforcement decision: block promotion / file a security
-     issue, because the app began loading resources outside the policy.
-4. **Promotion path** (from nginx.conf comments): triage baseline
-   violations → remove `'unsafe-inline'` → rename the header to
-   `Content-Security-Policy` (drop `-Report-Only`) → keep the collector
-   running; from then on, the "new directive" rule upgrades to
-   "fail on any violation".
-
-## Baseline tracker
-
-| Date       | Environment | Violated directives (baseline) | Artifact |
-|------------|-------------|--------------------------------|----------|
-| _pending first scheduled run_ | — | — | `test-results/csp-violations.json` |
+- `csp-capture.spec.ts` asserts nginx targets are never Report-Only and, whenever a CSP header is served (deployed/nginx targets), it is enforced with `script-src` without `'unsafe-inline'` and `collector.violations` is empty. On PR E2E's unheadered Vite dev server, `test-nginx-proxy.sh` asserts the production header and routing contract.
+- Any new resource type (external iframe origin, non-HTTPS API endpoint, new worker URL, third-party script origin) must either be explicitly justified in the directive or proxied through an existing allowed origin. Do not re-add `'unsafe-inline'` to `script-src`.
+- HSTS remains set at the TLS-terminating host proxy/ingress, not in the HTTP-only frontend container.

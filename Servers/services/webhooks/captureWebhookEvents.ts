@@ -12,6 +12,7 @@ import { INSERT_ROWS_CHUNK } from "../../utils/insertRows.utils";
 import logger from "../../utils/logger/fileLogger";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { outermostTransaction } from "../../utils/transaction.utils";
+import { nudgeWebhookDelivery } from "./queue";
 import {
   newWebhookEventId,
   WEBHOOK_RECORD_TYPES,
@@ -73,6 +74,25 @@ const loadPrefixes = async (
   return prefixes;
 };
 
+/** The organizations whose delivery starts when the outermost transaction commits. */
+const nudged = new WeakMap<Transaction, Set<number>>();
+
+/**
+ * Starts the delivery once the change is committed. Call it after the event is
+ * stored: the hook stays when only a savepoint is rolled back, and then finds
+ * nothing to send.
+ */
+const nudgeAfterCommit = (organizationId: number, transaction: Transaction): void => {
+  const outermost = outermostTransaction(transaction);
+  const organizations = nudged.get(outermost) ?? new Set<number>();
+  if (organizations.has(organizationId)) return;
+  // Returns nothing: commit() waits for what a hook returns.
+  outermost.afterCommit(() => {
+    nudgeWebhookDelivery(organizationId);
+  });
+  nudged.set(outermost, organizations.add(organizationId));
+};
+
 /** The last capture queued on each outermost transaction. Never rejects. */
 const captureQueue = new WeakMap<Transaction, Promise<void>>();
 
@@ -110,7 +130,9 @@ const storeIfWanted = async (
   const { prefix, action, organizationId, countRecords } = event;
   const work = async (tx: Transaction) => {
     const wanted = cachedPrefixes(organizationId, tx) ?? (await loadPrefixes(organizationId, tx));
-    if (wanted.has(prefix)) await store(tx);
+    if (!wanted.has(prefix)) return;
+    await store(tx);
+    nudgeAfterCommit(organizationId, tx);
   };
   try {
     if (!transaction) {

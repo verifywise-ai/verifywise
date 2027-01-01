@@ -1,5 +1,5 @@
 // Use case lifecycle strings (#5187) for de, fr and es. English is the key.
-// Spread into ../translations.ts.
+// Run `npm run i18n:build` after a change.
 
 export const de: Record<string, string> = {
   // Use case approval before going live (audit decision 2)

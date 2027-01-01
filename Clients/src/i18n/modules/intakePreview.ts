@@ -1,5 +1,5 @@
 // Intake "Preview as" strings for de, fr and es. English is the key.
-// Spread into ../translations.ts. The role banner is split into text nodes
+// Run `npm run i18n:build` after a change. The role banner is split into text nodes
 // ("Previewing as", the role, "simulation only") so each part translates.
 
 export const de: Record<string, string> = {

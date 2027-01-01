@@ -811,6 +811,7 @@ const Framework = () => {
           frameworkId={FRAMEWORK_IDS.EU_AI_ACT_ORGANIZATION}
           tracker={euAiActOrganizationTracker}
           onTrackerChange={setEuAiActOrganizationTracker}
+          readinessFrameworkType="eu_ai_act_organization"
         />
       );
     }

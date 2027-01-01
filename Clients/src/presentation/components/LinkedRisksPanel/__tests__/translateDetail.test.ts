@@ -10,7 +10,7 @@ import { describe, it, expect } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { translateDetail } from "..";
-import { translations } from "../../../../i18n/translations";
+import { translations } from "../../../../test/i18nDictionaries";
 
 const LANG_KEYS = ["de", "fr", "es"] as const;
 

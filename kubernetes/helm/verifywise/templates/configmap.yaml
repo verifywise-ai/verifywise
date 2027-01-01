@@ -1,4 +1,5 @@
 {{- $syslog := .Values.shadowAiSyslog | default dict -}}
+{{- $externalDb := include "verifywise.externalDatabase" . | fromYaml -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -24,9 +25,16 @@ data:
   FRONTEND_URL: {{ .Values.frontendUrl | quote }}
 
   # Database
+  {{- if $externalDb.host }}
+  DB_HOST: {{ $externalDb.host | quote }}
+  DB_PORT: {{ $externalDb.port | quote }}
+  DB_SSL: {{ ne $externalDb.sslMode "disable" | quote }}
+  DB_SSL_MODE: {{ $externalDb.sslMode | quote }}
+  {{- else }}
   DB_HOST: "postgresdb"
   DB_PORT: "5432"
   DB_SSL: "false"
+  {{- end }}
 
   # Redis
   REDIS_HOST: "redis"

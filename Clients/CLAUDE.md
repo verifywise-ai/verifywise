@@ -1,6 +1,6 @@
 # Clients — Frontend Development Guide
 
-> **Last Updated:** 2026-12-17
+> **Last Updated:** 2026-12-29
 
 ---
 
@@ -101,6 +101,12 @@ Read the relevant file BEFORE implementing changes in that area:
 | Cross-org isolation tests (MSW guard) | `docs/technical/security/tenant-isolation.md` §6.4 |
 
 > All `docs/` paths are relative to the repository root.
+
+---
+
+## Translations
+
+English text is the key. Add the de, fr and es texts to `src/i18n/modules/<area>.ts`, then run `npm run i18n:build` and commit the generated `public/locales/` files; CI fails when they are out of date. Never edit the JSON by hand. A new module must be listed in `src/i18n/routeModules.ts` with the routes that show it, or the app never loads it. Use `t` from `useTranslation` in components and `translateKey` from `i18n/bridge` elsewhere. See `docs/technical/adr-i18n-react-i18next-foundation.md`.
 
 ---
 

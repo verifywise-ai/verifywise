@@ -13,6 +13,10 @@ jest.mock("../../../utils/logger/fileLogger", () => ({
   default: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() },
   logStructured: jest.fn(),
 }));
+const nudge = jest.fn();
+jest.mock("../queue", () => ({
+  nudgeWebhookDelivery: (...args: unknown[]) => nudge(...args),
+}));
 
 import logger from "../../../utils/logger/fileLogger";
 import {
@@ -23,7 +27,10 @@ import {
 } from "../captureWebhookEvents";
 
 const ORG = 7;
-const tx = (parent?: Transaction) => ({ parent }) as unknown as Transaction;
+const tx = (parent?: Transaction) => ({ parent, afterCommit: jest.fn() }) as unknown as Transaction;
+/** What the transaction would run after its commit. */
+const hooksOf = (transaction: Transaction) =>
+  (transaction.afterCommit as jest.Mock).mock.calls.map(([hook]) => hook as () => unknown);
 
 const change = (overrides: Partial<RecordEventInput> = {}): RecordEventInput => ({
   entityType: "vendor",
@@ -57,6 +64,7 @@ const endpointsWith = (...eventTypes: string[]) =>
 beforeEach(() => {
   query.mockReset();
   transactionFn.mockReset();
+  nudge.mockReset();
   (logger.error as jest.Mock).mockReset();
   endpointsWith();
 });
@@ -156,6 +164,45 @@ describe("captureWebhookEvents", () => {
     transactionFn.mockRejectedValue(new Error("no connection"));
     await expect(captureWebhookEvents(change())).resolves.toBeUndefined();
     expect(logger.error).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the nudge after the commit", () => {
+  it("is one per outermost transaction and organization, and nothing to wait for", async () => {
+    endpointsWith("vendor.updated", "approval.requested");
+    const outer = tx();
+    const savepoint = tx(outer);
+    await captureWebhookEvents(change(), outer);
+    await captureWebhookEvents(change(), savepoint);
+    await captureApprovalEvent(approval(), savepoint);
+    await captureWebhookEvents(change({ organizationId: 8 }), savepoint);
+
+    expect(hooksOf(savepoint)).toHaveLength(0);
+    expect(nudge).not.toHaveBeenCalled();
+    expect(hooksOf(outer).map((hook) => hook())).toEqual([undefined, undefined]);
+    expect(nudge.mock.calls).toEqual([[ORG], [8]]);
+  });
+
+  it("follows the commit of the capture's own transaction", async () => {
+    endpointsWith("vendor.updated");
+    const own = tx();
+    transactionFn.mockImplementation((work: (transaction: Transaction) => unknown) => work(own));
+    await captureWebhookEvents(change());
+    expect(hooksOf(own)).toHaveLength(1);
+  });
+
+  it("is left out when no event is wanted or none could be stored", async () => {
+    const outer = tx();
+    await captureWebhookEvents(change(), outer);
+    query.mockImplementation(async (sql: string) => {
+      if (sql.includes("webhook_endpoints")) return [{ event_types: ["vendor.updated"] }];
+      if (sql.includes("INSERT INTO webhook_events")) throw new Error("the insert broke");
+      return [];
+    });
+    const failing = tx();
+    await captureWebhookEvents(change(), failing);
+    expect(hooksOf(outer)).toHaveLength(0);
+    expect(hooksOf(failing)).toHaveLength(0);
   });
 });
 

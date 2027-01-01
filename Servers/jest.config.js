@@ -27,10 +27,11 @@ module.exports = {
     // css-what >= 8.1.0 (security override for ReDoS / selector injection) is
     // ESM-only and is required synchronously by CJS css-select@5 (via mjml ->
     // juice -> cheerio -> cheerio-select), so Jest must transform it too.
+    // otplib v13 loads ESM-only @scure/base / @noble/hashes through its plugins.
     "node_modules[\\\\/].+\\.js$": ["ts-jest", tsJestOptions],
   },
   transformIgnorePatterns: [
-    "/node_modules/(?!(ai|@ai-sdk|@workflow|@standard-schema|sanitize-html|htmlparser2|domhandler|domutils|dom-serializer|entities|domelementtype|zod|openid-client|oauth4webapi|jose|oidc-provider|parse5|css-what)/)",
+    "/node_modules/(?!(ai|@ai-sdk|@workflow|@standard-schema|sanitize-html|htmlparser2|domhandler|domutils|dom-serializer|entities|domelementtype|zod|openid-client|oauth4webapi|jose|oidc-provider|parse5|css-what|otplib|@otplib|@scure|@noble)/)",
   ],
   modulePathIgnorePatterns: ["<rootDir>/dist/"],
   testPathIgnorePatterns: ["/helpers/"],

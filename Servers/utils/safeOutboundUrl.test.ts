@@ -210,6 +210,51 @@ describe("assertSafeOutboundUrl", () => {
   });
 });
 
+describe("assertSafeOutboundUrl options", () => {
+  it("keepTrailingSlash keeps path, query and hash as typed", () => {
+    for (const url of [
+      "https://hooks.example.com/in/",
+      "https://hooks.example.com/in//",
+      "https://hooks.example.com/in",
+      "https://hooks.example.com/in/?next=/a/",
+      "https://hooks.example.com/in/#/x/",
+    ]) {
+      expect(assertSafeOutboundUrl(url, { keepTrailingSlash: true })).toBe(url);
+    }
+    // Without the option the same address loses its slashes.
+    expect(assertSafeOutboundUrl("https://hooks.example.com/in/", {})).toBe(
+      "https://hooks.example.com/in",
+    );
+    expect(assertSafeOutboundUrl("https://hooks.example.com/in/?next=/a/")).toBe(
+      "https://hooks.example.com/in?next=/a",
+    );
+  });
+
+  it("httpsOnly refuses http", () => {
+    expect(assertSafeOutboundUrl("https://hooks.example.com/in", { httpsOnly: true })).toBe(
+      "https://hooks.example.com/in",
+    );
+    expect(() => assertSafeOutboundUrl("http://hooks.example.com", { httpsOnly: true })).toThrow(
+      new UnsafeOutboundUrlError("URL must use https", "invalid-url"),
+    );
+    expect(assertSafeOutboundUrl("http://hooks.example.com")).toBe("http://hooks.example.com");
+  });
+
+  it("httpsOnly allows http to loopback only, and only with OUTBOUND_ALLOW_LOOPBACK", () => {
+    const loopback = ["http://127.0.0.1:3000", "http://localhost:3000", "http://[::1]:3000"];
+    for (const url of loopback) {
+      expect(() => assertSafeOutboundUrl(url, { httpsOnly: true })).toThrow("URL must use https");
+    }
+    process.env.OUTBOUND_ALLOW_LOOPBACK = "true";
+    for (const url of loopback) {
+      expect(assertSafeOutboundUrl(url, { httpsOnly: true })).toBe(url);
+    }
+    for (const url of ["http://10.0.0.5", "http://hooks.example.com"]) {
+      expect(() => assertSafeOutboundUrl(url, { httpsOnly: true })).toThrow("URL must use https");
+    }
+  });
+});
+
 describe("UnsafeOutboundUrlError code", () => {
   const codeOf = (url: string) => {
     try {
@@ -387,6 +432,25 @@ describe("safeFetch", () => {
         expect(hits).toBe(1);
       },
     );
+  });
+
+  it("applies the options to the address it requests", async () => {
+    process.env.OUTBOUND_ALLOW_LOOPBACK = "true";
+    const paths: Array<string | undefined> = [];
+    await withServer(
+      (req, res) => {
+        paths.push(req.url);
+        res.end();
+      },
+      async (port) => {
+        await safeFetch(`http://127.0.0.1:${port}/in/`);
+        await safeFetch(`http://127.0.0.1:${port}/in/`, {}, { keepTrailingSlash: true });
+      },
+    );
+    expect(paths).toEqual(["/in", "/in/"]);
+    await expect(
+      safeFetch("http://hooks.example.com", {}, { httpsOnly: true }),
+    ).rejects.toMatchObject({ code: "invalid-url" });
   });
 
   it("refuses an IP literal before any request is made", async () => {

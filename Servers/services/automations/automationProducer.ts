@@ -830,6 +830,24 @@ export async function scheduleCopilotUsageRetention() {
   );
 }
 
+export async function scheduleWebhookRetention() {
+  logger.info("Adding webhook retention job to the queue...");
+  // Daily at 4:45 AM, after the other prunes. Deletes webhook events older than 30 days, with
+  // their deliveries and attempts (actions/webhookRetention.ts). Idempotent by scheduler id.
+  await automationQueue.upsertJobScheduler(
+    "webhook_retention",
+    { pattern: "45 4 * * *" },
+    {
+      name: "webhook_retention",
+      data: { type: "webhook_retention" },
+      opts: {
+        removeOnComplete: true,
+        removeOnFail: FAILED_JOB_RETENTION,
+      },
+    },
+  );
+}
+
 export async function scheduleFileExpirySweep() {
   logger.info("Adding file expiry sweep job to the queue...");
   // Daily at 4:30 AM (2/3/4 AM slots are taken by other jobs — kept distinct).

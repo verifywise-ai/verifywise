@@ -2,10 +2,11 @@ import type {
   ReportData,
   ReportGenerationRequest,
 } from "../../../domain.layer/interfaces/i.reportGeneration";
+import { EU_AI_ACT_ORGANIZATION_FRAMEWORK_ID } from "../../../structures/EU-AI-Act-Organization/euAiActOrganization";
 import {
+  FRAMEWORK_NAMES,
   getControlScoresQuery,
   getFrameworkScoreByTypeQuery,
-  getWeakestControlsQuery,
 } from "../../../utils/readiness.utils";
 import { getEvidenceGapsQuery } from "../../../utils/evidenceAi.utils";
 import {
@@ -26,20 +27,13 @@ import {
   type FactsSnapshot,
 } from "./facts";
 
-/**
- * frameworks.id -> readiness framework_type.
- *
- * Deliberately local, not imported from readiness.utils: an equivalent const
- * lives there only in uncommitted working-tree changes, so importing it would
- * make this file fail to compile on a clean checkout. Values match the
- * committed frameworks seed (20260226234301-public-schema-tables.js:208-211):
- * 1 EU AI Act, 2 ISO 42001, 3 ISO 27001, 4 NIST AI RMF.
- */
+/** readiness framework_type -> frameworks.id, for the frameworks reports know. */
 const READINESS_FRAMEWORK_IDS: Record<string, number> = {
   eu_ai_act: 1,
   iso_42001: 2,
   iso_27001: 3,
   nist_ai_rmf: 4,
+  eu_ai_act_organization: EU_AI_ACT_ORGANIZATION_FRAMEWORK_ID,
 };
 
 /**
@@ -80,71 +74,59 @@ export function resolveBlocks(request: ReportGenerationRequest): AiBlocks {
   return { ...LEGACY_BLOCKS };
 }
 
+/** One framework's stored public readiness scores. */
 export interface ReadinessInput {
+  /** Name the analyzer uses for the framework. */
+  framework: string;
+  /** Weakest control first. */
   controlScores: any[];
-  weakestControls: any[];
   frameworkScore: any | null;
-  stale: boolean;
+  /** The lookup failed, so nothing is known about this framework's scores. */
+  failed: boolean;
 }
 
-const EMPTY_READINESS: ReadinessInput = {
-  controlScores: [],
-  weakestControls: [],
-  frameworkScore: null,
-  stale: true,
-};
-
-// HEAD's getWeakestControlsQuery takes 5 params and cannot filter by framework
-// (the 6th frameworkType param exists only in uncommitted work). Its SELECT
-// does return framework_type per row, so we over-fetch and narrow here.
-// Over-fetch rather than requesting 10: the query returns the weakest across
-// ALL frameworks, so taking 10 and then filtering could leave two or three
-// rows and read as "almost no weak controls" for this framework.
-const WEAKEST_LIMIT = 10;
-const WEAKEST_FETCH = 100;
-
 /**
- * Read STORED readiness scores for the complianceGap analyzer.
+ * Read STORED readiness scores for the complianceGap analyzer, one entry per
+ * scored framework in the report. A project can hold several (the
+ * organizational project has ISO 42001 and EU AI Act (organization)), so taking
+ * only its first would leave the others out of the report. A framework without
+ * scores keeps its entry, so the analyzer can say that it has none.
  *
- * Deliberately returns nothing when projectId is falsy. Every readiness query
- * falls back to `AND project_id IS NULL` when projectId is null, and no stored
- * row ever has a null project_id — so a project-less call returns [] while
- * looking like a successful lookup. Better to hand the analyzer an explicit
- * "not project-scoped" signal than a silent empty set it would read as "no gaps".
+ * Deliberately returns nothing when projectId is falsy: a project-less read
+ * would return the organization-wide calculation, which is not about any one
+ * project in the report.
  */
 export async function collectReadinessInput(
   projectId: number | undefined,
-  frameworkId: number | undefined,
+  frameworkIds: Array<number | undefined>,
   organizationId: number,
-  userId: number | null,
-): Promise<ReadinessInput> {
-  if (!projectId) return { ...EMPTY_READINESS };
+): Promise<ReadinessInput[]> {
+  if (!projectId) return [];
 
-  const frameworkType = Object.keys(READINESS_FRAMEWORK_IDS).find(
-    (k) => READINESS_FRAMEWORK_IDS[k] === frameworkId,
+  const frameworkTypes = Object.keys(FRAMEWORK_NAMES).filter((type) =>
+    frameworkIds.includes(READINESS_FRAMEWORK_IDS[type]),
   );
-  if (!frameworkType) return { ...EMPTY_READINESS };
-
-  try {
-    const [controlScores, weakestAll, frameworkScore] = await Promise.all([
-      getControlScoresQuery(frameworkType, organizationId, projectId, userId),
-      getWeakestControlsQuery(organizationId, WEAKEST_FETCH, projectId, userId),
-      getFrameworkScoreByTypeQuery(frameworkType, organizationId, projectId, userId),
-    ]);
-    return {
-      controlScores: controlScores ?? [],
-      weakestControls: (weakestAll ?? [])
-        .filter((r: any) => r.framework_type === frameworkType)
-        .slice(0, WEAKEST_LIMIT),
-      frameworkScore: frameworkScore ?? null,
-      // Nothing recalculates readiness at report time, so stored rows may
-      // predate the data in this report. Always flag it.
-      stale: true,
-    };
-  } catch (error) {
-    logger.warn("Report analyzers: readiness lookup failed, degrading to empty", error);
-    return { ...EMPTY_READINESS };
-  }
+  return Promise.all(
+    frameworkTypes.map(async (frameworkType) => {
+      const framework = FRAMEWORK_NAMES[frameworkType];
+      try {
+        // No viewer (null): a report is shared, so it carries public scores only.
+        const [controlScores, frameworkScore] = await Promise.all([
+          getControlScoresQuery(frameworkType, organizationId, projectId, null),
+          getFrameworkScoreByTypeQuery(frameworkType, organizationId, projectId, null),
+        ]);
+        return {
+          framework,
+          controlScores: controlScores ?? [],
+          frameworkScore: frameworkScore ?? null,
+          failed: false,
+        };
+      } catch (error) {
+        logger.warn(`Report analyzers: readiness lookup failed for ${frameworkType}`, error);
+        return { framework, controlScores: [], frameworkScore: null, failed: true };
+      }
+    }),
+  );
 }
 
 /** Frameworks getEvidenceGapsQuery actually covers (evidenceAi.utils.ts:161). */

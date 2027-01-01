@@ -17,7 +17,7 @@ describe("validateIncidentDescription", () => {
   it("mirrors the backend limits and uses the translated message keys", () => {
     expect(INCIDENT_DESCRIPTION_MIN_LENGTH).toBe(5);
     expect(INCIDENT_DESCRIPTION_MAX_LENGTH).toBe(32767);
-    // Must match the translations.ts keys exactly.
+    // Must match the i18n/modules keys exactly.
     expect(INCIDENT_DESCRIPTION_REQUIRED_MESSAGE).toBe("Description is required.");
     expect(INCIDENT_DESCRIPTION_TOO_SHORT_MESSAGE).toBe(
       "Description must be at least 5 characters.",

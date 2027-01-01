@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from urllib.parse import quote
 from pydantic_settings import BaseSettings
 import dotenv
 
@@ -17,6 +18,8 @@ class Settings(BaseSettings):
 
     @property
     def sqlalchemy_database_url(self):
-        return f"postgresql+asyncpg://{self.db_user}:{self.db_password}@{self.db_host}:{self.db_port}/{self.db_name}"
+        # Quoted: a password may hold characters that mean something in a URL.
+        user, password = quote(self.db_user, safe=""), quote(self.db_password, safe="")
+        return f"postgresql+asyncpg://{user}:{password}@{self.db_host}:{self.db_port}/{self.db_name}"
 
 settings = Settings() # type: ignore
