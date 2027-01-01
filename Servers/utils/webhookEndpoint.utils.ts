@@ -131,7 +131,9 @@ export const insertWebhookEndpoint = async (
 
 /**
  * Saves an edit of an endpoint the caller has locked. `headerValue` undefined
- * keeps the stored value. `turnedBackOn` forgets why it was off.
+ * keeps the stored value. `turnedBackOn` forgets why it was off, and the last
+ * attempt with it: without its error it would look like a success. The end of a
+ * pause starts the failure clock anew, as nothing could succeed meanwhile.
  */
 export const updateWebhookEndpoint = async (
   organizationId: number,
@@ -149,7 +151,9 @@ export const updateWebhookEndpoint = async (
             header_name = :headerName,
             header_value = CASE WHEN :keepHeaderValue THEN header_value ELSE :headerValue END,
             disabled_reason = CASE WHEN :turnedBackOn THEN NULL ELSE disabled_reason END,
-            failing_since = CASE WHEN :turnedBackOn THEN NULL ELSE failing_since END,
+            failing_since = CASE WHEN :turnedBackOn OR (status = 'paused' AND :status = 'enabled')
+                                 THEN NULL ELSE failing_since END,
+            last_attempt_at = CASE WHEN :turnedBackOn THEN NULL ELSE last_attempt_at END,
             last_error_reason = CASE WHEN :turnedBackOn THEN NULL ELSE last_error_reason END,
             updated_at = now()
       WHERE organization_id = :organizationId AND id = :endpointId

@@ -197,17 +197,41 @@ Every route is under `/api/v1/webhook-endpoints` and needs the permission `webho
 | `POST /:id/deliveries/:deliveryId/resend` | Sends a delivery again |
 | `POST /:id/deliveries/resend-failed` | Sends again what failed in the last `days` days (1 to 30) |
 
-A refusal has `{ message, code }` in `data`. The message is translated and the code is stable. Both are listed in `WEBHOOK_API_ERRORS`.
+A 400, 404 or 409 has `{ message, code }` in `data`. The message is translated and the code is stable. Both are listed in `WEBHOOK_API_ERRORS`. For 403, 429, 500 and 503, `data` is the message itself, a plain string.
+
+`address_refused` also has a `reason`:
+
+| Reason | The address |
+|--------|-------------|
+| `invalid-url` | can't be read as a URL, or has more than 2048 characters |
+| `credentials` | holds a user name or password |
+| `blocked-address` | is one that must not be called, such as loopback or cloud metadata |
+
+`last_attempt_at` and `last_error_reason` of an endpoint are of its latest attempt, tests left out. With a `last_attempt_at`, no `last_error_reason` means that it succeeded. Without one, there was no attempt yet, or none since the endpoint was turned back on.
+
+`last_error_reason` of an endpoint or a delivery and `error_reason` of an attempt have these values. A resent delivery shows the result from before until its first new attempt is over.
+
+| Reason | What happened |
+|--------|---------------|
+| `timeout` | No answer within 15 seconds |
+| `connection` | The connection failed or was closed |
+| `dns` | The name could not be resolved |
+| `tls` | The certificate or the TLS connection was refused |
+| `redirect` | The answer was a redirect |
+| `blocked_address` | The name resolves to an address that must not be called. Spelled with an underscore here |
+| `http_status` | Any other answer that is not 2xx. The status code is stored too |
+| `secret_unreadable` | The secret or the header value could not be decrypted, and nothing was sent |
 
 The secret is in the answers to `POST /` and `POST /:id/secret` and nowhere else. The value of the extra header is never returned. Changing the address requires that value again, so that it is not sent to an address it was not entered for. Changes of an endpoint are recorded in the audit ledger, with the host of the address only. Tests and resends are not: the delivery log shows them as `manual` attempts.
 
 ### Turning an endpoint on or pausing it
 
-Who gets an event is decided at fan-out. So before the status changes, the events stored so far are handed out under the old status: **hand out, then turn on**. An endpoint then does not get the events of the time it was off.
+Who gets an event is decided at fan-out. So before the status changes, the events stored so far are handed out under the old status: **hand out, then turn on**. An endpoint then does not get the events of the time it was off. The same happens before an endpoint that is on gets other event types, so these apply to new events only.
 
-- If handing out fails, the endpoint is not turned on and the request answers 500. It can be tried again. Pausing goes ahead even then, as an Admin must always be able to stop an endpoint. The error is logged.
-- Nothing is locked between the two steps. An event that a worker is handing out at that moment, or whose own transaction began before the change and ends after it, can go by the new status.
-- Pausing keeps the deliveries that wait, and turning the endpoint on sends them. Changing the status of an endpoint that was turned off (`disabled`) cancels deliveries that still wait, and resets its failure times.
+- If handing out fails, the endpoint is not turned on and the request answers 500. It can be tried again. Pausing goes ahead even then, as an Admin must always be able to stop an endpoint, and so does a change of event types. The error is logged.
+- Nothing is locked between the two steps. An event that a worker is handing out at that moment, or whose own transaction began before the change and ends after it, can go by the new status or event types.
+- Pausing keeps the deliveries that wait, and turning the endpoint on sends them. It also clears `failing_since`, so the 5 days start with the next failure.
+- Changing the status of an endpoint that was turned off (`disabled`) cancels deliveries that still wait, and clears `failing_since`, `last_attempt_at` and `last_error_reason`.
 
 ### Tests
 
@@ -229,7 +253,7 @@ A resend starts the same delivery over, with the same event id and body, so a re
 
 Resends and results both lock the endpoint first. A result is therefore saved either before the resend, which then starts the delivery over, or after it was refused with `still_waiting`.
 
-An organization can send 10 tests and 30 resends a minute. Both resend routes count together. Above that the answer is 429.
+An organization can send 10 tests and 30 resends a minute. Both resend routes count together. Above that the answer is 429, and 503 if the limit can't be checked.
 
 ## Cleanup
 

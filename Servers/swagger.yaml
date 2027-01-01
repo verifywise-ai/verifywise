@@ -34163,13 +34163,13 @@ paths:
                 type: object
                 properties:
                   message: {type: string, example: OK}
-                  data: {type: array, items: {type: object, properties: {id: {type: integer}, name: {type: string}, url: {type: string}, event_types: {type: array, items: {type: string}}, status: {type: string, enum: [enabled, paused, disabled], description: 'disabled: turned off after failures, or because the receiver answered 410'}, disabled_reason: {type: string, nullable: true, enum: [failing, gone, null]}, header_name: {type: string, nullable: true}, has_header_value: {type: boolean}, previous_secret_expires_at: {type: string, format: date-time, nullable: true, description: 'Until then requests are signed with the old secret too'}, failing_since: {type: string, format: date-time, nullable: true}, last_attempt_at: {type: string, format: date-time, nullable: true}, last_error_reason: {type: string, nullable: true}, created_by: {type: integer, nullable: true}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}}
+                  data: {type: array, items: {type: object, properties: {id: {type: integer}, name: {type: string}, url: {type: string}, event_types: {type: array, items: {type: string}}, status: {type: string, enum: [enabled, paused, disabled], description: 'disabled: turned off after failures, or because the receiver answered 410'}, disabled_reason: {type: string, nullable: true, enum: [failing, gone, null]}, header_name: {type: string, nullable: true}, has_header_value: {type: boolean}, previous_secret_expires_at: {type: string, format: date-time, nullable: true, description: 'Until then requests are signed with the old secret too'}, failing_since: {type: string, format: date-time, nullable: true}, last_attempt_at: {type: string, format: date-time, nullable: true, description: 'Without last_error_reason, this attempt succeeded. Null after the endpoint was turned off and on again'}, last_error_reason: {type: string, nullable: true, enum: [timeout, connection, dns, tls, redirect, blocked_address, http_status, secret_unreadable, null]}, created_by: {type: integer, nullable: true}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}}
         '401':
           description: Unauthorized
         '403':
-          description: 'Forbidden - the role does not hold webhooks.admin'
+          description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '500':
-          description: 'Internal server error'
+          description: 'Internal server error. data is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: listWebhookEndpoints
@@ -34215,15 +34215,15 @@ paths:
                 type: object
                 properties:
                   message: {type: string, example: Created}
-                  data: {type: object, properties: {endpoint: {type: object, properties: {id: {type: integer}, name: {type: string}, url: {type: string}, event_types: {type: array, items: {type: string}}, status: {type: string, enum: [enabled, paused, disabled], description: 'disabled: turned off after failures, or because the receiver answered 410'}, disabled_reason: {type: string, nullable: true, enum: [failing, gone, null]}, header_name: {type: string, nullable: true}, has_header_value: {type: boolean}, previous_secret_expires_at: {type: string, format: date-time, nullable: true, description: 'Until then requests are signed with the old secret too'}, failing_since: {type: string, format: date-time, nullable: true}, last_attempt_at: {type: string, format: date-time, nullable: true}, last_error_reason: {type: string, nullable: true}, created_by: {type: integer, nullable: true}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}, secret: {type: string}}}
+                  data: {type: object, properties: {endpoint: {type: object, properties: {id: {type: integer}, name: {type: string}, url: {type: string}, event_types: {type: array, items: {type: string}}, status: {type: string, enum: [enabled, paused, disabled], description: 'disabled: turned off after failures, or because the receiver answered 410'}, disabled_reason: {type: string, nullable: true, enum: [failing, gone, null]}, header_name: {type: string, nullable: true}, has_header_value: {type: boolean}, previous_secret_expires_at: {type: string, format: date-time, nullable: true, description: 'Until then requests are signed with the old secret too'}, failing_since: {type: string, format: date-time, nullable: true}, last_attempt_at: {type: string, format: date-time, nullable: true, description: 'Without last_error_reason, this attempt succeeded. Null after the endpoint was turned off and on again'}, last_error_reason: {type: string, nullable: true, enum: [timeout, connection, dns, tls, redirect, blocked_address, http_status, secret_unreadable, null]}, created_by: {type: integer, nullable: true}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}, secret: {type: string}}}
         '400':
-          description: 'data is { message, code } with code invalid_request, invalid_name, not_https, address_refused, no_events, header_name_refused, header_value_refused or too_many_webhooks. address_refused also has a reason'
+          description: 'data is { message, code } with code invalid_request, invalid_name, not_https, address_refused, no_events, header_name_refused, header_value_refused or too_many_webhooks. address_refused also has a reason: invalid-url, credentials or blocked-address'
         '401':
           description: Unauthorized
         '403':
-          description: 'Forbidden - the role does not hold webhooks.admin'
+          description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '500':
-          description: 'Internal server error'
+          description: 'Internal server error. data is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: createWebhookEndpoint
@@ -34247,9 +34247,9 @@ paths:
         '401':
           description: Unauthorized
         '403':
-          description: 'Forbidden - the role does not hold webhooks.admin'
+          description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '500':
-          description: 'Internal server error'
+          description: 'Internal server error. data is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: listWebhookEventTypes
@@ -34277,15 +34277,15 @@ paths:
                 type: object
                 properties:
                   message: {type: string, example: OK}
-                  data: {type: object, properties: {id: {type: integer}, name: {type: string}, url: {type: string}, event_types: {type: array, items: {type: string}}, status: {type: string, enum: [enabled, paused, disabled], description: 'disabled: turned off after failures, or because the receiver answered 410'}, disabled_reason: {type: string, nullable: true, enum: [failing, gone, null]}, header_name: {type: string, nullable: true}, has_header_value: {type: boolean}, previous_secret_expires_at: {type: string, format: date-time, nullable: true, description: 'Until then requests are signed with the old secret too'}, failing_since: {type: string, format: date-time, nullable: true}, last_attempt_at: {type: string, format: date-time, nullable: true}, last_error_reason: {type: string, nullable: true}, created_by: {type: integer, nullable: true}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}
+                  data: {type: object, properties: {id: {type: integer}, name: {type: string}, url: {type: string}, event_types: {type: array, items: {type: string}}, status: {type: string, enum: [enabled, paused, disabled], description: 'disabled: turned off after failures, or because the receiver answered 410'}, disabled_reason: {type: string, nullable: true, enum: [failing, gone, null]}, header_name: {type: string, nullable: true}, has_header_value: {type: boolean}, previous_secret_expires_at: {type: string, format: date-time, nullable: true, description: 'Until then requests are signed with the old secret too'}, failing_since: {type: string, format: date-time, nullable: true}, last_attempt_at: {type: string, format: date-time, nullable: true, description: 'Without last_error_reason, this attempt succeeded. Null after the endpoint was turned off and on again'}, last_error_reason: {type: string, nullable: true, enum: [timeout, connection, dns, tls, redirect, blocked_address, http_status, secret_unreadable, null]}, created_by: {type: integer, nullable: true}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}
         '401':
           description: Unauthorized
         '403':
-          description: 'Forbidden - the role does not hold webhooks.admin'
+          description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '404':
           description: 'data is { message, code } with code not_found'
         '500':
-          description: 'Internal server error'
+          description: 'Internal server error. data is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: getWebhookEndpoint
@@ -34294,7 +34294,7 @@ paths:
           bearerAuth: []
     patch:
       summary: 'Change a webhook endpoint'
-      description: 'Needs the webhooks.admin permission. Only the fields that are sent change. Before status changes, the events stored so far are handed out under the old one. If that fails, the endpoint is not turned on and the answer is 500.'
+      description: 'Needs the webhooks.admin permission. Only the fields that are sent change. Before status or event_types change, the events stored so far are handed out under the old ones. If that fails, the endpoint is not turned on and the answer is 500; other changes are still made.'
       parameters:
         -
           name: id
@@ -34339,17 +34339,17 @@ paths:
                 type: object
                 properties:
                   message: {type: string, example: OK}
-                  data: {type: object, properties: {id: {type: integer}, name: {type: string}, url: {type: string}, event_types: {type: array, items: {type: string}}, status: {type: string, enum: [enabled, paused, disabled], description: 'disabled: turned off after failures, or because the receiver answered 410'}, disabled_reason: {type: string, nullable: true, enum: [failing, gone, null]}, header_name: {type: string, nullable: true}, has_header_value: {type: boolean}, previous_secret_expires_at: {type: string, format: date-time, nullable: true, description: 'Until then requests are signed with the old secret too'}, failing_since: {type: string, format: date-time, nullable: true}, last_attempt_at: {type: string, format: date-time, nullable: true}, last_error_reason: {type: string, nullable: true}, created_by: {type: integer, nullable: true}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}
+                  data: {type: object, properties: {id: {type: integer}, name: {type: string}, url: {type: string}, event_types: {type: array, items: {type: string}}, status: {type: string, enum: [enabled, paused, disabled], description: 'disabled: turned off after failures, or because the receiver answered 410'}, disabled_reason: {type: string, nullable: true, enum: [failing, gone, null]}, header_name: {type: string, nullable: true}, has_header_value: {type: boolean}, previous_secret_expires_at: {type: string, format: date-time, nullable: true, description: 'Until then requests are signed with the old secret too'}, failing_since: {type: string, format: date-time, nullable: true}, last_attempt_at: {type: string, format: date-time, nullable: true, description: 'Without last_error_reason, this attempt succeeded. Null after the endpoint was turned off and on again'}, last_error_reason: {type: string, nullable: true, enum: [timeout, connection, dns, tls, redirect, blocked_address, http_status, secret_unreadable, null]}, created_by: {type: integer, nullable: true}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}
         '400':
-          description: 'data is { message, code } with code invalid_request, invalid_name, not_https, address_refused, no_events, header_name_refused, header_value_refused or header_value_needed. address_refused also has a reason'
+          description: 'data is { message, code } with code invalid_request, invalid_name, not_https, address_refused, no_events, header_name_refused, header_value_refused or header_value_needed. address_refused also has a reason: invalid-url, credentials or blocked-address'
         '401':
           description: Unauthorized
         '403':
-          description: 'Forbidden - the role does not hold webhooks.admin'
+          description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '404':
           description: 'data is { message, code } with code not_found'
         '500':
-          description: 'Internal server error'
+          description: 'Internal server error. data is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: updateWebhookEndpoint
@@ -34376,15 +34376,15 @@ paths:
                 type: object
                 properties:
                   message: {type: string, example: OK}
-                  data: {type: object, properties: {id: {type: integer}, name: {type: string}, url: {type: string}, event_types: {type: array, items: {type: string}}, status: {type: string, enum: [enabled, paused, disabled], description: 'disabled: turned off after failures, or because the receiver answered 410'}, disabled_reason: {type: string, nullable: true, enum: [failing, gone, null]}, header_name: {type: string, nullable: true}, has_header_value: {type: boolean}, previous_secret_expires_at: {type: string, format: date-time, nullable: true, description: 'Until then requests are signed with the old secret too'}, failing_since: {type: string, format: date-time, nullable: true}, last_attempt_at: {type: string, format: date-time, nullable: true}, last_error_reason: {type: string, nullable: true}, created_by: {type: integer, nullable: true}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}
+                  data: {type: object, properties: {id: {type: integer}, name: {type: string}, url: {type: string}, event_types: {type: array, items: {type: string}}, status: {type: string, enum: [enabled, paused, disabled], description: 'disabled: turned off after failures, or because the receiver answered 410'}, disabled_reason: {type: string, nullable: true, enum: [failing, gone, null]}, header_name: {type: string, nullable: true}, has_header_value: {type: boolean}, previous_secret_expires_at: {type: string, format: date-time, nullable: true, description: 'Until then requests are signed with the old secret too'}, failing_since: {type: string, format: date-time, nullable: true}, last_attempt_at: {type: string, format: date-time, nullable: true, description: 'Without last_error_reason, this attempt succeeded. Null after the endpoint was turned off and on again'}, last_error_reason: {type: string, nullable: true, enum: [timeout, connection, dns, tls, redirect, blocked_address, http_status, secret_unreadable, null]}, created_by: {type: integer, nullable: true}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}
         '401':
           description: Unauthorized
         '403':
-          description: 'Forbidden - the role does not hold webhooks.admin'
+          description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '404':
           description: 'data is { message, code } with code not_found'
         '500':
-          description: 'Internal server error'
+          description: 'Internal server error. data is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: deleteWebhookEndpoint
@@ -34412,15 +34412,15 @@ paths:
                 type: object
                 properties:
                   message: {type: string, example: OK}
-                  data: {type: object, properties: {endpoint: {type: object, properties: {id: {type: integer}, name: {type: string}, url: {type: string}, event_types: {type: array, items: {type: string}}, status: {type: string, enum: [enabled, paused, disabled], description: 'disabled: turned off after failures, or because the receiver answered 410'}, disabled_reason: {type: string, nullable: true, enum: [failing, gone, null]}, header_name: {type: string, nullable: true}, has_header_value: {type: boolean}, previous_secret_expires_at: {type: string, format: date-time, nullable: true, description: 'Until then requests are signed with the old secret too'}, failing_since: {type: string, format: date-time, nullable: true}, last_attempt_at: {type: string, format: date-time, nullable: true}, last_error_reason: {type: string, nullable: true}, created_by: {type: integer, nullable: true}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}, secret: {type: string}}}
+                  data: {type: object, properties: {endpoint: {type: object, properties: {id: {type: integer}, name: {type: string}, url: {type: string}, event_types: {type: array, items: {type: string}}, status: {type: string, enum: [enabled, paused, disabled], description: 'disabled: turned off after failures, or because the receiver answered 410'}, disabled_reason: {type: string, nullable: true, enum: [failing, gone, null]}, header_name: {type: string, nullable: true}, has_header_value: {type: boolean}, previous_secret_expires_at: {type: string, format: date-time, nullable: true, description: 'Until then requests are signed with the old secret too'}, failing_since: {type: string, format: date-time, nullable: true}, last_attempt_at: {type: string, format: date-time, nullable: true, description: 'Without last_error_reason, this attempt succeeded. Null after the endpoint was turned off and on again'}, last_error_reason: {type: string, nullable: true, enum: [timeout, connection, dns, tls, redirect, blocked_address, http_status, secret_unreadable, null]}, created_by: {type: integer, nullable: true}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}, secret: {type: string}}}
         '401':
           description: Unauthorized
         '403':
-          description: 'Forbidden - the role does not hold webhooks.admin'
+          description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '404':
           description: 'data is { message, code } with code not_found'
         '500':
-          description: 'Internal server error'
+          description: 'Internal server error. data is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: replaceWebhookSecret
@@ -34448,15 +34448,15 @@ paths:
                 type: object
                 properties:
                   message: {type: string, example: OK}
-                  data: {type: object, properties: {id: {type: integer}, name: {type: string}, url: {type: string}, event_types: {type: array, items: {type: string}}, status: {type: string, enum: [enabled, paused, disabled], description: 'disabled: turned off after failures, or because the receiver answered 410'}, disabled_reason: {type: string, nullable: true, enum: [failing, gone, null]}, header_name: {type: string, nullable: true}, has_header_value: {type: boolean}, previous_secret_expires_at: {type: string, format: date-time, nullable: true, description: 'Until then requests are signed with the old secret too'}, failing_since: {type: string, format: date-time, nullable: true}, last_attempt_at: {type: string, format: date-time, nullable: true}, last_error_reason: {type: string, nullable: true}, created_by: {type: integer, nullable: true}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}
+                  data: {type: object, properties: {id: {type: integer}, name: {type: string}, url: {type: string}, event_types: {type: array, items: {type: string}}, status: {type: string, enum: [enabled, paused, disabled], description: 'disabled: turned off after failures, or because the receiver answered 410'}, disabled_reason: {type: string, nullable: true, enum: [failing, gone, null]}, header_name: {type: string, nullable: true}, has_header_value: {type: boolean}, previous_secret_expires_at: {type: string, format: date-time, nullable: true, description: 'Until then requests are signed with the old secret too'}, failing_since: {type: string, format: date-time, nullable: true}, last_attempt_at: {type: string, format: date-time, nullable: true, description: 'Without last_error_reason, this attempt succeeded. Null after the endpoint was turned off and on again'}, last_error_reason: {type: string, nullable: true, enum: [timeout, connection, dns, tls, redirect, blocked_address, http_status, secret_unreadable, null]}, created_by: {type: integer, nullable: true}, created_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}}}
         '401':
           description: Unauthorized
         '403':
-          description: 'Forbidden - the role does not hold webhooks.admin'
+          description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '404':
           description: 'data is { message, code } with code not_found'
         '500':
-          description: 'Internal server error'
+          description: 'Internal server error. data is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: stopPreviousWebhookSecret
@@ -34488,15 +34488,15 @@ paths:
         '401':
           description: Unauthorized
         '403':
-          description: 'Forbidden - the role does not hold webhooks.admin'
+          description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '404':
           description: 'data is { message, code } with code not_found'
         '429':
-          description: 'Too many tests'
+          description: 'Too many tests. data is the message, a plain string'
         '500':
-          description: 'Internal server error'
+          description: 'Internal server error. data is the message, a plain string'
         '503':
-          description: 'The limit can not be checked right now'
+          description: 'The limit can not be checked right now. data is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: sendWebhookTest
@@ -34555,17 +34555,17 @@ paths:
                 type: object
                 properties:
                   message: {type: string, example: OK}
-                  data: {type: object, properties: {deliveries: {type: array, items: {type: object, properties: {id: {type: integer}, event_id: {type: string, description: 'Sent as webhook-id'}, event_type: {type: string}, status: {type: string, enum: [pending, succeeded, failed, cancelled]}, attempt_count: {type: integer}, max_attempts: {type: integer}, next_attempt_at: {type: string, format: date-time, nullable: true}, created_at: {type: string, format: date-time}, finished_at: {type: string, format: date-time, nullable: true}, last_status_code: {type: integer, nullable: true, description: 'Of the latest attempt'}, last_error_reason: {type: string, nullable: true, description: 'Of the latest attempt'}}}}, total: {type: integer}}}
+                  data: {type: object, properties: {deliveries: {type: array, items: {type: object, properties: {id: {type: integer}, event_id: {type: string, description: 'Sent as webhook-id'}, event_type: {type: string}, status: {type: string, enum: [pending, succeeded, failed, cancelled]}, attempt_count: {type: integer}, max_attempts: {type: integer}, next_attempt_at: {type: string, format: date-time, nullable: true}, created_at: {type: string, format: date-time}, finished_at: {type: string, format: date-time, nullable: true}, last_status_code: {type: integer, nullable: true, description: 'Of the latest attempt, also while a resent delivery waits'}, last_error_reason: {type: string, nullable: true, enum: [timeout, connection, dns, tls, redirect, blocked_address, http_status, secret_unreadable, null], description: 'Of the latest attempt, also while a resent delivery waits'}}}}, total: {type: integer}}}
         '400':
           description: 'data is { message, code } with code invalid_request'
         '401':
           description: Unauthorized
         '403':
-          description: 'Forbidden - the role does not hold webhooks.admin'
+          description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '404':
           description: 'data is { message, code } with code not_found'
         '500':
-          description: 'Internal server error'
+          description: 'Internal server error. data is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: listWebhookDeliveries
@@ -34600,15 +34600,15 @@ paths:
                 type: object
                 properties:
                   message: {type: string, example: OK}
-                  data: {type: object, properties: {id: {type: integer}, event_id: {type: string, description: 'Sent as webhook-id'}, event_type: {type: string}, status: {type: string, enum: [pending, succeeded, failed, cancelled]}, attempt_count: {type: integer}, max_attempts: {type: integer}, next_attempt_at: {type: string, format: date-time, nullable: true}, created_at: {type: string, format: date-time}, finished_at: {type: string, format: date-time, nullable: true}, last_status_code: {type: integer, nullable: true, description: 'Of the latest attempt'}, last_error_reason: {type: string, nullable: true, description: 'Of the latest attempt'}, body: {type: string, nullable: true, description: 'The text that is sent'}, attempts: {type: array, description: 'Oldest first', items: {type: object, properties: {started_at: {type: string, format: date-time}, duration_ms: {type: integer}, status_code: {type: integer, nullable: true}, error_reason: {type: string, nullable: true}, manual: {type: boolean, description: 'A test, or the first attempt after a resend'}}}}}}
+                  data: {type: object, properties: {id: {type: integer}, event_id: {type: string, description: 'Sent as webhook-id'}, event_type: {type: string}, status: {type: string, enum: [pending, succeeded, failed, cancelled]}, attempt_count: {type: integer}, max_attempts: {type: integer}, next_attempt_at: {type: string, format: date-time, nullable: true}, created_at: {type: string, format: date-time}, finished_at: {type: string, format: date-time, nullable: true}, last_status_code: {type: integer, nullable: true, description: 'Of the latest attempt, also while a resent delivery waits'}, last_error_reason: {type: string, nullable: true, enum: [timeout, connection, dns, tls, redirect, blocked_address, http_status, secret_unreadable, null], description: 'Of the latest attempt, also while a resent delivery waits'}, body: {type: string, nullable: true, description: 'The text that is sent'}, attempts: {type: array, description: 'Oldest first', items: {type: object, properties: {started_at: {type: string, format: date-time}, duration_ms: {type: integer}, status_code: {type: integer, nullable: true}, error_reason: {type: string, nullable: true, enum: [timeout, connection, dns, tls, redirect, blocked_address, http_status, secret_unreadable, null]}, manual: {type: boolean, description: 'A test, or the first attempt after a resend'}}}}}}
         '401':
           description: Unauthorized
         '403':
-          description: 'Forbidden - the role does not hold webhooks.admin'
+          description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '404':
           description: 'data is { message, code } with code not_found or delivery_not_found'
         '500':
-          description: 'Internal server error'
+          description: 'Internal server error. data is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: getWebhookDelivery
@@ -34655,17 +34655,17 @@ paths:
         '401':
           description: Unauthorized
         '403':
-          description: 'Forbidden - the role does not hold webhooks.admin'
+          description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '404':
           description: 'data is { message, code } with code not_found'
         '409':
           description: 'data is { message, code } with code webhook_off'
         '429':
-          description: 'Too many resends'
+          description: 'Too many resends. data is the message, a plain string'
         '500':
-          description: 'Internal server error'
+          description: 'Internal server error. data is the message, a plain string'
         '503':
-          description: 'The limit can not be checked right now'
+          description: 'The limit can not be checked right now. data is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: resendFailedWebhookDeliveries
@@ -34700,21 +34700,21 @@ paths:
                 type: object
                 properties:
                   message: {type: string, example: Accepted}
-                  data: {type: object, properties: {id: {type: integer}, event_id: {type: string, description: 'Sent as webhook-id'}, event_type: {type: string}, status: {type: string, enum: [pending, succeeded, failed, cancelled]}, attempt_count: {type: integer}, max_attempts: {type: integer}, next_attempt_at: {type: string, format: date-time, nullable: true}, created_at: {type: string, format: date-time}, finished_at: {type: string, format: date-time, nullable: true}, last_status_code: {type: integer, nullable: true, description: 'Of the latest attempt'}, last_error_reason: {type: string, nullable: true, description: 'Of the latest attempt'}}}
+                  data: {type: object, properties: {id: {type: integer}, event_id: {type: string, description: 'Sent as webhook-id'}, event_type: {type: string}, status: {type: string, enum: [pending, succeeded, failed, cancelled]}, attempt_count: {type: integer}, max_attempts: {type: integer}, next_attempt_at: {type: string, format: date-time, nullable: true}, created_at: {type: string, format: date-time}, finished_at: {type: string, format: date-time, nullable: true}, last_status_code: {type: integer, nullable: true, description: 'Of the latest attempt, also while a resent delivery waits'}, last_error_reason: {type: string, nullable: true, enum: [timeout, connection, dns, tls, redirect, blocked_address, http_status, secret_unreadable, null], description: 'Of the latest attempt, also while a resent delivery waits'}}}
         '401':
           description: Unauthorized
         '403':
-          description: 'Forbidden - the role does not hold webhooks.admin'
+          description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '404':
           description: 'data is { message, code } with code not_found or delivery_not_found'
         '409':
           description: 'data is { message, code } with code still_waiting, webhook_off, test_not_resendable, not_resendable or too_old'
         '429':
-          description: 'Too many resends'
+          description: 'Too many resends. data is the message, a plain string'
         '500':
-          description: 'Internal server error'
+          description: 'Internal server error. data is the message, a plain string'
         '503':
-          description: 'The limit can not be checked right now'
+          description: 'The limit can not be checked right now. data is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: resendWebhookDelivery

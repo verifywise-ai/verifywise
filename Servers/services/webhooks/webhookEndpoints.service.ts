@@ -218,21 +218,23 @@ const changesBetween = (
 
 /**
  * Who gets an event is decided when it is fanned out, so before an endpoint is
- * turned on or paused, the events stored so far are handed out under the status
- * they happened under. If that fails, the endpoint is not turned on, as it would
- * get the events of the time it was off. It can still be paused: an Admin must
- * always be able to stop it, and it then misses those events.
+ * turned on or paused, or one that is on gets other event types, the events stored
+ * so far are handed out under the settings they happened under. If that fails, the
+ * endpoint is not turned on, as it would get the events of the time it was off.
+ * The other edits go through: an Admin must always be able to stop an endpoint,
+ * and it then misses those events, or gets them by its new event types.
  *
  * Nothing is locked between this and the change, and events a worker is handing
- * out at that moment are skipped. Those can still go by the new status. So can an
+ * out at that moment are skipped. Those can still go by the new settings. So can an
  * event whose own transaction began while the endpoint was off and ends after it
  * was turned on: it is not stored yet here, and is still sent.
  */
 const handOutStoredEvents = async (
   organizationId: number,
   endpointId: number,
-  status: "enabled" | "paused",
+  { status, eventTypes }: UpdateWebhookEndpointInput,
 ): Promise<void> => {
+  if (!status && !eventTypes) return;
   const endpoint = found(
     await withOrganizationScope(organizationId, (transaction) =>
       getWebhookEndpoint(organizationId, endpointId, transaction),
@@ -240,13 +242,17 @@ const handOutStoredEvents = async (
   );
   const turnsOn = endpoint.status !== "enabled" && status === "enabled";
   const pauses = endpoint.status === "enabled" && status === "paused";
-  if (!turnsOn && !pauses) return;
+  const picksOthers =
+    endpoint.status === "enabled" &&
+    eventTypes !== undefined &&
+    eventTypes.join() !== endpoint.event_types.join();
+  if (!turnsOn && !pauses && !picksOthers) return;
   try {
     await fanOutWebhookEvents(organizationId);
   } catch (error) {
     if (turnsOn) throw error;
     logger.error(
-      `Webhook events not fanned out before a pause (organization ${organizationId}): ${describeError(error)}`,
+      `Webhook events not fanned out before an edit (organization ${organizationId}): ${describeError(error)}`,
     );
   }
 };
@@ -258,7 +264,7 @@ export const updateEndpoint = async (
 ): Promise<WebhookEndpointView> => {
   const { organizationId } = admin;
   const input = parseUpdateInput(body);
-  if (input.status) await handOutStoredEvents(organizationId, endpointId, input.status);
+  await handOutStoredEvents(organizationId, endpointId, input);
 
   const { before, after, changes } = await withDeadlockRetry(
     organizationId,

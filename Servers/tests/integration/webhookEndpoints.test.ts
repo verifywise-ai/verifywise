@@ -542,7 +542,6 @@ describe("the status", () => {
       };
       const read = (ids: object) => Promise.all(Object.values(ids).map(deliveryRow));
       const keptBefore = await read(kept);
-      const before = await stored(id);
 
       const answer = await edit(id, { status });
       expect(answer.status).toBe(200);
@@ -551,7 +550,7 @@ describe("the status", () => {
         disabled_reason: null,
         failing_since: null,
         last_error_reason: null,
-        last_attempt_at: before.last_attempt_at.toISOString(),
+        last_attempt_at: null,
       });
       for (const row of await read(cancelled)) {
         expect(row).toMatchObject({
@@ -566,6 +565,28 @@ describe("the status", () => {
       expect(nudge).toHaveBeenCalledTimes(status === "enabled" ? 1 : 0);
     },
   );
+
+  it("turning on after a pause starts the failure clock anew and keeps the last result", async () => {
+    const id = await insertEndpoint("paused");
+    const before = await stored(id);
+    expect((await edit(id, { name: "Renamed" })).body.data.failing_since).toBe(
+      before.failing_since.toISOString(),
+    );
+    expect((await edit(id, { status: "enabled" })).body.data).toMatchObject({
+      status: "enabled",
+      failing_since: null,
+      last_attempt_at: before.last_attempt_at.toISOString(),
+      last_error_reason: "timeout",
+    });
+  });
+
+  it("pausing keeps the failure clock", async () => {
+    const id = await insertEndpoint();
+    const before = await stored(id);
+    expect((await edit(id, { status: "paused" })).body.data.failing_since).toBe(
+      before.failing_since.toISOString(),
+    );
+  });
 
   it("an event stored while the endpoint was off does not reach it later", async () => {
     const off = await insertEndpoint("disabled");
@@ -633,6 +654,16 @@ describe("the status", () => {
       expect(lines).toEqual([expect.stringContaining("23505")]);
     });
 
+    it("the event types can still be changed", async () => {
+      const lines = await errorsLoggedBy(async () => {
+        const answer = await edit(receiving, { event_types: ["task.updated"] });
+        expect(answer.status).toBe(200);
+        expect(answer.body.data.event_types).toEqual(["task.updated"]);
+      });
+      expect(lines).toEqual([expect.stringContaining("23505")]);
+      expect(lines.join()).not.toContain("evt_");
+    });
+
     it("sending the status it has does not try", async () => {
       const lines = await errorsLoggedBy(async () => {
         expect((await edit(receiving, { status: "enabled" })).status).toBe(200);
@@ -652,7 +683,22 @@ describe("the status", () => {
     ]);
   });
 
-  it("hands out stored events only when an endpoint goes on, or from on to paused", async () => {
+  it("new event types apply to events stored after the edit only", async () => {
+    const id = await insertEndpoint();
+    const picked = await insertEvent("task.created", false);
+    await insertEvent("task.updated", false);
+    expect((await edit(id, { event_types: ["task.updated"] })).status).toBe(200);
+    await insertEvent("task.created", false);
+    const pickedNow = await insertEvent("task.updated", false);
+    await inOrg(() => fanOutWebhookEvents(org));
+    expect(
+      await rows(`SELECT event_id FROM webhook_deliveries WHERE endpoint_id = :id ORDER BY id`, {
+        id,
+      }),
+    ).toEqual([{ event_id: picked }, { event_id: pickedNow }]);
+  });
+
+  it("hands out stored events only when an endpoint goes on, or one that is on changes", async () => {
     const on = await insertEndpoint();
     const off = await insertEndpoint("disabled");
     await insertEvent("task.created", false);
@@ -663,6 +709,8 @@ describe("the status", () => {
     expect((await edit(999999, { status: "enabled" })).status).toBe(404);
     expect((await edit(off, { status: "paused" })).status).toBe(200);
     expect((await edit(off, { name: "Renamed" })).status).toBe(200);
+    expect((await edit(off, { event_types: ["task.updated"] })).status).toBe(200);
+    expect((await edit(on, { event_types: ["task.created"] })).status).toBe(200);
     expect(await waiting()).toBe(1);
     expect((await edit(off, { status: "enabled" })).status).toBe(200);
     expect(await waiting()).toBe(0);
@@ -694,15 +742,15 @@ describe("the status", () => {
 });
 
 describe("a deadlock with the daily cleanup", () => {
-  /** Lets PostgreSQL end the transaction with 40P01 after a statement, `times` times. */
-  const deadlockAfter = (statement: RegExp, times: number) => {
+  /** Lets PostgreSQL end the transaction after a statement, `times` times, by default with 40P01. */
+  const deadlockAfter = (statement: RegExp, times: number, code = "40P01") => {
     const real = sequelize.query.bind(sequelize);
     let left = times;
     return jest.spyOn(sequelize, "query").mockImplementation((async (sql: any, options: any) => {
       const result = await real(sql, options);
       if (statement.test(String(sql)) && left > 0) {
         left -= 1;
-        await real(`DO $$ BEGIN RAISE EXCEPTION 'deadlock' USING ERRCODE = '40P01'; END $$`, {
+        await real(`DO $$ BEGIN RAISE EXCEPTION 'deadlock' USING ERRCODE = '${code}'; END $$`, {
           transaction: options.transaction,
         });
       }
@@ -738,6 +786,22 @@ describe("a deadlock with the daily cleanup", () => {
     }
     expect(await stored(id)).toBeUndefined();
     expect(await ledger()).toHaveLength(1);
+  });
+
+  it("over anything else, neither is tried again", async () => {
+    const id = await insertEndpoint("disabled");
+    const query = deadlockAfter(new RegExp(`${CANCEL.source}|${DELETE.source}`), 2, "40001");
+    try {
+      const lines = await errorsLoggedBy(async () => {
+        expect((await edit(id, { status: "enabled" })).status).toBe(500);
+        expect((await admin.delete(`${BASE}/${id}`)).status).toBe(500);
+      });
+      expect(lines).toEqual(Array(2).fill(expect.stringContaining("40001")));
+    } finally {
+      query.mockRestore();
+    }
+    expect((await stored(id)).status).toBe("disabled");
+    expect(await ledger()).toEqual([]);
   });
 
   it("is tried again once only, and then changes nothing", async () => {

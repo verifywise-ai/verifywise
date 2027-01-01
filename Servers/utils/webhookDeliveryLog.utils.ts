@@ -10,12 +10,15 @@ import { sequelize } from "../database/db";
 import { WEBHOOK_SOURCE_TX } from "../services/webhooks/captureWebhookEvents";
 import type { WebhookErrorReason } from "../services/webhooks/sendWebhook";
 import type { StoredWebhookEvent } from "../services/webhooks/webhookPayload";
-import { WEBHOOK_TEST_EVENT } from "../services/webhooks/webhookEvents";
+import { WEBHOOK_TEST_ATTEMPTS, WEBHOOK_TEST_EVENT } from "../services/webhooks/webhookEvents";
 
 export const WEBHOOK_DELIVERY_STATUSES = ["pending", "succeeded", "failed", "cancelled"] as const;
 export type WebhookDeliveryStatus = (typeof WEBHOOK_DELIVERY_STATUSES)[number];
 
-/** A delivery as the API shows it. The last two are null until an attempt is over. */
+/**
+ * A delivery as the API shows it. The last two are of the latest attempt, null
+ * before the first. A resent delivery that waits still has those from before.
+ */
 export interface WebhookDeliveryRow {
   id: number;
   event_id: string;
@@ -150,7 +153,7 @@ export const insertTestDelivery = async (
        RETURNING id, organization_id)
      INSERT INTO webhook_deliveries
        (organization_id, event_id, endpoint_id, max_attempts, next_attempt_at)
-     SELECT organization_id, id, :endpointId, 1, now() FROM event
+     SELECT organization_id, id, :endpointId, ${WEBHOOK_TEST_ATTEMPTS}, now() FROM event
      RETURNING id`,
     {
       organizationId,

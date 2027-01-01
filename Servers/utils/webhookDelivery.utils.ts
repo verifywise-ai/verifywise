@@ -15,7 +15,7 @@ import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
 import { nextAttemptDelayMs } from "../services/webhooks/retrySchedule";
 import type { SendResult } from "../services/webhooks/sendWebhook";
-import { WEBHOOK_TEST_EVENT } from "../services/webhooks/webhookEvents";
+import { WEBHOOK_TEST_ATTEMPTS, WEBHOOK_TEST_EVENT } from "../services/webhooks/webhookEvents";
 import { StoredWebhookEvent, webhookBody } from "../services/webhooks/webhookPayload";
 import logger from "./logger/fileLogger";
 import { withOrganizationScope } from "./rlsScope.utils";
@@ -206,6 +206,31 @@ const pickEndpoint = async (
 };
 
 /**
+ * The id of the oldest due delivery of an endpoint that meets `condition`.
+ * Ordered by the due time alone, which idx_webhook_deliveries_org_due holds:
+ * with anything else in the order, each claim would sort all that is due, and a
+ * resend can make tens of thousands due at the same time.
+ */
+const oldestDue = async (
+  organizationId: number,
+  endpointId: number,
+  condition: string,
+  transaction: Transaction,
+): Promise<number | undefined> => {
+  const [delivery] = await sequelize.query<{ id: number }>(
+    `SELECT d.id FROM ${DELIVERIES}
+      WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId
+        AND ${DUE} AND ${condition}
+      ORDER BY d.next_attempt_at LIMIT 1
+        FOR UPDATE OF d SKIP LOCKED`,
+    { replacements: { organizationId, endpointId }, type: QueryTypes.SELECT, transaction },
+  );
+  return delivery?.id;
+};
+
+const IS_TEST = `(d.max_attempts = ${WEBHOOK_TEST_ATTEMPTS} AND e.event_type = '${WEBHOOK_TEST_EVENT}')`;
+
+/**
  * Claims the oldest due delivery of an endpoint, if it still has a place for
  * one. A webhook.test goes first: an Admin is waiting for its result.
  */
@@ -225,15 +250,10 @@ const claimFrom = async (
   );
   if (free.length === 0) return null;
 
-  const [delivery] = await sequelize.query<{ id: number }>(
-    `SELECT d.id FROM ${DELIVERIES}
-      WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId
-        AND ${DUE} AND ${MAY_BE_SENT}
-      ORDER BY e.event_type = '${WEBHOOK_TEST_EVENT}' DESC, d.next_attempt_at, d.id LIMIT 1
-        FOR UPDATE OF d SKIP LOCKED`,
-    { replacements: { organizationId, endpointId }, type: QueryTypes.SELECT, transaction },
-  );
-  if (!delivery) return null;
+  const deliveryId =
+    (await oldestDue(organizationId, endpointId, IS_TEST, transaction)) ??
+    (await oldestDue(organizationId, endpointId, MAY_BE_SENT, transaction));
+  if (!deliveryId) return null;
 
   // clock_timestamp(), as now() is from before the wait for the lock.
   const [claimed] = await sequelize.query<ClaimedDelivery>(
@@ -251,7 +271,7 @@ const claimFrom = async (
           AS "previousSecret",
         p.header_name AS "headerName", p.header_value AS "headerValue"`,
     {
-      replacements: { organizationId, deliveryId: delivery.id, leaseToken: randomUUID() },
+      replacements: { organizationId, deliveryId, leaseToken: randomUUID() },
       type: QueryTypes.SELECT,
       transaction,
     },
