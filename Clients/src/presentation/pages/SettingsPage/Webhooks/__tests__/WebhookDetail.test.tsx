@@ -1036,6 +1036,19 @@ describe("the page of a webhook", () => {
       expect(await screen.findByTestId("webhook-delivery-31")).toBeInTheDocument();
     });
 
+    it("shows a new delivery when the user comes back, also when none waits", async () => {
+      vi.useFakeTimers();
+      showLog([delivery()]);
+      renderPage();
+      await advance(0);
+      focusManager.setFocused(false);
+      showLog([delivery({ id: 32 }), delivery()]);
+      await advance(1_000);
+      focusManager.setFocused(true);
+      await advance(0);
+      expect(screen.getByTestId("webhook-delivery-32")).toBeInTheDocument();
+    });
+
     it("refreshes every 15 seconds while one waits, and then shows the webhook anew", async () => {
       vi.useFakeTimers();
       showLog([delivery({ status: "pending" })]);
@@ -1073,8 +1086,8 @@ describe("the page of a webhook", () => {
 
     it.each([
       [0, "There was nothing to send again."],
-      [1, "1 delivery is being sent again."],
-      [12, "12 deliveries are being sent again."],
+      [1, "1 delivery was queued to be sent again."],
+      [12, "12 deliveries were queued to be sent again."],
     ])("asks for the days and reports %i", async (resent, text) => {
       api.resendFailed.mockResolvedValue({ resent });
       renderPage();

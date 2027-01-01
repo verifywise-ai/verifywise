@@ -209,7 +209,7 @@ describe("the webhooks tab's strings", () => {
     expect(keys).toContain("Remove the user name and password from the address.");
     expect(keys).toContain("Something went wrong, please try again");
     expect(keys).toContain("The webhook could not be turned on.");
-    expect(keys).toContain("{count} deliveries are being sent again.");
+    expect(keys).toContain("{count} deliveries were queued to be sent again.");
     expect(
       [...keys].filter((key) => /^(Deliveries that still wait|Only new events)/.test(key)),
     ).toHaveLength(2);

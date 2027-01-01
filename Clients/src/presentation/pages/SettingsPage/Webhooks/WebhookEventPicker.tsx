@@ -11,6 +11,9 @@ const LABEL_ID = "webhook-events-label";
 const HINT_ID = "webhook-events-hint";
 const ERROR_ID = "webhook-events-error";
 
+/** As a flex item a checkbox has no space for a text baseline above it, as those of the events. */
+const BOX_ROW = { display: "flex" } as const;
+
 interface Props {
   /** The events there are, in the server's order. Undefined while they load or after that failed. */
   eventTypes: WebhookEventType[] | undefined;
@@ -75,7 +78,7 @@ export default function WebhookEventPicker({
     return (
       <>
         <Stack sx={{ gap: "4px" }}>
-          <Box>
+          <Box sx={BOX_ROW}>
             <Checkbox
               id={ALL_EVENTS_ID}
               label={t("All events")}
@@ -104,7 +107,7 @@ export default function WebhookEventPicker({
                 alignItems: "start",
               }}
             >
-              <Box>
+              <Box sx={BOX_ROW}>
                 <Checkbox
                   id={`webhook-events-${recordType}`}
                   label={name}

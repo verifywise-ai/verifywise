@@ -201,26 +201,28 @@ function WebhookList({
     <Stack sx={{ gap: "16px" }}>
       <Stack
         direction="row"
-        sx={{ justifyContent: "space-between", alignItems: "flex-start", gap: "16px" }}
+        sx={{
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "flex-start",
+          gap: "16px",
+        }}
       >
-        <Stack sx={{ gap: "4px" }}>
+        {/* The button moves below the text when this width does not fit next to it. */}
+        <Stack sx={{ flex: "1 1 240px", minWidth: 0, gap: "4px" }}>
           <Typography component="h2" sx={{ fontSize: 15, fontWeight: 600, color: "text.black" }}>
             {t("Webhooks")}
           </Typography>
           <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
             {t("Tell another system when a record changes.")}
           </Typography>
+          {isFull && (
+            <Typography id={LIMIT_HINT_ID} sx={{ fontSize: 13, color: "text.secondary" }}>
+              {t("You can add up to 10 webhooks.")}
+            </Typography>
+          )}
         </Stack>
-        {webhooks && webhooks.length > 0 && (
-          <Stack direction="row" sx={{ alignItems: "center", gap: "12px" }}>
-            {isFull && (
-              <Typography id={LIMIT_HINT_ID} sx={{ fontSize: 13, color: "text.secondary" }}>
-                {t("You can add up to 10 webhooks.")}
-              </Typography>
-            )}
-            {addButton}
-          </Stack>
-        )}
+        {webhooks && webhooks.length > 0 && addButton}
       </Stack>
       {notice && (
         <Typography role="alert" sx={{ fontSize: 13, color: "status.error.text" }}>

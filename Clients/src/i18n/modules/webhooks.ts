@@ -167,8 +167,10 @@ export const de: Record<string, string> = {
     "Der Test wurde zugestellt. {answer} nach {duration}.",
   "Waiting for the answer to the test.": "Warten auf die Antwort auf den Test.",
   "There was nothing to send again.": "Es gab nichts erneut zu senden.",
-  "{count} delivery is being sent again.": "{count} Zustellung wird erneut gesendet.",
-  "{count} deliveries are being sent again.": "{count} Zustellungen werden erneut gesendet.",
+  "{count} delivery was queued to be sent again.":
+    "{count} Zustellung wurde zum erneuten Senden eingereiht.",
+  "{count} deliveries were queued to be sent again.":
+    "{count} Zustellungen wurden zum erneuten Senden eingereiht.",
   "The deliveries could not be loaded.": "Die Zustellungen konnten nicht geladen werden.",
   "The deliveries could not be sent again.":
     "Die Zustellungen konnten nicht erneut gesendet werden.",
@@ -395,8 +397,10 @@ export const fr: Record<string, string> = {
     "Le test a été livré. {answer} après {duration}.",
   "Waiting for the answer to the test.": "En attente de la réponse au test.",
   "There was nothing to send again.": "Il n'y avait rien à renvoyer.",
-  "{count} delivery is being sent again.": "{count} envoi est renvoyé.",
-  "{count} deliveries are being sent again.": "{count} envois sont renvoyés.",
+  "{count} delivery was queued to be sent again.":
+    "{count} envoi a été mis en file d'attente pour être renvoyé.",
+  "{count} deliveries were queued to be sent again.":
+    "{count} envois ont été mis en file d'attente pour être renvoyés.",
   "The deliveries could not be loaded.": "Les envois n'ont pas pu être chargés.",
   "The deliveries could not be sent again.": "Les envois n'ont pas pu être renvoyés.",
   "The delivery could not be loaded.": "L'envoi n'a pas pu être chargé.",
@@ -618,8 +622,10 @@ export const es: Record<string, string> = {
     "La prueba se entregó. {answer} después de {duration}.",
   "Waiting for the answer to the test.": "Esperando la respuesta a la prueba.",
   "There was nothing to send again.": "No había nada que volver a enviar.",
-  "{count} delivery is being sent again.": "Se vuelve a enviar {count} entrega.",
-  "{count} deliveries are being sent again.": "Se vuelven a enviar {count} entregas.",
+  "{count} delivery was queued to be sent again.":
+    "Se ha puesto en cola {count} entrega para volver a enviarla.",
+  "{count} deliveries were queued to be sent again.":
+    "Se han puesto en cola {count} entregas para volver a enviarlas.",
   "The deliveries could not be loaded.": "No se pudieron cargar las entregas.",
   "The deliveries could not be sent again.": "No se pudieron volver a enviar las entregas.",
   "The delivery could not be loaded.": "No se pudo cargar la entrega.",

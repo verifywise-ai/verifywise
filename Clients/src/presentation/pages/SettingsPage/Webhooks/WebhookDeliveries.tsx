@@ -296,9 +296,8 @@ export default function WebhookDeliveries({
         state.data?.deliveries.some((delivery) => isUnderWay(delivery, webhook, justPaused))
           ? REFRESH_MS
           : false,
-      // What was under way when the user left can be over.
-      refetchOnWindowFocus: ({ state }) =>
-        state.data?.deliveries.some(isWaiting) ? "always" : false,
+      // There can be new deliveries, and what was under way when the user left can be over.
+      refetchOnWindowFocus: "always",
     },
   );
 
@@ -405,8 +404,8 @@ export default function WebhookDeliveries({
             pluralKey(
               lang,
               count,
-              "{count} delivery is being sent again.",
-              "{count} deliveries are being sent again.",
+              "{count} delivery was queued to be sent again.",
+              "{count} deliveries were queued to be sent again.",
             ),
           ),
           { count },

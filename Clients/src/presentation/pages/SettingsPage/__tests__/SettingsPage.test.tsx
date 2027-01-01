@@ -310,6 +310,23 @@ describe("SettingsPage", () => {
     expect(screen.queryByTestId("webhooks-tab")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["without the permission", false],
+    ["while the permissions load", true],
+  ])("gives the section select no unknown value %s", (_when, isLoading) => {
+    mockPermissionsLoading = isLoading;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      renderAt("/settings/webhooks");
+      const lines = [...warn.mock.calls, ...error.mock.calls].map((line) => line.join(" "));
+      expect(lines.filter((line) => line.includes("out-of-range"))).toEqual([]);
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+    }
+  });
+
   it("keeps a direct Webhooks link while the permissions load", () => {
     mockPermissionsLoading = true;
     renderAt("/settings/webhooks?webhook=7");

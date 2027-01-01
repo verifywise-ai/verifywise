@@ -333,7 +333,8 @@ export default function ProfilePage() {
         <Box sx={{ display: { xs: "block", md: "none" } }}>
           <Select
             id="settings-section"
-            value={activeTab}
+            // A refused tab is no option. It is active until the permissions are known.
+            value={sections.some(({ id }) => id === activeTab) ? activeTab : ""}
             ariaLabel="Settings section"
             items={sections
               .filter((section) => !section.disabled || section.id === activeTab)
