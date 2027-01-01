@@ -4,22 +4,18 @@ import {
   RetentionRunStatus,
   safeRecordRetentionRun,
 } from "../../../utils/dataRetention.utils";
+import { describeError } from "../../../utils/describeError.utils";
 import logger from "../../../utils/logger/fileLogger";
 import { getAllOrganizationsQuery } from "../../../utils/organization.utils";
 import { inOrganizationQueryScope } from "../../../utils/rlsScope.utils";
 import { pruneWebhookEvents } from "../../../utils/webhookDelivery.utils";
+import { WEBHOOK_KEEP_DAYS } from "../../webhooks/webhookEvents";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const KEEP_DAYS = 30;
 /** So many in a row are no longer a lock conflict with a delivery. */
 const MAX_FAILED_IN_A_ROW = 3;
 /** Stored with a failed run. A database error could quote its statement, so it is not. */
 const FAILED = "The cleanup of webhook events did not finish.";
-
-const causeOf = (error: unknown): string => {
-  const { name, original } = (error ?? {}) as { name?: string; original?: { code?: string } };
-  return [name ?? "unknown error", original?.code].filter(Boolean).join(" ");
-};
 
 /**
  * Deletes the webhook events of one organization that are older than 30 days,
@@ -32,7 +28,7 @@ export const runWebhookRetention = (
   now: Date = new Date(),
 ): Promise<number> =>
   inOrganizationQueryScope(organizationId, async () => {
-    const cutoff = new Date(now.getTime() - KEEP_DAYS * DAY_MS);
+    const cutoff = new Date(now.getTime() - WEBHOOK_KEEP_DAYS * DAY_MS);
     let deletedCount = 0;
     let failedInARow = 0;
     let status: RetentionRunStatus = "capped";
@@ -48,7 +44,7 @@ export const runWebhookRetention = (
         }
       } catch (error) {
         logger.error(
-          `Webhook retention: a batch failed (organization ${organizationId}): ${causeOf(error)}`,
+          `Webhook retention: a batch failed (organization ${organizationId}): ${describeError(error)}`,
         );
         failedInARow += 1;
         if (failedInARow === MAX_FAILED_IN_A_ROW) {
@@ -77,7 +73,7 @@ export const runWebhookRetentionAllOrgs = async (): Promise<void> => {
       const deleted = await runWebhookRetention(id);
       if (deleted > 0) logger.info(`Webhook retention (organization ${id}): ${deleted} events`);
     } catch (error) {
-      logger.error(`Webhook retention failed (organization ${id}): ${causeOf(error)}`);
+      logger.error(`Webhook retention failed (organization ${id}): ${describeError(error)}`);
     }
   }
 };

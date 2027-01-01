@@ -5,8 +5,9 @@
  * Claims and results lock the endpoint before its deliveries, and only one
  * endpoint per transaction, so they and fan-out wait for each other in one
  * order. Pruning does not: deleting an event locks its deliveries without the
- * endpoint. It can deadlock with a result that turns an endpoint off, and
- * PostgreSQL then ends one of the two.
+ * endpoint. It can deadlock with a result that turns an endpoint off, and with
+ * an Admin who turns one back on, deletes it or resends its deliveries.
+ * PostgreSQL then ends one of the two, and the Admin's change is tried once more.
  */
 
 import { randomUUID } from "node:crypto";
@@ -14,6 +15,7 @@ import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
 import { nextAttemptDelayMs } from "../services/webhooks/retrySchedule";
 import type { SendResult } from "../services/webhooks/sendWebhook";
+import { WEBHOOK_TEST_ATTEMPTS, WEBHOOK_TEST_EVENT } from "../services/webhooks/webhookEvents";
 import { StoredWebhookEvent, webhookBody } from "../services/webhooks/webhookPayload";
 import logger from "./logger/fileLogger";
 import { withOrganizationScope } from "./rlsScope.utils";
@@ -52,7 +54,6 @@ export interface TurnedOffEndpoint {
   reason: TurnOffReason;
 }
 
-const TEST_EVENT = "webhook.test";
 const FAN_OUT_BATCH = 200;
 const PLACES_PER_ENDPOINT = 5;
 const LEASE_SECONDS = 60;
@@ -73,7 +74,7 @@ const CRASHED_FOR_GOOD = `(d.status = 'pending' AND d.attempt_count >= d.max_att
   AND d.lease_until <= now())`;
 
 /** An Admin may test a webhook that is paused or turned off. */
-const MAY_BE_SENT = `(p.status = 'enabled' OR e.event_type = '${TEST_EVENT}')`;
+const MAY_BE_SENT = `(p.status = 'enabled' OR e.event_type = '${WEBHOOK_TEST_EVENT}')`;
 
 /** Joined to `p`. An aggregate, so that it is counted once per endpoint and not per delivery. */
 const IN_FLIGHT = `LATERAL (SELECT count(*)::int AS requests FROM webhook_deliveries l
@@ -99,7 +100,7 @@ const fanOutBatch = async (organizationId: number, transaction: Transaction): Pr
             subject_type, subject_id, occurred_at
        FROM webhook_events
       WHERE organization_id = :organizationId AND fanned_out_at IS NULL
-        AND event_type <> '${TEST_EVENT}'
+        AND event_type <> '${WEBHOOK_TEST_EVENT}'
       ORDER BY occurred_at, id LIMIT ${FAN_OUT_BATCH}
         FOR UPDATE SKIP LOCKED`,
     { replacements: { organizationId }, type: QueryTypes.SELECT, transaction },
@@ -205,6 +206,31 @@ const pickEndpoint = async (
 };
 
 /**
+ * The id of the oldest due delivery of an endpoint that meets `condition`.
+ * Ordered by the due time alone, which idx_webhook_deliveries_org_due holds:
+ * with anything else in the order, each claim would sort all that is due, and a
+ * resend can make tens of thousands due at the same time.
+ */
+const oldestDue = async (
+  organizationId: number,
+  endpointId: number,
+  condition: string,
+  transaction: Transaction,
+): Promise<number | undefined> => {
+  const [delivery] = await sequelize.query<{ id: number }>(
+    `SELECT d.id FROM ${DELIVERIES}
+      WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId
+        AND ${DUE} AND ${condition}
+      ORDER BY d.next_attempt_at LIMIT 1
+        FOR UPDATE OF d SKIP LOCKED`,
+    { replacements: { organizationId, endpointId }, type: QueryTypes.SELECT, transaction },
+  );
+  return delivery?.id;
+};
+
+const IS_TEST = `(d.max_attempts = ${WEBHOOK_TEST_ATTEMPTS} AND e.event_type = '${WEBHOOK_TEST_EVENT}')`;
+
+/**
  * Claims the oldest due delivery of an endpoint, if it still has a place for
  * one. A webhook.test goes first: an Admin is waiting for its result.
  */
@@ -224,15 +250,10 @@ const claimFrom = async (
   );
   if (free.length === 0) return null;
 
-  const [delivery] = await sequelize.query<{ id: number }>(
-    `SELECT d.id FROM ${DELIVERIES}
-      WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId
-        AND ${DUE} AND ${MAY_BE_SENT}
-      ORDER BY e.event_type = '${TEST_EVENT}' DESC, d.next_attempt_at, d.id LIMIT 1
-        FOR UPDATE OF d SKIP LOCKED`,
-    { replacements: { organizationId, endpointId }, type: QueryTypes.SELECT, transaction },
-  );
-  if (!delivery) return null;
+  const deliveryId =
+    (await oldestDue(organizationId, endpointId, IS_TEST, transaction)) ??
+    (await oldestDue(organizationId, endpointId, MAY_BE_SENT, transaction));
+  if (!deliveryId) return null;
 
   // clock_timestamp(), as now() is from before the wait for the lock.
   const [claimed] = await sequelize.query<ClaimedDelivery>(
@@ -250,7 +271,7 @@ const claimFrom = async (
           AS "previousSecret",
         p.header_name AS "headerName", p.header_value AS "headerValue"`,
     {
-      replacements: { organizationId, deliveryId: delivery.id, leaseToken: randomUUID() },
+      replacements: { organizationId, deliveryId, leaseToken: randomUUID() },
       type: QueryTypes.SELECT,
       transaction,
     },
@@ -284,6 +305,26 @@ export const claimWebhookDelivery = async (
 };
 
 /**
+ * Cancels what the endpoint has waiting, for an endpoint the caller has locked.
+ * Tests stay, and so does a delivery with a request in flight.
+ */
+export const cancelIdleDeliveries = async (
+  organizationId: number,
+  endpointId: number,
+  transaction: Transaction,
+): Promise<void> => {
+  await sequelize.query(
+    `UPDATE webhook_deliveries d SET status = 'cancelled', ${ENDED}
+       FROM webhook_events e
+      WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId
+        AND ${IDLE}
+        AND e.organization_id = d.organization_id AND e.id = d.event_id
+        AND e.event_type <> '${WEBHOOK_TEST_EVENT}'`,
+    { replacements: { organizationId, endpointId }, transaction },
+  );
+};
+
+/**
  * Turns off an endpoint that the caller has locked and found on, and cancels
  * what waits for it. A request in flight still gets to save its result.
  */
@@ -299,15 +340,7 @@ const turnOff = async (
       WHERE organization_id = :organizationId AND id = :endpointId`,
     { replacements: { organizationId, endpointId, reason }, transaction },
   );
-  await sequelize.query(
-    `UPDATE webhook_deliveries d SET status = 'cancelled', ${ENDED}
-       FROM webhook_events e
-      WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId
-        AND ${IDLE}
-        AND e.organization_id = d.organization_id AND e.id = d.event_id
-        AND e.event_type <> '${TEST_EVENT}'`,
-    { replacements: { organizationId, endpointId }, transaction },
-  );
+  await cancelIdleDeliveries(organizationId, endpointId, transaction);
 };
 
 /** Only these answers may ask us to come back later. */
@@ -336,7 +369,7 @@ const saveAttempt = async (
         durationMs: result.durationMs,
         statusCode: result.statusCode,
         errorReason: result.errorReason,
-        isTest: claimed.eventType === TEST_EVENT,
+        isTest: claimed.eventType === WEBHOOK_TEST_EVENT,
       },
       transaction,
     },
@@ -436,7 +469,7 @@ export const finishWebhookDelivery = (
       return { saved: false, nextAttemptAt: null, turnedOff: null };
     }
 
-    const isTest = claimed.eventType === TEST_EVENT;
+    const isTest = claimed.eventType === WEBHOOK_TEST_EVENT;
     await saveAttempt(organizationId, claimed, result, transaction);
     if (!isTest) await recordOnEndpoint(organizationId, endpointId, result, transaction);
 
@@ -482,7 +515,7 @@ const failExhaustedOf = async (
     { replacements: { organizationId, endpointId }, type: QueryTypes.SELECT, transaction },
   );
   if (!endpoint?.failingForDays || endpoint.status === "disabled") return false;
-  if (failed.every(({ event_type }) => event_type === TEST_EVENT)) return false;
+  if (failed.every(({ event_type }) => event_type === WEBHOOK_TEST_EVENT)) return false;
   await turnOff(organizationId, endpointId, "failing", transaction);
   return true;
 };
@@ -540,7 +573,7 @@ export const hasWebhookWork = (organizationId: number): Promise<boolean> =>
       `SELECT EXISTS (
           SELECT 1 FROM webhook_events
            WHERE organization_id = :organizationId AND fanned_out_at IS NULL
-             AND event_type <> '${TEST_EVENT}')
+             AND event_type <> '${WEBHOOK_TEST_EVENT}')
         OR EXISTS (
           SELECT 1 FROM ${DELIVERIES}
            WHERE d.organization_id = :organizationId

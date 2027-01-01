@@ -46,6 +46,8 @@
  * - ssoDomainVerifyLimiter: 10/min, keyed by organization — SSO domain DNS checks
  * - ssoDiscoveryLimiter: 10/min, keyed by IP — public SSO lookup by email domain
  * - ssoSendOptionsLimiter: 5/min, keyed by IP — public "email me my sign-in options"
+ * - webhookTestLimiter: 10/min, webhookResendLimiter: 30/min, keyed by organization —
+ *   outbound webhook tests and resends
  * - slackWorkspaceCreateLimiter: 10/hour — connecting a Slack workspace
  * - healthCheckLimiter: 1000/min — probe endpoint
  * - intakeLiveChecksVisitorLimiter: 10/min, intakePrefillVisitorLimiter: 3/10min —
@@ -69,6 +71,7 @@ import rateLimit, {
 import { RedisStore, RedisReply } from "rate-limit-redis";
 import { NextFunction, Request, Response } from "express";
 import logger from "../utils/logger/fileLogger";
+import { translateRequest } from "../utils/i18n.utils";
 import { STATUS_CODE } from "../utils/statusCode.utils";
 import { sendRateLimitCommand } from "../database/redis";
 
@@ -149,6 +152,19 @@ const intakeVisitorKey: Options["keyGenerator"] = (req, res) => {
   const formId = (res.locals?.intakeForm as { form?: { id?: number } } | undefined)?.form?.id;
   return `${ipKeyGenerator(req.ip ?? "")}:${formId ?? "unknown"}`;
 };
+
+/**
+ * For routes behind authenticateJWT, which sets req.organizationId. The IP
+ * branch is a defensive fallback.
+ */
+const organizationKey: Options["keyGenerator"] = (req) => {
+  const organizationId = (req as { organizationId?: number }).organizationId;
+  return organizationId !== undefined ? `org:${organizationId}` : ipKeyGenerator(req.ip ?? "");
+};
+
+// Shown to people, so these two are translated.
+const WEBHOOK_TEST_LIMIT_MESSAGE = "Too many tests. Try again in a minute.";
+const WEBHOOK_RESEND_LIMIT_MESSAGE = "Too many resends. Try again in a minute.";
 
 /**
  * Builds the rate limit configurations for every endpoint type.
@@ -319,16 +335,26 @@ const unnamedRateLimitConfigs = (relaxed: boolean): Record<string, RateLimitConf
       "Too many Slack workspace creation requests from this IP, please try again after an hour",
   },
   // Each verify triggers a DNS lookup, so the budget follows the organization,
-  // not the network. authenticateJWT runs first, so req.organizationId is set;
-  // the IP branch is a defensive fallback.
+  // not the network.
   ssoDomainVerify: {
     windowMinutes: 1,
     maxRequests: 10,
     message: "Too many domain verification requests, please try again in a minute",
-    keyGenerator: (req) => {
-      const organizationId = (req as { organizationId?: number }).organizationId;
-      return organizationId !== undefined ? `org:${organizationId}` : ipKeyGenerator(req.ip ?? "");
-    },
+    keyGenerator: organizationKey,
+  },
+  // Each test and resend sends requests to the organization's receivers, so these
+  // budgets follow the organization too. Like ssoDomainVerify, they are not relaxed.
+  webhookTest: {
+    windowMinutes: 1,
+    maxRequests: 10,
+    message: WEBHOOK_TEST_LIMIT_MESSAGE,
+    keyGenerator: organizationKey,
+  },
+  webhookResend: {
+    windowMinutes: 1,
+    maxRequests: 30,
+    message: WEBHOOK_RESEND_LIMIT_MESSAGE,
+    keyGenerator: organizationKey,
   },
   // Public and unauthenticated, so keyed per IP (the default): enough for a
   // person retyping an email, not for walking a list of domains.
@@ -374,12 +400,18 @@ export const buildRateLimitConfigs = (relaxed: boolean): Record<string, RateLimi
  */
 export const RATE_LIMIT_CONFIGS = buildRateLimitConfigs(isNonProduction);
 
-type RateLimitBody = (message: string) => unknown;
+type RateLimitBody = (message: string, req: Request) => unknown;
 
 /**
  * The AI Gateway's error shape, used by the /v1 virtual key proxy's 429
  */
 export const gatewayErrorBody: RateLimitBody = (message) => ({ detail: message });
+
+/** The canonical 429 body, with the message in the caller's language. */
+const translatedBody =
+  (message: string): RateLimitBody =>
+  (_message, req) =>
+    STATUS_CODE[429](translateRequest(req, message));
 
 /**
  * Creates a standardized rate limit error handler
@@ -390,7 +422,7 @@ const createRateLimitHandler = (message: string, toBody: RateLimitBody = STATUS_
   return (req: Request, res: Response) => {
     const clientIp = req.ip || req.socket?.remoteAddress || "unknown";
     logger.warn(`Rate limit exceeded for IP ${clientIp} on ${req.baseUrl}${req.path}: ${message}`);
-    res.status(429).json(toBody(message));
+    res.status(429).json(toBody(message, req));
   };
 };
 
@@ -489,7 +521,7 @@ const rejectOnStoreError = (
         return;
       }
       res.setHeader("Retry-After", String(RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SECONDS));
-      res.status(503).json(unavailableBody(RATE_LIMIT_UNAVAILABLE_MESSAGE));
+      res.status(503).json(unavailableBody(RATE_LIMIT_UNAVAILABLE_MESSAGE, req));
     });
   return Object.assign(wrapped, { resetKey: limiter.resetKey, getKey: limiter.getKey });
 };
@@ -566,6 +598,23 @@ export const aiDetectionScanLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.aiDet
  * Keyed per organization.
  */
 export const ssoDomainVerifyLimiter = createRateLimiter(RATE_LIMIT_CONFIGS.ssoDomainVerify);
+
+/**
+ * Rate limiter for POST /v1/webhook-endpoints/:id/test. Keyed per organization.
+ */
+export const webhookTestLimiter = createRateLimiter(
+  RATE_LIMIT_CONFIGS.webhookTest,
+  translatedBody(WEBHOOK_TEST_LIMIT_MESSAGE),
+);
+
+/**
+ * One rate limiter for both resend routes under /v1/webhook-endpoints/:id/deliveries.
+ * Keyed per organization.
+ */
+export const webhookResendLimiter = createRateLimiter(
+  RATE_LIMIT_CONFIGS.webhookResend,
+  translatedBody(WEBHOOK_RESEND_LIMIT_MESSAGE),
+);
 
 /**
  * Rate limiter for the public SSO lookup by email domain (POST /ssoConfig/discover).

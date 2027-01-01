@@ -3,6 +3,7 @@ import "./rlsOwnerRouting";
 import bcrypt from "bcrypt";
 import { execSync } from "child_process";
 import path from "path";
+import { QueryTypes, Transaction } from "sequelize";
 
 /**
  * Run pending Sequelize migrations against the configured test database.
@@ -156,4 +157,45 @@ export async function cleanupDatabase(): Promise<void> {
       throw err;
     }
   }
+}
+
+/** Resolves once this many statements on this database wait for a lock. */
+export async function untilBlocked(statements = 1): Promise<void> {
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    const [{ waiting }] = await sequelize.query<{ waiting: number }>(
+      `SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+      { type: QueryTypes.SELECT },
+    );
+    if (waiting >= statements) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error("Nothing waited for a lock");
+}
+
+/**
+ * Runs `work` while a transaction that ran `hold` is open. Commits that once
+ * `work` waits for it and `beforeRelease` is done.
+ */
+export async function whileHolding<T>(
+  hold: (transaction: Transaction) => Promise<unknown>,
+  work: () => Promise<T>,
+  beforeRelease?: () => Promise<unknown>,
+): Promise<T> {
+  const transaction = await sequelize.transaction();
+  let running: Promise<T>;
+  try {
+    await hold(transaction);
+    running = work();
+    // Awaited below; a rejection meanwhile must not end the process.
+    running.catch(() => undefined);
+    await untilBlocked();
+    await beforeRelease?.();
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+  await transaction.commit();
+  return running;
 }

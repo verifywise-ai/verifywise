@@ -4,7 +4,8 @@ jest.setTimeout(120000);
  * Webhook delivery end to end: from a committed change to the signed request
  * at a receiver on this machine, through PostgreSQL and a real Redis.
  *
- * `./setup` is not imported, as it replaces BullMQ with mocks. Every key in
+ * `./setup` is imported last: it replaces BullMQ with mocks for the modules that
+ * are loaded after it, which the queue and the worker then no longer are. Every key in
  * Redis gets a prefix of this run, so the queue of a running application is
  * never touched, and the connection goes through a proxy, which lets a test
  * take Redis away.
@@ -61,7 +62,8 @@ import { asyncLocalStorage } from "../../utils/context/context";
 import { encrypt } from "../../utils/encryption.utils";
 import logger from "../../utils/logger/fileLogger";
 import * as deliveryState from "../../utils/webhookDelivery.utils";
-import { cleanupDatabase, createTestOrganization } from "./helpers";
+import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
+import { createTestApp, testRequest } from "./setup";
 
 const REAL_REDIS = new URL(process.env.REDIS_URL || "redis://localhost:6379/0");
 const HEADER_VALUE = "extra-header-value";
@@ -700,6 +702,111 @@ describe("secrets", () => {
     const verifyOld = () => new Webhook(OLD_SECRET).verify(body, headers);
     if (both) expect(verifyOld()).toBeTruthy();
     else expect(verifyOld).toThrow();
+  });
+});
+
+describe("what an Admin asks for over the API", () => {
+  const admin = async () => {
+    const userId = await createTestUser(orgA, 1, `hooks-${Date.now()}@test.com`, "Password123!");
+    const agent = testRequest(
+      await createTestApp({
+        bypassAuth: true,
+        mockUser: { userId, organizationId: orgA, role: "Admin" },
+      }),
+    );
+    const call = async (method: "get" | "post", path: string) => {
+      const answer = await agent[method](`/api/v1/webhook-endpoints/${path}`);
+      expect(answer.status).toBe(method === "get" ? 200 : 202);
+      return answer.body.data;
+    };
+    return {
+      /** Sends a test and returns what the log shows once it is over. */
+      test: async (endpointId: number) => {
+        const { delivery_id: id } = await call("post", `${endpointId}/test`);
+        const path = `${endpointId}/deliveries/${id}`;
+        return until("the test is over", async () => {
+          const shown = await call("get", path);
+          return shown.status !== "pending" && shown;
+        });
+      },
+      resend: (endpointId: number, id: number) =>
+        call("post", `${endpointId}/deliveries/${id}/resend`),
+    };
+  };
+  const setUp = (endpointId: number, status: string) =>
+    sequelize.query(
+      `UPDATE webhook_endpoints
+          SET status = :status, failing_since = '2026-01-02T03:04:05Z', last_error_reason = 'tls'
+        WHERE id = :endpointId`,
+      { replacements: { status, endpointId } },
+    );
+  const endpointRow = async (id: number) =>
+    (await rows(`SELECT * FROM webhook_endpoints WHERE id = :id`, { id }))[0];
+
+  it.each(["enabled", "paused", "disabled"])(
+    "a test reaches an endpoint that is %s, signed, and its result is shown",
+    async (state) => {
+      const endpointId = await addEndpoint("/a1");
+      await setUp(endpointId, state);
+      const before = await endpointRow(endpointId);
+      await startWorker();
+      const { test } = await admin();
+
+      const shown = await test(endpointId);
+      expect(received).toHaveLength(1);
+      const [{ headers, body }] = received;
+      expect(new Webhook(SECRET).verify(body, headers)).toMatchObject({ type: "webhook.test" });
+      expect(headers["webhook-id"]).toBe(shown.event_id);
+      expect(headers["x-key"]).toBe(HEADER_VALUE);
+      expect(shown).toMatchObject({
+        status: "succeeded",
+        body,
+        attempts: [{ status_code: 204, error_reason: null, manual: true }],
+      });
+
+      answers.set("/a1", status(500));
+      expect(await test(endpointId)).toMatchObject({
+        status: "failed",
+        attempt_count: 1,
+        last_status_code: 500,
+        attempts: [{ status_code: 500, error_reason: "http_status", manual: true }],
+      });
+      expect(received).toHaveLength(2);
+      // Neither result is the endpoint's: the failure clock goes on as it was.
+      expect(await endpointRow(endpointId)).toEqual(before);
+    },
+  );
+
+  it("a test with a secret that can't be read says so, and sends nothing", async () => {
+    const endpointId = await addEndpoint("/a1", { secret: "00:11:22" });
+    await setUp(endpointId, "disabled");
+    const before = await endpointRow(endpointId);
+    await startWorker();
+    expect(await (await admin()).test(endpointId)).toMatchObject({
+      status: "failed",
+      attempt_count: 1,
+      last_error_reason: "secret_unreadable",
+      attempts: [{ status_code: null, error_reason: "secret_unreadable" }],
+    });
+    expect(received).toEqual([]);
+    expect(await endpointRow(endpointId)).toEqual(before);
+  });
+
+  it("a resend arrives with the same id and the same bytes", async () => {
+    const endpointId = await addEndpoint("/a1");
+    await startWorker();
+    await change();
+    await until("the delivery is over", async () => (await attempts()).length === 1);
+    const [{ id }] = await deliveries();
+    await (await admin()).resend(endpointId, id);
+    await until("the resend is over", async () => (await attempts()).length === 2);
+
+    const [first, second] = received;
+    expect(second.headers["webhook-id"]).toBe(first.headers["webhook-id"]);
+    expect(second.body).toBe(first.body);
+    expect(new Webhook(SECRET).verify(second.body, second.headers)).toBeTruthy();
+    expect((await attempts()).map(({ manual }) => manual)).toEqual([false, true]);
+    expect(await allSucceeded()).toBe(true);
   });
 });
 

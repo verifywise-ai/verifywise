@@ -77,6 +77,7 @@ export const BUILTIN_UI_PERMISSIONS = {
   "reporting.admin": ADMIN,
   "aiDetection.edit": EDITOR,
   "gatewayRawPrompts.read": CUSTOM_ONLY,
+  "webhooks.admin": ADMIN,
 } as const satisfies Record<string, readonly BuiltinRoleName[]>;
 
 export type UiPermissionKey = keyof typeof BUILTIN_UI_PERMISSIONS;
