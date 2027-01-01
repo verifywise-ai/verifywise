@@ -960,8 +960,19 @@ async def test_a_client_that_leaves_while_its_call_waits_does_not_lose_the_row(g
 
 @either_way
 async def test_only_the_attempt_that_answers_waits_for_the_redaction(gateway, monkeypatch, streamed):
-    """Three attempts, and room for the estimate of one in a hard budget."""
+    """Three attempts, and room for the estimate of one in a hard budget. No redaction
+    gives up before the last attempt answers: one that waited for its own would stay."""
     held, log = [0.0], []
+    answering = asyncio.Event()
+    give_up = log_redaction.PendingRedaction._finish
+
+    async def finish(redaction):
+        await answering.wait()
+        await redaction._work  # the texts are found, and their scans wait
+        return await give_up(redaction)
+
+    async def answer():
+        answering.set()
 
     async def reserve(_org_id, estimate):
         if held[0] + estimate > ESTIMATE:
@@ -975,16 +986,19 @@ async def test_only_the_attempt_that_answers_waits_for_the_redaction(gateway, mo
         held[0] += cost - estimate
         log.append("settled")
 
-    grace = 0.2
-    monkeypatch.setattr(log_redaction, "GRACE_SECONDS", grace)
+    monkeypatch.setattr(log_redaction, "GRACE_SECONDS", 0)
+    monkeypatch.setattr(log_redaction.PendingRedaction, "_finish", finish)
     monkeypatch.setattr(tenant_proxy, "check_org_budget", reserve)
     monkeypatch.setattr(tenant_proxy, "reconcile_budget", reconcile)
     gateway.redaction_ready.clear()
     gateway.add_fallbacks(2)
-    gateway.provider(failures=2)
-    started = time.monotonic()
-    await gateway.call(streamed)
-    assert (time.monotonic() - started) / grace < 1.6
+    gateway.provider(*STREAM, then=answer, failures=2)
+    call = asyncio.ensure_future(gateway.call(streamed))
+    await asyncio.wait({call}, timeout=10)  # ends before, unless an attempt waits
+    answered = answering.is_set()
+    answering.set()
+    await call
+    assert answered
     await gateway.settled()
     assert log == ["reserved", "settled"] * 3
     assert sorted((row["endpoint_id"], row["status_code"]) for row in gateway.rows) == [(7, 500), (8, 500), (9, 200)]
