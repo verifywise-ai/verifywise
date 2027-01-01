@@ -3,7 +3,7 @@
  * are printed and get requests signed by our own signer.
  */
 import { afterAll, beforeAll, describe, expect, it } from "@jest/globals";
-import { ChildProcess, spawn } from "child_process";
+import { ChildProcess, spawn, SpawnOptions } from "child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { AddressInfo, connect, createServer } from "net";
 import { tmpdir } from "os";
@@ -95,11 +95,14 @@ describe("the webhooks article", () => {
   });
 });
 
+const startNode = (file: string, options: SpawnOptions) => spawn(process.execPath, [file], options);
+const startPython = (file: string, options: SpawnOptions) => spawn("python3", [file], options);
+
 describe.each([
   // Node answers 400 to a length that is no number before the program sees the request.
-  ["Node.js", process.execPath, "javascript", "receiver.js", 400],
-  ["Python", "python3", "python", "receiver.py", 401],
-])("the %s receiver of the article", (_name, command, language, fileName, badLengthStatus) => {
+  ["Node.js", startNode, "javascript", "receiver.js", 400],
+  ["Python", startPython, "python", "receiver.py", 401],
+])("the %s receiver of the article", (_name, start, language, fileName, badLengthStatus) => {
   let folder: string;
   let receiver: ChildProcess;
   let port: number;
@@ -110,7 +113,7 @@ describe.each([
     const file = join(folder, fileName);
     writeFileSync(file, codeOf(language));
     port = await freePort();
-    receiver = spawn(command, [file], {
+    receiver = start(file, {
       env: { PATH: process.env.PATH, PORT: String(port), WEBHOOK_SECRET: secret },
     });
     receiver.on("error", (error) => (output += error.message));
