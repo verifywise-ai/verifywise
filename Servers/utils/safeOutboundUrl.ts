@@ -24,8 +24,9 @@
  *   • Cloud metadata and platform addresses outside 169.254.0.0/16, each
  *     confirmed in the provider's documentation: 100.100.100.200 (Alibaba
  *     Cloud), 192.0.0.192 (Oracle Cloud Classic), 168.63.129.16 (Azure
- *     platform), fd00:ec2::254 (AWS), fd00:c1::a9fe:a9fe (Oracle Cloud),
- *     fd20:ce::254 (Google Cloud), and the name `metadata.google.internal`.
+ *     platform), fd00:ec2::254 (AWS), fd00:ec2::23 (AWS EKS Pod Identity),
+ *     fd00:c1::a9fe:a9fe (Oracle Cloud), fd20:ce::254 (Google Cloud), and
+ *     the name `metadata.google.internal`.
  *   • The same IPv4 ranges written as IPv4-mapped (::ffff:a.b.c.d),
  *     IPv4-compatible (::a.b.c.d) or NAT64 (64:ff9b::a.b.c.d) IPv6, in any
  *     notation (WHATWG URL parsing canonicalises hex, octal and integer
@@ -164,6 +165,7 @@ const IPV6_RANGES: Record<BlockReason, Array<[string, number]>> = {
   unspecified: [["::", 128]],
   metadata: [
     ["fd00:ec2::254", 128], // AWS
+    ["fd00:ec2::23", 128], // AWS (EKS Pod Identity Agent, which hands out credentials)
     ["fd00:c1::a9fe:a9fe", 128], // Oracle Cloud
     ["fd20:ce::254", 128], // Google Cloud
   ],

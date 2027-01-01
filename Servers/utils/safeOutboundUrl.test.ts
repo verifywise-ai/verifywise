@@ -174,6 +174,7 @@ describe("assertSafeOutboundUrl", () => {
       expect(blockedAddressReason(address, { OUTBOUND_ALLOW_LOOPBACK: "true" })).toBe("metadata");
     }
     refused("http://1684301000/", /cloud metadata address/);
+    refused("http://[fd00:ec2::23]/v1/credentials", /cloud metadata address/);
     refused("http://[fd00:c1::a9fe:a9fe]/opc/v2/", /cloud metadata address/);
     refused("http://[fd20:ce::254]/computeMetadata/v1", /cloud metadata address/);
   });
@@ -186,6 +187,8 @@ describe("assertSafeOutboundUrl", () => {
       "192.0.0.193",
       "168.63.129.15",
       "168.63.129.17",
+      "fd00:ec2::22",
+      "fd00:ec2::24",
       "fd00:c1::a9fe:a9fd",
       "fd20:ce::253",
     ]) {
