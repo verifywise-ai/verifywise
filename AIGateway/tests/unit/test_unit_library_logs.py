@@ -1,6 +1,7 @@
 """LiteLLM and openai print whole requests at DEBUG, and the error of a provider,
 which can quote the prompt, above it. Neither may reach the application log where
-original prompts can be kept; elsewhere nothing changes."""
+original prompts can be kept; elsewhere nothing changes. The other reason to hold
+them, a rule for answers, is in tests/test_library_logs_with_answer_rules.py."""
 
 import logging
 import os
@@ -22,29 +23,6 @@ from services import library_logs
 PROMPT = "Joanna Doe"
 LOGGERS = ("LiteLLM", "LiteLLM Proxy", "LiteLLM Router", "openai", "openai._base_client", "openai.resources.made_up")
 SRC = Path(app.__file__).parent
-
-
-@pytest.fixture
-def library(monkeypatch, caplog):
-    """The two libraries with everything printed, put back at the end."""
-    caplog.set_level(logging.DEBUG)
-    logging.getLogger("openai.resources.made_up")
-    before = [(each, each.level, list(each.filters), "setLevel" in vars(each))
-              for name, each in logging.root.manager.loggerDict.items()
-              if isinstance(each, logging.Logger) and name.lower().startswith(("litellm", "openai"))]
-    modules = [(module, module.__class__, module.set_verbose) for module in (litellm, litellm._logging)]
-    for each, *_rest in before:
-        each.setLevel(logging.NOTSET)
-    monkeypatch.setenv("LITELLM_PRINT_STANDARD_LOGGING_PAYLOAD", "true")
-    yield
-    for each, level, filters, own in before:
-        if not own:
-            vars(each).pop("setLevel", None)
-        each.filters[:] = filters
-        each.setLevel(level)
-    for module, kind, verbose in modules:
-        module.__class__ = kind
-        module.set_verbose = verbose
 
 
 def _nothing():

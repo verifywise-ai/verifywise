@@ -1,10 +1,12 @@
 """
-What LiteLLM and openai may print where original prompts can be kept.
+What LiteLLM and openai may print where original prompts can be kept, or where a
+guardrail rule checks answers.
 
-At DEBUG both print the whole request. Above it LiteLLM prints the text of the
-errors it meets, and a provider's error can quote the prompt. A deployment that
-keeps prompts in a restricted store must not have them in the application log,
-whatever LITELLM_LOG, OPENAI_LOG or LiteLLM's own switches say.
+At DEBUG both print the whole request and LiteLLM the whole answer. Above it
+LiteLLM prints the text of the errors it meets, and a provider's error can quote
+the prompt or the answer. A deployment that keeps prompts in a restricted store
+must not have them in the application log, nor an answer that a rule blocks or
+masks, whatever LITELLM_LOG, OPENAI_LOG or LiteLLM's own switches say.
 """
 
 import logging
@@ -43,12 +45,13 @@ class _WithoutText(logging.Filter):
         # A new record: the old one's other attributes can hold text too.
         return logging.LogRecord(
             record.name, record.levelno, record.pathname, record.lineno,
-            f"{record.filename}:{record.lineno}: {what} (text not logged: original prompts can be kept)",
+            f"{record.filename}:{record.lineno}: {what} (text not logged: original prompts can be kept or answers are checked)",
             None, None, record.funcName,
         )
 
 
 _without_text = _WithoutText()
+_held = False
 
 
 def _hold_level(held: logging.Logger) -> None:
@@ -64,7 +67,12 @@ def _hold_level(held: logging.Logger) -> None:
 
 
 def hold() -> None:
-    """Hold both libraries at INFO or above, and LiteLLM's lines without their text."""
+    """Hold both libraries at INFO or above, and LiteLLM's lines without their text,
+    for as long as the process runs: lines about a call can come after it ended.
+    Only the first call does something, so it may be made for every answer."""
+    global _held
+    if _held:
+        return
     for name in (*_LITELLM, *_OPENAI):
         logging.getLogger(name)  # one that is imported later gets this logger
     for name, held in list(logging.root.manager.loggerDict.items()):
@@ -77,6 +85,8 @@ def hold() -> None:
     for module in (litellm, litellm._logging):
         module.__class__ = _NeverVerbose
     os.environ.pop("LITELLM_PRINT_STANDARD_LOGGING_PAYLOAD", None)  # prints every call to stdout
+    _held = True
     logger.info(
-        "Original prompts can be kept here: LiteLLM and openai log at INFO or above, and LiteLLM without error texts"
+        "Original prompts can be kept here, or answers are checked: LiteLLM and openai log at INFO or above, "
+        "and LiteLLM without error texts"
     )

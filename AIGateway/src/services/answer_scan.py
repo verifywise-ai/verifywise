@@ -49,6 +49,7 @@ from typing import Any, Awaitable, Callable, NamedTuple, Optional
 
 from fastapi import HTTPException
 
+from services import library_logs
 from services.guardrail_service import ScanResult, block_reason
 from services.proxy_service import log_detections, rules_for, scan_with
 from services.text_positions import MAX_ESCAPED, Reading, field_name, unescape, visible
@@ -731,7 +732,11 @@ class AnswerScanner:
 
 def scanner_for(organization_id: int, endpoint_id: int, config: tuple) -> Optional[AnswerScanner]:
     """The scanner for an endpoint's answers, None when no active rule covers
-    answers. config: the (rules, settings) of get_guardrail_config."""
+    answers. config: the (rules, settings) of get_guardrail_config. Made before the
+    provider is called: from the first one on LiteLLM and openai log no answer."""
     rules, settings = config
     rules = rules_for(rules, "output")
-    return AnswerScanner(organization_id, endpoint_id, rules, settings) if rules else None
+    if not rules:
+        return None
+    library_logs.hold()
+    return AnswerScanner(organization_id, endpoint_id, rules, settings)

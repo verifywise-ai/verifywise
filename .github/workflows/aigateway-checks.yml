@@ -116,6 +116,7 @@ jobs:
             tests/test_proxy_answer_scan.py \
             tests/test_tenant_answer_scan.py \
             tests/test_messages_answer_scan.py \
+            tests/test_library_logs_with_answer_rules.py \
             tests/test_spend_log_body_route.py \
             tests/test_mcp_run_detail_bodies.py \
             tests/test_guardrail_scan_offload.py \
