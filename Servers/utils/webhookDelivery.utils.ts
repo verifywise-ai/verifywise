@@ -73,6 +73,9 @@ const DUE = `(${WAITING} AND d.next_attempt_at <= now())`;
 const CRASHED_FOR_GOOD = `(d.status = 'pending' AND d.attempt_count >= d.max_attempts
   AND d.lease_until <= now())`;
 
+/** Only tests have this many attempts, which leaves out the others before the join to `e`. */
+const IS_TEST = `(d.max_attempts = ${WEBHOOK_TEST_ATTEMPTS} AND e.event_type = '${WEBHOOK_TEST_EVENT}')`;
+
 /** An Admin may test a webhook that is paused or turned off. */
 const MAY_BE_SENT = `(p.status = 'enabled' OR e.event_type = '${WEBHOOK_TEST_EVENT}')`;
 
@@ -195,6 +198,10 @@ const lockEndpoint = async (
 /**
  * The endpoint to serve next: fewest requests in flight, then those that
  * answer before silent ones, then longest waiting.
+ *
+ * One branch for endpoints that are on and one for the others, of which only
+ * tests may be sent. With MAY_BE_SENT for both, a claim reads the whole backlog
+ * of an endpoint that is paused, with its events.
  */
 const pickEndpoint = async (
   organizationId: number,
@@ -206,12 +213,19 @@ const pickEndpoint = async (
        FROM webhook_endpoints p
       CROSS JOIN ${IN_FLIGHT}
       CROSS JOIN LATERAL (
-        SELECT d.next_attempt_at
-          FROM webhook_deliveries d
-          JOIN webhook_events e ON e.id = d.event_id AND e.organization_id = d.organization_id
-         WHERE d.organization_id = p.organization_id AND d.endpoint_id = p.id
-           AND ${DUE} AND ${MAY_BE_SENT}
-         ORDER BY d.next_attempt_at LIMIT 1) oldest
+        (SELECT d.next_attempt_at
+           FROM webhook_deliveries d
+          WHERE p.status = 'enabled'
+            AND d.organization_id = p.organization_id AND d.endpoint_id = p.id AND ${DUE}
+          ORDER BY d.next_attempt_at LIMIT 1)
+        UNION ALL
+        (SELECT d.next_attempt_at
+           FROM webhook_deliveries d
+           JOIN webhook_events e ON e.id = d.event_id AND e.organization_id = d.organization_id
+          WHERE p.status <> 'enabled'
+            AND d.organization_id = p.organization_id AND d.endpoint_id = p.id
+            AND ${DUE} AND ${IS_TEST}
+          ORDER BY d.next_attempt_at LIMIT 1)) oldest
       WHERE p.organization_id = :organizationId AND p.id <> ALL (ARRAY[:skippedIds]::int[])
         AND in_flight.requests < ${PLACES}
       ORDER BY in_flight.requests, ${SILENT}, oldest.next_attempt_at, p.id LIMIT 1`,
@@ -242,8 +256,6 @@ const oldestDue = async (
   );
   return delivery?.id;
 };
-
-const IS_TEST = `(d.max_attempts = ${WEBHOOK_TEST_ATTEMPTS} AND e.event_type = '${WEBHOOK_TEST_EVENT}')`;
 
 /**
  * Claims the oldest due delivery of an endpoint, if it still has a place for
