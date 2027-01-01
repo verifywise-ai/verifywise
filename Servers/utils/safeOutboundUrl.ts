@@ -21,7 +21,11 @@
  *     at 169.254.169.254 and the ECS task endpoint at 169.254.170.2) and
  *     fe80::/10.
  *   • Unspecified / "this network": 0.0.0.0/8 and ::.
- *   • Cloud metadata: fd00:ec2::254 and the name `metadata.google.internal`.
+ *   • Cloud metadata and platform addresses outside 169.254.0.0/16, each
+ *     confirmed in the provider's documentation: 100.100.100.200 (Alibaba
+ *     Cloud), 192.0.0.192 (Oracle Cloud Classic), 168.63.129.16 (Azure
+ *     platform), fd00:ec2::254 (AWS), fd00:c1::a9fe:a9fe (Oracle Cloud),
+ *     fd20:ce::254 (Google Cloud), and the name `metadata.google.internal`.
  *   • The same IPv4 ranges written as IPv4-mapped (::ffff:a.b.c.d),
  *     IPv4-compatible (::a.b.c.d) or NAT64 (64:ff9b::a.b.c.d) IPv6, in any
  *     notation (WHATWG URL parsing canonicalises hex, octal and integer
@@ -141,7 +145,11 @@ const IPV4_RANGES: Record<BlockReason, Array<[string, number]>> = {
   loopback: [["127.0.0.0", 8]],
   "link-local": [["169.254.0.0", 16]],
   unspecified: [["0.0.0.0", 8]],
-  metadata: [],
+  metadata: [
+    ["100.100.100.200", 32], // Alibaba Cloud
+    ["192.0.0.192", 32], // Oracle Cloud Classic
+    ["168.63.129.16", 32], // Azure platform (WireServer)
+  ],
   private: [
     ["10.0.0.0", 8],
     ["172.16.0.0", 12],
@@ -154,7 +162,11 @@ const IPV6_RANGES: Record<BlockReason, Array<[string, number]>> = {
   loopback: [["::1", 128]],
   "link-local": [["fe80::", 10]],
   unspecified: [["::", 128]],
-  metadata: [["fd00:ec2::254", 128]],
+  metadata: [
+    ["fd00:ec2::254", 128], // AWS
+    ["fd00:c1::a9fe:a9fe", 128], // Oracle Cloud
+    ["fd20:ce::254", 128], // Google Cloud
+  ],
   private: [["fc00::", 7]],
 };
 
@@ -175,7 +187,7 @@ function buildBlockList(reason: BlockReason): BlockList {
 }
 
 // Checked in this order, so an address in two lists gets the more specific
-// reason: fd00:ec2::254 is "metadata", not "private", and ::1 is "loopback"
+// reason: 100.100.100.200 is "metadata", not "private", and ::1 is "loopback"
 // (so OUTBOUND_ALLOW_LOOPBACK covers it), not the IPv4-compatible form of
 // 0.0.0.1 in the "unspecified" range.
 const BLOCK_LISTS: Array<[BlockReason, BlockList]> = (

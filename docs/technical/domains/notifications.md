@@ -190,7 +190,7 @@ One message per person and check, dedup by `copilot_usage_findings.notified_at`.
 
 ### Webhook turned off
 
-Sent by `onWebhookTurnedOff` in `services/webhooks/webhookTurnedOff.ts`, through `notifyProactive`, after an outbound webhook was turned off. Type `system`, no entity; the link opens `/settings`.
+Sent by `onWebhookTurnedOff` in `services/webhooks/webhookTurnedOff.ts`, through `notifyProactive`, after an outbound webhook was turned off. Type `system`, no entity; the link opens `/settings/webhooks?webhook=<id>`.
 
 | Type | Trigger | Delivery | Recipients |
 |------|---------|----------|------------|

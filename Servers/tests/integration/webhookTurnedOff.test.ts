@@ -186,7 +186,7 @@ it.each([
         type: "system",
         title: "Webhook turned off",
         message,
-        action_url: "/settings",
+        action_url: `/settings/webhooks?webhook=${endpointId}`,
       })),
     );
     expect(await entries()).toEqual([
@@ -206,7 +206,10 @@ it.each([
       expect(email.slice(0, 3)).toEqual([
         "Webhook turned off",
         "webhook-turned-off.mjml",
-        { message, link: expect.stringMatching(/\/settings$/) },
+        {
+          message,
+          link: expect.stringMatching(new RegExp(`/settings/webhooks\\?webhook=${endpointId}$`)),
+        },
       ]);
     }
   },
@@ -241,6 +244,7 @@ it("has an email template that uses every variable, with the name escaped", asyn
     variables,
   );
   expect(html).toContain("&lt;b&gt;Sync&lt;/b&gt; (hooks.example.com) was turned off");
+  expect(variables.link).toMatch(new RegExp(`/settings/webhooks\\?webhook=${endpointId}$`));
   expect(html).toContain(`href="${variables.link}"`);
   expect(html).not.toContain("{{");
 });

@@ -8,7 +8,6 @@ import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { getWebhookEndpointAddress, TurnedOffEndpoint } from "../../utils/webhookDelivery.utils";
 import { notifyProactive } from "../proactiveNotify";
 
-const SETTINGS_PATH = "/settings";
 const TITLE = "Webhook turned off";
 const MESSAGES: Record<TurnedOffEndpoint["reason"], string> = {
   failing: "{name} ({host}) was turned off because every delivery failed for at least 5 days.",
@@ -35,6 +34,7 @@ export const onWebhookTurnedOff = (
     const messageKey = MESSAGES[reason];
     const messageVars = { name: endpoint.name, host: new URL(endpoint.url).hostname };
     const message = translate("en", messageKey, messageVars);
+    const pagePath = `/settings/webhooks?webhook=${endpointId}`;
 
     try {
       await appendToAuditLedger({
@@ -62,13 +62,13 @@ export const onWebhookTurnedOff = (
         titleKey: TITLE,
         messageKey,
         messageVars,
-        action_url: SETTINGS_PATH,
+        action_url: pagePath,
       },
       channels: {
         email: {
           template: EMAIL_TEMPLATES.WEBHOOK_TURNED_OFF,
           subjectKey: TITLE,
-          variables: { message, link: `${frontendBaseUrl()}${SETTINGS_PATH}` },
+          variables: { message, link: `${frontendBaseUrl()}${pagePath}` },
         },
       },
     });

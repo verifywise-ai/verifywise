@@ -15,7 +15,7 @@
             <h2 class="email-heading">Webhook turned off</h2>
             <p class="email-body">{{message}}</p>
             <p class="email-body">Changes are not sent to it while it is off.</p>
-            <p class="email-body"><a href="{{link}}">Open settings</a></p>
+            <p class="email-body"><a href="{{link}}">Open the webhook</a></p>
           </mj-text>
         </mj-column>
       </mj-section>
