@@ -39,11 +39,8 @@ _HIDDEN_RANGES = (
     (0x110CD, 0x110CD), (0x13430, 0x1343F), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A),
     (0xE0000, 0xE0FFF),
 )
-# Enumerate code points with re.escape instead of regex ranges so adjacent
-# escapes and punctuation cannot be misread as unintended character ranges.
-_HIDDEN = re.compile(
-    "[" + "".join(re.escape(chr(cp)) for start, end in _HIDDEN_RANGES for cp in range(start, end + 1)) + "]"
-)
+# As ranges: with each character named in the pattern, 1 MB of text takes 2.5 seconds.
+_HIDDEN = re.compile("[" + "".join(f"\\U{start:08x}-\\U{end:08x}" for start, end in _HIDDEN_RANGES) + "]")
 # One character written as an escape, behind any number of backslashes.
 _ESCAPED_AT_ANY_DEPTH = re.compile(
     r"(?<!\\)(\\++)u(?:([dD][89abAB][0-9a-fA-F]{2})(\\++)u([dD][c-fC-F][0-9a-fA-F]{2})|([0-9a-fA-F]{4}))"
