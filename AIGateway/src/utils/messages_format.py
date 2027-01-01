@@ -663,8 +663,11 @@ class _Spelled:
         with their labels only. All else of the stream is left out."""
         events = [{"type": "message_start", "message": {**message_labels(self.start), "content": []}}] if self.start else []
         for entry, block in zip(self.blocks, blocks, strict=True):
-            same_input = block.get("input") == entry.whole.get("input")
-            begin, deltas = _in_deltas(block, entry.written if same_input else "")
+            if block.get("type") == "compaction":  # never changed: as it came
+                begin, deltas = entry.start, entry.deltas
+            else:
+                same_input = block.get("input") == entry.whole.get("input")
+                begin, deltas = _in_deltas(block, entry.written if same_input else "")
             events.append({"type": "content_block_start", "index": entry.index, "content_block": begin})
             events += [{"type": "content_block_delta", "index": entry.index, "delta": delta} for delta in deltas]
             events.append({"type": "content_block_stop", "index": entry.index, **({"incomplete": True} if entry.incomplete else {})})
@@ -723,11 +726,6 @@ def _in_deltas(block: dict, written: str) -> tuple[dict, Iterable[dict]]:
     if kind == "thinking" and block.get("signature"):
         begin["signature"] = ""
         deltas.append({"type": "signature_delta", "signature": block["signature"]})
-    if kind == "compaction":
-        filled = {key: block[key] for key in ("content", "encrypted_content") if block.get(key)}
-        if filled:
-            begin.update(dict.fromkeys(filled))
-            deltas.append({"type": "compaction_delta", **filled})
     if written or block.get("input"):
         given = written or block["input"]
         begin["input"] = {}

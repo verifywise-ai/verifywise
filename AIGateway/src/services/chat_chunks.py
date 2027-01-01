@@ -12,12 +12,14 @@ from typing import Any, Callable, Iterable, Optional
 
 from services.answer_scan import (
     CHAT_FIELDS, CHOICE_LABELS, CITATIONS, NO_TEXT_FIELDS, NOT_CHECKED, PROVIDER_FIELDS, UNCHECKED_BLOCKS, AnswerBlocked,
-    AnswerScanner, completion_labels, is_label, off_the_loop,
+    AnswerScanner, completion_labels, is_label, is_summary, off_the_loop,
 )
 from utils.fragments import PADDING, SNAPSHOTS, WHOLE, Part, Readings, joined_dicts, readings, without
 from utils.provider_labels import is_block_label
 
 _DONE = "data: [DONE]"
+# Where LiteLLM puts the summaries of Anthropic
+_SUMMARIES = frozenset({"compaction_blocks", "compaction_start", "compaction_delta"})
 # What a rule has to see in both readings, with the object that holds the first value of each field
 Unknown = list[tuple[dict, Readings]]
 
@@ -30,7 +32,8 @@ async def checked_chat_stream(chunks: list[str], scanner: AnswerScanner) -> tupl
     calls = _labels_of_calls(answer)
     changed = False
     for holder, texts in unknown:
-        found = await scanner.matches(texts)
+        summaries = {field for field in _SUMMARIES if any(map(is_summary, _as_list(holder.get(field))))}
+        found = await scanner.matches(texts, kept=lambda text, summaries=summaries: not summaries.isdisjoint(text))
         changed = changed or any(found)
         kept = holder
         for reading in found.joined:  # the first value is the first piece of it
@@ -47,6 +50,10 @@ async def checked_chat_stream(chunks: list[str], scanner: AnswerScanner) -> tupl
     if changed or checked is not answer:
         chunks = await off_the_loop(rewrite_chat_stream, chunks, messages)
     return chunks, messages
+
+
+def _as_list(value: Any) -> list:
+    return value if isinstance(value, list) else [value]
 
 
 def _labels_of_calls(answer: dict) -> list[tuple]:

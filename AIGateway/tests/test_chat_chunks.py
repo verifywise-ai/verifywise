@@ -438,15 +438,36 @@ async def test_a_summary_keeps_its_whole_text_when_another_part_is_masked(no_log
     chunks = [
         part(compaction_start={"type": "compaction", "content": None}),
         part(compaction_delta={"type": "compaction_delta", "content": "The user asked for "}),
-        part(compaction_delta={"type": "compaction_delta", "content": "the SECRET order."}),
+        part(compaction_delta={"type": "compaction_delta", "content": "the order."}),
         part(compaction_delta={"type": "compaction_delta", "content": None, "encrypted_content": "SECRET"}), DONE,
     ]
     _, messages = await checked_chat_stream(chunks, _scanner("SECRET", "mask"))
     assert messages[0]["provider_specific_fields"] == {
         "compaction_start": {"type": "compaction", "content": None},
         "compaction_delta": {
-            "type": "compaction_delta", "content": "The user asked for the [REDACTED] order.", "encrypted_content": "SECRET"},
+            "type": "compaction_delta", "content": "The user asked for the order.", "encrypted_content": "SECRET"},
     }
+
+
+@pytest.mark.parametrize("action", ["mask", "block"])
+@pytest.mark.parametrize("pieces", [
+    [("compaction_start", {"content": "SECRET"})],
+    [("compaction_start", {"content": None}), ("compaction_delta", {"content": "the SEC"}), ("compaction_delta", {"content": "RET order"})],
+    [("compaction_start", {"content": "x", "note": "SECRET"})],
+    [("compaction_start", {"content": "x"}), ("compaction_delta", {"note": "SECRET"}), ("compaction_delta", {"note": "x"})],
+    [("compaction_blocks", {"content": "SECRET"})],
+    [("compaction_blocks", {"content": "x", "note": "SECRET"}), ("compaction_blocks", {"content": "x", "note": "y"})],
+], ids=["start", "pieces", "unknown field", "unknown field in pieces", "list", "replaced in a list"])
+async def test_a_match_in_a_streamed_summary_refuses_the_answer(no_log, pieces, action):
+    """Changed it would be refused by the provider when it comes back."""
+    for at in (lambda fields: fields, lambda fields: {"provider_specific_fields": fields}):
+        chunks = []
+        for field, block in pieces:
+            block = {"type": "compaction_delta" if field == "compaction_delta" else "compaction", **block}
+            chunks.append(_chunk(_delta(**at({field: [block] if field == "compaction_blocks" else block}))))
+        with pytest.raises(answer_scan.AnswerBlocked) as refused:
+            await checked_chat_stream([*chunks, DONE], _scanner("SECRET", action))
+        assert answer_scan.NOT_CHECKED not in refused.value.detail
 
 
 async def test_an_unknown_field_goes_out_as_it_came_first(no_log):

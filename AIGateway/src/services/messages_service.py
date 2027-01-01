@@ -6,7 +6,7 @@ from typing import Any, Optional
 import litellm
 
 from config import settings
-from services.answer_scan import AnswerScanner, off_the_loop
+from services.answer_scan import AnswerScanner, is_summary, off_the_loop
 from services.cost_service import _safe_cost, whole_tokens
 from services.llm_service import (
     _TIMEOUT_ERRORS, _plain_numbers, _provider_route, _UnquotedError, _warn_if_unpriced, _within_deadline,
@@ -106,7 +106,8 @@ async def checked_stream(answer: StreamedAnswer, scanner: AnswerScanner) -> tupl
     message = await off_the_loop(answer.message)
     changed = False
     for block in answer.spelled_blocks:
-        found = await scanner.matches(block.unknown)
+        summary = is_summary(block.start)
+        found = await scanner.matches(block.unknown, kept=lambda _text, summary=summary: summary)
         if any(found):
             await off_the_loop(block.leave_out, found)
             changed = True

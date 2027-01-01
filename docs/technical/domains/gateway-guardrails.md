@@ -40,12 +40,16 @@ With no active rule for answers, nothing is buffered and the bytes of a stream a
 | Reasoning | empties all reasoning of the message, because its signature covers the whole |
 | Citations | removes the citation; once the text was masked, all of its citations |
 | Transcript of a spoken answer | refuses the answer, because the sound says the same |
-| Id or type of a tool call | refuses the answer |
+| Summary of a compacted conversation (`compaction`) | refuses the answer: the provider answers 400 (`compaction_content_mismatch`) when a changed one comes back, and by then the app has dropped the history |
 | Unknown fields beside the message | removes the field; once the message changed, all of them |
 
 Not read: images, sound, files and encrypted content in the results of the provider's own tools, the pages of a web search, numbers, object keys, tool names, ids, types and signatures of blocks, `usage`, and the labels below.
 
-An answer is refused with status 400 and `Response blocked by guardrail: <reason>` when a blocking rule matches, when a mask has no place (the match spans two fields, or exists only once escapes are decoded), when a part has another type than its format says, or when the check takes longer than `ANSWER_SCAN_SECONDS` (60 s, for all parts together). A failing scanner follows `pii_on_error` and `content_filter_on_error`, as for prompts.
+An answer is refused with status 400 and `Response blocked by guardrail: <reason>` when a blocking rule matches, when a mask has no place (the match spans two fields, or exists only once escapes are decoded, or is in a transcript or a summary), when removing an unknown field from a stream would change the id or type of a tool call, when a part has another type than its format says, or when the check takes longer than `ANSWER_SCAN_SECONDS` (60 s, for all parts together). One text has the limits of a prompt message besides: `REGEX_SCAN_SECONDS` (5 s), and `PII_MAX_CHARS` and `PII_SCAN_SECONDS` (1,000,000 characters, 30 s) for personal data; over them the answer is refused whatever the error settings say. A failing scanner follows `pii_on_error` and `content_filter_on_error`, as for prompts.
+
+Numbers in tool call arguments are left out because rules for personal data match ordinary ones: `DATE_TIME` matches about 85 % of Unix timestamps and 70 % of ids with five or more digits.
+
+Work that grows with the answer runs in threads (`off_the_loop`, `_read`, the scan thread), so that the event loop serves other calls meanwhile. All scans of a process, of prompts and answers, share the one scan thread and wait for each other. `AI_GATEWAY_WORKERS` adds processes, each with a scan thread and a language model of its own.
 
 ## Two readings of unknown content
 

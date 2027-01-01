@@ -49,7 +49,7 @@ choice per endpoint.
 | Citations and annotations | One in which a match would be masked is removed. When the text they belong to was masked, all of them are removed, because they quote it |
 | Code the provider ran, and what its tools returned (output, errors, text, fetched pages) | As prompt text |
 | The model's web searches | The queries, as prompt text |
-| Summary of a compacted conversation | As prompt text |
+| Summary of a compacted conversation | Every string in it but `encrypted_content` and the signature. A match, for block and for mask, refuses the answer: the provider refuses a changed summary in the next turn. In a rewritten stream it goes out with the events it came with |
 | A block of another type, or an unknown field of a tool call | Every string in it, as prompt text. Only its own type, ids and signature are left alone. Inside the data a tool returned, an id is checked like any other string |
 | A provider's field that the gateway does not know | Every string. The field is removed when a match would be masked |
 
@@ -62,7 +62,7 @@ and encrypted output of code execution, the file of a fetched page when it is
 valid base64, a compacted conversation, and web search citations. Anywhere else,
 such as in the result of an MCP tool, they are checked like text.
 
-Numbers, object keys and tool names are not changed, nor are the types, ids and
+Numbers, object keys and tool names are not checked, nor are the types, ids and
 signatures of blocks and calls: a masked one would break the tool call or the
 next turn. That includes the `tool_id` in the `caller` of a tool call and the tool
 names that a tool search found.

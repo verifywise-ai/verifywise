@@ -2,7 +2,7 @@
 Guardrail rules on a finished model answer.
 
 Checked with the rules for answers (scope "output" or "both"):
-- text, refusals and summaries of a compacted conversation, like prompt text
+- text and refusals, like prompt text
 - each string value of a tool call's arguments, with the keys around it. Arguments
   cut off by the token limit, and a value that is JSON itself, are read again
   with their escapes undone: a match seen only then refuses the answer. Any other
@@ -10,6 +10,8 @@ Checked with the rules for answers (scope "output" or "both"):
 - reasoning: all of a message's is emptied when a rule would mask something in it
 - the transcript of an audio answer: a rule that would mask something in it
   refuses the answer, because the sound says the same
+- the summary of a compacted conversation: a rule that would mask something in it
+  refuses the answer, because the provider refuses a changed one in the next turn
 - citations: one a rule would mask something in is removed, and all of a text
   that was masked
 - code the provider ran and what its tools returned, and the model's web searches
@@ -135,6 +137,9 @@ _JSON_TOKEN = re.compile(r'("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|[{}\[\]]')
 # Deeper arguments are refused. The names around a value are kept per level.
 _MAX_DEPTH = 500
 
+# Longer texts are read in a thread, so that the event loop is free for other calls.
+_LONG = 5_000
+
 _REMOVED = object()  # what a change returns for a value that goes
 
 
@@ -156,6 +161,11 @@ async def off_the_loop(work: Callable, *args: Any) -> Any:
     # Outside the except: the error can quote the answer.
     logger.error(f"A streamed answer could not be read: {failed}")
     raise AnswerBlocked(NOT_CHECKED)
+
+
+async def _read(text: str, work: Callable, *args: Any) -> Any:
+    """work(*args), which reads this text, in a thread when that takes a while."""
+    return await asyncio.to_thread(work, *args) if len(text) > _LONG else work(*args)
 
 
 async def _replaced(container: Any, change: Callable[[Any, Any], Awaitable[Any]], name: Any = None) -> Any:
@@ -203,6 +213,11 @@ def _type_of(holder: dict) -> Optional[str]:
 def is_label(key: Any, value: Any) -> bool:
     """A type, an id or a signature of a block itself."""
     return isinstance(value, str) and (key in _LABELS or isinstance(key, str) and key.endswith("_id"))
+
+
+def is_summary(block: Any) -> bool:
+    """A conversation in short by Anthropic, or a piece of it in a chat stream."""
+    return isinstance(block, dict) and _type_of(block) in _COMPACTION
 
 
 def completion_labels(completion: dict) -> frozenset:
@@ -258,8 +273,6 @@ async def _is_no_text(key: Any, value: Any, holder: dict, place: _Place) -> bool
 def _is_json(value: str) -> bool:
     """Whether escapes in the value are JSON's: it is JSON, or starts like an object
     or a list and may be cut off. Characters nobody sees do not count."""
-    if "\\" not in value:
-        return False
     value = visible(value).strip()
     if value.startswith(("{", "[")):
         return True
@@ -270,6 +283,31 @@ def _is_json(value: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def _strings_in_json(raw: str) -> Optional[list[tuple[int, int, str, tuple[str, ...]]]]:
+    """(start, end, value, the keys around it) of each string value in the JSON, one
+    under a repeated key included; None when it is none."""
+    try:
+        json.loads(raw, parse_int=str)  # str: no limit on the digits
+    except ValueError:
+        return None
+    found = []
+    names: tuple[str, ...] = ()  # the keys around the next value
+    around = [names]  # those around the values of each open object or list
+    for token in _JSON_TOKEN.finditer(raw):
+        if token[2]:
+            names = (*around[-1], *field_name(json.loads(token[1])))
+        elif token[1]:
+            found.append((token.start(1), token.end(1), json.loads(token[1]), names))
+        elif token[0] in "{[":
+            around.append(names)
+            if len(around) > _MAX_DEPTH:
+                raise ValueError("arguments nested too deep")
+        else:
+            around.pop()
+            names = around[-1]
+    return found
 
 
 def _merged(spans: list[tuple[int, int]]) -> tuple[list[int], list[int]]:
@@ -332,12 +370,12 @@ def _refuses_unchecked(method):
     letting it through."""
 
     @functools.wraps(method)
-    async def checked(self, part):
+    async def checked(self, part, **options):
         if self._deadline is None:
             self._deadline = asyncio.get_running_loop().time() + ANSWER_SCAN_SECONDS
         try:
             async with asyncio.timeout_at(self._deadline):
-                return await method(self, part)
+                return await method(self, part, **options)
         except AnswerBlocked:
             raise
         except Exception as e:
@@ -371,33 +409,15 @@ class AnswerScanner:
         """A tool call's arguments with the string values of the JSON masked, in
         place: all else stays as the model wrote it, a repeated key included. The
         keys around a value help to tell what it is."""
-        try:
-            json.loads(raw, parse_int=str)  # str: no limit on the digits
-            is_json = True
-        except ValueError:
-            is_json = False
-        if not is_json:  # outside the except: the error holds the arguments
+        values = await _read(raw, _strings_in_json, raw)
+        if values is None:
             return await self._text_with_escapes(raw)
-
         parts, done = [], 0
-        names: tuple[str, ...] = ()  # the keys around the next value
-        around = [names]  # those around the values of each open object or list
-        for token in _JSON_TOKEN.finditer(raw):
-            if token[2]:
-                names = (*around[-1], *field_name(json.loads(token[1])))
-            elif token[1]:
-                value = json.loads(token[1])
-                masked = await self._argument(value, names)
-                if masked is not value:
-                    parts += [raw[done:token.start(1)], json.dumps(masked)]
-                    done = token.end(1)
-            elif token[0] in "{[":
-                around.append(names)
-                if len(around) > _MAX_DEPTH:
-                    raise ValueError("arguments nested too deep")
-            else:
-                around.pop()
-                names = around[-1]
+        for start, end, value, names in values:
+            masked = await self._argument(value, names)
+            if masked is not value:
+                parts += [raw[done:start], json.dumps(masked)]
+                done = end
         return "".join([*parts, raw[done:]]) if parts else raw
 
     @_refuses_unchecked
@@ -439,7 +459,7 @@ class AnswerScanner:
                 return await self._citations(value, text_changed)
             if key in _BLOCK_FIELDS:
                 return await _each(value, list, self._block)
-            if key in _STREAMED_BLOCKS and isinstance(value, dict) and _type_of(value) in _COMPACTION:
+            if key in _STREAMED_BLOCKS and is_summary(value):
                 return await self._block(key, value)
             if key == "server_tool_calls":
                 return await _each(value, list, self._tool_call)
@@ -516,21 +536,26 @@ class AnswerScanner:
         return {**checked, "stop_sequence": None} if "stop_sequence" in message.keys() - checked.keys() else checked
 
     @_refuses_unchecked
-    async def matches(self, unknown: Readings) -> Readings:
+    async def matches(self, unknown: Readings, kept: Callable[[dict], bool] = lambda text: False) -> Readings:
         """Those in which a rule masks something. Of a mixed one only the unknown text
         counts, since the known text is masked where it stands. A mask across the two
-        refuses the answer: the known part of it would go out."""
-        came, joined = [[text for text in texts if await self._values(text) is not text] for texts in unknown[:2]]
-        return Readings(came, joined, [mixed for mixed in unknown.mixed if await self._is_in_unknown(mixed)])
+        refuses the answer: the known part of it would go out. So does any match in a
+        text that kept is true for."""
 
-    async def _is_in_unknown(self, mixed: Mixed) -> bool:
+        async def changes(text: dict) -> bool:
+            return await self._values(text, text=self._unmaskable if kept(text) else None) is not text
+
+        came, joined = [[text for text in texts if await changes(text)] for texts in unknown[:2]]
+        return Readings(came, joined, [mixed for mixed in unknown.mixed if await self._is_in_unknown(mixed, kept(mixed.text))])
+
+    async def _is_in_unknown(self, mixed: Mixed, kept: bool) -> bool:
         text, names = mixed.text, ()
         while isinstance(text, dict):
             [(key, text)] = text.items()
             names += field_name(key)
         result = await self._scan(text, names)
         masks = [d for d in result.detections or [] if d.action == "mask"]
-        across = [d for d in masks if any(d.start < border < d.end for border in mixed.borders)]
+        across = [d for d in masks if kept or any(d.start < border < d.end for border in mixed.borders)]
         if across:
             await self._refuse_masks(replace(result, detections=across))
         await self._log(result)
@@ -570,7 +595,7 @@ class AnswerScanner:
         """A string value of a tool call's arguments. One that is JSON can
         hide a match behind escapes of its own. In any other a backslash is one: a
         Windows path, code or a regular expression."""
-        if _is_json(value):
+        if "\\" in value and await _read(value, _is_json, value):
             return await self._text_with_escapes(value, names)
         return await self._text(value, names)
 
@@ -591,14 +616,17 @@ class AnswerScanner:
             at = bisect_right(starts, start) - 1
             return at < 0 or ends[at] < end
 
-        reading = Reading.of(text).unescaped(read=unescape)
+        def unescaped(reading: Reading) -> Optional[Reading]:
+            return reading.unescaped(read=unescape)
+
+        reading = await _read(text, unescaped, Reading.of(text))
         for _ in range(MAX_ESCAPED):
             if not reading:
                 break
             result = await self._scan(reading.text, names)
             hidden = [d for d in result.detections or [] if is_hidden(d, reading)]
             await self._refuse_masks(replace(result, detections=hidden))
-            reading = reading.unescaped(read=unescape)
+            reading = await _read(reading.text, unescaped, reading)
         if reading:
             raise ValueError("more levels of escapes than are read")
         return text if seen.masked_text in (None, text) else seen.masked_text
@@ -633,12 +661,17 @@ class AnswerScanner:
             raise TypeError("a value of an unknown type")
         return await (text or self._text)(value, names)
 
-    async def _part(self, key: Any, value: Any, holder: dict) -> Any:
-        """A field of a block or a call: a label, or anything with text in it."""
+    async def _unmaskable(self, text: str, names: tuple[str, ...] = ()) -> str:
+        """Text that must go out as it came, or not at all."""
+        await self._refuse_masks(await self._scan(text, names))
+        return text
+
+    async def _part(self, key: Any, value: Any, holder: dict, text: Optional[Callable[..., Awaitable[str]]] = None) -> Any:
+        """A field of a block or a call: a label, or anything with text in it. text: as for _values."""
         kind = _type_of(holder)
         if is_label(key, value) or await _is_no_text(key, value, holder, _Place(kind)):
             return value
-        return await self._values(value, field_name(key), place=_Place(kind, key, kind, (key,)))
+        return await self._values(value, field_name(key), text, _Place(kind, key, kind, (key,)))
 
     async def _arguments_field(self, value: Any) -> Any:
         """Arguments as JSON text, or already read into an object."""
@@ -653,6 +686,8 @@ class AnswerScanner:
             raise TypeError("a block that is no dict")
         if _type_of(block) in _REASONING_BLOCKS | UNCHECKED_BLOCKS:
             return block
+        if is_summary(block):  # the provider refuses one that comes back changed
+            return await _replaced(block, lambda key, value: self._part(key, value, block, self._unmaskable))
 
         async def field(key: Any, value: Any) -> Any:
             if key in ("text", "refusal"):
@@ -712,7 +747,7 @@ class AnswerScanner:
         """The sound says what the transcript says, and cannot be masked."""
         async def field(key: Any, value: Any) -> Any:
             if key == "transcript" and value is not None:
-                await self._refuse_masks(await self._scan(value))
+                await self._unmaskable(value)
             return value if key in _AUDIO_FIELDS else await self._values(value, field_name(key))
 
         return await _each(audio, dict, field)

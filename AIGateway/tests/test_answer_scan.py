@@ -15,7 +15,7 @@ from fastapi import HTTPException
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from services import answer_scan, guardrail_service, presidio_engine, proxy_service  # noqa: E402
+from services import answer_scan, guardrail_service, presidio_engine, proxy_service, text_positions  # noqa: E402
 from services.answer_scan import AnswerBlocked, scanner_for  # noqa: E402
 
 ORG, ENDPOINT = 7, 3
@@ -586,7 +586,6 @@ BLOCKS = {
     "a fetched page": lambda word: {
         "type": "web_fetch_tool_result", "tool_use_id": "t", "content": {"type": "web_fetch_result", "content": {
             "type": "document", "source": {"type": "text", "media_type": "text/plain", "data": word}}}},
-    "a summary": lambda word: {"type": "compaction", "content": word, "encrypted_content": WORD},
     "a type of tomorrow": lambda word: {"type": "new_block", "words": [word], "signature": WORD},
 }
 
@@ -599,6 +598,69 @@ async def test_other_blocks_are_checked_like_text(name):
         await _scanner("block").message_blocks([block(WORD)])
     clean = [block("fine")]
     assert await _scanner("block").message_blocks(clean) is clean
+
+
+# A provider refuses a summary that comes back changed, and the app has dropped its
+# history by then. The signature stays the original one.
+SUMMARIES = {
+    "its text": lambda word: {"type": "compaction", "content": f"We spoke of {word}", "signature": "SIGNED"},
+    "with an encrypted one": lambda word: {"type": "compaction", "content": word, "encrypted_content": WORD},
+    "a tool in it": lambda word: {"type": "compaction", "content": "So far", "tool_changes": [
+        {"type": "tool_addition", "tool": {"type": "tool_definition", "definition": {"description": word}}}]},
+    "a field of tomorrow": lambda word: {"type": "compaction", "content": "So far", "input": {"a": [word]}, "text": word},
+    "a citation in it": lambda word: {"type": "compaction", "content": "So far", "citations": [{"title": word}]},
+}
+
+
+@pytest.mark.parametrize("action", ["mask", "block"])
+@pytest.mark.parametrize("name", SUMMARIES)
+async def test_a_summary_is_never_changed(logged, name, action):
+    block = SUMMARIES[name]
+
+    def places(word):
+        yield "message_blocks", [block(word)]
+        yield "message", {"type": "message", "role": "assistant", "content": [{"type": "text", "text": "hi"}, block(word)]}
+        for fields in ({"compaction_blocks": [block(word)]}, {"compaction_start": block(word)},
+                       {"compaction_delta": {**block(word), "type": "compaction_delta"}}):
+            yield "chat_message", {"content": "hi", "provider_specific_fields": fields}
+            yield "chat_message", {"content": "hi", **fields}
+
+    for check, value in places(WORD):
+        logged.clear()
+        with pytest.raises(AnswerBlocked) as refused:
+            await getattr(_scanner(action), check)(value)
+        assert refused.value.detail == REFUSAL and logged
+    for check, value in places("fine"):
+        assert await getattr(_scanner(action), check)(value) is value
+
+
+async def test_a_summary_goes_out_whole_beside_a_masked_text():
+    summary = SUMMARIES["its text"]("the order")
+    blocks = [{"type": "text", "text": WORD}, summary]
+    assert await _scanner().message_blocks(blocks) == [{"type": "text", "text": MASK}, summary]
+
+
+@pytest.mark.parametrize("raw", [
+    json.dumps({"content": "a\\b " * 20_000}), json.dumps({"content": "a\\b " * 20_000})[:-2],
+    json.dumps({"body": json.dumps({"content": "a\\b " * 20_000})}),
+], ids=["text with a backslash", "cut off", "JSON in it"])
+async def test_long_arguments_are_read_off_the_event_loop(monkeypatch, raw):
+    """What takes longer with a longer text would hold up every other request."""
+    loop, here = threading.get_ident(), []
+
+    def noted(work):
+        def call(text, *args, **kwargs):
+            if threading.get_ident() == loop and isinstance(text, str) and len(text) > 20_000:
+                here.append(work.__name__)
+            return work(text, *args, **kwargs)
+        return call
+
+    monkeypatch.setattr(text_positions, "visible", noted(text_positions.visible))
+    monkeypatch.setattr(answer_scan, "visible", noted(answer_scan.visible))
+    monkeypatch.setattr(text_positions, "_escapes", noted(text_positions._escapes))
+    monkeypatch.setattr(answer_scan.json, "loads", noted(json.loads))
+    assert await _scanner("block").arguments(raw) is raw
+    assert here == []
 
 
 async def test_web_search_results_and_files_are_not_checked():
@@ -622,7 +684,6 @@ def _code(word):
 PROVIDER_FIELDS = {
     "code_interpreter_results": _code,
     "tool_results": lambda word: [BLOCKS["code output"](word), BLOCKS["lines of a file"](word)],
-    "compaction_blocks": lambda word: [{"type": "compaction", "content": word}],
     "server_tool_calls": lambda word: [_call('{"command": "%s"}' % word)],
     "web_search_calls": lambda word: [{"type": "web_search_call", "id": "w", "status": "completed", "action": {
         "type": "search", "query": word, "queries": [word], "sources": [{"type": "url", "url": WORD}]}}],

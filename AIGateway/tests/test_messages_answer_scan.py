@@ -405,8 +405,53 @@ async def test_no_event_slips_through(gateway, provider, name):
     for action in ("block", "mask"):
         gateway.rules = [_rule(action)]
         response = await gateway.post(stream=True)
-        assert response.status_code == (400 if action == "block" else 200)
+        refuses = action == "block" or name == "a compaction"
+        assert response.status_code == (400 if refuses else 200)
         assert WORD.encode() not in response.content and b"SECRET" not in response.content
+
+
+SUMMARIES = {
+    "when it begins": [_start(0, type="compaction", content=f"We spoke of {WORD}", signature="SIGNED")],
+    "in its deltas": [_start(0, type="compaction", content=None), _delta(0, type="compaction_delta", content="SECRET"),
+                      _delta(0, type="compaction_delta", content="WORD")],
+    "in a delta of tomorrow": [_start(0, type="compaction", content="So far"), _delta(0, type="new_delta", note=WORD)],
+    "in pieces of tomorrow": [_start(0, type="compaction", content="So far"), _delta(0, type="new_delta", note="SECRET"),
+                              _delta(0, type="new_delta", note="WORD")],
+}
+
+
+@pytest.mark.parametrize("action", ["mask", "block"])
+@pytest.mark.parametrize("name", SUMMARIES)
+async def test_a_match_in_a_summary_refuses_the_answer(gateway, provider, name, action):
+    """Changed it would be refused by the provider when it comes back."""
+    gateway.rules = [_rule(action)]
+    provider.answers = [[BEGIN, *SUMMARIES[name], _stop(0), *END]]
+    response = await gateway.post(stream=True)
+    assert response.status_code == 400 and WORD not in response.text
+    assert answer_scan.NOT_CHECKED not in response.text
+
+
+@pytest.mark.parametrize("action", ["mask", "block"])
+async def test_a_match_in_a_summary_that_needs_the_known_text_before_it_refuses_the_answer(gateway, provider, action):
+    gateway.rules = [{**_rule(action), "config": {"type": "regex", "pattern": "(?<=order )SECRETWORD"}}]
+    provider.answers = [[BEGIN, _start(0, type="compaction", content=None), _delta(0, type="compaction_delta", content="the order "),
+                         _delta(0, type="new_delta", content=WORD), _stop(0), *END]]
+    response = await gateway.post(stream=True)
+    assert response.status_code == 400 and WORD not in response.text
+    assert answer_scan.NOT_CHECKED not in response.text
+
+
+async def test_a_summary_goes_out_as_it_came_beside_a_masked_text(gateway, provider):
+    """Anthropic sends some whole when the block begins, without deltas, and a client reads
+    them there only."""
+    whole = [_start(0, type="compaction", content="So far", signature="SIGNED"), _stop(0)]
+    pieces = [_start(1, type="compaction", content=None), _delta(1, type="compaction_delta", content="So "),
+              _delta(1, type="compaction_delta", content="far", encrypted_content="opaque"),
+              _delta(1, type="new_delta", seal="abc"), _stop(1)]
+    gateway.rules = [_rule("mask")]
+    provider.answers = [[BEGIN, *whole, *pieces, _start(2, type="text", text=""), _delta(2, type="text_delta", text=WORD), _stop(2), *END]]
+    sent = (await gateway.post(stream=True)).content
+    assert b"".join([*whole, *pieces]) in sent and WORD.encode() not in sent and MASK.encode() in sent
 
 
 def _new_events(*parts, **fields):
