@@ -30,10 +30,11 @@ _RATINGS = _BLOCK_REASONS | {
 RATING_FIELDS = frozenset({"vertex_ai_safety_ratings", "vertex_ai_safety_results"})
 _VALUES = {
     ("block_reason",): _BLOCK_REASONS,
-    # OpenRouter, beside each piece of reasoning
+    # OpenRouter, beside each piece of reasoning. Its API calls the field deprecated and
+    # does not list the values: they are from older docs and from clients that read them.
     ("reasoning_details", "format"): frozenset({
-        "unknown", "openai-responses-v1", "azure-openai-responses-v1", "xai-responses-v1", "anthropic-claude-v1",
-        "google-gemini-v1",
+        "unknown", "openai-responses-v1", "azure-openai-responses-v1", "bedrock-openai-responses-v1",
+        "xai-responses-v1", "bedrock-xai-responses-v1", "meta-responses-v1", "anthropic-claude-v1", "google-gemini-v1",
     }),
     # Perplexity
     ("search_results", "source"): frozenset({"web"}),

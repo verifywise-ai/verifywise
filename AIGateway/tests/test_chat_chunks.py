@@ -320,16 +320,21 @@ async def test_a_call_in_pieces_is_read_as_one_and_its_tool_is_no_text(no_log, f
         await checked_chat_stream(chunks, _scanner("SECRETARY"))
 
 
-async def test_the_formats_of_reasoning_are_no_text(no_log):
+@pytest.mark.parametrize("name, word", [
+    ("unknown", "unknown"), ("openai-responses-v1", "openai"), ("azure-openai-responses-v1", "azure"),
+    ("bedrock-openai-responses-v1", "bedrock"), ("bedrock-xai-responses-v1", "bedrock"), ("xai-responses-v1", "xai"),
+    ("meta-responses-v1", "meta"), ("anthropic-claude-v1", "claude"), ("google-gemini-v1", "google"),
+])
+async def test_the_formats_of_reasoning_are_no_text(no_log, name, word):
     """OpenRouter names one beside each piece. Any other word there is checked."""
-    def stream(name):
-        return [*(_chunk(_delta(reasoning_details=[{"type": "reasoning.text", "index": 0, "text": "Hm ", "format": name}]))
+    def stream(value):
+        return [*(_chunk(_delta(reasoning_details=[{"type": "reasoning.text", "index": 0, "text": "Hm ", "format": value}]))
                   for _ in range(3)), DONE]
 
-    chunks = stream("openai-responses-v1")
-    assert (await checked_chat_stream(chunks, _scanner("openai")))[0] is chunks
+    chunks = stream(name)
+    assert (await checked_chat_stream(chunks, _scanner(word)))[0] is chunks
     with pytest.raises(answer_scan.AnswerBlocked):
-        await checked_chat_stream(stream("by openai"), _scanner("openai"))
+        await checked_chat_stream(stream(f"by {word}"), _scanner(word))
 
 
 async def test_the_id_in_what_made_a_call_is_no_text(no_log):
