@@ -43,6 +43,8 @@ def _text(sql: str):
     return text(sql)
 
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
+
+from database.db_ssl import database_ssl
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from scripts.migration_config import (
@@ -727,7 +729,7 @@ async def migrate_to_shared_schema(
     result = MigrationResult(success=True, status="pending")
 
     # Create async engine
-    engine = create_async_engine(database_url)
+    engine = create_async_engine(database_url, connect_args=database_ssl())
     Session = async_sessionmaker(engine, expire_on_commit=False)
 
     try:
@@ -875,7 +877,7 @@ async def check_and_run_migration(database_url: str) -> MigrationResult:
     # Advisory lock ID — unique constant for EvalServer data migration
     MIGRATION_LOCK_ID = 8675309
 
-    engine = create_async_engine(database_url)
+    engine = create_async_engine(database_url, connect_args=database_ssl())
     Session = async_sessionmaker(engine, expire_on_commit=False)
 
     try:

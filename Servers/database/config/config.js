@@ -1,4 +1,5 @@
 require("dotenv").config();
+const { databaseSsl } = require("./databaseSsl");
 
 // RLS Phase 2 runtime-role split (docs/technical/security/rls-rollout.md):
 // when enforcement is enabled AND dedicated app-role credentials exist, the
@@ -10,6 +11,10 @@ const useAppRole = rlsEnabled && !!process.env.DB_APP_USER;
 const username = useAppRole ? process.env.DB_APP_USER : process.env.DB_USER;
 const password = useAppRole ? process.env.DB_APP_PASSWORD : process.env.DB_PASSWORD;
 
+// Outside production only an explicit DB_SSL_MODE counts, so DB_SSL keeps doing
+// nothing there.
+const sslWhenSet = process.env.DB_SSL_MODE ? { dialectOptions: { ssl: databaseSsl() } } : {};
+
 module.exports = {
   development: {
     username,
@@ -20,6 +25,7 @@ module.exports = {
     dialect: "postgres",
     schema: "verifywise",
     migrationStorageTableSchema: "verifywise",
+    ...sslWhenSet,
   },
   test: {
     username,
@@ -30,6 +36,7 @@ module.exports = {
     dialect: "postgres",
     schema: "verifywise",
     migrationStorageTableSchema: "verifywise",
+    ...sslWhenSet,
   },
   production: {
     username,
@@ -40,19 +47,6 @@ module.exports = {
     dialect: "postgres",
     schema: "verifywise",
     migrationStorageTableSchema: "verifywise",
-    ...(process.env.DB_SSL === "true"
-      ? {
-          dialectOptions: {
-            ssl: {
-              require: true,
-              rejectUnauthorized: process.env.REJECT_UNAUTHORIZED === "true",
-            },
-          },
-        }
-      : {
-          dialectOptions: {
-            ssl: false,
-          },
-        }),
+    dialectOptions: { ssl: databaseSsl() },
   },
 };

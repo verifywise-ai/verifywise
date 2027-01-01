@@ -2,7 +2,7 @@
 
 ## Overview
 
-VerifyWise uses BullMQ with Redis for background job processing and scheduled tasks. The system supports recurring jobs (cron-based), event-triggered automations, and user-configured workflows. Four queues handle different concerns: general automations, Slack notifications, vendor research runs and the load of the vendor risk database's bundled lists. MLflow sync is not queued; it runs on demand when a user clicks **Sync**.
+VerifyWise uses BullMQ with Redis for background job processing and scheduled tasks. The system supports recurring jobs (cron-based), event-triggered automations, and user-configured workflows. Five queues handle different concerns: general automations, Slack notifications, vendor research runs, the load of the vendor risk database's bundled lists and the delivery of outbound webhooks. MLflow sync is not queued; it runs on demand when a user clicks **Sync**.
 
 ## Architecture
 
@@ -121,6 +121,22 @@ Nothing on this queue is recurring, and nothing downloads a list: each release s
 
 **The status job.** A load, or an answer of a read-through source (the NVD), that changed the status of a record adds `vrdb_relabel` with `{ sourceId }` (`enqueueRelabel`), and so does a completed research run, after its commit and without waiting, for each list whose records its saved findings cite (`relabelCitedLists` in `services/vendorResearch/pipeline.ts`; a failure to add it is logged), under the deduplication id `vrdb_relabel_<list>` with `keepLastIfActive` and the queue's job options (`VRDB_JOB_OPTIONS`). BullMQ drops an add while a job of that id waits, so one waits per list and the changes of several loads or answers are taken by one job; an add while the job runs is kept and queued when the run ends, so a change that lands during a run is not lost. It relabels the pending findings of every organization that cite a changed record (`relabelSource` in `vrdb/relabel.ts`, see [Vendors](../domains/vendors.md#vendor-risk-database)). A failure to add it is logged with the error's name and leaves the copy or the answer as it is: the next change adds the job again. A read-through answer starts the addition and does not wait for it (`relabelAfterAnswer` in `vrdb/lookup.ts`), so a Redis that stalls never holds the vendor's run past its time limit.
 
+### Webhooks Queue
+
+**Queue Name:** `webhooks`
+
+Starts the delivery of [outbound webhooks](webhooks.md). The jobs carry an organization id at most: what is due is in PostgreSQL, so a job that is lost with Redis delays a delivery until the next sweep. Finished and failed jobs are removed at once.
+
+| Job | Added | Work |
+|-----|-------|------|
+| `webhook_deliver` | after a change that stored an event, by the sweep and by `webhook_wake` | Sends what is due for one organization. One run per organization at a time, and at most one more waits |
+| `webhook_wake` | at the end of a run, with a delay until the next attempt | Adds `webhook_deliver` |
+| `webhook_sweep` | scheduler, every 30 seconds (`scheduleWebhookSweep`) | Adds `webhook_deliver` for every organization that has work |
+
+The queue opens its Redis connection on first use (`Servers/services/webhooks/queue.ts`). `nudgeWebhookDelivery` never throws and never waits, so a save does not notice a Redis outage. An outage is logged once until the queue works again.
+
+The worker (`Servers/services/webhooks/worker.ts`) takes up to 100 jobs at once. The number of requests has [limits of its own](webhooks.md#limits).
+
 ## Scheduled Jobs
 
 ### Job Schedule Summary
@@ -138,6 +154,8 @@ Recurring (cron) jobs only — see [On-Demand Jobs](#on-demand-jobs) below for j
 | `approval_overdue_sweep` | `17 * * * *` | Every hour at minute 17 | Approval SLA escalation: the active step of each pending approval request whose `due_at` has passed is claimed once (`escalated_at`), and its escalation user is notified in-app and by email (`services/automations/actions/approvalOverdueSweep.ts`) |
 | `data_retention_prune` | `30 3 * * *` | Daily at 03:30 | Prunes each organization's audit records older than its `audit_retention_months`: the audit ledger from its oldest end (with checkpoints), then each audit table, in batches. Organizations without a period are skipped. See [Data retention](../domains/data-retention.md) |
 | `copilot_usage_retention` | `15 4 * * *` | Daily at 04:15 | Deletes expired Copilot usage results of every organization with a connection row, also while the extension is off. See [Data retention](../domains/data-retention.md#copilot-usage) |
+| `webhook_retention` | `45 4 * * *` | Daily at 04:45 | Deletes webhook events older than 30 days with their deliveries and attempts, for every organization. See [Data retention](../domains/data-retention.md#webhook-events) |
+| `webhook_sweep` (queue `webhooks`) | none, `every: 30_000` | Every 30 seconds | Starts the delivery of due webhooks. See [Webhooks Queue](#webhooks-queue) |
 | `vendor_research_scan` (queue `vendor-research`) | `11 * * * *` (UTC) | Every hour at minute 11 | Scheduled vendor research: for each organization that chose a scan interval in Research settings, starts at most 5 due vendors while the runs of the last 24 hours are under half of the daily cap. See [Vendors → The scheduled scan](../domains/vendors.md#the-scheduled-scan) |
 
 The vendor risk database has no recurring job. At every start the backend queues one `vrdb_load` job on `vendor-risk-database`, which loads the lists that the release ships as bundles, and removes the per-list `vrdb_sync_<list>` schedulers of builds before the bundles (see [Vendor Risk Database Queue](#vendor-risk-database-queue)).
@@ -377,20 +395,28 @@ import { createNotificationWorker } from "../services/slack/slackWorker";
 import { createAutomationWorker } from "../services/automations/automationWorker";
 import { createVendorResearchWorker } from "../services/vendorResearch/worker";
 import { createVrdbWorker } from "../services/vendorResearch/vrdb/worker";
+import { createWebhookWorker } from "../services/webhooks/worker";
 
 const notificationWorker = createNotificationWorker();
 const automationWorker = createAutomationWorker();
 const vendorResearchWorker = createVendorResearchWorker();
 const vrdbWorker = createVrdbWorker(1);
+const webhookWorker = createWebhookWorker();
 
-const workers: Worker[] = [notificationWorker, automationWorker, vendorResearchWorker, vrdbWorker];
+const workers: Worker[] = [
+  notificationWorker,
+  automationWorker,
+  vendorResearchWorker,
+  vrdbWorker,
+  webhookWorker,
+];
 
-// Graceful shutdown
-process.on("SIGINT", async () => {
-  await Promise.all(workers.map((worker) => worker.close()));
-  process.exit(0);
-});
+// Graceful shutdown: closes every worker once, and then exits
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
 ```
+
+Closing a worker waits for its running jobs. The worker container has 30 seconds for that: `stop_grace_period` in `docker-compose.yml`, and the default of Kubernetes. A job that takes longer is cut off. In the backend container the signal reaches the API process only (`exec node dist/index.js` in `start.sh`), so the worker there is not closed this way.
 
 Where this process runs: the image's command, `Servers/start.sh`, starts it in the background (`node dist/jobs/worker.js &`) before the API, so every backend container runs one, and the worker container of `docker-compose.yml`, `kubernetes/worker-deployment.yaml` and the Helm chart runs another (`command: ["node", "dist/jobs/worker.js"]`). The development backend's `npm run watch` starts one beside the API too. Every queue above is therefore taken by at least two processes, each with its own environment and network: a setting a worker reads (the vendor research variables, for example) has to be set on the backend and on the worker alike. Whether the backend container should stop starting a worker when a separate one is deployed is an open decision.
 
@@ -820,6 +846,8 @@ await queue.add(jobName, data, {
 | `Servers/services/vendorResearch/vrdb/queue.ts` | Vendor risk database queue, the `vrdb_load` job queued at start and the removal of the legacy per-list sync schedulers |
 | `Servers/services/vendorResearch/vrdb/loadBundled.ts` | Load of the bundled lists (`Servers/data/vrdb/`) into the vendor risk database |
 | `Servers/services/vendorResearch/vrdb/worker.ts` | Vendor risk database queue worker |
+| `Servers/services/webhooks/queue.ts` | Webhooks queue, the nudge and the scheduler of the sweep |
+| `Servers/services/webhooks/worker.ts` | Webhooks queue worker |
 | `Servers/services/automations/actions/sendEmail.ts` | Email action handler |
 | `Servers/services/postMarketMonitoring/pmmScheduler.ts` | PMM job processor |
 | `Servers/controllers/automations.ctrl.ts` | Automation API controller |

@@ -1625,6 +1625,17 @@ async function copySharedTables(): Promise<{ tablesProcessed: number; rowsCopied
     json: "'{}'::json",
   };
 
+  // Turning off the foreign key checks below takes a superuser, which a managed
+  // database does not give. An install without the old tables must not need one.
+  // pg_tables, because information_schema hides tables this user has no rights
+  // to: they would count as absent and the migration as done.
+  const [legacy] = (await sequelize.query(
+    `SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_tables
+                    WHERE schemaname = 'public' AND tablename IN (:sharedTables)) as exists`,
+    { replacements: { sharedTables }, type: QueryTypes.SELECT },
+  )) as { exists: boolean }[];
+  if (!legacy.exists) return { tablesProcessed, rowsCopied };
+
   console.log("  Copying shared tables from public → verifywise...");
   const transaction = await sequelize.transaction();
   try {

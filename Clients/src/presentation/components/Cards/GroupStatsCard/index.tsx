@@ -8,6 +8,16 @@ import { GroupStatsCardFrame, GroupStatsCardRate } from "./style";
 import { GroupStatsCardProps } from "../../../types/interfaces/i.groupStatsCard";
 import { palette } from "../../../themes/palette";
 
+/**
+ * Reads as "12 of 30 requirements completed". Labels arrive capitalised
+ * ("Requirements"), so the first letter is lowered, unless the label starts
+ * with an acronym such as "NIST functions", which is left as it is.
+ */
+export function progressLabel(completed: number, total: number, label: string): string {
+  const lower = /^[A-Z][A-Z]/.test(label) ? label : label.charAt(0).toLowerCase() + label.slice(1);
+  return `${completed} of ${total} ${lower} completed`;
+}
+
 export function GroupStatsCard({ title, completed, total }: GroupStatsCardProps) {
   const stats = useMemo(() => {
     return title.map((t, index) => {
@@ -50,7 +60,7 @@ export function GroupStatsCard({ title, completed, total }: GroupStatsCardProps)
                 fontSize: 13,
               }}
             >
-              {`${stat.completed} ${stat.title} out of ${stat.total} is completed`}
+              {progressLabel(stat.completed, stat.total, stat.title)}
             </Typography>
           </Stack>
         ))}
