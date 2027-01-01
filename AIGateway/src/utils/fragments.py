@@ -25,9 +25,9 @@ WHOLE = frozenset({
 })
 # Random characters that OpenAI adds to the chunks of a stream.
 PADDING = "obfuscation"
-# Fields that repeat in every chunk: OpenRouter's name of the company that answered, and the
-# ratings of Azure and Google.
-_REPEATED = frozenset({"provider", "content_filter_results", *RATING_FIELDS, PADDING})
+# Fields that repeat in every chunk: OpenRouter's name of the company that answered, the
+# ratings of Azure and Google, and Perplexity's sources.
+_REPEATED = frozenset({"provider", "content_filter_results", "search_results", *RATING_FIELDS, PADDING})
 # Blocks that come in fragments, also without an index.
 _FRAGMENTS = frozenset({"thinking", "text"})
 _GONE = object()
@@ -117,7 +117,7 @@ def _strings(value: Any, path: tuple, place: tuple) -> Iterator[tuple[tuple, tup
     if isinstance(value, str) and value:
         yield path, place, value
     elif isinstance(value, dict):
-        if type(value.get("index")) is int:
+        if isinstance(value.get("index"), (int, str)):
             place = (*place, value["index"])
         for key, item in value.items():
             yield from _strings(item, (*path, key), place)

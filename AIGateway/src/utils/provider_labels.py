@@ -28,6 +28,33 @@ _RATINGS = _BLOCK_REASONS | {
 }
 # Gemini's ratings, as LiteLLM calls them
 RATING_FIELDS = frozenset({"vertex_ai_safety_ratings", "vertex_ai_safety_results"})
+# Fixed values of Anthropic that a rule takes for a name, a place, a date or a group, by the
+# type of the block and the names of the keys in it: those of the types Message and BetaMessage
+# in anthropic 2.25.0. Others need no entry: tests/unit/test_unit_fixed_values.py runs all.
+# Of the models all are here. A name that is not is checked like any text.
+_MODELS = frozenset({
+    "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-haiku-4-5", "claude-haiku-4-5-20251001",
+    "claude-haiku-5-5", "claude-mythos-5", "claude-mythos-5-1", "claude-mythos-5-2", "claude-opus-4-5",
+    "claude-opus-4-5-20251101", "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5",
+    "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-4-6", "claude-sonnet-5", "claude-sonnet-5-5",
+    "claude-sonnet-5-6",
+})
+_TOOL = ("tool_changes", "tool", "definition")
+_IN_BLOCKS = {
+    ("web_fetch_tool_result", "content", "type"): frozenset({"web_fetch_result", "web_fetch_tool_result_error"}),
+    ("text_editor_code_execution_tool_result", "content", "error_code"): frozenset({"file_not_found"}),
+    ("advisor_tool_result", "content", "type"): frozenset({"advisor_tool_result_error"}),
+    ("advisor_tool_result", "content", "error_code"): frozenset({"prompt_too_long"}),
+    ("compaction", *_TOOL, "type"): frozenset({
+        "text_editor_20250429", "web_fetch_20250910", "web_fetch_20260318", "web_search_20250305",
+    }),
+    ("compaction", *_TOOL, "model"): _MODELS,
+    ("fallback", "from", "model"): _MODELS,
+    ("fallback", "to", "model"): _MODELS,
+    # OpenAI, beside its reasoning: these can't be a find in the reasoning
+    ("reasoning", "status"): frozenset({"in_progress", "completed", "incomplete"}),
+    ("reasoning", "role"): frozenset({"assistant"}),
+}
 _VALUES = {
     ("block_reason",): _BLOCK_REASONS,
     # OpenRouter, beside each piece of reasoning. Its API calls the field deprecated and
@@ -36,12 +63,17 @@ _VALUES = {
         "unknown", "openai-responses-v1", "azure-openai-responses-v1", "bedrock-openai-responses-v1",
         "xai-responses-v1", "bedrock-xai-responses-v1", "meta-responses-v1", "anthropic-claude-v1", "google-gemini-v1",
     }),
+    **{("reasoning_items", *path): values for (kind, *path), values in _IN_BLOCKS.items() if kind == "reasoning"},
     # Perplexity
     ("search_results", "source"): frozenset({"web"}),
     # Anthropic, as in LiteLLM 1.113.2
     ("context_management", "applied_edits", "type"): frozenset({
         "clear_tool_uses_20250919", "clear_thinking_20251015", "compact_20260112",
     }),
+    ("input_transformations", "reason"): frozenset({"end_user_binding_mismatch"}),
+    # Its compaction blocks, as LiteLLM passes them on in the chunks of a stream
+    **{(field, *path): values for (kind, *path), values in _IN_BLOCKS.items() if kind == "compaction"
+       for field in ("compaction_blocks", "compaction_start")},
 }
 _TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})?")
 
@@ -53,6 +85,11 @@ def is_provider_label(path: tuple, text: str) -> bool:
     if path == ("container", "expires_at"):
         return _TIME.fullmatch(text) is not None
     return text in _VALUES.get(path, ())
+
+
+def is_block_label(block: Any, path: tuple, text: str) -> bool:
+    """block: its type. path: the names of the keys in it."""
+    return text in _IN_BLOCKS.get((block, *path), ())
 
 
 def names_a_company(provider: Any) -> bool:

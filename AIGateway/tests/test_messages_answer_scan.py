@@ -479,6 +479,9 @@ FRAGMENTS = {
     "unknown events by index": _two_new_events_by_turns,
     "two types of unknown events by turns": lambda *parts: [
         each for part in parts for each in (event("new_delta", text=part), event("other_delta", text="x "))],
+    "unknown events by turns with a text as index": lambda *parts: [
+        each for part in parts for each in (event("new_delta", index="0", text=part), event("new_delta", index="1", text="x "))],
+    "a text as the index of unknown events": lambda *parts: [event("new_delta", index=part, text="x") for part in parts],
     "unknown events that differ in index": lambda *parts: [
         event("new_delta", index=index, text=part) for index, part in enumerate(parts)],
     "unknown events that differ in type": lambda *parts: [

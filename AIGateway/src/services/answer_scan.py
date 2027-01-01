@@ -56,7 +56,7 @@ from services.text_positions import MAX_ESCAPED, Reading, field_name, unescape, 
 from utils.error_text import error_for_log
 from utils.fragments import Mixed, Readings
 from utils.messages_format import MESSAGE_LABELS, message_labels
-from utils.provider_labels import is_provider_label, names_a_company, without_labels
+from utils.provider_labels import is_block_label, is_provider_label, names_a_company, without_labels
 
 logger = logging.getLogger(__name__)
 
@@ -83,8 +83,8 @@ _REASONING_FIELDS = frozenset({
     "reasoning_items", "reasoning_details", "reasoningContentBlocks",
 })
 _REASONING_BLOCKS = frozenset({"thinking", "redacted_thinking", "reasoning"})
-# Beside the labels; data is encrypted reasoning.
-_NOT_REASONING_TEXT = frozenset({"data", "encrypted_content", "format", "status", "role"})
+# Encrypted reasoning
+_NOT_REASONING_TEXT = frozenset({"data", "encrypted_content"})
 
 # Sources of the text. One that is a list stays, without the entries removed.
 CITATIONS = frozenset({"citations", "citation", "citationsContent", "annotations"})
@@ -232,19 +232,23 @@ class _Place(NamedTuple):
     block: Optional[str]  # the type of the whole block
     key: Any = None  # the key of the value
     holder: Optional[str] = None  # the type of the object with that key
+    path: tuple = ()  # the names of the keys from the block to the value
 
 
 async def _is_no_text(key: Any, value: Any, holder: dict, place: _Place) -> bool:
-    """A file, encrypted content, an id or a tool's name, where a provider puts one. place: that of the holder."""
+    """A file, encrypted content, an id, a tool's name or a fixed value, where a provider
+    puts one. place: that of the holder."""
     if not isinstance(value, str):
         return False
     if (place.block, _type_of(holder), key) in _NO_TEXT_IN_BLOCKS:
+        return True
+    if is_block_label(place.block, (*place.path, key), value):
         return True
     if key == "tool_name":
         return place.block == "tool_search_tool_result" and place.key == "tool_references"
     is_file = (
         key == "data"
-        and place == ("web_fetch_tool_result", "source", "document")
+        and place[:3] == ("web_fetch_tool_result", "source", "document")
         and _type_of(holder) == "base64"
         and isinstance(holder.get("media_type"), str)
     )
@@ -281,25 +285,28 @@ def _merged(spans: list[tuple[int, int]]) -> tuple[list[int], list[int]]:
     return starts, ends
 
 
-async def _reasoning_strings(key: Any, value: Any, change: Callable[[str], Awaitable[str]]) -> Any:
-    """Reasoning under a key, with change(text) in place of each text in it."""
+async def _reasoning_strings(path: tuple, value: Any, change: Callable[[str], Awaitable[str]]) -> Any:
+    """Reasoning with change(text) in place of each text in it. path: the names of the
+    keys, from the field of the message on."""
 
-    async def inside(inner: Any, item: Any) -> Any:
-        return await _reasoning_strings(inner, item, change)
+    async def inside(key: Any, item: Any) -> Any:
+        return await _reasoning_strings((*path, key) if isinstance(value, dict) else path, item, change)
 
     if isinstance(value, (dict, list)):
-        return await _replaced(value, inside, key)
+        return await _replaced(value, inside)
     if _is_scalar(value):
         return value
     if not isinstance(value, str):
         raise TypeError("reasoning of an unknown type")
-    return value if key in _NOT_REASONING_TEXT or is_label(key, value) else await change(value)
+    is_known = path[-1] in _NOT_REASONING_TEXT or is_label(path[-1], value) or is_provider_label(path, value)
+    return value if is_known else await change(value)
 
 
 async def _reasoning_in_blocks(blocks: list, change: Callable[[str], Awaitable[str]]) -> list:
     async def block(_key: Any, value: Any) -> Any:
-        is_reasoning = _type_of(value) in _REASONING_BLOCKS
-        return await _reasoning_strings(None, value, change) if is_reasoning else value
+        kind = _type_of(value)
+        path = ("reasoning_items",) if kind == "reasoning" else ()  # one of OpenAI's
+        return await _reasoning_strings(path, value, change) if kind in _REASONING_BLOCKS else value
 
     return await _replaced(blocks, block)
 
@@ -314,7 +321,7 @@ async def _reasoning_in_message(message: dict, change: Callable[[str], Awaitable
 
     async def other_field(key: Any, value: Any) -> Any:
         if key in _REASONING_FIELDS:
-            return await _reasoning_strings(key, value, change)
+            return await _reasoning_strings((key,), value, change)
         return await _reasoning_in_blocks(value, change) if key in _BLOCK_FIELDS and value else value
 
     return await _replaced(message, field)
@@ -613,7 +620,7 @@ class AnswerScanner:
             async def field(key: Any, item: Any) -> Any:
                 if place and await _is_no_text(key, item, value, place):
                     return item
-                inside = place and _Place(place.block, key, _type_of(value))
+                inside = place and _Place(place.block, key, _type_of(value), (*place.path, key))
                 return await self._values(item, (*names, *field_name(key)), text, inside)
 
             return await _replaced(value, field)
@@ -631,7 +638,7 @@ class AnswerScanner:
         kind = _type_of(holder)
         if is_label(key, value) or await _is_no_text(key, value, holder, _Place(kind)):
             return value
-        return await self._values(value, field_name(key), place=_Place(kind, key, kind))
+        return await self._values(value, field_name(key), place=_Place(kind, key, kind, (key,)))
 
     async def _arguments_field(self, value: Any) -> Any:
         """Arguments as JSON text, or already read into an object."""

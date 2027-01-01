@@ -284,6 +284,39 @@ async def test_files_that_were_viewed_are_no_place_or_name(no_log):
             assert (await checked_chat_stream(sent, _pii(*ENTITIES)))[0] is sent, number
 
 
+SOURCES = [
+    {"title": title, "url": url, "date": None, "last_updated": None, "snippet": snippet, "source": "web"}
+    for title, url, snippet in (
+        ("How solar panels work", "https://www.energy.gov/eere/solar/how-does-solar-work", "Panels turn sunlight into electricity."),
+        ("Solar cell", "https://en.wikipedia.org/wiki/Solar_cell", "A device that turns light into electricity."),
+        ("Solar explained", "https://www.eia.gov/energyexplained/solar/", "Uses of solar energy"),
+        ("Panel efficiency guide", "https://docs.example.org/guides/efficiency.html", "Typical values by type"),
+    )
+]
+
+
+async def test_the_sources_of_perplexity_are_read_as_in_a_plain_answer(no_log):
+    """They come whole with every chunk."""
+    quiet = []
+    for entity in ENTITIES:
+        try:
+            await _pii(entity).chat_completion({"choices": [], "search_results": SOURCES})
+            quiet.append(entity)
+        except answer_scan.AnswerBlocked:
+            pass  # a link can hold a name
+    assert "LOCATION" in quiet and "NRP" in quiet
+    for number in range(1, 21):
+        chunks = [*[_beside(search_results=SOURCES)] * number, DONE]
+        assert (await checked_chat_stream(chunks, _pii(*quiet)))[0] is chunks, number
+
+
+async def test_a_word_in_a_source_of_perplexity_is_found(no_log):
+    for key in ("title", "url", "snippet", "source"):
+        chunks = [_beside(search_results=SOURCES), _beside(search_results=[*SOURCES, {key: "SECRET"}]), _beside(search_results=SOURCES), DONE]
+        with pytest.raises(answer_scan.AnswerBlocked):
+            await checked_chat_stream(chunks, _scanner("SECRET"))
+
+
 @pytest.mark.parametrize("field", ["file_type", "content"])
 @pytest.mark.parametrize("at", [0, 3, 7])
 async def test_a_word_in_any_viewed_file_is_found(no_log, field, at):

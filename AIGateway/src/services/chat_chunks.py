@@ -15,6 +15,7 @@ from services.answer_scan import (
     AnswerScanner, completion_labels, is_label, off_the_loop,
 )
 from utils.fragments import PADDING, SNAPSHOTS, WHOLE, Part, Readings, joined_dicts, readings, without
+from utils.provider_labels import is_block_label
 
 _DONE = "data: [DONE]"
 # What a rule has to see in both readings, with the object that holds the first value of each field
@@ -124,9 +125,9 @@ _IN_PIECES = frozenset({
 })
 # Pages that a search found, which no rule is asked about
 _PAGES = frozenset({"web_search_results", "sources"})
-# No text of OpenAI's reasoning and Anthropic's summaries, by the type of the object
+# No text in OpenAI's reasoning and Anthropic's summaries, by the type of the object
 _NO_TEXT_INSIDE = frozenset({
-    ("reasoning", "encrypted_content"), ("reasoning", "status"),
+    ("reasoning", "encrypted_content"),
     ("compaction", "encrypted_content"), ("compaction_delta", "encrypted_content"),
 })
 
@@ -159,7 +160,10 @@ def _strings_in(key: Any, value: Any, names: frozenset, label: Callable[[Any, An
         return None
     found = {}
     for name, item in value.items():
-        if label(name, item) or (str(value.get("type")), name) in _NO_TEXT_INSIDE:
+        kind = str(value.get("type"))
+        if label(name, item) or (kind, name) in _NO_TEXT_INSIDE:
+            continue
+        if kind == "reasoning" and isinstance(item, str) and is_block_label(kind, (name,), item):
             continue
         inner = _strings_in(name, item, names, label) if name in _KNOWN_INSIDE else item
         if inner is not None:
