@@ -14,6 +14,7 @@ import {
   deleteWebhookEndpoint,
   getWebhookDelivery,
   getWebhookEndpoint,
+  getWebhookSettings,
   listWebhookDeliveries,
   listWebhookEndpoints,
   listWebhookEventTypes,
@@ -24,9 +25,11 @@ import {
   sendWebhookTest,
   stopPreviousWebhookSecret,
   updateWebhookEndpoint,
+  updateWebhookSettings,
 } from "../webhookEndpoints.repository";
 
 const BASE = "/v1/webhook-endpoints";
+const SETTINGS = "/v1/webhook-settings";
 const ANSWER = { any: "answer" };
 const quiet = expect.objectContaining({ suppressGlobalErrorToast: true });
 const unlogged = { suppressGlobalErrorToast: true, omitBodyFromLog: true };
@@ -44,6 +47,13 @@ describe("webhook routes", () => {
 
   it.each([
     ["the list", () => listWebhookEndpoints(), "get", [BASE, quiet]],
+    ["whether they are on", () => getWebhookSettings(), "get", [SETTINGS, quiet]],
+    [
+      "turning them on",
+      () => updateWebhookSettings(true),
+      "patch",
+      [SETTINGS, { enabled: true }, quiet],
+    ],
     ["the event types", () => listWebhookEventTypes(), "get", [`${BASE}/event-types`, quiet]],
     ["one", () => getWebhookEndpoint(7), "get", [`${BASE}/7`, quiet]],
     ["adding", () => createWebhookEndpoint(input), "post", [BASE, input, unlogged]],

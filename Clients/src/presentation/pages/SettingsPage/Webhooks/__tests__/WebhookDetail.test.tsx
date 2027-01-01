@@ -33,6 +33,7 @@ const api = vi.hoisted(() => ({
   delivery: vi.fn(),
   resend: vi.fn(),
   resendFailed: vi.fn(),
+  settings: vi.fn(),
 }));
 vi.mock("../../../../../application/repository/webhookEndpoints.repository", async (original) => ({
   ...(await original<object>()),
@@ -48,6 +49,7 @@ vi.mock("../../../../../application/repository/webhookEndpoints.repository", asy
   getWebhookDelivery: (id: number, deliveryId: number) => api.delivery(id, deliveryId),
   resendWebhookDelivery: (id: number, deliveryId: number) => api.resend(id, deliveryId),
   resendFailedWebhookDeliveries: (id: number, days: number) => api.resendFailed(id, days),
+  getWebhookSettings: () => api.settings(),
 }));
 
 import Webhooks from "../index";
@@ -113,6 +115,7 @@ const advance = async (ms: number) => {
 describe("the page of a webhook", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    api.settings.mockResolvedValue({ enabled: true });
     api.list.mockResolvedValue([webhook()]);
     api.types.mockResolvedValue(EVENT_TYPES);
     show({});
@@ -1325,6 +1328,79 @@ describe("the page of a webhook", () => {
       expect(await screen.findByText("The delivery could not be loaded.")).toBeInTheDocument();
       await clickInDialog("Try again");
       expect(await screen.findByTestId("webhook-attempt-0")).toBeInTheDocument();
+    });
+  });
+
+  describe("while webhooks are off for the organization", () => {
+    const OFF = "Webhooks are off for your organization.";
+    beforeEach(() => {
+      api.settings.mockResolvedValue({ enabled: false });
+    });
+
+    it("still opens from a link, and says why nothing can be sent", async () => {
+      renderPage();
+      const test = await screen.findByTestId("webhook-send-test");
+      expect(screen.getByText(OFF)).toBeInTheDocument();
+      expect(test).toBeDisabled();
+      expect(test).toHaveAccessibleDescription(OFF);
+      const resend = await screen.findByTestId("webhook-resend-failed");
+      expect(resend).toBeDisabled();
+      expect(resend).toHaveAccessibleDescription(OFF);
+    });
+
+    it("can be edited, paused and deleted, but not turned on", async () => {
+      renderPage();
+      fireEvent.click(await screen.findByTestId("webhook-actions"));
+      for (const id of ["edit", "pause", "delete"]) {
+        expect(await screen.findByTestId(`webhook-action-${id}`)).not.toHaveAttribute(
+          "aria-disabled",
+        );
+      }
+    });
+
+    it("a paused one can't be turned on", async () => {
+      show({ status: "paused" });
+      renderPage();
+      fireEvent.click(await screen.findByTestId("webhook-actions"));
+      expect(await screen.findByTestId("webhook-action-turn-on")).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+      expect(screen.queryByText("Turn the webhook on first.")).not.toBeInTheDocument();
+    });
+
+    it("a delivery can be read, not sent again", async () => {
+      renderPage();
+      fireEvent.click(await screen.findByTestId("webhook-delivery-31"));
+      await screen.findByTestId("webhook-attempt-0");
+      const modal = within(screen.getByRole("dialog"));
+      expect(modal.getByRole("button", { name: "Send again" })).toBeDisabled();
+      expect(modal.getByText("Turn on webhooks for your organization first.")).toBeInTheDocument();
+    });
+
+    it("the page waits for the switch, so that no button changes after it is shown", async () => {
+      api.settings.mockReturnValue(new Promise(() => {}));
+      renderPage();
+      await act(async () => {});
+      expect(screen.getByLabelText("Loading the webhook")).toBeInTheDocument();
+      expect(screen.queryByTestId("webhook-send-test")).not.toBeInTheDocument();
+    });
+
+    it("the page is shown when the switch can't be read, and the server decides", async () => {
+      api.settings.mockRejectedValue(ERROR_500);
+      renderPage();
+      expect(await screen.findByTestId("webhook-send-test")).toBeEnabled();
+      expect(screen.queryByText(OFF)).not.toBeInTheDocument();
+    });
+
+    it("is noticed when a test is refused", async () => {
+      api.settings.mockResolvedValueOnce({ enabled: true });
+      const message = "Turn on webhooks for your organization first.";
+      api.test.mockRejectedValue(refusal("webhooks_off", message, undefined, 409));
+      renderPage();
+      fireEvent.click(await screen.findByTestId("webhook-send-test"));
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(await screen.findByText(OFF)).toBeInTheDocument();
     });
   });
 });

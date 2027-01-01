@@ -17,17 +17,23 @@ import { CustomizableButton } from "../../../components/button/customizable-butt
 import { EmptyState } from "../../../components/EmptyState";
 import singleTheme from "../../../themes/v1SingleTheme";
 import { useTranslation } from "../../../../application/hooks/useTranslation";
-import { useWebhookEndpoints } from "../../../../application/hooks/useWebhookEndpoints";
+import {
+  useUpdateWebhookSettings,
+  useWebhookEndpoints,
+  useWebhookSettings,
+} from "../../../../application/hooks/useWebhookEndpoints";
 import {
   MAX_WEBHOOKS,
   readWebhookError,
   type WebhookEndpoint,
   type WebhookEndpointWithSecret,
 } from "../../../../application/repository/webhookEndpoints.repository";
+import TurnOffWebhooksModal from "./TurnOffWebhooksModal";
+import { useSingleRun } from "./useSingleRun";
 import WebhookDetail from "./WebhookDetail";
 import WebhookFormModal from "./WebhookFormModal";
 import WebhookSecretModal from "./WebhookSecretModal";
-import { lastResult } from "./webhookLabels";
+import { lastResult, OFF_TEXT } from "./webhookLabels";
 
 /** The open webhook: /settings/webhooks?webhook=7 */
 const WEBHOOK_PARAM = "webhook";
@@ -148,7 +154,18 @@ function WebhookList({
   onFollowLink: () => void;
 }) {
   const { t } = useTranslation();
-  const { data: webhooks, error, isPending, refetch } = useWebhookEndpoints();
+  const list = useWebhookEndpoints();
+  const settings = useWebhookSettings();
+  const turnOn = useUpdateWebhookSettings();
+  const turnOnOnce = useSingleRun();
+  const [turnOnFailure, setTurnOnFailure] = useState<string | null>(null);
+  const [isTurningOff, setIsTurningOff] = useState(false);
+
+  // Both or neither, so that the page never shows one state and then the other.
+  const isPending = list.isPending || settings.isPending;
+  const webhooks = settings.data && list.data;
+  const isOff = settings.data?.enabled === false;
+  const hasWebhooks = (webhooks?.length ?? 0) > 0;
   const isFull = (webhooks?.length ?? 0) >= MAX_WEBHOOKS;
 
   const addButton = (
@@ -163,23 +180,58 @@ function WebhookList({
     />
   );
 
+  const turnOnButton = (
+    <CustomizableButton
+      variant="contained"
+      text={t("Turn on webhooks")}
+      onClick={() =>
+        turnOnOnce(async () => {
+          setTurnOnFailure(null);
+          try {
+            await turnOn.mutateAsync(true);
+          } catch (failure) {
+            setTurnOnFailure(
+              t(readWebhookError(failure).message ?? "Webhooks could not be turned on."),
+            );
+          }
+        })
+      }
+      isDisabled={turnOn.isPending}
+      testId="turn-webhooks-on"
+      sx={{ flexShrink: 0 }}
+    />
+  );
+
   const renderContent = () => {
     if (isPending) {
       return <WebhookTable webhooks={null} onOpen={onOpen} onFollowLink={onFollowLink} />;
     }
     // A failed load must not look like an empty list.
     if (!webhooks) {
-      const message = t(readWebhookError(error).message ?? "The webhooks could not be loaded.");
+      const message = t(
+        readWebhookError(list.error ?? settings.error).message ??
+          "The webhooks could not be loaded.",
+      );
       return (
         <EmptyState icon={AlertTriangle} message={message} imageAlt={message}>
           <Stack sx={{ alignItems: "center", pb: "32px" }}>
             <CustomizableButton
               variant="outlined"
               text={t("Try again")}
-              onClick={() => refetch()}
+              onClick={() => {
+                if (!list.data) void list.refetch();
+                if (!settings.data) void settings.refetch();
+              }}
               testId="webhooks-retry"
             />
           </Stack>
+        </EmptyState>
+      );
+    }
+    if (webhooks.length === 0 && isOff) {
+      return (
+        <EmptyState icon={WebhookIcon} message={t(OFF_TEXT)} imageAlt={t(OFF_TEXT)}>
+          <Stack sx={{ alignItems: "center", pb: "32px" }}>{turnOnButton}</Stack>
         </EmptyState>
       );
     }
@@ -216,20 +268,45 @@ function WebhookList({
           <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
             {t("Tell another system when a record changes.")}
           </Typography>
-          {isFull && (
+          {isOff && hasWebhooks && (
+            <Typography sx={{ fontSize: 13, color: "text.primary" }}>{t(OFF_TEXT)}</Typography>
+          )}
+          {isFull && !isOff && (
             <Typography id={LIMIT_HINT_ID} sx={{ fontSize: 13, color: "text.secondary" }}>
               {t("You can add up to 10 webhooks.")}
             </Typography>
           )}
         </Stack>
-        {webhooks && webhooks.length > 0 && addButton}
+        {webhooks && (
+          <Stack direction="row" sx={{ flexWrap: "wrap", gap: "8px" }}>
+            {!isOff && (
+              <CustomizableButton
+                variant="outlined"
+                text={t("Turn off webhooks")}
+                onClick={() => {
+                  setTurnOnFailure(null);
+                  setIsTurningOff(true);
+                }}
+                testId="turn-webhooks-off"
+                sx={{ flexShrink: 0 }}
+              />
+            )}
+            {hasWebhooks && (isOff ? turnOnButton : addButton)}
+          </Stack>
+        )}
       </Stack>
       {notice && (
         <Typography role="alert" sx={{ fontSize: 13, color: "status.error.text" }}>
           {t(notice)}
         </Typography>
       )}
+      {turnOnFailure && (
+        <Typography role="alert" sx={{ fontSize: 13, color: "status.error.text" }}>
+          {turnOnFailure}
+        </Typography>
+      )}
       {renderContent()}
+      {isTurningOff && <TurnOffWebhooksModal onClose={() => setIsTurningOff(false)} />}
     </Stack>
   );
 }

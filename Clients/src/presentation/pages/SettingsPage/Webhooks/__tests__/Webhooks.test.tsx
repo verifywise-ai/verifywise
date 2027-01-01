@@ -5,7 +5,7 @@ import { useLocation } from "react-router";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
 import CustomException from "../../../../../infrastructure/exceptions/customException";
 import type { WebhookEndpoint } from "../../../../../application/repository/webhookEndpoints.repository";
-import { cacheText, EVENT_TYPES, minutesAgo, webhook } from "./fixtures";
+import { cacheText, EVENT_TYPES, minutesAgo, refusal, webhook } from "./fixtures";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
@@ -13,6 +13,8 @@ const api = vi.hoisted(() => ({
   one: vi.fn(),
   create: vi.fn(),
   deliveries: vi.fn(),
+  settings: vi.fn(),
+  turn: vi.fn(),
 }));
 vi.mock("../../../../../application/repository/webhookEndpoints.repository", async (original) => ({
   ...(await original<object>()),
@@ -21,6 +23,8 @@ vi.mock("../../../../../application/repository/webhookEndpoints.repository", asy
   getWebhookEndpoint: (id: number) => api.one(id),
   createWebhookEndpoint: (input: unknown) => api.create(input),
   listWebhookDeliveries: () => api.deliveries(),
+  getWebhookSettings: () => api.settings(),
+  updateWebhookSettings: (enabled: boolean) => api.turn(enabled),
 }));
 
 import Webhooks from "../index";
@@ -49,6 +53,8 @@ const type = (label: string, value: string) =>
 describe("the webhooks tab", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    api.settings.mockResolvedValue({ enabled: true });
+    api.turn.mockImplementation(async (enabled: boolean) => ({ enabled }));
     api.list.mockResolvedValue([webhook()]);
     api.types.mockResolvedValue(EVENT_TYPES);
     api.deliveries.mockResolvedValue({ deliveries: [], total: 0 });
@@ -197,6 +203,153 @@ describe("the webhooks tab", () => {
       renderTab();
       expect(await addButton()).toBeEnabled();
       expect(screen.queryByText("You can add up to 10 webhooks.")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("webhooks on and off for the organization", () => {
+    const OFF = "Webhooks are off for your organization.";
+    const button = (name: string) => screen.queryByRole("button", { name });
+    const turnOn = () => screen.findByRole("button", { name: "Turn on webhooks" });
+    const openTurnOff = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Turn off webhooks" }));
+      return within(await screen.findByRole("dialog"));
+    };
+
+    it("says that they are off, with one button, and keeps the webhooks readable", async () => {
+      api.settings.mockResolvedValue({ enabled: false });
+      renderTab();
+      expect(await turnOn()).toBeEnabled();
+      expect(screen.getByText(OFF)).toBeInTheDocument();
+      expect(button("Add webhook")).not.toBeInTheDocument();
+      expect(button("Turn off webhooks")).not.toBeInTheDocument();
+      fireEvent.click(await screen.findByRole("link", { name: "Ticket system" }));
+      expect(screen.getByTestId("location")).toHaveTextContent("?webhook=7");
+    });
+
+    it("does not speak of an empty list while they are off", async () => {
+      api.settings.mockResolvedValue({ enabled: false });
+      api.list.mockResolvedValue([]);
+      renderTab();
+      expect(await screen.findAllByRole("button", { name: "Turn on webhooks" })).toHaveLength(1);
+      expect(screen.getByText(OFF)).toBeInTheDocument();
+      expect(screen.queryByText("No webhooks yet")).not.toBeInTheDocument();
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    });
+
+    it("turns them on without asking, and then offers to add one", async () => {
+      api.settings.mockResolvedValueOnce({ enabled: false });
+      api.list.mockResolvedValue([]);
+      renderTab();
+      fireEvent.click(await turnOn());
+      expect(await addButton()).toBeEnabled();
+      expect(api.turn).toHaveBeenCalledExactlyOnceWith(true);
+      expect(screen.queryByText(OFF)).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("a second click while it runs does nothing", async () => {
+      api.settings.mockResolvedValue({ enabled: false });
+      api.turn.mockReturnValue(new Promise(() => {}));
+      renderTab();
+      const on = await turnOn();
+      fireEvent.click(on);
+      fireEvent.click(on);
+      await waitFor(() => expect(api.turn).toHaveBeenCalledTimes(1));
+    });
+
+    it("says why they could not be turned on, and stays off", async () => {
+      api.settings.mockResolvedValue({ enabled: false });
+      api.turn.mockRejectedValue(new Error("Network Error"));
+      renderTab();
+      fireEvent.click(await turnOn());
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Webhooks could not be turned on.",
+      );
+      expect(screen.getByText(OFF)).toBeInTheDocument();
+    });
+
+    it("asks before it turns them off, and says what happens", async () => {
+      renderTab();
+      const dialog = await openTurnOff();
+      expect(
+        dialog.getByText(
+          "Nothing new is sent, and events that happen while webhooks are off are not sent later either. Deliveries that wait are cancelled. You can send those again once webhooks are back on. Your webhooks are kept.",
+        ),
+      ).toBeInTheDocument();
+      fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(api.turn).not.toHaveBeenCalled();
+    });
+
+    it("turns them off", async () => {
+      api.settings.mockResolvedValueOnce({ enabled: true }).mockResolvedValue({ enabled: false });
+      renderTab();
+      const dialog = await openTurnOff();
+      fireEvent.click(dialog.getByRole("button", { name: "Turn off webhooks" }));
+      expect(await screen.findByText(OFF)).toBeInTheDocument();
+      expect(api.turn).toHaveBeenCalledExactlyOnceWith(false);
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(await screen.findByTestId("webhook-row-7")).toBeInTheDocument();
+    });
+
+    it("keeps the dialog open with the reason when that fails", async () => {
+      api.turn.mockRejectedValue(new CustomException("x", 500, { error: "Internal server error" }));
+      renderTab();
+      const dialog = await openTurnOff();
+      fireEvent.click(dialog.getByRole("button", { name: "Turn off webhooks" }));
+      expect(await dialog.findByRole("alert")).toHaveTextContent(
+        "Webhooks could not be turned off.",
+      );
+      expect(screen.queryByText(OFF)).not.toBeInTheDocument();
+    });
+
+    it("can also be turned off without a webhook", async () => {
+      api.list.mockResolvedValue([]);
+      renderTab();
+      expect(await screen.findByRole("button", { name: "Turn off webhooks" })).toBeEnabled();
+      expect(await addButton()).toBeEnabled();
+    });
+
+    it.each(["settings", "list"] as const)(
+      "shows neither state while the %s load",
+      async (slow) => {
+        api.settings.mockResolvedValue({ enabled: false });
+        api[slow].mockReturnValue(new Promise(() => {}));
+        renderTab();
+        await waitFor(() => expect(api.settings).toHaveBeenCalled());
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(screen.getByRole("table")).toHaveAttribute("aria-busy", "true");
+        expect(screen.queryByText(OFF)).not.toBeInTheDocument();
+        for (const name of ["Turn on webhooks", "Turn off webhooks", "Add webhook"]) {
+          expect(button(name)).not.toBeInTheDocument();
+        }
+      },
+    );
+
+    it("says that it could not load when only the switch is missing, and tries again", async () => {
+      api.settings.mockRejectedValueOnce(new Error("Network Error"));
+      renderTab();
+      expect(await screen.findByText("The webhooks could not be loaded.")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await addButton()).toBeEnabled();
+      expect(screen.getByTestId("webhook-row-7")).toBeInTheDocument();
+    });
+
+    it("finds out when another Admin turned them off meanwhile", async () => {
+      api.settings.mockResolvedValueOnce({ enabled: true }).mockResolvedValue({ enabled: false });
+      const message = "Turn on webhooks for your organization first.";
+      api.create.mockRejectedValue(refusal("webhooks_off", message, undefined, 409));
+      renderTab();
+      fireEvent.click(await addButton());
+      await screen.findByLabelText("All events");
+      type("Name", "New");
+      type("Address", "https://new.example.com");
+      fireEvent.click(screen.getByLabelText("Risk created"));
+      fireEvent.click(
+        within(screen.getByRole("dialog")).getByRole("button", { name: "Add webhook" }),
+      );
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(await screen.findByText(OFF)).toBeInTheDocument();
     });
   });
 

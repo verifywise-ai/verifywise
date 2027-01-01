@@ -15,6 +15,7 @@ import {
   useStopPreviousWebhookSecret,
   useUpdateWebhook,
   useWebhookEndpoint,
+  useWebhookSettings,
 } from "../../../../application/hooks/useWebhookEndpoints";
 import {
   readWebhookError,
@@ -32,6 +33,7 @@ import {
   hasAnswer,
   lastAttempt,
   lastResult,
+  OFF_TEXT,
   webhookStatusLabel,
 } from "./webhookLabels";
 
@@ -57,6 +59,7 @@ const errorSx = { fontSize: 13, color: "status.error.text" } as const;
 
 function ActionsMenu({
   isOn,
+  canTurnOn,
   onEdit,
   onPause,
   onTurnOn,
@@ -64,6 +67,8 @@ function ActionsMenu({
   onDelete,
 }: {
   isOn: boolean;
+  /** Not while webhooks are off for the organization. */
+  canTurnOn: boolean;
   onEdit: () => void;
   onPause: () => void;
   onTurnOn: () => void;
@@ -73,10 +78,16 @@ function ActionsMenu({
   const { t } = useTranslation();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
 
-  const item = (id: string, text: string, onClick: () => void, isDanger = false) => (
+  const item = (
+    id: string,
+    text: string,
+    onClick: () => void,
+    { isDanger = false, isDisabled = false } = {},
+  ) => (
     <MenuItem
       key={id}
       data-testid={`webhook-action-${id}`}
+      disabled={isDisabled}
       onClick={() => {
         setAnchor(null);
         onClick();
@@ -105,9 +116,11 @@ function ActionsMenu({
         slotProps={{ paper: { sx: singleTheme.dropDownStyles.primary } }}
       >
         {item("edit", t("Edit"), onEdit)}
-        {isOn ? item("pause", t("Pause"), onPause) : item("turn-on", t("Turn on"), onTurnOn)}
+        {isOn
+          ? item("pause", t("Pause"), onPause)
+          : item("turn-on", t("Turn on"), onTurnOn, { isDisabled: !canTurnOn })}
         {item("replace-secret", t("Replace secret"), onReplaceSecret)}
-        {item("delete", t("Delete"), onDelete, true)}
+        {item("delete", t("Delete"), onDelete, { isDanger: true })}
       </Menu>
     </>
   );
@@ -159,7 +172,18 @@ const TURN_ON_TEXT = {
     "Only new events are sent. Deliveries that waited when it was turned off were cancelled, and events since then are not sent. You can send failed and cancelled deliveries again afterwards.",
 };
 
-function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: () => void }) {
+const OFF_ID = "webhooks-off";
+
+function Loaded({
+  webhook,
+  areWebhooksOn,
+  onDeleted,
+}: {
+  webhook: WebhookEndpoint;
+  /** For the organization. */
+  areWebhooksOn: boolean;
+  onDeleted: () => void;
+}) {
   const { t, lang } = useTranslation();
   const formatDate = useFormattedDate();
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -397,6 +421,7 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
           <Stack direction="row" sx={{ gap: "8px" }}>
             <ActionsMenu
               isOn={isOn}
+              canTurnOn={areWebhooksOn}
               onEdit={() => openDialog({ kind: "edit" })}
               onPause={() => {
                 if (update.isPending) return;
@@ -418,11 +443,17 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
                   attemptTo(setPageFailure, test.send, "The test could not be sent."),
                 )
               }
-              isDisabled={test.state === "waiting"}
+              isDisabled={!areWebhooksOn || test.state === "waiting"}
+              ariaDescribedBy={areWebhooksOn ? undefined : OFF_ID}
               testId="webhook-send-test"
             />
           </Stack>
         </Stack>
+        {!areWebhooksOn && (
+          <Typography id={OFF_ID} sx={{ fontSize: 13, color: "text.primary" }}>
+            {t(OFF_TEXT)}
+          </Typography>
+        )}
         {oldSecretEnds && (
           <Stack
             direction="row"
@@ -449,7 +480,11 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
           </Typography>
         )}
       </Stack>
-      <WebhookDeliveries webhook={webhook} onLoaded={test.onLogLoaded} />
+      <WebhookDeliveries
+        webhook={webhook}
+        offTextId={areWebhooksOn ? null : OFF_ID}
+        onLoaded={test.onLogLoaded}
+      />
       {renderDialog()}
     </>
   );
@@ -459,6 +494,7 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
 export default function WebhookDetail({ webhookId, onBack, onGone }: Props) {
   const { t } = useTranslation();
   const { data: webhook, error, isPending, refetch } = useWebhookEndpoint(webhookId);
+  const settings = useWebhookSettings();
 
   const refusal = error ? readWebhookError(error) : null;
   // Also when it was deleted while this page was open.
@@ -469,9 +505,18 @@ export default function WebhookDetail({ webhookId, onBack, onGone }: Props) {
   }, [goneMessage]);
 
   const renderContent = () => {
-    if (webhook)
-      return <Loaded key={webhook.id} webhook={webhook} onDeleted={() => onGone(null)} />;
-    if (isPending || goneMessage !== null) {
+    if (webhook && !settings.isPending) {
+      return (
+        <Loaded
+          key={webhook.id}
+          webhook={webhook}
+          // Unknown after a failure: the server then refuses what can't be done.
+          areWebhooksOn={settings.data?.enabled !== false}
+          onDeleted={() => onGone(null)}
+        />
+      );
+    }
+    if (webhook || isPending || goneMessage !== null) {
       return (
         <Stack aria-busy="true" aria-label={t("Loading the webhook")} sx={{ gap: "4px" }}>
           {["160px", "320px", "200px"].map((width) => (

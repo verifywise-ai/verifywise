@@ -13,6 +13,7 @@ const SECRET = "whsec_bm90LWluLWFueS1sb2c=";
 const BODY = '{"id":"evt_01","data":{"record":{"name":"Body of a customer"}}}';
 const BASE = "/v1/webhook-endpoints";
 const ANSWERS: Record<string, unknown> = {
+  "/v1/webhook-settings": { enabled: true },
   [BASE]: [webhook()],
   [`${BASE}/event-types`]: EVENT_TYPES,
   [`${BASE}/7`]: webhook(),

@@ -2,17 +2,24 @@ import { apiServices } from "../../infrastructure/api/networkServices";
 import { getApiErrorCode, getApiErrorReason } from "../utils/apiErrorReason";
 
 /**
- * The webhook routes (Servers/routes/v1/webhookEndpoints.route.ts). Every one needs
+ * The webhook routes (Servers/routes/v1/webhookEndpoints.route.ts and webhookSettings.route.ts).
+ * Every one needs
  * webhooks.admin. The screens show failures themselves, so none raises the global error toast.
  */
 
 const BASE = "/v1/webhook-endpoints";
+const SETTINGS = "/v1/webhook-settings";
 const QUIET = { suppressGlobalErrorToast: true };
 /** The header value is a secret, and an address can hold a token. */
 const QUIET_AND_UNLOGGED = { ...QUIET, omitBodyFromLog: true };
 
 /** How many webhooks an organization can have. */
 export const MAX_WEBHOOKS = 10;
+
+/** Off for an organization until an Admin turns them on. */
+export interface WebhookSettings {
+  enabled: boolean;
+}
 
 /** `disabled`: turned off by VerifyWise, not by a person. */
 export type WebhookStatus = "enabled" | "paused" | "disabled";
@@ -143,6 +150,19 @@ const post = async <T>(path: string, body: unknown = {}, config = QUIET): Promis
 const remove = async (path: string): Promise<WebhookEndpoint> => {
   const response = await apiServices.delete<WebhookEndpoint>(`${BASE}${path}`, QUIET);
   return response.data;
+};
+
+export const getWebhookSettings = async (signal?: AbortSignal): Promise<WebhookSettings> => {
+  const response = await apiServices.get<{ data: WebhookSettings }>(SETTINGS, {
+    ...QUIET,
+    signal,
+  });
+  return response.data.data;
+};
+
+export const updateWebhookSettings = async (enabled: boolean): Promise<WebhookSettings> => {
+  const response = await apiServices.patch<{ data: WebhookSettings }>(SETTINGS, { enabled }, QUIET);
+  return response.data.data;
 };
 
 export const listWebhookEndpoints = (signal?: AbortSignal) =>

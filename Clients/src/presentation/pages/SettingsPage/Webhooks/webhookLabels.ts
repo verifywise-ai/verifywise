@@ -18,6 +18,11 @@ import type { FormatDateOptions } from "../../../../application/hooks/useFormatt
 type Translate = (text: string) => string;
 type FormatDate = (date: string, options: FormatDateOptions) => string;
 
+/** Shown while an Admin has not turned webhooks on. */
+export const OFF_TEXT = "Webhooks are off for your organization.";
+/** Next to what can't be used because of that, as the server says it. */
+export const TURN_ON_FIRST_TEXT = "Turn on webhooks for your organization first.";
+
 export const TEST_EVENT = "webhook.test";
 
 export const EVENT_TYPE_LABELS: Record<string, string> = {

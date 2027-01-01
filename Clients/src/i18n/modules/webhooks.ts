@@ -142,6 +142,16 @@ export const de: Record<string, string> = {
   "No deliveries match the filters": "Keine Zustellungen entsprechen den Filtern",
   "Not sent": "Nicht gesendet",
   "Pause": "Pausieren",
+  "Webhooks are off for your organization.": "Webhooks sind für Ihre Organisation ausgeschaltet.",
+  "Turn on webhooks for your organization first.":
+    "Schalten Sie zuerst Webhooks für Ihre Organisation ein.",
+  "Turn on webhooks": "Webhooks einschalten",
+  "Turn off webhooks": "Webhooks ausschalten",
+  "Turn off webhooks?": "Webhooks ausschalten?",
+  "Nothing new is sent, and events that happen while webhooks are off are not sent later either. Deliveries that wait are cancelled. You can send those again once webhooks are back on. Your webhooks are kept.":
+    "Es wird nichts Neues gesendet, und Ereignisse, die währenddessen eintreten, werden auch später nicht gesendet. Wartende Zustellungen werden abgebrochen. Sie können sie erneut senden, sobald Webhooks wieder eingeschaltet sind. Ihre Webhooks bleiben erhalten.",
+  "Webhooks could not be turned on.": "Webhooks konnten nicht eingeschaltet werden.",
+  "Webhooks could not be turned off.": "Webhooks konnten nicht ausgeschaltet werden.",
   "Turn on this webhook?": "Diesen Webhook einschalten?",
   "Replace secret": "Geheimnis ersetzen",
   "Replace the signing secret?": "Signaturgeheimnis ersetzen?",
@@ -372,6 +382,17 @@ export const fr: Record<string, string> = {
   "No deliveries match the filters": "Aucun envoi ne correspond aux filtres",
   "Not sent": "Non envoyé",
   "Pause": "Mettre en pause",
+  "Webhooks are off for your organization.":
+    "Les webhooks sont désactivés pour votre organisation.",
+  "Turn on webhooks for your organization first.":
+    "Activez d'abord les webhooks pour votre organisation.",
+  "Turn on webhooks": "Activer les webhooks",
+  "Turn off webhooks": "Désactiver les webhooks",
+  "Turn off webhooks?": "Désactiver les webhooks ?",
+  "Nothing new is sent, and events that happen while webhooks are off are not sent later either. Deliveries that wait are cancelled. You can send those again once webhooks are back on. Your webhooks are kept.":
+    "Rien de nouveau n'est envoyé, et les événements qui surviennent pendant la désactivation ne seront pas envoyés plus tard non plus. Les envois en attente sont annulés. Vous pourrez les renvoyer une fois les webhooks réactivés. Vos webhooks sont conservés.",
+  "Webhooks could not be turned on.": "Les webhooks n'ont pas pu être activés.",
+  "Webhooks could not be turned off.": "Les webhooks n'ont pas pu être désactivés.",
   "Turn on this webhook?": "Activer ce webhook ?",
   "Replace secret": "Remplacer le secret",
   "Replace the signing secret?": "Remplacer le secret de signature ?",
@@ -596,6 +617,17 @@ export const es: Record<string, string> = {
   "No deliveries match the filters": "Ninguna entrega coincide con los filtros",
   "Not sent": "No enviado",
   "Pause": "Pausar",
+  "Webhooks are off for your organization.":
+    "Los webhooks están desactivados para su organización.",
+  "Turn on webhooks for your organization first.":
+    "Active primero los webhooks para su organización.",
+  "Turn on webhooks": "Activar los webhooks",
+  "Turn off webhooks": "Desactivar los webhooks",
+  "Turn off webhooks?": "¿Desactivar los webhooks?",
+  "Nothing new is sent, and events that happen while webhooks are off are not sent later either. Deliveries that wait are cancelled. You can send those again once webhooks are back on. Your webhooks are kept.":
+    "No se envía nada nuevo y los eventos que ocurran mientras estén desactivados tampoco se enviarán después. Las entregas en espera se cancelan. Podrá volver a enviarlas cuando los webhooks estén activados de nuevo. Sus webhooks se conservan.",
+  "Webhooks could not be turned on.": "No se pudieron activar los webhooks.",
+  "Webhooks could not be turned off.": "No se pudieron desactivar los webhooks.",
   "Turn on this webhook?": "¿Activar este webhook?",
   "Replace secret": "Reemplazar el secreto",
   "Replace the signing secret?": "¿Reemplazar el secreto de firma?",

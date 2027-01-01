@@ -37,11 +37,14 @@ import {
   isUnderWay,
   noAnswerLabel,
   TEST_EVENT,
+  TURN_ON_FIRST_TEXT,
   waitingLabel,
 } from "./webhookLabels";
 
 interface Props {
   webhook: WebhookEndpoint;
+  /** For the organization. */
+  areWebhooksOn: boolean;
   /** See useJustPaused. */
   justPaused: boolean;
   deliveryId: number;
@@ -183,7 +186,13 @@ function Body({ body }: { body: string }) {
 }
 
 /** One delivery: every attempt, what is sent, and sending it again. */
-export default function WebhookDeliveryModal({ webhook, justPaused, deliveryId, onClose }: Props) {
+export default function WebhookDeliveryModal({
+  webhook,
+  areWebhooksOn,
+  justPaused,
+  deliveryId,
+  onClose,
+}: Props) {
   const { t } = useTranslation();
   const [failure, setFailure] = useState<string | null>(null);
   const sendOnce = useSingleRun();
@@ -206,7 +215,11 @@ export default function WebhookDeliveryModal({ webhook, justPaused, deliveryId, 
     delivery.status !== "pending" &&
     delivery.event_type !== TEST_EVENT &&
     delivery.body !== null;
-  const isOn = webhook.status === "enabled";
+  const turnOnFirst = !areWebhooksOn
+    ? TURN_ON_FIRST_TEXT
+    : webhook.status === "enabled"
+      ? null
+      : "Turn the webhook on first.";
 
   const sendAgain = async () => {
     setFailure(null);
@@ -228,8 +241,8 @@ export default function WebhookDeliveryModal({ webhook, justPaused, deliveryId, 
               {failure}
             </Typography>
           )}
-          {canResend && !isOn && !failure && (
-            <Typography sx={textSx}>{t("Turn the webhook on first.")}</Typography>
+          {canResend && turnOnFirst && !failure && (
+            <Typography sx={textSx}>{t(turnOnFirst)}</Typography>
           )}
           <Attempts delivery={delivery} webhook={webhook} />
           {delivery.body !== null && <Body body={delivery.body} />}
@@ -270,7 +283,7 @@ export default function WebhookDeliveryModal({ webhook, justPaused, deliveryId, 
       submitButtonText={t("Send again")}
       cancelButtonText={t("Close")}
       isSubmitting={resend.isPending}
-      isSubmitDisabled={!isOn}
+      isSubmitDisabled={turnOnFirst !== null}
       maxWidth="760px"
       fitContent
     >

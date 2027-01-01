@@ -11,15 +11,18 @@ import {
   deleteWebhookEndpoint,
   getWebhookDelivery,
   getWebhookEndpoint,
+  getWebhookSettings,
   listWebhookDeliveries,
   listWebhookEndpoints,
   listWebhookEventTypes,
+  readWebhookError,
   replaceWebhookSecret,
   resendFailedWebhookDeliveries,
   resendWebhookDelivery,
   sendWebhookTest,
   stopPreviousWebhookSecret,
   updateWebhookEndpoint,
+  updateWebhookSettings,
   type WebhookDeliveryDetail,
   type WebhookDeliveryFilters,
   type WebhookDeliveryPage,
@@ -30,6 +33,7 @@ import {
 const ROOT = "webhook-endpoints";
 
 export const webhookKeys = {
+  settings: [ROOT, "settings"] as const,
   list: [ROOT, "list"] as const,
   eventTypes: [ROOT, "event-types"] as const,
   detail: (id: number) => [ROOT, "detail", id] as const,
@@ -53,6 +57,34 @@ type Polling<T> = Pick<
   UseQueryOptions<T, Error>,
   "enabled" | "refetchInterval" | "refetchOnWindowFocus"
 >;
+
+/** Whether webhooks are on for the organization. */
+export const useWebhookSettings = () =>
+  useQuery({
+    queryKey: webhookKeys.settings,
+    queryFn: ({ signal }) => getWebhookSettings(signal),
+  });
+
+export const useUpdateWebhookSettings = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: updateWebhookSettings,
+    onSuccess: (settings) => {
+      queryClient.setQueryData(webhookKeys.settings, settings);
+      // Turning them off cancels deliveries of every webhook.
+      void queryClient.invalidateQueries({ queryKey: [ROOT] });
+    },
+  });
+};
+
+/** For what is refused while webhooks are off: another Admin may have turned them off. */
+const useNoticeTurnedOff = () => {
+  const queryClient = useQueryClient();
+  return (error: unknown) => {
+    if (readWebhookError(error).code !== "webhooks_off") return;
+    void queryClient.invalidateQueries({ queryKey: webhookKeys.settings });
+  };
+};
 
 export const useWebhookEndpoints = () =>
   useQuery({
@@ -130,6 +162,7 @@ export const useCreateWebhook = () => {
   return useMutation({
     ...FORGET_AT_ONCE,
     mutationFn: createWebhookEndpoint,
+    onError: useNoticeTurnedOff(),
     onSuccess: ({ endpoint }) => showChanged(endpoint),
   });
 };
@@ -142,6 +175,7 @@ export const useUpdateWebhook = () => {
     ...FORGET_AT_ONCE,
     mutationFn: ({ id, update }: { id: number; update: WebhookEndpointUpdate }) =>
       updateWebhookEndpoint(id, update),
+    onError: useNoticeTurnedOff(),
     onSuccess: (endpoint) => {
       showChanged(endpoint);
       // Turning a webhook on or off can send or cancel what waits.
@@ -192,6 +226,7 @@ export const useSendWebhookTest = () => {
   const reload = useReloadDeliveries();
   return useMutation({
     mutationFn: sendWebhookTest,
+    onError: useNoticeTurnedOff(),
     onSuccess: (_answer, id) => reload(id),
   });
 };
@@ -202,6 +237,7 @@ export const useResendWebhookDelivery = () => {
   return useMutation({
     mutationFn: ({ id, deliveryId }: { id: number; deliveryId: number }) =>
       resendWebhookDelivery(id, deliveryId),
+    onError: useNoticeTurnedOff(),
     onSuccess: (delivery, { id, deliveryId }) => {
       // Waiting at once, so that it can't be sent again meanwhile.
       queryClient.setQueryData<WebhookDeliveryDetail>(
@@ -220,6 +256,7 @@ export const useResendFailedWebhookDeliveries = () => {
   return useMutation({
     mutationFn: ({ id, days }: { id: number; days: number }) =>
       resendFailedWebhookDeliveries(id, days),
+    onError: useNoticeTurnedOff(),
     onSuccess: (_answer, { id }) => reload(id),
   });
 };

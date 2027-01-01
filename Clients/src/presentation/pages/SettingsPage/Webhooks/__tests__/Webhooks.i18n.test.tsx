@@ -57,11 +57,13 @@ const RETRIED = {
 } as const;
 
 const create = vi.hoisted(() => vi.fn());
+const settings = vi.hoisted(() => vi.fn());
 vi.mock("../../../../../application/repository/webhookEndpoints.repository", async (original) => ({
   ...(await original<object>()),
   listWebhookEndpoints: async () => WEBHOOKS,
   listWebhookEventTypes: async () => EVENT_TYPES,
   createWebhookEndpoint: create,
+  getWebhookSettings: settings,
   getWebhookEndpoint: async (id: number) => (id === 4 ? FAILING : OPENED),
   listWebhookDeliveries: async (id: number) => ({
     deliveries: [delivery(id === 4 ? RETRIED : { created_at: FAILED_AT })],
@@ -76,6 +78,7 @@ describe.each(LANGS)("the webhooks tab in %s", (lang) => {
   beforeEach(async () => {
     await setLanguage(lang, true);
     resetAudit();
+    settings.mockResolvedValue({ enabled: true });
   });
   afterAll(() => setLanguage("en"));
 
@@ -118,6 +121,31 @@ describe.each(LANGS)("the webhooks tab in %s", (lang) => {
         new Set([message, "Hook B", WEBHOOKS[0].url, "2", "https://"]),
       ),
     );
+  });
+
+  it("has no English text while webhooks are off, and when they are turned off", async () => {
+    const { unmount } = renderWithProviders(<Webhooks />, { route: "/settings/webhooks" });
+    fireEvent.click(await screen.findByTestId("turn-webhooks-off"));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(tr(lang, "Turn off webhooks?"));
+    const names = new Set([
+      "Hook B",
+      WEBHOOKS[0].url,
+      "2",
+      tr(lang, "Failed {time}: {reason}", {
+        time: formatRelativeDate(FAILED_AT, lang),
+        reason: tr(lang, "no answer within 15 seconds"),
+      }),
+      tr(lang, "Turned off: {reason}", { reason: tr(lang, "the receiver answered 410 Gone") }),
+    ]);
+    await waitFor(() => expectNoUntranslatedText(lang, names));
+    unmount();
+
+    settings.mockResolvedValue({ enabled: false });
+    renderWithProviders(<Webhooks />, { route: "/settings/webhooks" });
+    expect(await screen.findByTestId("turn-webhooks-on")).toHaveTextContent(
+      tr(lang, "Turn on webhooks"),
+    );
+    await waitFor(() => expectNoUntranslatedText(lang, names));
   });
 
   it("has no English text on the page of a webhook and in its dialogs", async () => {

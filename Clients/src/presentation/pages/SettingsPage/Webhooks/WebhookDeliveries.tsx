@@ -254,9 +254,12 @@ function DeliveryTable({
 /** What was sent to a webhook in the last 30 days, newest first. */
 export default function WebhookDeliveries({
   webhook,
+  offTextId,
   onLoaded,
 }: {
   webhook: WebhookEndpoint;
+  /** The text that says that webhooks are off for the organization. Null while they are on. */
+  offTextId: string | null;
   /** With the deliveries of the page that is shown, every time they are loaded. */
   onLoaded: (deliveries: WebhookDelivery[]) => void;
 }) {
@@ -456,7 +459,7 @@ export default function WebhookDeliveries({
             sx={{ width: "220px" }}
           />
           <Stack direction="row" sx={{ alignItems: "center", gap: "12px", ml: "auto" }}>
-            {!isOn && (
+            {!isOn && !offTextId && (
               <Typography id={TURN_ON_HINT_ID} sx={{ fontSize: 13, color: "text.secondary" }}>
                 {t("Turn the webhook on first.")}
               </Typography>
@@ -468,8 +471,8 @@ export default function WebhookDeliveries({
                 setResent(null);
                 setIsResending(true);
               }}
-              isDisabled={!isOn}
-              ariaDescribedBy={isOn ? undefined : TURN_ON_HINT_ID}
+              isDisabled={!isOn || offTextId !== null}
+              ariaDescribedBy={offTextId ?? (isOn ? undefined : TURN_ON_HINT_ID)}
               testId="webhook-resend-failed"
             />
           </Stack>
@@ -496,6 +499,7 @@ export default function WebhookDeliveries({
       {openId !== null && (
         <WebhookDeliveryModal
           webhook={webhook}
+          areWebhooksOn={offTextId === null}
           justPaused={justPaused}
           deliveryId={openId}
           onClose={() => setOpenId(null)}
