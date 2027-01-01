@@ -321,6 +321,11 @@ async def _usage_so_far(call: _Call, answer: StreamedAnswer, thought: float, par
     return messages_service.billed(usage)
 
 
+async def _settle_refused(call: _Call, answer: StreamedAnswer) -> None:
+    """Free, like a call that was refused without a stream."""
+    await call.settle(status_code=answer.error_status, request_messages=call.log.request_messages)
+
+
 def _streamed(call: _Call, provider_stream, params: dict) -> proxy._AccountedStream:
     """The provider's events as they come, and the accounting when they end."""
     answer = _reader(params)
@@ -329,8 +334,8 @@ def _streamed(call: _Call, provider_stream, params: dict) -> proxy._AccountedStr
     async def finish(client_left: bool) -> None:
         thought = answer.thinking_seconds(client_left)  # before the wait below
         await _close(provider_stream)
-        if answer.failed and not answer.begun:
-            await call.settle(status_code=answer.error_status, request_messages=call.log.request_messages)
+        if answer.refused:
+            await _settle_refused(call, answer)
             return
         extra = None
         if not answer.counted:
@@ -381,21 +386,23 @@ async def _collected(call: _Call, sent: Awaitable, params: dict) -> list[bytes]:
     async def collect() -> None:
         async for chunk in provider_stream:
             answer.feed(chunk)
+            if answer.completed:
+                return  # whatever the connection does now
         answer.rest()
 
     async def finish(client_left: bool = False, failure: Optional[bool] = None, extra: Optional[dict] = None, **spend):
         """failure: of the provider, and whether it took too long."""
         thought = answer.thinking_seconds(client_left)
         await _close(provider_stream)
+        if answer.refused:
+            await _settle_refused(call, answer)
+            return
         usage, cost = {}, None
-        if client_left or answer.received and (answer.begun or not answer.failed):
+        if client_left or answer.received:
             usage = await _usage_so_far(call, answer, thought, params)
             cost = cost_of(call.endpoint, usage)
         if failure is not None and not answer.counted:
-            if answer.failed and not answer.begun:
-                cost = 0.0  # refused in its first event
-            else:
-                cost, extra = failed_stream_cost(failure, call.estimated_cost, cost)
+            cost, extra = failed_stream_cost(failure, call.estimated_cost, cost)
         await call.settle(
             tokens=(prompt_tokens(usage), messages_service.output_tokens(usage)), cost=cost or 0.0, extra=extra,
             model=answer.model, request_messages=call.log.request_messages, **spend,
@@ -408,7 +415,7 @@ async def _collected(call: _Call, sent: Awaitable, params: dict) -> list[bytes]:
             what = f"with an error, {answer.error_status}" if answer.failed else "before it was complete"
             logger.error(f"Stream error: the provider ended its answer {what}")
             refusal = proxy._provider_failure(timed_out=False)
-            if answer.failed and not answer.begun:  # like a call refused without a stream
+            if answer.refused:
                 status, message = told_to_caller(answer.error_status, answer.error)
                 refusal = HTTPException(status, unquoted_message(status, message))
             settlement = finish(failure=False, status_code=refusal.status_code)

@@ -9,11 +9,12 @@ import json
 import logging
 import os
 import sys
+import time
 from contextlib import asynccontextmanager
 
 import pytest
 from messages_test_support import (  # noqa: F401 (the fixtures)
-    ANSWER, BEGIN, COST, END, STREAM, TEXT, TOOL, USAGE, event, failure, gateway, provider,
+    ANSWER, BEGIN, COST, END, STREAM, TEXT, USAGE, event, failure, gateway, provider,
 )
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -21,8 +22,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 import routers.messages as messages  # noqa: E402
 from config import settings as app_settings  # noqa: E402
 from services import answer_scan, collected_stream, detached, messages_service, proxy_service  # noqa: E402
-from services.answer_scan import AnswerBlocked, scanner_for  # noqa: E402
-from utils.messages_format import StreamedAnswer, rewrite_message_stream  # noqa: E402
+from services.answer_scan import scanner_for  # noqa: E402
+from utils.messages_format import StreamedAnswer  # noqa: E402
 
 WORD = "SECRETWORD"
 MASK = "[REDACTED]"
@@ -72,7 +73,20 @@ def blocking(gateway):
 
 @pytest.fixture
 def no_wait(monkeypatch):
+    """The provider is asked once the signs of life have begun, however fast it is."""
+    begun, wait_for, send = asyncio.Event(), collected_stream._wait_for, messages_service.send
+
+    def waits(*args):
+        begun.set()
+        return wait_for(*args)
+
+    async def sends(*args, **kwargs):
+        await begun.wait()
+        return await send(*args, **kwargs)
+
     monkeypatch.setattr(collected_stream, "CHECK_WAIT_SECONDS", 0)
+    monkeypatch.setattr(collected_stream, "_wait_for", waits)
+    monkeypatch.setattr(messages_service, "send", sends)
 
 
 def _settled_once(gateway):
@@ -94,11 +108,21 @@ def _events(body: bytes) -> list:
     return [json.loads(line[6:]) for line in body.split(b"\n") if line.startswith(b"data: ")]
 
 
-def _full_blocks(raw: bytes) -> list:
+def _read(raw: bytes) -> StreamedAnswer:
     answer = StreamedAnswer(whole=True)
     answer.feed(raw)
     answer.rest()
-    return answer.full_blocks()
+    return answer
+
+
+def _full_blocks(raw: bytes) -> list:
+    return _read(raw).message()["content"]
+
+
+def _rewritten(raw: bytes, blocks: list) -> bytes:
+    answer = _read(raw)
+    answer.message()
+    return answer.rewritten(blocks)
 
 
 def _start(index, **block):
@@ -181,7 +205,7 @@ def test_the_blocks_of_a_stream_are_those_of_an_unstreamed_answer():
 def test_a_rewritten_stream_spells_out_its_blocks():
     blocks = json.loads(json.dumps(RICH_BLOCKS).replace("The user wants it", "").replace("ls", MASK))
     blocks[2]["text"], blocks[2]["citations"] = MASK, []
-    raw = rewrite_message_stream(b"".join(RICH), blocks)
+    raw = _rewritten(b"".join(RICH), blocks)
     assert _full_blocks(raw) == blocks
     sent = _events(raw)
     assert sent[0] == _events(BEGIN)[0]
@@ -197,7 +221,7 @@ def test_a_rewritten_stream_spells_out_its_blocks():
 
 def test_a_rewritten_stream_is_read_by_the_log_like_any_other():
     answer = StreamedAnswer()
-    answer.feed(rewrite_message_stream(b"".join(STREAM), ANSWER["content"]))
+    answer.feed(_rewritten(b"".join(STREAM), ANSWER["content"]))
     assert answer.begun and answer.counted and answer.completed and answer.model == ANSWER["model"]
     assert answer.usage == ANSWER["usage"]
     assert json.loads(answer.blocks()[1]["input"]) == {"command": "ls"}
@@ -211,7 +235,7 @@ def test_an_index_that_is_used_again_is_a_block_of_its_own():
     ])
     blocks = [{"type": "text", "text": "one"}, {"type": "fallback", "reason": "x"}, {"type": "text", "text": "two"}]
     assert _full_blocks(raw) == blocks
-    again = rewrite_message_stream(raw, blocks)
+    again = _rewritten(raw, blocks)
     assert _full_blocks(again) == blocks
     stops = [e for e in _events(again) if e["type"] == "content_block_stop"]
     assert [(s["index"], s.get("incomplete")) for s in stops] == [(0, True), (0, None), (1, None)]
@@ -222,7 +246,30 @@ def test_an_input_that_is_no_plain_object_stays_as_it_was_written(raw):
     stream = b"".join([BEGIN, *_tool(raw), *END])
     [block] = _full_blocks(stream)
     assert block["input"] == raw
-    assert _full_blocks(rewrite_message_stream(stream, [block])) == [block]
+    assert _full_blocks(_rewritten(stream, [block])) == [block]
+
+
+def test_a_tool_call_that_no_rule_changed_keeps_its_input_as_the_model_wrote_it():
+    raw = '{"a": 0.12345678901234567890, "b": 1.50, "c":"\\u00e9"}'
+    stream = b"".join([BEGIN, *_text(WORD), *_tool(raw[:9], raw[9:]), *_tool("{}", index=2), *_tool('{"d": "x"}', index=3), *END])
+    blocks = json.loads(json.dumps(_full_blocks(stream)))
+    blocks[0]["text"], blocks[3]["input"] = MASK, {"d": MASK}
+    written = [e["delta"]["partial_json"] for e in _events(_rewritten(stream, blocks)) if "partial_json" in e.get("delta", {})]
+    assert written == [raw, "{}", json.dumps({"d": MASK})]
+
+
+def test_a_long_answer_is_joined_in_linear_time():
+    def seconds(count):
+        answer = _read(b"".join([BEGIN, *_text(*["some words " * 40] * count), *END]))
+        taken = []
+        for _ in range(3):
+            started = time.perf_counter()
+            answer.message()
+            taken.append(time.perf_counter() - started)
+        return min(taken)
+
+    seconds(100)
+    assert seconds(16000) < 20 * seconds(2000)  # 8 times as long
 
 
 # ─── What the caller gets ────────────────────────────────────────────────────
@@ -326,6 +373,7 @@ async def test_without_a_rule_for_answers_bytes_nobody_can_read_pass(gateway, pr
 HIDDEN = {
     "an unknown event": [event("new_event", text=WORD)],
     "the name of an event": [f"event: {WORD}\ndata: {{\"type\": \"ping\"}}\n\n".encode()],
+    "an event name that another replaces": [f"event: {WORD}\nevent: ping\ndata: {{\"type\": \"ping\"}}\n\n".encode()],
     "a comment": [f": {WORD}\n\n".encode()],
     "a line after a lone carriage return": [f": x\rdata: {{\"t\": \"{WORD}\"}}\n\n".encode()],
     "a ping": [event("ping", note=WORD)],
@@ -355,6 +403,98 @@ async def test_no_event_slips_through(gateway, provider, name):
         response = await gateway.post(stream=True)
         assert response.status_code == (400 if action == "block" else 200)
         assert WORD.encode() not in response.content and b"SECRET" not in response.content
+
+
+def _new_events(*parts, **fields):
+    return [event("new_delta", text=part, **fields) for part in parts]
+
+
+def _beside_deltas(*parts, **fields):
+    return [_start(0, type="text", text=""), *(event(
+        "content_block_delta", index=0, delta={"type": "text_delta", "text": "x"}, note=part, **fields) for part in parts), _stop(0)]
+
+
+def _new_block(*parts, **fields):
+    return [_start(0, type="new_block", words=parts[0], **fields),
+            *(_delta(0, type="new_delta", words=part, **fields) for part in parts[1:]), _stop(0)]
+
+
+def _object_in_a_delta(*parts, **fields):
+    return [_start(0, type="text", text=""),
+            *(_delta(0, type="new_delta", part={"text": part, **fields}) for part in parts), _stop(0)]
+
+
+def _two_new_events_by_turns(*parts):
+    return [each for part in parts for each in (event("new_delta", index=0, text=part), event("new_delta", index=1, text="x"))]
+
+
+def _beside_two_kinds_of_event(*parts):
+    return [event("ping", note=parts[0]), *TEXT,
+            event("message_delta", delta={"note": "".join(parts[1:])}, usage={"output_tokens": 20})]
+
+
+def _with_another_type_between(*parts):
+    return [event("new_delta", text=part, n=n) for part, n in zip(parts, (1, "one", 2, [3]))]
+
+
+FRAGMENTS = {
+    "unknown events": _new_events,
+    "unknown events by index": _two_new_events_by_turns,
+    "a field beside a delta": _beside_deltas,
+    "a field beside two kinds of event": _beside_two_kinds_of_event,
+    "a new block": _new_block,
+    "an object in a delta": _object_in_a_delta,
+    "events whose other field changes its type": _with_another_type_between,
+}
+in_fragments = pytest.mark.parametrize("name", FRAGMENTS)
+
+
+@in_fragments
+async def test_text_in_fragments_is_checked_as_a_whole(gateway, provider, name):
+    for parts in (("SECRET", "WORD"), ("SE", "CRET", "WORD")):
+        provider.answers = [[BEGIN, *FRAGMENTS[name](*parts), *END]]
+        gateway.rules = [_rule("block")]
+        assert (await gateway.post(stream=True)).json() == REFUSED
+        gateway.rules = [_rule("mask")]
+        response = await gateway.post(stream=True)
+        assert response.status_code == 200 and _events(response.content)[-1] == {"type": "message_stop"}
+        assert not any(part.encode() in response.content for part in parts)
+
+
+@in_fragments
+async def test_a_clean_stream_in_fragments_is_replayed_byte_for_byte(gateway, provider, name):
+    stream = [BEGIN, *FRAGMENTS[name]("one ", "two ", "three"), *END]
+    provider.answers = [stream]
+    for action in ("block", "mask"):
+        gateway.rules = [_rule(action)]
+        assert (await gateway.post(stream=True)).content == b"".join(stream)
+
+
+@pytest.mark.parametrize("fields", [
+    {"label": "ABAB"}, {"status": "ABAB"}, {"provider": "ABAB"}, {"obfuscation": "ABAB"},
+], ids=lambda fields: next(iter(fields)))
+@pytest.mark.parametrize("of", [_new_events, _beside_deltas, _new_block, _object_in_a_delta])
+async def test_a_label_of_every_event_is_not_read_as_one_text(gateway, provider, of, fields):
+    """Joined they would read ABABABAB."""
+    stream = [BEGIN, *of("one ", "two ", "three", **fields), *END]
+    provider.answers = [stream]
+    gateway.rules = [{**_rule("block"), "config": {"type": "keyword", "pattern": "ABABABAB"}}]
+    assert (await gateway.post(stream=True)).content == b"".join(stream)
+
+
+@pytest.mark.parametrize("label", ["status", "provider", "obfuscation", "citations"])
+async def test_every_value_that_another_replaces_is_checked(blocking, provider, label):
+    """A label, or a list that is sent again each time."""
+    for values in ((WORD, "x"), ("x", WORD)):
+        values = [[{"status": value}] for value in values] if label == "citations" else values
+        provider.answers = [[BEGIN, *(event("new_delta", **{label: value}) for value in values), *END]]
+        assert (await blocking.post(stream=True)).json() == REFUSED
+
+
+async def test_a_new_block_keeps_what_its_deltas_added_when_another_is_masked(masking, provider):
+    provider.answers = [[BEGIN, *_new_block("one ", "two"), *_text(WORD, index=1), *END]]
+    blocks = _full_blocks((await masking.post(stream=True)).content)
+    assert blocks == [{"type": "new_block", "words": "one two"}, {"type": "text", "text": MASK}]
 
 
 END_FIELDS = {
@@ -421,6 +561,10 @@ UNREADABLE = {
     "no object": [b"data: [1]\n\n"],
     "a repeated key": [b'data: {"type": "content_block_delta", "type": "ping"}\n\n'],
     "a delta for no block": [_delta(5, type="text_delta", text=WORD)],
+    "an index that is no number": [_start(WORD, type="text", text=""), _stop(WORD)],
+    "an index that is true": [_start(1, type="text", text=""), _delta(True, type="text_delta", text="x"), _stop(1)],
+    "no index": [event("content_block_start", content_block={"type": "text", "text": ""})],
+    "an error behind a lone carriage return": [b": x\rdata: " + json.dumps(failure("api_error", "x")).encode() + b"\n\n"],
     "text of another type": [_start(0, type="text", text=""), _delta(0, type="text_delta", text=[WORD])],
     "a block in the first event": [event("message_start", message={**ANSWER, "content": [{"type": "text", "text": "x"}]})],
 }
@@ -556,6 +700,50 @@ async def test_a_failure_after_the_last_usage_is_charged_exactly(masking, provid
     assert (await masking.post(stream=True)).status_code == 502
     row = _settled_once(masking)
     assert row["cost_usd"] == pytest.approx(COST) and "cost_estimated" not in row["metadata"]
+
+
+@pytest.mark.parametrize("after", [
+    ["hang"], ["stall"], ["cut"], [event("error", error={"type": "api_error", "message": WORD})], [b"data: {cut off"],
+], ids=["open", "silent", "cut", "an error", "half an event"])
+@pytest.mark.parametrize("at_once", [False, True])
+async def test_an_answer_that_is_complete_is_sent_whatever_comes_after_it(blocking, provider, monkeypatch, after, at_once):
+    monkeypatch.setattr(app_settings, "llm_request_timeout_seconds", 0.5)
+    provider.answers = [[b"".join([*STREAM, *(each for each in after if isinstance(each, bytes))]), *after] if at_once
+                        else [*STREAM, *after]]
+    response = await asyncio.wait_for(blocking.post(stream=True), 10)
+    assert response.status_code == 200 and response.content == b"".join(STREAM)
+    row = _settled_once(blocking)
+    assert row["cost_usd"] == pytest.approx(COST) and row["completion_tokens"] == 20
+    assert "status_code" not in row and not {"cost_estimated", "timed_out"} & row["metadata"].keys()
+
+
+@pytest.mark.parametrize("line_end", [b"\n", b"\r\n"])
+@pytest.mark.parametrize("at", [1, 2, 3, 30])
+async def test_the_last_event_is_whole_wherever_it_was_cut_in_chunks(blocking, monkeypatch, at, line_end):
+    raw = b"".join(STREAM).replace(b"\n", line_end)
+
+    async def chunks():
+        yield raw[:-at]
+        yield raw[-at:]
+        await asyncio.Event().wait()
+
+    async def send(*_args, **_kwargs):
+        return chunks()
+
+    monkeypatch.setattr(messages_service, "send", send)
+    response = await asyncio.wait_for(blocking.post(stream=True), 10)
+    assert response.content == raw
+
+
+@pytest.mark.parametrize("rules", [[], ["output"]], ids=["live", "collected"])
+async def test_a_call_refused_in_its_first_event_is_free_when_the_caller_leaves(gateway, provider, monkeypatch, rules):
+    gateway.rules = [_rule("mask", scope) for scope in rules]
+    provider.answers = [[event("error", error={"type": "overloaded_error", "message": WORD}), "hang"]]
+    caller = _Caller()
+    _when_read(monkeypatch, b"overloaded", caller.gone.set)
+    await caller.post(gateway)
+    row = _settled_once(gateway)
+    assert (row["status_code"], row["cost_usd"]) == (529, 0) and "client_aborted" not in (row.get("metadata") or {})
 
 
 async def test_a_failure_in_the_first_event_is_free(masking, provider):

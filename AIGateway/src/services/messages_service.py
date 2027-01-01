@@ -12,7 +12,7 @@ from services.llm_service import (
     _TIMEOUT_ERRORS, _plain_numbers, _provider_route, _UnquotedError, _warn_if_unpriced, _within_deadline,
 )
 from utils.messages_format import (
-    CALL_FAILED, Prompt, StreamedAnswer, provider_error, rewrite_message_stream, told_to_caller, unquoted_message,
+    CALL_FAILED, Prompt, StreamedAnswer, provider_error, told_to_caller, unquoted_message,
 )
 from utils.vertex import VERTEX_PROVIDER, safe_error_text
 
@@ -107,7 +107,7 @@ async def checked_stream(answer: StreamedAnswer, scanner: AnswerScanner) -> tupl
     allowed = await scanner.message(message)
     if allowed is message:
         return answer.received, message["content"]
-    raw = await off_the_loop(rewrite_message_stream, b"".join(answer.received), allowed["content"])
+    raw = await off_the_loop(answer.rewritten, allowed["content"])
     return [raw], allowed["content"]
 
 

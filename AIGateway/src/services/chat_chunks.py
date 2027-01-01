@@ -8,28 +8,12 @@ merge_tool_call_deltas() joins the tool calls, also for the log of a live stream
 
 import json
 from itertools import chain
-from typing import Any, Callable, Iterable, Optional
+from typing import Any, Iterable, Optional
 
 from services.answer_scan import CHOICE_LABELS, COMPLETION_LABELS, AnswerScanner, off_the_loop
+from utils.fragments import joined_dicts, joined_fields
 
 _DONE = "data: [DONE]"
-
-# Lists a provider sends whole every time, with what came since the last one.
-_SNAPSHOTS = frozenset({
-    "annotations", "citations", "code_interpreter_results", "compaction_blocks", "images",
-    "server_tool_calls", "tool_results", "web_search_calls", "web_search_results",
-})
-# Strings that come whole, and are no part of a text.
-_WHOLE = frozenset({
-    "role", "type", "id", "signature", "thought_signature", "format", "status", "stop_reason", "native_finish_reason",
-})
-# Random padding that OpenAI adds to the chunks of a stream. A string there is not checked.
-_PADDING = "obfuscation"
-# Labels that come whole in every chunk: OpenRouter's name of the company that
-# answered, and Azure's rating of the content.
-_REPEATED = frozenset({"provider", "content_filter_results"})
-# Blocks that come in fragments, also without an index.
-_FRAGMENTS = frozenset({"thinking", "text"})
 
 
 async def checked_chat_stream(chunks: list[str], scanner: AnswerScanner) -> tuple[list[str], dict[int, dict]]:
@@ -56,7 +40,7 @@ def chat_answer(chunks: list[str]) -> dict:
         for choice in _list(chunk.get("choices")):
             choices.setdefault(_dict(choice).get("index") or 0, []).append(choice)
     return {
-        **_joined_fields(fields),
+        **joined_fields(fields),
         "choices": [{**_joined_choice(parts), "index": index} for index, parts in sorted(choices.items())],
     }
 
@@ -68,12 +52,12 @@ def _joined_choice(parts: list[dict]) -> dict:
     beside = [
         _provider_fields({k: v for k, v in part.items() if k not in CHOICE_LABELS and k != "delta"}) for part in parts
     ]
-    message = _joined_fields([
+    message = joined_fields([
         _provider_fields({k: v for k, v in delta.items() if k != "tool_calls"}) for delta in deltas
     ])
     calls = _joined_calls(chain.from_iterable(_list(delta.get("tool_calls")) for delta in deltas))
     return {
-        **_joined_fields(beside),
+        **joined_fields(beside),
         "finish_reason": next((p["finish_reason"] for p in reversed(parts) if p.get("finish_reason")), None),
         "message": {**message, "tool_calls": calls} if calls else message,
     }
@@ -93,94 +77,6 @@ def _provider_fields(part: dict) -> dict:
     return {**part, "provider_specific_fields": fields}
 
 
-def _joined_fields(parts: list[dict]) -> dict:
-    """The fields of the chunks, the choices or the deltas themselves. A label that
-    each repeats is not joined, or it would read as one long word. Its different
-    values are listed, so each is checked by itself."""
-    joined = _joined_dicts([
-        {k: v for k, v in part.items() if k not in _REPEATED and not (k == _PADDING and isinstance(v, str))}
-        for part in parts
-    ])
-    for key in _REPEATED:
-        values = {json.dumps(part[key]): part[key] for part in parts if part.get(key) is not None}
-        if values:
-            joined[key] = list(values.values()) if len(values) > 1 else next(iter(values.values()))
-    return joined
-
-
-def _joined_dicts(parts: list[dict]) -> dict:
-    values: dict[Any, list] = {}
-    for part in parts:
-        for key, value in part.items():
-            values.setdefault(key, []).append(value)
-    return {key: _joined(key, items) for key, items in values.items()}
-
-
-def _joined(key: Any, values: list) -> Any:
-    """One value from those of a field in several deltas."""
-    given = [value for value in values if value is not None]
-    parts = [value for value in given if value not in ("", [], {})]
-    if len(parts) < 2:
-        return (parts or given or [None])[-1]
-    if all(isinstance(part, str) for part in parts):
-        repeated = key in _WHOLE or key == "name" and len(set(parts)) == 1
-        return parts[-1] if repeated else "".join(parts)
-    if all(isinstance(part, dict) for part in parts):
-        return _joined_dicts(parts)
-    if all(isinstance(part, list) for part in parts):
-        return _last_snapshot(parts) if key in _SNAPSHOTS else _joined_entries(chain.from_iterable(parts))
-    if all(isinstance(part, (bool, int, float)) for part in parts):
-        return parts[-1]
-    raise TypeError("deltas of different types")
-
-
-def _last_snapshot(snapshots: list[list]) -> list:
-    """The entries of the last one, after those of earlier ones that it does not
-    hold: the caller would have seen them, so they are checked too."""
-    dropped: list = []
-    for before, after in zip(snapshots, snapshots[1:]):
-        for at, entry in enumerate(before):
-            if not (at < len(after) and _continues(entry, after[at])) and entry not in after and entry not in dropped:
-                dropped.append(entry)
-    return [*(entry for entry in dropped if entry not in snapshots[-1]), *snapshots[-1]]
-
-
-def _continues(before: Any, after: Any, key: Any = None) -> bool:
-    """Whether all text of a value is still in the one that replaced it."""
-    if isinstance(before, str):
-        return isinstance(after, str) and (key in _WHOLE or after.startswith(before))
-    if isinstance(before, dict):
-        return isinstance(after, dict) and all(
-            k in after and _continues(value, after[k], k) for k, value in before.items()
-        )
-    if isinstance(before, list):
-        return isinstance(after, list) and len(before) <= len(after) and all(map(_continues, before, after))
-    return True
-
-
-def _joined_entries(entries: Iterable) -> list:
-    """The entries, those of one block as one."""
-    groups: list[list] = []
-    by_index: dict[tuple, list] = {}
-    for entry in entries:
-        kind, index = (entry.get("type"), entry.get("index")) if isinstance(entry, dict) else (None, None)
-        group = None
-        if isinstance(index, int):
-            group = by_index.get((str(kind), index))
-        elif groups and isinstance(kind, str) and kind in _FRAGMENTS:
-            last = groups[-1]
-            # A signature ends the block it is for.
-            if isinstance(last[-1], dict) and last[-1].get("type") == kind and not last[-1].get("signature"):
-                group = last
-        if group is None:
-            group = []
-            groups.append(group)
-            if isinstance(index, int):
-                by_index[(str(kind), index)] = group
-        group.append(entry)
-    return [_joined_dicts(group) if len(group) > 1 else group[0] for group in groups]
-
-
 def _joined_calls(deltas: Iterable) -> list[dict]:
     """The tool calls with every field their deltas have."""
     calls: dict[int, dict] = {}
@@ -194,10 +90,10 @@ def _joined_calls(deltas: Iterable) -> list[dict]:
         # The merge above has put these together.
         functions = [{k: v for k, v in (part.get("function") or {}).items() if k not in ("name", "arguments")}
                      for part in parts[key]]
-        call = _joined_dicts([{k: v for k, v in p.items() if k not in ("index", "function")} for p in parts[key]])
+        call = joined_dicts([{k: v for k, v in p.items() if k not in ("index", "function")} for p in parts[key]])
         call = {**call, "id": calls[key]["id"], "type": call.get("type") or "function"}
         if any(part.get("function") for part in parts[key]):
-            call["function"] = {**calls[key]["function"], **_joined_dicts(functions)}
+            call["function"] = {**calls[key]["function"], **joined_dicts(functions)}
         joined.append(call)
     return joined
 

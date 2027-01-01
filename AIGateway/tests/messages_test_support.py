@@ -124,7 +124,7 @@ class _Handler(BaseHTTPRequestHandler):
 @pytest.fixture
 def provider(monkeypatch):
     server = Provider()
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     monkeypatch.setenv("ANTHROPIC_API_BASE", f"http://127.0.0.1:{server.server_port}")
     yield server
     server.stop.set()
@@ -199,11 +199,11 @@ class Gateway:
         self.app.include_router(proxy.router)
         self.app.include_router(messages.router)
 
-    async def post(self, headers=None, **fields):
+    async def post(self, headers=None, path="/v1/messages", **fields):
         body = {"model": "claude-prod", "max_tokens": 50, "messages": [{"role": "user", "content": "Hello"}], **fields}
         transport = httpx.ASGITransport(self.app)
         async with httpx.AsyncClient(transport=transport, base_url="http://gateway") as client:
-            response = await client.post("/v1/messages", json=body, headers={
+            response = await client.post(path, json=body, headers={
                 "x-api-key": "sk-vw-1", "anthropic-version": "2023-06-01", **(headers or {}),
             })
         await detached.wait_for_stream_accounting()
