@@ -1135,8 +1135,9 @@ def test_many_labels_in_one_word_are_read_once(without_model):
         return time.process_time() - began
 
     # Four times the labels take about 4 times as long, and about 11 times when
-    # each label reads the rest. A limit in seconds depends on the machine.
-    assert seconds(20_000) < 8 * seconds(5_000)
+    # each label reads the rest. A limit in seconds depends on the machine, and
+    # the best of three leaves out a run that something else slowed down.
+    assert min(seconds(20_000) for _ in range(3)) < 8 * min(seconds(5_000) for _ in range(3))
     assert _redact('password=,token="a b" c') == 'password=[redacted]" c'
 
 
