@@ -54,6 +54,7 @@ from services.guardrail_service import ScanResult, block_reason
 from services.proxy_service import log_detections, rules_for, scan_with
 from services.text_positions import MAX_ESCAPED, Reading, field_name, unescape, visible
 from utils.error_text import error_for_log
+from utils.fragments import Readings
 from utils.messages_format import MESSAGE_LABELS, message_labels
 
 logger = logging.getLogger(__name__)
@@ -95,6 +96,12 @@ _NO_TEXT_FIELDS = frozenset({
 _BLOCK_FIELDS = frozenset({
     "code_interpreter_results", "tool_results", "compaction_blocks", "web_search_results",
 })
+# The fields chat_message() knows, here and in provider_specific_fields.
+PROVIDER_FIELDS = (
+    _REASONING_FIELDS | _CITATIONS | _NO_TEXT_FIELDS | _BLOCK_FIELDS
+    | {"server_tool_calls", "web_search_calls", "provider_specific_fields"}
+)
+CHAT_FIELDS = PROVIDER_FIELDS | {"content", "refusal", "audio", "tool_calls", "function_call"}
 _CALLED_BLOCKS = frozenset({"tool_use", "server_tool_use", "mcp_tool_use", "web_fetch_tool_result"})
 # Fields beside the blocks of a message that the provider fills in, ids included.
 _PROVIDER_FIELDS = frozenset({
@@ -187,7 +194,7 @@ def _type_of(holder: dict) -> Optional[str]:
     return kind if isinstance(kind, str) else None
 
 
-def _is_label(key: Any, value: Any) -> bool:
+def is_label(key: Any, value: Any) -> bool:
     """A type, an id or a signature of a block itself."""
     return isinstance(value, str) and (key in _LABELS or isinstance(key, str) and key.endswith("_id"))
 
@@ -275,7 +282,7 @@ async def _reasoning_strings(key: Any, value: Any, change: Callable[[str], Await
         return value
     if not isinstance(value, str):
         raise TypeError("reasoning of an unknown type")
-    return value if key in _NOT_REASONING_TEXT or _is_label(key, value) else await change(value)
+    return value if key in _NOT_REASONING_TEXT or is_label(key, value) else await change(value)
 
 
 async def _reasoning_in_blocks(blocks: list, change: Callable[[str], Awaitable[str]]) -> list:
@@ -488,6 +495,11 @@ class AnswerScanner:
         # The format has it in every answer
         return {**checked, "stop_sequence": None} if "stop_sequence" in message.keys() - checked.keys() else checked
 
+    @_refuses_unchecked
+    async def matches(self, unknown: Readings) -> Readings:
+        """Those in which a rule masks something."""
+        return Readings(*[[text for text in texts if await self._values(text) is not text] for texts in unknown])
+
     # ─── One text ────────────────────────────────────────────────────────────
 
     async def _scan(self, text: str, names: tuple[str, ...] = ()) -> ScanResult:
@@ -588,7 +600,7 @@ class AnswerScanner:
     async def _part(self, key: Any, value: Any, holder: dict) -> Any:
         """A field of a block or a call: a label, or anything with text in it."""
         kind = _type_of(holder)
-        if _is_label(key, value) or await _is_no_text(key, value, holder, _Place(kind)):
+        if is_label(key, value) or await _is_no_text(key, value, holder, _Place(kind)):
             return value
         return await self._values(value, field_name(key), place=_Place(kind, key, kind))
 
@@ -650,7 +662,7 @@ class AnswerScanner:
 
     async def _provider_field(self, key: Any, value: Any) -> Any:
         """A field the provider fills in: its types and ids are left alone."""
-        if _is_label(key, value):
+        if is_label(key, value):
             return value
         if isinstance(value, (dict, list)):
             return await _replaced(value, self._provider_field, key)

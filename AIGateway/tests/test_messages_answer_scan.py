@@ -11,6 +11,7 @@ import os
 import sys
 import time
 from contextlib import asynccontextmanager
+from random import Random
 
 import pytest
 from messages_test_support import (  # noqa: F401 (the fixtures)
@@ -27,6 +28,8 @@ from utils.messages_format import StreamedAnswer  # noqa: E402
 
 WORD = "SECRETWORD"
 MASK = "[REDACTED]"
+CARD_RULE = {"id": 2, "guardrail_type": "pii", "name": "Card numbers", "scope": "output", "action": "mask",
+             "config": {"entities": {"CREDIT_CARD": "mask"}}}
 REFUSAL = "Response blocked by guardrail: content_filter: word detected"
 NOT_CHECKED = "Response blocked by guardrail: the answer could not be checked"
 REFUSED = {"type": "error", "error": {"type": "invalid_request_error", "message": REFUSAL}}
@@ -429,12 +432,30 @@ def _two_new_events_by_turns(*parts):
 
 
 def _beside_two_kinds_of_event(*parts):
-    return [event("ping", note=parts[0]), *TEXT,
-            event("message_delta", delta={"note": "".join(parts[1:])}, usage={"output_tokens": 20})]
+    return [*(event("ping", note=part) for part in parts[:-1]), *TEXT,
+            event("message_delta", delta={"note": parts[-1]}, usage={"output_tokens": 20})]
 
 
 def _with_another_type_between(*parts):
     return [event("new_delta", text=part, n=n) for part, n in zip(parts, (1, "one", 2, [3]))]
+
+
+def _in_lists(wrap):
+    return lambda *parts: [event("new_delta", parts=wrap(part)) for part in parts]
+
+
+def _after_the_text(*parts):
+    return [_start(0, type="text", text=""), _delta(0, type="text_delta", text=parts[0]),
+            *(_delta(0, type="new_delta", text=part) for part in parts[1:]), _stop(0)]
+
+
+def _before_the_text(*parts):
+    return [_start(0, type="text", text=""), *(_delta(0, type="new_delta", text=part) for part in parts[:-1]),
+            _delta(0, type="text_delta", text=parts[-1]), _stop(0)]
+
+
+def _after_a_start_with_text(*parts):
+    return [_start(0, type="text", text=parts[0]), *(_delta(0, type="new_delta", text=part) for part in parts[1:]), _stop(0)]
 
 
 FRAGMENTS = {
@@ -445,66 +466,125 @@ FRAGMENTS = {
     "a new block": _new_block,
     "an object in a delta": _object_in_a_delta,
     "events whose other field changes its type": _with_another_type_between,
+    "events with a name": lambda *parts: [event("new_delta", name=part) for part in parts],
+    "strings in lists": _in_lists(lambda part: [part]),
+    "objects in lists": _in_lists(lambda part: [{"text": part}]),
+    "lists in lists": _in_lists(lambda part: [[part]]),
+    "a new delta after the text": _after_the_text,
+    "a new delta before the text": _before_the_text,
+    "a new delta after a start with text": _after_a_start_with_text,
 }
 in_fragments = pytest.mark.parametrize("name", FRAGMENTS)
+# The whole word beside something else, and the word in pieces
+PIECES = [(WORD, "x"), ("x", WORD), (WORD, WORD, "x"), ("x", WORD, "x"), ("SECRET", "WORD"), ("SE", "CRET", "WORD")]
+KEYWORD = {"type": "keyword", "pattern": WORD}
+BOUNDED = {"type": "regex", "pattern": rf"\b{WORD}\b"}
 
 
-@in_fragments
-async def test_text_in_fragments_is_checked_as_a_whole(gateway, provider, name):
-    for parts in (("SECRET", "WORD"), ("SE", "CRET", "WORD")):
-        provider.answers = [[BEGIN, *FRAGMENTS[name](*parts), *END]]
-        gateway.rules = [_rule("block")]
-        assert (await gateway.post(stream=True)).json() == REFUSED
-        gateway.rules = [_rule("mask")]
-        response = await gateway.post(stream=True)
-        assert response.status_code == 200 and _events(response.content)[-1] == {"type": "message_stop"}
-        assert not any(part.encode() in response.content for part in parts)
+def _joined_texts(raw):
+    """What a client reads that puts together the strings of each field of a stream."""
+    texts = {}
+
+    def walk(value, path):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                walk(item, (*path, key))
+        elif isinstance(value, list):
+            for item in value:
+                walk(item, path)
+        elif isinstance(value, str):
+            texts[path] = texts.get(path, "") + value
+
+    for each in _events(raw):
+        walk(each.get("delta", each.get("content_block", each)), ())
+    return texts.values()
 
 
-def _named(*parts):
-    return [event("new_delta", name=part) for part in parts]
-
-
-@pytest.mark.parametrize("part", ["12", "SECRET"])
-@pytest.mark.parametrize("name", [*FRAGMENTS, "events with a name"])
-async def test_text_in_equal_fragments_is_checked_as_a_whole_too(gateway, provider, name, part):
-    provider.answers = [[BEGIN, *{**FRAGMENTS, "events with a name": _named}[name](part, part), *END]]
-    config = {"type": "keyword", "pattern": part * 2}
+async def _never_gets_out(gateway, provider, stream, config):
+    provider.answers = [[BEGIN, *stream, *END]]
     gateway.rules = [{**_rule("block"), "config": config}]
-    assert (await gateway.post(stream=True)).status_code == 400
+    response = await gateway.post(stream=True)
+    assert response.status_code == 400 and WORD not in response.text
     gateway.rules = [{**_rule("mask"), "config": config}]
     response = await gateway.post(stream=True)
     assert response.status_code == 200 and _events(response.content)[-1] == {"type": "message_stop"}
-    assert f'"{part}"' not in response.text and part * 2 not in response.text
+    assert WORD not in response.text and not any(WORD in text for text in _joined_texts(response.content))
 
 
-async def test_each_of_equal_fragments_is_checked_by_itself(blocking, provider):
-    """As the whole word that only the single value is."""
-    blocking.rules = [{**_rule("block"), "config": {"type": "regex", "pattern": r"\b12\b"}}]
-    for name, of in FRAGMENTS.items():
-        provider.answers = [[BEGIN, *of("12", "12"), *END]]
-        assert (await blocking.post(stream=True)).status_code == 400, name
+@in_fragments
+@pytest.mark.parametrize("config", [KEYWORD, BOUNDED], ids=["keyword", "regex"])
+async def test_unknown_content_is_checked_as_it_came_and_joined(gateway, provider, name, config):
+    for parts in PIECES:
+        await _never_gets_out(gateway, provider, FRAGMENTS[name](*parts), config)
 
 
-async def test_a_new_block_of_equal_fragments_keeps_its_text_when_another_is_masked(masking, provider):
+@in_fragments
+async def test_equal_pieces_are_checked_both_ways(gateway, provider, name):
+    provider.answers = [[BEGIN, *FRAGMENTS[name]("SECSEC", "SECSEC"), *END]]
+    for pattern in ("SECSEC", "SECSECSECSEC"):
+        gateway.rules = [{**_rule("block"), "config": {"type": "keyword", "pattern": pattern}}]
+        assert (await gateway.post(stream=True)).status_code == 400
+
+
+async def test_random_pieces_in_unknown_places(gateway, provider):
+    random = Random(20261231)
+    config = {"type": "regex", "pattern": WORD}
+    for _ in range(150):
+        name = random.choice(list(FRAGMENTS))
+        text = random.choice(["", "a "]) + WORD + random.choice(["", " b"])
+        cuts = sorted(random.sample(range(1, len(text)), random.choice([1, 2])))
+        parts = [text[a:b] for a, b in zip([0, *cuts], [*cuts, len(text)])]
+        if random.random() < 0.5:
+            parts = ["x"] * random.choice([1, 2])
+            parts.insert(random.randint(0, len(parts)), WORD)
+        await _never_gets_out(gateway, provider, FRAGMENTS[name](*parts), config)
+
+
+async def test_a_new_block_goes_out_as_it_began_when_another_is_masked(masking, provider):
     provider.answers = [[BEGIN, *_new_block("ha ", "ha "), *_text(WORD, index=1), *END]]
     blocks = _full_blocks((await masking.post(stream=True)).content)
-    assert blocks == [{"type": "new_block", "words": "ha ha "}, {"type": "text", "text": MASK}]
+    assert blocks == [{"type": "new_block", "words": "ha "}, {"type": "text", "text": MASK}]
 
 
-async def test_a_new_block_whose_field_changes_its_type_is_still_sent(blocking, provider):
-    for first, then in (("one", 2), ("one", ["two"]), ({"a": 1}, "two")):
-        stream = [BEGIN, *_new_block(first, then), *END]
-        provider.answers = [stream]
-        assert (await blocking.post(stream=True)).content == b"".join(stream)
-        for bad in ((WORD, 2), (first, [WORD])):
-            provider.answers = [[BEGIN, *_new_block(*bad), *END]]
-            assert (await blocking.post(stream=True)).json() == REFUSED
+async def test_the_first_piece_of_a_card_number_does_not_go_out(gateway, provider):
+    """Only the text that was joined has it, so only there a rule finds it."""
+    gateway.rules = [CARD_RULE]
+    for kind, sent in (("new_block", {"words": ""}), ("text", {"text": "", "words": ""})):
+        text = {"text": ""} if kind == "text" else {}
+        provider.answers = [[
+            BEGIN, _start(0, type=kind, **text, words="4111 1111 1111 ", more={"note": "one ", "status": "done"}),
+            _delta(0, type="new_delta", words="1111", more={"note": "two"}), _stop(0), *END,
+        ]]
+        response = await gateway.post(stream=True)
+        assert _full_blocks(response.content) == [{"type": kind, **sent, "more": {"note": "one ", "status": "done"}}]
 
 
-async def test_what_a_new_block_began_with_is_checked_when_a_delta_replaces_it(blocking, provider):
-    provider.answers = [[BEGIN, *_new_block({"status": WORD}, {"status": "x"}), *END]]
-    assert (await blocking.post(stream=True)).json() == REFUSED
+async def test_known_fields_stay_when_a_new_delta_repeats_them(gateway, provider):
+    """Such as a last delta with the whole text. The signature covers the whole thinking."""
+    gateway.rules = [{**_rule("mask"), "config": {"type": "regex", "pattern": WORD}}]
+    provider.answers = [[
+        BEGIN, _start(0, type="thinking", thinking="", signature=""), _delta(0, type="thinking_delta", thinking="Hm"),
+        _delta(0, type="signature_delta", signature="c2ln"), _delta(0, type="done", thinking=WORD), _stop(0),
+        _start(1, type="text", text=""), _delta(1, type="text_delta", text=f"Dear {WORD}"),
+        _delta(1, type="done", text=f"Dear {WORD}"), _stop(1),
+        _start(2, type="tool_use", id="t", name="get", input={}), _delta(2, type="done", name=WORD), _stop(2), *END,
+    ]]
+    assert _full_blocks((await gateway.post(stream=True)).content) == [
+        {"type": "thinking", "thinking": "Hm", "signature": "c2ln"}, {"type": "text", "text": f"Dear {MASK}"},
+        {"type": "tool_use", "id": "t", "name": "get", "input": {}},
+    ]
+
+
+async def test_what_a_new_delta_holds_is_not_put_into_a_known_block(masking, provider):
+    provider.answers = [[
+        BEGIN, _start(0, type="tool_use", id="t", name="get", input={}), _delta(0, type="new_delta", name="get"), _stop(0),
+        _start(1, type="text", text=""), _delta(1, type="text_delta", text="Dear"), _delta(1, type="done", text="Dear"), _stop(1),
+        *_text(WORD, index=2), *END,
+    ]]
+    assert _full_blocks((await masking.post(stream=True)).content) == [
+        {"type": "tool_use", "id": "t", "name": "get", "input": {}}, {"type": "text", "text": "Dear"},
+        {"type": "text", "text": MASK},
+    ]
 
 
 @in_fragments
@@ -519,7 +599,7 @@ async def test_a_clean_stream_in_fragments_is_replayed_byte_for_byte(gateway, pr
 @pytest.mark.parametrize("fields", [
     {"status": "ABAB"}, {"provider": "ABAB"}, {"obfuscation": "ABAB"},
 ], ids=lambda fields: next(iter(fields)))
-@pytest.mark.parametrize("of", [_new_events, _beside_deltas, _new_block, _object_in_a_delta])
+@pytest.mark.parametrize("of", [_new_events, _beside_deltas, _new_block])
 async def test_a_label_of_every_event_is_not_read_as_one_text(gateway, provider, of, fields):
     """Joined they would read ABABABAB."""
     stream = [BEGIN, *of("one ", "two ", "three", **fields), *END]
@@ -544,12 +624,6 @@ async def test_every_value_that_another_replaces_is_checked(blocking, provider, 
         values = [[{"status": value}] for value in values] if label == "citations" else values
         provider.answers = [[BEGIN, *(event("new_delta", **{label: value}) for value in values), *END]]
         assert (await blocking.post(stream=True)).json() == REFUSED
-
-
-async def test_a_new_block_keeps_what_its_deltas_added_when_another_is_masked(masking, provider):
-    provider.answers = [[BEGIN, *_new_block("one ", "two"), *_text(WORD, index=1), *END]]
-    blocks = _full_blocks((await masking.post(stream=True)).content)
-    assert blocks == [{"type": "new_block", "words": "one two"}, {"type": "text", "text": MASK}]
 
 
 END_FIELDS = {

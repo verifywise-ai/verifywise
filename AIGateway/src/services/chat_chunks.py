@@ -10,57 +10,96 @@ import json
 from itertools import chain
 from typing import Any, Iterable, Optional
 
-from services.answer_scan import CHOICE_LABELS, COMPLETION_LABELS, AnswerScanner, off_the_loop
-from utils.fragments import joined_dicts, joined_fields
+from services.answer_scan import (
+    CHAT_FIELDS, CHOICE_LABELS, COMPLETION_LABELS, PROVIDER_FIELDS, AnswerScanner, is_label, off_the_loop,
+)
+from utils.fragments import PADDING, Readings, joined_dicts, readings, without
 
 _DONE = "data: [DONE]"
+# What a rule has to see in both readings, with the object that holds the first value of each field
+Unknown = list[tuple[dict, Readings]]
 
 
 async def checked_chat_stream(chunks: list[str], scanner: AnswerScanner) -> tuple[list[str], dict[int, dict]]:
     """The chunks that may be sent, and the message of each choice in them. The
     very list it was given when nothing changed. Raises AnswerBlocked, also when
     the chunks do not add up to an answer."""
-    answer = await off_the_loop(chat_answer, chunks)
+    answer, unknown = await off_the_loop(chat_answer, chunks)
+    changed = False
+    for holder, texts in unknown:
+        found = await scanner.matches(texts)
+        changed = changed or any(found)
+        for reading in found.joined:  # the first value is the first piece of it
+            kept = without(holder, reading)
+            holder.clear()
+            holder.update(kept)
     checked = await scanner.chat_completion(answer)
     messages = {choice["index"]: choice["message"] for choice in checked["choices"]}
-    if checked is not answer:
+    if changed or checked is not answer:
         chunks = await off_the_loop(rewrite_chat_stream, chunks, messages)
     return chunks, messages
 
 
-def chat_answer(chunks: list[str]) -> dict:
-    """The answer a stream spells out, in the shape of one that is not streamed.
+def chat_answer(chunks: list[str]) -> tuple[dict, Unknown]:
+    """The answer a stream spells out, in the shape of one that is not streamed, and
+    the texts in the fields nobody knows, of which the answer has the first value only.
     Nothing that was streamed is left out, but logprobs, which repeat the text, and
-    OpenAI's padding.
+    OpenAI's padding: random characters, other ones in each chunk, so they are not
+    checked. They are not in a rewritten stream; a clean one is sent as it came.
     Raises for a chunk it cannot read."""
     fields: list[dict] = []
     choices: dict[int, list[dict]] = {}
+    unknown: Unknown = []
     for chunk in _parsed(chunks):
-        fields.append(_provider_fields({k: v for k, v in chunk.items() if k not in COMPLETION_LABELS and k != "choices"}))
+        fields.append({k: v for k, v in chunk.items() if k not in COMPLETION_LABELS and k != "choices"})
         for choice in _list(chunk.get("choices")):
             choices.setdefault(_dict(choice).get("index") or 0, []).append(choice)
-    return {
-        **joined_fields(fields),
-        "choices": [{**_joined_choice(parts), "index": index} for index, parts in sorted(choices.items())],
-    }
+    answer = _joined_fields(fields, PROVIDER_FIELDS, unknown)
+    answer["choices"] = [_joined_choice(index, parts, unknown) for index, parts in sorted(choices.items())]
+    return answer, unknown
 
 
-def _joined_choice(parts: list[dict]) -> dict:
+def _joined_choice(index: int, parts: list[dict], unknown: Unknown) -> dict:
     if any(part.get("message") is not None for part in parts):
         raise ValueError("a whole message in a stream")
     deltas = [_dict(part.get("delta") or {}) for part in parts]
-    beside = [
-        _provider_fields({k: v for k, v in part.items() if k not in CHOICE_LABELS and k != "delta"}) for part in parts
+    beside = [{k: v for k, v in part.items() if k not in CHOICE_LABELS and k != "delta"} for part in parts]
+    message = _joined_fields([{k: v for k, v in delta.items() if k != "tool_calls"} for delta in deltas], CHAT_FIELDS, unknown)
+    if calls := _joined_calls(chain.from_iterable(_list(delta.get("tool_calls")) for delta in deltas), unknown):
+        message["tool_calls"] = calls
+    joined = _joined_fields(beside, PROVIDER_FIELDS, unknown)
+    finish = next((part["finish_reason"] for part in reversed(parts) if part.get("finish_reason")), None)
+    joined |= {"index": index, "finish_reason": finish, "message": message}
+    return joined
+
+
+# Objects with unknown fields among the known ones
+_INSIDE = {
+    "provider_specific_fields": PROVIDER_FIELDS,
+    "function": frozenset({"name", "arguments", "provider_specific_fields"}),
+    "function_call": frozenset({"name", "arguments", "provider_specific_fields"}),
+    "custom": frozenset({"name", "input", "provider_specific_fields"}),
+}
+
+
+def _joined_fields(parts: list[dict], known: frozenset, unknown: Unknown) -> dict:
+    """The fields of the chunks, the choices, the deltas or an object in them: the
+    known ones joined, of each other one the first value."""
+    parts = [_provider_fields(part) for part in parts]
+    rest = [
+        {k: v for k, v in part.items() if k not in known and not (k == PADDING and isinstance(v, str))} for part in parts
     ]
-    message = joined_fields([
-        _provider_fields({k: v for k, v in delta.items() if k != "tool_calls"}) for delta in deltas
-    ])
-    calls = _joined_calls(chain.from_iterable(_list(delta.get("tool_calls")) for delta in deltas))
-    return {
-        **joined_fields(beside),
-        "finish_reason": next((p["finish_reason"] for p in reversed(parts) if p.get("finish_reason")), None),
-        "message": {**message, "tool_calls": calls} if calls else message,
-    }
+    joined = joined_dicts([{k: v for k, v in part.items() if k in known and k not in _INSIDE} for part in parts])
+    for part in rest:
+        for key, value in part.items():
+            if value is not None:
+                joined.setdefault(key, value)
+    for key in _INSIDE.keys() & known:
+        if inside := [_dict(part[key]) for part in parts if part.get(key) is not None]:
+            joined[key] = _joined_fields(inside, _INSIDE[key], unknown)
+    if any(rest):
+        unknown.append((joined, readings(rest)))
+    return joined
 
 
 def _provider_fields(part: dict) -> dict:
@@ -77,23 +116,25 @@ def _provider_fields(part: dict) -> dict:
     return {**part, "provider_specific_fields": fields}
 
 
-def _joined_calls(deltas: Iterable) -> list[dict]:
+_CALL_FIELDS = frozenset({"caller", *_INSIDE})
+
+
+def _joined_calls(deltas: Iterable, unknown: Unknown) -> list[dict]:
     """The tool calls with every field their deltas have."""
     calls: dict[int, dict] = {}
     parts: dict[int, list[dict]] = {}
     for delta in deltas:
         _dict(_dict(delta).get("function") or {})
         [key] = merge_tool_call_deltas(calls, [delta])
-        parts.setdefault(key, []).append(delta)
+        parts.setdefault(key, []).append({k: v for k, v in delta.items() if k != "index"})
     joined = []
     for key in sorted(calls):
-        # The merge above has put these together.
-        functions = [{k: v for k, v in (part.get("function") or {}).items() if k not in ("name", "arguments")}
-                     for part in parts[key]]
-        call = joined_dicts([{k: v for k, v in p.items() if k not in ("index", "function")} for p in parts[key]])
-        call = {**call, "id": calls[key]["id"], "type": call.get("type") or "function"}
-        if any(part.get("function") for part in parts[key]):
-            call["function"] = {**calls[key]["function"], **joined_dicts(functions)}
+        labels = {k for part in parts[key] for k, v in part.items() if is_label(k, v)}
+        call = _joined_fields(parts[key], _CALL_FIELDS | labels, unknown)
+        call |= {"id": calls[key]["id"], "type": call.get("type") or "function"}
+        if call.get("function"):
+            # The merge above has put these together
+            call["function"] |= {k: calls[key]["function"][k] for k in ("name", "arguments")}
         joined.append(call)
     return joined
 

@@ -5,13 +5,13 @@ import copy
 import json
 import re
 import time
-from contextlib import suppress
 from dataclasses import dataclass, field
+from itertools import chain
 from typing import Any, Awaitable, Callable, Iterable, Iterator, Optional
 
 from fastapi import HTTPException
 
-from utils.fragments import WHOLE, joined_fields
+from utils.fragments import Readings, readings, without
 
 # What a caller may set. Names LiteLLM uses for itself (api_base, fallbacks,
 # model_info, ...) must never come from a request, so this lists what is allowed.
@@ -439,6 +439,11 @@ class StreamedAnswer:
         self._spelled = _Spelled.out(b"".join(self.received))
         return self._spelled.message()
 
+    @property
+    def spelled_blocks(self) -> list["_Block"]:
+        """Those of message(), with what is unknown in their deltas."""
+        return self._spelled.blocks
+
     def rewritten(self, blocks: list[dict]) -> bytes:
         """A stream with these blocks in place of those of message()."""
         return self._spelled.rewritten(blocks)
@@ -473,9 +478,10 @@ class _Block:
     incomplete: bool = False  # the provider gave it up
     whole: dict = field(default_factory=dict)  # with what its deltas added, after join()
     written: str = ""  # its input, as the model wrote it
+    unknown: Readings = Readings([], [])  # what its deltas hold of no known use
 
-    def join(self) -> dict:
-        """Fill `whole`. Returns what its deltas hold of no known use, by name."""
+    def join(self) -> None:
+        """Fill `whole`, `written` and `unknown`. Nothing unknown becomes part of the block."""
         block, texts, given, unknown = dict(self.start), {}, [], []
         kind = block.get("type")
         for delta in self.deltas:
@@ -501,18 +507,18 @@ class _Block:
             if block["input"]:
                 raise ValueError("an input that is given twice")
             block["input"], self.written = _input(written), written
-        # They can go on with what the block holds
-        begun: dict[str, list[dict]] = {}
-        for delta in unknown:
-            for key, value in delta.items():
-                if key not in WHOLE and block.get(key):
-                    begun.setdefault(key, [{key: block[key]}]).append({key: value})
-        before = {key: block[key] for key in begun}
-        for parts in begun.values():
-            with suppress(TypeError):  # of different types: what came first stays
-                block |= joined_fields(parts)
         self.whole = block
-        return joined_fields([before, *unknown] if before else unknown, every=True)
+        self.unknown = readings(unknown, [self.start, *self.deltas]) if unknown else Readings([], [])
+
+    def leave_out(self, joined: list[dict]) -> None:
+        """Empty what the block began with where a rule found something in the joined
+        text: it can be the first piece of that. Known text keeps what its own check left."""
+        kind = self.start.get("type")
+        known = {"text", "citations"} if kind == "text" else {"input", "name"} if "input" in self.start else set()
+        known |= {key for key, of in (*_TEXT_DELTAS.values(), *_WHOLE_DELTAS.values()) if of == kind}
+        for reading in joined:
+            if not known & reading.keys():
+                self.whole.update(without(self.whole, reading, ""))
 
 
 _DELTAS = frozenset({*_TEXT_DELTAS, *_WHOLE_DELTAS, "citations_delta", "input_json_delta"})
@@ -560,7 +566,7 @@ class _Spelled:
     blocks: list[_Block] = field(default_factory=list)
     ends: list[dict] = field(default_factory=list)  # the events with the reason it stopped
     stopped: bool = False
-    # Text can come in fragments anywhere, so what is unknown is kept in groups to be joined
+    # What is unknown, in groups: text can come in pieces there too
     beside: dict[Optional[int], list[dict]] = field(default_factory=dict)  # fields, by block
     events: dict[tuple, list[dict]] = field(default_factory=dict)  # by type and index
     lines: list[str] = field(default_factory=list)  # that belong to no event
@@ -616,16 +622,19 @@ class _Spelled:
             self.events.setdefault((str(kind), str(event.get("index"))), []).append(event)
 
     def message(self) -> dict:
-        """The blocks as `content` and all else by name, or as `events`."""
+        """The blocks as `content` and all else by name, or as `events`: as it came
+        and joined. What the blocks' own deltas hold stays with the blocks."""
         found: dict[str, list] = {}
-        events = [*dict.fromkeys(self.lines), *(joined_fields(group, every=True) for group in self.events.values())]
+        events = [*dict.fromkeys(self.lines), *(text for group in self.events.values() for text in chain(*readings(group)))]
         for fields in self.beside.values():
-            for name, value in joined_fields(fields, every=True).items():
+            for reading in chain(*readings(fields)):
+                [(name, value)] = reading.items()
                 if name in ("content", "events") or name in MESSAGE_LABELS:  # where the answer has none
-                    events.append({name: value})
+                    events.append(reading)
                 else:
                     found.setdefault(name, []).append(value)
-        events += [unknown for block in self.blocks if (unknown := block.join())]
+        for block in self.blocks:
+            block.join()
         return {**found, **({"events": events} if events else {}), "content": [block.whole for block in self.blocks]}
 
     def rewritten(self, blocks: list[dict]) -> bytes:

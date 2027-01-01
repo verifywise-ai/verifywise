@@ -1,17 +1,14 @@
 """
 Puts the values together that a field has in the events of a stream.
 
-With `every`, for a stream that is replayed once it was checked, no value is left
-out: where one replaces another they are listed, and where the types differ those of
-each type are joined. Equal strings can be a label that each event repeats or a text
-in equal pieces, so both are given: the one and the joined. Without it, values of
-different types raise, and equal strings are joined like others, but a `name` is given
-both ways unless it is a tool's.
+joined_dicts() is for fields the gateway knows, where one value continues or replaces
+the one before. readings() is for all others. Nobody knows whether those come whole or
+in pieces, so a rule has to see both: each string as it came, and all of one path as
+one text. Nothing about the strings decides between the two.
 """
 
-import json
 from itertools import chain
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator, NamedTuple, Optional
 
 # Lists a provider sends whole every time, with what came since the last one.
 _SNAPSHOTS = frozenset({
@@ -22,73 +19,101 @@ _SNAPSHOTS = frozenset({
 WHOLE = frozenset({
     "role", "type", "id", "signature", "thought_signature", "format", "status", "stop_reason", "native_finish_reason",
 })
-# Random padding that OpenAI adds to the chunks of a stream. A string there is left
-# out, or with `every` listed like a label.
-_PADDING = "obfuscation"
-# Labels that come whole in every chunk: OpenRouter's name of the company that
-# answered, and Azure's rating of the content.
-_REPEATED = frozenset({"provider", "content_filter_results"})
-_LABELS = _REPEATED | {_PADDING}
-# What holds the name of a tool, which some providers repeat in every chunk.
-_TOOLS = frozenset({"custom", "function", "function_call"})
+# Random characters that OpenAI adds to the chunks of a stream.
+PADDING = "obfuscation"
+# Fields that repeat in every chunk: OpenRouter's name of the company that answered,
+# and Azure's rating of the content.
+_REPEATED = frozenset({"provider", "content_filter_results", PADDING})
 # Blocks that come in fragments, also without an index.
 _FRAGMENTS = frozenset({"thinking", "text"})
+_GONE = object()
 
 
-def joined_fields(parts: list[dict], every: bool = False) -> dict:
-    """The fields of the chunks, the choices or the deltas themselves. A label that
-    each repeats is not joined, or it would read as one long word. Its different
-    values are listed, so each is checked by itself."""
-    labels = _LABELS if every else _REPEATED
-    joined = joined_dicts([
-        {k: v for k, v in part.items() if k not in labels and not (k == _PADDING and isinstance(v, str))}
-        for part in parts
-    ], every)
-    for key in labels:
-        values = {json.dumps(part[key]): part[key] for part in parts if part.get(key) is not None}
-        if values:
-            joined[key] = list(values.values()) if len(values) > 1 else next(iter(values.values()))
-    return joined
+class Readings(NamedTuple):
+    """Each text in the objects around it, such as {"tag": {"note": "text"}}."""
+
+    came: list[dict]
+    joined: list[dict]
 
 
-def joined_dicts(parts: list[dict], every: bool = False, of_tool: bool = False) -> dict:
+def readings(unknown: list[dict], among: Optional[list[dict]] = None) -> Readings:
+    """The strings of these parts as they came, without repeats, and the text of each
+    path joined in the order it came. A path is the names of the keys: a place in a
+    list does not count. among: all parts in order, when a known text can go on in
+    the unknown ones."""
+    came = _by_path(unknown)
+    whole = came if among is None else _by_path(among)
+    found = Readings([], [])
+    for path, texts in came.items():
+        found.came.extend(_at(path, text) for text in dict.fromkeys(texts))
+        if len(whole[path]) > 1 and path[-1] not in WHOLE and path[0] not in _REPEATED:
+            found.joined.append(_at(path, "".join(whole[path])))
+    return found
+
+
+def _by_path(parts: list[dict]) -> dict[tuple, list[str]]:
+    found: dict[tuple, list[str]] = {}
+    for part in parts:
+        for path, text in _strings(part, ()):
+            found.setdefault(path, []).append(text)
+    return found
+
+
+def _strings(value: Any, path: tuple) -> Iterator[tuple[tuple, str]]:
+    if isinstance(value, str) and value:
+        yield path, value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from _strings(item, (*path, key))
+    elif isinstance(value, list):
+        for item in value:
+            yield from _strings(item, path)
+
+
+def _at(path: tuple, text: str) -> dict:
+    value: Any = text
+    for key in reversed(path):
+        value = {key: value}
+    return value
+
+
+def without(value: Any, reading: Any, instead: Any = _GONE) -> Any:
+    """The value without the strings on the path of a reading, or with something else
+    instead of each."""
+    if isinstance(value, list):
+        return [new for item in value if (new := without(item, reading, instead)) is not _GONE]
+    if isinstance(reading, str):
+        return instead if isinstance(value, str) else value
+    if not isinstance(value, dict):
+        return value
+    new = {key: without(item, reading[key], instead) if key in reading else item for key, item in value.items()}
+    return {key: item for key, item in new.items() if item is not _GONE}
+
+
+def joined_dicts(parts: list[dict]) -> dict:
     values: dict[Any, list] = {}
     for part in parts:
         for key, value in part.items():
             values.setdefault(key, []).append(value)
-    return {key: _joined(key, items, every, of_tool) for key, items in values.items()}
+    return {key: _joined(key, items) for key, items in values.items()}
 
 
-def _joined(key: Any, values: list, every: bool, of_tool: bool = False) -> Any:
+def _joined(key: Any, values: list) -> Any:
     """One value from those of a field in several deltas."""
     given = [value for value in values if value is not None]
     parts = [value for value in given if value not in ("", [], {})]
     if len(parts) < 2:
         return (parts or given or [None])[-1]
     if all(isinstance(part, str) for part in parts):
-        different = list(dict.fromkeys(parts))
-        if key in WHOLE and len(different) > 1:
-            return different if every else parts[-1]
-        if len(different) == 1:
-            if key in WHOLE or (key in _LABELS if every else of_tool and key == "name"):
-                return parts[0]
-            if every or key == "name":
-                return [parts[0], "".join(parts)]
-        return "".join(parts)
+        repeated = key in WHOLE or key == "name" and len(set(parts)) == 1
+        return parts[-1] if repeated else "".join(parts)
     if all(isinstance(part, dict) for part in parts):
-        return joined_dicts(parts, every, of_tool=key in _TOOLS)
+        return joined_dicts(parts)
     if all(isinstance(part, list) for part in parts):
-        if key in _SNAPSHOTS:
-            return list(chain.from_iterable(parts)) if every else _last_snapshot(parts)
-        return _joined_entries(chain.from_iterable(parts), every)
+        return _last_snapshot(parts) if key in _SNAPSHOTS else _joined_entries(chain.from_iterable(parts))
     if all(isinstance(part, (bool, int, float)) for part in parts):
         return parts[-1]
-    if not every:
-        raise TypeError("deltas of different types")
-    of_type: dict[type, list] = {}
-    for part in parts:
-        of_type.setdefault(float if isinstance(part, (bool, int)) else type(part), []).append(part)
-    return [_joined(key, same, every) for same in of_type.values()]
+    raise TypeError("deltas of different types")
 
 
 def _last_snapshot(snapshots: list[list]) -> list:
@@ -115,7 +140,7 @@ def _continues(before: Any, after: Any, key: Any = None) -> bool:
     return True
 
 
-def _joined_entries(entries: Iterable, every: bool) -> list:
+def _joined_entries(entries: Iterable) -> list:
     """The entries, those of one block as one."""
     groups: list[list] = []
     by_index: dict[tuple, list] = {}
@@ -135,4 +160,4 @@ def _joined_entries(entries: Iterable, every: bool) -> list:
             if isinstance(index, int):
                 by_index[(str(kind), index)] = group
         group.append(entry)
-    return [joined_dicts(group, every) if len(group) > 1 else group[0] for group in groups]
+    return [joined_dicts(group) if len(group) > 1 else group[0] for group in groups]

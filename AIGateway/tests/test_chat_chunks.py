@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from services import answer_scan, chat_chunks  # noqa: E402
 from services.chat_chunks import chat_answer, checked_chat_stream, rewrite_chat_stream  # noqa: E402
+from utils.fragments import Readings  # noqa: E402
 
 
 # ─── The message of a stream ─────────────────────────────────────────────────
@@ -30,7 +31,8 @@ DONE = "data: [DONE]\n\n"
 
 
 def _message(*deltas):
-    [choice] = chat_answer([_chunk(_delta(**delta)) for delta in deltas])["choices"]
+    answer, _unknown = chat_answer([_chunk(_delta(**delta)) for delta in deltas])
+    [choice] = answer["choices"]
     return choice["message"]
 
 
@@ -42,7 +44,7 @@ def test_text_is_joined_and_labels_are_not():
 
 
 def test_choices_are_kept_apart():
-    answer = chat_answer([
+    answer, _unknown = chat_answer([
         _chunk(_delta(1, content="b"), _delta(0, content="a")), _chunk(_delta(1, "stop", content="B")), COST, DONE,
     ])
     assert [(c["index"], c["message"]["content"], c["finish_reason"]) for c in answer["choices"]] == [
@@ -120,8 +122,9 @@ def test_each_citation_is_kept():
 
 
 def test_fields_beside_the_choices_are_kept():
-    answer = chat_answer([_chunk(_delta(content="a"), citations=["u"], note="x"), _chunk(citations=["u"], note="y")])
-    assert (answer["citations"], answer["note"]) == (["u"], "xy")
+    answer, unknown = chat_answer([_chunk(_delta(content="a"), citations=["u"], note="x"), _chunk(citations=["u"], note="y")])
+    assert (answer["citations"], answer["note"]) == (["u"], "x")
+    assert unknown == [(answer, Readings([{"note": "x"}, {"note": "y"}], [{"note": "xy"}]))]
 
 
 FILTERED = {"hate": {"filtered": False, "severity": "safe"}}
@@ -135,9 +138,9 @@ def no_log(monkeypatch):
     monkeypatch.setattr(answer_scan, "log_detections", log_detections)
 
 
-def _scanner(pattern, action="block"):
+def _scanner(pattern, action="block", type="keyword"):
     rule = {"id": 1, "guardrail_type": "content_filter", "name": "word", "scope": "output",
-            "config": {"type": "keyword", "pattern": pattern}, "action": action}
+            "config": {"type": type, "pattern": pattern}, "action": action}
     return answer_scan.scanner_for(1, 2, ([rule], {}))
 
 
@@ -202,6 +205,75 @@ async def test_a_name_in_equal_fragments_is_checked_as_a_whole_too(no_log, at, f
     sent, _ = await checked_chat_stream(chunks, _scanner("1212", "mask"))
     assert sent is not chunks and '"12"' not in "".join(sent)
     assert (await checked_chat_stream(chunks, _scanner("SECRET")))[0] is chunks
+
+
+def _in_a_call(**call):
+    return lambda part: _chunk(_delta(tool_calls=[{"index": 0, "id": "t", "type": "function", **{
+        key: {value: part} if value else part for key, value in call.items()
+    }}]))
+
+
+UNKNOWN = {
+    **{at: lambda part, at=at: _labelled(at, tag=part) for at in ("chunk", "choice", "delta")},
+    "an object": lambda part: _labelled("delta", tag={"text": part}),
+    "a list": lambda part: _labelled("delta", tag=[part]),
+    "objects in a list": lambda part: _labelled("delta", tag=[{"text": part}]),
+    "a name": lambda part: _labelled("delta", name=part),
+    "content beside the choices": lambda part: _labelled("chunk", content=part),
+    "a field of the provider": lambda part: _labelled("delta", provider_specific_fields={"tag": part}),
+    "a tool call": _in_a_call(tag=None),
+    "a function": _in_a_call(function="tag"),
+    "a custom tool": _in_a_call(custom="tag"),
+    "a field of the provider in a call": _in_a_call(provider_specific_fields="tag"),
+    "a legacy function call": lambda part: _chunk(_delta(function_call={"tag": part})),
+}
+
+
+@pytest.mark.parametrize("place", UNKNOWN)
+async def test_unknown_fields_are_checked_as_they_came_and_joined(no_log, place):
+    word = "SECRETWORD"
+    for parts in ((word, "x"), ("x", word), (word, word, "x"), ("SECRET", "WORD"), ("SE", "CRET", "WORD")):
+        chunks = [*map(UNKNOWN[place], parts), DONE]
+        for config in ({"type": "keyword", "pattern": word}, {"type": "regex", "pattern": rf"\b{word}\b"}):
+            with pytest.raises(answer_scan.AnswerBlocked):
+                await checked_chat_stream(chunks, _scanner(**config))
+            sent, messages = await checked_chat_stream(chunks, _scanner(**config, action="mask"))
+            for said in ("".join(sent), json.dumps(messages)):
+                assert word not in said and "SECRET" not in said
+        assert (await checked_chat_stream(chunks, _scanner("OTHER", "mask")))[0] is chunks
+
+
+async def test_an_unknown_field_goes_out_as_it_came_first(no_log):
+    """A signature in a field of a call is needed in the next request; a name stays a string."""
+    signed = {"google": {"thought_signature": "c2ln"}}
+    call = {"index": 0, "id": "t", "type": "function", "function": {"name": "f", "arguments": "{}"}}
+    chunks = [
+        _chunk(_delta(content="SECRET", name="bot", tool_calls=[{**call, "extra_content": signed}])),
+        _chunk(_delta(content=" x", name="bot", obfuscation="abc")), DONE,
+    ]
+    sent, messages = await checked_chat_stream(chunks, _scanner("SECRET", "mask"))
+    assert messages[0]["name"] == "bot" and messages[0]["tool_calls"][0]["extra_content"] == signed
+    assert "abc" not in "".join(sent)
+
+
+async def test_an_id_of_a_call_is_no_text(no_log):
+    call = {"index": 0, "id": "t", "type": "function", "item_id": "SECRET", "function": {"name": "f", "arguments": "{}"}}
+    chunks = [_chunk(_delta(tool_calls=[call])), _chunk(_delta(tool_calls=[call])), DONE]
+    assert (await checked_chat_stream(chunks, _scanner("SECRET")))[0] is chunks
+
+
+def test_an_unknown_field_that_begins_empty_has_its_first_value():
+    assert _message({"tag": None}, {"tag": "a"}, {"tag": "b"}) == {"tag": "a"}
+
+
+async def test_the_first_piece_of_a_card_number_does_not_go_out(no_log):
+    """Only the text that was joined has it. What stands beside it stays."""
+    rule = {"id": 2, "guardrail_type": "pii", "name": "Card numbers", "scope": "output", "action": "mask",
+            "config": {"entities": {"CREDIT_CARD": "mask"}}}
+    chunks = [_chunk(_delta(content="a", tag={"note": note, "status": "done", "more": "b"}, lists=[{"note": note}, {"c": "d"}]))
+              for note in ("4111 1111 1111 ", "1111")]
+    _sent, messages = await checked_chat_stream(chunks, answer_scan.scanner_for(1, 2, ([rule], {})))
+    assert messages[0] == {"content": "aa", "tag": {"status": "done", "more": "b"}, "lists": [{}, {"c": "d"}]}
 
 
 @pytest.mark.parametrize("delta", [
