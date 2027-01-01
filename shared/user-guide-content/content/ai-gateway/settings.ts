@@ -192,7 +192,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'PII scan on error: Block (default)', text: 'If PII scanning fails, all requests are blocked, and so are answers that a PII rule checks. Fail-closed. Recommended for regulated environments. A message that is too long to check is blocked with either choice.' },
+        { bold: 'PII scan on error: Block (default)', text: 'If PII scanning fails, all requests are blocked, and so are answers that a PII rule checks. Fail-closed. Recommended for regulated environments. A message or an answer that is too long to check is blocked with either choice.' },
         { bold: 'Content filter on error: Allow (default)', text: 'If content filtering fails, requests and answers go through. Fail-open. Prevents a scanner outage from blocking all AI traffic.' },
       ],
     },

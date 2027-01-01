@@ -156,7 +156,7 @@ export const guardrailsContent: ArticleContent = {
       items: [
         { bold: 'Streaming', text: 'Your app can still ask for a stream, but the text arrives all at once, after the check. Users wait for the full answer instead of watching it appear. This applies to every endpoint as soon as one active rule checks answers.' },
         { bold: 'Refused answers', text: 'Your app gets status 400 and the text "Response blocked by guardrail:" followed by the reason. The answer itself is not in it. If a stream takes longer than 15 seconds, the gateway has already sent status 200 to keep the connection open, and the same text arrives as an error event in the stream. Make sure your app handles both.' },
-        { bold: 'Time limit', text: 'The check of one answer can take up to 60 seconds. An answer that can\'t be checked in that time is refused. The two "on error" settings decide what happens when the scanner itself fails, as they do for prompts.' },
+        { bold: 'Time limit', text: 'The check of one answer can take up to 60 seconds. An answer that can\'t be checked in that time is refused. One text in an answer also has the limits of a message in a prompt: 5 seconds for the content filters, and 1,000,000 characters and about 30 seconds for a PII rule. Over these limits the answer is refused, whatever the "on error" settings say. The two "on error" settings decide what happens when the scanner itself fails, as they do for prompts.' },
         { bold: 'Fallback endpoints', text: 'A refused answer is not sent to a fallback endpoint for another try.' },
       ],
     },
@@ -168,7 +168,7 @@ export const guardrailsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Some matches can\'t be replaced without breaking the answer. The gateway then refuses the answer, even though the rule says Mask. This happens when a match runs across two fields of the answer, when it shows only after escape characters such as `\\n` are decoded, and when it is in the transcript of a spoken answer. If a rule would mask something in the model\'s reasoning, all of that message\'s reasoning is removed. Citations of a masked text are removed as well.',
+      text: 'Some matches can\'t be replaced without breaking the answer. The gateway then refuses the answer, even though the rule says Mask. This happens when a match runs across two fields of the answer, when it shows only after escape characters such as `\\n` are decoded, when it is in the transcript of a spoken answer, and when it is in the summary that the provider writes of a long conversation (`compaction`), because the provider doesn\'t accept a changed summary in the next request. If a rule would mask something in the model\'s reasoning, all of that message\'s reasoning is removed. A citation with a match in it is removed instead of masked, and the text around it stays as it is. When the text itself is masked, all of its citations are removed.',
     },
     {
       type: 'heading',
@@ -192,6 +192,7 @@ export const guardrailsContent: ArticleContent = {
         { text: 'Pictures, sound, and files from the provider\'s own tools. The transcript of a spoken answer is checked.' },
         { text: 'Content that the provider sends encrypted.' },
         { text: 'The pages a provider\'s own web search found. The model\'s text about them is checked, and so are the links it cites.' },
+        { text: 'Numbers and field names in the arguments of a tool call. The text values are checked. A card number that the model writes as a number, without quotes, is not found.' },
         { text: 'The technical fields of the provider, such as IDs, the names of tools, fixed labels and the token counts in `usage`.' },
       ],
     },

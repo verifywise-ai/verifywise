@@ -206,7 +206,7 @@ export const fr: Record<string, string> = {
   "Vendor reviews due": "Revues de fournisseurs à faire",
   "Policy reviews due": "Revues de politiques à faire",
   "Blocked or masked by guardrails (last 24 hours)":
-    "Bloqués ou masqués par les guardrails (dernières 24 heures)",
+    "Bloqués ou masqués par les garde-fous (dernières 24 heures)",
   "Couldn't be loaded": "Chargement impossible",
 };
 
@@ -309,6 +309,6 @@ export const es: Record<string, string> = {
   "Vendor reviews due": "Revisiones de proveedores pendientes",
   "Policy reviews due": "Revisiones de políticas pendientes",
   "Blocked or masked by guardrails (last 24 hours)":
-    "Bloqueados o enmascarados por los guardrails (últimas 24 horas)",
+    "Bloqueados o enmascarados por las barreras de protección (últimas 24 horas)",
   "Couldn't be loaded": "No se pudo cargar",
 };

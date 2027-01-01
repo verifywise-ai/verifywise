@@ -562,7 +562,7 @@
   "Sample text must be at most {max} characters": "El texto de ejemplo no puede superar los {max} caracteres",
   "{count} logs deleted": "{count} registros eliminados",
   "Permanently delete guardrail logs older than {days} days?": "¿Eliminar permanentemente los registros de guardrails con más de {days} días?",
-  "How long to keep guardrail detection logs and spend logs. Guardrail logs record every blocked or masked request for compliance auditing (EU AI Act Art. 12).": "Cuánto tiempo se conservan los registros de detección de guardrails y los registros de gasto. Los registros de guardrails recogen cada solicitud bloqueada o enmascarada para la auditoría de cumplimiento (Reglamento de IA de la UE, art. 12).",
+  "How long to keep guardrail detection logs and spend logs. Guardrail logs record every blocked or masked request and answer for compliance auditing (EU AI Act Art. 12).": "Cuánto tiempo se conservan los registros de detección de guardrails y los registros de gasto. Los registros de guardrails recogen cada solicitud y respuesta bloqueada o enmascarada para la auditoría de cumplimiento (Reglamento de IA de la UE, art. 12).",
   "When on, logs older than their retention period are deleted every day. When off, logs are kept until you purge them.": "Si está activado, los registros más antiguos que su periodo de retención se eliminan cada día. Si está desactivado, los registros se conservan hasta que los purgues.",
   "Spend log retention (days)": "Retención de registros de gasto (días)",
   "Purge logs": "Purgar registros",

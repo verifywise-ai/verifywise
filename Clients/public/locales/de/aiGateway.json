@@ -562,7 +562,7 @@
   "Sample text must be at most {max} characters": "Der Beispieltext darf höchstens {max} Zeichen lang sein",
   "{count} logs deleted": "{count} Protokolle gelöscht",
   "Permanently delete guardrail logs older than {days} days?": "Guardrail-Protokolle, die älter als {days} Tage sind, endgültig löschen?",
-  "How long to keep guardrail detection logs and spend logs. Guardrail logs record every blocked or masked request for compliance auditing (EU AI Act Art. 12).": "Wie lange Guardrail-Erkennungsprotokolle und Ausgabenprotokolle aufbewahrt werden. Guardrail-Protokolle erfassen jede blockierte oder maskierte Anfrage für die Compliance-Prüfung (EU-KI-Verordnung, Art. 12).",
+  "How long to keep guardrail detection logs and spend logs. Guardrail logs record every blocked or masked request and answer for compliance auditing (EU AI Act Art. 12).": "Wie lange Guardrail-Erkennungsprotokolle und Ausgabenprotokolle aufbewahrt werden. Guardrail-Protokolle erfassen jede blockierte oder maskierte Anfrage und Antwort für die Compliance-Prüfung (EU-KI-Verordnung, Art. 12).",
   "When on, logs older than their retention period are deleted every day. When off, logs are kept until you purge them.": "Wenn aktiviert, werden Protokolle, die älter als ihre Aufbewahrungsfrist sind, täglich gelöscht. Wenn deaktiviert, werden Protokolle aufbewahrt, bis Sie sie löschen.",
   "Spend log retention (days)": "Aufbewahrung der Ausgabenprotokolle (Tage)",
   "Purge logs": "Protokolle löschen",

@@ -1944,7 +1944,7 @@
   "View project": "Ver proyecto",
   "View prompts": "Ver prompts",
   "View results": "Ver resultados",
-  "What happens when the guardrail scanner itself fails. \"Fail-closed\" blocks all requests for safety. \"Fail-open\" allows requests through.": "Qué ocurre cuando el propio escáner de barreras de protección falla. \"Fallo cerrado\" bloquea todas las solicitudes por seguridad. \"Fallo abierto\" permite que las solicitudes pasen.",
+  "What happens when the guardrail scanner itself fails. \"Fail-closed\" blocks all requests and the answers a rule checks. \"Fail-open\" lets them through.": "Qué ocurre cuando el propio escáner de barreras de protección falla. \"Fallo cerrado\" bloquea todas las solicitudes y las respuestas que comprueba una regla. \"Fallo abierto\" las deja pasar.",
   "What's new": "Novedades",
   "Why VerifyWise?": "¿Por qué VerifyWise?",
   "Withdraw": "Retirar",
