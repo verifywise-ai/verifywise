@@ -9,7 +9,7 @@ import json
 from itertools import chain
 
 import pytest
-from fixed_values import BESIDE, BLOCKS, at, examples, strings
+from fixed_values import BESIDE, BLOCKS, MODELS, at, examples, strings
 from litellm.types.llms.anthropic import AnthropicResponse
 from litellm.types.utils import ModelResponse, ModelResponseStream
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
@@ -186,6 +186,37 @@ async def test_a_value_is_a_label_only_as_it_is_and_in_its_place(kind, path, val
         assert not any(await _message_goes_out(_word(value), block)), block
         for field in IN_CHAT.get(kind, ()) if block["type"] == kind else ():
             assert not any(await _chat_goes_out(_word(value), **{field: block if field == "compaction_start" else [block]})), (field, block)
+
+
+MODEL_PLACES = [
+    ("fallback", "from.model"), ("fallback", "to.model"), ("compaction", "tool_changes.tool.definition.model"),
+]
+
+
+async def _model_goes_out(scanner, kind, path, model):
+    block = {"type": kind, **at(path, model)}
+    sent = await _message_goes_out(scanner, block)
+    for field in IN_CHAT.get(kind, ()):
+        sent += await _chat_goes_out(scanner, **{field: block if field == "compaction_start" else [block]})
+    return sent
+
+
+@pytest.mark.parametrize("kind, path", MODEL_PLACES)
+@pytest.mark.parametrize("model", ["claude-paris-9-20290704", "claude-maria.lopez-7.5", "claude-" + "a" * 57])
+async def test_a_model_in_no_list_is_a_label(kind, path, model):
+    assert model not in MODELS.split()
+    assert all(await _model_goes_out(_pii(), kind, path, model))
+    assert all(await _model_goes_out(_word(model), kind, path, model))
+
+
+@pytest.mark.parametrize("kind, path", MODEL_PLACES)
+@pytest.mark.parametrize("model", [
+    "claude-secret x", "claude-secret-X", "claude-secret\n", "claude-secret@example.com", "claude-secret-" + "a" * 51,
+    "claude-", "my-claude-secret", "secret",
+], ids=repr)
+async def test_any_other_text_in_the_place_of_a_model_is_checked(kind, path, model):
+    word = "secret" if "secret" in model else "claude"
+    assert not any(await _model_goes_out(_word(word), kind, path, model))
 
 
 async def test_why_thinking_was_dropped_is_a_label_only_in_its_place():

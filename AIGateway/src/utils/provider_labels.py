@@ -31,14 +31,20 @@ RATING_FIELDS = frozenset({"vertex_ai_safety_ratings", "vertex_ai_safety_results
 # Fixed values of Anthropic that a rule takes for a name, a place, a date or a group, by the
 # type of the block and the names of the keys in it: those of the types Message and BetaMessage
 # in anthropic 2.25.0. Others need no entry: tests/unit/test_unit_fixed_values.py runs all.
-# Of the models all are here. A name that is not is checked like any text.
-_MODELS = frozenset({
-    "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-haiku-4-5", "claude-haiku-4-5-20251001",
-    "claude-haiku-5-5", "claude-mythos-5", "claude-mythos-5-1", "claude-mythos-5-2", "claude-opus-4-5",
-    "claude-opus-4-5-20251101", "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8", "claude-opus-5",
-    "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-4-6", "claude-sonnet-5", "claude-sonnet-5-5",
-    "claude-sonnet-5-6",
-})
+# A model is known by its shape, since new ones come often.
+
+
+class _Shape:
+    """Stands for a set of values: each text that matches as a whole."""
+
+    def __init__(self, pattern: str):
+        self._pattern = re.compile(pattern)
+
+    def __contains__(self, text: str) -> bool:
+        return self._pattern.fullmatch(text) is not None
+
+
+_MODELS = _Shape(r"claude-[a-z0-9.-]{1,57}")  # at most 64 characters
 _TOOL = ("tool_changes", "tool", "definition")
 _IN_BLOCKS = {
     ("web_fetch_tool_result", "content", "type"): frozenset({"web_fetch_result", "web_fetch_tool_result_error"}),

@@ -56,7 +56,12 @@ def at(path, value):
     return value
 
 
-# From the types of Message and BetaMessage and their events in anthropic 2.25.0
+# From anthropic 2.25.0 (PyPI). To refresh: install the new version in a virtual environment
+# of its own, not in this service's. Walk anthropic.types.Message and RawMessageStreamEvent, and
+# anthropic.types.beta.BetaMessage and BetaRawMessageStreamEvent, with strings() over
+# examples(). Write the values of each block by its type and path below, those beside the
+# blocks in BESIDE, and the new version here. A value that then fails in
+# tests/unit/test_unit_fixed_values.py is a new label for utils/provider_labels.py.
 MODELS = (
     "claude-fable-5 claude-fable-5-1 claude-fable-5-2 claude-haiku-4-5 claude-haiku-4-5-20251001 claude-haiku-5-5 "
     "claude-mythos-5 claude-mythos-5-1 claude-mythos-5-2 claude-opus-4-5 claude-opus-4-5-20251101 claude-opus-4-6 "
