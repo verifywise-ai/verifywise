@@ -55,9 +55,9 @@ Not in the queue yet, with the reason: agent (MCP) approvals (no permission key 
 
 ## Counts
 
-`counts.ts` returns org-wide counts the user may see: intake waiting (`intakeForm.edit` only), agents to review, skills waiting for review (`skillsToReview`, `agentDiscovery.admin` only, because it counts drafts most people may not see), AI on the record (use cases, models, AI apps and agents, leaving out agents whose review status is rejected), risks needing attention (the `untreatedRisks` count id; not started, or past their deadline and still open), vendor reviews due, policy reviews due and prompts blocked or masked in the last 24 hours. The risk, vendor and policy counts reuse the condition constants exported by their source files, so the list and the count cannot drift apart.
+`counts.ts` returns org-wide counts the user may see: intake waiting (`intakeForm.edit` only), agents to review, skills waiting for review (`skillsToReview`, `agentDiscovery.admin` only, because it counts drafts most people may not see), AI on the record (use cases, models, AI apps and agents, leaving out agents whose review status is rejected), risks needing attention (the `untreatedRisks` count id; not started, or past their deadline and still open), vendor reviews due, policy reviews due and what the AI Gateway guardrails blocked or masked in the last 24 hours, in prompts and answers (the `promptsBlockedMasked24h` count id). The risk, vendor and policy counts reuse the condition constants exported by their source files, so the list and the count cannot drift apart.
 
-The prompts count calls the AI Gateway (`aiGatewayRequest`, `GET /internal/guardrails/stats?period=24h`, `summary.blocked + summary.masked`) with a 2 s timeout (`GATEWAY_COUNT_TIMEOUT_MS`).
+The guardrails count calls the AI Gateway (`aiGatewayRequest`, `GET /internal/guardrails/stats?period=24h`, `summary.blocked + summary.masked`) with a 2 s timeout (`GATEWAY_COUNT_TIMEOUT_MS`).
 
 ## Failure semantics
 
@@ -66,7 +66,7 @@ The prompts count calls the AI Gateway (`aiGatewayRequest`, `GET /internal/guard
 | A source throws | `sources[id] = { status: "unavailable", count: 0 }`, no items, error logged | "<Source> couldn't be loaded." under the list; never "Nothing needs you" |
 | A source the user may not see | absent from `sources` | not offered in the filter |
 | A count throws, or the gateway errors or times out | `counts[id] = null` | dash with a tooltip, never 0 |
-| A count the user may not see, or the prompts count with no gateway key (`isGatewayInternalKeyConfigured()` false) | key absent from `counts` | row not rendered |
+| A count the user may not see, or the guardrails count with no gateway key (`isGatewayInternalKeyConfigured()` false) | key absent from `counts` | row not rendered |
 | The whole counts loader fails | `counts = {}` | strip hidden |
 | No organization on the token (pure super admin) | empty queue | empty state |
 

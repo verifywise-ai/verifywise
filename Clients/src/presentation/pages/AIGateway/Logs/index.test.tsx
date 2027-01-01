@@ -135,7 +135,7 @@ describe("AIGateway - Logs, expanded row", () => {
 });
 
 describe("AIGateway - Logs, guardrail tab", () => {
-  const openGuardrailTab = async (admin: boolean) => {
+  const openGuardrailTab = async (admin: boolean, direction = "input") => {
     vi.clearAllMocks();
     isAdmin.value = admin;
     (apiServices.get as any).mockResolvedValue({
@@ -146,6 +146,7 @@ describe("AIGateway - Logs, guardrail tab", () => {
             guardrail_type: "pii",
             action_taken: "masked",
             entity_type: "EMAIL_ADDRESS",
+            direction,
             matched_text: admin ? "ada@example.com" : null,
             endpoint_name: "support-faq",
             created_at: "2026-12-15T10:00:00Z",
@@ -169,5 +170,14 @@ describe("AIGateway - Logs, guardrail tab", () => {
   it("shows other roles that the matched text is restricted", async () => {
     await openGuardrailTab(false);
     expect(screen.getByText("Restricted")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["output", "Answer", "Prompt"],
+    ["input", "Prompt", "Answer"],
+  ])("shows where a detection with direction %s was", async (direction, shown, other) => {
+    await openGuardrailTab(true, direction);
+    expect(screen.getByText(shown)).toBeInTheDocument();
+    expect(screen.queryByText(other)).not.toBeInTheDocument();
   });
 });

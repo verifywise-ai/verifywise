@@ -73,6 +73,6 @@
   "Risks needing attention": "Risiken mit Handlungsbedarf",
   "Vendor reviews due": "Fällige Anbieterprüfungen",
   "Policy reviews due": "Fällige Richtlinienprüfungen",
-  "Prompts blocked or masked (last 24 hours)": "Blockierte oder maskierte Prompts (letzte 24 Stunden)",
+  "Blocked or masked by guardrails (last 24 hours)": "Von Guardrails blockiert oder maskiert (letzte 24 Stunden)",
   "Couldn't be loaded": "Konnte nicht geladen werden"
 }

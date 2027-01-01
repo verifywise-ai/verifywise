@@ -8,6 +8,7 @@
 import { useLocalRuntime, type ChatModelAdapter } from "@assistant-ui/react";
 import { ENV_VARs } from "../../../../../env.vars";
 import { getCsrfHeaders } from "../../../../infrastructure/api/csrf";
+import { gatewayRefusal, readStreamEvents } from "../shared";
 
 interface PlaygroundConfig {
   endpointSlug: string;
@@ -67,7 +68,9 @@ export function usePlaygroundRuntime(configRef: React.RefObject<PlaygroundConfig
           const parsed = JSON.parse(errorText);
           errorMessage = parsed.guardrail_blocked
             ? `Blocked by guardrail: ${parsed.message}`
-            : parsed.message || `Error ${response.status}`;
+            : gatewayRefusal(response.status, errorText) ||
+              parsed.message ||
+              `Error ${response.status}`;
         } catch {
           errorMessage = `Error ${response.status}: ${errorText.slice(0, 200)}`;
         }
@@ -81,36 +84,17 @@ export function usePlaygroundRuntime(configRef: React.RefObject<PlaygroundConfig
         return;
       }
 
-      const decoder = new TextDecoder();
       let accumulated = "";
 
       try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          const chunk = decoder.decode(value, { stream: true });
-          const lines = chunk.split("\n");
-
-          for (const line of lines) {
-            if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
-
-            try {
-              const parsed = JSON.parse(line.slice(6));
-
-              // Skip cost/usage metadata events
-              if (parsed.cost_usd !== undefined && !parsed.choices) continue;
-
-              // Content delta
-              if (parsed.choices?.[0]?.delta?.content) {
-                accumulated += parsed.choices[0].delta.content;
-                yield {
-                  content: [{ type: "text" as const, text: accumulated }],
-                };
-              }
-            } catch {
-              // Ignore malformed SSE chunks
-            }
+        for await (const event of readStreamEvents(reader)) {
+          const delta = event?.choices?.[0]?.delta?.content;
+          if (delta) {
+            accumulated += delta;
+            yield { content: [{ type: "text" as const, text: accumulated }] };
+          } else if (typeof event?.error === "string" && !accumulated) {
+            // Once the headers are out, a refusal can only come as an event.
+            yield { content: [{ type: "text" as const, text: event.error }] };
           }
         }
       } finally {

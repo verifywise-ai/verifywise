@@ -8,6 +8,7 @@ Includes custom recognizers for EU-specific patterns (IBAN, TCKN, EU phone).
 import logging
 import re
 import time
+from bisect import bisect_right
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Optional
@@ -44,6 +45,38 @@ PII_PATTERN_SECONDS = 10.0
 # The model sees only the first 100 marks of an unbroken run of 500 or more
 # punctuation marks. It holds no name, and the time to split it into words grows with its square.
 _PUNCTUATION_RUN = re.compile(r"((?:[^\w\s]|_){100})(?:[^\w\s]|_){400,}")
+
+# What each type of personal data is found by. In the numbers of a tool call only those
+# with a format are looked for. The language model guesses the others from the words
+# around them, and a number has none: it takes 85 % of timestamps and 70 % of longer ids
+# for a date, so a rule for dates would refuse most tool calls. A new type has to be
+# added here; until then it is not looked for in numbers.
+PII_FOUND_BY = {
+    "PERSON": "language",
+    "LOCATION": "language",
+    "NRP": "language",
+    "DATE_TIME": "language",
+    "CREDIT_CARD": "format",
+    "CRYPTO": "format",
+    "EMAIL_ADDRESS": "format",
+    "EU_PHONE": "format",
+    "IBAN_CODE": "format",
+    "IP_ADDRESS": "format",
+    "MAC_ADDRESS": "format",
+    "MEDICAL_LICENSE": "format",
+    "PHONE_NUMBER": "format",
+    "TR_TCKN": "format",
+    "UK_NHS": "format",
+    "URL": "format",
+    "US_BANK_NUMBER": "format",
+    "US_DRIVER_LICENSE": "format",
+    "US_ITIN": "format",
+    "US_PASSPORT": "format",
+    "US_SSN": "format",
+}
+# Between numbers that are read in one run. No pattern matches across it, and to each
+# it is like the end of the text. The tests compare it with runs of one number.
+_NUMBER_BREAK = "\n|\n"
 
 
 class PiiTextTooLong(Exception):
@@ -367,7 +400,11 @@ def analyze_text(
     )
     if long:
         _check_deadline(deadline)  # the last recognizer and the steps after it
+    return _detections(results, text, score_thresholds)
 
+
+def _detections(results: list, text: str, score_thresholds: Optional[dict[str, float]]) -> list[dict]:
+    """The results that reach the threshold of their type, as analyze_text returns them."""
     global_threshold = (score_thresholds or {}).get("ALL", 0.0)
 
     detections = []
@@ -389,6 +426,60 @@ def analyze_text(
             }
         )
 
+    return detections
+
+
+def analyze_numbers(
+    numbers: list[tuple[str, tuple[str, ...]]],
+    entities: Optional[list[str]] = None,
+    language: str = "en",
+    score_thresholds: Optional[dict[str, float]] = None,
+    deadline: Optional[float] = None,
+) -> list[dict]:
+    """What analyze_text finds in each of these numbers, (digits, context), for the
+    types with a format (PII_FOUND_BY). start and end are those in the number, and
+    "number" is its place in the list.
+
+    Many are read in one run, without the language model. Raises PiiTextTooLong when
+    they are not done at the deadline, see analyze_text."""
+    from presidio_analyzer.nlp_engine import NlpArtifacts
+
+    _ensure_initialized()
+    if deadline is None:
+        deadline = time.monotonic() + PII_SCAN_SECONDS
+    known = entities or _analyzer.get_supported_entities(language)
+    entities = [entity for entity in known if PII_FOUND_BY.get(entity) == "format"]
+    if not entities:
+        return []
+
+    detections = []
+    first = 0
+    while first < len(numbers):
+        starts, size, end = [], 0, first
+        while end < len(numbers) and (not starts or size < PII_SCAN_CHARS):
+            starts.append(size)
+            size += len(numbers[end][0]) + len(_NUMBER_BREAK)
+            end += 1
+        text = _NUMBER_BREAK.join(digits for digits, _ in numbers[first:end])
+
+        def at(position: int) -> int:
+            return bisect_right(starts, position) - 1
+
+        artifacts = NlpArtifacts(
+            entities=[], tokens=[], tokens_indices=[], lemmas=[], nlp_engine=_analyzer.nlp_engine, language=language,
+        )
+        artifacts.deadline = deadline
+        # Each number has its own context only, not the numbers beside it.
+        artifacts.words_near = lambda start: list(numbers[first + at(start)][1])
+        results = _analyzer.analyze(text=text, entities=entities, language=language, nlp_artifacts=artifacts)
+        _check_deadline(deadline)
+        for found in _detections(results, text, score_thresholds):
+            place = at(found["start"])
+            detections.append({
+                **found, "number": first + place,
+                "start": found["start"] - starts[place], "end": found["end"] - starts[place],
+            })
+        first = end
     return detections
 
 

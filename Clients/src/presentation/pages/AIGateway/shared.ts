@@ -3,6 +3,8 @@ import { useTheme } from "@mui/material";
 import { PROVIDER_ICONS } from "../../components/ProviderIcons";
 import { apiServices } from "../../../infrastructure/api/networkServices";
 import { getCsrfHeaders } from "../../../infrastructure/api/csrf";
+import CustomException from "../../../infrastructure/exceptions/customException";
+import { getGatewayErrorDetail } from "../../../application/utils/apiErrorReason";
 import palette from "../../themes/palette";
 import { palette as vwPalette } from "../../themes/palette";
 
@@ -577,6 +579,46 @@ export interface StreamPromptTestResult {
   latency: number;
 }
 
+/**
+ * The gateway's own words for a chat it refused, such as "Response blocked by
+ * guardrail: ...", from the status and body of the response. Null for any
+ * other failure.
+ */
+export function gatewayRefusal(status: number, body: string): string | null {
+  try {
+    return getGatewayErrorDetail(new CustomException("", status, JSON.parse(body)));
+  } catch {
+    return null; // not JSON
+  }
+}
+
+/**
+ * The JSON of each `data:` line of an event stream. A checked answer arrives in
+ * one go, so the network can cut it anywhere: a line is read once it is whole.
+ */
+export async function* readStreamEvents(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+): AsyncGenerator<any> {
+  const decoder = new TextDecoder();
+  let rest = "";
+  let isOpen = true;
+  while (isOpen) {
+    const { done, value } = await reader.read();
+    isOpen = !done;
+    rest += done ? `${decoder.decode()}\n` : decoder.decode(value, { stream: true });
+    const lines = rest.split("\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.startsWith("data: ")) continue;
+      try {
+        yield JSON.parse(line.slice(6));
+      } catch {
+        // [DONE], or a line that is no JSON
+      }
+    }
+  }
+}
+
 // Raw fetch is intentional here — Axios does not support SSE streaming.
 // See: https://github.com/axios/axios/issues/1474
 export async function streamPromptTest(
@@ -602,7 +644,7 @@ export async function streamPromptTest(
 
   if (!response.ok) {
     const err = await response.text();
-    const content = `Error: ${err}`;
+    const content = gatewayRefusal(response.status, err) ?? `Error: ${err}`;
     opts.onDelta(content);
     return { content, tokens: 0, cost: 0, latency: Date.now() - startTime };
   }
@@ -612,44 +654,28 @@ export async function streamPromptTest(
     return { content: "", tokens: 0, cost: 0, latency: Date.now() - startTime };
   }
 
-  const decoder = new TextDecoder();
   let content = "";
   let tokens = 0;
   let cost = 0;
   let streamError = "";
 
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      const text = decoder.decode(value, { stream: true });
-      for (const line of text.split("\n")) {
-        if (line.startsWith("data: ") && line !== "data: [DONE]") {
-          try {
-            const chunk = JSON.parse(line.slice(6));
-            if (chunk.error) {
-              streamError = chunk.error;
-            }
-            const delta = chunk.choices?.[0]?.delta?.content;
-            if (delta) {
-              content += delta;
-              opts.onDelta(content);
-            }
-            if (chunk.usage) tokens = chunk.usage.total_tokens || tokens;
-            if (chunk.cost_usd) cost = chunk.cost_usd;
-          } catch {
-            /* skip unparseable chunk */
-          }
-        }
+    for await (const chunk of readStreamEvents(reader)) {
+      if (typeof chunk?.error === "string") streamError = chunk.error;
+      const delta = chunk?.choices?.[0]?.delta?.content;
+      if (delta) {
+        content += delta;
+        opts.onDelta(content);
       }
+      if (chunk?.usage) tokens = chunk.usage.total_tokens || tokens;
+      if (chunk?.cost_usd) cost = chunk.cost_usd;
     }
   } finally {
     reader.releaseLock();
   }
 
   if (!content && streamError) {
-    content = `Error: ${streamError}`;
+    content = streamError;
     opts.onDelta(content);
   } else if (!content) {
     content =
@@ -672,3 +698,16 @@ export const parseToolList = (value: string): string[] =>
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+
+/**
+ * Whether a text is a prompt or an answer. "Answer" alone is the verb of a
+ * button in another dictionary, so the noun has a key of its own.
+ */
+export const sideLabel = (
+  direction: string | null | undefined,
+  t: (key: string) => string,
+  lang: string,
+): string => {
+  if (direction !== "output") return t("Prompt");
+  return lang === "en" ? "Answer" : t("Model answer");
+};

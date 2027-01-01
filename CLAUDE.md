@@ -223,6 +223,7 @@ Read the relevant file BEFORE implementing changes in that area:
 | Change history (Activity tab: which helper to use, who is recorded, transactions, audit ledger) | `docs/technical/infrastructure/change-history.md` |
 | Approval workflows | `docs/technical/domains/approvals.md` |
 | Agent Control (AI Gateway native tool-call hook, file-write gating, approval, result capture, run correlation, multi-agent wiring) | `docs/technical/domains/agent-control.md` |
+| AI Gateway guardrails on prompts and model answers (scope and direction, what an answer check reads, unknown fields, provider labels and how to add one) | `docs/technical/domains/gateway-guardrails.md` |
 | Agent Control integrator/developer docs (connect an agent, Claude Code + Cursor, generic contract, API ref) | `shared/user-guide-content/content/developers/` |
 | Agent registry (agent skills: versions, review and approval, who sees drafts, second approver switch) | `docs/technical/domains/agent-registry.md` |
 | AI Trust Index | `docs/technical/domains/ai-trust-index.md` |

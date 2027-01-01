@@ -61,6 +61,7 @@ Deep-dive into specific feature areas. Each document covers data models, API end
 | [Risk Management](./domains/risk-management.md) | Risk identification, assessment, mitigation |
 | [Compliance Frameworks](./domains/compliance-frameworks.md) | EU AI Act, ISO 42001, ISO 27001, NIST AI RMF, plus 26 bundled frameworks (SOC 2, GDPR, HIPAA, EN 18286, Saudi National AI Index, ...) and EU AI Act (organization) |
 | [Post-Market Monitoring](./domains/post-market-monitoring.md) | Monitoring cycles, notifications, reports |
+| [AI Gateway Guardrails](./domains/gateway-guardrails.md) | Rules on prompts and model answers, provider labels |
 | [Vendors](./domains/vendors.md) | Third-party vendor management |
 | [Models](./domains/models.md) | AI model inventory and lifecycle |
 | [Agent registry](./domains/agent-registry.md) | Agent skills: versions, review, visibility |

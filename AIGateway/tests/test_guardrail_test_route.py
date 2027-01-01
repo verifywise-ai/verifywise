@@ -112,3 +112,31 @@ def test_scans_on_the_scan_thread_not_the_event_loop(monkeypatch):
     assert r.json()["data"]["would_block"] is True
     assert "thread" in seen, "the route did not scan through scan_text_async (sync scan on the event loop?)"
     assert seen["thread"].startswith(gs.SCAN_THREAD_PREFIX)
+
+
+ANSWERS_ONLY = {**BLOCK_CODENAME, "scope": "output"}
+BOTH_SIDES = {**BLOCK_CODENAME, "scope": "both"}
+
+
+@pytest.mark.parametrize("rule, body, blocks", [
+    (BLOCK_CODENAME, {}, True),
+    (ANSWERS_ONLY, {}, False),
+    (BOTH_SIDES, {}, True),
+    (BLOCK_CODENAME, {"direction": "input"}, True),
+    (ANSWERS_ONLY, {"direction": "input"}, False),
+    (BOTH_SIDES, {"direction": "input"}, True),
+    (BLOCK_CODENAME, {"direction": "output"}, False),
+    (ANSWERS_ONLY, {"direction": "output"}, True),
+    (BOTH_SIDES, {"direction": "output"}, True),
+])
+def test_only_the_rules_of_the_chosen_side_run(monkeypatch, rule, body, blocks):
+    r = _client(monkeypatch, [rule]).post("/guardrails/test", json={"text": "Ship bluebird", **body})
+    assert r.status_code == 200
+    assert r.json()["data"]["would_block"] is blocks
+
+
+@pytest.mark.parametrize("direction", ["both", "", None, 1, ["output"]])
+def test_an_unknown_side_is_rejected(client, direction):
+    r = client.post("/guardrails/test", json={"text": "Ship bluebird", "direction": direction})
+    assert r.status_code == 400
+    assert r.json()["detail"] == "direction must be one of ['input', 'output']"

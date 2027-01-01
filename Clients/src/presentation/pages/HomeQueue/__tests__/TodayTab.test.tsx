@@ -224,7 +224,9 @@ describe("TodayTab", () => {
 
     const prompts = screen.getByTestId("home-count-promptsBlockedMasked24h");
     expect(within(prompts).getByText("—")).toBeInTheDocument();
-    expect(within(prompts).getByText("Prompts blocked or masked (last 24 hours)")).toBeTruthy();
+    expect(
+      within(prompts).getByText("Blocked or masked by guardrails (last 24 hours)"),
+    ).toBeTruthy();
 
     const risks = screen.getByTestId("home-count-untreatedRisks");
     expect(within(risks).getByText("4")).toBeInTheDocument();

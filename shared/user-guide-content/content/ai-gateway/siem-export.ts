@@ -38,7 +38,7 @@ export const siemExportContent: ArticleContent = {
       rows: [
         { event: '`audit_ledger`', source: 'The audit ledger', content: 'Each ledger entry: who changed what, with the old and new value, and the entry\'s hash and previous hash.' },
         { event: '`gateway_call`', source: 'AI Gateway spend logs', content: 'Each model call: provider, model, tokens, cost, latency, status code, and the redacted error message if the call failed.' },
-        { event: '`guardrail_decision`', source: 'AI Gateway guardrail logs', content: 'Each guardrail decision: which guardrail, the entity type, the action taken and how long it ran.' },
+        { event: '`guardrail_decision`', source: 'AI Gateway guardrail logs', content: 'Each guardrail decision: which guardrail, the entity type, the action taken, how long it ran, and whether it was about a prompt (`direction` is `input`) or an answer (`output`).' },
         { event: '`agent_action`', source: 'Agent Control logs', content: 'Each tool call by an agent, sent when the call is logged: the tool, its arguments, the result status and the rule that matched.' },
         { event: '`agent_action_final`', source: 'Agent Control logs', content: 'The same call again, sent once its log is sealed, after a day. It carries the final result.' },
       ],
@@ -146,7 +146,7 @@ export const siemExportContent: ArticleContent = {
     {
       type: 'code',
       language: 'json',
-      code: `{"id":7710,"organization_id":3,"created_at":"2026-12-19T09:16:03.000Z","guardrail_id":2,"guardrail_type":"pii","action_taken":"blocked","entity_type":"EMAIL_ADDRESS","endpoint_id":4,"user_id":12,"execution_time_ms":14,"vw_event":"audit","schema_version":1,"event_type":"guardrail_decision","deployment":"verifywise-prod","source_table":"ai_gateway_guardrail_logs","source_id":7710,"occurred_at":"2026-12-19T09:16:03.000Z","severity":"WARNING"}`,
+      code: `{"id":7710,"organization_id":3,"created_at":"2026-12-19T09:16:03.000Z","guardrail_id":2,"guardrail_type":"pii","action_taken":"blocked","direction":"input","entity_type":"EMAIL_ADDRESS","endpoint_id":4,"user_id":12,"execution_time_ms":14,"vw_event":"audit","schema_version":1,"event_type":"guardrail_decision","deployment":"verifywise-prod","source_table":"ai_gateway_guardrail_logs","source_id":7710,"occurred_at":"2026-12-19T09:16:03.000Z","severity":"WARNING"}`,
     },
     {
       type: 'paragraph',

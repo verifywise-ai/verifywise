@@ -58,6 +58,7 @@ export const SENT_COLUMNS: Record<SiemTable, readonly string[]> = {
     "guardrail_id",
     "guardrail_type",
     "action_taken",
+    "direction",
     "entity_type",
     "endpoint_id",
     "user_id",
