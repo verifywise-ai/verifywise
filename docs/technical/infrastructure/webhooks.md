@@ -2,14 +2,27 @@
 
 ## Overview
 
-Outbound webhooks will tell a customer's system that a record changed. Only the first part exists: events are captured in the `webhook_events` table.
+Outbound webhooks tell a customer's system that a record changed. A change stores an event, and the worker sends it as a signed request to every endpoint that wants it.
 
-Sending is not built yet, and there is no API or screen to create an endpoint. An organization without an endpoint stores no events, so the table stays empty until endpoints can be created.
+Admins manage endpoints, and see what was sent, over the [API](#api). There is no screen for it yet. An organization without an endpoint stores no events.
 
 | File | Contents |
 |------|----------|
 | `Servers/services/webhooks/webhookEvents.ts` | The event types, the names of record types and fields, event ids |
 | `Servers/services/webhooks/captureWebhookEvents.ts` | `captureWebhookEvents` (records) and `captureApprovalEvent` (approval requests) |
+| `Servers/services/webhooks/webhookPayload.ts` | The request body |
+| `Servers/services/webhooks/signWebhook.ts` | Secrets and signatures |
+| `Servers/services/webhooks/sendWebhook.ts` | One request, and what its outcome means |
+| `Servers/services/webhooks/retrySchedule.ts` | The waits between attempts |
+| `Servers/utils/webhookDelivery.utils.ts` | The state of deliveries and endpoints in the database |
+| `Servers/services/webhooks/deliverWebhooks.ts` | A run for one organization, and the sweep |
+| `Servers/services/webhooks/queue.ts`, `worker.ts` | The `webhooks` queue and its worker |
+| `Servers/routes/v1/webhookEndpoints.route.ts`, `Servers/controllers/webhookEndpoint.ctrl.ts` | The API |
+| `Servers/services/webhooks/webhookEndpointInput.ts`, `webhookApiError.ts` | What the API accepts, and its refusals |
+| `Servers/services/webhooks/webhookEndpoints.service.ts`, `Servers/utils/webhookEndpoint.utils.ts` | Managing endpoints, and its SQL |
+| `Servers/services/webhooks/webhookDeliveries.service.ts`, `Servers/utils/webhookDeliveryLog.utils.ts` | Tests, the delivery log and resending, and their SQL |
+| `Servers/services/webhooks/webhookTurnedOff.ts` | The notice and the audit ledger entry when an endpoint is turned off |
+| `Servers/services/automations/actions/webhookRetention.ts` | The daily cleanup |
 
 The tables are described in [Database schema](../architecture/database-schema.md#webhook-tables).
 
@@ -82,7 +95,7 @@ After a record is created and deleted in one transaction no row is left, so a la
 
 ## Decisions
 
-- An event is stored when an enabled endpoint of the organization wants any event of that record type, not only this one. A stored `created` is what stops a later `updated`, also for an endpoint that picked only `updated`. Which endpoint gets which event is left to sending.
+- An event is stored when an enabled endpoint of the organization wants any event of that record type, not only this one. A stored `created` is what stops a later `updated`, also for an endpoint that picked only `updated`. Which endpoint gets which event is decided at [fan-out](#from-event-to-delivery).
 - The endpoints are read once per transaction and organization. An organization with no endpoint for the type pays for that one lookup.
 - A capture must not fail the user's save. It runs in a savepoint of its own, and an error is logged as `Webhook event not stored` and swallowed.
 - Several fields recorded by one call are captured with one statement.
@@ -96,9 +109,155 @@ Await a capture, or the history helper that calls it, before issuing other state
 - With row-level security off, the history of a training assignment (`services/trainingAssignment.service.ts`) or a risk link (`controllers/riskLinks.ctrl.ts`) is written after the change, in a separate transaction. The event is missing if the process stopped in between. With row-level security on, all three are written in the request's transaction (`inRequestSavepoint` in `middleware/rls.middleware.ts`): a request that is rolled back leaves neither the change, its history nor its event.
 - The change is not recorded in the history. See [What is not recorded](change-history.md#what-is-not-recorded).
 
-## Notes for sending
+## From event to delivery
 
-- `occurred_at` is the start of the transaction. A request that is approved automatically stores `approval.requested` and `approval.approved` with the same time, so `occurred_at` cannot order them.
+1. When the transaction that stored an event commits, the process queues a run for the organization (a nudge). A nudge never waits and never fails a save.
+2. The run creates one delivery per event and endpoint (fan-out), and stores the request body on the event. An endpoint gets an event when it is enabled, picked the event type and existed when the change happened.
+3. The run claims due deliveries one by one, sends each and saves the result. While a request or a [turn-off notice](#when-an-endpoint-is-turned-off) is open, it looks for new events and due deliveries again every 2 seconds. It ends when nothing is due or open, or takes no more after 5 minutes, and queues the next run for the time of the next attempt.
+
+What is due is stored in PostgreSQL, not in Redis. A sweep queues a run every 30 seconds for each organization that has work, so a lost nudge or a Redis outage delays deliveries and loses none. See [Webhooks queue](automations.md#webhooks-queue).
+
+Delivery is at least once. A claim holds a delivery for 60 seconds. If the process stops during a request, the delivery is sent again after that, with the same event id. The order of events is not guaranteed. `timestamp` is the start of the transaction, so events of one transaction have the same time, such as `approval.requested` and `approval.approved` of an automatic approval.
+
+## The request
+
+A `POST` with a JSON body. The body holds ids and field keys, like the event:
+
+```json
+{
+  "id": "evt_01JG2V6T0M3X8N4Q5R7S9W1YZA",
+  "type": "risk.updated",
+  "timestamp": "2026-12-31T10:15:00.000Z",
+  "version": 1,
+  "data": {
+    "organization_id": 1,
+    "record": { "type": "risk", "id": 42 },
+    "changed_fields": ["risk_owner"],
+    "actor": { "type": "user", "id": 7 }
+  }
+}
+```
+
+`changed_fields` is there for `updated` events only. Approval events also have `subject`.
+
+- **Signature:** the headers `webhook-id`, `webhook-timestamp` and `webhook-signature` follow [Standard Webhooks](https://www.standardwebhooks.com). While a replaced secret is still valid, the request carries a signature for each of the two.
+- **Extra header:** an endpoint can have one of its own. It cannot replace the headers above, `Content-Type` or `User-Agent`.
+- **Address:** `https` only, and redirects are not followed. The checks of `utils/safeOutboundUrl.ts` apply: loopback and cloud metadata addresses are refused, private networks only when `OUTBOUND_BLOCK_PRIVATE_NETWORKS` is `true`. Set it on the backend and the worker: the worker sends the requests and checks the address a name resolves to. A receiver with a private CA needs `NODE_EXTRA_CA_CERTS` on the worker, see the [configuration reference](../../deployment/CONFIGURATION_REFERENCE.md#extension-outbound-requests). With `OUTBOUND_ALLOW_LOOPBACK` set to `true`, a loopback address is accepted, also over `http`.
+- **Answer:** any 2xx status within 15 seconds is a success. The response body is never read.
+
+The secrets and the header value are stored encrypted. If the secret or the header value cannot be decrypted, nothing is sent and the attempt fails with `secret_unreadable`. If only the replaced secret cannot be decrypted, the request is signed with the current one and a warning is logged.
+
+## Retries
+
+A delivery has 10 attempts. The waits between them are 5 seconds, 5 and 30 minutes, and 2, 5, 10, 14, 20 and 24 hours, each with up to 10% added at random. A `Retry-After` on a 429 or 503 is followed when it is longer than the planned wait, up to 24 hours.
+
+If the process stopped during the last attempt, the delivery fails without a row for that attempt, as its outcome is not known.
+
+## Limits
+
+| Limit | Requests at once |
+|-------|------------------|
+| Endpoint | 5, or 1 while its latest attempt ended with `timeout`, `connection` or `dns` |
+| Organization, per worker process | 10 |
+| Worker process | 20 |
+
+The endpoint with the fewest open requests is served next. Among equals, endpoints that answer come before those whose latest attempt ended with one of the three reasons above, and then the one that has waited longest.
+
+## When an endpoint is turned off
+
+An endpoint is turned off in two cases:
+
+- `failing`: a delivery failed for good and the endpoint has had no success for at least 5 days.
+- `gone`: the receiver answered 410.
+
+Its waiting deliveries are cancelled, except those of `webhook.test`. A request in flight is not cancelled either: its result is saved, and a failed one is not tried again, except a `webhook.test`, whose retries a turn-off does not change. After that is committed, `onWebhookTurnedOff` runs once:
+
+- If the audit ledger of the organization is on, it gets an `event_log` entry by the system, with `entity_type` `webhook_endpoint`.
+- Every Admin gets a notice in the app and an email. If the organization has no Admin, every user gets them. The notice and the subject of the email are in the reader's language, the text of the email is English. Both link to `/settings`.
+
+The notice, the email and the entry give the name of the webhook and the host of its address, never the full address. A failure to send or record is only logged. If the process stops between the commit and these steps, they are not made up for: the endpoint stays off without a notice.
+
+## API
+
+Every route is under `/api/v1/webhook-endpoints` and needs the permission `webhooks.admin`, which the Admin role has and a custom role can be given. An id of another organization is answered like one that does not exist, with 404. Answers are not cached (`Cache-Control: no-store`).
+
+| Route | What it does |
+|-------|--------------|
+| `GET /` | The endpoints |
+| `GET /event-types` | The event types an endpoint can pick |
+| `GET /:id` | One endpoint |
+| `POST /` | Adds an endpoint. An organization can have 10 |
+| `PATCH /:id` | Changes the fields that are sent. `status` is `enabled` or `paused` |
+| `DELETE /:id` | Deletes an endpoint with its deliveries |
+| `POST /:id/secret` | Replaces the secret. The old one stays valid for 24 hours |
+| `DELETE /:id/previous-secret` | Ends the old secret now |
+| `POST /:id/test` | Sends a test |
+| `GET /:id/deliveries` | The delivery log, newest first. Filters: `status`, `event_type`. Pages: `limit`, `offset` |
+| `GET /:id/deliveries/:deliveryId` | One delivery with the body that is sent and its attempts, oldest first |
+| `POST /:id/deliveries/:deliveryId/resend` | Sends a delivery again |
+| `POST /:id/deliveries/resend-failed` | Sends again what failed in the last `days` days (1 to 30) |
+
+A 400, 404 or 409 has `{ message, code }` in `data`. The message is translated and the code is stable. Both are listed in `WEBHOOK_API_ERRORS`. For 403, 429, 500 and 503, `data` is the message itself, a plain string.
+
+`address_refused` also has a `reason`:
+
+| Reason | The address |
+|--------|-------------|
+| `invalid-url` | can't be read as a URL, or has more than 2048 characters |
+| `credentials` | holds a user name or password |
+| `blocked-address` | is one that must not be called, such as loopback or cloud metadata |
+
+`last_attempt_at` and `last_error_reason` of an endpoint are of its latest attempt, tests left out. With a `last_attempt_at`, no `last_error_reason` means that it succeeded. Without one, there was no attempt yet, or none since the endpoint was turned back on.
+
+`last_error_reason` of an endpoint or a delivery and `error_reason` of an attempt have these values. A resent delivery shows the result from before until its first new attempt is over.
+
+| Reason | What happened |
+|--------|---------------|
+| `timeout` | No answer within 15 seconds |
+| `connection` | The connection failed or was closed |
+| `dns` | The name could not be resolved |
+| `tls` | The certificate or the TLS connection was refused |
+| `redirect` | The answer was a redirect |
+| `blocked_address` | The name resolves to an address that must not be called. Spelled with an underscore here |
+| `http_status` | Any other answer that is not 2xx. The status code is stored too |
+| `secret_unreadable` | The secret or the header value could not be decrypted, and nothing was sent |
+
+The secret is in the answers to `POST /` and `POST /:id/secret` and nowhere else. The value of the extra header is never returned. Changing the address requires that value again, so that it is not sent to an address it was not entered for. Changes of an endpoint are recorded in the audit ledger, with the host of the address only. Tests and resends are not: the delivery log shows them as `manual` attempts.
+
+### Turning an endpoint on or pausing it
+
+Who gets an event is decided at fan-out. So before the status changes, the events stored so far are handed out under the old status: **hand out, then turn on**. An endpoint then does not get the events of the time it was off. The same happens before an endpoint that is on gets other event types, so these apply to new events only.
+
+- If handing out fails, the endpoint is not turned on and the request answers 500. It can be tried again. Pausing goes ahead even then, as an Admin must always be able to stop an endpoint, and so does a change of event types. The error is logged.
+- Nothing is locked between the two steps. An event that a worker is handing out at that moment, or whose own transaction began before the change and ends after it, can go by the new status or event types.
+- Pausing keeps the deliveries that wait, and turning the endpoint on sends them. It also clears `failing_since`, so the 5 days start with the next failure.
+- Changing the status of an endpoint that was turned off (`disabled`) cancels deliveries that still wait, and clears `failing_since`, `last_attempt_at` and `last_error_reason`.
+
+### Tests
+
+A test stores an event of type `webhook.test` and a delivery with one attempt. It works for an endpoint that is paused or turned off too. Its result is in the delivery log and changes nothing on the endpoint: not `failing_since`, and not the status.
+
+### Resending
+
+A resend starts the same delivery over, with the same event id and body, so a receiver that compares ids sees it as a duplicate. It gets the full schedule of 10 attempts. Earlier attempts stay in the log, and the first new one is `manual`.
+
+| Code | When a delivery is not sent again |
+|------|------------------------------------|
+| `still_waiting` | It is pending: due, waiting for a retry or being sent |
+| `test_not_resendable` | It is a `webhook.test` |
+| `too_old` | Its event is older than 30 days |
+| `not_resendable` | Its event has no stored body |
+| `webhook_off` | The endpoint is paused or turned off |
+
+`resend-failed` takes the `failed` and `cancelled` deliveries whose event happened in the last `days` days, and leaves out those that could not be resent one by one. It answers with the number, which can be 0.
+
+Resends and results both lock the endpoint first. A result is therefore saved either before the resend, which then starts the delivery over, or after it was refused with `still_waiting`.
+
+An organization can send 10 tests and 30 resends a minute. Both resend routes count together. Above that the answer is 429, and 503 if the limit can't be checked.
+
+## Cleanup
+
+`webhook_retention` runs daily at 04:45 and deletes events older than 30 days with their deliveries and attempts, whatever their status. An event with a delivery that is being sent is left for the next run. See [Data retention](../domains/data-retention.md#webhook-events).
 
 ## Adding a record type
 

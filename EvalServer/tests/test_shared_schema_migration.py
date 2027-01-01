@@ -58,7 +58,7 @@ def _patch_engine(monkeypatch: pytest.MonkeyPatch, session: AsyncMock) -> None:
     async def _session_ctx():
         yield session
 
-    monkeypatch.setattr(m, "create_async_engine", lambda url: engine)
+    monkeypatch.setattr(m, "create_async_engine", lambda *_args, **_kwargs: engine)
     monkeypatch.setattr(m, "async_sessionmaker", lambda *a, **kw: _session_ctx)
 
 

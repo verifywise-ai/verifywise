@@ -19,6 +19,7 @@ export const RETENTION_RECORD_TYPES = [
   "shadow_ai_daily_rollups",
   "shadow_ai_alert_history",
   "copilot_usage_occurrences",
+  "webhook_events",
 ] as const;
 
 export type RetentionRecordType = (typeof RETENTION_RECORD_TYPES)[number];

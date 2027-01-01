@@ -18,6 +18,7 @@ jest.mock("../../utils/intakeForm.utils", () => ({
   getEligibleReviewersQuery: jest.fn<any>().mockResolvedValue([]),
   getEligibleReviewerIdsQuery: jest.fn<any>().mockResolvedValue([]),
   getPendingSubmissionsQuery: jest.fn(),
+  getOrgPoliciesForIntakeQuery: jest.fn<any>().mockResolvedValue([]),
 }));
 jest.mock("../../utils/euAiActClassification.utils", () => ({
   insertClassificationRunQuery: jest.fn<any>().mockResolvedValue({ id: 4 }),
@@ -69,6 +70,8 @@ jest.mock("../../services/intakeScoring/enqueue", () => ({ enqueueIntakeAssessme
 jest.mock("../../services/intakeLLM.service", () => ({
   generateSuggestedQuestions: jest.fn(),
   generateFieldGuidance: jest.fn(),
+  generateRejectionProposal: jest.fn(),
+  stripHtmlToSummary: jest.fn((html: string) => html),
 }));
 jest.mock("../../utils/aiTrustCentre.utils", () => ({ getCompanyLogoQuery: jest.fn() }));
 jest.mock("../../utils/logger/fileLogger", () => ({
@@ -105,6 +108,7 @@ const emails = require("../../services/intakeFormEmail.service");
 const runs = require("../../utils/euAiActClassification.utils");
 const data = require("../../utils/intakeSubmissionData.utils");
 const projects = require("../../utils/project.utils");
+const llm = require("../../services/intakeLLM.service");
 const { logSuccess } = require("../../utils/logger/logHelper");
 /* eslint-enable @typescript-eslint/no-require-imports */
 
@@ -203,7 +207,14 @@ const call = async (fn: (req: any, res: any) => Promise<unknown>, req: object) =
 const approve = (userId: number, body: object = {}, role?: string) =>
   call(ctrl.approveSubmission, request(userId, body, role));
 const reject = (userId: number, role?: string) =>
-  call(ctrl.rejectSubmission, request(userId, { rejectionReason: "Not now" }, role));
+  call(
+    ctrl.rejectSubmission,
+    request(
+      userId,
+      { rejectionReason: "Not now", suggestedFix: "Provide missing safeguards." },
+      role,
+    ),
+  );
 const escalate = (userId: number, reason: unknown = "Needs a closer look", role?: string) =>
   call(ctrl.escalateSubmission, request(userId, { reason }, role));
 const PROHIBITED = {
@@ -760,5 +771,90 @@ describe("escalateSubmission", () => {
     const r = await escalate(STANDARD);
     expect(r.status).toBe(404);
     expect(intake.getSubmissionByIdQuery).toHaveBeenCalledWith(11, ORG);
+  });
+});
+
+describe("rejection proposal", () => {
+  const DRAFT = { reason: "r", suggestedFix: "f", source: "ai" };
+  const propose = (userId: number, body: object = { useAi: true }, role?: string) =>
+    call(ctrl.getRejectionProposal, request(userId, body, role));
+  const expectNothingDrafted = () => {
+    expect(intake.getOrgPoliciesForIntakeQuery).not.toHaveBeenCalled();
+    expect(llm.generateRejectionProposal).not.toHaveBeenCalled();
+  };
+
+  beforeEach(() => {
+    intake.getIntakeFormByIdQuery.mockResolvedValue({ ...form(), llmKeyId: 3 });
+    intake.getOrgPoliciesForIntakeQuery.mockResolvedValue([
+      { title: "Hiring AI", contentHtml: "Human review", status: "Published" },
+    ]);
+    llm.generateRejectionProposal.mockResolvedValue(DRAFT);
+  });
+
+  it.each([
+    ["the senior lane", SENIOR_LANE, STANDARD],
+    ["the standard lane", STANDARD_LANE, OTHER],
+  ])("refuses who may not decide %s, as reject does", async (_label, routing, userId) => {
+    intake.getSubmissionByIdQuery.mockResolvedValue(submission({ routing }));
+    const refused = await reject(userId);
+    const r = await propose(userId);
+    expect(r.status).toBe(403);
+    expect(r).toEqual(refused);
+    expectNothingDrafted();
+  });
+
+  it.each([
+    ["404 for a submission that does not exist", 404, null],
+    ["400 for a submission that is not pending", 400, { status: "approved" }],
+  ])("answers %s and drafts nothing", async (_label, status, over) => {
+    intake.getSubmissionByIdQuery.mockResolvedValue(over && submission(over));
+    const r = await propose(SENIOR);
+    expect(r.status).toBe(status);
+    expectNothingDrafted();
+  });
+
+  it("passes on the band a reviewer has set", async () => {
+    intake.getSubmissionByIdQuery.mockResolvedValue(
+      submission({ riskOverride: { tier: "Critical", justification: "j", overriddenBy: 1 } }),
+    );
+    await propose(SENIOR);
+    expect(llm.generateRejectionProposal.mock.calls[0][0].reviewerBand).toBe("Critical");
+  });
+
+  it("refuses a standard reviewer while scoring runs, and writes nothing", async () => {
+    intake.getSubmissionByIdQuery.mockResolvedValue(
+      submission({ routing: null, riskAssessment: v2({ status: "pending", ai: null }) }),
+    );
+    const r = await propose(STANDARD);
+    expect(r.status).toBe(403);
+    expect(intake.updateSubmissionAssessmentV2Query).not.toHaveBeenCalled();
+    expectNothingDrafted();
+  });
+
+  it.each([
+    ["a senior reviewer", SENIOR, undefined],
+    ["an Admin in neither list", OTHER, "Admin"],
+  ])("drafts for %s", async (_label, userId, role) => {
+    intake.getSubmissionByIdQuery.mockResolvedValue(submission({ routing: SENIOR_LANE }));
+    const r = await propose(userId, { useAi: true }, role);
+    expect(r).toEqual({ status: 200, body: { message: "OK", data: DRAFT } });
+    expect(llm.generateRejectionProposal.mock.calls[0][0]).toMatchObject({
+      llmKeyId: 3,
+      policiesInForce: [{ title: "Hiring AI", summary: "Human review" }],
+    });
+  });
+
+  it.each([
+    ["the caller did not ask for AI", {}, 3],
+    ["the form has no key", { useAi: true }, null],
+  ])("uses no model and reads no policy when %s", async (_label, body, llmKeyId) => {
+    intake.getIntakeFormByIdQuery.mockResolvedValue({ ...form(), llmKeyId });
+    const r = await propose(SENIOR, body);
+    expect(r.status).toBe(200);
+    expect(intake.getOrgPoliciesForIntakeQuery).not.toHaveBeenCalled();
+    expect(llm.generateRejectionProposal.mock.calls[0][0]).toMatchObject({
+      llmKeyId: null,
+      policiesInForce: [],
+    });
   });
 });

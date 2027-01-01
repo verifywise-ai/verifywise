@@ -26,6 +26,9 @@ jest.mock("../../../database/redis", () => ({
   },
 }));
 
+// The committed events must not reach the queue of a running application.
+jest.mock("../../../services/webhooks/queue", () => ({ nudgeWebhookDelivery: jest.fn() }));
+
 import { QueryTypes } from "sequelize";
 import type { Server } from "http";
 import { availableRiskTools } from "../../../advisor/functions/riskFunctions";

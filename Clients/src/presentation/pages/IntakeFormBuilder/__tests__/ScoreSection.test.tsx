@@ -252,4 +252,53 @@ describe("ScoreSection", () => {
       }
     });
   });
+
+  describe("tier thresholds alongside the score", () => {
+    it("shows all four tier thresholds and highlights the active band for AI-scored intakes", () => {
+      render();
+      const thresholds = screen.getByTestId("intake-tier-thresholds");
+      expect(thresholds).toBeInTheDocument();
+      expect(screen.getByText("Low (0-25)")).toBeInTheDocument();
+      expect(screen.getByText("Medium (26-50)")).toBeInTheDocument();
+      expect(screen.getByText("High (51-75)")).toBeInTheDocument();
+      expect(screen.getByText("Critical (76-100)")).toBeInTheDocument();
+      expect(screen.getByText("High (51-75)").closest("[data-active='true']")).not.toBeNull();
+      expect(screen.getByText("Medium (26-50)").closest("[data-active='true']")).toBeNull();
+    });
+
+    it("renders tier thresholds once (without duplicating inside DimensionBars) for keyword scores", () => {
+      render({
+        assessment: assessment({
+          status: "ai_not_configured",
+          ai: null,
+          keyword: {
+            overallScore: 51,
+            dimensions: [
+              { key: "data_sensitivity", label: "Data sensitivity", weight: 0.2, score: 60 },
+            ],
+          },
+          finalScore: 51,
+          overallScore: 51,
+          source: "keyword",
+          tier: "High",
+        }),
+        selectedLevel: "Limited risk",
+        rulesLevel: "Limited risk",
+        assessedLevel: "Limited risk",
+      });
+      expect(screen.getAllByTestId("intake-tier-thresholds")).toHaveLength(1);
+      expect(screen.getByText("20% weight")).toBeInTheDocument();
+      expect(screen.getByText("High (51-75)").closest("[data-active='true']")).not.toBeNull();
+    });
+
+    it("omits tier thresholds when there is no score yet", () => {
+      render({
+        assessment: assessment({ status: "ai_not_configured", ai: null, notRuleChecked: true }),
+        selectedLevel: null,
+        rulesLevel: null,
+        assessedLevel: null,
+      });
+      expect(screen.queryByTestId("intake-tier-thresholds")).toBeNull();
+    });
+  });
 });

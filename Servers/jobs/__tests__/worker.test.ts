@@ -25,11 +25,15 @@ jest.mock("../../services/vendorResearch/worker", () => ({
 jest.mock("../../services/vendorResearch/vrdb/worker", () => ({
   createVrdbWorker: jest.fn(() => mockWorker("vendor-risk-database")),
 }));
+jest.mock("../../services/webhooks/worker", () => ({
+  createWebhookWorker: jest.fn(() => mockWorker("webhooks")),
+}));
 
 import { createAutomationWorker } from "../../services/automations/automationWorker";
 import { createNotificationWorker } from "../../services/slack/slackWorker";
 import { createVrdbWorker } from "../../services/vendorResearch/vrdb/worker";
 import { createVendorResearchWorker } from "../../services/vendorResearch/worker";
+import { createWebhookWorker } from "../../services/webhooks/worker";
 
 const asMock = (fn: unknown) => fn as jest.Mock;
 
@@ -61,6 +65,7 @@ describe("the worker process", () => {
     ["automations", createAutomationWorker],
     ["vendor research", createVendorResearchWorker],
     ["vendor risk database", createVrdbWorker],
+    ["webhook", createWebhookWorker],
   ])("starts the worker of the %s queue, once", (_label, factory) => {
     expect(factory).toHaveBeenCalledTimes(1);
   });
@@ -70,6 +75,7 @@ describe("the worker process", () => {
     ["automations", createAutomationWorker],
     ["vendor research", createVendorResearchWorker],
     ["vendor risk database", createVrdbWorker],
+    ["webhook", createWebhookWorker],
   ])("listens for the errors of the %s worker", (_label, factory) => {
     expect(madeBy(factory).on).toHaveBeenCalledWith("error", expect.any(Function));
   });
@@ -79,13 +85,38 @@ describe("the worker process", () => {
     expect(createVrdbWorker).toHaveBeenCalledWith(1);
   });
 
-  it("closes every worker when it is interrupted, and then stops", async () => {
-    await signalHandlers.SIGINT();
+  it.each(["SIGINT", "SIGTERM"])(
+    "closes every worker once on %s, and then stops",
+    async (signal) => {
+      let finishRequest = () => {};
+      madeBy(createWebhookWorker).close.mockReturnValue(
+        new Promise<void>((resolve) => (finishRequest = resolve)),
+      );
+      const stopped = signalHandlers[signal]();
+      // A second signal does not cut the first one short.
+      const again = [signalHandlers.SIGINT(), signalHandlers.SIGTERM()];
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(exit).not.toHaveBeenCalled();
 
-    expect(madeBy(createNotificationWorker).close).toHaveBeenCalled();
-    expect(madeBy(createAutomationWorker).close).toHaveBeenCalled();
-    expect(madeBy(createVendorResearchWorker).close).toHaveBeenCalled();
-    expect(madeBy(createVrdbWorker).close).toHaveBeenCalled();
-    expect(exit).toHaveBeenCalledWith(0);
+      finishRequest();
+      await Promise.all([stopped, ...again]);
+      for (const factory of [
+        createNotificationWorker,
+        createAutomationWorker,
+        createVendorResearchWorker,
+        createVrdbWorker,
+        createWebhookWorker,
+      ]) {
+        expect(madeBy(factory).close).toHaveBeenCalledTimes(1);
+      }
+      expect(exit.mock.calls).toEqual([[0]]);
+    },
+  );
+
+  it("stops also when a worker cannot be closed", async () => {
+    madeBy(createAutomationWorker).close.mockRejectedValue(new Error("no connection"));
+    await signalHandlers.SIGTERM();
+    expect(madeBy(createWebhookWorker).close).toHaveBeenCalledTimes(1);
+    expect(exit.mock.calls).toEqual([[0]]);
   });
 });

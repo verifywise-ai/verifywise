@@ -45,6 +45,8 @@ type AppLayer = RouteLayer & {
   matchers?: Array<(path: string) => { path: string } | false>;
 };
 
+type RouterStack = { stack: AppLayer[] };
+
 /** Every exported limiter, by name, for reverse lookup from a handler reference. */
 const LIMITER_NAMES = new Map<unknown, string>(
   Object.entries(rateLimiters)
@@ -55,25 +57,34 @@ const LIMITER_NAMES = new Map<unknown, string>(
 const stackOf = (app: Application): AppLayer[] =>
   (app as unknown as { router: { stack: AppLayer[] } }).router.stack;
 
-/** Index of every app-level layer that is a router mounted at `mountPath`. */
-function mountIndexes(app: Application, mountPath: string): number[] {
-  return stackOf(app).flatMap((layer, index) => {
+/** Index of every layer of a stack that is a router mounted at `mountPath`. */
+function routerIndexes(stack: AppLayer[], mountPath: string): number[] {
+  return stack.flatMap((layer, index) => {
     const match = layer.matchers?.[0]?.(mountPath);
     const isRouter = Boolean((layer.handle as { stack?: unknown })?.stack);
     return match && match.path === mountPath && isRouter ? [index] : [];
   });
 }
 
-/** Every route defined under `mountPath`, across all routers mounted there. */
+/** Index of every app-level layer that is a router mounted at `mountPath`. */
+const mountIndexes = (app: Application, mountPath: string): number[] =>
+  routerIndexes(stackOf(app), mountPath);
+
+const routersAt = (stack: AppLayer[], mountPath: string): AppLayer[][] =>
+  routerIndexes(stack, mountPath).map((index) => (stack[index].handle as RouterStack).stack);
+
+/** Every route defined under `mountPath`, across all routers mounted there, or under `nested` in them. */
 function routesUnder(
   app: Application,
   mountPath: string,
+  nested?: string,
 ): Array<{ method: string; path: string; limiters: string[] }> {
   const routes: Array<{ method: string; path: string; limiters: string[] }> = [];
 
-  for (const index of mountIndexes(app, mountPath)) {
-    const router = stackOf(app)[index].handle as { stack: RouteLayer[] };
-    for (const layer of router.stack) {
+  const mounted = routersAt(stackOf(app), mountPath);
+  const routers = nested ? mounted.flatMap((stack) => routersAt(stack, nested)) : mounted;
+  for (const stack of routers) {
+    for (const layer of stack) {
       if (!layer.route) continue;
       const limiters = layer.route.stack
         .map((handler) => LIMITER_NAMES.get(handler.handle))
@@ -93,8 +104,9 @@ function limitersOn(
   mountPath: string,
   method: string,
   routePath: string,
+  nested?: string,
 ): string[] | null {
-  const match = routesUnder(app, mountPath).find(
+  const match = routesUnder(app, mountPath, nested).find(
     (route) => route.method === method && route.path === routePath,
   );
   return match ? match.limiters : null;
@@ -104,7 +116,14 @@ function limitersOn(
  * The routes whose protection is the point of the whole exercise. A route removed
  * from this table is a route nobody is checking, so removals belong in review.
  */
-const PROTECTED_ROUTES = [
+const PROTECTED_ROUTES: Array<{
+  mount: string;
+  /** Where a router inside the mounted one is, as under /api/v1. */
+  nested?: string;
+  method: string;
+  path: string;
+  limiter: string;
+}> = [
   { mount: "/api/users", method: "post", path: "/register", limiter: "authLimiter" },
   { mount: "/api/users", method: "post", path: "/reset-password", limiter: "authLimiter" },
   { mount: "/api/users", method: "patch", path: "/chng-pass/:id", limiter: "authLimiter" },
@@ -176,6 +195,27 @@ const PROTECTED_ROUTES = [
     path: "/domains/:id/verify",
     limiter: "ssoDomainVerifyLimiter",
   },
+  {
+    mount: "/api/v1",
+    nested: "/webhook-endpoints",
+    method: "post",
+    path: "/:id/test",
+    limiter: "webhookTestLimiter",
+  },
+  {
+    mount: "/api/v1",
+    nested: "/webhook-endpoints",
+    method: "post",
+    path: "/:id/deliveries/:deliveryId/resend",
+    limiter: "webhookResendLimiter",
+  },
+  {
+    mount: "/api/v1",
+    nested: "/webhook-endpoints",
+    method: "post",
+    path: "/:id/deliveries/resend-failed",
+    limiter: "webhookResendLimiter",
+  },
 ] as const;
 
 describe("rate limiter wiring", () => {
@@ -188,8 +228,8 @@ describe("rate limiter wiring", () => {
   describe("per-route limiters", () => {
     it.each(PROTECTED_ROUTES)(
       "$method $mount$path is guarded by $limiter",
-      ({ mount, method, path, limiter }) => {
-        const found = limitersOn(app, mount, method, path);
+      ({ mount, nested, method, path, limiter }) => {
+        const found = limitersOn(app, mount, method, path, nested);
 
         // A null here means the route itself moved or was renamed — which is not a
         // pass, because the table then guards nothing.

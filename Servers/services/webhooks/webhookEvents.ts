@@ -55,6 +55,14 @@ export const webhookFieldKey = (
   return Object.keys(labels).find((key) => labels[key] === fieldName) ?? null;
 };
 
+/** What "Send a test" sends. No endpoint picks it, and it is not resent. */
+export const WEBHOOK_TEST_EVENT = "webhook.test";
+/** No other delivery has so few, so a claim finds a test without reading the events. */
+export const WEBHOOK_TEST_ATTEMPTS = 1;
+
+/** Older events are deleted with their deliveries, and until then not sent again. */
+export const WEBHOOK_KEEP_DAYS = 30;
+
 // Crockford base32, as ULIDs use it: no I, L, O or U.
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 

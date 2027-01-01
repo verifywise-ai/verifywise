@@ -40,6 +40,7 @@ jest.mock("../../services/intakeLLM.service", () => ({
   generateSuggestedQuestions: jest.fn(),
   generateFieldGuidance: jest.fn(),
 }));
+jest.mock("../../utils/llmKey.utils", () => ({ llmKeyExistsQuery: jest.fn() }));
 jest.mock("../../utils/aiTrustCentre.utils", () => ({ getCompanyLogoQuery: jest.fn() }));
 jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,
@@ -74,6 +75,7 @@ jest.mock("../../utils/customField.utils", () => ({
 /* eslint-disable @typescript-eslint/no-require-imports */
 const ctrl = require("../intakeForm.ctrl") as typeof import("../intakeForm.ctrl");
 const intake = require("../../utils/intakeForm.utils");
+const { llmKeyExistsQuery } = require("../../utils/llmKey.utils");
 const runs = require("../../utils/euAiActClassification.utils");
 const data = require("../../utils/intakeSubmissionData.utils");
 const { enqueueIntakeAssessment } = require("../../services/intakeScoring/enqueue");
@@ -683,6 +685,24 @@ describe("getSubmissionPreview custom fields (#5262)", () => {
     expect(require("../../utils/logger/fileLogger").default.warn).toHaveBeenCalledWith(
       expect.stringContaining("db down"),
     );
+  });
+
+  it.each([
+    ["has a key", 3, true, true],
+    ["has a key that no longer exists", 3, false, false],
+    ["has no key", null, true, false],
+  ])("says whether drafting uses AI when the form %s", async (_label, llmKeyId, exists, flag) => {
+    const stored = await intake.getIntakeFormByIdQuery();
+    intake.getIntakeFormByIdQuery.mockResolvedValue({ ...stored, llmKeyId });
+    llmKeyExistsQuery.mockResolvedValue(exists);
+    const r = await call(ctrl.getSubmissionPreviewV1, req());
+    expect(r.body.data.rejectionDraftUsesAi).toBe(flag);
+    expect(JSON.stringify(r.body)).not.toContain("llmKeyId");
+  });
+
+  it("keeps the AI draft flag out of the legacy preview", async () => {
+    const r = await call(ctrl.getSubmissionPreview, req());
+    expect(r.body.data).not.toHaveProperty("rejectionDraftUsesAi");
   });
 
   it("is empty, with no definitions read, for a form without custom mappings", async () => {
