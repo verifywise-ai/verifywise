@@ -19,30 +19,8 @@ import { modulesForPath } from "../routeModules";
 
 const SETTINGS = join(__dirname, "..", "..", "presentation", "pages", "SettingsPage");
 const TAB = join(SETTINGS, "Webhooks");
+const SERVER = join(__dirname, "..", "..", "..", "..", "Servers");
 const PLACEHOLDERS = /\{\w+\}/g;
-
-/** Texts of the server, which has no Spanish and sends English then. */
-const SERVER_TEXTS = [
-  "The request is not valid.",
-  "Enter a name of up to 255 characters.",
-  "Enter an address that starts with https://",
-  "This address can't be used.",
-  "Choose at least one event.",
-  "This header name can't be used.",
-  "This header value can't be used.",
-  "Enter the header value again, because the address changed.",
-  "You can add up to 10 webhooks.",
-  "Webhook not found.",
-  "Choose a number of days from 1 to 30.",
-  "Delivery not found.",
-  "This delivery is still waiting to be sent.",
-  "Turn the webhook on first.",
-  "Send a new test instead.",
-  "This delivery can't be sent again.",
-  "This delivery is older than 30 days and can't be sent again.",
-  "Too many tests. Try again in a minute.",
-  "Too many resends. Try again in a minute.",
-];
 
 const LABELS = [
   EVENT_TYPE_LABELS,
@@ -61,6 +39,80 @@ const literalsIn = (node: ts.Node, found: string[] = []): string[] => {
   });
   return found;
 };
+
+const parse = (path: string) =>
+  ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+
+const nodesIn = <T extends ts.Node>(root: ts.Node, is: (node: ts.Node) => node is T): T[] => {
+  const found: T[] = [];
+  const visit = (node: ts.Node) => {
+    if (is(node)) found.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(root);
+  return found;
+};
+
+const ROUTE = parse(join(SERVER, "routes", "v1", "webhookEndpoints.route.ts"));
+const LIMITS = parse(join(SERVER, "middleware", "rateLimit.middleware.ts"));
+
+/** What the routes import from a middleware file: file name -> imported names. */
+const routeMiddleware = new Map(
+  nodesIn(ROUTE, ts.isImportDeclaration).flatMap((declaration) => {
+    const from = /\/middleware\/(.+)$/.exec((declaration.moduleSpecifier as ts.StringLiteral).text);
+    const names = nodesIn(declaration, ts.isImportSpecifier).map(({ name }) => name.text);
+    return from ? [[from[1], names] as const] : [];
+  }),
+);
+
+/** The server's refusals of these routes. A 500 is left out: the screen has its own text for it. */
+const errorTexts = (): string[] => {
+  const errors = parse(join(SERVER, "services", "webhooks", "webhookApiError.ts"));
+  return nodesIn(errors, ts.isArrayLiteralExpression).map(
+    ({ elements }) => (elements[1] as ts.StringLiteral).text,
+  );
+};
+
+/** The texts that a middleware sends through req.t, except with a 500. */
+const middlewareTexts = (file: string): string[] =>
+  nodesIn(parse(join(SERVER, "middleware", `${file}.ts`)), ts.isCallExpression)
+    .filter(({ expression }) => /^STATUS_CODE\[(?!500\])\d+\]$/.test(expression.getText()))
+    .flatMap((envelope) => nodesIn(envelope, ts.isCallExpression))
+    .filter(({ expression }) => expression.getText() === "req.t!")
+    .flatMap((call) => literalsIn(call));
+
+/** A variable of the limiter file, or a setting in its configuration. */
+const limitValue = (name: string): ts.Expression => {
+  const values = [
+    ...nodesIn(LIMITS, ts.isVariableDeclaration),
+    ...nodesIn(LIMITS, ts.isPropertyAssignment),
+  ];
+  const value = values.find((node) => node.name.getText() === name)?.initializer;
+  if (!value) throw new Error(`${name} is not in rateLimit.middleware.ts`);
+  return value;
+};
+
+/** The text of a limiter's 429. */
+const limiterText = (limiter: string): string => {
+  const config = /RATE_LIMIT_CONFIGS\.(\w+)/.exec(limitValue(limiter).getText());
+  if (!config) throw new Error(`${limiter} has no configuration`);
+  const message = nodesIn(limitValue(config[1]), ts.isPropertyAssignment).find(
+    (setting) => setting.name.getText() === "message",
+  )!.initializer;
+  const text = ts.isIdentifier(message) ? limitValue(message.text) : message;
+  return (text as ts.StringLiteral).text;
+};
+
+/**
+ * Every text the server can answer these routes with, read from its code. It has no Spanish and
+ * sends English then, and its general limits are English in every language.
+ */
+const SERVER_TEXTS = [
+  ...errorTexts(),
+  ...["auth.middleware", "accessControl.middleware", "csrf.middleware"].flatMap(middlewareTexts),
+  ...["generalApiLimiter", ...(routeMiddleware.get("rateLimit.middleware") ?? [])].map(limiterText),
+  (limitValue("RATE_LIMIT_UNAVAILABLE_MESSAGE") as ts.StringLiteral).text,
+];
 
 /** Every literal inside a call of t(). */
 const stringsInCode = (): string[] => {
@@ -106,12 +158,46 @@ describe("the webhooks tab's strings", () => {
     ...constant("WebhookFormModal.tsx", "UNKNOWN_ERROR ="),
     ...constant("WebhookFormModal.tsx", '"credentials":'),
     ...constant("WebhookFormModal.tsx", '"blocked-address":'),
+    ...constant("WebhookFormModal.tsx", '"invalid-url":'),
+    ...constant("WebhookFormModal.tsx", "HEADER_NAME_ADVICE ="),
     // The sidebar of the settings page, which the DOM translator translates.
     "Webhooks",
     "Tell another system when a record changes",
   ]);
 
+  it("include every text of the server", () => {
+    // A new middleware on these routes: does it send a text of its own?
+    expect([...routeMiddleware.keys()].sort()).toEqual([
+      "accessControl.middleware",
+      "auth.middleware",
+      "noStore.middleware",
+      "rateLimit.middleware",
+    ]);
+    expect(SERVER_TEXTS).toEqual(
+      expect.arrayContaining([
+        "This address can't be used.",
+        "This delivery is older than 30 days and can't be sent again.",
+        "Access denied",
+        "Authentication required",
+        "Token not found",
+        "Invalid token",
+        "CSRF token missing or invalid",
+        "Too many tests. Try again in a minute.",
+        "Too many resends. Try again in a minute.",
+        "Too many requests from this IP, please slow down and retry",
+        "Rate limiting is temporarily unavailable, please retry shortly",
+      ]),
+    );
+    expect(SERVER_TEXTS).not.toContain("Internal server error");
+  });
+
   it("are found in the code", () => {
+    expect(keys).toContain(
+      "Enter a full address of up to 2048 characters, such as https://example.com/webhooks.",
+    );
+    expect(keys).toContain(
+      "Use up to 100 letters, numbers or hyphens, and not a reserved name such as Host, Content-Type or Webhook-Id.",
+    );
     expect(keys).toContain("Add webhook");
     expect(keys).toContain("The webhooks could not be loaded.");
     expect(keys).toContain("the receiver answered with status {code}");

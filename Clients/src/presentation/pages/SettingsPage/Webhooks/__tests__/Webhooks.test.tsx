@@ -167,8 +167,11 @@ describe("the webhooks tab", () => {
       expect(await screen.findByTestId("webhook-row-7")).toBeInTheDocument();
     });
 
-    it("says that it could not load when the server gives no reason", async () => {
-      api.list.mockRejectedValue(new Error("Network Error"));
+    it.each([
+      ["when the server gives no reason", new Error("Network Error")],
+      ["for a 500", new CustomException("x", 500, { error: "Internal server error" })],
+    ])("says in its own words that it could not load %s", async (_when, error) => {
+      api.list.mockRejectedValue(error);
       renderTab();
       expect(await screen.findByText("The webhooks could not be loaded.")).toBeInTheDocument();
     });
@@ -211,6 +214,11 @@ describe("the webhooks tab", () => {
       try {
         await add();
         expect(screen.getAllByRole("dialog")).toHaveLength(1);
+        expect(
+          screen.getByText(
+            "It is shown only once. If you lose it, you can replace it on the webhook's page.",
+          ),
+        ).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "Copy secret" }));
         expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
         expect(writeText).toHaveBeenCalledExactlyOnceWith(SECRET);

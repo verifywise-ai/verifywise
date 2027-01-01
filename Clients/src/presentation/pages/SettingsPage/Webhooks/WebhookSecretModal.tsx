@@ -30,7 +30,9 @@ export default function WebhookSecretModal({ secret, onClose }: Props) {
       isOpen
       onClose={onClose}
       title={t("Copy the signing secret")}
-      description={t("It is shown only once.")}
+      description={t(
+        "It is shown only once. If you lose it, you can replace it on the webhook's page.",
+      )}
       onSubmit={copy}
       submitButtonText={copyState === "copied" ? t("Copied") : t("Copy secret")}
       cancelButtonText={t("Done")}

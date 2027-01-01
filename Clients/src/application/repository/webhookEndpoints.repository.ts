@@ -204,10 +204,18 @@ export interface WebhookRequestError {
 
 /** What a failed webhook request says. */
 export function readWebhookError(error: unknown): WebhookRequestError {
-  const data = (error as { response?: { data?: { reason?: unknown } } } | null)?.response?.data;
+  const { status, response } = (error ?? {}) as {
+    status?: unknown;
+    response?: { data?: { reason?: unknown; message?: unknown } };
+  };
+  const data = response?.data;
+  // The sign-in check answers with a message that has no code.
+  const text =
+    getApiErrorReason(error) ?? (typeof data?.message === "string" ? data.message : null);
   return {
     code: getApiErrorCode(error),
     reason: typeof data?.reason === "string" ? data.reason : null,
-    message: getApiErrorReason(error),
+    // A 500 only says "Internal server error": the screen names what failed instead.
+    message: status === 500 ? null : text,
   };
 }

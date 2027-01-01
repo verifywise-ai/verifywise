@@ -118,8 +118,10 @@ describe("readWebhookError", () => {
   it.each([
     [403, { message: "Forbidden", data: "You can't manage webhooks" }, "You can't manage webhooks"],
     [429, { message: "Too Many Requests", data: "Wait a minute" }, "Wait a minute"],
+    [401, { message: "Unauthorized", data: { message: "Token expired" } }, "Token expired"],
+    // Nothing the user can use: the screen says what failed.
+    [500, { message: "Internal Server Error", error: "Internal server error" }, null],
     // The server puts the text of a 5xx in `error`.
-    [500, { message: "Internal Server Error", error: "Try later" }, "Try later"],
     [503, { message: "Service Unavailable", error: "Not now" }, "Not now"],
     [502, "<html>Bad gateway</html>", null],
     [undefined, undefined, null],

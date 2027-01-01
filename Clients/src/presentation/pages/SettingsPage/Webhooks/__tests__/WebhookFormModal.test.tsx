@@ -17,6 +17,10 @@ import WebhookFormModal from "../WebhookFormModal";
 
 const NEEDS_VALUE = "Enter the header value again, because the address changed.";
 const STORED = "A value is stored. Leave empty to keep it.";
+const ONLY_SPACES = "Enter a header value that is not only spaces.";
+const TO_REMOVE = "To remove the header, leave its name empty.";
+const HEADER_NAME_ADVICE =
+  "Use up to 100 letters, numbers or hyphens, and not a reserved name such as Host, Content-Type or Webhook-Id.";
 const withHeader = (overrides: Partial<WebhookEndpoint> = {}) =>
   webhook({ header_name: "Authorization", has_header_value: true, ...overrides });
 
@@ -201,6 +205,20 @@ describe("the webhook form", () => {
       expect(api.create).not.toHaveBeenCalled();
     });
 
+    it.each(["X-Key", ""])(
+      "does not take a header value of only spaces, with the name '%s'",
+      async (headerName) => {
+        await open();
+        fillIn();
+        openAdvanced();
+        type("Header name", headerName);
+        type("Header value", "   ");
+        add();
+        expect(screen.getByLabelText("Header value")).toHaveAccessibleDescription(ONLY_SPACES);
+        expect(api.create).not.toHaveBeenCalled();
+      },
+    );
+
     it("can't be closed or sent twice while it is saving", async () => {
       api.create.mockReturnValue(new Promise(() => {}));
       await open();
@@ -219,19 +237,22 @@ describe("the webhook form", () => {
     it.each([
       ["invalid_name", "Enter a name of up to 255 characters.", "Name"],
       ["not_https", "Enter an address that starts with https://", "Address"],
-      ["header_name_refused", "This header name can't be used.", "Header name"],
+      [
+        "header_name_refused",
+        "This header name can't be used.",
+        "Header name",
+        `This header name can't be used. ${HEADER_NAME_ADVICE}`,
+      ],
       ["header_value_refused", "This header value can't be used.", "Header value"],
       ["header_value_needed", NEEDS_VALUE, "Header value"],
-    ])("%s is shown at its field", async (code, message, label) => {
+    ])("%s is shown at its field", async (code, message, label, text = message) => {
       api.create.mockRejectedValue(refusal(code, message));
       await open();
       fillIn();
       add();
-      await screen.findByText(message);
+      await screen.findByText(text);
       expect(screen.getByLabelText(label).getAttribute("aria-invalid")).toBe("true");
-      expect(screen.getByLabelText(label)).toHaveAccessibleDescription(
-        expect.stringContaining(message),
-      );
+      expect(screen.getByLabelText(label)).toHaveAccessibleDescription(text);
       expect(screen.getByLabelText("Name")).toHaveValue(" Catalogue ");
       expect(onClose).not.toHaveBeenCalled();
     });
@@ -256,7 +277,10 @@ describe("the webhook form", () => {
         "blocked-address",
         "This address can't be used. Enter the address of another system, not localhost or a protected internal address.",
       ],
-      ["invalid-url", "This address can't be used."],
+      [
+        "invalid-url",
+        "This address can't be used. Enter a full address of up to 2048 characters, such as https://example.com/webhooks.",
+      ],
       ["something-new", "This address can't be used."],
     ])("address_refused for %s says what to change", async (reason, text) => {
       api.create.mockRejectedValue(
@@ -280,7 +304,10 @@ describe("the webhook form", () => {
         new CustomException("x", 403, { data: "You can't manage webhooks" }),
         "You can't manage webhooks",
       ],
-      [new CustomException("x", 500, { error: "Internal server error" }), "Internal server error"],
+      [
+        new CustomException("x", 500, { error: "Internal server error" }),
+        "Something went wrong, please try again",
+      ],
       [new Error("Network Error"), "Something went wrong, please try again"],
     ])("without a field is shown as a message, and what was typed stays", async (error, text) => {
       api.create.mockRejectedValueOnce(error);
@@ -333,6 +360,59 @@ describe("the webhook form", () => {
       expect(api.update).not.toHaveBeenCalled();
     });
 
+    it.each([
+      [
+        "at its field",
+        refusal("invalid_name", "Enter a name of up to 255 characters."),
+        "Enter a name of up to 255 characters.",
+      ],
+      [
+        "as a message",
+        new CustomException("x", 500, { error: "Internal server error" }),
+        "Something went wrong, please try again",
+      ],
+    ])(
+      "stays open with what was typed when it fails, and says so %s",
+      async (_where, error, text) => {
+        let fail = (_reason: unknown) => {};
+        api.update.mockReturnValueOnce(
+          new Promise((_resolve, reject) => {
+            fail = reject;
+          }),
+        );
+        await open(webhook());
+        type("Name", "Other");
+        fireEvent.click(box("Use case created"));
+        save();
+        await waitFor(() => expect(api.update).toHaveBeenCalledOnce());
+        expect(onClose).not.toHaveBeenCalled();
+
+        fail(error);
+        expect(await screen.findByText(text)).toBeInTheDocument();
+        expect(onClose).not.toHaveBeenCalled();
+        expect(onCreated).not.toHaveBeenCalled();
+        expect(screen.getByLabelText("Name")).toHaveValue("Other");
+        expect(box("Use case created")).toBeChecked();
+
+        save();
+        await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+      },
+    );
+
+    it("checks the address only when it changed", async () => {
+      await open(webhook({ url: "http://127.0.0.1:4000/hooks" }));
+      type("Name", "Other");
+      save();
+      await waitFor(() => expect(api.update).toHaveBeenCalledWith(7, { name: "Other" }));
+
+      type("Address", "http://127.0.0.1:4001/hooks");
+      save();
+      expect(screen.getByLabelText("Address")).toHaveAccessibleDescription(
+        "Enter an address that starts with https://",
+      );
+      expect(api.update).toHaveBeenCalledOnce();
+    });
+
     it("can change the name while the events can't be loaded", async () => {
       api.types.mockRejectedValue(new Error("Network Error"));
       renderWithProviders(<WebhookFormModal webhook={webhook()} onClose={onClose} />);
@@ -360,6 +440,25 @@ describe("the webhook form", () => {
       expect(screen.getByLabelText("Header name")).toHaveValue("Authorization");
       expect(screen.getByLabelText("Header value")).toHaveValue("");
       expect(screen.getByLabelText("Header value")).toHaveAccessibleDescription(STORED);
+    });
+
+    it("says how to remove it, which a form without one does not", async () => {
+      const { unmount } = await open(withHeader());
+      expect(screen.getByLabelText("Header name")).toHaveAccessibleDescription(TO_REMOVE);
+      unmount();
+      await open(webhook());
+      openAdvanced();
+      expect(screen.getByLabelText("Header name")).toBeInTheDocument();
+      expect(screen.queryByText(TO_REMOVE)).not.toBeInTheDocument();
+    });
+
+    it("does not get a value of only spaces", async () => {
+      await open(withHeader());
+      type("Header value", "  ");
+      save();
+      expect(screen.getByLabelText("Header value")).toHaveAccessibleDescription(ONLY_SPACES);
+      expect(api.update).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
     });
 
     it("needs its value again for another address, and says so before saving", async () => {

@@ -41,6 +41,17 @@ const ADDRESS_ADVICE: Record<string, string> = {
   "credentials": "Remove the user name and password from the address.",
   "blocked-address":
     "Enter the address of another system, not localhost or a protected internal address.",
+  "invalid-url":
+    "Enter a full address of up to 2048 characters, such as https://example.com/webhooks.",
+};
+
+/** True for each rule of the server, which doesn't say which one a name broke. */
+const HEADER_NAME_ADVICE =
+  "Use up to 100 letters, numbers or hyphens, and not a reserved name such as Host, Content-Type or Webhook-Id.";
+
+const adviceFor = (code: string | null, reason: string | null): string | undefined => {
+  if (code === "header_name_refused") return HEADER_NAME_ADVICE;
+  return code === "address_refused" && reason ? ADDRESS_ADVICE[reason] : undefined;
 };
 
 /** In the order of the form: the first one with an error gets the focus. */
@@ -116,9 +127,13 @@ export default function WebhookFormModal({ webhook, onClose, onCreated }: Props)
     const found: Errors = {};
     const nameLength = [...name.trim()].length;
     if (nameLength === 0 || nameLength > MAX_NAME_LENGTH) found.name = t(NAME_MESSAGE);
-    if (!/^https:\/\//i.test(url.trim())) found.url = t(NOT_HTTPS_MESSAGE);
+    // The server checks a stored address only when it changes, too.
+    if (isNewAddress(url) && !/^https:\/\//i.test(url.trim())) found.url = t(NOT_HTTPS_MESSAGE);
     if (selected.size === 0) found.events = t(NO_EVENTS_MESSAGE);
-    if (headerName.trim() === "") {
+    if (headerValue !== "" && headerValue.trim() === "") {
+      // The field shows dots, so that nobody sees that there is no value.
+      found.headerValue = t("Enter a header value that is not only spaces.");
+    } else if (headerName.trim() === "") {
       if (headerValue.trim() !== "") found.headerName = t("Enter a header name.");
     } else if (isValueNeeded) {
       found.headerValue = t(VALUE_NEEDED_MESSAGE);
@@ -131,7 +146,7 @@ export default function WebhookFormModal({ webhook, onClose, onCreated }: Props)
   const showRefusal = (error: unknown) => {
     const { code, reason, message } = readWebhookError(error);
     const text = t(message ?? UNKNOWN_ERROR);
-    const advice = code === "address_refused" && reason ? ADDRESS_ADVICE[reason] : undefined;
+    const advice = adviceFor(code, reason);
     const field = (code && FIELD_OF_ERROR_CODE[code]) || "form";
     showErrors({ [field]: advice ? `${text} ${t(advice)}` : text });
   };
@@ -283,6 +298,11 @@ export default function WebhookFormModal({ webhook, onClose, onCreated }: Props)
                   clearErrors("headerName", "headerValue");
                 }}
                 error={errors.headerName}
+                helperText={
+                  stored?.header_name && !errors.headerName
+                    ? t("To remove the header, leave its name empty.")
+                    : undefined
+                }
                 autoComplete="off"
                 spellCheck={false}
               />

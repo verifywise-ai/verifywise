@@ -1,8 +1,9 @@
 // Strings of the webhooks tab of the settings for de, fr and es. English is the key.
 // The /settings route loads this module (routeModules.ts).
 //
-// Each language ends with the texts of the server's webhook errors: the server has no Spanish,
-// and the form shows some of them before it sends anything.
+// Each language ends with the texts that the server can answer the webhook routes with: it has no
+// Spanish, its general limits are only in English, and the form shows some of them before it
+// sends anything.
 
 export const de: Record<string, string> = {
   "Webhooks": "Webhooks",
@@ -62,8 +63,17 @@ export const de: Record<string, string> = {
     "Entfernen Sie Benutzernamen und Passwort aus der Adresse.",
   "Enter the address of another system, not localhost or a protected internal address.":
     "Geben Sie die Adresse eines anderen Systems ein, nicht localhost oder eine geschützte interne Adresse.",
+  "Enter a header value that is not only spaces.":
+    "Geben Sie einen Header-Wert ein, der nicht nur aus Leerzeichen besteht.",
+  "To remove the header, leave its name empty.":
+    "Um den Header zu entfernen, lassen Sie seinen Namen leer.",
+  "Enter a full address of up to 2048 characters, such as https://example.com/webhooks.":
+    "Geben Sie eine vollständige Adresse mit bis zu 2048 Zeichen ein, zum Beispiel https://example.com/webhooks.",
+  "Use up to 100 letters, numbers or hyphens, and not a reserved name such as Host, Content-Type or Webhook-Id.":
+    "Verwenden Sie bis zu 100 Buchstaben, Ziffern oder Bindestriche und keinen reservierten Namen wie Host, Content-Type oder Webhook-Id.",
   "Copy the signing secret": "Signaturgeheimnis kopieren",
-  "It is shown only once.": "Es wird nur einmal angezeigt.",
+  "It is shown only once. If you lose it, you can replace it on the webhook's page.":
+    "Es wird nur einmal angezeigt. Wenn Sie es verlieren, können Sie es auf der Seite des Webhooks ersetzen.",
   "Enter it in the system that receives the requests, so that it can check that they come from VerifyWise.":
     "Geben Sie es in dem System ein, das die Anfragen empfängt, damit es prüfen kann, dass sie von VerifyWise stammen.",
   "Signing secret": "Signaturgeheimnis",
@@ -134,6 +144,20 @@ export const de: Record<string, string> = {
     "Zu viele Tests. Versuchen Sie es in einer Minute erneut.",
   "Too many resends. Try again in a minute.":
     "Zu viele erneute Sendungen. Versuchen Sie es in einer Minute erneut.",
+  "Access denied": "Zugriff verweigert",
+  "Authentication required": "Authentifizierung erforderlich",
+  "Token not found": "Token nicht gefunden",
+  "Unauthorized **": "Nicht autorisiert **",
+  "Token expired": "Token abgelaufen",
+  "Invalid token": "Ungültiges Token",
+  "API token is invalid or has been revoked": "Das API-Token ist ungültig oder wurde widerrufen",
+  "Not allowed to access": "Zugriff nicht erlaubt",
+  "User does not belong to this organization": "Benutzer gehört nicht zu dieser Organisation",
+  "CSRF token missing or invalid": "CSRF-Token fehlt oder ist ungültig",
+  "Too many requests from this IP, please slow down and retry":
+    "Zu viele Anfragen von dieser IP-Adresse. Bitte warten Sie kurz und versuchen Sie es erneut.",
+  "Rate limiting is temporarily unavailable, please retry shortly":
+    "Die Begrenzung der Anfragen ist vorübergehend nicht verfügbar. Bitte versuchen Sie es in Kürze erneut.",
 };
 
 export const fr: Record<string, string> = {
@@ -194,8 +218,16 @@ export const fr: Record<string, string> = {
     "Retirez le nom d'utilisateur et le mot de passe de l'adresse.",
   "Enter the address of another system, not localhost or a protected internal address.":
     "Saisissez l'adresse d'un autre système, pas localhost ni une adresse interne protégée.",
+  "Enter a header value that is not only spaces.":
+    "Saisissez une valeur d'en-tête qui ne contient pas que des espaces.",
+  "To remove the header, leave its name empty.": "Pour supprimer l'en-tête, laissez son nom vide.",
+  "Enter a full address of up to 2048 characters, such as https://example.com/webhooks.":
+    "Saisissez une adresse complète de 2048 caractères au maximum, par exemple https://example.com/webhooks.",
+  "Use up to 100 letters, numbers or hyphens, and not a reserved name such as Host, Content-Type or Webhook-Id.":
+    "Utilisez au maximum 100 lettres, chiffres ou traits d'union, et pas un nom réservé comme Host, Content-Type ou Webhook-Id.",
   "Copy the signing secret": "Copiez le secret de signature",
-  "It is shown only once.": "Il n'est affiché qu'une seule fois.",
+  "It is shown only once. If you lose it, you can replace it on the webhook's page.":
+    "Il n'est affiché qu'une seule fois. Si vous le perdez, vous pouvez le remplacer sur la page du webhook.",
   "Enter it in the system that receives the requests, so that it can check that they come from VerifyWise.":
     "Saisissez-le dans le système qui reçoit les requêtes, pour qu'il puisse vérifier qu'elles viennent de VerifyWise.",
   "Signing secret": "Secret de signature",
@@ -263,6 +295,21 @@ export const fr: Record<string, string> = {
     "Cet envoi date de plus de 30 jours et ne peut pas être renvoyé.",
   "Too many tests. Try again in a minute.": "Trop de tests. Réessayez dans une minute.",
   "Too many resends. Try again in a minute.": "Trop de renvois. Réessayez dans une minute.",
+  "Access denied": "Accès refusé",
+  "Authentication required": "Authentification requise",
+  "Token not found": "Jeton introuvable",
+  "Unauthorized **": "Non autorisé **",
+  "Token expired": "Jeton expiré",
+  "Invalid token": "Jeton invalide",
+  "API token is invalid or has been revoked": "Le jeton API est invalide ou a été révoqué",
+  "Not allowed to access": "Accès non autorisé",
+  "User does not belong to this organization":
+    "L'utilisateur n'appartient pas à cette organisation",
+  "CSRF token missing or invalid": "Jeton CSRF manquant ou invalide",
+  "Too many requests from this IP, please slow down and retry":
+    "Trop de requêtes depuis cette adresse IP. Patientez un instant, puis réessayez.",
+  "Rate limiting is temporarily unavailable, please retry shortly":
+    "La limitation des requêtes est temporairement indisponible. Réessayez dans quelques instants.",
 };
 
 export const es: Record<string, string> = {
@@ -321,8 +368,16 @@ export const es: Record<string, string> = {
     "Quite el nombre de usuario y la contraseña de la dirección.",
   "Enter the address of another system, not localhost or a protected internal address.":
     "Introduzca la dirección de otro sistema, no localhost ni una dirección interna protegida.",
+  "Enter a header value that is not only spaces.":
+    "Introduzca un valor de encabezado que no contenga solo espacios.",
+  "To remove the header, leave its name empty.": "Para quitar el encabezado, deje su nombre vacío.",
+  "Enter a full address of up to 2048 characters, such as https://example.com/webhooks.":
+    "Introduzca una dirección completa de hasta 2048 caracteres, por ejemplo https://example.com/webhooks.",
+  "Use up to 100 letters, numbers or hyphens, and not a reserved name such as Host, Content-Type or Webhook-Id.":
+    "Use hasta 100 letras, números o guiones, y no un nombre reservado como Host, Content-Type o Webhook-Id.",
   "Copy the signing secret": "Copie el secreto de firma",
-  "It is shown only once.": "Solo se muestra una vez.",
+  "It is shown only once. If you lose it, you can replace it on the webhook's page.":
+    "Solo se muestra una vez. Si lo pierde, puede reemplazarlo en la página del webhook.",
   "Enter it in the system that receives the requests, so that it can check that they come from VerifyWise.":
     "Introdúzcalo en el sistema que recibe las solicitudes, para que pueda comprobar que provienen de VerifyWise.",
   "Signing secret": "Secreto de firma",
@@ -391,4 +446,18 @@ export const es: Record<string, string> = {
   "Too many tests. Try again in a minute.": "Demasiadas pruebas. Inténtelo de nuevo en un minuto.",
   "Too many resends. Try again in a minute.":
     "Demasiados reenvíos. Inténtelo de nuevo en un minuto.",
+  "Access denied": "Acceso denegado",
+  "Authentication required": "Autenticación requerida",
+  "Token not found": "Token no encontrado",
+  "Unauthorized **": "No autorizado **",
+  "Token expired": "El token ha caducado",
+  "Invalid token": "Token no válido",
+  "API token is invalid or has been revoked": "El token de API no es válido o ha sido revocado",
+  "Not allowed to access": "Acceso no permitido",
+  "User does not belong to this organization": "El usuario no pertenece a esta organización",
+  "CSRF token missing or invalid": "Falta el token CSRF o no es válido",
+  "Too many requests from this IP, please slow down and retry":
+    "Demasiadas solicitudes desde esta dirección IP. Espere un momento e inténtelo de nuevo.",
+  "Rate limiting is temporarily unavailable, please retry shortly":
+    "La limitación de solicitudes no está disponible temporalmente. Inténtelo de nuevo en breve.",
 };
