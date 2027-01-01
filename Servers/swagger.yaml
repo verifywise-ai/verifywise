@@ -25307,15 +25307,16 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - rejectionReason
-                - suggestedFix
               properties:
                 rejectionReason:
                   type: string
+                  description: 'Required, here or as reason.'
+                reason:
+                  type: string
+                  description: 'Same as rejectionReason, which wins when both are sent.'
                 suggestedFix:
                   type: string
-                  description: 'What the submitter should change before resubmitting. Sent to the submitter.'
+                  description: 'Optional. What the submitter should change before resubmitting; sent to the submitter. Stored as null when missing or blank.'
       responses:
         '201':
           description: 'Created successfully'
@@ -29414,6 +29415,44 @@ paths:
       tags:
         - 'v1: Intake submissions'
       operationId: approveSubmissionV1
+      security:
+        -
+          bearerAuth: []
+  '/v1/intake-submissions/{id}/rejection-proposal':
+    post:
+      summary: 'Get Rejection Proposal'
+      description: 'Drafts a rejection reason and a suggested fix for a pending submission and stores nothing. The form''s AI model is called only when useAi is true and the form has an LLM key; it then receives the answers, the risk results and the titles and summaries of up to 50 approved or published policies. Otherwise the draft comes from the risk score and EU AI Act classification. The response data is { reason, suggestedFix, source }, where source is ai or fallback.'
+      parameters:
+        -
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                useAi:
+                  type: boolean
+                  description: 'Allow the draft to use the form''s AI model. Default false.'
+      responses:
+        '200':
+          description: Success
+        '400':
+          description: 'Invalid submission ID, or a submission that is not pending'
+        '403':
+          description: 'Forbidden - routing is on and the caller may not decide this lane'
+        '404':
+          description: 'Submission not found'
+        '500':
+          description: 'Internal server error'
+      tags:
+        - 'v1: Intake submissions'
+      operationId: getRejectionProposal
       security:
         -
           bearerAuth: []
@@ -34154,44 +34193,6 @@ paths:
       tags:
         - 'v1: V1/Ai Gateway/Raw Prompts'
       operationId: readRawPrompt
-      security:
-        -
-          bearerAuth: []
-  '/intake/submissions/{id}/rejection-proposal':
-    post:
-      summary: 'Get Rejection Proposal'
-      description: 'Drafts a rejection reason and a suggested fix for a pending submission and stores nothing. The form''s AI model is called only when useAi is true and the form has an LLM key; it then receives the answers, the risk results and the titles and summaries of up to 50 approved or published policies. Otherwise the draft comes from the risk score and EU AI Act classification. The response data is { reason, suggestedFix, source }, where source is ai or fallback.'
-      parameters:
-        -
-          name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                useAi:
-                  type: boolean
-                  description: 'Allow the draft to use the form''s AI model. Default false.'
-      responses:
-        '200':
-          description: Success
-        '400':
-          description: 'Invalid submission ID, or a submission that is not pending'
-        '403':
-          description: 'Forbidden - routing is on and the caller may not decide this lane'
-        '404':
-          description: 'Submission not found'
-        '500':
-          description: 'Internal server error'
-      tags:
-        - 'Intake Forms'
-      operationId: getRejectionProposal
       security:
         -
           bearerAuth: []

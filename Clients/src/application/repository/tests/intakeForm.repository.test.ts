@@ -753,7 +753,7 @@ describe("Test Intake Form Repository", () => {
       await getRejectionProposal(10, useAi);
 
       expect(apiServices.post).toHaveBeenCalledWith(
-        `${BASE_URL}/submissions/10/rejection-proposal`,
+        "/v1/intake-submissions/10/rejection-proposal",
         { useAi },
         { signal: undefined },
       );

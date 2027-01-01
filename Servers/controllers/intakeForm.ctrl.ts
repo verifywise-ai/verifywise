@@ -3092,16 +3092,13 @@ export async function rejectSubmission(req: Request, res: Response) {
     const rawReason = req.body.rejectionReason ?? req.body.reason;
     const rejectionReason = typeof rawReason === "string" ? rawReason.trim() : "";
     const rawSuggestedFix = req.body.suggestedFix;
-    const suggestedFix = typeof rawSuggestedFix === "string" ? rawSuggestedFix.trim() : "";
+    // Optional: callers that send only a reason keep working.
+    const suggestedFix =
+      (typeof rawSuggestedFix === "string" ? rawSuggestedFix.trim() : "") || null;
 
     if (!rejectionReason) {
       await transaction.rollback();
       return res.status(400).json(STATUS_CODE[400](req.t!("Rejection reason is required")));
-    }
-
-    if (!suggestedFix) {
-      await transaction.rollback();
-      return res.status(400).json(STATUS_CODE[400](req.t!("Suggested fix is required")));
     }
 
     const submission = await getSubmissionByIdQuery(

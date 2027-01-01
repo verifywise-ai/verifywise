@@ -307,19 +307,16 @@ export class IntakeSubmissionModel
   /**
    * Reject the submission
    */
-  async reject(reviewedBy: number, reason: string, suggestedFix: string): Promise<void> {
+  async reject(reviewedBy: number, reason: string, suggestedFix?: string | null): Promise<void> {
     if (!reason?.trim()) {
       throw new ValidationException("Rejection reason is required", "rejectionReason", reason);
-    }
-    if (!suggestedFix?.trim()) {
-      throw new ValidationException("Suggested fix is required", "suggestedFix", suggestedFix);
     }
 
     this.status = IntakeSubmissionStatus.REJECTED;
     this.reviewedBy = reviewedBy;
     this.reviewedAt = new Date();
     this.rejectionReason = reason;
-    this.suggestedFix = suggestedFix;
+    this.suggestedFix = suggestedFix?.trim() || null;
     this.updatedAt = new Date();
   }
 

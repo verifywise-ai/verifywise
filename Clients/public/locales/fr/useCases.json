@@ -212,7 +212,7 @@
   "Draft with AI": "Rédiger avec l'IA",
   "Draft from risk results": "Rédiger à partir des résultats de risque",
   "Drafting suggestion...": "Rédaction de la suggestion...",
-  "Sends the submission's answers to the form's AI model.": "Envoie les réponses de la soumission au modèle d'IA du formulaire.",
+  "Sends the answers, the risk results, and policy titles and summaries to the form's AI model.": "Envoie les réponses, les résultats de risque ainsi que les titres et résumés des politiques au modèle d'IA du formulaire.",
   "Pre-filled by AI from the answers, the risk results and your policies. You can edit both fields before rejecting.": "Prérempli par l'IA à partir des réponses, des résultats de risque et de vos politiques. Vous pouvez modifier les deux champs avant de rejeter.",
   "Pre-filled from the risk results. You can edit both fields before rejecting.": "Prérempli à partir des résultats de risque. Vous pouvez modifier les deux champs avant de rejeter.",
   "The AI draft failed. Pre-filled from the risk results instead. You can edit both fields before rejecting.": "La rédaction par l'IA a échoué. Prérempli à partir des résultats de risque. Vous pouvez modifier les deux champs avant de rejeter.",

@@ -315,7 +315,8 @@ export async function sendSubmissionApprovedEmail(
 }
 
 /**
- * Send rejection email to submitter with reason, suggested fix, and resubmit link
+ * Send rejection email to submitter with the reason, the suggested fix if there is
+ * one, and the resubmit link
  */
 export async function sendSubmissionRejectedEmail(
   submitterEmail: string,
@@ -323,7 +324,7 @@ export async function sendSubmissionRejectedEmail(
   formName: string,
   submissionId: number,
   rejectionReason: string,
-  suggestedFix: string,
+  suggestedFix: string | null,
   resubmissionToken: string,
   publicId: string,
   tenantSlug?: string,
@@ -344,7 +345,9 @@ export async function sendSubmissionRejectedEmail(
         formName,
         submissionId: String(submissionId),
         rejectionReason,
-        suggestedFix,
+        suggestedFixHtml: suggestedFix
+          ? `<p class="box-subtitle"><strong>Suggested fix:</strong> ${escapeHtml(suggestedFix)}</p>`
+          : "",
         resubmitLink,
       },
       submissionAudit(organizationId, submissionId),

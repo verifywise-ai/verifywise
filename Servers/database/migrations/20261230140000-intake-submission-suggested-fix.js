@@ -3,7 +3,8 @@
 /**
  * intake_submissions.suggested_fix — reviewer's actionable suggested fix
  * recorded alongside rejection_reason when rejecting an intake submission (#5249).
- * NULL for submissions that have not been rejected or pre-date this column.
+ * NULL for submissions that are not rejected, were rejected without one, or
+ * pre-date this column.
  */
 module.exports = {
   async up(queryInterface) {

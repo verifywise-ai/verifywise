@@ -261,7 +261,7 @@ export interface IApproveSubmissionInput {
 export interface IRejectSubmissionInput {
   submissionId: number;
   rejectionReason: string;
-  suggestedFix: string;
+  suggestedFix?: string | null;
   reviewedBy: number;
 }
 

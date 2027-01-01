@@ -660,12 +660,12 @@ export const approveSubmissionQuery = async (
 };
 
 /**
- * Reject submission with reason and suggested fix
+ * Reject submission with a reason and, if given, a suggested fix
  */
 export const rejectSubmissionQuery = async (
   id: number,
   rejectionReason: string,
-  suggestedFix: string,
+  suggestedFix: string | null,
   reviewedBy: number,
   organizationId: number,
   transaction?: Transaction,

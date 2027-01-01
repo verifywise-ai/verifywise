@@ -132,7 +132,8 @@ describe("SubmissionPreviewModal review feedback", () => {
     fireEvent.click(screen.getByText("Reject this submission instead"));
     return onRejected;
   };
-  const SENDS = "Sends the submission's answers to the form's AI model.";
+  const SENDS =
+    "Sends the answers, the risk results, and policy titles and summaries to the form's AI model.";
 
   it("calls nothing when the reject form opens", async () => {
     await openRejectForm({ rejectionDraftUsesAi: true });

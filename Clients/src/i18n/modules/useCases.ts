@@ -245,8 +245,8 @@ export const de: Record<string, string> = {
   "Draft with AI": "Mit KI entwerfen",
   "Draft from risk results": "Aus Risikoergebnissen entwerfen",
   "Drafting suggestion...": "Vorschlag wird entworfen...",
-  "Sends the submission's answers to the form's AI model.":
-    "Sendet die Antworten der Einreichung an das KI-Modell des Formulars.",
+  "Sends the answers, the risk results, and policy titles and summaries to the form's AI model.":
+    "Sendet die Antworten, die Risikoergebnisse sowie Titel und Zusammenfassungen von Richtlinien an das KI-Modell des Formulars.",
   "Pre-filled by AI from the answers, the risk results and your policies. You can edit both fields before rejecting.":
     "Von der KI aus den Antworten, den Risikoergebnissen und Ihren Richtlinien vorausgefüllt. Sie können beide Felder vor dem Ablehnen bearbeiten.",
   "Pre-filled from the risk results. You can edit both fields before rejecting.":
@@ -1114,8 +1114,8 @@ export const fr: Record<string, string> = {
   "Draft with AI": "Rédiger avec l'IA",
   "Draft from risk results": "Rédiger à partir des résultats de risque",
   "Drafting suggestion...": "Rédaction de la suggestion...",
-  "Sends the submission's answers to the form's AI model.":
-    "Envoie les réponses de la soumission au modèle d'IA du formulaire.",
+  "Sends the answers, the risk results, and policy titles and summaries to the form's AI model.":
+    "Envoie les réponses, les résultats de risque ainsi que les titres et résumés des politiques au modèle d'IA du formulaire.",
   "Pre-filled by AI from the answers, the risk results and your policies. You can edit both fields before rejecting.":
     "Prérempli par l'IA à partir des réponses, des résultats de risque et de vos politiques. Vous pouvez modifier les deux champs avant de rejeter.",
   "Pre-filled from the risk results. You can edit both fields before rejecting.":
@@ -1978,8 +1978,8 @@ export const es: Record<string, string> = {
   "Draft with AI": "Redactar con IA",
   "Draft from risk results": "Redactar a partir de los resultados de riesgo",
   "Drafting suggestion...": "Redactando la sugerencia...",
-  "Sends the submission's answers to the form's AI model.":
-    "Envía las respuestas del envío al modelo de IA del formulario.",
+  "Sends the answers, the risk results, and policy titles and summaries to the form's AI model.":
+    "Envía las respuestas, los resultados de riesgo y los títulos y resúmenes de las políticas al modelo de IA del formulario.",
   "Pre-filled by AI from the answers, the risk results and your policies. You can edit both fields before rejecting.":
     "Rellenado por la IA a partir de las respuestas, los resultados de riesgo y sus políticas. Puede editar ambos campos antes de rechazar.",
   "Pre-filled from the risk results. You can edit both fields before rejecting.":

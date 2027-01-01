@@ -1165,7 +1165,6 @@
   "Regular review": "Reguläre Prüfung",
   "Rejected: {requestName}": "Abgelehnt: {requestName}",
   "Rejection reason is required": "Ablehnungsgrund ist erforderlich",
-  "Suggested fix is required": "Eine vorgeschlagene Korrektur ist erforderlich",
   "The submission received a risk score of {score}/100 ({tier}).": "Die Einreichung hat einen Risikowert von {score}/100 ({tier}) erhalten.",
   "The submission received a risk score of {score}/100.": "Die Einreichung hat einen Risikowert von {score}/100 erhalten.",
   "Key risk findings: {findings}.": "Wichtigste Risikobefunde: {findings}.",

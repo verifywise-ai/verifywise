@@ -156,4 +156,17 @@ describe("PublicIntakeForm Page", () => {
       await setLanguage("en");
     }
   });
+
+  it("leaves the suggested fix out when the reviewer gave none", async () => {
+    mockedGetPublicFormById.mockResolvedValue({
+      data: {
+        form: mockForm,
+        previousData: { name: "HR Screening Bot" },
+        previousRejectionReason: "No oversight described.",
+      },
+    } as unknown as Awaited<ReturnType<typeof getPublicFormById>>);
+    renderForm();
+    expect(await screen.findByText("Rejection reason:")).toBeInTheDocument();
+    expect(screen.queryByText("Suggested fix:")).toBeNull();
+  });
 });

@@ -104,6 +104,7 @@ jest.mock("../../database/db", () => ({
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const ctrl = require("../intakeForm.ctrl") as typeof import("../intakeForm.ctrl");
+const { sendSubmissionRejectedEmail } = require("../../services/intakeFormEmail.service");
 const intake = require("../../utils/intakeForm.utils");
 const runs = require("../../utils/euAiActClassification.utils");
 const data = require("../../utils/intakeSubmissionData.utils");
@@ -345,14 +346,32 @@ describe("approveSubmission with suggested risks", () => {
     expect(createModelRiskService).not.toHaveBeenCalled();
   });
 
-  it("rejecting without a suggested fix returns 400", async () => {
+  it.each([
+    ["no suggested fix", {}, null],
+    ["a blank suggested fix", { suggestedFix: "  " }, null],
+    ["a suggested fix, trimmed", { suggestedFix: " Add controls. " }, "Add controls."],
+  ])("rejects with a reason and %s", async (_label, extra, stored) => {
+    intake.getSubmissionByIdQuery.mockResolvedValue(
+      submission({ submitterEmail: "sam@example.com" }),
+    );
+    intake.getIntakeFormByIdQuery.mockResolvedValue({
+      ...(await intake.getIntakeFormByIdQuery()),
+      publicId: "pub1",
+    });
     const r = res();
     await ctrl.rejectSubmission(
-      { ...request(), body: { rejectionReason: "Missing controls" } } as any,
+      { ...request(), body: { rejectionReason: "Missing controls", ...extra } } as any,
       r,
     );
-    expect(r.status).toHaveBeenCalledWith(400);
-    expect(intake.rejectSubmissionQuery).not.toHaveBeenCalled();
+    expect(r.status).toHaveBeenCalledWith(200);
+    expect(intake.rejectSubmissionQuery.mock.calls[0].slice(1, 3)).toEqual([
+      "Missing controls",
+      stored,
+    ]);
+    expect(sendSubmissionRejectedEmail.mock.calls[0].slice(4, 6)).toEqual([
+      "Missing controls",
+      stored,
+    ]);
   });
 
   it("approving while the assessment runs closes both stages, rules-only", async () => {

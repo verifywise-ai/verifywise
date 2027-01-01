@@ -1335,7 +1335,9 @@ function SubmissionPreviewModal({
                     />
                     {draftUsesAi && (
                       <Typography sx={{ fontSize: "13px", color: theme.palette.text.secondary }}>
-                        {t("Sends the submission's answers to the form's AI model.")}
+                        {t(
+                          "Sends the answers, the risk results, and policy titles and summaries to the form's AI model.",
+                        )}
                       </Typography>
                     )}
                   </Box>

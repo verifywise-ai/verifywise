@@ -991,7 +991,7 @@ export const intakeFormsContent: ArticleContent = {
         { event: 'Submission received', recipient: 'Submitter', contents: 'Confirmation with reference number and form name' },
         { event: 'New submission alert', recipient: 'Form recipients', contents: 'Submitter name and email, form name, submission ID, EU AI Act level, risk score and number of suggested risks. Sent once the assessment finishes, or after 2 minutes.' },
         { event: 'Submission approved', recipient: 'Submitter', contents: 'Approval confirmation, entity type created' },
-        { event: 'Submission rejected', recipient: 'Submitter', contents: 'Rejection reason, suggested fix and resubmission link (7-day expiry)' },
+        { event: 'Submission rejected', recipient: 'Submitter', contents: 'Rejection reason, suggested fix (if there is one) and resubmission link (7-day expiry)' },
       ],
     },
     {

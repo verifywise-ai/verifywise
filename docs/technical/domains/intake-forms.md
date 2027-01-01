@@ -139,7 +139,7 @@ Fields added to existing responses:
 - Submissions list filters (client, `laneFilter.ts`): "Second review" shows rows with an open or unresolved-missed second review and is not blocked for routing-off forms. Picking it resets a pending, rejected or superseded status filter to All, since second reviews sit on approved rows. "Assigned to me" also matches such a row when the user is in `secondReviewerIds` and did not approve it; Admins are not added unless they are listed, matching `laneReviewerIds` for lanes; Admins find every open second review under "Second review". Those rows also get a "Second review" chip.
 - The second-review email links to `/intake-forms/submissions?submission=<id>` (only that email; the others still link to `/intake-forms`). The list page validates the id as a positive integer, opens the preview modal for it whatever the filters show (it asks the preview endpoint, so an approved row works), clears the param, and shows "That submission could not be found" for an invalid or unknown id.
 - `GET /intake/submissions/:id/preview` adds `routing`, `routingEnabled`, `canDecide`, `decideBlockedReason`, `laneReviewers` (`[{ id, name }]`) and `isSeniorReviewer`.
-- Approve and reject return 403 when the caller may not decide the lane. `POST /intake/submissions/:id/rejection-proposal` does too, with the same answer (`rejectionGate`).
+- Approve and reject return 403 when the caller may not decide the lane. `POST /api/v1/intake-submissions/:id/rejection-proposal` does too, with the same answer (`rejectionGate`).
 
 ## Routing
 
@@ -187,9 +187,9 @@ Second-review actions by senior reviewers keep working after routing is turned o
 
 ### Rejection drafts
 
-Reject requires `rejectionReason` and `suggestedFix`; the submitter gets both in the email and on the resubmission form. The 10-character minimum is checked in the client only, for both fields.
+`POST /intake/submissions/:id/reject` requires a reason (`rejectionReason`, or `reason`). `suggestedFix` is optional, since the legacy contract is frozen: it is trimmed, and a missing or blank one is stored as NULL and left out of the email and the resubmission form. The review dialog requires both, with at least 10 characters each; the server does not check the length.
 
-`POST /intake/submissions/:id/rejection-proposal` (`getRejectionProposal`) drafts both and returns `{ reason, suggestedFix, source: "ai" | "fallback" }`. It stores nothing. The review dialog calls it only when the reviewer clicks the draft button, never on opening the form.
+`POST /api/v1/intake-submissions/:id/rejection-proposal` (`intakeForm.edit`, `getRejectionProposal`) drafts both and returns `{ reason, suggestedFix, source: "ai" | "fallback" }`. It stores nothing. The review dialog calls it only when the reviewer clicks the draft button, never on opening the form.
 
 - **Order of checks**: pending submission (400), then the lane as reject reads it (`rejectionGate`, 403), and only then the policies and the model. A scoring stage still running counts as failed, as it would on reject, but is not written.
 - **Model use**: only with `useAi: true` in the body and an LLM key on the form. Anything else gets the draft without a model. The V1 preview returns `rejectionDraftUsesAi` (the form has a key that still exists) so the dialog can label the button; the key id is not sent.

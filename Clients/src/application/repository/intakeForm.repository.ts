@@ -608,7 +608,7 @@ export async function getRejectionProposal(
   signal?: AbortSignal,
 ): Promise<{ data: RejectionProposal }> {
   const response = await apiServices.post(
-    `${BASE_URL}/submissions/${submissionId}/rejection-proposal`,
+    `/v1/intake-submissions/${submissionId}/rejection-proposal`,
     { useAi },
     { signal },
   );

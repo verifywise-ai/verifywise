@@ -36,8 +36,12 @@ jest.mock("../../../controllers/intakeForm.ctrl", () => ({
   approveSubmissionV1: jest.fn((req: any, res: any) =>
     res.status(200).json({ route: "approve", id: req.params.id }),
   ),
+  getRejectionProposal: jest.fn((req: any, res: any) =>
+    res.status(200).json({ route: "rejection-proposal", id: req.params.id }),
+  ),
 }));
 
+import { getRejectionProposal } from "../../../controllers/intakeForm.ctrl";
 import routes from "../intakeSubmissions.route";
 
 const app = express();
@@ -77,5 +81,22 @@ describe("/api/v1/intake-submissions (#5262)", () => {
       .set("x-no-edit", "1")
       .send({});
     expect(res.status).toBe(403);
+  });
+
+  it("drafts a rejection with intakeForm.edit", async () => {
+    const res = await request(app)
+      .post("/api/v1/intake-submissions/5/rejection-proposal")
+      .send({ useAi: true });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ route: "rejection-proposal", id: "5" });
+    expect(auth).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to draft a rejection without intakeForm.edit or a sign-in", async () => {
+    const path = "/api/v1/intake-submissions/5/rejection-proposal";
+    expect((await request(app).post(path).set("x-no-edit", "1").send({})).status).toBe(403);
+    auth.mockImplementationOnce((_req: any, res: any) => res.status(401).json({}));
+    expect((await request(app).post(path).send({})).status).toBe(401);
+    expect(getRejectionProposal).not.toHaveBeenCalled();
   });
 });

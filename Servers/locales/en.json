@@ -1191,7 +1191,6 @@
   "Regulatory exposure must be one of: {options}": "Regulatory exposure must be one of: {options}",
   "Rejected: {requestName}": "Rejected: {requestName}",
   "Rejection reason is required": "Rejection reason is required",
-  "Suggested fix is required": "Suggested fix is required",
   "The submission received a risk score of {score}/100 ({tier}).": "The submission received a risk score of {score}/100 ({tier}).",
   "The submission received a risk score of {score}/100.": "The submission received a risk score of {score}/100.",
   "Key risk findings: {findings}.": "Key risk findings: {findings}.",
