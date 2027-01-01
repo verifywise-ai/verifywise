@@ -894,17 +894,36 @@ async def test_the_row_and_the_budget_wait_for_the_redaction(gateway, streamed):
 @either_way
 @pytest.mark.parametrize("failures", [0, 1])
 async def test_a_redaction_that_takes_too_long_leaves_the_marker(gateway, monkeypatch, streamed, failures):
-    """Messages, metadata and error are waited for together."""
-    monkeypatch.setattr(log_redaction, "GRACE_SECONDS", 0.2)
+    """The messages and the metadata or the error are waited for together: none gives up
+    before all are waited for, so a wait for one after the other would stay."""
+    waited_for, together = [], asyncio.Event()
+    give_up = log_redaction.PendingRedaction._finish
+
+    async def finish(redaction):
+        waited_for.append(redaction)
+        if len(waited_for) == 2:
+            together.set()
+        await together.wait()
+        await redaction._work  # the texts are found, and their scans wait
+        return await give_up(redaction)
+
+    async def call():
+        try:
+            await gateway.call(streamed)
+        except HTTPException:
+            pass
+        await gateway.settled()
+
+    monkeypatch.setattr(log_redaction, "GRACE_SECONDS", 0)
+    monkeypatch.setattr(log_redaction.PendingRedaction, "_finish", finish)
     gateway.redaction_ready.clear()
     gateway.provider(failures=failures)
-    started = time.monotonic()
-    try:
-        await gateway.call(streamed)
-    except HTTPException:
-        pass
-    await gateway.settled()
-    assert time.monotonic() - started < 0.38
+    done = asyncio.ensure_future(call())
+    await asyncio.wait({done}, timeout=10)  # ends before, unless one waits for another
+    were_together = together.is_set()
+    together.set()
+    await done
+    assert were_together and len(waited_for) == 2
     row = gateway.the_row()
     assert [message["content"] for message in row["request_messages"]] == [MARKER] * 3
     assert NAME not in json.dumps([row["metadata"], row["error_message"]])
