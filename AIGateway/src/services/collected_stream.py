@@ -6,13 +6,13 @@ while it takes long. The chunks themselves are the matter of services/chat_chunk
 """
 
 import asyncio
-from contextlib import asynccontextmanager
 from typing import AsyncIterator, Awaitable, Callable, Iterable, Optional
 
 from fastapi import Request
 from fastapi.responses import Response, StreamingResponse
 
 from services.detached import finish_detached
+from utils.caller import caller_leaves
 
 # How long the caller waits for a status code, then for each sign of life.
 CHECK_WAIT_SECONDS = 15
@@ -41,7 +41,7 @@ async def respond(
     # An error nobody waits for any more would be logged, and may quote the answer.
     task.add_done_callback(lambda done: done.cancelled() or done.exception())
     try:
-        async with _caller_leaves(request) as left:
+        async with caller_leaves(request) as left:
             await asyncio.wait({task, left}, timeout=CHECK_WAIT_SECONDS, return_when=asyncio.FIRST_COMPLETED)
             if left.done() and not task.done():
                 await finish_detached(_end(task))
@@ -89,21 +89,3 @@ async def _wait_for(task: asyncio.Task, error_event: Callable) -> AsyncIterator[
 async def _end(task: asyncio.Task) -> None:
     task.cancel()
     await asyncio.wait({task})
-
-
-@asynccontextmanager
-async def _caller_leaves(request: Optional[Request]) -> AsyncIterator[asyncio.Task]:
-    """A task that is done once the caller has gone, never without a request."""
-
-    async def listen() -> None:
-        if request is None:
-            await asyncio.Event().wait()
-        while (await request.receive())["type"] != "http.disconnect":
-            pass
-
-    listening = asyncio.create_task(listen())
-    try:
-        yield listening
-    finally:
-        listening.cancel()
-        await asyncio.wait({listening})
