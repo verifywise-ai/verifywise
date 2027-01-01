@@ -6323,6 +6323,11 @@ export const intakeFormEndpoints: Endpoint[] = [
     parameters: [
       { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
     ],
+    requestBody: {
+      "rejectionReason": "string (optional)",
+      "reason": "string (optional)",
+      "suggestedFix": "string (optional)",
+    },
     responses: [
       { status: 201, description: "Created successfully" },
       { status: 401, description: "Unauthorized" },
@@ -6568,27 +6573,6 @@ export const intakeFormEndpoints: Endpoint[] = [
     ],
     responses: [
       { status: 201, description: "Created successfully" },
-      { status: 500, description: "Internal server error" },
-    ],
-    tag: "Intake Forms",
-  },
-  {
-    method: 'POST',
-    path: '/intake/submissions/{id}/rejection-proposal',
-    summary: "Get Rejection Proposal",
-    description: "Drafts a rejection reason and a suggested fix for a pending submission and stores nothing. The form's AI model is called only when useAi is true and the form has an LLM key; it then receives the answers, the risk results and the titles and summaries of up to 50 approved or published policies. Otherwise the draft comes from the risk score and EU AI Act classification. The response data is { reason, suggestedFix, source }, where source is ai or fallback.",
-    requiresAuth: true,
-    parameters: [
-      { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
-    ],
-    requestBody: {
-      "useAi": "boolean (optional)",
-    },
-    responses: [
-      { status: 200, description: "Success" },
-      { status: 400, description: "Invalid submission ID, or a submission that is not pending" },
-      { status: 403, description: "Forbidden - routing is on and the caller may not decide this lane" },
-      { status: 404, description: "Submission not found" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "Intake Forms",
@@ -13258,6 +13242,27 @@ export const v1IntakeSubmissionsEndpoints: Endpoint[] = [
       { status: 403, description: "Forbidden - the caller lacks intakeForm.edit, or routing is on and the caller may not decide this lane" },
       { status: 404, description: "Submission or form not found" },
       { status: 409, description: "Conflict - the submission changed while it was being approved, or an AI app with this name already exists" },
+      { status: 500, description: "Internal server error" },
+    ],
+    tag: "v1: Intake submissions",
+  },
+  {
+    method: 'POST',
+    path: '/v1/intake-submissions/{id}/rejection-proposal',
+    summary: "Get Rejection Proposal",
+    description: "Drafts a rejection reason and a suggested fix for a pending submission and stores nothing. The form's AI model is called only when useAi is true and the form has an LLM key; it then receives the answers, the risk results and the titles and summaries of up to 50 approved or published policies. Otherwise the draft comes from the risk score and EU AI Act classification. The response data is { reason, suggestedFix, source }, where source is ai or fallback.",
+    requiresAuth: true,
+    parameters: [
+      { name: 'id', in: 'path', type: 'integer', required: true, description: "The id" },
+    ],
+    requestBody: {
+      "useAi": "boolean (optional)",
+    },
+    responses: [
+      { status: 200, description: "Success" },
+      { status: 400, description: "Invalid submission ID, or a submission that is not pending" },
+      { status: 403, description: "Forbidden - routing is on and the caller may not decide this lane" },
+      { status: 404, description: "Submission not found" },
       { status: 500, description: "Internal server error" },
     ],
     tag: "v1: Intake submissions",

@@ -1172,6 +1172,7 @@
   "EU AI Act classification is \"{level}\".": "Die Einstufung nach dem EU AI Act lautet „{level}“.",
   "Address the EU AI Act requirements for \"{level}\" under {articles} and document the safeguards in your intake answers.": "Erfüllen Sie die Anforderungen des EU AI Act für „{level}“ gemäß {articles} und beschreiben Sie die Schutzmaßnahmen in Ihren Antworten.",
   "Address the EU AI Act requirements for \"{level}\" and document the safeguards in your intake answers.": "Erfüllen Sie die Anforderungen des EU AI Act für „{level}“ und beschreiben Sie die Schutzmaßnahmen in Ihren Antworten.",
+  "A use that the EU AI Act prohibits cannot be approved as described. Submit a different use.": "Eine nach dem EU AI Act verbotene Nutzung kann nicht wie beschrieben genehmigt werden. Reichen Sie eine andere Nutzung ein.",
   "The submission does not currently include enough risk and governance detail to be approved.": "Die Einreichung enthält derzeit nicht genügend Angaben zu Risiken und Governance, um genehmigt zu werden.",
   "Provide concrete risk mitigations, data governance safeguards, and human oversight details in your answers, then resubmit for review.": "Beschreiben Sie in Ihren Antworten konkrete Maßnahmen zur Risikominderung, Schutzmaßnahmen für die Daten-Governance und die menschliche Aufsicht, und reichen Sie das Formular erneut zur Prüfung ein.",
   "Relationship/Causality is required": "Beziehung/Kausalität ist erforderlich",

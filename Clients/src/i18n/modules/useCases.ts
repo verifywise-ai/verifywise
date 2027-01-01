@@ -251,8 +251,8 @@ export const de: Record<string, string> = {
     "Von der KI aus den Antworten, den Risikoergebnissen und Ihren Richtlinien vorausgefüllt. Sie können beide Felder vor dem Ablehnen bearbeiten.",
   "Pre-filled from the risk results. You can edit both fields before rejecting.":
     "Aus den Risikoergebnissen vorausgefüllt. Sie können beide Felder vor dem Ablehnen bearbeiten.",
-  "The AI draft failed. Pre-filled from the risk results instead. You can edit both fields before rejecting.":
-    "Der KI-Entwurf ist fehlgeschlagen. Stattdessen aus den Risikoergebnissen vorausgefüllt. Sie können beide Felder vor dem Ablehnen bearbeiten.",
+  "The AI draft failed. Empty fields were filled from the risk results.":
+    "Der KI-Entwurf ist fehlgeschlagen. Leere Felder wurden aus den Risikoergebnissen ausgefüllt.",
   "Could not draft the rejection. Try again or write both fields.":
     "Die Ablehnung konnte nicht entworfen werden. Versuchen Sie es erneut oder füllen Sie beide Felder selbst aus.",
   "Please provide a suggested fix.": "Bitte geben Sie eine vorgeschlagene Korrektur an.",
@@ -1120,8 +1120,8 @@ export const fr: Record<string, string> = {
     "Prérempli par l'IA à partir des réponses, des résultats de risque et de vos politiques. Vous pouvez modifier les deux champs avant de rejeter.",
   "Pre-filled from the risk results. You can edit both fields before rejecting.":
     "Prérempli à partir des résultats de risque. Vous pouvez modifier les deux champs avant de rejeter.",
-  "The AI draft failed. Pre-filled from the risk results instead. You can edit both fields before rejecting.":
-    "La rédaction par l'IA a échoué. Prérempli à partir des résultats de risque. Vous pouvez modifier les deux champs avant de rejeter.",
+  "The AI draft failed. Empty fields were filled from the risk results.":
+    "La rédaction par l'IA a échoué. Les champs vides ont été remplis à partir des résultats de risque.",
   "Could not draft the rejection. Try again or write both fields.":
     "Impossible de rédiger le rejet. Réessayez ou remplissez les deux champs.",
   "Please provide a suggested fix.": "Veuillez indiquer une correction suggérée.",
@@ -1984,8 +1984,8 @@ export const es: Record<string, string> = {
     "Rellenado por la IA a partir de las respuestas, los resultados de riesgo y sus políticas. Puede editar ambos campos antes de rechazar.",
   "Pre-filled from the risk results. You can edit both fields before rejecting.":
     "Rellenado a partir de los resultados de riesgo. Puede editar ambos campos antes de rechazar.",
-  "The AI draft failed. Pre-filled from the risk results instead. You can edit both fields before rejecting.":
-    "El borrador de la IA ha fallado. Se ha rellenado a partir de los resultados de riesgo. Puede editar ambos campos antes de rechazar.",
+  "The AI draft failed. Empty fields were filled from the risk results.":
+    "El borrador de la IA ha fallado. Los campos vacíos se han rellenado a partir de los resultados de riesgo.",
   "Could not draft the rejection. Try again or write both fields.":
     "No se pudo redactar el rechazo. Inténtelo de nuevo o escriba ambos campos.",
   "Please provide a suggested fix.": "Indique una solución sugerida.",

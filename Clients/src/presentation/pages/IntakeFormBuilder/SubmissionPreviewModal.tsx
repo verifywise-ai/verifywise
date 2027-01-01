@@ -577,7 +577,8 @@ function SubmissionPreviewModal({
   const draftUsesAi = previewData?.rejectionDraftUsesAi ?? false;
 
   // Draft the reason and the suggested fix. Runs only on a click, which allows
-  // replacing both fields; what is typed after the click stays.
+  // replacing both fields; what is typed after the click stays. When the AI
+  // draft failed, the risk results only fill empty fields.
   async function draftRejection() {
     if (submissionId === null || simulating) return;
     proposalAbortRef.current?.abort();
@@ -595,8 +596,11 @@ function SubmissionPreviewModal({
         controller.signal,
       );
       if (controller.signal.aborted) return;
-      if (!rejectReasonEditedRef.current) setRejectReason(proposal.reason);
-      if (!suggestedFixEditedRef.current) setSuggestedFix(proposal.suggestedFix);
+      const aiFailed = draftUsesAi && proposal.source === "fallback";
+      const fill = (edited: boolean, drafted: string) => (current: string) =>
+        edited || (aiFailed && current.trim()) ? current : drafted;
+      setRejectReason(fill(rejectReasonEditedRef.current, proposal.reason));
+      setSuggestedFix(fill(suggestedFixEditedRef.current, proposal.suggestedFix));
       setProposalSource(proposal.source);
     } catch {
       if (controller.signal.aborted) return;
@@ -636,6 +640,9 @@ function SubmissionPreviewModal({
       return;
     }
 
+    // A draft still on its way must not change what is being sent.
+    proposalAbortRef.current?.abort();
+    setIsLoadingProposal(false);
     setIsRejecting(true);
     setApproveError(null);
 
@@ -1329,7 +1336,7 @@ function SubmissionPreviewModal({
                             ? t("Draft with AI")
                             : t("Draft from risk results")
                       }
-                      isDisabled={isLoadingProposal || simulating}
+                      isDisabled={isLoadingProposal || isRejecting || simulating}
                       onClick={() => void draftRejection()}
                       testId="draft-rejection"
                     />
@@ -1352,7 +1359,7 @@ function SubmissionPreviewModal({
                           )
                         : draftUsesAi
                           ? t(
-                              "The AI draft failed. Pre-filled from the risk results instead. You can edit both fields before rejecting.",
+                              "The AI draft failed. Empty fields were filled from the risk results.",
                             )
                           : t(
                               "Pre-filled from the risk results. You can edit both fields before rejecting.",

@@ -193,9 +193,11 @@ Second-review actions by senior reviewers keep working after routing is turned o
 
 - **Order of checks**: pending submission (400), then the lane as reject reads it (`rejectionGate`, 403), and only then the policies and the model. A scoring stage still running counts as failed, as it would on reject, but is not written.
 - **Model use**: only with `useAi: true` in the body and an LLM key on the form. Anything else gets the draft without a model. The V1 preview returns `rejectionDraftUsesAi` (the form has a key that still exists) so the dialog can label the button; the key id is not sent.
-- **What is sent**: the answers from `buildScoringAnswers` (no email fields), the risk results, the EU AI Act level, and policy titles with short summaries.
+- **What is sent**: the answers from `buildScoringAnswers` (no email fields) and the scoring reasons or signals written from them, both inside the nonce tag as data, the risk score, the EU AI Act level, and policy titles with short summaries.
 - **Policies**: `getOrgPoliciesForIntakeQuery` returns policies in force (`POLICY_STATUSES_IN_FORCE`: Approved, Published), by title, up to `MAX_POLICIES_IN_PROMPT` (50). They are not matched to the submission. The model is told to name one only when the answers clearly bear on it, and returns the titles it named in `policies`. A title outside the list, or no `policies` list, drops the answer for the fallback. This relies on what the model reports: a policy named in the text but left out of `policies` is not caught.
-- **Language**: the model writes in the language of the answers. The fallback goes through `req.t`, so it is in the reviewer's language, and it names no policy.
+- **Language**: the model writes in the language of the answers. The fallback goes through `req.t`, so it is in the reviewer's language, and it names no policy. For a Prohibited level the fallback asks for a different use, not for safeguards, and the model is told to do the same.
+- **Overrides**: an override stored through `PATCH /risk-override` replaces the computed band in the draft. A band or EU AI Act level picked in the dialog is sent only with an approval, so the draft does not see it.
+- **In the dialog**: a click may replace both fields, except after a failed AI draft, when the fallback fills only empty ones. Rejecting aborts a running draft.
 
 ### Preview as a role
 

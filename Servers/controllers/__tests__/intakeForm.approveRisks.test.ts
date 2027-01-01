@@ -349,6 +349,11 @@ describe("approveSubmission with suggested risks", () => {
   it.each([
     ["no suggested fix", {}, null],
     ["a blank suggested fix", { suggestedFix: "  " }, null],
+    [
+      "an empty rejectionReason beside it",
+      { rejectionReason: "", reason: "Missing controls" },
+      null,
+    ],
     ["a suggested fix, trimmed", { suggestedFix: " Add controls. " }, "Add controls."],
   ])("rejects with a reason and %s", async (_label, extra, stored) => {
     intake.getSubmissionByIdQuery.mockResolvedValue(

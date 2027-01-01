@@ -803,6 +803,24 @@ describe("rejection proposal", () => {
     expectNothingDrafted();
   });
 
+  it.each([
+    ["404 for a submission that does not exist", 404, null],
+    ["400 for a submission that is not pending", 400, { status: "approved" }],
+  ])("answers %s and drafts nothing", async (_label, status, over) => {
+    intake.getSubmissionByIdQuery.mockResolvedValue(over && submission(over));
+    const r = await propose(SENIOR);
+    expect(r.status).toBe(status);
+    expectNothingDrafted();
+  });
+
+  it("passes on the band a reviewer has set", async () => {
+    intake.getSubmissionByIdQuery.mockResolvedValue(
+      submission({ riskOverride: { tier: "Critical", justification: "j", overriddenBy: 1 } }),
+    );
+    await propose(SENIOR);
+    expect(llm.generateRejectionProposal.mock.calls[0][0].reviewerBand).toBe("Critical");
+  });
+
   it("refuses a standard reviewer while scoring runs, and writes nothing", async () => {
     intake.getSubmissionByIdQuery.mockResolvedValue(
       submission({ routing: null, riskAssessment: v2({ status: "pending", ai: null }) }),

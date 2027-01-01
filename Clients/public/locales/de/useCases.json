@@ -215,7 +215,7 @@
   "Sends the answers, the risk results, and policy titles and summaries to the form's AI model.": "Sendet die Antworten, die Risikoergebnisse sowie Titel und Zusammenfassungen von Richtlinien an das KI-Modell des Formulars.",
   "Pre-filled by AI from the answers, the risk results and your policies. You can edit both fields before rejecting.": "Von der KI aus den Antworten, den Risikoergebnissen und Ihren Richtlinien vorausgefüllt. Sie können beide Felder vor dem Ablehnen bearbeiten.",
   "Pre-filled from the risk results. You can edit both fields before rejecting.": "Aus den Risikoergebnissen vorausgefüllt. Sie können beide Felder vor dem Ablehnen bearbeiten.",
-  "The AI draft failed. Pre-filled from the risk results instead. You can edit both fields before rejecting.": "Der KI-Entwurf ist fehlgeschlagen. Stattdessen aus den Risikoergebnissen vorausgefüllt. Sie können beide Felder vor dem Ablehnen bearbeiten.",
+  "The AI draft failed. Empty fields were filled from the risk results.": "Der KI-Entwurf ist fehlgeschlagen. Leere Felder wurden aus den Risikoergebnissen ausgefüllt.",
   "Could not draft the rejection. Try again or write both fields.": "Die Ablehnung konnte nicht entworfen werden. Versuchen Sie es erneut oder füllen Sie beide Felder selbst aus.",
   "Please provide a suggested fix.": "Bitte geben Sie eine vorgeschlagene Korrektur an.",
   "Suggested fix must be at least 10 characters.": "Die vorgeschlagene Korrektur muss mindestens 10 Zeichen lang sein.",

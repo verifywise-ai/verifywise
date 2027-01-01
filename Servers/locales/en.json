@@ -1198,6 +1198,7 @@
   "EU AI Act classification is \"{level}\".": "EU AI Act classification is \"{level}\".",
   "Address the EU AI Act requirements for \"{level}\" under {articles} and document the safeguards in your intake answers.": "Address the EU AI Act requirements for \"{level}\" under {articles} and document the safeguards in your intake answers.",
   "Address the EU AI Act requirements for \"{level}\" and document the safeguards in your intake answers.": "Address the EU AI Act requirements for \"{level}\" and document the safeguards in your intake answers.",
+  "A use that the EU AI Act prohibits cannot be approved as described. Submit a different use.": "A use that the EU AI Act prohibits cannot be approved as described. Submit a different use.",
   "The submission does not currently include enough risk and governance detail to be approved.": "The submission does not currently include enough risk and governance detail to be approved.",
   "Provide concrete risk mitigations, data governance safeguards, and human oversight details in your answers, then resubmit for review.": "Provide concrete risk mitigations, data governance safeguards, and human oversight details in your answers, then resubmit for review.",
   "Relationship/Causality is required": "Relationship/Causality is required",

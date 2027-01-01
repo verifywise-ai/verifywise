@@ -3089,7 +3089,7 @@ export async function rejectSubmission(req: Request, res: Response) {
   const transaction = await sequelize.transaction();
 
   try {
-    const rawReason = req.body.rejectionReason ?? req.body.reason;
+    const rawReason = req.body.rejectionReason || req.body.reason;
     const rejectionReason = typeof rawReason === "string" ? rawReason.trim() : "";
     const rawSuggestedFix = req.body.suggestedFix;
     // Optional: callers that send only a reason keep working.
@@ -3294,6 +3294,7 @@ export async function getRejectionProposal(req: Request, res: Response) {
         ? buildScoringAnswers(submission.data as Record<string, unknown>, form.schema)
         : [],
       riskAssessment: submission.riskAssessment,
+      reviewerBand: asBand(submission.riskOverride?.tier) ?? null,
       euAiActClassification: classification
         ? {
             level: classification.level,

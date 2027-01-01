@@ -1,4 +1,4 @@
-import { cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 import { LANGS, setLanguage, tr } from "../../../../test/i18nHelpers";
 import SubmissionPreviewModal from "../SubmissionPreviewModal";
@@ -191,6 +191,48 @@ describe("SubmissionPreviewModal review feedback", () => {
     expect(field("reject-reason").value).toBe("Typed by the reviewer.");
   });
 
+  it.each([
+    ["keeps it when the AI draft fails", true, "fallback", "Typed by the reviewer."],
+    ["replaces it with a good AI draft", true, "ai", "Drafted."],
+    ["replaces it with a draft from the risk results", false, "fallback", "Drafted."],
+  ])("text typed before the click: %s", async (_label, usesAi, source, reason) => {
+    vi.mocked(getRejectionProposal).mockResolvedValueOnce({
+      data: { reason: "Drafted.", suggestedFix: "Drafted fix.", source },
+    } as never);
+    await openRejectForm({ rejectionDraftUsesAi: usesAi });
+    type("reject-reason", "Typed by the reviewer.");
+    fireEvent.click(
+      screen.getByRole("button", { name: usesAi ? "Draft with AI" : "Draft from risk results" }),
+    );
+
+    await waitFor(() => expect(field("reject-suggested-fix").value).toBe("Drafted fix."));
+    expect(field("reject-reason").value).toBe(reason);
+  });
+
+  it("drops a draft that arrives after the reviewer rejects", async () => {
+    vi.mocked(rejectSubmission).mockRejectedValueOnce(new Error("offline"));
+    await openRejectForm({ rejectionDraftUsesAi: true });
+    type("reject-reason", "Written by the reviewer.");
+    type("reject-suggested-fix", "Fix by the reviewer.");
+    let answer: (value: unknown) => void = () => {};
+    vi.mocked(getRejectionProposal).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }) as never,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Draft with AI" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject submission" }));
+    await screen.findByText("Failed to reject submission. Please try again.");
+    expect(vi.mocked(getRejectionProposal).mock.calls[0][2]?.aborted).toBe(true);
+
+    await act(async () =>
+      answer({ data: { reason: "Late.", suggestedFix: "Late.", source: "ai" } }),
+    );
+    expect(field("reject-reason").value).toBe("Written by the reviewer.");
+    expect(field("reject-suggested-fix").value).toBe("Fix by the reviewer.");
+    expect(screen.getByRole("button", { name: "Draft with AI" })).toBeEnabled();
+  });
+
   it("can draft again after a cancel during a draft", async () => {
     vi.mocked(getRejectionProposal).mockReturnValue(new Promise(() => {}) as never);
     await openRejectForm({ rejectionDraftUsesAi: true });
@@ -215,7 +257,7 @@ describe("SubmissionPreviewModal review feedback", () => {
     fireEvent.click(screen.getByRole("button", { name: "Draft with AI" }));
     expect(
       await screen.findByText(
-        "The AI draft failed. Pre-filled from the risk results instead. You can edit both fields before rejecting.",
+        "The AI draft failed. Empty fields were filled from the risk results.",
       ),
     ).toBeInTheDocument();
   });

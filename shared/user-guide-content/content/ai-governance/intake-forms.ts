@@ -886,7 +886,7 @@ export const intakeFormsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Draft with AI', text: 'shown when the form has an LLM key. It sends the submission\'s answers, its risk results, and the titles and short summaries of up to 50 of your approved or published policies to the form\'s AI model. Email answers and the submitter\'s name and email are left out. The model is told to name a policy only when the answers clearly bear on it, and to write in the language of the answers. Check any policy it names before you reject.' },
-        { bold: 'Draft from risk results', text: 'shown when the form has no LLM key. It uses the risk score and the EU AI Act level, calls no AI model and names no policy. The same draft is used when the AI model fails.' },
+        { bold: 'Draft from risk results', text: 'shown when the form has no LLM key. It uses the risk score and the EU AI Act level, calls no AI model and names no policy. When an AI draft fails, this draft fills only the fields that are empty, and a message says so.' },
       ],
     },
     {
