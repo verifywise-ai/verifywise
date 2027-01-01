@@ -61,6 +61,7 @@ import { slackIntegrationContent } from './integrations/slack-integration';
 import { apiAccessContent } from './integrations/api-access';
 import { automationsContent } from './integrations/automations';
 import { extensionsContent } from './integrations/extensions';
+import { webhooksContent } from './integrations/webhooks';
 import { superAdminContent } from './settings/super-admin';
 import { singleSignOnContent } from './settings/single-sign-on';
 import { llmEvalsOverviewContent } from './llm-evals/llm-evals-overview';
@@ -208,6 +209,7 @@ export const articleContentMap: Record<string, ArticleContent> = {
   'integrations/api-access': apiAccessContent,
   'integrations/automations': automationsContent,
   'integrations/extensions': extensionsContent,
+  'integrations/webhooks': webhooksContent,
   // LLM Evals
   'llm-evals/llm-evals-overview': llmEvalsOverviewContent,
   'llm-evals/running-experiments': runningExperimentsContent,

@@ -36,10 +36,11 @@ export const inboundIntegrationsContent: ArticleContent = {
     { type: 'callout', variant: 'info', title: 'No token needed here', text: 'The public intake routes are the one part of the platform that does not use a bearer token, because forms are meant to be filled in by people outside your organization. They are rate-limited instead, and submissions are CAPTCHA-gated. Everything else in the developer guide needs a token.' },
 
     { type: 'heading', id: 'what-is-missing', level: 2, text: 'What is not available' },
-    { type: 'paragraph', text: 'VerifyWise does not send outbound webhooks for these events. Apart from the Jira incidents extension, which carries incident status changes to Jira on its sync runs, nothing calls your systems when an incident changes or a form is submitted. Automations can send email on events, but there is no action that posts to an external URL.' },
+    { type: 'paragraph', text: 'There is no webhook event for a submitted intake form. For incidents there is: a webhook can send a request when an incident is created, updated or deleted. See [[Webhooks]](integrations/webhooks).' },
 
     { type: 'article-links', title: 'Related articles', items: [
       { collectionId: 'developers', articleId: 'platform-rest-api', title: 'Platform REST API', description: 'Auth, base URL, response shape and limits.' },
+      { collectionId: 'integrations', articleId: 'webhooks', title: 'Webhooks', description: 'Get a request when a record changes.' },
       { collectionId: 'developers', articleId: 'automations-api', title: 'Automations API', description: 'Run an email action when an event happens.' },
     ]},
   ],

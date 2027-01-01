@@ -34217,7 +34217,7 @@ paths:
         '403':
           description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '500':
-          description: 'Internal server error. data is the message, a plain string'
+          description: 'Internal server error. error is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: listWebhookEndpoints
@@ -34271,7 +34271,7 @@ paths:
         '403':
           description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '500':
-          description: 'Internal server error. data is the message, a plain string'
+          description: 'Internal server error. error is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: createWebhookEndpoint
@@ -34297,7 +34297,7 @@ paths:
         '403':
           description: 'Forbidden - the role does not hold webhooks.admin. data is the message, a plain string'
         '500':
-          description: 'Internal server error. data is the message, a plain string'
+          description: 'Internal server error. error is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: listWebhookEventTypes
@@ -34333,7 +34333,7 @@ paths:
         '404':
           description: 'data is { message, code } with code not_found'
         '500':
-          description: 'Internal server error. data is the message, a plain string'
+          description: 'Internal server error. error is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: getWebhookEndpoint
@@ -34397,7 +34397,7 @@ paths:
         '404':
           description: 'data is { message, code } with code not_found'
         '500':
-          description: 'Internal server error. data is the message, a plain string'
+          description: 'Internal server error. error is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: updateWebhookEndpoint
@@ -34432,7 +34432,7 @@ paths:
         '404':
           description: 'data is { message, code } with code not_found'
         '500':
-          description: 'Internal server error. data is the message, a plain string'
+          description: 'Internal server error. error is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: deleteWebhookEndpoint
@@ -34468,7 +34468,7 @@ paths:
         '404':
           description: 'data is { message, code } with code not_found'
         '500':
-          description: 'Internal server error. data is the message, a plain string'
+          description: 'Internal server error. error is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: replaceWebhookSecret
@@ -34504,7 +34504,7 @@ paths:
         '404':
           description: 'data is { message, code } with code not_found'
         '500':
-          description: 'Internal server error. data is the message, a plain string'
+          description: 'Internal server error. error is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: stopPreviousWebhookSecret
@@ -34542,9 +34542,9 @@ paths:
         '429':
           description: 'Too many tests. data is the message, a plain string'
         '500':
-          description: 'Internal server error. data is the message, a plain string'
+          description: 'Internal server error. error is the message, a plain string'
         '503':
-          description: 'The limit can not be checked right now. data is the message, a plain string'
+          description: 'The limit can not be checked right now. error is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: sendWebhookTest
@@ -34613,7 +34613,7 @@ paths:
         '404':
           description: 'data is { message, code } with code not_found'
         '500':
-          description: 'Internal server error. data is the message, a plain string'
+          description: 'Internal server error. error is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: listWebhookDeliveries
@@ -34656,7 +34656,7 @@ paths:
         '404':
           description: 'data is { message, code } with code not_found or delivery_not_found'
         '500':
-          description: 'Internal server error. data is the message, a plain string'
+          description: 'Internal server error. error is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: getWebhookDelivery
@@ -34711,9 +34711,9 @@ paths:
         '429':
           description: 'Too many resends. data is the message, a plain string'
         '500':
-          description: 'Internal server error. data is the message, a plain string'
+          description: 'Internal server error. error is the message, a plain string'
         '503':
-          description: 'The limit can not be checked right now. data is the message, a plain string'
+          description: 'The limit can not be checked right now. error is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: resendFailedWebhookDeliveries
@@ -34760,9 +34760,9 @@ paths:
         '429':
           description: 'Too many resends. data is the message, a plain string'
         '500':
-          description: 'Internal server error. data is the message, a plain string'
+          description: 'Internal server error. error is the message, a plain string'
         '503':
-          description: 'The limit can not be checked right now. data is the message, a plain string'
+          description: 'The limit can not be checked right now. error is the message, a plain string'
       tags:
         - 'v1: V1/Webhook Endpoints'
       operationId: resendWebhookDelivery

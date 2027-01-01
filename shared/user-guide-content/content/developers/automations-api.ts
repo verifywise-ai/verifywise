@@ -4,7 +4,7 @@ export const automationsApiContent: ArticleContent = {
   blocks: [
     { type: 'heading', id: 'overview', level: 2, text: 'Automations API' },
     { type: 'paragraph', text: 'An automation runs an action when something happens in VerifyWise: a vendor is added, a risk is updated, a policy is deleted and so on. You can create and manage automations through the REST API as well as in the app, which is useful for provisioning the same rules across environments from a script.' },
-    { type: 'callout', variant: 'info', title: 'What automations can do today', text: 'Triggers cover the create, update and delete events for the main resource types, an approaching vendor review date, scheduled reports and AI Detection scan events. The only action available right now is sending an email. There is no action that calls an external URL, so automations notify people; they do not push events to other systems.' },
+    { type: 'callout', variant: 'info', title: 'What automations can do today', text: 'Triggers cover the create, update and delete events for the main resource types, an approaching vendor review date, scheduled reports and AI Detection scan events. The only action available right now is sending an email. There is no action that calls an external URL, so automations notify people; they do not push events to other systems. To tell another system about a change, use [[webhooks]](integrations/webhooks).' },
 
     { type: 'heading', id: 'shape', level: 2, text: 'How a rule is shaped' },
     { type: 'paragraph', text: 'An automation links one trigger to one or more actions. Each piece is identified by an id you look up from the discovery endpoints below.' },

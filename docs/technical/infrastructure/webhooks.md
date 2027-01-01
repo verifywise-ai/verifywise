@@ -4,7 +4,7 @@
 
 Outbound webhooks tell a customer's system that a record changed. A change stores an event, and the worker sends it as a signed request to every endpoint that wants it.
 
-Admins manage endpoints, and see what was sent, over the [API](#api). There is no screen for it yet. An organization without an endpoint stores no events.
+Admins manage endpoints, and see what was sent, in the Webhooks tab of Settings (`Clients/src/presentation/pages/SettingsPage/Webhooks/`) or over the [API](#api). The customer guide is `shared/user-guide-content/content/integrations/webhooks.ts`; its receiver examples and event list are tested in `services/webhooks/__tests__/webhooksGuide.test.ts`. An organization without an endpoint stores no events.
 
 | File | Contents |
 |------|----------|
@@ -197,7 +197,7 @@ Every route is under `/api/v1/webhook-endpoints` and needs the permission `webho
 | `POST /:id/deliveries/:deliveryId/resend` | Sends a delivery again |
 | `POST /:id/deliveries/resend-failed` | Sends again what failed in the last `days` days (1 to 30) |
 
-A 400, 404 or 409 has `{ message, code }` in `data`. The message is translated and the code is stable. Both are listed in `WEBHOOK_API_ERRORS`. For 403, 429, 500 and 503, `data` is the message itself, a plain string.
+A 400, 404 or 409 has `{ message, code }` in `data`. The message is translated and the code is stable. Both are listed in `WEBHOOK_API_ERRORS`. A 403 and a 429 have the message itself in `data`, a plain string. A 500 and a 503 have it in `error`, and no `data`.
 
 `address_refused` also has a `reason`:
 
@@ -226,7 +226,7 @@ The secret is in the answers to `POST /` and `POST /:id/secret` and nowhere else
 
 ### Turning an endpoint on or pausing it
 
-Who gets an event is decided at fan-out. So before the status changes, the events stored so far are handed out under the old status: **hand out, then turn on**. An endpoint then does not get the events of the time it was off. The same happens before an endpoint that is on gets other event types, so these apply to new events only. If that made deliveries, the worker is nudged once the change is saved, as it is when an endpoint is turned on.
+Who gets an event is decided at fan-out. So before the status changes, the events stored so far are handed out under the old status: **hand out, then turn on**. An endpoint then does not get the events of the time it was off. The same happens before an endpoint that is on gets other event types, so these apply to new events only. If a change of event types made deliveries, the worker is nudged once the change is saved, as it is when an endpoint is turned on. A pause does not nudge: the deliveries it makes wait until the endpoint is on.
 
 - If handing out fails, the endpoint is not turned on and the request answers 500. It can be tried again. Pausing goes ahead even then, as an Admin must always be able to stop an endpoint, and so does a change of event types. The error is logged.
 - Nothing is locked between the two steps. An event that a worker is handing out at that moment, or whose own transaction began before the change and ends after it, can go by the new status or event types.

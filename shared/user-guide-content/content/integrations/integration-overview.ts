@@ -10,13 +10,14 @@ export const integrationOverviewContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Integrations connect VerifyWise with the tools your team already uses. There are three ways to do it:',
+      text: 'Integrations connect VerifyWise with the tools your team already uses. There are four ways to do it:',
     },
     {
       type: 'bullet-list',
       items: [
         { bold: 'Extensions', text: 'Built-in connections and tools that an Admin turns on from the **Extensions** page, such as Slack, MLflow and Jira Assets.' },
         { bold: 'API keys', text: 'Tokens that let your own scripts and systems call the VerifyWise API.' },
+        { bold: 'Webhooks', text: 'Signed requests that tell another system when a record changes in VerifyWise.' },
         { bold: 'Automations', text: 'Rules that run an action, such as sending an email, when a trigger event happens in VerifyWise.' },
       ],
     },
@@ -71,6 +72,16 @@ export const integrationOverviewContent: ArticleContent = {
     {
       type: 'paragraph',
       text: 'For anything the extensions don\'t cover, use the API. API keys let external applications and scripts work with VerifyWise data. See **API access** for creating and managing keys.',
+    },
+    {
+      type: 'heading',
+      id: 'webhooks',
+      level: 2,
+      text: 'Webhooks',
+    },
+    {
+      type: 'paragraph',
+      text: 'Webhooks send a request to an address of yours when a record changes, so your system doesn\'t have to keep asking. You need a program that receives the request. See [[Webhooks]](integrations/webhooks) for setting them up and checking the signature.',
     },
     {
       type: 'heading',
@@ -175,6 +186,12 @@ export const integrationOverviewContent: ArticleContent = {
           articleId: 'api-access',
           title: 'API access',
           description: 'Manage API keys for custom integrations',
+        },
+        {
+          collectionId: 'integrations',
+          articleId: 'webhooks',
+          title: 'Webhooks',
+          description: 'Tell another system when a record changes',
         },
         {
           collectionId: 'integrations',
