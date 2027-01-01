@@ -458,6 +458,11 @@ jobs:
             }
 
             const body = `## Coverage Gate Failed\n\n${rows.join("\n")}\n\n<!-- coverage-gate -->`;
+            await core.summary.addRaw(body).write();
+
+            // A pull request from a fork runs with a read-only token, so it gets the table above only.
+            if (context.payload.pull_request.head.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}`) return;
+
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
