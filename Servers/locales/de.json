@@ -2028,7 +2028,7 @@
   "Choose a number of days from 1 to 30.": "Wählen Sie eine Anzahl von Tagen von 1 bis 30.",
   "Delivery not found.": "Zustellung nicht gefunden.",
   "This delivery is still waiting to be sent.": "Diese Zustellung wartet noch auf den Versand.",
-  "Turn on webhooks for your organization first.": "Aktivieren Sie zuerst Webhooks für Ihre Organisation.",
+  "Turn on webhooks for your organization first.": "Schalten Sie zuerst Webhooks für Ihre Organisation ein.",
   "Turn the webhook on first.": "Aktivieren Sie zuerst den Webhook.",
   "Send a new test instead.": "Senden Sie stattdessen einen neuen Test.",
   "This delivery can't be sent again.": "Diese Zustellung kann nicht erneut gesendet werden.",
