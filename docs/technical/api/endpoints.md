@@ -26,6 +26,8 @@ Tokens are obtained via `/api/users/login` and refreshed via `/api/users/refresh
 | AI Detection scans | 10 req/hour |
 | Webhook creation | 10 req/hour |
 | Slack workspace connection (`POST /api/extensions/slack/oauth/workspaces`) | 10 req/hour |
+| Webhook tests (`POST /api/v1/webhook-endpoints/:id/test`) | 10 req/min per organization |
+| Webhook resends (both routes together) | 30 req/min per organization |
 | File operations | Configured limit |
 
 ### Roles
@@ -163,6 +165,28 @@ The legacy `POST /api/vendors` and `PATCH /api/vendors/:id` are frozen (ADR 0001
 | GET | `/` | List the findings of the research | JWT (any role) |
 | POST | `/:id/accept` | Accept a finding into the vendor risk register | JWT, `vendor.edit` |
 | POST | `/:id/dismiss` | Dismiss a finding, with a reason | JWT, `vendor.edit` |
+
+## Webhook endpoints (v1)
+
+**Base Path:** `/api/v1/webhook-endpoints`
+
+See [Webhooks](../infrastructure/webhooks.md#api) for the rules and the error codes.
+
+| Method | Endpoint | Description | Auth |
+|--------|----------|-------------|------|
+| GET | `/` | List the webhook endpoints | JWT, `webhooks.admin` |
+| GET | `/event-types` | The event types an endpoint can pick | JWT, `webhooks.admin` |
+| GET | `/:id` | Get an endpoint | JWT, `webhooks.admin` |
+| POST | `/` | Add an endpoint; the answer holds its secret, which is not shown again | JWT, `webhooks.admin` |
+| PATCH | `/:id` | Change the fields that are sent; `status` pauses it or turns it on | JWT, `webhooks.admin` |
+| DELETE | `/:id` | Delete an endpoint with its deliveries | JWT, `webhooks.admin` |
+| POST | `/:id/secret` | Replace the secret; the old one stays valid for 24 hours | JWT, `webhooks.admin` |
+| DELETE | `/:id/previous-secret` | End the old secret now | JWT, `webhooks.admin` |
+| POST | `/:id/test` | Send a test message | JWT, `webhooks.admin` |
+| GET | `/:id/deliveries` | The delivery log (`status`, `event_type`, `limit`, `offset`) | JWT, `webhooks.admin` |
+| GET | `/:id/deliveries/:deliveryId` | One delivery with its body and attempts | JWT, `webhooks.admin` |
+| POST | `/:id/deliveries/:deliveryId/resend` | Send a delivery again | JWT, `webhooks.admin` |
+| POST | `/:id/deliveries/resend-failed` | Send again what failed in the last `days` days | JWT, `webhooks.admin` |
 
 ---
 

@@ -1,5 +1,16 @@
 import { Request, Response } from "express";
-import { WEBHOOK_API_ERRORS, WebhookApiError } from "../services/webhooks/webhookApiError";
+import {
+  WEBHOOK_API_ERRORS,
+  WebhookApiError,
+  type WebhookApiErrorCode,
+} from "../services/webhooks/webhookApiError";
+import {
+  getDelivery,
+  listDeliveries,
+  resendDelivery,
+  resendFailedDeliveries,
+  sendTest,
+} from "../services/webhooks/webhookDeliveries.service";
 import {
   createEndpoint,
   deleteEndpoint,
@@ -20,12 +31,14 @@ const FILE_NAME = "webhookEndpoint.ctrl.ts";
 const MAX_ID = 2 ** 31 - 1;
 
 /** Anything that can't be an id is answered like an id that doesn't exist. */
-const endpointId = (req: Request): number => {
-  const raw = String(req.params.id);
+const parseId = (value: unknown, notFound: WebhookApiErrorCode): number => {
+  const raw = String(value);
   const id = /^\d{1,10}$/.test(raw) ? Number(raw) : 0;
-  if (id < 1 || id > MAX_ID) throw new WebhookApiError("not_found");
+  if (id < 1 || id > MAX_ID) throw new WebhookApiError(notFound);
   return id;
 };
+const endpointId = (req: Request): number => parseId(req.params.id, "not_found");
+const deliveryId = (req: Request): number => parseId(req.params.deliveryId, "delivery_not_found");
 
 /**
  * - WebhookApiError → its status with `{ message, code }`, and a `reason` for a refused address:
@@ -53,7 +66,7 @@ const handle =
   (
     functionName: string,
     work: (admin: WebhookAdmin, req: Request) => Promise<unknown>,
-    status: 200 | 201 = 200,
+    status: 200 | 201 | 202 = 200,
   ) =>
   async (req: Request, res: Response): Promise<any> => {
     const admin = { organizationId: req.organizationId as number, userId: req.userId as number };
@@ -94,4 +107,30 @@ export const replaceWebhookSecret = handle("replaceWebhookSecret", async (admin,
 
 export const stopPreviousWebhookSecret = handle("stopPreviousWebhookSecret", async (admin, req) =>
   stopPreviousSecret(admin, endpointId(req)),
+);
+
+export const sendWebhookTest = handle(
+  "sendWebhookTest",
+  async (admin, req) => sendTest(admin, endpointId(req)),
+  202,
+);
+
+export const listWebhookDeliveries = handle("listWebhookDeliveries", async (admin, req) =>
+  listDeliveries(admin, endpointId(req), req.query),
+);
+
+export const getWebhookDelivery = handle("getWebhookDelivery", async (admin, req) =>
+  getDelivery(admin, endpointId(req), deliveryId(req)),
+);
+
+export const resendWebhookDelivery = handle(
+  "resendWebhookDelivery",
+  async (admin, req) => resendDelivery(admin, endpointId(req), deliveryId(req)),
+  202,
+);
+
+export const resendFailedWebhookDeliveries = handle(
+  "resendFailedWebhookDeliveries",
+  async (admin, req) => resendFailedDeliveries(admin, endpointId(req), req.body),
+  202,
 );

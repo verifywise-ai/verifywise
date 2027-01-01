@@ -260,6 +260,63 @@ describe("Webhooks tenant isolation", () => {
       expect(own.status).toBe(200);
     });
 
+    describe("deliveries", () => {
+      const send = async (method: "get" | "post", path: string, body?: object) =>
+        (await adminOfA())[method](`${BASE}/${path}`).send(body);
+      const expectNotFound = (answer: any, code: "not_found" | "delivery_not_found") => {
+        expect(answer.status).toBe(404);
+        expect(answer.body.data.code).toBe(code);
+      };
+      const ENDPOINT_ROUTES = [
+        ["get", "deliveries", undefined, 200],
+        ["post", "deliveries/resend-failed", { days: 30 }, 202],
+        ["post", "test", undefined, 202],
+      ] as const;
+      const DELIVERY_ROUTES = [
+        ["get", "", 200],
+        ["post", "/resend", 202],
+      ] as const;
+
+      beforeEach(async () => {
+        await sequelize.query(`UPDATE webhook_deliveries SET status = 'failed'`);
+        await sequelize.query(`UPDATE webhook_events SET body = 'body of ' || id`);
+      });
+
+      it.each(ENDPOINT_ROUTES)(
+        "%s /:id/%s answers 404 for another organization's id",
+        async (method, path, body, ok) => {
+          const before = await snapshot(seed.orgB);
+          expectNotFound(await send(method, `${webhookB.endpointId}/${path}`, body), "not_found");
+          expect(await snapshot(seed.orgB)).toEqual(before);
+
+          const own = await send(method, `${webhookA.endpointId}/${path}`, body);
+          expect(own.status).toBe(ok);
+          expect(own.text).not.toContain(webhookB.eventId);
+          expect(await snapshot(seed.orgB)).toEqual(before);
+        },
+      );
+
+      it.each(DELIVERY_ROUTES)(
+        "%s /:id/deliveries/:deliveryId%s needs an endpoint and a delivery that belong together",
+        async (method, path, ok) => {
+          const second = await insertEndpoint(seed.orgA);
+          const before = [await snapshot(seed.orgA), await snapshot(seed.orgB)];
+          const at = (endpointId: number, deliveryId: number) =>
+            send(method, `${endpointId}/deliveries/${deliveryId}${path}`);
+          // The other organization's delivery under an own endpoint, and the other way around.
+          expectNotFound(await at(webhookA.endpointId, webhookB.deliveryId), "delivery_not_found");
+          expectNotFound(await at(webhookB.endpointId, webhookA.deliveryId), "not_found");
+          expectNotFound(await at(webhookB.endpointId, webhookB.deliveryId), "not_found");
+          // An own delivery under another own endpoint.
+          expectNotFound(await at(second, webhookA.deliveryId), "delivery_not_found");
+          expect([await snapshot(seed.orgA), await snapshot(seed.orgB)]).toEqual(before);
+
+          expect((await at(webhookA.endpointId, webhookA.deliveryId)).status).toBe(ok);
+          expect(await snapshot(seed.orgB)).toEqual(before[1]);
+        },
+      );
+    });
+
     it("an id of another organization does not hand out the caller's events", async () => {
       const pending = () =>
         sequelize.query(`SELECT id FROM webhook_events WHERE fanned_out_at IS NULL`, {

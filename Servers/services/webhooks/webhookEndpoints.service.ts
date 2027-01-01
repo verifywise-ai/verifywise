@@ -4,12 +4,11 @@
  * it is committed, and neither can undo it.
  */
 
-import type { Transaction } from "sequelize";
 import { appendToAuditLedger } from "../../utils/auditLedger.utils";
 import { describeError } from "../../utils/describeError.utils";
 import { encrypt } from "../../utils/encryption.utils";
 import logger from "../../utils/logger/fileLogger";
-import { withOrganizationScope } from "../../utils/rlsScope.utils";
+import { withDeadlockRetry, withOrganizationScope } from "../../utils/rlsScope.utils";
 import { cancelIdleDeliveries, fanOutWebhookEvents } from "../../utils/webhookDelivery.utils";
 import {
   clearPreviousWebhookSecret,
@@ -78,7 +77,7 @@ const toView = (row: WebhookEndpointRow): WebhookEndpointView => ({
   updated_at: row.updated_at.toISOString(),
 });
 
-const found = (row: WebhookEndpointRow | undefined): WebhookEndpointRow => {
+export const found = (row: WebhookEndpointRow | undefined): WebhookEndpointRow => {
   if (!row) throw new WebhookApiError("not_found");
   return row;
 };
@@ -225,7 +224,9 @@ const changesBetween = (
  * always be able to stop it, and it then misses those events.
  *
  * Nothing is locked between this and the change, and events a worker is handing
- * out at that moment are skipped. Those can still go by the new status.
+ * out at that moment are skipped. Those can still go by the new status. So can an
+ * event whose own transaction began while the endpoint was off and ends after it
+ * was turned on: it is not stored yet here, and is still sent.
  */
 const handOutStoredEvents = async (
   organizationId: number,
@@ -247,24 +248,6 @@ const handOutStoredEvents = async (
     logger.error(
       `Webhook events not fanned out before a pause (organization ${organizationId}): ${describeError(error)}`,
     );
-  }
-};
-
-const DEADLOCK = "40P01";
-
-/**
- * Like withOrganizationScope, and once more if PostgreSQL ended it over a
- * deadlock with pruning. `work` must only touch the database.
- */
-const withDeadlockRetry = async <T>(
-  organizationId: number,
-  work: (transaction: Transaction) => Promise<T>,
-): Promise<T> => {
-  try {
-    return await withOrganizationScope(organizationId, work);
-  } catch (error) {
-    if ((error as { original?: { code?: string } }).original?.code !== DEADLOCK) throw error;
-    return withOrganizationScope(organizationId, work);
   }
 };
 

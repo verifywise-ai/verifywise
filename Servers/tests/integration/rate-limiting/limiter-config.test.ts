@@ -135,6 +135,16 @@ const PRODUCTION = {
     maxRequests: 5,
     message: "Too many sign-in option requests from this IP, please try again in a minute",
   },
+  webhookTest: {
+    windowMinutes: 1,
+    maxRequests: 10,
+    message: "Too many tests. Try again in a minute.",
+  },
+  webhookResend: {
+    windowMinutes: 1,
+    maxRequests: 30,
+    message: "Too many resends. Try again in a minute.",
+  },
   healthCheck: {
     windowMinutes: 1,
     maxRequests: 1000,
@@ -179,6 +189,8 @@ const RELAXED_MAX_REQUESTS: Record<string, number> = {
   ssoDomainVerify: 10, // deliberately not relaxed — every call is a DNS lookup
   ssoDiscovery: 10, // deliberately not relaxed
   ssoSendOptions: 5, // deliberately not relaxed — a call can send an email
+  webhookTest: 10, // deliberately not relaxed — every call sends a request to a third party
+  webhookResend: 30, // deliberately not relaxed — like webhookTest
   riskSuggestionsAi: 10, // deliberately not relaxed — every call is a paid LLM request
   healthCheck: 100000,
   virtualKeyProxy: 100000,
@@ -205,13 +217,14 @@ describe("production rate limit configuration", () => {
     expect(actual.message).toBe(expected.message);
   });
 
-  it("keys every limiter by IP except MRM ingestion, AI risk suggestions, intake AI, SSO domain verify and the /v1 proxy", () => {
+  it("keys every limiter by IP except MRM ingestion, AI risk suggestions, intake AI, SSO domain verify, webhook tests and resends, and the /v1 proxy", () => {
     // A custom keyGenerator is a security-relevant choice: it decides who shares a
     // budget. MRM ingestion keys by token on purpose (shared-NAT pipelines),
     // riskSuggestionsAi keys by user on purpose (each request spends the org's own
     // LLM budget), and the public intake AI limiters key by IP plus the resolved
     // form id (one form is reachable by two URLs), and ssoDomainVerify keys by
-    // organization (each call is a DNS lookup on the org's behalf), and virtualKeyProxy keys by
+    // organization (each call is a DNS lookup on the org's behalf), as do webhookTest and
+    // webhookResend (requests to the org's receivers), and virtualKeyProxy keys by
     // IP with a second count for agent tool checks. A keyGenerator appearing
     // anywhere else is a change that needs review.
     const withCustomKey = Object.keys(configs).filter((key) => configs[key].keyGenerator);
@@ -223,6 +236,8 @@ describe("production rate limit configuration", () => {
       "riskSuggestionsAi",
       "ssoDomainVerify",
       "virtualKeyProxy",
+      "webhookResend",
+      "webhookTest",
     ]);
   });
 });
@@ -252,6 +267,8 @@ describe("dev/test relaxation surface", () => {
       "intakeLiveChecksVisitor",
       "intakePrefillVisitor",
       "intakeTierSuggestionVisitor",
+      "webhookTest",
+      "webhookResend",
     ];
     for (const key of NEVER_RELAXED) {
       expect(relaxed[key].maxRequests).toBe(strict[key].maxRequests);

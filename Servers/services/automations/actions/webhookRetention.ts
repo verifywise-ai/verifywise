@@ -9,9 +9,9 @@ import logger from "../../../utils/logger/fileLogger";
 import { getAllOrganizationsQuery } from "../../../utils/organization.utils";
 import { inOrganizationQueryScope } from "../../../utils/rlsScope.utils";
 import { pruneWebhookEvents } from "../../../utils/webhookDelivery.utils";
+import { WEBHOOK_KEEP_DAYS } from "../../webhooks/webhookEvents";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const KEEP_DAYS = 30;
 /** So many in a row are no longer a lock conflict with a delivery. */
 const MAX_FAILED_IN_A_ROW = 3;
 /** Stored with a failed run. A database error could quote its statement, so it is not. */
@@ -28,7 +28,7 @@ export const runWebhookRetention = (
   now: Date = new Date(),
 ): Promise<number> =>
   inOrganizationQueryScope(organizationId, async () => {
-    const cutoff = new Date(now.getTime() - KEEP_DAYS * DAY_MS);
+    const cutoff = new Date(now.getTime() - WEBHOOK_KEEP_DAYS * DAY_MS);
     let deletedCount = 0;
     let failedInARow = 0;
     let status: RetentionRunStatus = "capped";

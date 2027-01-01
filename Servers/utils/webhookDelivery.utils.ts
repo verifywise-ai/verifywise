@@ -6,8 +6,8 @@
  * endpoint per transaction, so they and fan-out wait for each other in one
  * order. Pruning does not: deleting an event locks its deliveries without the
  * endpoint. It can deadlock with a result that turns an endpoint off, and with
- * an Admin who turns one back on or deletes it. PostgreSQL then ends one of the
- * two, and the Admin's change is tried once more.
+ * an Admin who turns one back on, deletes it or resends its deliveries.
+ * PostgreSQL then ends one of the two, and the Admin's change is tried once more.
  */
 
 import { randomUUID } from "node:crypto";
@@ -15,6 +15,7 @@ import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../database/db";
 import { nextAttemptDelayMs } from "../services/webhooks/retrySchedule";
 import type { SendResult } from "../services/webhooks/sendWebhook";
+import { WEBHOOK_TEST_EVENT } from "../services/webhooks/webhookEvents";
 import { StoredWebhookEvent, webhookBody } from "../services/webhooks/webhookPayload";
 import logger from "./logger/fileLogger";
 import { withOrganizationScope } from "./rlsScope.utils";
@@ -53,7 +54,6 @@ export interface TurnedOffEndpoint {
   reason: TurnOffReason;
 }
 
-const TEST_EVENT = "webhook.test";
 const FAN_OUT_BATCH = 200;
 const PLACES_PER_ENDPOINT = 5;
 const LEASE_SECONDS = 60;
@@ -74,7 +74,7 @@ const CRASHED_FOR_GOOD = `(d.status = 'pending' AND d.attempt_count >= d.max_att
   AND d.lease_until <= now())`;
 
 /** An Admin may test a webhook that is paused or turned off. */
-const MAY_BE_SENT = `(p.status = 'enabled' OR e.event_type = '${TEST_EVENT}')`;
+const MAY_BE_SENT = `(p.status = 'enabled' OR e.event_type = '${WEBHOOK_TEST_EVENT}')`;
 
 /** Joined to `p`. An aggregate, so that it is counted once per endpoint and not per delivery. */
 const IN_FLIGHT = `LATERAL (SELECT count(*)::int AS requests FROM webhook_deliveries l
@@ -100,7 +100,7 @@ const fanOutBatch = async (organizationId: number, transaction: Transaction): Pr
             subject_type, subject_id, occurred_at
        FROM webhook_events
       WHERE organization_id = :organizationId AND fanned_out_at IS NULL
-        AND event_type <> '${TEST_EVENT}'
+        AND event_type <> '${WEBHOOK_TEST_EVENT}'
       ORDER BY occurred_at, id LIMIT ${FAN_OUT_BATCH}
         FOR UPDATE SKIP LOCKED`,
     { replacements: { organizationId }, type: QueryTypes.SELECT, transaction },
@@ -229,7 +229,7 @@ const claimFrom = async (
     `SELECT d.id FROM ${DELIVERIES}
       WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId
         AND ${DUE} AND ${MAY_BE_SENT}
-      ORDER BY e.event_type = '${TEST_EVENT}' DESC, d.next_attempt_at, d.id LIMIT 1
+      ORDER BY e.event_type = '${WEBHOOK_TEST_EVENT}' DESC, d.next_attempt_at, d.id LIMIT 1
         FOR UPDATE OF d SKIP LOCKED`,
     { replacements: { organizationId, endpointId }, type: QueryTypes.SELECT, transaction },
   );
@@ -299,7 +299,7 @@ export const cancelIdleDeliveries = async (
       WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId
         AND ${IDLE}
         AND e.organization_id = d.organization_id AND e.id = d.event_id
-        AND e.event_type <> '${TEST_EVENT}'`,
+        AND e.event_type <> '${WEBHOOK_TEST_EVENT}'`,
     { replacements: { organizationId, endpointId }, transaction },
   );
 };
@@ -349,7 +349,7 @@ const saveAttempt = async (
         durationMs: result.durationMs,
         statusCode: result.statusCode,
         errorReason: result.errorReason,
-        isTest: claimed.eventType === TEST_EVENT,
+        isTest: claimed.eventType === WEBHOOK_TEST_EVENT,
       },
       transaction,
     },
@@ -449,7 +449,7 @@ export const finishWebhookDelivery = (
       return { saved: false, nextAttemptAt: null, turnedOff: null };
     }
 
-    const isTest = claimed.eventType === TEST_EVENT;
+    const isTest = claimed.eventType === WEBHOOK_TEST_EVENT;
     await saveAttempt(organizationId, claimed, result, transaction);
     if (!isTest) await recordOnEndpoint(organizationId, endpointId, result, transaction);
 
@@ -495,7 +495,7 @@ const failExhaustedOf = async (
     { replacements: { organizationId, endpointId }, type: QueryTypes.SELECT, transaction },
   );
   if (!endpoint?.failingForDays || endpoint.status === "disabled") return false;
-  if (failed.every(({ event_type }) => event_type === TEST_EVENT)) return false;
+  if (failed.every(({ event_type }) => event_type === WEBHOOK_TEST_EVENT)) return false;
   await turnOff(organizationId, endpointId, "failing", transaction);
   return true;
 };
@@ -553,7 +553,7 @@ export const hasWebhookWork = (organizationId: number): Promise<boolean> =>
       `SELECT EXISTS (
           SELECT 1 FROM webhook_events
            WHERE organization_id = :organizationId AND fanned_out_at IS NULL
-             AND event_type <> '${TEST_EVENT}')
+             AND event_type <> '${WEBHOOK_TEST_EVENT}')
         OR EXISTS (
           SELECT 1 FROM ${DELIVERIES}
            WHERE d.organization_id = :organizationId

@@ -979,7 +979,10 @@ describe("the audit ledger", () => {
 
 describe("who may manage webhooks", () => {
   /** Every route, with what makes it answer 200 or 201 to somebody who may. */
-  const routes = (id: number): Array<["get" | "post" | "patch" | "delete", string, object?]> => [
+  const routes = (
+    id: number,
+    deliveryId: number,
+  ): Array<["get" | "post" | "patch" | "delete", string, object?]> => [
     ["get", BASE],
     ["get", `${BASE}/event-types`],
     ["get", `${BASE}/${id}`],
@@ -987,11 +990,17 @@ describe("who may manage webhooks", () => {
     ["patch", `${BASE}/${id}`, { name: "Desk" }],
     ["post", `${BASE}/${id}/secret`],
     ["delete", `${BASE}/${id}/previous-secret`],
+    ["get", `${BASE}/${id}/deliveries`],
+    ["get", `${BASE}/${id}/deliveries/${deliveryId}`],
+    ["post", `${BASE}/${id}/deliveries/${deliveryId}/resend`],
+    ["post", `${BASE}/${id}/deliveries/resend-failed`, { days: 1 }],
+    ["post", `${BASE}/${id}/test`],
     ["delete", `${BASE}/${id}`],
   ];
   const statuses = async (agent: Agent, id: number) => {
     const found: number[] = [];
-    for (const [method, path, body] of routes(id)) {
+    const deliveryId = await insertDelivery(id, { status: "failed" });
+    for (const [method, path, body] of routes(id, deliveryId)) {
       found.push((await agent[method](path).send(body)).status);
     }
     return found;
@@ -1005,7 +1014,7 @@ describe("who may manage webhooks", () => {
     const id = await insertEndpoint();
     const before = await stored(id);
     const { agent } = await signedIn(role, roleId);
-    expect(await statuses(agent, id)).toEqual(Array(8).fill(403));
+    expect(await statuses(agent, id)).toEqual(Array(13).fill(403));
     expect(await rows(`SELECT * FROM webhook_endpoints`)).toEqual([before]);
   });
 
@@ -1022,12 +1031,15 @@ describe("who may manage webhooks", () => {
     const made = await admin.post("/api/roles").send({ name: roleName, description: "Custom" });
     const roleId = made.body.data.id as number;
     const { agent } = await signedIn(roleName, roleId);
-    expect(await statuses(agent, id)).toEqual(Array(8).fill(403));
+    expect(await statuses(agent, id)).toEqual(Array(13).fill(403));
 
     const granted = await admin
       .put(`/api/roles/${roleId}/permissions`)
       .send({ permissions: [{ permission_key: "webhooks.admin", allowed: true }] });
     expect(granted.status).toBe(202);
-    expect(await statuses(agent, id)).toEqual([200, 200, 200, 201, 200, 200, 200, 200]);
+    expect(await statuses(agent, id)).toEqual([
+      ...[200, 200, 200, 201, 200, 200, 200],
+      ...[200, 200, 202, 202, 202, 200],
+    ]);
   });
 });

@@ -38,6 +38,24 @@ export const withOrganizationScope = <T>(
     return work(transaction);
   });
 
+const DEADLOCK = "40P01";
+
+/**
+ * Like withOrganizationScope, and once more if PostgreSQL ended it over a
+ * deadlock. `work` must only touch the database.
+ */
+export const withDeadlockRetry = async <T>(
+  organizationId: number,
+  work: (transaction: Transaction) => Promise<T>,
+): Promise<T> => {
+  try {
+    return await withOrganizationScope(organizationId, work);
+  } catch (error) {
+    if ((error as { original?: { code?: string } }).original?.code !== DEADLOCK) throw error;
+    return withOrganizationScope(organizationId, work);
+  }
+};
+
 /**
  * Run `work` with `app.current_org` bound to one organization, without
  * threading a transaction through every query. The transaction is stored in

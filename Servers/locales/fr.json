@@ -2014,5 +2014,14 @@
   "This header value can't be used.": "Cette valeur d'en-tête ne peut pas être utilisée.",
   "Enter the header value again, because the address changed.": "Saisissez à nouveau la valeur de l'en-tête, car l'adresse a changé.",
   "You can add up to 10 webhooks.": "Vous pouvez ajouter jusqu'à 10 webhooks.",
-  "Webhook not found.": "Webhook introuvable."
+  "Webhook not found.": "Webhook introuvable.",
+  "Choose a number of days from 1 to 30.": "Choisissez un nombre de jours de 1 à 30.",
+  "Delivery not found.": "Envoi introuvable.",
+  "This delivery is still waiting to be sent.": "Cet envoi est encore en attente.",
+  "Turn the webhook on first.": "Activez d'abord le webhook.",
+  "Send a new test instead.": "Envoyez plutôt un nouveau test.",
+  "This delivery can't be sent again.": "Cet envoi ne peut pas être renvoyé.",
+  "This delivery is older than 30 days and can't be sent again.": "Cet envoi date de plus de 30 jours et ne peut pas être renvoyé.",
+  "Too many tests. Try again in a minute.": "Trop de tests. Réessayez dans une minute.",
+  "Too many resends. Try again in a minute.": "Trop de renvois. Réessayez dans une minute."
 }

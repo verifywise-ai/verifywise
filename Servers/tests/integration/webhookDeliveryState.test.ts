@@ -7,7 +7,7 @@ jest.setTimeout(120000);
  */
 
 import { randomUUID } from "node:crypto";
-import { QueryTypes, Transaction } from "sequelize";
+import { QueryTypes } from "sequelize";
 import { sequelize } from "../../database/db";
 import { isRlsEnforcementEnabled } from "../../middleware/rls.middleware";
 import type { SendResult } from "../../services/webhooks/sendWebhook";
@@ -24,7 +24,7 @@ import {
   nextWebhookAttemptAt,
   pruneWebhookEvents,
 } from "../../utils/webhookDelivery.utils";
-import { cleanupDatabase, createTestOrganization } from "./helpers";
+import { cleanupDatabase, createTestOrganization, whileHolding } from "./helpers";
 
 const migration = require("../../database/migrations/20261231120000-webhook-error-reason-and-resend-marker");
 
@@ -224,46 +224,6 @@ const expectAbout = (actualMs: number, expectedMs: number) => {
   expect(actualMs).toBeGreaterThan(expectedMs - 30 * SECOND);
   expect(actualMs).toBeLessThan(expectedMs + 30 * SECOND);
 };
-
-/** Resolves once a statement on this database waits for a lock. */
-async function untilBlocked(): Promise<void> {
-  const deadline = Date.now() + 20_000;
-  while (Date.now() < deadline) {
-    const [{ waiting }] = await rows<{ waiting: number }>(
-      `SELECT count(*)::int AS waiting FROM pg_stat_activity
-        WHERE datname = current_database() AND wait_event_type = 'Lock'`,
-    );
-    if (waiting > 0) return;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error("Nothing waited for a lock");
-}
-
-/**
- * Runs `work` while a transaction that ran `hold` is open. Commits that once
- * `work` waits for it and `beforeRelease` is done.
- */
-async function whileHolding<T>(
-  hold: (transaction: Transaction) => Promise<unknown>,
-  work: () => Promise<T>,
-  beforeRelease?: () => Promise<unknown>,
-): Promise<T> {
-  const transaction = await sequelize.transaction();
-  let running: Promise<T>;
-  try {
-    await hold(transaction);
-    running = work();
-    // Awaited below; a rejection meanwhile must not end the process.
-    running.catch(() => undefined);
-    await untilBlocked();
-    await beforeRelease?.();
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
-  await transaction.commit();
-  return running;
-}
 
 describe("fan-out", () => {
   const deliveries = () => rows(`SELECT * FROM webhook_deliveries ORDER BY event_id, endpoint_id`);

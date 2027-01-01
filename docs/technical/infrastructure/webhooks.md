@@ -4,7 +4,7 @@
 
 Outbound webhooks tell a customer's system that a record changed. A change stores an event, and the worker sends it as a signed request to every endpoint that wants it.
 
-There is no API or screen to create an endpoint yet. An organization without an endpoint stores no events, so nothing is sent until endpoints can be created.
+Admins manage endpoints, and see what was sent, over the [API](#api). There is no screen for it yet. An organization without an endpoint stores no events.
 
 | File | Contents |
 |------|----------|
@@ -17,6 +17,10 @@ There is no API or screen to create an endpoint yet. An organization without an 
 | `Servers/utils/webhookDelivery.utils.ts` | The state of deliveries and endpoints in the database |
 | `Servers/services/webhooks/deliverWebhooks.ts` | A run for one organization, and the sweep |
 | `Servers/services/webhooks/queue.ts`, `worker.ts` | The `webhooks` queue and its worker |
+| `Servers/routes/v1/webhookEndpoints.route.ts`, `Servers/controllers/webhookEndpoint.ctrl.ts` | The API |
+| `Servers/services/webhooks/webhookEndpointInput.ts`, `webhookApiError.ts` | What the API accepts, and its refusals |
+| `Servers/services/webhooks/webhookEndpoints.service.ts`, `Servers/utils/webhookEndpoint.utils.ts` | Managing endpoints, and its SQL |
+| `Servers/services/webhooks/webhookDeliveries.service.ts`, `Servers/utils/webhookDeliveryLog.utils.ts` | Tests, the delivery log and resending, and their SQL |
 | `Servers/services/webhooks/webhookTurnedOff.ts` | The notice and the audit ledger entry when an endpoint is turned off |
 | `Servers/services/automations/actions/webhookRetention.ts` | The daily cleanup |
 
@@ -172,6 +176,60 @@ Its waiting deliveries are cancelled, except those of `webhook.test`. A request 
 - Every Admin gets a notice in the app and an email. If the organization has no Admin, every user gets them. The notice and the subject of the email are in the reader's language, the text of the email is English. Both link to `/settings`.
 
 The notice, the email and the entry give the name of the webhook and the host of its address, never the full address. A failure to send or record is only logged. If the process stops between the commit and these steps, they are not made up for: the endpoint stays off without a notice.
+
+## API
+
+Every route is under `/api/v1/webhook-endpoints` and needs the permission `webhooks.admin`, which the Admin role has and a custom role can be given. An id of another organization is answered like one that does not exist, with 404. Answers are not cached (`Cache-Control: no-store`).
+
+| Route | What it does |
+|-------|--------------|
+| `GET /` | The endpoints |
+| `GET /event-types` | The event types an endpoint can pick |
+| `GET /:id` | One endpoint |
+| `POST /` | Adds an endpoint. An organization can have 10 |
+| `PATCH /:id` | Changes the fields that are sent. `status` is `enabled` or `paused` |
+| `DELETE /:id` | Deletes an endpoint with its deliveries |
+| `POST /:id/secret` | Replaces the secret. The old one stays valid for 24 hours |
+| `DELETE /:id/previous-secret` | Ends the old secret now |
+| `POST /:id/test` | Sends a test |
+| `GET /:id/deliveries` | The delivery log, newest first. Filters: `status`, `event_type`. Pages: `limit`, `offset` |
+| `GET /:id/deliveries/:deliveryId` | One delivery with the body that is sent and its attempts, oldest first |
+| `POST /:id/deliveries/:deliveryId/resend` | Sends a delivery again |
+| `POST /:id/deliveries/resend-failed` | Sends again what failed in the last `days` days (1 to 30) |
+
+A refusal has `{ message, code }` in `data`. The message is translated and the code is stable. Both are listed in `WEBHOOK_API_ERRORS`.
+
+The secret is in the answers to `POST /` and `POST /:id/secret` and nowhere else. The value of the extra header is never returned. Changing the address requires that value again, so that it is not sent to an address it was not entered for. Changes of an endpoint are recorded in the audit ledger, with the host of the address only. Tests and resends are not: the delivery log shows them as `manual` attempts.
+
+### Turning an endpoint on or pausing it
+
+Who gets an event is decided at fan-out. So before the status changes, the events stored so far are handed out under the old status: **hand out, then turn on**. An endpoint then does not get the events of the time it was off.
+
+- If handing out fails, the endpoint is not turned on and the request answers 500. It can be tried again. Pausing goes ahead even then, as an Admin must always be able to stop an endpoint. The error is logged.
+- Nothing is locked between the two steps. An event that a worker is handing out at that moment, or whose own transaction began before the change and ends after it, can go by the new status.
+- Pausing keeps the deliveries that wait, and turning the endpoint on sends them. Changing the status of an endpoint that was turned off (`disabled`) cancels deliveries that still wait, and resets its failure times.
+
+### Tests
+
+A test stores an event of type `webhook.test` and a delivery with one attempt. It works for an endpoint that is paused or turned off too. Its result is in the delivery log and changes nothing on the endpoint: not `failing_since`, and not the status.
+
+### Resending
+
+A resend starts the same delivery over, with the same event id and body, so a receiver that compares ids sees it as a duplicate. It gets the full schedule of 10 attempts. Earlier attempts stay in the log, and the first new one is `manual`.
+
+| Code | When a delivery is not sent again |
+|------|------------------------------------|
+| `still_waiting` | It is pending: due, waiting for a retry or being sent |
+| `test_not_resendable` | It is a `webhook.test` |
+| `too_old` | Its event is older than 30 days |
+| `not_resendable` | Its event has no stored body |
+| `webhook_off` | The endpoint is paused or turned off |
+
+`resend-failed` takes the `failed` and `cancelled` deliveries whose event happened in the last `days` days, and leaves out those that could not be resent one by one. It answers with the number, which can be 0.
+
+Resends and results both lock the endpoint first. A result is therefore saved either before the resend, which then starts the delivery over, or after it was refused with `still_waiting`.
+
+An organization can send 10 tests and 30 resends a minute. Both resend routes count together. Above that the answer is 429.
 
 ## Cleanup
 
