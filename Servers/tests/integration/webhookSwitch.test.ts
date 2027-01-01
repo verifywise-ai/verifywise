@@ -526,6 +526,70 @@ describe("turning webhooks on", () => {
     expect(await rows(`SELECT * FROM feature_settings`)).toEqual(before);
   });
 
+  describe("for webhooks that were failing", () => {
+    const startedFailing = (id: number) =>
+      rows(
+        `UPDATE webhook_endpoints
+            SET failing_since = now() - interval '6 days', last_attempt_at = now() - interval '1 day',
+                last_error_reason = 'timeout'
+          WHERE id = :id RETURNING id`,
+        { id },
+      );
+    const addFailing = async (status?: string, organizationId?: number) => {
+      const id = await addEndpoint(status, organizationId);
+      await startedFailing(id);
+      return id;
+    };
+    const endpoint = async (id: number) =>
+      (await rows(`SELECT * FROM webhook_endpoints WHERE id = :id`, { id }))[0];
+
+    it("starts the 5 days again, and keeps the last result", async () => {
+      const ids = [await addFailing(), await addFailing()];
+      const before = await Promise.all(ids.map(endpoint));
+      await turn(true);
+      expect(await Promise.all(ids.map(endpoint))).toEqual(
+        before.map((row) => ({ ...row, failing_since: null })),
+      );
+    });
+
+    it("does not turn one off at the first delivery that fails for good", async () => {
+      const id = await addFailing();
+      await turn(true);
+      const last = await addDelivery(id);
+      await rows(`UPDATE webhook_deliveries SET attempt_count = 9 WHERE id = :last RETURNING id`, {
+        last,
+      });
+      await finish((await claim())!, failed);
+      expect(await statusOf(last)).toBe("failed");
+      const after = await endpoint(id);
+      expect(after.status).toBe("enabled");
+      expect(Date.now() - after.failing_since.getTime()).toBeLessThan(60_000);
+    });
+
+    it("leaves those alone that were paused or turned off by themselves", async () => {
+      const ids = [await addFailing("paused"), await addFailing("disabled")];
+      const before = await Promise.all(ids.map(endpoint));
+      await turn(true);
+      expect(await Promise.all(ids.map(endpoint))).toEqual(before);
+    });
+
+    it("leaves the webhooks of another organization alone", async () => {
+      const id = await addFailing("enabled", otherOrg);
+      const before = await endpoint(id);
+      await turn(true);
+      expect(await endpoint(id)).toEqual(before);
+    });
+
+    it("only when that changes something, and not when they are turned off", async () => {
+      await turn(true);
+      const id = await addFailing();
+      const before = await endpoint(id);
+      await turn(true);
+      await turn(false);
+      expect(await endpoint(id)).toEqual(before);
+    });
+  });
+
   it("by two Admins at once happens once", async () => {
     const answers = await Promise.all([
       admin.patch(SETTINGS).send({ enabled: true }),

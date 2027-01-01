@@ -4,6 +4,7 @@ const on = jest.fn<(...args: unknown[]) => Promise<boolean>>();
 const append = jest.fn<(...args: unknown[]) => Promise<void>>();
 const save = jest.fn<(...args: unknown[]) => Promise<void>>();
 const cancel = jest.fn<(...args: unknown[]) => Promise<void>>();
+const restartFailing = jest.fn<(...args: unknown[]) => Promise<void>>();
 const fanOut = jest.fn<(...args: unknown[]) => Promise<void>>();
 
 const tx = { id: "own" };
@@ -22,6 +23,7 @@ jest.mock("../../../utils/featureSettings.utils", () => ({
 }));
 jest.mock("../../../utils/webhookEndpoint.utils", () => ({
   lockAllWebhookEndpoints: async () => {},
+  restartFailingPeriods: (...args: unknown[]) => restartFailing(...args),
 }));
 jest.mock("../../../utils/webhookDelivery.utils", () => ({
   cancelPendingDeliveries: (...args: unknown[]) => cancel(...args),

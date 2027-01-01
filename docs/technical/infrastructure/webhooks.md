@@ -41,7 +41,7 @@ While webhooks are off:
 
 Turning off hands out the events stored so far and then cancels every delivery that waits, in the transaction of the switch. So these end as `cancelled` and can be resent later. A request in flight may finish and its result is saved, but a failed one is cancelled and not tried again. If handing out fails, webhooks are turned off all the same and the error is logged.
 
-Turning on sends nothing from before. Events that happened before `webhooks_enabled_at` are not handed out, which covers a save that was still open when webhooks were turned off and on again. What is still pending is cancelled, requests in flight included.
+Turning on sends nothing from before. Events that happened before `webhooks_enabled_at` are not handed out, which covers a save that was still open when webhooks were turned off and on again. What is still pending is cancelled, requests in flight included. `failing_since` of the enabled endpoints is cleared (`restartFailingPeriods`), so the 5 days start with the next failure. Paused and turned-off endpoints stay as they are: theirs is cleared when they are turned on themselves.
 
 Every transaction that needs several of these locks takes them in this order: events, the switch, endpoints, deliveries.
 

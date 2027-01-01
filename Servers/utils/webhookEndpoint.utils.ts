@@ -108,6 +108,23 @@ export const lockAllWebhookEndpoints = async (
   );
 };
 
+/**
+ * For turning webhooks on: nothing could succeed while they were off, so the time of
+ * failing starts with the next failure. An endpoint that is paused or turned off gets
+ * this when it is turned on itself (updateWebhookEndpoint).
+ */
+export const restartFailingPeriods = async (
+  organizationId: number,
+  transaction: Transaction,
+): Promise<void> => {
+  await sequelize.query(
+    `UPDATE webhook_endpoints SET failing_since = NULL
+      WHERE organization_id = :organizationId AND status = 'enabled'
+        AND failing_since IS NOT NULL`,
+    { replacements: { organizationId }, transaction },
+  );
+};
+
 /** Counts the endpoints. Until the transaction ends, other callers of this wait. */
 export const lockAndCountWebhookEndpoints = async (
   organizationId: number,

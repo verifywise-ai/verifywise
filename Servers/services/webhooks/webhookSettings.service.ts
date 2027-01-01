@@ -9,7 +9,7 @@ import { lockFeatureSettings, updateFeatureSettingsQuery } from "../../utils/fea
 import logger from "../../utils/logger/fileLogger";
 import { withDeadlockRetry, withOrganizationScope } from "../../utils/rlsScope.utils";
 import { cancelPendingDeliveries, fanOutWebhookEvents } from "../../utils/webhookDelivery.utils";
-import { lockAllWebhookEndpoints } from "../../utils/webhookEndpoint.utils";
+import { lockAllWebhookEndpoints, restartFailingPeriods } from "../../utils/webhookEndpoint.utils";
 import { areWebhooksOn } from "../../utils/webhookSwitch.utils";
 import { WebhookApiError } from "./webhookApiError";
 import type { WebhookAdmin } from "./webhookEndpoints.service";
@@ -76,7 +76,7 @@ export const readSettings = async ({
 /**
  * Turning off cancels what waits. A request in flight may still save its result.
  * Turning on also cancels one that is in flight from before, as its retry would be
- * sent after all: its result is then not saved.
+ * sent after all: its result is then not saved. And it starts the time of failing again.
  */
 export const saveSettings = async (
   admin: WebhookAdmin,
@@ -95,6 +95,7 @@ export const saveSettings = async (
       transaction,
     );
     await lockAllWebhookEndpoints(organizationId, transaction);
+    if (enabled) await restartFailingPeriods(organizationId, transaction);
     await cancelPendingDeliveries(organizationId, { inFlight: enabled }, transaction);
     return true;
   });
