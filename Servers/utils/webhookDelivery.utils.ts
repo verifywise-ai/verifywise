@@ -5,8 +5,9 @@
  * Claims and results lock the endpoint before its deliveries, and only one
  * endpoint per transaction, so they and fan-out wait for each other in one
  * order. Pruning does not: deleting an event locks its deliveries without the
- * endpoint. It can deadlock with a result that turns an endpoint off, and
- * PostgreSQL then ends one of the two.
+ * endpoint. It can deadlock with a result that turns an endpoint off, and with
+ * an Admin who turns one back on or deletes it. PostgreSQL then ends one of the
+ * two, and the Admin's change is tried once more.
  */
 
 import { randomUUID } from "node:crypto";

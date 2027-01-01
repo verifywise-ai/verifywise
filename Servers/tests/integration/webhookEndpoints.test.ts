@@ -584,16 +584,88 @@ describe("the status", () => {
     ]);
   });
 
-  it("can be changed while stored events can't be handed out", async () => {
-    const id = await insertEndpoint();
-    await insertDelivery(id);
-    // Handing it out again fails, as its delivery is there already.
-    await sequelize.query(`UPDATE webhook_events SET fanned_out_at = NULL`);
-    const lines = await errorsLoggedBy(async () => {
-      expect((await edit(id, { status: "paused" })).status).toBe(200);
+  describe("while stored events can't be handed out", () => {
+    let receiving: number;
+    let blocking: number;
+    beforeEach(async () => {
+      receiving = await insertEndpoint();
+      blocking = await insertDelivery(receiving);
+      // Handing it out again fails, as its delivery is there already.
+      await sequelize.query(`UPDATE webhook_events SET fanned_out_at = NULL`);
     });
-    expect((await stored(id)).status).toBe("paused");
-    expect(lines).toEqual([expect.stringContaining("23505")]);
+
+    it.each(["disabled", "paused"])("a %s endpoint can't be turned on", async (status) => {
+      const id = await insertEndpoint(status);
+      const waiting = await insertDelivery(id);
+      await insertEvent("task.created", false);
+      const before = [await stored(id), await deliveryRow(waiting)];
+      const lines = await errorsLoggedBy(async () => {
+        const answer = await edit(id, { status: "enabled", name: "Renamed" });
+        expect(answer.status).toBe(500);
+        expect(answer.text).not.toContain("example.com");
+      });
+      expect([await stored(id), await deliveryRow(waiting)]).toEqual(before);
+      expect(lines).toEqual([expect.stringContaining("23505")]);
+      expect(lines.join()).not.toContain("evt_");
+      expect(nudge).not.toHaveBeenCalled();
+      expect(await ledger()).toEqual([]);
+
+      // Once it works again, the events of that time go to the other endpoint only.
+      await sequelize.query(`DELETE FROM webhook_deliveries WHERE id = :blocking`, {
+        replacements: { blocking },
+      });
+      expect((await edit(id, { status: "enabled" })).status).toBe(200);
+      await inOrg(() => fanOutWebhookEvents(org));
+      expect(
+        await rows(
+          `SELECT endpoint_id, count(*)::int AS n FROM webhook_deliveries
+            WHERE id <> :waiting GROUP BY 1`,
+          { waiting },
+        ),
+      ).toEqual([{ endpoint_id: receiving, n: 2 }]);
+    });
+
+    it("an endpoint can still be paused", async () => {
+      const lines = await errorsLoggedBy(async () => {
+        expect((await edit(receiving, { status: "paused" })).status).toBe(200);
+      });
+      expect((await stored(receiving)).status).toBe("paused");
+      expect(lines).toEqual([expect.stringContaining("23505")]);
+    });
+
+    it("sending the status it has does not try", async () => {
+      const lines = await errorsLoggedBy(async () => {
+        expect((await edit(receiving, { status: "enabled" })).status).toBe(200);
+      });
+      expect(lines).toEqual([]);
+    });
+  });
+
+  it("an event from before a pause is kept for when the endpoint is on again", async () => {
+    const id = await insertEndpoint();
+    await insertEvent("task.created", false);
+    await edit(id, { status: "paused" });
+    await insertEvent("task.created", false);
+    await edit(id, { status: "enabled" });
+    expect(await rows(`SELECT endpoint_id, status FROM webhook_deliveries`)).toEqual([
+      { endpoint_id: id, status: "pending" },
+    ]);
+  });
+
+  it("hands out stored events only when an endpoint goes on, or from on to paused", async () => {
+    const on = await insertEndpoint();
+    const off = await insertEndpoint("disabled");
+    await insertEvent("task.created", false);
+    const waiting = async () =>
+      (await rows(`SELECT count(*)::int AS n FROM webhook_events WHERE fanned_out_at IS NULL`))[0]
+        .n;
+    expect((await edit(on, { status: "enabled" })).status).toBe(200);
+    expect((await edit(999999, { status: "enabled" })).status).toBe(404);
+    expect((await edit(off, { status: "paused" })).status).toBe(200);
+    expect((await edit(off, { name: "Renamed" })).status).toBe(200);
+    expect(await waiting()).toBe(1);
+    expect((await edit(off, { status: "enabled" })).status).toBe(200);
+    expect(await waiting()).toBe(0);
   });
 
   it("another edit leaves an endpoint that is off as it is", async () => {
@@ -615,6 +687,72 @@ describe("the status", () => {
     const id = await insertEndpoint();
     const before = await stored(id);
     expect((await edit(id, { status: "enabled" })).status).toBe(200);
+    expect(await stored(id)).toEqual(before);
+    expect(nudge).not.toHaveBeenCalled();
+    expect(await ledger()).toEqual([]);
+  });
+});
+
+describe("a deadlock with the daily cleanup", () => {
+  /** Lets PostgreSQL end the transaction with 40P01 after a statement, `times` times. */
+  const deadlockAfter = (statement: RegExp, times: number) => {
+    const real = sequelize.query.bind(sequelize);
+    let left = times;
+    return jest.spyOn(sequelize, "query").mockImplementation((async (sql: any, options: any) => {
+      const result = await real(sql, options);
+      if (statement.test(String(sql)) && left > 0) {
+        left -= 1;
+        await real(`DO $$ BEGIN RAISE EXCEPTION 'deadlock' USING ERRCODE = '40P01'; END $$`, {
+          transaction: options.transaction,
+        });
+      }
+      return result;
+    }) as any);
+  };
+  const CANCEL = /UPDATE webhook_deliveries d SET status = 'cancelled'/;
+  const DELETE = /DELETE FROM webhook_endpoints/;
+
+  it("turning on is tried again, and reported once", async () => {
+    const id = await insertEndpoint("disabled");
+    const waiting = await insertDelivery(id);
+    const query = deadlockAfter(CANCEL, 1);
+    try {
+      expect((await edit(id, { status: "enabled" })).status).toBe(200);
+      expect(query.mock.calls.filter(([sql]) => CANCEL.test(String(sql)))).toHaveLength(2);
+    } finally {
+      query.mockRestore();
+    }
+    expect((await stored(id)).status).toBe("enabled");
+    expect((await deliveryRow(waiting)).status).toBe("cancelled");
+    expect(nudge).toHaveBeenCalledTimes(1);
+    expect(await ledger()).toHaveLength(1);
+  });
+
+  it("deleting is tried again, and recorded once", async () => {
+    const id = await insertEndpoint();
+    const query = deadlockAfter(DELETE, 1);
+    try {
+      expect((await admin.delete(`${BASE}/${id}`)).status).toBe(200);
+    } finally {
+      query.mockRestore();
+    }
+    expect(await stored(id)).toBeUndefined();
+    expect(await ledger()).toHaveLength(1);
+  });
+
+  it("is tried again once only, and then changes nothing", async () => {
+    const id = await insertEndpoint("disabled");
+    const before = await stored(id);
+    const query = deadlockAfter(new RegExp(`${CANCEL.source}|${DELETE.source}`), 4);
+    try {
+      const lines = await errorsLoggedBy(async () => {
+        expect((await edit(id, { status: "enabled" })).status).toBe(500);
+        expect((await admin.delete(`${BASE}/${id}`)).status).toBe(500);
+      });
+      expect(lines).toEqual(Array(2).fill(expect.stringContaining("40P01")));
+    } finally {
+      query.mockRestore();
+    }
     expect(await stored(id)).toEqual(before);
     expect(nudge).not.toHaveBeenCalled();
     expect(await ledger()).toEqual([]);

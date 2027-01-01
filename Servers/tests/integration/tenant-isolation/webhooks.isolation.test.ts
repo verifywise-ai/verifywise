@@ -260,6 +260,21 @@ describe("Webhooks tenant isolation", () => {
       expect(own.status).toBe(200);
     });
 
+    it("an id of another organization does not hand out the caller's events", async () => {
+      const pending = () =>
+        sequelize.query(`SELECT id FROM webhook_events WHERE fanned_out_at IS NULL`, {
+          type: QueryTypes.SELECT,
+        });
+      await sequelize.query(`DELETE FROM webhook_deliveries`);
+      await sequelize.query(`UPDATE webhook_events SET fanned_out_at = NULL`);
+      const before = await pending();
+      expect(before).toHaveLength(2);
+      const admin = await adminOfA();
+      const answer = await admin.patch(`${BASE}/${webhookB.endpointId}`).send({ status: "paused" });
+      expect(answer.status).toBe(404);
+      expect(await pending()).toEqual(before);
+    });
+
     it("a create goes to the caller's organization", async () => {
       const before = await snapshot(seed.orgB);
       const body = { name: "Own", url: "https://example.com/", event_types: ["task.created"] };

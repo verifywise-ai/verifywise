@@ -4,6 +4,7 @@
  * it is committed, and neither can undo it.
  */
 
+import type { Transaction } from "sequelize";
 import { appendToAuditLedger } from "../../utils/auditLedger.utils";
 import { describeError } from "../../utils/describeError.utils";
 import { encrypt } from "../../utils/encryption.utils";
@@ -217,17 +218,53 @@ const changesBetween = (
 };
 
 /**
- * Who gets an event is decided when it is fanned out. Called before a status
- * changes, so that the events stored so far go by the status they happened under.
- * A failure must not keep an Admin from pausing, so it is only logged.
+ * Who gets an event is decided when it is fanned out, so before an endpoint is
+ * turned on or paused, the events stored so far are handed out under the status
+ * they happened under. If that fails, the endpoint is not turned on, as it would
+ * get the events of the time it was off. It can still be paused: an Admin must
+ * always be able to stop it, and it then misses those events.
+ *
+ * Nothing is locked between this and the change, and events a worker is handing
+ * out at that moment are skipped. Those can still go by the new status.
  */
-const fanOutStoredEvents = async (organizationId: number): Promise<void> => {
+const handOutStoredEvents = async (
+  organizationId: number,
+  endpointId: number,
+  status: "enabled" | "paused",
+): Promise<void> => {
+  const endpoint = found(
+    await withOrganizationScope(organizationId, (transaction) =>
+      getWebhookEndpoint(organizationId, endpointId, transaction),
+    ),
+  );
+  const turnsOn = endpoint.status !== "enabled" && status === "enabled";
+  const pauses = endpoint.status === "enabled" && status === "paused";
+  if (!turnsOn && !pauses) return;
   try {
     await fanOutWebhookEvents(organizationId);
   } catch (error) {
+    if (turnsOn) throw error;
     logger.error(
-      `Webhook events not fanned out before a status change (organization ${organizationId}): ${describeError(error)}`,
+      `Webhook events not fanned out before a pause (organization ${organizationId}): ${describeError(error)}`,
     );
+  }
+};
+
+const DEADLOCK = "40P01";
+
+/**
+ * Like withOrganizationScope, and once more if PostgreSQL ended it over a
+ * deadlock with pruning. `work` must only touch the database.
+ */
+const withDeadlockRetry = async <T>(
+  organizationId: number,
+  work: (transaction: Transaction) => Promise<T>,
+): Promise<T> => {
+  try {
+    return await withOrganizationScope(organizationId, work);
+  } catch (error) {
+    if ((error as { original?: { code?: string } }).original?.code !== DEADLOCK) throw error;
+    return withOrganizationScope(organizationId, work);
   }
 };
 
@@ -238,9 +275,9 @@ export const updateEndpoint = async (
 ): Promise<WebhookEndpointView> => {
   const { organizationId } = admin;
   const input = parseUpdateInput(body);
-  if (input.status) await fanOutStoredEvents(organizationId);
+  if (input.status) await handOutStoredEvents(organizationId, endpointId, input.status);
 
-  const { before, after, changes } = await withOrganizationScope(
+  const { before, after, changes } = await withDeadlockRetry(
     organizationId,
     async (transaction) => {
       const before = found(await lockWebhookEndpoint(organizationId, endpointId, transaction));
@@ -293,7 +330,7 @@ export const deleteEndpoint = async (
 ): Promise<WebhookEndpointView> => {
   const { organizationId } = admin;
   const row = found(
-    await withOrganizationScope(organizationId, (transaction) =>
+    await withDeadlockRetry(organizationId, (transaction) =>
       deleteWebhookEndpoint(organizationId, endpointId, transaction),
     ),
   );
