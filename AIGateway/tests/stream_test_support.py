@@ -24,8 +24,8 @@ def _in_a_call(**call):
     }}]))
 
 
-def _in_an_entry(field, **entry):
-    return lambda part: chunk(delta(**{field: [{**entry, "note": part}]}))
+def _in_an_entry(field, key="note", **entry):
+    return lambda part: chunk(delta(**{field: [{**entry, key: part}]}))
 
 
 UNKNOWN = {
@@ -46,18 +46,39 @@ UNKNOWN = {
     "an id in a legacy function call": lambda part: chunk(delta(function_call={"x_id": part})),
     "entries with an index": lambda part: labelled("delta", tag=[{"index": 0, "text": part}, {"index": 1, "text": "a "}]),
     "a block of the content": _in_an_entry("content", type="text", index=0, text="a"),
-    "annotations with an index": lambda part: chunk(delta(annotations=[
-        {"type": "url_citation", "index": 0, "note": part}, {"type": "url_citation", "index": 1, "note": "a "}])),
     "an object in a block": lambda part: chunk(delta(content=[{"type": "text", "index": 0, "text": "a", "tag": {"text": part}}])),
     "a thinking block": _in_an_entry("thinking_blocks", type="thinking", thinking="a"),
     "a reasoning detail": _in_an_entry("reasoning_details", type="reasoning.text", index=0, text="a"),
-    "an annotation": _in_an_entry("annotations", type="url_citation"),
-    "a result of a tool": _in_an_entry("tool_results", type="bash_code_execution_tool_result"),
-    "a tool call of the provider": _in_an_entry("server_tool_calls", id="s", type="function"),
-    "a web search": _in_an_entry("web_search_calls", id="w", type="web_search_call"),
     "what made a call": _in_a_call(caller="note"),
     "beside a transcript": lambda part: chunk(delta(audio={"id": "a", "note": part})),
 }
+
+# Lists that come whole each time, so a text in them does not come in pieces
+SNAPSHOTS = {
+    "an annotation": _in_an_entry("annotations", type="url_citation"),
+    "annotations with an index": lambda part: chunk(delta(annotations=[
+        {"type": "url_citation", "index": 0, "note": part}, {"type": "url_citation", "index": 1, "note": "a "}])),
+    "a result of a tool": _in_an_entry("tool_results", type="bash_code_execution_tool_result"),
+    "a tool call of the provider": _in_an_entry("server_tool_calls", id="s", type="function"),
+    "a web search": _in_an_entry("web_search_calls", id="w", type="web_search_call"),
+    "the title of an annotation": _in_an_entry("annotations", "title", type="url_citation"),
+    "the status of a web search": _in_an_entry("web_search_calls", "status", id="w", type="web_search_call"),
+    "the output of a tool": lambda part: chunk(delta(tool_results=[
+        {"type": "bash_code_execution_tool_result", "content": {"stdout": part, "lines": [part]}}])),
+}
+
+
+def inside(key):
+    """Chunks with a string under this key in each known object or list that streams in pieces."""
+    return {
+        "content": _in_an_entry("content", key, type="text", index=0),
+        "thinking_blocks": _in_an_entry("thinking_blocks", key, type="thinking"),
+        "an image among the thinking": _in_an_entry("thinking_blocks", key, type="image", index=0),
+        "reasoning_details": _in_an_entry("reasoning_details", key, type="reasoning.text", index=0),
+        "caller": _in_a_call(caller=key),
+        "reasoning_items": _in_an_entry("reasoning_items", key, type="text", index=0),
+        "deeper": lambda part: chunk(delta(content=[{"type": "text", "index": 0, "source": {"type": "image", key: part}}])),
+    }
 
 
 def random_pieces(random, word):

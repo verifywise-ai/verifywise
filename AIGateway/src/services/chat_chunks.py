@@ -8,13 +8,13 @@ merge_tool_call_deltas() joins the tool calls, also for the log of a live stream
 
 import json
 from itertools import chain
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from services.answer_scan import (
-    CHAT_FIELDS, CHOICE_LABELS, NO_TEXT_FIELDS, NOT_CHECKED, PROVIDER_FIELDS, UNCHECKED_BLOCKS, AnswerBlocked,
+    CHAT_FIELDS, CHOICE_LABELS, CITATIONS, NO_TEXT_FIELDS, NOT_CHECKED, PROVIDER_FIELDS, UNCHECKED_BLOCKS, AnswerBlocked,
     AnswerScanner, completion_labels, is_label, off_the_loop,
 )
-from utils.fragments import PADDING, Part, Readings, joined_dicts, readings, without
+from utils.fragments import PADDING, SNAPSHOTS, WHOLE, Part, Readings, joined_dicts, readings, without
 
 _DONE = "data: [DONE]"
 # What a rule has to see in both readings, with the object that holds the first value of each field
@@ -64,8 +64,13 @@ def chat_answer(chunks: list[str]) -> tuple[dict, Unknown]:
     fields: list[dict] = []
     choices: dict[int, list[dict]] = {}
     unknown: Unknown = []
+    company = ""  # the one that answered is a label, and any other name after it is checked
     for chunk in _parsed(chunks):
         labels = completion_labels(chunk)
+        if "provider" in labels:
+            company = company or chunk["provider"]
+            if chunk["provider"] != company:
+                labels -= {"provider"}
         fields.append({k: v for k, v in chunk.items() if k not in labels and k != "choices"})
         for choice in _list(chunk.get("choices")):
             choices.setdefault(_dict(choice).get("index") or 0, []).append(choice)
@@ -107,23 +112,58 @@ _KNOWN_INSIDE = frozenset({
     "action", "query", "queries", "stdout", "stderr", "encrypted_stdout", "error_code", "media_type", "retrieved_at",
     "code", "outputs", "logs", "tool_references", "tool_name", "transcript", "expires_at",
 })
+# Those that a known provider streams in pieces. A piece by itself is no text yet, so
+# these are checked joined only.
+_IN_PIECES = frozenset({
+    "text",  # OpenRouter's reasoning.text, blocks of Mistral and Databricks
+    "thinking",  # Anthropic, Mistral
+    "summary",  # OpenRouter's reasoning.summary
+    "content",  # the summary of a conversation by Anthropic
+    "data",  # encrypted reasoning of Anthropic and OpenRouter, the sound of OpenAI
+    "transcript",  # OpenAI
+})
 # Pages that a search found, which no rule is asked about
 _PAGES = frozenset({"web_search_results", "sources"})
+# No text of OpenAI's reasoning and Anthropic's summaries, by the type of the object
+_NO_TEXT_INSIDE = frozenset({
+    ("reasoning", "encrypted_content"), ("reasoning", "status"),
+    ("compaction", "encrypted_content"), ("compaction_delta", "encrypted_content"),
+})
 
 
-def _unknown_in(value: Any) -> Any:
-    """What is unknown in a known object or list, in its place; None for nothing."""
+def _inside(field: str, value: Any) -> tuple[Any, Any]:
+    """What a rule has to see of a known object or list beside its check as a whole:
+    (each string as it came, those to read joined too), in their places; None for nothing."""
+    if (field == "content" or field in SNAPSHOTS) and isinstance(value, list):
+        value = [item for item in value if not (isinstance(item, dict) and str(item.get("type")) in UNCHECKED_BLOCKS)]
+    if field in SNAPSHOTS:  # every chunk has all of it, so nothing in it comes in pieces
+        return _strings_in(field, value, WHOLE, lambda key, item: key in _PAGES or is_label(key, item)), None
+    label = _is_tool_id if field == "caller" else is_label
+    return _strings_in(field, value, _KNOWN_INSIDE - _IN_PIECES, label), _strings_in(field, value, frozenset(), label)
+
+
+def _is_tool_id(key: Any, value: Any) -> bool:
+    return key == "tool_id" and isinstance(value, str)
+
+
+def _strings_in(key: Any, value: Any, names: frozenset, label: Callable[[Any, Any], bool]) -> Any:
+    """The value with what is unknown, and the strings under these names. Those of a
+    citation are left out: a match in one removes the whole citation."""
+    if isinstance(value, str):
+        return value if key in names else None
+    if key in CITATIONS:
+        names = names & WHOLE
     if isinstance(value, list):
-        return [inner for item in value if (inner := _unknown_in(item)) is not None] or None
-    if not isinstance(value, dict) or isinstance(value.get("type"), str) and value["type"] in UNCHECKED_BLOCKS:
+        return [inner for item in value if (inner := _strings_in(key, item, names, label)) is not None] or None
+    if not isinstance(value, dict):
         return None
     found = {}
-    for key, item in value.items():
-        if key in _PAGES or is_label(key, item):
+    for name, item in value.items():
+        if label(name, item) or (str(value.get("type")), name) in _NO_TEXT_INSIDE:
             continue
-        inner = _unknown_in(item) if key in _KNOWN_INSIDE else item
+        inner = _strings_in(name, item, names, label) if name in _KNOWN_INSIDE else item
         if inner is not None:
-            found[key] = inner
+            found[name] = inner
     if found and type(value.get("index")) is int:
         found["index"] = value["index"]
     return found or None
@@ -145,12 +185,18 @@ def _joined_fields(parts: list[dict], known: frozenset, unknown: Unknown) -> dic
         if inside := [_dict(part[key]) for part in parts if part.get(key) is not None]:
             joined[key] = _joined_fields(inside, _INSIDE[key], unknown)
     inside = known - _INSIDE.keys() - NO_TEXT_FIELDS - _PAGES
-    for part, fields in zip(parts, rest):
+    every = [dict(fields) for fields in rest]
+    for part, came, pieces in zip(parts, every, rest):
         for key in part.keys() & inside:
-            if (inner := _unknown_in(part[key])) is not None:
-                fields[key] = inner
-    if any(rest):
-        unknown.append((joined, readings([Part(fields) for fields in rest], labels=known >= PROVIDER_FIELDS)))
+            if isinstance(part[key], str):  # the text, a name or the arguments
+                continue
+            for fields, inner in zip((came, pieces), _inside(key, part[key])):
+                if inner is not None:
+                    fields[key] = inner
+    if any(every):
+        labels = known >= PROVIDER_FIELDS
+        found = readings([Part(fields) for fields in rest], labels=labels)
+        unknown.append((joined, found._replace(came=readings([Part(fields) for fields in every], labels=labels).came)))
     return joined
 
 

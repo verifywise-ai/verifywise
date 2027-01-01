@@ -13,10 +13,12 @@ from typing import Any, Iterable, Iterator, NamedTuple, Optional
 from utils.provider_labels import RATING_FIELDS, is_provider_label
 
 # Lists a provider sends whole every time, with what came since the last one.
-_SNAPSHOTS = frozenset({
+SNAPSHOTS = frozenset({
     "annotations", "citations", "code_interpreter_results", "compaction_blocks", "images",
     "server_tool_calls", "tool_results", "web_search_calls", "web_search_results",
 })
+# The one of them in which a text grows: Anthropic's summary of a conversation
+_GROWING = "compaction_blocks"
 # Strings that come whole, and are no part of a text.
 WHOLE = frozenset({
     "role", "type", "id", "signature", "thought_signature", "format", "status", "stop_reason", "native_finish_reason",
@@ -164,33 +166,36 @@ def _joined(key: Any, values: list) -> Any:
     if all(isinstance(part, dict) for part in parts):
         return joined_dicts(parts)
     if all(isinstance(part, list) for part in parts):
-        return _last_snapshot(parts) if key in _SNAPSHOTS else _joined_entries(chain.from_iterable(parts))
+        return _last_snapshot(parts, key == _GROWING) if key in SNAPSHOTS else _joined_entries(chain.from_iterable(parts))
     if all(isinstance(part, (bool, int, float)) for part in parts):
         return parts[-1]
     raise TypeError("deltas of different types")
 
 
-def _last_snapshot(snapshots: list[list]) -> list:
+def _last_snapshot(snapshots: list[list], grows: bool) -> list:
     """The entries of the last one, after those of earlier ones that it does not
     hold: the caller would have seen them, so they are checked too."""
     dropped: list = []
     for before, after in zip(snapshots, snapshots[1:]):
         for at, entry in enumerate(before):
-            if not (at < len(after) and _continues(entry, after[at])) and entry not in after and entry not in dropped:
+            if not (at < len(after) and _continues(entry, after[at], grows)) and entry not in after and entry not in dropped:
                 dropped.append(entry)
     return [*(entry for entry in dropped if entry not in snapshots[-1]), *snapshots[-1]]
 
 
-def _continues(before: Any, after: Any, key: Any = None) -> bool:
-    """Whether all text of a value is still in the one that replaced it."""
+def _continues(before: Any, after: Any, grows: bool, key: Any = None) -> bool:
+    """Whether all text of a value is still in the one that replaced it. grows: a text
+    can go on there. In any other place a longer one is another text."""
     if isinstance(before, str):
-        return isinstance(after, str) and (key in WHOLE or after.startswith(before))
+        return isinstance(after, str) and (key in WHOLE or before in ("", after) or grows and after.startswith(before))
     if isinstance(before, dict):
         return isinstance(after, dict) and all(
-            k in after and _continues(value, after[k], k) for k, value in before.items()
+            k in after and _continues(value, after[k], grows, k) for k, value in before.items()
         )
     if isinstance(before, list):
-        return isinstance(after, list) and len(before) <= len(after) and all(map(_continues, before, after))
+        return isinstance(after, list) and len(before) <= len(after) and all(
+            _continues(one, other, grows) for one, other in zip(before, after)
+        )
     return True
 
 

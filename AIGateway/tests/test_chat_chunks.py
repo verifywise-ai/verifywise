@@ -8,12 +8,16 @@ import threading
 from random import Random
 
 import pytest
-from stream_test_support import UNKNOWN, chunk as _chunk, delta as _delta, labelled as _labelled, random_pieces
+from stream_test_support import (
+    SNAPSHOTS, UNKNOWN, chunk as _chunk, delta as _delta, inside, labelled as _labelled, random_pieces,
+)
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from services import answer_scan, chat_chunks  # noqa: E402
-from services.chat_chunks import chat_answer, checked_chat_stream, rewrite_chat_stream  # noqa: E402
+from services.chat_chunks import (  # noqa: E402
+    _IN_PIECES, _KNOWN_INSIDE, _PAGES, chat_answer, checked_chat_stream, rewrite_chat_stream,
+)
 from utils.fragments import Readings  # noqa: E402
 
 
@@ -208,6 +212,167 @@ async def test_unknown_fields_are_checked_as_they_came_and_joined(no_log, place)
         assert (await checked_chat_stream(chunks, _scanner("OTHER", "mask")))[0] is chunks
 
 
+@pytest.mark.parametrize("place", SNAPSHOTS)
+async def test_each_string_of_a_list_that_comes_whole_is_checked(no_log, place):
+    word = "SECRETWORD"
+    for parts in ((word, "x"), ("x", word), ("x", word, "x"), (word, word + "x")):
+        chunks = [*map(SNAPSHOTS[place], parts), DONE]
+        with pytest.raises(answer_scan.AnswerBlocked):
+            await checked_chat_stream(chunks, _scanner(rf"\b{word}\b", type="regex"))
+        sent, messages = await checked_chat_stream(chunks, _scanner(rf"\b{word}\b", "mask", type="regex"))
+        assert f'"{word}"' not in "".join(sent) and f'"{word}"' not in json.dumps(messages)
+        assert (await checked_chat_stream(chunks, _scanner("OTHER")))[0] is chunks
+
+
+@pytest.mark.parametrize("key", sorted((_KNOWN_INSIDE | _PAGES | {"type", "id"}) - _IN_PIECES - {"index"}))
+async def test_a_whole_word_under_a_name_that_is_known_elsewhere_is_found(no_log, key):
+    word = "SECRETWORD"
+    for place, chunk in inside(key).items():
+        if key in ("type", "id") and place != "caller":  # labels of a block
+            continue
+        for parts in ((word, "x"), ("x", word), ("x", word, "x")):
+            chunks = [*map(chunk, parts), DONE]
+            with pytest.raises(answer_scan.AnswerBlocked):
+                await checked_chat_stream(chunks, _scanner(rf"\b{word}\b", type="regex"))
+            sent, messages = await checked_chat_stream(chunks, _scanner(rf"\b{word}\b", "mask", type="regex"))
+            assert word not in "".join(sent) and word not in json.dumps(messages), place
+            assert (await checked_chat_stream(chunks, _scanner("OTHER")))[0] is chunks
+
+
+@pytest.mark.parametrize("key", sorted(_IN_PIECES))
+async def test_a_text_that_streams_in_pieces_is_read_as_one(no_log, key):
+    """A piece by itself says nothing: a rule for SECRET does not see SECRETARY."""
+    chunks = [inside(key)["reasoning_details"](part) for part in ("SECRET", "ARY")]
+    assert (await checked_chat_stream([*chunks, DONE], _scanner(r"\bSECRET\b", type="regex")))[0] == [*chunks, DONE]
+
+
+@pytest.mark.parametrize("at", [lambda fields: fields, lambda fields: {"provider_specific_fields": fields}], ids=["message", "provider"])
+@pytest.mark.parametrize("field", ["compaction_start", "compaction_delta"])
+@pytest.mark.parametrize("kind, key", [
+    ("thinking", "thinking"), ("redacted_thinking", "data"), ("reasoning", "text"), ("image", "url"), ("image_url", "title"),
+    ("web_search_tool_result", "content"), ("text", "text"), (None, "note"),
+])
+async def test_a_summary_is_one_only_by_its_type(no_log, at, field, kind, key):
+    """A block of another type there is a field nobody knows."""
+    fields = at({field: {"type": kind, key: "SECRET"}})
+    answer = {"choices": [{"index": 0, "message": {"content": "ok", **fields}}]}
+    streams = [[_chunk(_delta(content="ok", **fields)), DONE]]
+    if key not in _IN_PIECES:
+        streams.append([_chunk(_delta(content="ok", **fields)), _chunk(_delta(**at({field: {"type": kind, key: "x"}}))), DONE])
+    with pytest.raises(answer_scan.AnswerBlocked):
+        await _scanner("SECRET").chat_completion(answer)
+    assert "SECRET" not in json.dumps(await _scanner("SECRET", "mask").chat_completion(answer))
+    for chunks in streams:
+        with pytest.raises(answer_scan.AnswerBlocked):
+            await checked_chat_stream(chunks, _scanner("SECRET"))
+        sent, messages = await checked_chat_stream(chunks, _scanner("SECRET", "mask"))
+        assert "SECRET" not in "".join(sent) and "SECRET" not in json.dumps(messages)
+
+
+def _views(number):
+    """What LiteLLM sends of Anthropic's file tools: all results so far, with each new one."""
+    results = [{"type": "text_editor_code_execution_tool_result", "tool_use_id": f"srvtoolu_{at}", "content": {
+        "type": "text_editor_code_execution_view_result", "file_type": "text", "content": f"x = {at}",
+        "num_lines": 1, "start_line": 1, "total_lines": 1, "lines": ["-x = 1", "+x = 2"]}} for at in range(number)]
+    return [*(_chunk(_delta(provider_specific_fields={"tool_results": results[:at + 1]})) for at in range(number)), DONE]
+
+
+async def test_files_that_were_viewed_are_no_place_or_name(no_log):
+    for number in range(1, 21):
+        chunks = _views(number)
+        for sent in (chunks, chunks[-2:]):  # one by one, and all at once
+            assert (await checked_chat_stream(sent, _pii(*ENTITIES)))[0] is sent, number
+
+
+@pytest.mark.parametrize("field", ["file_type", "content"])
+@pytest.mark.parametrize("at", [0, 3, 7])
+async def test_a_word_in_any_viewed_file_is_found(no_log, field, at):
+    chunks = _views(8)
+    for number, chunk in enumerate(chunks[at:-1], start=at):
+        results = json.loads(chunk[6:])
+        result = results["choices"][0]["delta"]["provider_specific_fields"]["tool_results"][at]
+        result["content"][field] = "a SECRET b"
+        chunks[number] = f"data: {json.dumps(results)}\n\n"
+        if at < 7:
+            with pytest.raises(answer_scan.AnswerBlocked):  # also when only one chunk has it
+                await checked_chat_stream([*_views(8)[:number], chunks[number], *_views(8)[number + 1:]], _scanner("SECRET"))
+    with pytest.raises(answer_scan.AnswerBlocked):
+        await checked_chat_stream(chunks, _scanner("SECRET"))
+
+
+async def test_a_refusal_in_pieces_is_read_as_one(no_log):
+    chunks = [_chunk(_delta(refusal="SECRET")), _chunk(_delta(refusal="ARY")), DONE]
+    assert (await checked_chat_stream(chunks, _scanner("SECRET")))[0] is chunks
+    with pytest.raises(answer_scan.AnswerBlocked):
+        await checked_chat_stream(chunks, _scanner("SECRETARY"))
+
+
+@pytest.mark.parametrize("field, value", [("function", "arguments"), ("custom", "input"), ("function_call", "arguments")])
+async def test_a_call_in_pieces_is_read_as_one_and_its_tool_is_no_text(no_log, field, value):
+    def part(text, **name):
+        call = {field: {**name, value: text}}
+        return _chunk(_delta(**(call if field == "function_call" else {"tool_calls": [{"index": 0, "id": "t", **call}]})))
+
+    chunks = [part("SECRET", name="get"), part("ARY"), DONE]
+    for word in ("SECRET", "get"):
+        assert (await checked_chat_stream(chunks, _scanner(word)))[0] is chunks
+    with pytest.raises(answer_scan.AnswerBlocked):
+        await checked_chat_stream(chunks, _scanner("SECRETARY"))
+
+
+async def test_the_formats_of_reasoning_are_no_text(no_log):
+    """OpenRouter names one beside each piece. Any other word there is checked."""
+    def stream(name):
+        return [*(_chunk(_delta(reasoning_details=[{"type": "reasoning.text", "index": 0, "text": "Hm ", "format": name}]))
+                  for _ in range(3)), DONE]
+
+    chunks = stream("openai-responses-v1")
+    assert (await checked_chat_stream(chunks, _scanner("openai")))[0] is chunks
+    with pytest.raises(answer_scan.AnswerBlocked):
+        await checked_chat_stream(stream("by openai"), _scanner("openai"))
+
+
+async def test_the_id_in_what_made_a_call_is_no_text(no_log):
+    call = {"index": 0, "id": "t", "function": {"name": "f", "arguments": "{}"}, "caller": {"type": "new", "tool_id": "SECRET"}}
+    chunks = [_chunk(_delta(tool_calls=[call])), DONE]
+    assert (await checked_chat_stream(chunks, _scanner("SECRET")))[0] is chunks
+
+
+async def test_known_strings_of_blocks_that_come_whole_are_not_joined(no_log):
+    chunks = [*[_chunk(_delta(content=[{"type": "document", "title": "ABAB"}]))] * 2, DONE]
+    assert (await checked_chat_stream(chunks, _scanner("ABABABAB")))[0] is chunks
+
+
+async def test_a_match_in_a_citation_removes_all_of_it(no_log):
+    """As Bedrock streams them."""
+    cited = [{"title": title, "location": {"web": {"url": f"u{at}"}}} for at, title in enumerate(("SECRET", "a page"))]
+    chunks = [_chunk(_delta(provider_specific_fields={"citationsContent": {"citations": cited}})), DONE]
+    sent, _ = await checked_chat_stream(chunks, _scanner("SECRET", "mask"))
+    assert "SECRET" not in "".join(sent) and "u0" not in "".join(sent)
+
+
+async def test_encrypted_reasoning_is_no_text(no_log):
+    """As OpenAI and Anthropic send it."""
+    fields = {"reasoning_items": [{"type": "reasoning", "id": "rs", "encrypted_content": "SECRET", "status": "completed", "summary": []}],
+              "compaction_delta": {"type": "compaction_delta", "content": None, "encrypted_content": "SECRET"}}
+    chunks = [_chunk(_delta(content="a", **fields)), DONE]
+    for word in ("SECRET", "completed"):
+        assert (await checked_chat_stream(chunks, _scanner(word)))[0] is chunks
+
+
+async def test_only_one_name_of_a_company_is_a_label_in_a_stream(no_log):
+    def stream(*names):
+        return [*(_beside(provider=name) for name in names), DONE]
+
+    for names in (["SECRET"] * 3, [None, "SECRET", None, "SECRET"], ["SECRET", "Azure"]):
+        chunks = stream(*names)
+        assert (await checked_chat_stream(chunks, _scanner("SECRET")))[0] is chunks
+    for names in (["Azure", "SECRET"], ["the plan is", "a SECRET", "the plan is"], ["a" * 64, "b" * 64, "SECRET"]):
+        with pytest.raises(answer_scan.AnswerBlocked):
+            await checked_chat_stream(stream(*names), _scanner("SECRET"))
+        assert "SECRET" not in "".join((await checked_chat_stream(stream(*names), _scanner("SECRET", "mask")))[0])
+
+
 async def test_random_pieces_in_unknown_fields(no_log):
     random, word = Random(20261231), "SECRETWORD"
     for _ in range(400):
@@ -276,10 +441,10 @@ LABELS = {
 }
 
 
-def _pii(entity):
+def _pii(*entities):
     return answer_scan.scanner_for(1, 2, ([{
-        "id": 2, "guardrail_type": "pii", "name": entity, "scope": "output", "action": "block",
-        "config": {"entities": {entity: "block"}, "score_thresholds": {"ALL": 0.6}, "language": "en"},
+        "id": 2, "guardrail_type": "pii", "name": "personal data", "scope": "output", "action": "block",
+        "config": {"entities": dict.fromkeys(entities, "block"), "score_thresholds": {"ALL": 0.6}, "language": "en"},
     }], {}))
 
 

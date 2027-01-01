@@ -587,7 +587,7 @@ class _Spelled:
     stopped: bool = False
     # What is unknown, in groups: text can come in pieces there too
     beside: dict[Optional[int], list[Part]] = field(default_factory=dict)  # fields, by block
-    events: dict[tuple, list[Part]] = field(default_factory=dict)  # by type and index
+    events: list[Part] = field(default_factory=list)  # whole ones, of every type
     lines: list[str] = field(default_factory=list)  # that belong to no event
 
     @classmethod
@@ -638,14 +638,14 @@ class _Spelled:
         elif kind == "error":
             raise ValueError("an error among the events")
         else:
-            self.events.setdefault((str(kind), str(event.get("index"))), []).append(Part(event, kind))
+            self.events.append(Part(event, kind))
 
     def message(self) -> dict:
         """The blocks as `content` and all else by name, or as `events`: as it came
         and joined. What the blocks' own deltas hold stays with the blocks."""
         found: dict[str, list] = {}
-        unknown = [readings(group, labels=False) for group in self.events.values()]
-        events = [*dict.fromkeys(self.lines), *(text for texts in unknown for text in (*texts.came, *texts.joined))]
+        unknown = readings(self.events, labels=False)
+        events = [*dict.fromkeys(self.lines), *unknown.came, *unknown.joined]
         for fields in map(readings, self.beside.values()):
             for reading in (*fields.came, *fields.joined):
                 [(name, value)] = reading.items()

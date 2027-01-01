@@ -30,6 +30,11 @@ _RATINGS = _BLOCK_REASONS | {
 RATING_FIELDS = frozenset({"vertex_ai_safety_ratings", "vertex_ai_safety_results"})
 _VALUES = {
     ("block_reason",): _BLOCK_REASONS,
+    # OpenRouter, beside each piece of reasoning
+    ("reasoning_details", "format"): frozenset({
+        "unknown", "openai-responses-v1", "azure-openai-responses-v1", "xai-responses-v1", "anthropic-claude-v1",
+        "google-gemini-v1",
+    }),
     # Perplexity
     ("search_results", "source"): frozenset({"web"}),
     # Anthropic, as in LiteLLM 1.113.2

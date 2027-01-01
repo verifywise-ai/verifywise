@@ -1329,3 +1329,22 @@ async def test_the_parts_of_an_answer_share_one_time_limit(monkeypatch):
 async def test_the_limit_leaves_time_for_the_longest_scan_of_one_text():
     longest = presidio_engine.PII_SCAN_SECONDS + guardrail_service.REGEX_SCAN_SECONDS
     assert answer_scan.ANSWER_SCAN_SECONDS > longest
+
+
+@pytest.mark.parametrize("field", ["function", "custom", "function_call"])
+@pytest.mark.parametrize("key", ["x_id", "type", "signature", "id", "note"])
+async def test_a_function_has_no_labels(field, key):
+    """Its call has them."""
+    def message(**more):
+        function = {"name": WORD, "arguments": "{}", "input": "x", **more}
+        return {"content": None, field: function} if field == "function_call" else {
+            "content": None, "tool_calls": [{"id": "call_1", "type": "function", field: function}]}
+
+    with pytest.raises(AnswerBlocked):
+        await _scanner("block").chat_message(message(**{key: WORD}))
+    masked = await _scanner().chat_message(message(**{key: WORD}))
+    assert json.dumps(masked).count(WORD) == 1  # the name of the tool
+    real = message(type="function", id="call_9f3cA1b2C3d4", item_id="fc_68a1b2c3d4e5f6")
+    for entity in ("PERSON", "LOCATION", "DATE_TIME", "PHONE_NUMBER", "CREDIT_CARD"):
+        rule = _rule("block", guardrail_type="pii", config={"entities": {entity: "block"}})
+        assert await scanner_for(ORG, ENDPOINT, ([rule], {})).chat_message(real) is real

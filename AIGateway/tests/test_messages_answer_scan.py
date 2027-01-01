@@ -477,6 +477,12 @@ FRAGMENTS = {
     "objects with an index in lists": _in_lists(lambda part: [{"index": 0, "text": part}, {"index": 1, "text": "x "}]),
     "unknown events": _new_events,
     "unknown events by index": _two_new_events_by_turns,
+    "two types of unknown events by turns": lambda *parts: [
+        each for part in parts for each in (event("new_delta", text=part), event("other_delta", text="x "))],
+    "unknown events that differ in index": lambda *parts: [
+        event("new_delta", index=index, text=part) for index, part in enumerate(parts)],
+    "unknown events that differ in type": lambda *parts: [
+        event(f"new_delta_{at}", index=0, text=part) for at, part in enumerate(parts)],
     "a field beside a delta": _beside_deltas,
     "a field beside two kinds of event": _beside_two_kinds_of_event,
     "a new block": _new_block,

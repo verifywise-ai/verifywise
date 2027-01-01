@@ -87,7 +87,7 @@ _REASONING_BLOCKS = frozenset({"thinking", "redacted_thinking", "reasoning"})
 _NOT_REASONING_TEXT = frozenset({"data", "encrypted_content", "format", "status", "role"})
 
 # Sources of the text. One that is a list stays, without the entries removed.
-_CITATIONS = frozenset({"citations", "citation", "citationsContent", "annotations"})
+CITATIONS = frozenset({"citations", "citation", "citationsContent", "annotations"})
 # Fields of a chat message, or of its provider_specific_fields, without the
 # model's words. A field that is not known is checked.
 NO_TEXT_FIELDS = frozenset({
@@ -97,11 +97,12 @@ NO_TEXT_FIELDS = frozenset({
 _BLOCK_FIELDS = frozenset({
     "code_interpreter_results", "tool_results", "compaction_blocks", "web_search_results",
 })
-# Such a block in the chunks of a stream, as LiteLLM passes it on
+# Such a block in the chunks of a stream, as LiteLLM passes it on, and the types it can have
 _STREAMED_BLOCKS = frozenset({"compaction_start", "compaction_delta"})
+_COMPACTION = frozenset({"compaction", "compaction_delta"})
 # The fields chat_message() knows, here and in provider_specific_fields.
 PROVIDER_FIELDS = (
-    _REASONING_FIELDS | _CITATIONS | NO_TEXT_FIELDS | _BLOCK_FIELDS | _STREAMED_BLOCKS
+    _REASONING_FIELDS | CITATIONS | NO_TEXT_FIELDS | _BLOCK_FIELDS | _STREAMED_BLOCKS
     | {"server_tool_calls", "web_search_calls", "provider_specific_fields"}
 )
 CHAT_FIELDS = PROVIDER_FIELDS | {"content", "refusal", "audio", "tool_calls", "function_call"}
@@ -427,11 +428,11 @@ class AnswerScanner:
         async def other_field(key: Any, value: Any) -> Any:
             if key in _REASONING_FIELDS:
                 return value  # below
-            if key in _CITATIONS:
+            if key in CITATIONS:
                 return await self._citations(value, text_changed)
             if key in _BLOCK_FIELDS:
                 return await _each(value, list, self._block)
-            if key in _STREAMED_BLOCKS and value is not None:
+            if key in _STREAMED_BLOCKS and isinstance(value, dict) and _type_of(value) in _COMPACTION:
                 return await self._block(key, value)
             if key == "server_tool_calls":
                 return await _each(value, list, self._tool_call)
@@ -653,7 +654,7 @@ class AnswerScanner:
                 return await self._arguments_field(value)
             if key in ("audio", "input_audio"):
                 return await self._audio(value)
-            if key in _CITATIONS:
+            if key in CITATIONS:
                 return value
             if key in ("name", "server_name") and "input" in block and isinstance(value, str):
                 return value  # of the tool that is called
@@ -662,7 +663,7 @@ class AnswerScanner:
             return await self._part(key, value, block)
 
         async def citations(key: Any, value: Any) -> Any:
-            return await self._citations(value, checked is not block) if key in _CITATIONS else value
+            return await self._citations(value, checked is not block) if key in CITATIONS else value
 
         checked = await _replaced(block, field)
         return await _replaced(checked, citations)
@@ -742,7 +743,7 @@ class AnswerScanner:
             return await _each(value, dict, self._other_field)
         if key == "name" and isinstance(value, str):
             return value
-        return await self._part(key, value, {})
+        return await self._values(value, field_name(key))  # the call has the labels
 
     async def _web_search_call(self, _key: Any, call: Any) -> Any:
         """The model's queries, not the pages found."""
