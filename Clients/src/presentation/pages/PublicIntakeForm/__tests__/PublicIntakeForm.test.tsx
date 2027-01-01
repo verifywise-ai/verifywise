@@ -1,6 +1,7 @@
-import { screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { Route, Routes } from "react-router";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
+import { LANGS, setLanguage, tr } from "../../../../test/i18nHelpers";
 import { PublicIntakeForm } from "../index";
 import { getPublicFormById } from "../../../../application/repository/intakeForm.repository";
 
@@ -133,5 +134,26 @@ describe("PublicIntakeForm Page", () => {
     expect(feedback).toHaveTextContent(
       "Document human-in-the-loop review and bias monitoring metrics.",
     );
+  });
+
+  it.each(LANGS)("labels the reviewer's feedback in %s", async (lang) => {
+    await setLanguage(lang);
+    try {
+      mockedGetPublicFormById.mockResolvedValue({
+        data: {
+          form: mockForm,
+          previousData: { name: "HR Screening Bot" },
+          previousRejectionReason: "No oversight described.",
+          previousSuggestedFix: "Describe who reviews the results.",
+        },
+      } as unknown as Awaited<ReturnType<typeof getPublicFormById>>);
+      renderForm();
+      expect(await screen.findByText(tr(lang, "Rejection reason:"))).toBeInTheDocument();
+      expect(await screen.findByText(tr(lang, "Suggested fix:"))).toBeInTheDocument();
+      expect(await screen.findByText(/Describe who reviews the results\./)).toBeInTheDocument();
+    } finally {
+      cleanup();
+      await setLanguage("en");
+    }
   });
 });

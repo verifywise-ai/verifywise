@@ -19,6 +19,7 @@ import {
   getPublicFormById,
   getSubmissionPreview,
   rejectSubmission,
+  getRejectionProposal,
   submitPublicForm,
   submitPublicFormById,
   updateIntakeForm,
@@ -744,6 +745,20 @@ describe("Test Intake Form Repository", () => {
   });
 
   // ─── rejectSubmission ──────────────────────────────────────────────────────
+
+  describe("getRejectionProposal", () => {
+    it.each([true, false])("says whether the server may use AI (%s)", async (useAi) => {
+      vi.mocked(apiServices.post).mockResolvedValue({ data: {}, status: 200, statusText: "OK" });
+
+      await getRejectionProposal(10, useAi);
+
+      expect(apiServices.post).toHaveBeenCalledWith(
+        `${BASE_URL}/submissions/10/rejection-proposal`,
+        { useAi },
+        { signal: undefined },
+      );
+    });
+  });
 
   describe("rejectSubmission", () => {
     beforeEach(vi.clearAllMocks);

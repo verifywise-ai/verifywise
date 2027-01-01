@@ -36,7 +36,9 @@ import {
   generateSuggestedQuestions,
   generateFieldGuidance,
   generateRejectionProposal,
+  buildFallbackRejectionProposal,
 } from "../intakeLLM.service";
+import { getTranslator } from "../../utils/i18n.utils";
 import { getLLMKeyWithKeyByIdQuery } from "../../utils/llmKey.utils";
 import { generateText } from "ai";
 import { NotFoundException } from "../../domain.layer/exceptions/custom.exception";
@@ -45,6 +47,9 @@ const mockGetLLMKey = getLLMKeyWithKeyByIdQuery as jest.MockedFunction<
   typeof getLLMKeyWithKeyByIdQuery
 >;
 const mockGenerateText = generateText as jest.MockedFunction<typeof generateText>;
+
+const interpolate = (key: string, vars?: Record<string, string | number>) =>
+  key.replace(/\{(\w+)\}/g, (_, name) => String(vars?.[name] ?? `{${name}}`));
 
 describe("intakeLLM.service", () => {
   beforeEach(() => {
@@ -204,16 +209,23 @@ describe("intakeLLM.service", () => {
           { article: "Annex III §4(a)", text: "Recruitment or selection of natural persons" },
         ],
       },
-      matchingPolicies: [
-        {
-          id: 1,
-          title: "HR AI Governance Policy",
-          summary: "Requires human review for hiring AI.",
-        },
+      policiesInForce: [
+        { title: "HR AI Governance Policy", summary: "Requires human review for hiring AI." },
       ],
       llmKeyId: 1,
       organizationId: 10,
+      t: interpolate,
     };
+    const answerWith = (body: unknown) => {
+      mockGetLLMKey.mockResolvedValue({
+        id: 1,
+        name: "OpenAI",
+        key: "sk-test",
+        model: "gpt-4o-mini",
+      } as any);
+      mockGenerateText.mockResolvedValue({ text: JSON.stringify(body) } as any);
+    };
+    const sentToModel = () => mockGenerateText.mock.calls[0][0] as any;
 
     it("returns AI-proposed reason and suggested fix when LLM succeeds", async () => {
       mockGetLLMKey.mockResolvedValue({
@@ -226,6 +238,7 @@ describe("intakeLLM.service", () => {
         text: JSON.stringify({
           reason: "High-risk hiring use case violates HR AI Governance Policy without oversight.",
           suggestedFix: "Document human-in-the-loop review and bias testing per Annex III §4(a).",
+          policies: ["HR AI Governance Policy"],
         }),
       } as any);
 
@@ -238,12 +251,12 @@ describe("intakeLLM.service", () => {
       });
     });
 
-    it("returns deterministic fallback from risk score and policies when no LLM key is set", async () => {
+    it("returns deterministic fallback from the risk score, naming no policy, when no LLM key is set", async () => {
       const proposal = await generateRejectionProposal({ ...baseInput, llmKeyId: null });
 
       expect(proposal.source).toBe("fallback");
       expect(proposal.reason).toContain("78/100");
-      expect(proposal.reason).toContain("HR AI Governance Policy");
+      expect(`${proposal.reason} ${proposal.suggestedFix}`).not.toContain("Policy");
       expect(proposal.suggestedFix).toContain("Annex III §4(a)");
       expect(mockGenerateText).not.toHaveBeenCalled();
     });
@@ -262,6 +275,78 @@ describe("intakeLLM.service", () => {
       expect(proposal.source).toBe("fallback");
       expect(proposal.reason.length).toBeGreaterThan(10);
       expect(proposal.suggestedFix.length).toBeGreaterThan(10);
+    });
+
+    it("gives the model the policies and tells it when to name one and in which language", async () => {
+      answerWith({ reason: "Not ready yet.", suggestedFix: "Describe it.", policies: [] });
+
+      const proposal = await generateRejectionProposal(baseInput);
+
+      expect(proposal.source).toBe("ai");
+      const { system, prompt } = sentToModel();
+      expect(prompt).toContain("- HR AI Governance Policy: Requires human review for hiring AI.");
+      expect(system).toContain("only when the submitter's answers clearly bear on it");
+      expect(system).toContain("in the language of the submitter's answers");
+    });
+
+    it("sends up to 50 policies", async () => {
+      answerWith({ reason: "Not ready yet.", suggestedFix: "Describe it.", policies: [] });
+
+      await generateRejectionProposal({
+        ...baseInput,
+        policiesInForce: Array.from({ length: 51 }, (_, i) => ({
+          title: `Policy ${i + 1}`,
+          summary: "s",
+        })),
+      });
+
+      const { prompt } = sentToModel();
+      expect(prompt).toContain("- Policy 50: s");
+      expect(prompt).not.toContain("- Policy 51: s");
+    });
+
+    it.each([
+      ["a policy outside the list", ["HR AI Governance Policy", "Invented policy"]],
+      ["no list of the policies it named", undefined],
+    ])("drops an answer with %s", async (_label, policies) => {
+      answerWith({ reason: "Breaks a policy.", suggestedFix: "Follow the policy.", policies });
+
+      const proposal = await generateRejectionProposal(baseInput);
+
+      expect(proposal.source).toBe("fallback");
+      expect(proposal.reason).not.toContain("Breaks a policy");
+    });
+
+    it("translates the fallback, its level and its band", async () => {
+      const de = getTranslator("de");
+      const proposal = await generateRejectionProposal({ ...baseInput, llmKeyId: null, t: de });
+
+      expect(proposal.reason).toContain(
+        de("The submission received a risk score of {score}/100 ({tier}).", {
+          score: 78,
+          tier: "Hoch",
+        }),
+      );
+      expect(proposal.reason).toContain("Hohes Risiko");
+      expect(`${proposal.reason} ${proposal.suggestedFix}`).not.toMatch(
+        /The submission|Key risk|classification is|Address the/,
+      );
+    });
+
+    it.each(["de", "fr"] as const)("has every fallback sentence in %s", async (lang) => {
+      const t = getTranslator(lang);
+      const english = buildFallbackRejectionProposal({
+        riskAssessment: null,
+        euAiActClassification: null,
+        t: interpolate,
+      });
+      const translated = buildFallbackRejectionProposal({
+        riskAssessment: null,
+        euAiActClassification: null,
+        t,
+      });
+      expect(translated.reason).not.toBe(english.reason);
+      expect(translated.suggestedFix).not.toBe(english.suggestedFix);
     });
   });
 });

@@ -30,6 +30,7 @@ import type {
   IntakeSuggestedRisk,
   SuggestionState,
 } from "../services/intakeScoring/intakeSuggestions";
+import { POLICY_STATUSES_IN_FORCE } from "./validations/policiesValidation.utils";
 
 // ============================================================================
 // COLUMN LISTS (DRY)
@@ -693,27 +694,30 @@ export const rejectSubmissionQuery = async (
   return result.length > 0 ? (result[0] as IIntakeSubmission) : null;
 };
 
+// Enough for a short summary, without loading images embedded in the text.
+const POLICY_EXCERPT_CHARS = 4000;
+
 /**
- * Fetch active/published organization policies (bounded) to provide policy context
- * when proposing rejection reasons and suggested fixes.
+ * The organization's policies in force, by title, for drafting a rejection.
+ * `contentHtml` is the start of the text and may end inside a tag.
  */
 export const getOrgPoliciesForIntakeQuery = async (
   organizationId: number,
-  limit = 15,
-): Promise<Array<{ id: number; title: string; contentHtml: string; status: string }>> => {
+  limit: number,
+): Promise<Array<{ title: string; contentHtml: string | null }>> => {
   const rows = await sequelize.query(
-    `SELECT id, title, content_html AS "contentHtml", status
+    `SELECT title, LEFT(content_html, ${POLICY_EXCERPT_CHARS}) AS "contentHtml"
      FROM policy_manager
      WHERE organization_id = :organizationId
-       AND LOWER(status) NOT IN ('archived', 'deleted', 'rejected', 'draft')
-     ORDER BY updated_at DESC NULLS LAST, id DESC
+       AND status IN (:statuses)
+     ORDER BY title, id
      LIMIT :limit`,
     {
-      replacements: { organizationId, limit },
+      replacements: { organizationId, statuses: [...POLICY_STATUSES_IN_FORCE], limit },
       type: QueryTypes.SELECT,
     },
   );
-  return rows as Array<{ id: number; title: string; contentHtml: string; status: string }>;
+  return rows as Array<{ title: string; contentHtml: string | null }>;
 };
 
 /**

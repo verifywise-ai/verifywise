@@ -1,5 +1,6 @@
-import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { cleanup, screen, fireEvent, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
+import { LANGS, setLanguage, tr } from "../../../../test/i18nHelpers";
 import SubmissionPreviewModal from "../SubmissionPreviewModal";
 import {
   getSubmissionPreview,
@@ -121,26 +122,40 @@ describe("SubmissionPreviewModal review feedback", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("pre-fills reason and suggested fix from AI proposal and lets the reviewer edit both", async () => {
-    vi.mocked(rejectSubmission).mockResolvedValue({ data: {} } as never);
+  const field = (id: string) => document.getElementById(id) as HTMLTextAreaElement;
+  const type = (id: string, value: string) => fireEvent.change(field(id), { target: { value } });
+  const openRejectForm = async (extra: Record<string, unknown> = {}) => {
+    mockPreview(extra);
     const onRejected = vi.fn();
-    mockPreview();
     renderModal({ onRejected });
     await screen.findByText("Intake risk score");
     fireEvent.click(screen.getByText("Reject this submission instead"));
+    return onRejected;
+  };
+  const SENDS = "Sends the submission's answers to the form's AI model.";
 
-    await waitFor(() => {
-      expect((document.getElementById("reject-reason") as HTMLTextAreaElement).value).toBe(
-        "AI-proposed rejection reason for high risk.",
-      );
-      expect((document.getElementById("reject-suggested-fix") as HTMLTextAreaElement).value).toBe(
-        "AI-proposed fix: add oversight and policy controls.",
-      );
-    });
+  it("calls nothing when the reject form opens", async () => {
+    await openRejectForm({ rejectionDraftUsesAi: true });
+    expect(screen.getByRole("button", { name: "Draft with AI" })).toBeEnabled();
+    expect(screen.getByText(SENDS)).toBeInTheDocument();
+    expect(getRejectionProposal).not.toHaveBeenCalled();
+    expect(field("reject-reason").value).toBe("");
+  });
 
-    fireEvent.change(document.getElementById("reject-suggested-fix")!, {
-      target: { value: "Edited fix: document Article 14 human oversight." },
-    });
+  it("drafts both fields on a click and lets the reviewer edit them", async () => {
+    vi.mocked(rejectSubmission).mockResolvedValue({ data: {} } as never);
+    const onRejected = await openRejectForm({ rejectionDraftUsesAi: true });
+    fireEvent.click(screen.getByRole("button", { name: "Draft with AI" }));
+
+    await waitFor(() =>
+      expect(field("reject-reason").value).toBe("AI-proposed rejection reason for high risk."),
+    );
+    expect(field("reject-suggested-fix").value).toBe(
+      "AI-proposed fix: add oversight and policy controls.",
+    );
+    expect(vi.mocked(getRejectionProposal).mock.calls[0].slice(0, 2)).toEqual([5, true]);
+
+    type("reject-suggested-fix", "Edited fix: document Article 14 human oversight.");
     fireEvent.click(screen.getByRole("button", { name: "Reject submission" }));
 
     await waitFor(() => expect(onRejected).toHaveBeenCalledTimes(1));
@@ -151,15 +166,94 @@ describe("SubmissionPreviewModal review feedback", () => {
     );
   });
 
-  it("blocks rejection when suggested fix is missing", async () => {
-    vi.mocked(getRejectionProposal).mockRejectedValueOnce(new Error("offline"));
-    mockPreview();
-    renderModal({});
-    await screen.findByText("Intake risk score");
+  it("drafts from the risk results, without AI, for a form with no key", async () => {
+    await openRejectForm({ rejectionDraftUsesAi: false });
+    expect(screen.queryByText(SENDS)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Draft from risk results" }));
+    await waitFor(() => expect(getRejectionProposal).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(getRejectionProposal).mock.calls[0].slice(0, 2)).toEqual([5, false]);
+  });
+
+  it("keeps what the reviewer types while a draft is on its way", async () => {
+    let answer: (value: unknown) => void = () => {};
+    vi.mocked(getRejectionProposal).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }) as never,
+    );
+    await openRejectForm({ rejectionDraftUsesAi: true });
+    fireEvent.click(screen.getByRole("button", { name: "Draft with AI" }));
+    type("reject-reason", "Typed by the reviewer.");
+    answer({ data: { reason: "Drafted.", suggestedFix: "Drafted fix.", source: "ai" } });
+
+    await waitFor(() => expect(field("reject-suggested-fix").value).toBe("Drafted fix."));
+    expect(field("reject-reason").value).toBe("Typed by the reviewer.");
+  });
+
+  it("can draft again after a cancel during a draft", async () => {
+    vi.mocked(getRejectionProposal).mockReturnValue(new Promise(() => {}) as never);
+    await openRejectForm({ rejectionDraftUsesAi: true });
+    fireEvent.click(screen.getByRole("button", { name: "Draft with AI" }));
+    // The modal has its own Cancel; the form's comes first.
+    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0]);
     fireEvent.click(screen.getByText("Reject this submission instead"));
-    fireEvent.change(document.getElementById("reject-reason")!, {
-      target: { value: "Missing required governance safeguards." },
+    expect(screen.getByRole("button", { name: "Draft with AI" })).toBeEnabled();
+  });
+
+  it("says so when drafting fails, and when the AI draft fell back to the risk results", async () => {
+    vi.mocked(getRejectionProposal).mockRejectedValueOnce(new Error("offline"));
+    await openRejectForm({ rejectionDraftUsesAi: true });
+    fireEvent.click(screen.getByRole("button", { name: "Draft with AI" }));
+    expect(
+      await screen.findByText("Could not draft the rejection. Try again or write both fields."),
+    ).toBeInTheDocument();
+
+    vi.mocked(getRejectionProposal).mockResolvedValueOnce({
+      data: { reason: "Score 78/100.", suggestedFix: "Add safeguards.", source: "fallback" },
     });
+    fireEvent.click(screen.getByRole("button", { name: "Draft with AI" }));
+    expect(
+      await screen.findByText(
+        "The AI draft failed. Pre-filled from the risk results instead. You can edit both fields before rejecting.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it.each(LANGS)("shows the reject form in %s", async (lang) => {
+    await setLanguage(lang);
+    try {
+      mockPreview({ rejectionDraftUsesAi: true });
+      renderModal({});
+      fireEvent.click(await screen.findByText(tr(lang, "Reject this submission instead")));
+      expect(await screen.findByText(tr(lang, SENDS))).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: tr(lang, "Reject submission") }));
+      expect(
+        await screen.findByText(tr(lang, "Please provide a reason for rejection.")),
+      ).toBeInTheDocument();
+      type("reject-reason", "Long enough reason.");
+      type("reject-suggested-fix", "short");
+      fireEvent.click(screen.getByRole("button", { name: tr(lang, "Reject submission") }));
+      expect(
+        await screen.findByText(tr(lang, "Suggested fix must be at least 10 characters.")),
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: tr(lang, "Draft with AI") }));
+      expect(
+        await screen.findByText(
+          tr(
+            lang,
+            "Pre-filled by AI from the answers, the risk results and your policies. You can edit both fields before rejecting.",
+          ),
+        ),
+      ).toBeInTheDocument();
+    } finally {
+      cleanup();
+      await setLanguage("en");
+    }
+  });
+
+  it("blocks rejection when suggested fix is missing", async () => {
+    await openRejectForm();
+    type("reject-reason", "Missing required governance safeguards.");
     fireEvent.click(screen.getByRole("button", { name: "Reject submission" }));
 
     expect(await screen.findByText("Please provide a suggested fix.")).toBeInTheDocument();

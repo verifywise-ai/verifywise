@@ -866,9 +866,27 @@ export const intakeFormsContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Enter a rejection reason explaining what needs to change.' },
-        { text: 'Click **Reject**. The submission status changes to "Rejected."' },
-        { text: 'If the submitter provided an email, they receive a rejection notification that includes the reason and a resubmission link.' },
+        { text: 'Click **Reject this submission instead**.' },
+        { text: 'Enter a rejection reason and a suggested fix. Both are required, with at least 10 characters each. The suggested fix tells the submitter what to change before resubmitting.' },
+        { text: 'Click **Reject submission**. The submission status changes to "Rejected."' },
+        { text: 'If the submitter provided an email, they receive a rejection notification with the reason, the suggested fix and a resubmission link. The resubmission form shows both too.' },
+      ],
+    },
+    {
+      type: 'heading',
+      id: 'drafting-rejection',
+      level: 3,
+      text: 'Drafting the reason and the fix',
+    },
+    {
+      type: 'paragraph',
+      text: 'You can write both fields yourself or have them drafted. Nothing is drafted until you click the button, and nothing is sent to the submitter until you reject. A draft replaces what is in the two fields, and you can edit it. Click again for a new draft.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'Draft with AI', text: 'shown when the form has an LLM key. It sends the submission\'s answers, its risk results, and the titles and short summaries of up to 50 of your approved or published policies to the form\'s AI model. Email answers and the submitter\'s name and email are left out. The model is told to name a policy only when the answers clearly bear on it, and to write in the language of the answers. Check any policy it names before you reject.' },
+        { bold: 'Draft from risk results', text: 'shown when the form has no LLM key. It uses the risk score and the EU AI Act level, calls no AI model and names no policy. The same draft is used when the AI model fails.' },
       ],
     },
     {
@@ -973,7 +991,7 @@ export const intakeFormsContent: ArticleContent = {
         { event: 'Submission received', recipient: 'Submitter', contents: 'Confirmation with reference number and form name' },
         { event: 'New submission alert', recipient: 'Form recipients', contents: 'Submitter name and email, form name, submission ID, EU AI Act level, risk score and number of suggested risks. Sent once the assessment finishes, or after 2 minutes.' },
         { event: 'Submission approved', recipient: 'Submitter', contents: 'Approval confirmation, entity type created' },
-        { event: 'Submission rejected', recipient: 'Submitter', contents: 'Rejection reason and resubmission link (7-day expiry)' },
+        { event: 'Submission rejected', recipient: 'Submitter', contents: 'Rejection reason, suggested fix and resubmission link (7-day expiry)' },
       ],
     },
     {
@@ -1018,7 +1036,7 @@ export const intakeFormsContent: ArticleContent = {
       rows: [
         { status: 'Pending', meaning: 'Waiting for admin review', next: 'Approved or Rejected' },
         { status: 'Approved', meaning: 'Entity created from submission data', next: 'None (final)' },
-        { status: 'Rejected', meaning: 'Returned to submitter with reason', next: 'Submitter can resubmit (creates new Pending submission)' },
+        { status: 'Rejected', meaning: 'Returned to submitter with a reason and a suggested fix', next: 'Submitter can resubmit (creates new Pending submission)' },
       ],
     },
     {
@@ -1054,7 +1072,7 @@ export const intakeFormsContent: ArticleContent = {
       items: [
         { text: 'Configure at least one notification recipient so submissions don\'t sit unreviewed.' },
         { text: 'Connect an LLM key to get an AI score and suggested risks. Without one, submissions get a basic keyword score.' },
-        { text: 'When rejecting, be specific in the rejection reason. The submitter sees your text verbatim.' },
+        { text: 'When rejecting, be specific in the rejection reason and the suggested fix. The submitter sees your text verbatim.' },
         { text: 'Review entity data before confirming approval. The field mapping builds a reasonable starting point, but a quick check prevents errors downstream.' },
       ],
     },

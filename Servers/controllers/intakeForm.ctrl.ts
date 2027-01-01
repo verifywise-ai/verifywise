@@ -122,6 +122,8 @@ import {
   generateFieldGuidance,
   generateRejectionProposal,
   stripHtmlToSummary,
+  MAX_POLICIES_IN_PROMPT,
+  type PolicyInForce,
 } from "../services/intakeLLM.service";
 import { buildScoringAnswers } from "../services/intakeScoring/scoringInput";
 import { getCompanyLogoQuery } from "../utils/aiTrustCentre.utils";
@@ -286,6 +288,21 @@ async function buildPublicLiveChecks(
     // Rules still run; only AI is withheld.
     logger.error(`Error reading the LLM key of form ${form.id}`, error);
     return { enabled, aiAvailable: false };
+  }
+}
+
+/** Whether a rejection can be drafted with the form's model. The key itself is never sent. */
+async function rejectionDraftUsesAi(
+  form: { id?: number; llmKeyId?: number | null },
+  organizationId: number,
+): Promise<boolean> {
+  if (form.llmKeyId == null) return false;
+  try {
+    return await llmKeyExistsQuery(form.llmKeyId, organizationId);
+  } catch (error) {
+    // The reviewer can still draft from the risk results.
+    logger.error(`Error reading the LLM key of form ${form.id}`, error);
+    return false;
   }
 }
 
@@ -478,6 +495,52 @@ async function currentRuleMinimum(
   return ruleMinimumFor(await currentRulesLevel(submissionId, organizationId, transaction));
 }
 
+/** The assessment a decision made now would close with: a stage still running counts as failed. */
+function assessmentAtDecision(
+  submission: IIntakeSubmission,
+  level: ClassificationLevel | null,
+  opts: { refloor: boolean },
+): IRiskAssessmentV2 | null {
+  const assessment = isAssessmentV2(submission.riskAssessment) ? submission.riskAssessment : null;
+  if (!assessment || (!opts.refloor && assessment.status !== "pending")) return assessment;
+  const settled: IRiskAssessmentV2 =
+    assessment.status === "pending"
+      ? { ...assessment, status: "ai_failed", error: "Decided before AI scoring finished" }
+      : assessment;
+  return recomputeAssessmentForLevel(settled, level);
+}
+
+/**
+ * The lane a rejection is decided in, and the (translated) reason the caller may
+ * not decide it, or null. Rejecting creates nothing, so a stored lane is not
+ * re-checked; without one, the lane comes from the current values.
+ */
+function rejectionGate(
+  req: Request,
+  submission: IIntakeSubmission,
+  routingCfg: IFormRouting | null,
+  level: ClassificationLevel | null,
+  assessment: IRiskAssessmentV2 | null,
+): { lane: ReviewLane | null; refusal: string | null } {
+  const storedBand = asBand(submission.riskOverride?.tier);
+  const { lane } = laneOnRecord(submission.routing ?? null, routingCfg, {
+    level,
+    finalScore: assessment?.finalScore ?? null,
+    scoringStatus: assessment?.status ?? null,
+    bandInForce: usesScoreBands(submission) && isScoreBand(storedBand) ? storedBand : null,
+  });
+  if (canDecideLane(lane, req.userId!, isAdminRequest(req), routingCfg)) {
+    return { lane, refusal: null };
+  }
+  return {
+    lane,
+    refusal:
+      lane === "senior"
+        ? req.t!("This submission is assigned to expert reviewers")
+        : req.t!("This submission is assigned to the form's reviewers"),
+  };
+}
+
 /**
  * On approve or reject, inside the decision's transaction: the job's writes
  * are ignored once a submission is decided, so a stage still running is
@@ -492,13 +555,8 @@ async function settleAssessmentOnDecision(
   transaction: Transaction,
   opts: { refloor: boolean },
 ): Promise<IRiskAssessmentV2 | null> {
-  let assessment = isAssessmentV2(submission.riskAssessment) ? submission.riskAssessment : null;
-  if (assessment && (opts.refloor || assessment.status === "pending")) {
-    const settled: IRiskAssessmentV2 =
-      assessment.status === "pending"
-        ? { ...assessment, status: "ai_failed", error: "Decided before AI scoring finished" }
-        : assessment;
-    assessment = recomputeAssessmentForLevel(settled, level);
+  const assessment = assessmentAtDecision(submission, level, opts);
+  if (assessment && assessment !== submission.riskAssessment) {
     await updateSubmissionAssessmentV2Query(submission.id, assessment, organizationId, transaction);
   }
   if (submission.suggestedRisks?.status === "pending") {
@@ -1843,7 +1901,8 @@ export async function getSubmissionPreview(req: Request, res: Response) {
 /**
  * GET /api/v1/intake-submissions/:id/preview (#5262): the legacy preview plus
  * `customFields`, the values approval would write for questions mapped to
- * custom fields. Null when they cannot be read, absent unless pending.
+ * custom fields. Null when they cannot be read, absent unless pending. Also
+ * `rejectionDraftUsesAi`, whether the form has a model to draft a rejection.
  */
 export async function getSubmissionPreviewV1(req: Request, res: Response) {
   return submissionPreview(req, res, { withCustomFields: true });
@@ -1957,6 +2016,9 @@ async function submissionPreview(
         entityPreview: entityData,
         ...(withCustomFields && customFieldRows !== undefined
           ? { customFields: customFields ?? null }
+          : {}),
+        ...(withCustomFields
+          ? { rejectionDraftUsesAi: await rejectionDraftUsesAi(form, req.organizationId!) }
           : {}),
         euAiActClassification,
         assessment,
@@ -3080,27 +3142,11 @@ export async function rejectSubmission(req: Request, res: Response) {
     );
     const storedOverride = submission.riskOverride;
 
-    // Rejecting creates nothing, so a stored lane is not re-checked; without
-    // one, the lane comes from the current values.
     const routingCfg = form?.routing ?? null;
-    const storedBand = asBand(storedOverride?.tier);
-    const { lane } = laneOnRecord(submission.routing ?? null, routingCfg, {
-      level,
-      finalScore: settledAssessment?.finalScore ?? null,
-      scoringStatus: settledAssessment?.status ?? null,
-      bandInForce: usesScoreBands(submission) && isScoreBand(storedBand) ? storedBand : null,
-    });
-    if (!canDecideLane(lane, req.userId!, isAdminRequest(req), routingCfg)) {
+    const { lane, refusal } = rejectionGate(req, submission, routingCfg, level, settledAssessment);
+    if (refusal !== null) {
       await transaction.rollback();
-      return res
-        .status(403)
-        .json(
-          STATUS_CODE[403](
-            lane === "senior"
-              ? req.t!("This submission is assigned to expert reviewers")
-              : req.t!("This submission is assigned to the form's reviewers"),
-          ),
-        );
+      return res.status(403).json(STATUS_CODE[403](refusal));
     }
     await setDecisionRecordQuery(
       submissionId,
@@ -3186,8 +3232,10 @@ export async function rejectSubmission(req: Request, res: Response) {
 }
 
 /**
- * Propose a rejection reason and suggested fix from the submission's risk score,
- * EU AI Act classification, and organization policies (#5249).
+ * Draft a rejection reason and suggested fix for a reviewer who may reject the
+ * submission (#5249). The form's model is called only when the body has
+ * `useAi: true` and the form has an LLM key; otherwise the draft comes from the
+ * risk score and EU AI Act classification.
  */
 export async function getRejectionProposal(req: Request, res: Response) {
   const submissionId = parseId(req.params.id);
@@ -3208,59 +3256,57 @@ export async function getRejectionProposal(req: Request, res: Response) {
     }
 
     const form = await getIntakeFormByIdQuery(submission.formId, req.organizationId!);
-    const answers = form?.schema
-      ? buildScoringAnswers(submission.data as Record<string, unknown>, form.schema)
-      : [];
-
-    let euAiActClassification: {
-      level: string;
-      reasons: Array<{ article: string; text: string }>;
-    } | null = null;
-    try {
-      const latestRun = await getLatestRunForSubmissionQuery(submissionId, req.organizationId!);
-      if (latestRun) {
-        const rescored = rescoreStoredRun(latestRun);
-        if (rescored) {
-          euAiActClassification = {
-            level: rescored.result.level,
-            reasons: (rescored.result.reasons ?? []).map((r) => ({
-              article: r.article,
-              text: r.text,
-            })),
-          };
-        }
-      }
-    } catch (err) {
-      logger.warn(
-        `Could not load EU AI Act classification for rejection proposal (submission #${submissionId}):`,
-        err,
-      );
+    const run = await getLatestRunForSubmissionQuery(submissionId, req.organizationId!);
+    const classification = run ? (rescoreStoredRun(run)?.result ?? null) : null;
+    const level = (classification?.level ?? null) as ClassificationLevel | null;
+    const { refusal } = rejectionGate(
+      req,
+      submission,
+      form?.routing ?? null,
+      level,
+      assessmentAtDecision(submission, level, { refloor: false }),
+    );
+    if (refusal !== null) {
+      return res.status(403).json(STATUS_CODE[403](refusal));
     }
 
-    let matchingPolicies: Array<{ id: number; title: string; summary: string }> = [];
-    try {
-      const orgPolicies = await getOrgPoliciesForIntakeQuery(req.organizationId!);
-      matchingPolicies = orgPolicies.map((p) => ({
-        id: p.id,
-        title: p.title,
-        summary: stripHtmlToSummary(p.contentHtml || ""),
-      }));
-    } catch (err) {
-      logger.warn(
-        `Could not load policies for rejection proposal (submission #${submissionId}):`,
-        err,
-      );
+    const llmKeyId = req.body?.useAi === true ? (form?.llmKeyId ?? null) : null;
+    let policiesInForce: PolicyInForce[] = [];
+    if (llmKeyId !== null) {
+      try {
+        const orgPolicies = await getOrgPoliciesForIntakeQuery(
+          req.organizationId!,
+          MAX_POLICIES_IN_PROMPT,
+        );
+        policiesInForce = orgPolicies.map((p) => ({
+          title: p.title,
+          summary: stripHtmlToSummary(p.contentHtml || ""),
+        }));
+      } catch (err) {
+        logger.warn(
+          `Could not load policies for rejection proposal (submission #${submissionId}):`,
+          err,
+        );
+      }
     }
 
     const proposal = await generateRejectionProposal({
       entityType: submission.entityType,
       formName: form?.name || "Intake Form",
-      answers,
+      answers: form?.schema
+        ? buildScoringAnswers(submission.data as Record<string, unknown>, form.schema)
+        : [],
       riskAssessment: submission.riskAssessment,
-      euAiActClassification,
-      matchingPolicies,
-      llmKeyId: form?.llmKeyId ?? null,
+      euAiActClassification: classification
+        ? {
+            level: classification.level,
+            reasons: (classification.reasons ?? []).map(({ article, text }) => ({ article, text })),
+          }
+        : null,
+      policiesInForce,
+      llmKeyId,
       organizationId: req.organizationId!,
+      t: req.t!,
     });
 
     return res.status(200).json(STATUS_CODE[200](proposal));

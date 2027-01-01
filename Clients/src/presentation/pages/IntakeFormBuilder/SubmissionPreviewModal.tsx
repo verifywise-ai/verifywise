@@ -5,6 +5,7 @@ import StandardModal from "../../components/Modals/StandardModal";
 import Field from "../../components/Inputs/Field";
 import Select from "../../components/Inputs/Select";
 import Chip from "../../components/Chip";
+import { CustomizableButton } from "../../components/button/customizable-button";
 import HighRiskRolesField from "../../components/Inputs/HighRiskRolesField";
 import {
   getSubmissionPreview,
@@ -21,6 +22,7 @@ import {
   type CustomFieldSkip,
   type SubmissionCustomFieldPreview,
 } from "../../../application/repository/intakeForm.repository";
+import { useTranslation } from "../../../application/hooks/useTranslation";
 import useUsers from "../../../application/hooks/useUsers";
 import { useAuth } from "../../../application/hooks/useAuth";
 import { isAssessmentV2 } from "../../../application/utils/intakeScoring/isAssessmentV2";
@@ -123,6 +125,8 @@ interface PreviewData {
   reviewedBy: number | null;
   /** Null when the server could not list them; custom-mapped answers then show with the others. */
   customFields: SubmissionCustomFieldPreview[] | null;
+  /** The form has an AI model that can draft a rejection. */
+  rejectionDraftUsesAi: boolean;
 }
 
 /** How often, and for how long, the modal re-reads a running assessment. */
@@ -274,6 +278,7 @@ function SubmissionPreviewModal({
 }: SubmissionPreviewModalProps) {
   const simulating = simulatedRole !== null;
   const theme = useTheme();
+  const { t } = useTranslation();
   const formatDate = useFormattedDate();
   const { users } = useUsers();
   const { userId, userRoleName } = useAuth();
@@ -384,6 +389,7 @@ function SubmissionPreviewModal({
           customFields: Array.isArray(response.data.customFields)
             ? response.data.customFields
             : null,
+          rejectionDraftUsesAi: response.data.rejectionDraftUsesAi ?? false,
         });
         setEuAiActLevel(response.data.euAiActClassification?.current.level ?? "");
         // A band override saved earlier opens in the override panel, so a
@@ -568,44 +574,46 @@ function SubmissionPreviewModal({
     }
   }
 
-  // Fetch AI-proposed rejection reason and suggested fix
-  async function fetchRejectionProposal(forceReplace = false) {
-    if (submissionId === null) return;
+  const draftUsesAi = previewData?.rejectionDraftUsesAi ?? false;
+
+  // Draft the reason and the suggested fix. Runs only on a click, which allows
+  // replacing both fields; what is typed after the click stays.
+  async function draftRejection() {
+    if (submissionId === null || simulating) return;
     proposalAbortRef.current?.abort();
     const controller = new AbortController();
     proposalAbortRef.current = controller;
+    rejectReasonEditedRef.current = false;
+    suggestedFixEditedRef.current = false;
     setIsLoadingProposal(true);
+    setApproveError(null);
 
     try {
-      const response = await getRejectionProposal(submissionId, controller.signal);
+      const { data: proposal } = await getRejectionProposal(
+        submissionId,
+        draftUsesAi,
+        controller.signal,
+      );
       if (controller.signal.aborted) return;
-      const proposal = response?.data;
-      if (proposal) {
-        if (forceReplace || !rejectReasonEditedRef.current) {
-          setRejectReason(proposal.reason);
-          rejectReasonEditedRef.current = false;
-        }
-        if (forceReplace || !suggestedFixEditedRef.current) {
-          setSuggestedFix(proposal.suggestedFix);
-          suggestedFixEditedRef.current = false;
-        }
-        setProposalSource(proposal.source);
-      }
+      if (!rejectReasonEditedRef.current) setRejectReason(proposal.reason);
+      if (!suggestedFixEditedRef.current) setSuggestedFix(proposal.suggestedFix);
+      setProposalSource(proposal.source);
     } catch {
-      // Leave the reviewer able to enter reason and suggested fix manually
+      if (controller.signal.aborted) return;
+      setApproveError(t("Could not draft the rejection. Try again or write both fields."));
     } finally {
-      if (!controller.signal.aborted) {
-        setIsLoadingProposal(false);
-      }
+      if (!controller.signal.aborted) setIsLoadingProposal(false);
     }
   }
 
-  function handleOpenRejectForm() {
-    setShowRejectForm(true);
+  function handleCancelReject() {
+    proposalAbortRef.current?.abort();
+    setIsLoadingProposal(false);
+    setShowRejectForm(false);
+    setRejectReason("");
+    setSuggestedFix("");
+    setProposalSource(null);
     setApproveError(null);
-    if (!rejectReason.trim() && !suggestedFix.trim()) {
-      void fetchRejectionProposal(false);
-    }
   }
 
   // Handle reject
@@ -620,11 +628,11 @@ function SubmissionPreviewModal({
       return;
     }
     if (!suggestedFix.trim()) {
-      setApproveError("Please provide a suggested fix.");
+      setApproveError(t("Please provide a suggested fix."));
       return;
     }
     if (suggestedFix.trim().length < 10) {
-      setApproveError("Suggested fix must be at least 10 characters.");
+      setApproveError(t("Suggested fix must be at least 10 characters."));
       return;
     }
 
@@ -1247,7 +1255,7 @@ function SubmissionPreviewModal({
                 <Box
                   component="button"
                   type="button"
-                  onClick={handleOpenRejectForm}
+                  onClick={() => setShowRejectForm(true)}
                   sx={{
                     "display": "flex",
                     "alignItems": "center",
@@ -1287,57 +1295,66 @@ function SubmissionPreviewModal({
                     >
                       Reject submission
                     </Typography>
-                    <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
-                      <Box
-                        component="button"
-                        type="button"
-                        disabled={isLoadingProposal}
-                        onClick={() => void fetchRejectionProposal(true)}
-                        sx={{
-                          "background": "none",
-                          "border": "none",
-                          "cursor": isLoadingProposal ? "default" : "pointer",
-                          "color": theme.palette.text.secondary,
-                          "fontSize": "12px",
-                          "&:hover": { color: theme.palette.text.primary },
-                        }}
-                      >
-                        {isLoadingProposal ? "Drafting suggestion..." : "Regenerate suggestion"}
-                      </Box>
-                      <Box
-                        component="button"
-                        type="button"
-                        onClick={() => {
-                          proposalAbortRef.current?.abort();
-                          setShowRejectForm(false);
-                          setRejectReason("");
-                          setSuggestedFix("");
-                          setProposalSource(null);
-                          rejectReasonEditedRef.current = false;
-                          suggestedFixEditedRef.current = false;
-                          setApproveError(null);
-                        }}
-                        sx={{
-                          "background": "none",
-                          "border": "none",
-                          "cursor": "pointer",
-                          "color": theme.palette.other.icon,
-                          "fontSize": "12px",
-                          "&:hover": { color: theme.palette.text.primary },
-                        }}
-                      >
-                        Cancel
-                      </Box>
+                    <Box
+                      component="button"
+                      type="button"
+                      onClick={handleCancelReject}
+                      sx={{
+                        "background": "none",
+                        "border": "none",
+                        "cursor": "pointer",
+                        "color": theme.palette.other.icon,
+                        "fontSize": "12px",
+                        "&:hover": { color: theme.palette.text.primary },
+                      }}
+                    >
+                      Cancel
                     </Box>
+                  </Box>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: "12px",
+                      mb: "16px",
+                    }}
+                  >
+                    <CustomizableButton
+                      variant="outlined"
+                      text={
+                        isLoadingProposal
+                          ? t("Drafting suggestion...")
+                          : draftUsesAi
+                            ? t("Draft with AI")
+                            : t("Draft from risk results")
+                      }
+                      isDisabled={isLoadingProposal || simulating}
+                      onClick={() => void draftRejection()}
+                      testId="draft-rejection"
+                    />
+                    {draftUsesAi && (
+                      <Typography sx={{ fontSize: "13px", color: theme.palette.text.secondary }}>
+                        {t("Sends the submission's answers to the form's AI model.")}
+                      </Typography>
+                    )}
                   </Box>
                   {proposalSource && !isLoadingProposal && (
                     <Typography
                       data-testid="rejection-proposal-hint"
-                      sx={{ fontSize: "12px", color: theme.palette.text.secondary, mb: 1.5 }}
+                      sx={{ fontSize: "13px", color: theme.palette.text.secondary, mb: "16px" }}
                     >
                       {proposalSource === "ai"
-                        ? "Pre-filled by AI from the risk score and matching policies. You can edit both fields before rejecting."
-                        : "Pre-filled from the risk score and policies. You can edit both fields before rejecting."}
+                        ? t(
+                            "Pre-filled by AI from the answers, the risk results and your policies. You can edit both fields before rejecting.",
+                          )
+                        : draftUsesAi
+                          ? t(
+                              "The AI draft failed. Pre-filled from the risk results instead. You can edit both fields before rejecting.",
+                            )
+                          : t(
+                              "Pre-filled from the risk results. You can edit both fields before rejecting.",
+                            )}
                     </Typography>
                   )}
                   <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
@@ -1354,8 +1371,10 @@ function SubmissionPreviewModal({
                     />
                     <Field
                       id="reject-suggested-fix"
-                      label="Suggested fix"
-                      placeholder="Explain what the submitter should change before resubmitting (min. 10 characters)"
+                      label={t("Suggested fix")}
+                      placeholder={t(
+                        "Explain what the submitter should change before resubmitting (min. 10 characters)",
+                      )}
                       value={suggestedFix}
                       onChange={(e) => {
                         suggestedFixEditedRef.current = true;

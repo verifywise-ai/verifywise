@@ -506,6 +506,8 @@ export interface SubmissionPreview {
    * Null when they could not be read; absent once the submission is decided.
    */
   customFields?: SubmissionCustomFieldPreview[] | null;
+  /** Whether the form has an AI model that can draft a rejection. */
+  rejectionDraftUsesAi?: boolean;
 }
 
 /**
@@ -597,15 +599,17 @@ export interface RejectionProposal {
 }
 
 /**
- * Request an AI-proposed rejection reason and suggested fix for a submission
+ * Draft a rejection reason and suggested fix for a submission. Only `useAi`
+ * lets the server send the answers to the form's AI model.
  */
 export async function getRejectionProposal(
   submissionId: number,
+  useAi: boolean,
   signal?: AbortSignal,
 ): Promise<{ data: RejectionProposal }> {
   const response = await apiServices.post(
     `${BASE_URL}/submissions/${submissionId}/rejection-proposal`,
-    {},
+    { useAi },
     { signal },
   );
   return response.data as { data: RejectionProposal };

@@ -139,7 +139,7 @@ Fields added to existing responses:
 - Submissions list filters (client, `laneFilter.ts`): "Second review" shows rows with an open or unresolved-missed second review and is not blocked for routing-off forms. Picking it resets a pending, rejected or superseded status filter to All, since second reviews sit on approved rows. "Assigned to me" also matches such a row when the user is in `secondReviewerIds` and did not approve it; Admins are not added unless they are listed, matching `laneReviewerIds` for lanes; Admins find every open second review under "Second review". Those rows also get a "Second review" chip.
 - The second-review email links to `/intake-forms/submissions?submission=<id>` (only that email; the others still link to `/intake-forms`). The list page validates the id as a positive integer, opens the preview modal for it whatever the filters show (it asks the preview endpoint, so an approved row works), clears the param, and shows "That submission could not be found" for an invalid or unknown id.
 - `GET /intake/submissions/:id/preview` adds `routing`, `routingEnabled`, `canDecide`, `decideBlockedReason`, `laneReviewers` (`[{ id, name }]`) and `isSeniorReviewer`.
-- Approve and reject return 403 when the caller may not decide the lane.
+- Approve and reject return 403 when the caller may not decide the lane. `POST /intake/submissions/:id/rejection-proposal` does too, with the same answer (`rejectionGate`).
 
 ## Routing
 
@@ -184,6 +184,18 @@ Approve checks the lane the approval would make true (`laneAtDecision`): the sto
 A reviewer who is deleted, or who loses `intakeForm.edit`, stays in the form's lists. Admins can still decide and the form shows as "No active reviewer" in the Oversight tab when a lane has nobody left. A save may keep a stored id that is no longer eligible, because it grants nothing (`authorize("intakeForm.edit")` still gates every decision); the builder lists such ids as "Former user" so they can be removed. Only ids added by the request must be eligible. When routing is on, a list that changed in the request (or every list, when routing is being switched on) must contain at least one currently eligible reviewer, else 400; an untouched form with an emptied lane can still save other edits.
 
 Second-review actions by senior reviewers keep working after routing is turned off: `loadSecondReview` checks the stored senior list, not `routing.enabled`.
+
+### Rejection drafts
+
+Reject requires `rejectionReason` and `suggestedFix`; the submitter gets both in the email and on the resubmission form. The 10-character minimum is checked in the client only, for both fields.
+
+`POST /intake/submissions/:id/rejection-proposal` (`getRejectionProposal`) drafts both and returns `{ reason, suggestedFix, source: "ai" | "fallback" }`. It stores nothing. The review dialog calls it only when the reviewer clicks the draft button, never on opening the form.
+
+- **Order of checks**: pending submission (400), then the lane as reject reads it (`rejectionGate`, 403), and only then the policies and the model. A scoring stage still running counts as failed, as it would on reject, but is not written.
+- **Model use**: only with `useAi: true` in the body and an LLM key on the form. Anything else gets the draft without a model. The V1 preview returns `rejectionDraftUsesAi` (the form has a key that still exists) so the dialog can label the button; the key id is not sent.
+- **What is sent**: the answers from `buildScoringAnswers` (no email fields), the risk results, the EU AI Act level, and policy titles with short summaries.
+- **Policies**: `getOrgPoliciesForIntakeQuery` returns policies in force (`POLICY_STATUSES_IN_FORCE`: Approved, Published), by title, up to `MAX_POLICIES_IN_PROMPT` (50). They are not matched to the submission. The model is told to name one only when the answers clearly bear on it, and returns the titles it named in `policies`. A title outside the list, or no `policies` list, drops the answer for the fallback. This relies on what the model reports: a policy named in the text but left out of `policies` is not caught.
+- **Language**: the model writes in the language of the answers. The fallback goes through `req.t`, so it is in the reviewer's language, and it names no policy.
 
 ### Preview as a role
 
