@@ -43,7 +43,7 @@ choice per endpoint.
 |---|---|
 | Text, of every choice | As prompt text |
 | Refusal text | As prompt text |
-| Tool call arguments | Every string value in the JSON, with the keys around it, so that a number under `ssn` is seen as one. Arguments that are not valid JSON, such as those cut off by the token limit, are checked as text, and again with their escapes undone. A match that would be masked but is seen only then refuses the answer, because it cannot be masked in place. A value that is JSON itself, or starts like it (`{` or `[`) and may be cut off, and holds a backslash is read the same way, up to three levels deep; more levels refuse the answer. Any other value is read as it stands, because a backslash is ordinary in a path, code or a regular expression: an escape in it can hide a match |
+| Tool call arguments | Every string value in the JSON, with the keys around it, so that a number under `ssn` is seen as one. Every number too, as the model wrote it: content filters read all numbers, rules for personal data whole numbers only and only for types with a fixed format (`PII_FOUND_BY`), so not for names, places and dates. A match in a number refuses the answer for Mask as for Block, because a mask is no number. That includes the numbers of JSON in a string value and of arguments that are cut off. Arguments that are not valid JSON, such as those cut off by the token limit, are checked as text, and again with their escapes undone. A match that would be masked but is seen only then refuses the answer, because it cannot be masked in place. A value that is JSON itself, or starts like it (`{` or `[`) and may be cut off, and holds a backslash is read the same way, up to three levels deep; more levels refuse the answer. Any other value is read as it stands, because a backslash is ordinary in a path, code or a regular expression: an escape in it can hide a match |
 | Reasoning text | A match that would be masked removes all reasoning text of the message, in every field, because the same words come in several. Signatures stay, because the provider checks them when the conversation goes on |
 | Transcript of an audio answer | A match that would be masked refuses the answer: the sound says the same and cannot be masked |
 | Citations and annotations | One in which a match would be masked is removed. When the text they belong to was masked, all of them are removed, because they quote it |
@@ -62,9 +62,9 @@ and encrypted output of code execution, the file of a fetched page when it is
 valid base64, a compacted conversation, and web search citations. Anywhere else,
 such as in the result of an MCP tool, they are checked like text.
 
-Numbers, object keys and tool names are not checked, nor are the types, ids and
-signatures of blocks and calls: a masked one would break the tool call or the
-next turn. That includes the `tool_id` in the `caller` of a tool call and the tool
+Object keys, tool names and numbers outside the arguments of a tool call are not
+checked, nor are the types, ids and signatures of blocks and calls: a masked one
+would break the tool call or the next turn. That includes the `tool_id` in the `caller` of a tool call and the tool
 names that a tool search found.
 
 A part of another type than its format has, such as a list where a text belongs,

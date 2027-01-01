@@ -36,18 +36,27 @@ With no active rule for answers, nothing is buffered and the bytes of a stream a
 | Part | A mask |
 |---|---|
 | Text, refusals, code the provider ran, tool output, search queries | replaces the match |
-| Arguments of a tool call | replaces the match inside the string value |
+| String values in the arguments of a tool call | replaces the match inside the value |
+| Numbers in the arguments of a tool call | refuses the answer: a mask is no number, so the tool would get invalid arguments |
 | Reasoning | empties all reasoning of the message, because its signature covers the whole |
 | Citations | removes the citation; once the text was masked, all of its citations |
 | Transcript of a spoken answer | refuses the answer, because the sound says the same |
 | Summary of a compacted conversation (`compaction`) | refuses the answer: the provider answers 400 (`compaction_content_mismatch`) when a changed one comes back, and by then the app has dropped the history |
 | Unknown fields beside the message | removes the field; once the message changed, all of them |
 
-Not read: images, sound, files and encrypted content in the results of the provider's own tools, the pages of a web search, numbers, object keys, tool names, ids, types and signatures of blocks, `usage`, and the labels below.
+Not read: images, sound, files and encrypted content in the results of the provider's own tools, the pages of a web search, object keys (field names in tool call arguments too), numbers outside tool call arguments, tool names, ids, types and signatures of blocks, `usage`, and the labels below.
 
-An answer is refused with status 400 and `Response blocked by guardrail: <reason>` when a blocking rule matches, when a mask has no place (the match spans two fields, or exists only once escapes are decoded, or is in a transcript or a summary), when removing an unknown field from a stream would change the id or type of a tool call, when a part has another type than its format says, or when the check takes longer than `ANSWER_SCAN_SECONDS` (60 s, for all parts together). One text has the limits of a prompt message besides: `REGEX_SCAN_SECONDS` (5 s), and `PII_MAX_CHARS` and `PII_SCAN_SECONDS` (1,000,000 characters, 30 s) for personal data; over them the answer is refused whatever the error settings say. A failing scanner follows `pii_on_error` and `content_filter_on_error`, as for prompts.
+An answer is refused with status 400 and `Response blocked by guardrail: <reason>` when a blocking rule matches, when a mask has no place (the match spans two fields, or exists only once escapes are decoded, or is in a transcript, a summary or a number of a tool call), when removing an unknown field from a stream would change the id or type of a tool call, when a part has another type than its format says, or when the check takes longer than `ANSWER_SCAN_SECONDS` (60 s, for all parts together). One text has the limits of a prompt message besides: `REGEX_SCAN_SECONDS` (5 s), and `PII_MAX_CHARS` and `PII_SCAN_SECONDS` (1,000,000 characters, 30 s) for personal data; over them the answer is refused whatever the error settings say. A failing scanner follows `pii_on_error` and `content_filter_on_error`, as for prompts.
 
-Numbers in tool call arguments are left out because rules for personal data match ordinary ones: `DATE_TIME` matches about 85 % of Unix timestamps and 70 % of ids with five or more digits.
+Numbers in tool call arguments go through `scan_numbers`, each on its own with the field names around it, also those of JSON inside a string value and of arguments that are cut off:
+
+- Content filters read the literal text: `1e16` and `1.50` as the model wrote them. An unstreamed `/v1/messages` answer comes from LiteLLM already parsed, so there it is the text that goes out (`1e+16`, `1.5`).
+- Rules for personal data read whole numbers, without decimals or an exponent, and only for types with a fixed format. `PII_FOUND_BY` in `presidio_engine.py` sorts every type; a test fails for one that is not in it. PERSON, LOCATION, DATE_TIME and NRP are left out, because the language model guesses: `DATE_TIME` matches about 85 % of Unix timestamps and 70 % of ids with five or more digits.
+- JSON inside a string value and arguments that are cut off are also read as text, as before, and there every type counts.
+
+At the thresholds of the rule templates a `CREDIT_CARD` rule refuses about 4 to 9 % of ordinary numbers with 12 to 16 digits, such as long ids and timestamps in microseconds, because they pass the card check digit. `TR_TCKN` refuses about 1 % of 11-digit ids. A US SSN without hyphens scores 0.4 and is not found at the threshold of 0.8, and a phone number is found only under a field name such as `phone`. Without thresholds far more match: 99 % of 9-digit ids as US_SSN.
+
+`analyze_numbers` reads many numbers in one run, without the language model: about 0.13 ms per number. Over `PII_SCAN_SECONDS` or `REGEX_SCAN_SECONDS` the answer is refused.
 
 Work that grows with the answer runs in threads (`off_the_loop`, `_read`, the scan thread), so that the event loop serves other calls meanwhile. All scans of a process, of prompts and answers, share the one scan thread and wait for each other. `AI_GATEWAY_WORKERS` adds processes, each with a scan thread and a language model of its own.
 

@@ -168,7 +168,7 @@ export const guardrailsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Some matches can\'t be replaced without breaking the answer. The gateway then refuses the answer, even though the rule says Mask. This happens when a match runs across two fields of the answer, when it shows only after escape characters such as `\\n` are decoded, when it is in the transcript of a spoken answer, and when it is in the summary that the provider writes of a long conversation (`compaction`), because the provider doesn\'t accept a changed summary in the next request. If a rule would mask something in the model\'s reasoning, all of that message\'s reasoning is removed. A citation with a match in it is removed instead of masked, and the text around it stays as it is. When the text itself is masked, all of its citations are removed.',
+      text: 'Some matches can\'t be replaced without breaking the answer. The gateway then refuses the answer, even though the rule says Mask. This happens when a match runs across two fields of the answer, when it shows only after escape characters such as `\\n` are decoded, when it is in the transcript of a spoken answer, when it is in a number in the arguments of a tool call, and when it is in the summary that the provider writes of a long conversation (`compaction`), because the provider doesn\'t accept a changed summary in the next request. If a rule would mask something in the model\'s reasoning, all of that message\'s reasoning is removed. A citation with a match in it is removed instead of masked, and the text around it stays as it is. When the text itself is masked, all of its citations are removed.',
     },
     {
       type: 'heading',
@@ -179,6 +179,10 @@ export const guardrailsContent: ArticleContent = {
     {
       type: 'paragraph',
       text: 'Rules for things with a fixed format suit answers well: card numbers, IBANs, US SSNs, email addresses, or a regex for your own project codes. Rules for person names, locations and dates match a lot of ordinary text. They can match the sources and links of a web search, file paths, and dates in the tool calls of an agent. A Block rule then refuses answers that are fine, and a Mask rule can change a file path so that the agent\'s tool call fails. Use these rules for prompts. If you need one for answers, paste a few typical answers under "Test guardrails" with "Test as" set to "Answer" before your users depend on it.',
+    },
+    {
+      type: 'paragraph',
+      text: 'In the arguments of a tool call, numbers written without quotes are checked too. Content filters read every number. PII rules read whole numbers only, and don\'t look for names, locations, dates or nationalities in them. A rule for card numbers can take a long ID or a timestamp in microseconds for a card number, and then the whole tool call is refused, for Mask as well as for Block. In our tests that happened to 4 to 9 in 100 ordinary numbers with 12 to 16 digits. A US SSN written as a number has no hyphens and is not found at the default threshold. A phone number is found only when the field name says so, such as `phone`.',
     },
     {
       type: 'heading',
@@ -192,7 +196,8 @@ export const guardrailsContent: ArticleContent = {
         { text: 'Pictures, sound, and files from the provider\'s own tools. The transcript of a spoken answer is checked.' },
         { text: 'Content that the provider sends encrypted.' },
         { text: 'The pages a provider\'s own web search found. The model\'s text about them is checked, and so are the links it cites.' },
-        { text: 'Numbers and field names in the arguments of a tool call. The text values are checked. A card number that the model writes as a number, without quotes, is not found.' },
+        { text: 'Field names in the arguments of a tool call. The values are checked, both text and numbers.' },
+        { text: 'Names, locations, dates and nationalities in a number in the arguments of a tool call, such as a date written as 20260101. They are looked for when the number is in JSON inside a text value, or when the token limit cut the arguments off.' },
         { text: 'The technical fields of the provider, such as IDs, the names of tools, fixed labels and the token counts in `usage`.' },
       ],
     },
