@@ -39,6 +39,7 @@ import {
 import { formatRelativeDate } from "../../../../application/utils/dateFormatter";
 import { fill, pluralKey } from "../../../../i18n/fill";
 import WebhookDeliveryModal from "./WebhookDeliveryModal";
+import { useJustPaused } from "./useJustPaused";
 import { useSingleRun } from "./useSingleRun";
 import {
   DELIVERY_STATUS_LABELS,
@@ -67,6 +68,8 @@ const DAYS = [
   { _id: 7, name: "Last 7 days" },
   { _id: 30, name: "Last 30 days" },
 ];
+/** Covers the 5 days of failures after which a webhook is turned off. */
+const DEFAULT_DAYS = 7;
 
 const table = singleTheme.tableStyles.primary;
 const clickableRow = { ...table.body.row, cursor: "pointer" } as const;
@@ -82,7 +85,7 @@ function ResendFailedModal({
   onResent: (count: number) => void;
 }) {
   const { t } = useTranslation();
-  const [days, setDays] = useState(DAYS[0]._id);
+  const [days, setDays] = useState(DEFAULT_DAYS);
   const [failure, setFailure] = useState<string | null>(null);
   const sendOnce = useSingleRun();
   const resend = useResendFailedWebhookDeliveries();
@@ -128,6 +131,9 @@ function ResendFailedModal({
           dataTestId="webhook-resend-days"
           sx={{ width: "240px" }}
         />
+        <Typography sx={{ fontSize: 13, color: "text.secondary" }}>
+          {t("The period counts from when the event happened.")}
+        </Typography>
         {failure && (
           <Typography role="alert" sx={{ fontSize: 13, color: "status.error.text" }}>
             {failure}
@@ -261,6 +267,7 @@ export default function WebhookDeliveries({
   const [resent, setResent] = useState<number | null>(null);
   const { data: eventTypes } = useWebhookEventTypes();
   const reloadWebhook = useReloadWebhook(webhook.id);
+  const justPaused = useJustPaused(webhook.status === "paused");
 
   // Every event the log can hold, also while the server's list loads or after it failed to.
   const events = [
@@ -286,9 +293,12 @@ export default function WebhookDeliveries({
     },
     {
       refetchInterval: ({ state }) =>
-        state.data?.deliveries.some((delivery) => isUnderWay(delivery, webhook))
+        state.data?.deliveries.some((delivery) => isUnderWay(delivery, webhook, justPaused))
           ? REFRESH_MS
           : false,
+      // What was under way when the user left can be over.
+      refetchOnWindowFocus: ({ state }) =>
+        state.data?.deliveries.some(isWaiting) ? "always" : false,
     },
   );
 
@@ -487,6 +497,7 @@ export default function WebhookDeliveries({
       {openId !== null && (
         <WebhookDeliveryModal
           webhook={webhook}
+          justPaused={justPaused}
           deliveryId={openId}
           onClose={() => setOpenId(null)}
         />

@@ -300,7 +300,7 @@ export const webhooksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'When the receiver works again, select **Actions**, then **Turn on**. Then select **Send failed again** to repeat the deliveries that failed or were cancelled. Choose a **Period** that covers the whole failure, such as **Last 30 days**: it counts from when an event happened. For the time the webhook was off there are no deliveries, so compare the records themselves.',
+      text: 'When the receiver works again, select **Actions**, then **Turn on**. Then select **Send failed again** to repeat the deliveries that failed or were cancelled. The **Period** starts at **Last 7 days** and counts from when an event happened, so choose **Last 30 days** if the failure began earlier. For the time the webhook was off there are no deliveries, so compare the records themselves.',
     },
 
     { type: 'heading', id: 'replace-secret', level: 2, text: 'Replace the signing secret' },

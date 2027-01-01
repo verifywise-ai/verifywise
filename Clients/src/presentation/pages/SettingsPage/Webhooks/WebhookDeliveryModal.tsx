@@ -27,6 +27,7 @@ import {
   type WebhookDeliveryDetail,
   type WebhookEndpoint,
 } from "../../../../application/repository/webhookEndpoints.repository";
+import { useSingleRun } from "./useSingleRun";
 import {
   answerLabel,
   deliveryStatusLabel,
@@ -41,6 +42,8 @@ import {
 
 interface Props {
   webhook: WebhookEndpoint;
+  /** See useJustPaused. */
+  justPaused: boolean;
   deliveryId: number;
   onClose: () => void;
 }
@@ -180,9 +183,10 @@ function Body({ body }: { body: string }) {
 }
 
 /** One delivery: every attempt, what is sent, and sending it again. */
-export default function WebhookDeliveryModal({ webhook, deliveryId, onClose }: Props) {
+export default function WebhookDeliveryModal({ webhook, justPaused, deliveryId, onClose }: Props) {
   const { t } = useTranslation();
   const [failure, setFailure] = useState<string | null>(null);
+  const sendOnce = useSingleRun();
   const resend = useResendWebhookDelivery();
   const reloadWebhook = useReloadWebhook(webhook.id);
   const {
@@ -192,7 +196,8 @@ export default function WebhookDeliveryModal({ webhook, deliveryId, onClose }: P
     refetch,
   } = useWebhookDelivery(webhook.id, deliveryId, {
     refetchInterval: ({ state }) =>
-      state.data && isUnderWay(state.data, webhook) ? REFRESH_MS : false,
+      state.data && isUnderWay(state.data, webhook, justPaused) ? REFRESH_MS : false,
+    refetchOnWindowFocus: ({ state }) => (state.data?.status === "pending" ? "always" : false),
   });
 
   // What the server always refuses. It also refuses an event of more than 30 days ago.
@@ -261,7 +266,7 @@ export default function WebhookDeliveryModal({ webhook, deliveryId, onClose }: P
       onClose={onClose}
       title={delivery ? eventTypeLabel(delivery.event_type, t) : t("Delivery")}
       description={delivery ? deliveryStatusLabel(delivery.status, t) : ""}
-      onSubmit={canResend ? sendAgain : undefined}
+      onSubmit={canResend ? () => sendOnce(sendAgain) : undefined}
       submitButtonText={t("Send again")}
       cancelButtonText={t("Close")}
       isSubmitting={resend.isPending}

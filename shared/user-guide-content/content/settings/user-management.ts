@@ -55,6 +55,11 @@ export const userManagementContent: ArticleContent = {
           title: 'API keys',
           description: 'Manage API tokens for programmatic access.',
         },
+        {
+          icon: 'Globe',
+          title: 'Webhooks',
+          description: 'Tell another system when a record changes.',
+        },
       ],
     },
     {

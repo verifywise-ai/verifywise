@@ -184,12 +184,14 @@ export const de: Record<string, string> = {
   "The test was delivered. {answer}.": "Der Test wurde zugestellt. {answer}.",
   "Waits until the webhook is turned on": "Wartet, bis der Webhook eingeschaltet wird",
   "Next attempt: {time}": "Nächster Versuch: {time}",
-  "Every attempt since {time} has failed. After 5 days without a success, the webhook is turned off as soon as a delivery fails its last attempt.":
-    "Seit {time} ist jeder Versuch fehlgeschlagen. Nach 5 Tagen ohne Erfolg wird der Webhook deaktiviert, sobald bei einer Zustellung auch der letzte Versuch fehlschlägt.",
+  "No event has been delivered since {time}. If this is still so after 5 days, the webhook is turned off as soon as a delivery fails its last attempt. Tests don't count.":
+    "Seit {time} wurde kein Ereignis zugestellt. Ist das nach 5 Tagen immer noch so, wird der Webhook deaktiviert, sobald bei einer Zustellung auch der letzte Versuch fehlschlägt. Tests zählen nicht.",
   "Stop the old secret now?": "Altes Geheimnis jetzt ungültig machen?",
   "Stop the old secret": "Altes Geheimnis ungültig machen",
   "A receiver that still uses the old secret refuses every request from then on. This can't be undone.":
     "Ein Empfänger, der noch das alte Geheimnis verwendet, lehnt ab dann jede Anfrage ab. Das kann nicht rückgängig gemacht werden.",
+  "The period counts from when the event happened.":
+    "Für den Zeitraum zählt, wann das Ereignis eingetreten ist.",
 
   // The server's texts.
   "The request is not valid.": "Die Anfrage ist ungültig.",
@@ -408,12 +410,14 @@ export const fr: Record<string, string> = {
   "The test was delivered. {answer}.": "Le test a été livré. {answer}.",
   "Waits until the webhook is turned on": "Attend que le webhook soit activé",
   "Next attempt: {time}": "Prochaine tentative : {time}",
-  "Every attempt since {time} has failed. After 5 days without a success, the webhook is turned off as soon as a delivery fails its last attempt.":
-    "Toutes les tentatives ont échoué depuis le {time}. Après 5 jours sans succès, le webhook est désactivé dès que la dernière tentative d'un envoi échoue.",
+  "No event has been delivered since {time}. If this is still so after 5 days, the webhook is turned off as soon as a delivery fails its last attempt. Tests don't count.":
+    "Aucun événement n'a été livré depuis le {time}. Si c'est toujours le cas après 5 jours, le webhook est désactivé dès que la dernière tentative d'un envoi échoue. Les tests ne comptent pas.",
   "Stop the old secret now?": "Désactiver l'ancien secret maintenant ?",
   "Stop the old secret": "Désactiver l'ancien secret",
   "A receiver that still uses the old secret refuses every request from then on. This can't be undone.":
     "Un destinataire qui utilise encore l'ancien secret refuse dès lors toutes les requêtes. Cette action est irréversible.",
+  "The period counts from when the event happened.":
+    "La période se compte à partir du moment où l'événement s'est produit.",
 
   // The server's texts.
   "The request is not valid.": "La requête n'est pas valide.",
@@ -629,12 +633,14 @@ export const es: Record<string, string> = {
   "The test was delivered. {answer}.": "La prueba se entregó. {answer}.",
   "Waits until the webhook is turned on": "Espera a que se active el webhook",
   "Next attempt: {time}": "Próximo intento: {time}",
-  "Every attempt since {time} has failed. After 5 days without a success, the webhook is turned off as soon as a delivery fails its last attempt.":
-    "Todos los intentos han fallado desde el {time}. Tras 5 días sin éxito, el webhook se desactiva en cuanto falla el último intento de una entrega.",
+  "No event has been delivered since {time}. If this is still so after 5 days, the webhook is turned off as soon as a delivery fails its last attempt. Tests don't count.":
+    "No se ha entregado ningún evento desde el {time}. Si sigue así después de 5 días, el webhook se desactiva en cuanto falla el último intento de una entrega. Las pruebas no cuentan.",
   "Stop the old secret now?": "¿Desactivar el secreto antiguo ahora?",
   "Stop the old secret": "Desactivar el secreto antiguo",
   "A receiver that still uses the old secret refuses every request from then on. This can't be undone.":
     "Un receptor que aún use el secreto antiguo rechaza todas las solicitudes a partir de ese momento. Esta acción no se puede deshacer.",
+  "The period counts from when the event happened.":
+    "El periodo se cuenta desde el momento en que ocurrió el evento.",
 
   // The server's texts.
   "The request is not valid.": "La solicitud no es válida.",

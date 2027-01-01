@@ -168,6 +168,7 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
   const [dialogFailure, setDialogFailure] = useState<string | null>(null);
 
   const confirmOnce = useSingleRun();
+  const sendTestOnce = useSingleRun();
   const reload = useReloadWebhook(webhook.id);
   const update = useUpdateWebhook();
   const remove = useDeleteWebhook();
@@ -386,7 +387,7 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
               <Typography data-testid="webhook-failing" sx={textSx}>
                 {fill(
                   t(
-                    "Every attempt since {time} has failed. After 5 days without a success, the webhook is turned off as soon as a delivery fails its last attempt.",
+                    "No event has been delivered since {time}. If this is still so after 5 days, the webhook is turned off as soon as a delivery fails its last attempt. Tests don't count.",
                   ),
                   { time: formatDate(webhook.failing_since, { includeTime: true }) },
                 )}
@@ -412,7 +413,11 @@ function Loaded({ webhook, onDeleted }: { webhook: WebhookEndpoint; onDeleted: (
             <CustomizableButton
               variant="contained"
               text={t("Send test")}
-              onClick={() => attemptTo(setPageFailure, test.send, "The test could not be sent.")}
+              onClick={() =>
+                sendTestOnce(() =>
+                  attemptTo(setPageFailure, test.send, "The test could not be sent."),
+                )
+              }
               isDisabled={test.state === "waiting"}
               testId="webhook-send-test"
             />

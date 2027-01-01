@@ -179,7 +179,7 @@ describe.each(LANGS)("the webhooks tab in %s", (lang) => {
     expect(await screen.findByTestId("webhook-failing")).toHaveTextContent(
       tr(
         lang,
-        "Every attempt since {time} has failed. After 5 days without a success, the webhook is turned off as soon as a delivery fails its last attempt.",
+        "No event has been delivered since {time}. If this is still so after 5 days, the webhook is turned off as soon as a delivery fails its last attempt. Tests don't count.",
         { time: "30-12-2026, 08:05" },
       ),
     );

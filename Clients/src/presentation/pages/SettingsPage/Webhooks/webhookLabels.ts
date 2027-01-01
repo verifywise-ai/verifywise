@@ -233,11 +233,20 @@ export const waitsForWebhook = (
   webhook: WebhookEndpoint,
 ): boolean => status === "pending" && webhook.status === "paused" && event_type !== TEST_EVENT;
 
-/** Waits for something that can happen at any time, so it is worth asking again. */
+const isPlannedForLater = ({ next_attempt_at: next }: Pick<WebhookDelivery, "next_attempt_at">) =>
+  next !== null && new Date(next).getTime() > Date.now();
+
+/**
+ * Can change at any time, so it is worth asking again. With `justPaused` that includes one that
+ * was due at the pause: its request may have been under way, and its result still comes.
+ */
 export const isUnderWay = (
-  delivery: Pick<WebhookDelivery, "status" | "event_type">,
+  delivery: Pick<WebhookDelivery, "status" | "event_type" | "next_attempt_at">,
   webhook: WebhookEndpoint,
-): boolean => delivery.status === "pending" && !waitsForWebhook(delivery, webhook);
+  justPaused: boolean,
+): boolean =>
+  delivery.status === "pending" &&
+  (!waitsForWebhook(delivery, webhook) || (justPaused && !isPlannedForLater(delivery)));
 
 /** What a waiting delivery waits for. Null when it is over, or due now. */
 export const waitingLabel = (
@@ -248,7 +257,7 @@ export const waitingLabel = (
 ): string | null => {
   if (waitsForWebhook(delivery, webhook)) return t("Waits until the webhook is turned on");
   const next = delivery.next_attempt_at;
-  if (delivery.status !== "pending" || !next || new Date(next).getTime() <= Date.now()) return null;
+  if (delivery.status !== "pending" || !next || !isPlannedForLater(delivery)) return null;
   return fill(t("Next attempt: {time}"), { time: formatDate(next, { includeTime: true }) });
 };
 
