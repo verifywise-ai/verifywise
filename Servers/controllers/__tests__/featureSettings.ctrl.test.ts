@@ -67,8 +67,9 @@ describe("PATCH /feature-settings: skill_second_approver_required", () => {
     expect(sql).toContain("skill_second_approver_required = :skill_second_approver_required");
     expect(sql).toContain("WHERE organization_id = :organizationId");
     // The other switches are not in the request, so they are not written.
-    expect(sql).not.toContain("lifecycle_enabled");
-    expect(sql).not.toContain("audit_ledger_enabled");
+    const [written] = sql.split("RETURNING");
+    expect(written).not.toContain("lifecycle_enabled");
+    expect(written).not.toContain("audit_ledger_enabled");
     expect(options.replacements).toEqual({
       organizationId: ORG_ID,
       skill_second_approver_required: value,
