@@ -38,6 +38,9 @@ jest.mock("../../utils/logger/fileLogger", () => ({
   __esModule: true,
 }));
 
+import fs from "fs";
+import path from "path";
+import { compileMjmlToHtml } from "../../tools/mjmlCompiler";
 import {
   sendSubmissionReceivedEmail,
   sendNewSubmissionAdminNotification,
@@ -567,7 +570,7 @@ describe("intakeFormEmail.service", () => {
   });
 
   describe("sendSubmissionRejectedEmail", () => {
-    it("should send rejection email with reason and resubmit link", async () => {
+    it("should send rejection email with reason, suggested fix, and resubmit link", async () => {
       mockSendEmailWithTemplate.mockResolvedValue(undefined);
 
       await sendSubmissionRejectedEmail(
@@ -576,6 +579,7 @@ describe("intakeFormEmail.service", () => {
         "Form",
         42,
         "Incomplete data",
+        "Add a data retention policy and human oversight plan.",
         "token123",
         "pub-id-1",
       );
@@ -586,10 +590,51 @@ describe("intakeFormEmail.service", () => {
         "submission-rejected",
         expect.objectContaining({
           rejectionReason: "Incomplete data",
+          suggestedFixHtml: expect.stringContaining(
+            "<strong>Suggested fix:</strong> Add a data retention policy and human oversight plan.",
+          ),
           resubmitLink: "https://app.example.com/pub-id-1/use-case-form-intake?token=token123",
         }),
         undefined,
       );
+    });
+
+    describe("rendered", () => {
+      const render = async (suggestedFix: string | null) => {
+        mockSendEmailWithTemplate.mockResolvedValue(undefined);
+        await sendSubmissionRejectedEmail(
+          "user@test.com",
+          "John",
+          "Form",
+          42,
+          "Incomplete data",
+          suggestedFix,
+          "token123",
+          "pub-id-1",
+        );
+        const template = fs.readFileSync(
+          path.join(__dirname, "../../templates/intake-submission-rejected.mjml"),
+          "utf-8",
+        );
+        return compileMjmlToHtml(
+          template,
+          mockSendEmailWithTemplate.mock.calls[0][3] as Record<string, string>,
+        );
+      };
+
+      it("has no suggested fix heading when there is none", async () => {
+        const html = await render(null);
+        expect(html).toContain("Incomplete data");
+        expect(html).not.toContain("Suggested fix");
+        // Only the template's own comment of its variables may keep a name.
+        expect(html).not.toContain("{{");
+      });
+
+      it("shows the suggested fix, escaped", async () => {
+        const html = await render("Add <b>oversight</b>.");
+        expect(html).toContain("Suggested fix:");
+        expect(html).toContain("Add &lt;b&gt;oversight&lt;/b&gt;.");
+      });
     });
 
     it("passes the caller's organization to the email's audit context", async () => {
@@ -601,6 +646,7 @@ describe("intakeFormEmail.service", () => {
         "Form",
         42,
         "Incomplete data",
+        "Add safeguards.",
         "token123",
         "pub-id-1",
         undefined,

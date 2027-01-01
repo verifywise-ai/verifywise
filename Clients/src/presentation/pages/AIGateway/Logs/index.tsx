@@ -42,7 +42,7 @@ import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { getPaginationRowCount, setPaginationRowCount } from "../../../../application/utils/paginationStorage";
 import palette from "../../../themes/palette";
 import { radiusPx } from "../../../themes/palette";
-import { sectionTitleSx, useCardSx, formatEntityType } from "../shared";
+import { sectionTitleSx, useCardSx, formatEntityType, sideLabel } from "../shared";
 import { StoredPrompt } from "../StoredPrompt";
 import OriginalPromptsTab from "../RawPrompts/OriginalPromptsTab";
 import ViewOriginalPrompt, { OriginalPromptViewer } from "../RawPrompts/ViewOriginalPrompt";
@@ -199,7 +199,7 @@ export default function LogsPage() {
   const theme = useTheme();
   const cardSx = useCardSx();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const canReadOriginals = useCan("gatewayRawPrompts.read");
   const requestedTab = searchParams.get("tab") || "requests";
   const activeLogTab = requestedTab === "originals" && !canReadOriginals ? "requests" : requestedTab;
@@ -825,6 +825,7 @@ export default function LogsPage() {
                   <Stack direction="row" sx={{ p: "8px 0", borderBottom: `1px solid ${palette.border.light}` }}>
                     <Typography sx={{ flex: 0.8, fontSize: 11, fontWeight: 600, color: palette.text.tertiary }}>TIME</Typography>
                     <Typography sx={{ flex: 0.7, fontSize: 11, fontWeight: 600, color: palette.text.tertiary }}>TYPE</Typography>
+                    <Typography sx={{ flex: 0.6, fontSize: 11, fontWeight: 600, color: palette.text.tertiary }}>FOUND IN</Typography>
                     <Typography sx={{ flex: 0.6, fontSize: 11, fontWeight: 600, color: palette.text.tertiary }}>ACTION</Typography>
                     <Typography sx={{ flex: 1, fontSize: 11, fontWeight: 600, color: palette.text.tertiary }}>ENTITY</Typography>
                     <Typography sx={{ flex: 1.2, fontSize: 11, fontWeight: 600, color: palette.text.tertiary }}>MATCHED</Typography>
@@ -849,6 +850,9 @@ export default function LogsPage() {
                       </Typography>
                       <Typography sx={{ flex: 0.7, fontSize: 12 }}>
                         {log.guardrail_type === "pii" ? "PII" : "Filter"}
+                      </Typography>
+                      <Typography sx={{ flex: 0.6, fontSize: 12 }}>
+                        {sideLabel(log.direction, t, lang)}
                       </Typography>
                       <Box sx={{ flex: 0.6 }}>
                         <Chip label={log.action_taken === "blocked" ? "Blocked" : "Masked"} size="small" />

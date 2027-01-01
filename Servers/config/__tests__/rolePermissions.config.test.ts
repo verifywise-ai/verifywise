@@ -195,6 +195,17 @@ describe("agent skill permissions", () => {
   });
 });
 
+// New key, no legacy allowlist.
+describe("webhooks.admin", () => {
+  it("is held by Admins only, and can be granted to a custom role", () => {
+    const holders = BUILTIN_ROLES.filter((role) =>
+      BUILTIN_ROLE_PERMISSIONS[role].has("webhooks.admin"),
+    );
+    expect(holders).toEqual(["Admin"]);
+    expect(CUSTOM_ROLE_ONLY_PERMISSIONS.has("webhooks.admin")).toBe(false);
+  });
+});
+
 describe("permissions only a custom role can hold", () => {
   // Exactly one. Adding another takes Admins out of something, so it has to be
   // decided, here as well as in the catalog.

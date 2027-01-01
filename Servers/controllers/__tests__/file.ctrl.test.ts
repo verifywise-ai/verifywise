@@ -135,6 +135,7 @@ function createRes(): any {
   res.send = jest.fn<any>().mockReturnValue(res);
   res.setHeader = jest.fn<any>().mockReturnValue(res);
   res.end = jest.fn<any>().mockReturnValue(res);
+  res.attachment = jest.fn<any>().mockReturnValue(res);
   return res;
 }
 

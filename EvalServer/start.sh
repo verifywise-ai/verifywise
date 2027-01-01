@@ -8,7 +8,8 @@ MAX_DELAY=30
 ATTEMPT=1
 
 until python -c "
-import asyncio, asyncpg, os
+import asyncio, asyncpg, os, sys
+from database.db_ssl import database_ssl
 
 async def check():
     conn = await asyncpg.connect(
@@ -16,7 +17,8 @@ async def check():
         port=int(os.environ.get('DB_PORT', 5432)),
         user=os.environ['DB_USER'],
         password=os.environ['DB_PASSWORD'],
-        database=os.environ['DB_NAME']
+        database=os.environ['DB_NAME'],
+        **database_ssl()
     )
     exists = await conn.fetchval(
         \"SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema='verifywise' AND table_name='organizations')\"
@@ -25,7 +27,11 @@ async def check():
     if not exists:
         raise SystemExit(1)
 
-asyncio.run(check())
+try:
+    asyncio.run(check())
+except Exception as error:
+    print(f'Could not read the database: {type(error).__name__}: {error}')
+    sys.exit(1)
 " 2>/dev/null; do
   echo "Attempt $ATTEMPT: organizations table not ready, retrying in ${DELAY}s..."
   sleep $DELAY

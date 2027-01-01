@@ -1,5 +1,5 @@
 // governance strings for de, fr and es. English is the key.
-// Spread into ../translations.ts. Other areas stay in that file for now.
+// Run `npm run i18n:build` after a change.
 
 export const de: Record<string, string> = {
   "AI system risk classification": "[DE] AI system risk classification",

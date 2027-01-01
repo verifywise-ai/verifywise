@@ -63,7 +63,7 @@ For each finding, exactly one of:
 | Cookie flags (10010, 90033 family) | `Servers/controllers/user.ctrl.ts` (refresh cookie), `Servers/middleware/csrf.middleware.ts` (double-submit CSRF cookie — **intentionally** JS-readable). CI serves plain HTTP with `NODE_ENV=test`, so "Secure flag missing" on CI is expected noise |
 | Reflected input / XSS / SQLi (40012/40014/40026/40018) | `Servers/controllers/`, `Servers/routes/`; client-side sanitization (DOMPurify) in `Clients/` |
 | Path traversal (6) | `Servers/controllers/fileManager.ctrl.ts` and any file-serving route |
-| CSP findings (10038) | Follow `csp-evidence-pack.md`; CSP is report-only pending that triage |
+| CSP findings (10038) | Follow `csp-evidence-pack.md`; the frontend CSP is enforced |
 | Application error disclosure (90022) | `Servers/utils/i18n.utils.ts`, `Servers/utils/statusCode.utils.ts` — see §9 |
 
 ## 6. Verifying a fix

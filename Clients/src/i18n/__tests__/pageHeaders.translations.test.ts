@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { translations } from "../translations";
+import { translations } from "../../test/i18nDictionaries";
 
 // The title and the description at the head of a page are plain English in the source, and the DOM
 // translator looks each string up whole, so a string that is missing from a language is shown in

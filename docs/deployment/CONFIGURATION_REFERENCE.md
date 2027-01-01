@@ -69,7 +69,10 @@ FRONTEND_URL=https://app.example.com
 | `DB_NAME` | Database name | `verifywise` | Yes |
 | `DB_USER` | Database username | - | Yes |
 | `DB_PASSWORD` | Database password | - | Yes |
-| `DB_SSL` | Enable SSL connection | `false` | No |
+| `DB_SSL_MODE` | `disable`, `require`, `verify-ca` or `verify-full`. Read by the backend, worker, AI Gateway and EvalServer | - | No |
+| `DB_SSL_CA_FILE` | Path of the CA certificate (PEM) that signed the database's certificate. Required for `verify-ca` | - | No |
+| `DB_SSL` | Older setting of the backend and worker, used when `DB_SSL_MODE` is not set: `true` encrypts the connection | `false` | No |
+| `REJECT_UNAUTHORIZED` | With `DB_SSL=true`: `true` also checks the certificate | `false` | No |
 | `LOCAL_DB_PORT` | Host port for Docker mapping | `5433` | No |
 
 ```bash
@@ -78,8 +81,22 @@ DB_PORT=5432
 DB_NAME=verifywise
 DB_USER=verifywise_app
 DB_PASSWORD=secure_password_here
-DB_SSL=true
+DB_SSL_MODE=verify-full
+DB_SSL_CA_FILE=/etc/verifywise/database-ca/ca.pem
 ```
+
+| `DB_SSL_MODE` | Encrypted | Checks the certificate authority | Checks the host name |
+|---------------|-----------|----------------------------------|----------------------|
+| `disable` | No | No | No |
+| `require` | Yes | No | No |
+| `verify-ca` | Yes | Yes | No |
+| `verify-full` | Yes | Yes | Yes |
+
+`verify-full` without `DB_SSL_CA_FILE` accepts certificates from public certificate authorities. An unknown mode, or a CA file that cannot be read, stops the service with an error.
+
+When `DB_SSL_MODE` is not set, the AI Gateway and EvalServer use SSL if the database offers it.
+
+On Kubernetes, set `externalDatabase` in the Helm chart instead: see [Use an external PostgreSQL database](PRODUCTION_DEPLOYMENT_GUIDE.md#use-an-external-postgresql-database).
 
 ### Redis
 
@@ -399,12 +416,14 @@ SLACK_BOT_TOKEN=xoxb-...
 
 ### Extension outbound requests
 
-MLflow, Azure AI Foundry, Jira Assets and Jira incidents call the address an Admin configures. Loopback, link-local (including the cloud metadata service at 169.254.169.254), unspecified and cloud metadata addresses are always refused, checked against the addresses a host name resolves to, and redirects are not followed. Private networks are allowed by default, because on-prem MLflow and Jira servers usually live on them. Details: [Extensions, outbound requests](../technical/infrastructure/extensions.md#outbound-requests).
+MLflow, Azure AI Foundry, Jira Assets, Jira incidents and outbound webhooks call the address an Admin configures. The backend and the worker both make such requests, webhooks from the worker, so set these variables on both. Loopback, link-local (including the cloud metadata service at 169.254.169.254), unspecified and cloud metadata addresses are always refused, checked against the addresses a host name resolves to, and redirects are not followed. Private networks are allowed by default, because on-prem MLflow and Jira servers usually live on them. Details: [Extensions, outbound requests](../technical/infrastructure/extensions.md#outbound-requests).
 
 | Variable | Description | Default | Required |
 |----------|-------------|---------|----------|
-| `OUTBOUND_BLOCK_PRIVATE_NETWORKS` | `true` also refuses 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 and `fc00::/7`. Use it on hosted deployments where extensions should only reach the internet | off | No |
+| `OUTBOUND_BLOCK_PRIVATE_NETWORKS` | `true` also refuses 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 and `fc00::/7`. Use it on hosted deployments where extensions and webhooks should only reach the internet. It also refuses an OIDC sign-in provider on a private network, and the check of an LLM key with a custom URL there. Helm: `outboundBlockPrivateNetworks: true` sets it on both. The Ansible playbooks set it on both for servers under `verifywise.ai`; `outbound_block_private_networks` in the inventory overrides that | off | No |
 | `OUTBOUND_ALLOW_LOOPBACK` | `true` allows loopback addresses (only loopback, never link-local or metadata) for local development and tests. Never set it on a shared deployment | off | No |
+
+A webhook receiver whose certificate comes from a private certificate authority needs that authority's certificate in the worker: mount the PEM file into the worker container and set `NODE_EXTRA_CA_CERTS` to its path. With Docker Compose, add both to the `worker` service in an override file. The Helm chart has no value for it.
 
 ### Copilot usage
 

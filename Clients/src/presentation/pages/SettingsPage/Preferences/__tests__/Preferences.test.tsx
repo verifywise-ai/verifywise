@@ -28,7 +28,7 @@ vi.mock("../../../../../application/repository/userPreferences.repository", () =
 
 let mockGetLanguage = vi.fn(() => "en");
 const mockSetLanguage = vi.fn();
-vi.mock("../../../../../i18n/domTranslator", () => ({
+vi.mock("../../../../../i18n/bridge", () => ({
   setLanguage: (...args: any[]) => mockSetLanguage(...args),
   getLanguage: () => mockGetLanguage(),
   // Alerts translate their text; English is the key.

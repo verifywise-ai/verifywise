@@ -43,6 +43,8 @@ class FastContextEnhancer(LemmaContextAwareEnhancer):
     def _extract_surrounding_words(self, nlp_artifacts, word: str, start: int) -> list[str]:
         """The nearest words that count (nlp_artifacts.keywords) on each side of
         the match at start, the match's own word included on both."""
+        if words_near := getattr(nlp_artifacts, "words_near", None):  # see analyze_numbers
+            return words_near(start)
         words, positions = nlp_artifacts.tokens, nlp_artifacts.tokens_indices
         if not words:
             return [""]

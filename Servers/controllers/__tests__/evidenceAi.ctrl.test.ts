@@ -246,9 +246,14 @@ describe("getGaps", () => {
     const res = createRes();
     await getGaps(createReq({ query: {} } as any), res);
     expect(getAdoptedEvidenceFrameworksQuery).toHaveBeenCalledWith(1);
-    expect(getEvidenceGapsQuery).toHaveBeenCalledWith(1, undefined, undefined, undefined, [
-      "iso_42001",
-    ]);
+    expect(getEvidenceGapsQuery).toHaveBeenCalledWith(
+      1,
+      undefined,
+      undefined,
+      undefined,
+      ["iso_42001"],
+      1,
+    );
     expect(res.status).toHaveBeenCalledWith(200);
   });
 
@@ -257,7 +262,14 @@ describe("getGaps", () => {
     const res = createRes();
     await getGaps(createReq({ query: { framework_type: "eu_ai_act" } } as any), res);
     expect(getAdoptedEvidenceFrameworksQuery).not.toHaveBeenCalled();
-    expect(getEvidenceGapsQuery).toHaveBeenCalledWith(1, "eu_ai_act", undefined);
+    expect(getEvidenceGapsQuery).toHaveBeenCalledWith(
+      1,
+      "eu_ai_act",
+      undefined,
+      undefined,
+      undefined,
+      1,
+    );
   });
 });
 

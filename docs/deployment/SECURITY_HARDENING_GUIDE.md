@@ -274,9 +274,9 @@ Requests without an origin (mobile apps, curl, server-to-server) are allowed.
 
 For production with a custom domain, set `FRONTEND_URL` to the address users open; `HOST` may stay unset.
 
-### Outbound requests from extensions
+### Outbound requests from extensions and webhooks
 
-The MLflow, Azure AI Foundry and Jira extensions call addresses an Admin configures. The backend always refuses loopback, link-local (including 169.254.169.254), unspecified and cloud metadata addresses, after DNS resolution, and does not follow redirects. Private networks are allowed by default for on-prem servers. On a hosted deployment where extensions should only reach the internet, set `OUTBOUND_BLOCK_PRIVATE_NETWORKS=true`. Never set `OUTBOUND_ALLOW_LOOPBACK` outside local development. See [Configuration reference](./CONFIGURATION_REFERENCE.md#extension-outbound-requests).
+The MLflow, Azure AI Foundry and Jira extensions and outbound webhooks call addresses an Admin configures. VerifyWise always refuses loopback, link-local (including 169.254.169.254), unspecified and cloud metadata addresses, after DNS resolution, and does not follow redirects. Private networks are allowed by default for on-prem servers. On a hosted deployment where they should only reach the internet, set `OUTBOUND_BLOCK_PRIVATE_NETWORKS=true` on both the backend and the worker (Helm: `outboundBlockPrivateNetworks: true`; Ansible: `outbound_block_private_networks: "true"`, on by default for servers under `verifywise.ai`). The worker sends the webhooks, so setting it on the backend alone does not cover them. Never set `OUTBOUND_ALLOW_LOOPBACK` outside local development. See [Configuration reference](./CONFIGURATION_REFERENCE.md#extension-outbound-requests).
 
 ---
 

@@ -43,7 +43,7 @@ const COUNT_GROUPS: { part: CountPart; heading: string; counts: CountDefinition[
       { id: "policyReviewsDue", label: "Policy reviews due", path: "/policies" },
       {
         id: "promptsBlockedMasked24h",
-        label: "Prompts blocked or masked (last 24 hours)",
+        label: "Blocked or masked by guardrails (last 24 hours)",
         path: "/ai-gateway/guardrails",
       },
     ],

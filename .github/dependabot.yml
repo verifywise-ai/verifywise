@@ -37,6 +37,11 @@ updates:
       - "security"
     commit-message:
       prefix: "deps(backend):"
+    ignore:
+      # TypeScript 7's package entry point only exports the version constant;
+      # ts-node, ts-jest, and typescript-eslint still require the TS <=6 compiler API.
+      - dependency-name: "typescript"
+        versions: [">= 7.0.0", "< 8.0.0"]
     groups:
       backend-minor-patch:
         patterns:

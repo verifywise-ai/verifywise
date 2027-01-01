@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import { renderWithProviders } from "../../../../../test/renderWithProviders";
-import { GroupStatsCard } from "../index";
+import { GroupStatsCard, progressLabel } from "../index";
 
 vi.mock("../../../ProjectCard/ProgressBar", () => ({
   default: ({ progress }: { progress: string }) => (
@@ -18,8 +18,8 @@ describe("GroupStatsCard", () => {
 
   it("renders stats for each group", () => {
     renderWithProviders(<GroupStatsCard {...defaultProps} />);
-    expect(screen.getByText("5 tasks out of 10 is completed")).toBeInTheDocument();
-    expect(screen.getByText("3 reports out of 6 is completed")).toBeInTheDocument();
+    expect(screen.getByText("5 of 10 tasks completed")).toBeInTheDocument();
+    expect(screen.getByText("3 of 6 reports completed")).toBeInTheDocument();
     const pcts = screen.getAllByText("50%");
     expect(pcts).toHaveLength(2);
   });
@@ -37,7 +37,7 @@ describe("GroupStatsCard", () => {
       <GroupStatsCard title={["tasks"]} completed={[8]} total={[10]} progressbarColor="#4caf50" />,
     );
     expect(screen.getByText("80%")).toBeInTheDocument();
-    expect(screen.getByText("8 tasks out of 10 is completed")).toBeInTheDocument();
+    expect(screen.getByText("8 of 10 tasks completed")).toBeInTheDocument();
   });
 
   it("handles NaN and negative values gracefully", () => {
@@ -45,7 +45,7 @@ describe("GroupStatsCard", () => {
       <GroupStatsCard title={["bad"]} completed={[NaN]} total={[-1]} progressbarColor="#4caf50" />,
     );
     expect(screen.getByText("0%")).toBeInTheDocument();
-    expect(screen.getByText("0 bad out of 0 is completed")).toBeInTheDocument();
+    expect(screen.getByText("0 of 0 bad completed")).toBeInTheDocument();
   });
 
   it("handles zero totals", () => {
@@ -54,5 +54,13 @@ describe("GroupStatsCard", () => {
     );
     const percentages = screen.getAllByText("0%");
     expect(percentages.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("writes the label in lower case unless it starts with an acronym", () => {
+    expect(progressLabel(12, 30, "Requirements")).toBe("12 of 30 requirements completed");
+    expect(progressLabel(2, 5, "Topics and subtopics")).toBe(
+      "2 of 5 topics and subtopics completed",
+    );
+    expect(progressLabel(1, 4, "NIST functions")).toBe("1 of 4 NIST functions completed");
   });
 });

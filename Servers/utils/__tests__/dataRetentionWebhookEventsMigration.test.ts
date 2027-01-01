@@ -1,0 +1,40 @@
+import { describe, expect, it } from "@jest/globals";
+
+import { RETENTION_RECORD_TYPES } from "../dataRetention.utils";
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const migration = require("../../database/migrations/20261231150000-data-retention-webhook-events.js");
+
+async function run(direction: "up" | "down") {
+  const statements: string[] = [];
+  await migration[direction]({
+    sequelize: {
+      query: async (sql: string) => statements.push(sql.replace(/\s+/g, " ").trim()),
+      transaction: async (work: (t: unknown) => Promise<unknown>) => work({}),
+    },
+  });
+  return statements;
+}
+
+/** The record types the CHECK written by these statements accepts. */
+function checked(statements: string[]): string[] {
+  const list = /CHECK \(record_type IN \(([^)]*)\)\)/.exec(statements.join(" "))?.[1] ?? "";
+  return list.split(", ").map((value) => value.replace(/'/g, ""));
+}
+
+describe("data-retention-webhook-events migration", () => {
+  it("accepts every record type the backend records", async () => {
+    expect(checked(await run("up")).sort()).toEqual([...RETENTION_RECORD_TYPES].sort());
+  });
+
+  it("restores the old list on rollback, deleting only rows of the new type", async () => {
+    const statements = await run("down");
+    expect(statements.filter((sql) => sql.startsWith("DELETE"))).toEqual([
+      "DELETE FROM verifywise.data_retention_runs WHERE record_type = 'webhook_events';",
+    ]);
+    expect(statements[0]).toMatch(/^DELETE/);
+    expect(checked(statements).sort()).toEqual(
+      RETENTION_RECORD_TYPES.filter((type) => type !== "webhook_events").sort(),
+    );
+  });
+});

@@ -1,4 +1,3 @@
-import json as _json
 import logging
 import re
 from contextlib import aclosing
@@ -9,8 +8,16 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, field_validator
 
 from crud import prompts as crud
+from services.answer_scan import AnswerBlocked
 from services.proxy_service import prompt_text_hidden
-from services.tenant_proxy import check_before_stream, tenant_stream_completion
+from services.tenant_proxy import (
+    check_before_stream,
+    checks_answers,
+    respond_checked,
+    stream_error_event,
+    stream_guardrail_config,
+    tenant_stream_completion,
+)
 from utils.auth import get_org_id, get_role_id, get_user_id, require_admin, require_admin_or_editor
 from utils.error_text import error_for_log
 from utils.notifications import config_event, notify_config_change
@@ -21,6 +28,8 @@ router = APIRouter(prefix="/prompts")
 # ---------------------------------------------------------------------------
 # Request / Response Models
 # ---------------------------------------------------------------------------
+
+_DONE = "data: [DONE]\n\n"
 
 SLUG_RE = re.compile(r'^[a-z0-9][a-z0-9-]*$')
 LABEL_RE = re.compile(r'^[a-z0-9][a-z0-9-]*$')
@@ -391,6 +400,8 @@ async def test_prompt(request: Request, body: TestPromptRequest):
     Goes through the same pipeline as the Playground (role, rate limit,
     guardrails, budget, spend log), without the endpoint's own prompt.
     Returns an SSE stream compatible with the frontend's streamPromptTest().
+    Errors are events in it, but an answer a guardrail refuses is a 400 while
+    that is still possible.
     """
     org_id = get_org_id(request)
     user_id = get_user_id(request)
@@ -404,6 +415,9 @@ async def test_prompt(request: Request, body: TestPromptRequest):
 
     await check_before_stream(org_id, body.endpoint_slug, resolved_content, role_id)
 
+    config = await stream_guardrail_config(org_id)
+    checked = checks_answers(config)
+
     async def _stream():
         try:
             # aclosing: a caller who leaves still has the spend settled.
@@ -414,14 +428,15 @@ async def test_prompt(request: Request, body: TestPromptRequest):
                 user_id=user_id,
                 role_id=role_id,
                 use_endpoint_prompt=False,
+                guardrail_config=config,
             )) as stream:
                 async for chunk in stream:
                     yield chunk
         except HTTPException as e:
-            # A 5xx detail can carry the provider's error text.
-            message = e.detail if e.status_code < 500 else "Stream failed. Please try again."
-            yield f"data: {_json.dumps({'error': message})}\n\n"
-            yield "data: [DONE]\n\n"
+            if checked and isinstance(e, AnswerBlocked):
+                raise  # to respond_checked
+            yield stream_error_event(e)
+            yield _DONE
         except Exception as e:
             hidden = await prompt_text_hidden(org_id)
             logging.getLogger("uvicorn").error(
@@ -429,7 +444,9 @@ async def test_prompt(request: Request, body: TestPromptRequest):
                 error_for_log(e, hidden, organization_id=org_id),
                 exc_info=not hidden,
             )
-            yield f"data: {_json.dumps({'error': 'Stream failed. Please try again.'})}\n\n"
-            yield "data: [DONE]\n\n"
+            yield stream_error_event(e)
+            yield _DONE
 
+    if checked:
+        return await respond_checked(request, org_id, _stream(), end=_DONE)
     return StreamingResponse(_stream(), media_type="text/event-stream")

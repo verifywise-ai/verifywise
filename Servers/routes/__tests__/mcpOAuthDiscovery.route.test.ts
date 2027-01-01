@@ -1,5 +1,6 @@
 import request from "supertest";
 import express from "express";
+import cookieParser from "cookie-parser";
 
 // Who the token is: x-role / x-org stand in for its claims; "Bearer revoked"
 // is a token the middleware rejects. Only the gate is under test here.
@@ -24,6 +25,7 @@ import metadataRoutes from "../mcpOAuthMetadata.route";
 
 const app = express();
 app.use(express.json());
+app.use(cookieParser());
 app.use((req: any, _res, next) => {
   req.t = (key: string) => key;
   next();
@@ -48,6 +50,24 @@ describe("MCP sign-in discovery", () => {
 
   it("names the resource metadata when a token is rejected too", async () => {
     const res = await request(app).post("/api/mcp").set("Authorization", "Bearer revoked").send({});
+    expect(res.status).toBe(401);
+    expect(res.headers["www-authenticate"]).toBe(CHALLENGE);
+  });
+
+  /** The web app sends its session as an httpOnly cookie, never as a header. */
+  it("lets a browser session through on its cookie", async () => {
+    const res = await request(app)
+      .post("/api/mcp")
+      .set("Cookie", "access_token=session")
+      .set("x-role", "Editor")
+      .send({});
+    // The access gate behind authentication answers, not the sign-in challenge.
+    expect(res.status).toBe(403);
+    expect(res.headers["www-authenticate"]).toBeUndefined();
+  });
+
+  it("challenges a request with only a proxy's Basic header", async () => {
+    const res = await request(app).post("/api/mcp").set("Authorization", "Basic dTpw").send({});
     expect(res.status).toBe(401);
     expect(res.headers["www-authenticate"]).toBe(CHALLENGE);
   });

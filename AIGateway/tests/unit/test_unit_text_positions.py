@@ -4,10 +4,12 @@ import json
 import random
 import re
 import sys
+import time
 import unicodedata
 
 import pytest
 
+from services import text_positions
 from services.text_positions import (
     MAX_ESCAPED, Json, Masked, Named, Reading, is_plain_key, looks_like_a_secret, names_a_secret, unique_names,
     visible,
@@ -244,3 +246,17 @@ def test_what_is_a_backspace_or_a_form_feed_in_json_is_not_read(escape):
 def test_hidden_escapes_take_no_long_time():
     text = "\\" * 200_000 + "u200b" + "\\udb40" * 20_000
     assert Masked(text, PLACEHOLDERS).result() == text
+
+
+def test_the_hidden_characters_are_those_of_the_ranges_and_found_fast():
+    """One by one in the pattern, a text of 1 MB took 2.5 seconds."""
+    listed = {code for start, end in text_positions._HIDDEN_RANGES for code in range(start, end + 1)}
+    assert {code for code in range(sys.maxunicode + 1) if not visible(chr(code))} == listed
+    text = "a\\b " * 50_000
+
+    def seconds():
+        began = time.perf_counter()
+        visible(text)
+        return time.perf_counter() - began
+
+    assert min(seconds() for _ in range(5)) < 0.1

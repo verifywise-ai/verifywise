@@ -1,5 +1,5 @@
 import type { HomeQueueItem, HomeQueueSourceId } from "../../../domain/types/homeQueue.types";
-import { getLanguage } from "../../../i18n/domTranslator";
+import { getLanguage } from "../../../i18n/bridge";
 import { fill, pluralKey } from "../../../i18n/fill";
 
 type Translate = (key: string) => string;

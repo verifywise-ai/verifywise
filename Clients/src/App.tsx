@@ -19,7 +19,7 @@ import {
 import Alert from "./presentation/components/Alert";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { useLocation, useNavigate } from "react-router";
-import { ensureI18nModulesForPath } from "./i18n/domTranslator";
+import { ensureI18nNamespacesForPath } from "./i18n/i18next";
 import { clearChunkReloadFlag, lazyWithRetry } from "./application/utils/deploymentHelpers";
 import ChunkErrorBoundary from "./presentation/components/ChunkErrorBoundary";
 import CommandPaletteErrorBoundary from "./presentation/components/CommandPalette/ErrorBoundary";
@@ -195,10 +195,10 @@ function App() {
     };
   }, []);
 
-  // Non-English languages load only the dictionary modules for this route
+  // Non-English languages load only the JSON namespaces for this route
   // (plus shared chrome). English needs no dictionary chunks.
   useEffect(() => {
-    void ensureI18nModulesForPath(location.pathname);
+    void ensureI18nNamespacesForPath(location.pathname);
   }, [location.pathname]);
 
   useEffect(() => {

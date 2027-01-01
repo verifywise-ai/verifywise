@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { translations } from "../../../i18n/translations";
+import { translations } from "../../../test/i18nDictionaries";
 import { LANGS } from "../../../test/i18nHelpers";
 import { APIError } from "../../tools/error";
 import { alertForStartFailure, alertForStarted } from "../vendorResearchAlerts";

@@ -181,6 +181,10 @@ async def _function_source(conn, name):
     )
 
 
+async def _version(conn):
+    return await conn.fetchval("SELECT version_num FROM aigateway_alembic_version")
+
+
 async def _schema(conn):
     """What the migration may change: columns, constraints, triggers and functions."""
     queries = (
@@ -345,7 +349,7 @@ async def test_only_the_new_type_is_added_to_the_functions(copy, conn):
 async def test_downgrade_refuses_while_there_are_prompts(copy, conn):
     org = await _org(conn)
     await _raw_prompt(conn, org)
-    before = await _schema(conn)
+    before, version = await _schema(conn), await _version(conn)
 
     done = _alembic(copy, "downgrade", PREVIOUS)
 
@@ -353,11 +357,11 @@ async def test_downgrade_refuses_while_there_are_prompts(copy, conn):
     assert "ai_gateway_raw_prompts still has rows" in done.stderr
     assert await _schema(conn) == before
     assert await conn.fetchval("SELECT count(*) FROM ai_gateway_raw_prompts") == 1
-    assert await conn.fetchval("SELECT version_num FROM aigateway_alembic_version") == REVISION
+    assert await _version(conn) == version
 
 
 async def test_downgrade_refuses_while_a_seal_or_progress_of_the_type_is_left(copy, conn):
-    org = await _org(conn)
+    org, version = await _org(conn), await _version(conn)
     for progress in ("exported_through", "rows_pruned_before_copy"):
         await conn.execute(
             f"INSERT INTO ai_gateway_log_exports (organization_id, log_type, {progress}) "
@@ -383,7 +387,7 @@ async def test_downgrade_refuses_while_a_seal_or_progress_of_the_type_is_left(co
     done = _alembic(copy, "downgrade", PREVIOUS)
     assert done.returncode != 0
     assert "ai_gateway_log_seals still has raw_prompt rows" in done.stderr
-    assert await conn.fetchval("SELECT version_num FROM aigateway_alembic_version") == REVISION
+    assert await _version(conn) == version
 
 
 async def test_downgrade_drops_progress_rows_that_hold_nothing_copied(copy, conn):
@@ -419,7 +423,7 @@ async def test_downgrade_when_empty_and_upgrade_again(copy, conn, verify):
         assert all(f"'{t}'" in definition for t in OLD_TYPES)
         assert ("'audit_ledger'" in definition) == (table == "ai_gateway_log_exports")
 
-    _migrate(copy, "upgrade", REVISION)
+    _migrate(copy, "upgrade", "head")
 
     assert await _schema(conn) == upgraded
     await _raw_prompt(conn, org)

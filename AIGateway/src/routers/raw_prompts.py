@@ -13,7 +13,7 @@ through the general proxy, which does neither.
 
 import asyncio
 import json
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack
 from typing import AsyncIterator, Literal, Optional
 from uuid import UUID
 
@@ -26,6 +26,7 @@ from middlewares.send_limit import limit_sending
 from services import raw_prompt_crypto
 from services.raw_prompt_text import json_pieces
 from utils.auth import get_org_id, require_admin, require_internal_job
+from utils.caller import caller_leaves
 from utils.dates import parse_when
 
 router = APIRouter(prefix="/raw-prompts", tags=["Original prompts"])
@@ -92,24 +93,6 @@ async def list_originals(
     if before_id is None:  # the first page also has the choices of the endpoint filter
         answer["endpoints"] = await raw_prompts.list_endpoint_names(org_id)
     return answer
-
-
-@asynccontextmanager
-async def _caller_leaves(request: Request) -> AsyncIterator[asyncio.Task]:
-    """A task that is done once the caller has gone. request.is_disconnected()
-    never notices it here: it does not wait for the message, and TenantMiddleware
-    passes none on without waiting."""
-
-    async def listen() -> None:
-        while (await request.receive())["type"] != "http.disconnect":
-            pass
-
-    listening = asyncio.create_task(listen())
-    try:
-        yield listening
-    finally:
-        listening.cancel()
-        await asyncio.wait([listening])
 
 
 async def _until_sent() -> AsyncIterator[AsyncExitStack]:
@@ -189,7 +172,7 @@ async def open_original(
         raise _refusal("not_stored") from None
     # A refusal does not wait for the prompt that is being opened.
     await _find(org_id, prompt_ref, log_id)
-    async with _caller_leaves(request) as gone:
+    async with caller_leaves(request) as gone:
         await held.enter_async_context(_opening)
         if gone.done():
             return Response(status_code=499, headers=NO_STORE)  # nobody reads it

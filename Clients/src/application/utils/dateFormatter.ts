@@ -1,6 +1,6 @@
 import { formatDistanceToNow, isValid, type Locale } from "date-fns";
 import { de, es, fr } from "date-fns/locale";
-import type { Lang } from "../../i18n/translations";
+import type { Lang } from "../../i18n/types";
 
 /** date-fns locales for the interface languages; English is date-fns's default. */
 const RELATIVE_DATE_LOCALES: Partial<Record<Lang, Locale>> = { de, fr, es };

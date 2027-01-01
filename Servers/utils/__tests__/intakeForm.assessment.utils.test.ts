@@ -15,6 +15,7 @@ import {
   getSubmissionByIdQuery,
   updateLiveChecksQuery,
   setLiveChecksAiQuery,
+  getOrgPoliciesForIntakeQuery,
 } from "../intakeForm.utils";
 import {
   isAssessmentV2,
@@ -286,5 +287,20 @@ describe("live checks queries", () => {
   it("the submission select returns live checks", async () => {
     await getSubmissionByIdQuery(4, 9);
     expect(sqlOf()).toContain('live_checks AS "liveChecks"');
+  });
+});
+
+describe("getOrgPoliciesForIntakeQuery", () => {
+  it("reads only policies in force, up to 50, by title", async () => {
+    mockQuery.mockResolvedValue([] as any);
+    await getOrgPoliciesForIntakeQuery(7, 50);
+    expect(sqlOf()).toContain("organization_id = :organizationId");
+    expect(sqlOf()).toContain("status IN (:statuses)");
+    expect(sqlOf()).toMatch(/ORDER BY title/);
+    expect(optsOf().replacements).toMatchObject({
+      organizationId: 7,
+      statuses: ["Approved", "Published"],
+      limit: 50,
+    });
   });
 });

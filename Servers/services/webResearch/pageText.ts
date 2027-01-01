@@ -12,8 +12,8 @@
  *   deep the page really goes. The parser also searches its whole stack of open tags for every end
  *   tag and every `<form`, and fires no event when it finds nothing, so its work is the depth of
  *   the page times the number of its `<`. A page may nest only as deep as MAX_STACK_STEPS divided
- *   by that number (see nestingLimit); one that goes deeper is given up on while the parser is
- *   still cheap.
+ *   by that number (see nestingLimit), and sanitize-html 2.19 also stops at 1,000 open elements;
+ *   an over-deep page is therefore abandoned while parsing is still cheap.
  * - The title, date and links are read from the raw HTML with patterns in which a tag cannot reach
  *   past the next `<`. A pattern that scans on to a `>` from every unclosed start would be
  *   quadratic: an unclosed `<a href="` repeated for 2 MB would cost every start the rest of the

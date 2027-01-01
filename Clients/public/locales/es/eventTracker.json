@@ -1,0 +1,16 @@
+{
+  "Event Tracker gives you a live window into VerifyWise. It records every user action and system event. Use it to see who did what, spot patterns, and keep your application healthy.": "El registro de eventos le ofrece una vista en directo de VerifyWise. Registra cada acción de usuario y cada evento del sistema. Úselo para ver quién hizo qué, detectar patrones y mantener su aplicación en buen estado.",
+  "System events, API calls, and background job results are logged automatically. Logs appear as your workspace generates activity.": "Los eventos del sistema, las llamadas a la API y los resultados de los trabajos en segundo plano se registran automáticamente. Los registros aparecen a medida que su espacio de trabajo genera actividad.",
+  "Refresh logs": "Actualizar registros",
+  "Search and filter": "Buscar y filtrar",
+  "Search logs...": "Buscar registros...",
+  "What appears here": "Qué aparece aquí",
+  "Loading logs...": "Cargando registros...",
+  "Monitor for issues": "Supervisar incidencias",
+  "Watch for error-level entries that may indicate failed operations, authentication problems, or service disruptions.": "Esté atento a las entradas de nivel de error que puedan indicar operaciones fallidas, problemas de autenticación o interrupciones del servicio.",
+  "Use the search bar and level filters above to find specific log entries. Filter by severity to focus on warnings or errors.": "Utilice la barra de búsqueda y los filtros de nivel de arriba para encontrar entradas de registro específicas. Filtre por gravedad para centrarse en las advertencias o los errores.",
+  "All states": "Todos los estados",
+  "Detailed system and audit logs": "Registros detallados del sistema y de auditoría",
+  "Processing": "Procesando",
+  "Tracked events across your organization": "Eventos rastreados en su organización"
+}

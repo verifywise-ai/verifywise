@@ -33,7 +33,7 @@ export const MODEL_PROVIDERS_WITHOUT_API_KEY = ["ollama", "local"] as const;
  */
 export const SCORER_PROVIDERS_WITHOUT_API_KEY = ["self-hosted", "ollama"] as const;
 
-/** Key field hint when the provider refused the saved key. Also in i18n/translations.ts. */
+/** Key field hint when the provider refused the saved key. Also in public/locales/<lang>/*.json. */
 export const REJECTED_SAVED_KEY_HINT =
   "The provider rejected the saved API key. Enter a working key. It is saved as a new key, and an Admin can remove the old one in AI Gateway settings.";
 
@@ -45,7 +45,7 @@ export const apiKeyHelperText = (savedKeyRejected: boolean): string =>
 
 /**
  * Title of the pre-run warning. A failed live check names what was refused, so the user
- * fixes the key or picks another model. Titles are also in i18n/translations.ts.
+ * fixes the key or picks another model. Titles are also in public/locales/<lang>/*.json.
  */
 export const validationAlertTitle = (probeFailed?: boolean, probeErrorCode?: string | null) => {
   if (!probeFailed) return "API key may not be configured";

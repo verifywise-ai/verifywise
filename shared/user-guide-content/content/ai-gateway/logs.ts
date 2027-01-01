@@ -10,7 +10,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The Logs page has two tabs. **Request logs** records every request that passed the guardrails, whether it came from the Playground or a virtual key. **Guardrail logs** lists each guardrail detection, blocked or masked. People with permission to read original prompts see a third tab, **Original prompts**. On Request logs, each row shows the endpoint, model, cost, tokens, status and who sent it. Click any row to see latency, token counts and any error; Admins also see the full prompt and response.',
+      text: 'The Logs page has two tabs. **Request logs** records every request whose prompt passed the guardrails, whether it came from the Playground or a virtual key. **Guardrail logs** lists each guardrail detection, blocked or masked, and shows whether it was found in a prompt or in an answer. People with permission to read original prompts see a third tab, **Original prompts**. On Request logs, each row shows the endpoint, model, cost, tokens, status and who sent it. Click any row to see latency, token counts and any error; Admins also see the full prompt and response.',
     },
     {
       type: 'heading',
@@ -111,7 +111,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The LLM\'s output text. Long responses scroll within the panel.',
+      text: 'The LLM\'s output text, as it was sent to the caller. Long responses scroll within the panel. An answer that a guardrail refused has status 400 and no text here.',
     },
     {
       type: 'heading',
@@ -121,7 +121,7 @@ export const logsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Shown in red when a Playground request failed. Contains the error message from the provider. Requests blocked by a guardrail aren\'t in Request logs; find them on the **Guardrail logs** tab.',
+      text: 'Shown in red when a Playground request failed. Contains the error message from the provider. Requests whose prompt was blocked by a guardrail aren\'t in Request logs; find them on the **Guardrail logs** tab.',
     },
     {
       type: 'heading',

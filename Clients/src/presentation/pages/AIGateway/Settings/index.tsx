@@ -962,7 +962,7 @@ export default function AIGatewaySettingsPage() {
                     <Typography sx={sectionTitleSx}>Error behavior</Typography>
                     <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
                       What happens when the guardrail scanner itself fails. "Fail-closed" blocks all
-                      requests for safety. "Fail-open" allows requests through.
+                      requests and the answers a rule checks. "Fail-open" lets them through.
                     </Typography>
                     <Stack direction="row" gap="16px" mt="8px">
                       <Box flex={1}>
@@ -1042,7 +1042,7 @@ export default function AIGatewaySettingsPage() {
                     <Typography sx={sectionTitleSx}>Audit log retention</Typography>
                     <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
                       {t(
-                        "How long to keep guardrail detection logs and spend logs. Guardrail logs record every blocked or masked request for compliance auditing (EU AI Act Art. 12).",
+                        "How long to keep guardrail detection logs and spend logs. Guardrail logs record every blocked or masked request and answer for compliance auditing (EU AI Act Art. 12).",
                       )}
                     </Typography>
                     <Box sx={{ maxWidth: 200, mt: "8px" }}>

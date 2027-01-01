@@ -269,6 +269,15 @@ you publish the frontend port yourself, set it to your proxy's address only.
 Without it, every client behind your proxy shares the proxy's address for the
 backend's rate limits.
 
+The frontend sends a Content-Security-Policy that lets the browser call its own
+address, any HTTPS address, and HTTP on `localhost` or `127.0.0.1`. If you build
+the frontend with `VITE_APP_API_BASE_URL` set to a plain HTTP address on another
+host, list that address in `VW_CSP_CONNECT_SRC` on the frontend service, for
+example `http://192.168.1.10:3000`. Without it the browser blocks every API call
+and nobody can sign in. Separate several addresses with spaces. Use a host name
+or an IPv4 address, since browsers ignore IPv6 addresses in this header, and
+give no path: the container refuses to start otherwise.
+
 If you edit the proxy config by hand, check these, because each one breaks
 something without an obvious error:
 
@@ -412,6 +421,90 @@ Note: Migrations run automatically on service startup via the `start` script. Ma
 ```bash
 docker compose exec backend npx sequelize db:migrate:undo
 ```
+
+### Use an external PostgreSQL database
+
+The Helm chart can use a PostgreSQL server you run or rent, such as Google Cloud SQL or Amazon RDS, instead of starting its own. The cluster must reach the server by host name or IP address. For Cloud SQL, that means a private IP address on the cluster's network. The chart does not run the Cloud SQL Auth Proxy and signs in with a user and password, not with IAM.
+
+1. Create a database and a user that owns it. VerifyWise creates its own schema and tables there, so the user must own the database. It does not have to be a superuser.
+
+   ```sql
+   CREATE ROLE verifywise LOGIN PASSWORD 'choose-a-password';
+   GRANT verifywise TO CURRENT_USER;
+   CREATE DATABASE verifywise OWNER verifywise;
+   ```
+
+2. Put the server's CA certificate in a Secret in the release's namespace. Cloud SQL offers it as `server-ca.pem` on the instance's Connections page.
+
+   ```bash
+   kubectl create secret generic verifywise-db-ca -n verifywise --from-file=server-ca.pem
+   ```
+
+3. Set the values and install or upgrade:
+
+   ```yaml
+   externalDatabase:
+     enabled: true
+     host: 10.20.0.3
+     port: 5432
+     sslMode: verify-ca
+     caSecretName: verifywise-db-ca
+   secrets:
+     db:
+       user: verifywise
+       password: choose-a-password
+       name: verifywise
+   ```
+
+   With `secrets.create=false`, put `DB_USER`, `DB_PASSWORD` and `DB_NAME` in your own Secret instead of `secrets.db`.
+
+   The pods read the password when they start. After changing only the password, restart them: `kubectl rollout restart deployment backend worker ai-gateway eval-server -n verifywise`.
+
+`sslMode` is `require` unless you change it: the connection is encrypted, but the server's certificate is not checked, so someone who can intercept the traffic could pose as the database. In production, use a mode that checks it. Use `verify-ca` when the certificate does not name the address you connect to, which is common with a Cloud SQL private IP address. Use `verify-full` when it does.
+
+Each service keeps its own pool of connections. Make sure the server's connection limit covers all pods, including the most AI Gateway pods autoscaling may start.
+
+#### Move the data of an existing release
+
+Switching does not copy any data. If the release was installed before the shared schema existed, start it once on its present version and check that the backend log says the data migration is complete: finishing that migration takes a superuser, which most managed databases do not offer.
+
+1. Save the present database login, because the upgrade replaces it. With your own Secret (`secrets.existingSecret`), use its name here and save the login before you edit it.
+
+   ```bash
+   for key in DB_USER DB_PASSWORD DB_NAME; do
+     printf '%s=' "$key"
+     kubectl get secret verifywise-secrets -n verifywise -o jsonpath="{.data.$key}" | base64 -d
+     echo
+   done
+   ```
+
+2. Stop VerifyWise, so that nothing is written during the copy. If the AI Gateway autoscales, delete its autoscaler first (`kubectl delete hpa ai-gateway -n verifywise`); the upgrade creates it again.
+
+   ```bash
+   kubectl scale deployment backend worker ai-gateway eval-server -n verifywise --replicas=0
+   ```
+
+3. Copy the data:
+
+   ```bash
+   kubectl exec -n verifywise deploy/postgresdb -- \
+     sh -c 'pg_dump -U "$POSTGRES_USER" -Fc --no-owner --no-acl "$POSTGRES_DB"' > verifywise.dump
+
+   pg_restore --no-owner --no-acl --exit-on-error \
+     -h 10.20.0.3 -U verifywise -d verifywise verifywise.dump
+   ```
+
+4. Only if a tool renders the chart without access to the cluster, such as Argo CD: set `persistence.postgres.keepVolume` to `true` together with the values above. Without it, a tool that prunes deletes the old volume.
+
+5. Upgrade with the values above and check that your data is there.
+
+6. If the AI Gateway autoscales, start it again. The autoscaler does not start a deployment that was scaled to 0:
+
+   ```bash
+   kubectl scale deployment ai-gateway -n verifywise --replicas=1
+   ```
+
+The upgrade removes the old PostgreSQL pod and keeps its volume, `postgres-pvc`. To go back, set `externalDatabase.enabled` to `false` and put the login you saved in step 1 back in `secrets.db`, or in your own Secret. With `secrets.db`, the password must be set: left empty, the chart keeps the one of the external database, which the old database refuses. Anything written after the switch stays in the external database.
 
 ### Connection poolers and the AI Gateway
 

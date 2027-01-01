@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { translations } from "../translations";
+import { translations } from "../../test/i18nDictionaries";
 
 // The text of the "Other names" field of the vendor form. The form writes plain English and the
 // DOM translator looks each string up whole, so a string that is missing from a language is shown

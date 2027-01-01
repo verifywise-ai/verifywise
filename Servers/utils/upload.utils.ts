@@ -20,11 +20,19 @@ export interface MemoryUploadOptions {
   files?: number;
 }
 
+/**
+ * Browsers send file names as UTF-8, but multer reads them as latin1 unless
+ * told otherwise ("Résumé.pdf" arrives as "RÃ©sumÃ©.pdf"). Every multer
+ * instance whose file name is stored or shown takes this.
+ */
+export const UPLOAD_NAME_CHARSET = "utf8";
+
 const DEFAULT_FILE_SIZE = 30 * 1024 * 1024; // 30MB
 const DEFAULT_MAX_FILES = 10;
 
 export function createMemoryUpload(options: MemoryUploadOptions = {}) {
   return multer({
+    defParamCharset: UPLOAD_NAME_CHARSET,
     storage: multer.memoryStorage(),
     limits: {
       fileSize: options.fileSize ?? DEFAULT_FILE_SIZE,

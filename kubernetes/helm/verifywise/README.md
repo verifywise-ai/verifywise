@@ -124,6 +124,33 @@ helm install verifywise ./kubernetes/helm/verifywise \
   --set frontendUrl=https://app.example.com
 ```
 
+### Using an external PostgreSQL database (Cloud SQL, RDS, ...)
+
+Create the database and a user that owns it, then:
+
+```yaml
+# my-values.yaml (do NOT commit)
+externalDatabase:
+  enabled: true
+  host: 10.20.0.3
+  sslMode: verify-ca
+  caSecretName: verifywise-db-ca
+secrets:
+  db:
+    user: verifywise
+    password: the-password-of-that-user
+    name: verifywise
+```
+
+```bash
+kubectl create secret generic verifywise-db-ca -n verifywise \
+  --from-file=server-ca.pem
+```
+
+The chart then runs no PostgreSQL of its own. The production deployment guide
+(`docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md`, "Use an external PostgreSQL
+database") covers preparing the database and moving existing data.
+
 ---
 
 ## Upgrade
@@ -153,7 +180,9 @@ kubectl delete pvc -n verifywise --all   # deletes postgres + eval-server data
 kubectl delete namespace verifywise
 ```
 
-Helm does NOT delete PVCs on uninstall (data preservation by default).
+`helm uninstall` deletes the volumes the chart created, including the one with
+the PostgreSQL data. Make a backup first if you need that data. An external
+database is not touched.
 
 ---
 
@@ -166,6 +195,7 @@ Highlights:
 | Key | What | Default |
 |---|---|---|
 | `frontendUrl` | URL browser hits (invite emails use this) | `http://localhost` |
+| `outboundBlockPrivateNetworks` | Refuse private network addresses for extensions and webhooks (backend and worker) | `false` |
 | `images.tag` | Applies to backend/frontend/aiGateway/evalServer | `latest` |
 | `images.pullPolicy` | Set to `Never` when using local minikube-built images | `IfNotPresent` |
 | `ingress.host` | Domain (leave empty for catch-all) | `""` |
@@ -179,8 +209,13 @@ Highlights:
 | `aiGateway.spendLogAsync` | Write spend rows after the response, in batches | `true` |
 | `aiGateway.vertexServerIdentity` | Let Google Vertex AI keys use the gateway's own Google Cloud identity. Only for a deployment with one organization | `false` |
 | `aiGateway.serviceAccountName` | Existing Kubernetes service account for the gateway pod (GKE Workload Identity) | `""` |
+| `externalDatabase.enabled` | Use your own PostgreSQL (Cloud SQL, RDS, ...) instead of the one in the chart. Needs `externalDatabase.host` and the login in `secrets.db` or your existing Secret | `false` |
+| `externalDatabase.host` / `externalDatabase.port` | Its address | `""` / `5432` |
+| `externalDatabase.sslMode` | `disable`, `require`, `verify-ca` or `verify-full` | `require` |
+| `externalDatabase.caSecretName` / `externalDatabase.caSecretKey` | Existing Secret with the CA certificate of the database, for `verify-ca` and `verify-full` | `""` / `server-ca.pem` |
 | `persistence.postgres.size` | Postgres PVC size | `10Gi` |
 | `persistence.postgres.storageClass` | Empty = cluster default | `""` |
+| `persistence.postgres.keepVolume` | Keep the volume of the chart's own PostgreSQL with an external database, also when the chart is rendered without access to the cluster (Argo CD) | `false` |
 | `secrets.create` | Chart creates the Secret | `true` |
 | `secrets.existingSecret` | Reference a pre-existing Secret instead | `""` |
 

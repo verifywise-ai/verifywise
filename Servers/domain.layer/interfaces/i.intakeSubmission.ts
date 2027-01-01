@@ -188,6 +188,7 @@ export interface IIntakeSubmission {
   entityId: number | null;
   status: IntakeSubmissionStatus;
   rejectionReason: string | null;
+  suggestedFix: string | null;
   reviewedBy: number | null;
   reviewedAt: Date | null;
   originalSubmissionId: number | null;
@@ -262,6 +263,7 @@ export interface IApproveSubmissionInput {
 export interface IRejectSubmissionInput {
   submissionId: number;
   rejectionReason: string;
+  suggestedFix?: string | null;
   reviewedBy: number;
 }
 

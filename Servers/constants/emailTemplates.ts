@@ -93,6 +93,9 @@ export const EMAIL_TEMPLATES = {
   AI_GATEWAY_TOOLS_CHANGED: "ai-gateway-tools-changed.mjml",
   AI_GATEWAY_VIRTUAL_KEY_BUDGET_EXHAUSTED: "ai-gateway-virtual-key-budget-exhausted.mjml",
 
+  // Outbound webhooks
+  WEBHOOK_TURNED_OFF: "webhook-turned-off.mjml",
+
   // Intake form templates
   INTAKE_SUBMISSION_RECEIVED: "intake-submission-received.mjml",
   INTAKE_SUBMISSION_APPROVED: "intake-submission-approved.mjml",

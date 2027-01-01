@@ -144,6 +144,10 @@ export const intakeReviewerAssignmentContent: ArticleContent = {
       text: 'People who can\'t decide still see the submission, with a line naming who can, for example "Only Dana Lee, Sam Ortiz can decide this submission."',
     },
     {
+      type: 'paragraph',
+      text: 'The same rule covers drafting a rejection: only someone who can reject the submission can have the reason and the suggested fix drafted.',
+    },
+    {
       type: 'heading',
       id: 'moving-to-expert',
       level: 2,

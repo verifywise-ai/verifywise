@@ -3,7 +3,8 @@ Where each character of a text came from, so that what is found in a text with i
 escapes undone, or inside a JSON string, is replaced in the text as it was sent.
 Everything else comes back character for character, and JSON stays JSON.
 
-Used by the log redaction. Nothing here decides what personal data is.
+Used by the log redaction and the scan of answers. Nothing here decides what
+personal data is.
 """
 
 import json
@@ -28,12 +29,18 @@ _PLAIN_KEY = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 # but tab, line feed and carriage return. In the middle of a name or a number they
 # hide it from every check; between two words they can be all that keeps them
 # apart. So a text with them is read with and without them.
-_HIDDEN = re.compile(
-    "[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f"
-    "\u00ad\u034f\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u115f\u1160\u17b4\u17b5\u180b-\u180f"
-    "\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb"
-    "\U000110bd\U000110cd\U00013430-\U0001343f\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]"
+_HIDDEN_RANGES = (
+    (0x00, 0x08), (0x0B, 0x0C), (0x0E, 0x1F), (0x7F, 0x9F),
+    (0x00AD, 0x00AD), (0x034F, 0x034F), (0x0600, 0x0605), (0x061C, 0x061C),
+    (0x06DD, 0x06DD), (0x070F, 0x070F), (0x0890, 0x0891), (0x08E2, 0x08E2),
+    (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x200B, 0x200F),
+    (0x202A, 0x202E), (0x2060, 0x206F), (0x3164, 0x3164), (0xFE00, 0xFE0F),
+    (0xFEFF, 0xFEFF), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFFB), (0x110BD, 0x110BD),
+    (0x110CD, 0x110CD), (0x13430, 0x1343F), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
 )
+# As ranges: with each character named in the pattern, 1 MB of text takes 2.5 seconds.
+_HIDDEN = re.compile("[" + "".join(f"\\U{start:08x}-\\U{end:08x}" for start, end in _HIDDEN_RANGES) + "]")
 # One character written as an escape, behind any number of backslashes.
 _ESCAPED_AT_ANY_DEPTH = re.compile(
     r"(?<!\\)(\\++)u(?:([dD][89abAB][0-9a-fA-F]{2})(\\++)u([dD][c-fC-F][0-9a-fA-F]{2})|([0-9a-fA-F]{4}))"
@@ -57,6 +64,17 @@ def spaced(text: str) -> str:
 def both_readings(name: str) -> tuple[str, ...]:
     """A name as it was sent, and without the characters nobody sees."""
     return tuple(dict.fromkeys((name, visible(name))))
+
+
+def field_name(key: Any) -> tuple[str, ...]:
+    """The name of a field, cut when it is long. With characters nobody sees in it
+    also without them, as either can be the one that says what the value is."""
+    if not isinstance(key, str) or not visible(key):
+        return ()
+    return tuple(
+        name if len(name) <= 2 * CONTEXT_CHARS else f"{name[:CONTEXT_CHARS]} {name[-CONTEXT_CHARS:]}"
+        for name in both_readings(key)
+    )
 
 
 def _from_pair(high: str, low: str) -> str:
@@ -336,7 +354,7 @@ _ESCAPE = re.compile(
 _ESCAPED = {"b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
 
 
-def _unescape(match: re.Match) -> str:
+def unescape(match: re.Match) -> str:
     high, low, code, letter = match.groups()
     if high:
         return _from_pair(high, low)
@@ -348,12 +366,12 @@ def _unescape(match: re.Match) -> str:
 
 
 def _unescape_visible(match: re.Match) -> str:
-    return _unescape(match) if match[4] else visible(_unescape(match))
+    return unescape(match) if match[4] else visible(unescape(match))
 
 
 def _unescape_visible_json(match: re.Match) -> str:
     """In JSON, where \\b and \\f are characters nobody sees as well."""
-    return visible(_unescape(match))
+    return visible(unescape(match))
 
 
 def _escapes(text: str, placeholders: Optional[re.Pattern]) -> list[re.Match]:
@@ -488,7 +506,7 @@ class Json:
             return [text]
         sent = self._as_sent.cut(*self._as_sent.find(box.start, box.end))
         for _ in range(depth + 1):
-            sent = sent.unescaped(read=_unescape) or sent
+            sent = sent.unescaped(read=unescape) or sent
         return [text] if sent.text == text else [text, sent.text]
 
     def _read_string(self, reading: Reading, token: re.Match, depth: int, named: Named) -> None:
@@ -539,7 +557,7 @@ class Masked:
         return True
 
     def unescape(self) -> bool:
-        reading = self.reading.unescaped(self._placeholders, _unescape if self._with_hidden else None)
+        reading = self.reading.unescaped(self._placeholders, unescape if self._with_hidden else None)
         if reading is None:
             return False
         self.reading = reading
