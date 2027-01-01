@@ -60,6 +60,28 @@ const isListening = (port: number) =>
     socket.once("error", () => resolve(false));
   });
 
+/** The status of a request written by hand, as fetch refuses to send some headers. */
+const postRaw = (port: number, headers: Record<string, string>) =>
+  new Promise<number>((resolve, reject) => {
+    const lines = Object.entries({ Host: "localhost", Connection: "close", ...headers });
+    const socket = connect(port, "127.0.0.1", () =>
+      socket.write(
+        `POST / HTTP/1.1\r\n${lines.map(([name, value]) => `${name}: ${value}\r\n`).join("")}\r\n`,
+      ),
+    );
+    socket.setTimeout(3_000, () => socket.destroy(new Error("No answer")));
+    socket.once("data", (chunk) => {
+      resolve(Number(chunk.toString().split(" ")[1]));
+      socket.destroy();
+    });
+    socket.once("error", reject);
+  });
+
+const without = (headers: Record<string, string>, name: string) =>
+  Object.fromEntries(Object.entries(headers).filter(([key]) => key !== name));
+
+const MAX_BODY_BYTES = 1024 * 1024;
+
 describe("the webhooks article", () => {
   it("lists every event type, in the order of the form", () => {
     const types = webhooksContent.blocks.flatMap((block) =>
@@ -74,9 +96,10 @@ describe("the webhooks article", () => {
 });
 
 describe.each([
-  ["Node.js", process.execPath, "javascript", "receiver.js"],
-  ["Python", "python3", "python", "receiver.py"],
-])("the %s receiver of the article", (_name, command, language, fileName) => {
+  // Node answers 400 to a length that is no number before the program sees the request.
+  ["Node.js", process.execPath, "javascript", "receiver.js", 400],
+  ["Python", "python3", "python", "receiver.py", 401],
+])("the %s receiver of the article", (_name, command, language, fileName, badLengthStatus) => {
   let folder: string;
   let receiver: ChildProcess;
   let port: number;
@@ -101,6 +124,7 @@ describe.each([
 
   afterAll(() => {
     receiver?.kill();
+    expect(output).not.toContain("Traceback");
     rmSync(folder, { recursive: true, force: true });
   });
 
@@ -137,8 +161,25 @@ describe.each([
     ],
     ["another event id", () => post({ ...sign([secret]), "webhook-id": "evt_other" })],
     ["an unreadable signature", () => post({ ...sign([secret]), "webhook-signature": "v1, é" })],
-    ["no signature", () => post({})],
+    ["a timestamp of 400 digits", () => post(sign([secret], BigInt("9".repeat(400)) as never))],
+    ["no id", () => post(without(sign([secret]), "webhook-id"))],
+    ["no timestamp", () => post(without(sign([secret]), "webhook-timestamp"))],
+    ["no signature", () => post(without(sign([secret]), "webhook-signature"))],
+    ["none of our headers", () => post({})],
   ])("refuses %s", async (_label, send) => {
     expect(await send()).toBe(401);
+  });
+
+  it.each(["ten", "-5"])("refuses the length %s", async (length) => {
+    expect(await postRaw(port, { ...sign([secret]), "Content-Length": length })).toBe(
+      badLengthStatus,
+    );
+  });
+
+  it("accepts a signed body at the limit of 1 MB and refuses one byte more", async () => {
+    // JSON may end in spaces.
+    const filled = body.padEnd(MAX_BODY_BYTES, " ");
+    expect(await post(sign([secret], now(), filled), filled)).toBe(204);
+    expect(await post(sign([secret], now(), `${filled} `), `${filled} `)).toBe(413);
   });
 });

@@ -41,7 +41,7 @@ export const inboundIntegrationsContent: ArticleContent = {
     { type: 'article-links', title: 'Related articles', items: [
       { collectionId: 'developers', articleId: 'platform-rest-api', title: 'Platform REST API', description: 'Auth, base URL, response shape and limits.' },
       { collectionId: 'integrations', articleId: 'webhooks', title: 'Webhooks', description: 'Get a request when a record changes.' },
-      { collectionId: 'developers', articleId: 'automations-api', title: 'Automations API', description: 'Run an email action when an event happens.' },
+      { collectionId: 'developers', articleId: 'automations-api', title: 'Automations API', description: 'Send an email or a Teams message when an event happens.' },
     ]},
   ],
 };

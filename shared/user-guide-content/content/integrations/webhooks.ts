@@ -4,6 +4,7 @@ const NODE_RECEIVER = `const crypto = require('node:crypto');
 const http = require('node:http');
 
 const MAX_AGE_SECONDS = 5 * 60;
+const MAX_BODY_BYTES = 1024 * 1024;
 
 const secret = process.env.WEBHOOK_SECRET || '';
 if (!secret.startsWith('whsec_')) throw new Error('Set WEBHOOK_SECRET');
@@ -37,8 +38,16 @@ function isFromVerifyWise(rawBody, headers) {
 http
   .createServer((request, response) => {
     const chunks = [];
-    request.on('data', (chunk) => chunks.push(chunk));
+    let size = 0;
+    request.on('data', (chunk) => {
+      size += chunk.length;
+      if (size <= MAX_BODY_BYTES) chunks.push(chunk);
+    });
     request.on('end', () => {
+      if (size > MAX_BODY_BYTES) {
+        response.writeHead(413).end();
+        return;
+      }
       const rawBody = Buffer.concat(chunks);
       if (!isFromVerifyWise(rawBody, request.headers)) {
         response.writeHead(401).end();
@@ -62,6 +71,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 MAX_AGE_SECONDS = 5 * 60
+MAX_BODY_BYTES = 1024 * 1024
 
 secret = os.environ.get("WEBHOOK_SECRET", "")
 if not secret.startswith("whsec_"):
@@ -78,7 +88,7 @@ def is_from_verifywise(raw_body, headers):
 
     try:
         age = abs(time.time() - int(timestamp))
-    except ValueError:
+    except (ValueError, OverflowError):
         return False
     if age > MAX_AGE_SECONDS:
         return False
@@ -97,18 +107,32 @@ def is_from_verifywise(raw_body, headers):
 
 
 class Receiver(BaseHTTPRequestHandler):
+    timeout = 30  # seconds to wait for a slow sender
+
+    def answer(self, status):
+        self.send_response(status)
+        self.end_headers()
+
     def do_POST(self):
-        raw_body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            length = -1
+        if length < 0:
+            self.answer(401)
+            return
+        raw_body = self.rfile.read(min(length, MAX_BODY_BYTES + 1))
+        if len(raw_body) > MAX_BODY_BYTES:
+            self.answer(413)
+            return
         if not is_from_verifywise(raw_body, self.headers):
-            self.send_response(401)
-            self.end_headers()
+            self.answer(401)
             return
         event = json.loads(raw_body)
         # Skip event["id"] if you have it already. Otherwise store the event
         # here, and do the slow work after the answer.
         print(event["id"], event["type"], flush=True)
-        self.send_response(204)
-        self.end_headers()
+        self.answer(204)
 
 
 ThreadingHTTPServer(("", int(os.environ.get("PORT", 8080))), Receiver).serve_forever()`;
@@ -201,6 +225,7 @@ export const webhooksContent: ArticleContent = {
         { text: 'Several changes that are saved together to one record give one event.' },
         { text: 'Archiving an incident sends `incident.updated`. Setting a task to Deleted sends `task.deleted`.' },
         { text: 'Approvals of actions that the AI Advisor proposes send no event.' },
+        { text: 'A few other changes send no event either, such as assigning a task to someone, linking a task to another record, or clearing the owner of a policy or the approver of a model because that user\'s account was deleted.' },
       ],
     },
 
@@ -267,15 +292,15 @@ export const webhooksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'While a webhook fails, its page shows since when, so you can repair the receiver before the 5 days are over. One success starts the count again.',
+      text: 'While a webhook fails, its page shows since when, so you can repair the receiver before the 5 days are over. One delivered event starts the count again. A test does not.',
     },
     {
       type: 'paragraph',
-      text: 'Admins get a notification and an email. Deliveries that waited are cancelled, and events that happen while the webhook is off are not sent.',
+      text: 'Admins get a notification and an email that link to the webhook. Deliveries that waited are cancelled, and events that happen while the webhook is off are not sent.',
     },
     {
       type: 'paragraph',
-      text: 'When the receiver works again, select **Actions**, then **Turn on**. Then use **Send failed again** for the deliveries that failed or were cancelled. For the time the webhook was off there are no deliveries, so compare the records themselves.',
+      text: 'When the receiver works again, select **Actions**, then **Turn on**. Then select **Send failed again** to repeat the deliveries that failed or were cancelled. Choose a **Period** that covers the whole failure, such as **Last 30 days**: it counts from when an event happened. For the time the webhook was off there are no deliveries, so compare the records themselves.',
     },
 
     { type: 'heading', id: 'replace-secret', level: 2, text: 'Replace the signing secret' },
@@ -295,7 +320,7 @@ export const webhooksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'If someone else has the old secret, stop it as soon as you can: until then that person can sign requests that your receiver accepts. If you replace the secret twice within 24 hours, the oldest one stops working at once.',
+      text: 'If someone else may have the old secret, put the new one in the receiver, and remove the old one there, as soon as you can. Until then that person can sign requests that your receiver accepts. **Stop the old secret now** doesn\'t prevent that: it only ends the signatures that VerifyWise makes with the old secret. If you replace the secret twice within 24 hours, the oldest one stops working at once.',
     },
 
     { type: 'heading', id: 'request', level: 2, text: 'The request' },
@@ -383,7 +408,7 @@ export const webhooksContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The two programs below do this with the standard library only. They read the secret from `WEBHOOK_SECRET` and listen on port 8080. They speak plain HTTP, so put them behind a web server or proxy that handles HTTPS.',
+      text: 'The two programs below do this with the standard library only. They read the secret from `WEBHOOK_SECRET`, listen on port 8080 and refuse a body of more than 1 MB. They speak plain HTTP, so put them behind a web server or proxy that handles HTTPS.',
     },
     {
       type: 'paragraph',
@@ -451,7 +476,7 @@ export const webhooksContent: ArticleContent = {
       items: [
         { text: 'The address must start with `https://`, and VerifyWise must be able to trust its certificate.' },
         { text: 'It can\'t hold a user name or password. Use a header under **Advanced** instead.' },
-        { text: '`localhost` and other addresses of the VerifyWise server itself are refused. So are link-local addresses (169.254.x.x and fe80::) and the addresses where cloud providers keep the data of a server. This is checked again at every request, for the address that the name leads to.' },
+        { text: '`localhost` and other loopback addresses are refused. So are link-local addresses (169.254.x.x and fe80::) and the other addresses at which AWS, Azure, Google Cloud, Oracle Cloud and Alibaba Cloud give a server its own settings and keys. This is checked again at every request, for the address that the name leads to.' },
         { text: 'Addresses in a private network, such as 10.x.x.x and 192.168.x.x, work if VerifyWise can reach them, unless whoever runs your deployment has blocked them.' },
       ],
     },

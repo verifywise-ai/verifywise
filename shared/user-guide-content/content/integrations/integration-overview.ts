@@ -15,7 +15,7 @@ export const integrationOverviewContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'Extensions', text: 'Built-in connections and tools that an Admin turns on from the **Extensions** page, such as Slack, MLflow and Jira Assets.' },
+        { bold: 'Extensions', text: 'Built-in connections and tools that an Admin turns on from the Extensions page, such as Slack, MLflow and Jira Assets.' },
         { bold: 'API keys', text: 'Tokens that let your own scripts and systems call the VerifyWise API.' },
         { bold: 'Webhooks', text: 'Signed requests that tell another system when a record changes in VerifyWise.' },
         { bold: 'Automations', text: 'Rules that run an action, such as sending an email, when a trigger event happens in VerifyWise.' },
