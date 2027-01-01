@@ -164,9 +164,10 @@ export const apiServices = {
     data: unknown = {},
     config: RequestParams = {},
   ): Promise<ApiResponse<T>> {
-    logRequest("patch", endpoint, undefined, data);
+    const { omitBodyFromLog, ...requestConfig } = config;
+    logRequest("patch", endpoint, undefined, omitBodyFromLog ? "(not logged)" : data);
     try {
-      const response = await CustomAxios.patch(endpoint, data, toRequestConfig(config));
+      const response = await CustomAxios.patch(endpoint, data, toRequestConfig(requestConfig));
       logResponse("patch", endpoint, response);
       return {
         data: response.data,

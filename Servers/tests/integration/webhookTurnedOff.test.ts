@@ -31,7 +31,7 @@ import * as auditLedger from "../../utils/auditLedger.utils";
 import { asyncLocalStorage } from "../../utils/context/context";
 import { encrypt } from "../../utils/encryption.utils";
 import logger from "../../utils/logger/fileLogger";
-import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
+import { cleanupDatabase, createTestOrganization, createTestUser, turnWebhooksOn } from "./helpers";
 
 const ADMIN = 1;
 const EDITOR = 3;
@@ -132,6 +132,7 @@ beforeEach(async () => {
   mockEmail.mockResolvedValue(undefined);
   org = await createTestOrganization("Organization A");
   otherOrg = await createTestOrganization("Organization B");
+  await turnWebhooksOn(org, otherOrg);
   const suffix = Date.now();
   admins = [
     await createTestUser(org, ADMIN, `one-${suffix}@example.com`, "Password123!"),
@@ -186,7 +187,7 @@ it.each([
         type: "system",
         title: "Webhook turned off",
         message,
-        action_url: "/settings",
+        action_url: `/settings/webhooks?webhook=${endpointId}`,
       })),
     );
     expect(await entries()).toEqual([
@@ -206,7 +207,10 @@ it.each([
       expect(email.slice(0, 3)).toEqual([
         "Webhook turned off",
         "webhook-turned-off.mjml",
-        { message, link: expect.stringMatching(/\/settings$/) },
+        {
+          message,
+          link: expect.stringMatching(new RegExp(`/settings/webhooks\\?webhook=${endpointId}$`)),
+        },
       ]);
     }
   },
@@ -241,6 +245,7 @@ it("has an email template that uses every variable, with the name escaped", asyn
     variables,
   );
   expect(html).toContain("&lt;b&gt;Sync&lt;/b&gt; (hooks.example.com) was turned off");
+  expect(variables.link).toMatch(new RegExp(`/settings/webhooks\\?webhook=${endpointId}$`));
   expect(html).toContain(`href="${variables.link}"`);
   expect(html).not.toContain("{{");
 });

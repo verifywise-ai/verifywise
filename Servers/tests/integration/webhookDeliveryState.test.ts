@@ -14,6 +14,7 @@ import type { SendResult } from "../../services/webhooks/sendWebhook";
 import { newWebhookEventId } from "../../services/webhooks/webhookEvents";
 import { asyncLocalStorage } from "../../utils/context/context";
 import logger from "../../utils/logger/fileLogger";
+import { withOrganizationScope } from "../../utils/rlsScope.utils";
 import {
   claimWebhookDelivery,
   ClaimedDelivery,
@@ -24,7 +25,8 @@ import {
   nextWebhookAttemptAt,
   pruneWebhookEvents,
 } from "../../utils/webhookDelivery.utils";
-import { cleanupDatabase, createTestOrganization, whileHolding } from "./helpers";
+import { insertTestDelivery } from "../../utils/webhookDeliveryLog.utils";
+import { cleanupDatabase, createTestOrganization, whileHolding, turnWebhooksOn } from "./helpers";
 
 const migration = require("../../database/migrations/20261231120000-webhook-error-reason-and-resend-marker");
 
@@ -40,6 +42,7 @@ let nextRecord = 1;
 beforeEach(async () => {
   orgA = await createTestOrganization();
   orgB = await createTestOrganization();
+  await turnWebhooksOn(orgA, orgB);
 });
 
 afterEach(async () => {
@@ -54,7 +57,8 @@ afterEach(async () => {
 const inOrg = <T>(organizationId: number, work: () => Promise<T>): Promise<T> =>
   asyncLocalStorage.run({ organizationId } as any, work);
 
-const fanOut = (org = orgA) => inOrg(org, () => fanOutWebhookEvents(org));
+/** The number of events handled. */
+const fanOut = async (org = orgA) => (await inOrg(org, () => fanOutWebhookEvents(org))).events;
 const claim = (org = orgA) => inOrg(org, () => claimWebhookDelivery(org));
 const finish = (claimed: ClaimedDelivery, result: SendResult, org = orgA) =>
   inOrg(org, () => finishWebhookDelivery(org, claimed, result));
@@ -457,6 +461,55 @@ describe("claim", () => {
     await addDelivery(endpointId, { dueIn: -HOUR });
     const test = await addDelivery(endpointId, { type: "webhook.test" });
     expect((await claimed()).id).toBe(test);
+    expect(await claim()).toBeNull();
+  });
+
+  it.each(["paused", "disabled"])(
+    "finds a webhook.test behind a large backlog of a %s endpoint",
+    async (status) => {
+      const endpointId = await addEndpoint({ status });
+      await sequelize.query(
+        `WITH event AS (
+           INSERT INTO webhook_events
+             (id, organization_id, event_type, record_type, record_id, source_tx, actor_type, body,
+              occurred_at, fanned_out_at)
+           SELECT 'evt_' || n, :orgA, 'task.created', 'task', n, 'many', 'system', 'body', now(), now()
+             FROM generate_series(1, 2000) AS n
+           RETURNING id, organization_id)
+         INSERT INTO webhook_deliveries (organization_id, event_id, endpoint_id, next_attempt_at)
+         SELECT organization_id, id, :endpointId, now() - interval '1 hour' FROM event`,
+        { replacements: { orgA, endpointId } },
+      );
+      // What the API stores, so that this fails if a test gets other attempts.
+      const test = await inOrg(orgA, () =>
+        withOrganizationScope(orgA, (transaction) =>
+          insertTestDelivery(
+            orgA,
+            endpointId,
+            {
+              id: newWebhookEventId(),
+              event_type: "webhook.test",
+              record_type: "webhook_endpoint",
+              record_id: null,
+              changed_fields: [],
+              actor_type: "system",
+              actor_id: null,
+              subject_type: null,
+              subject_id: null,
+              occurred_at: new Date(),
+            },
+            "body",
+            transaction,
+          ),
+        ),
+      );
+      expect((await claimed()).id).toBe(test);
+      expect(await claim()).toBeNull();
+    },
+  );
+
+  it("does not send a paused endpoint a delivery that has one attempt like a test", async () => {
+    await addDelivery(await addEndpoint({ status: "paused" }), { max: 1 });
     expect(await claim()).toBeNull();
   });
 

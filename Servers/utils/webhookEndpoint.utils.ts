@@ -80,7 +80,7 @@ export const getWebhookEndpoint = (
 
 /**
  * Locks the endpoint until the transaction ends. Lock it before its deliveries,
- * and only one endpoint per transaction, like webhookDelivery.utils.ts does.
+ * and only one endpoint per transaction (webhookSwitch.utils.ts has the whole order).
  */
 export const lockWebhookEndpoint = (
   organizationId: number,
@@ -94,6 +94,36 @@ export const lockWebhookEndpoint = (
     { organizationId, endpointId },
     transaction,
   );
+
+/** For turning webhooks on or off. By id, so that two of these can't wait for each other. */
+export const lockAllWebhookEndpoints = async (
+  organizationId: number,
+  transaction: Transaction,
+): Promise<void> => {
+  await sequelize.query(
+    `SELECT id FROM webhook_endpoints
+      WHERE organization_id = :organizationId ORDER BY id
+        FOR NO KEY UPDATE`,
+    { replacements: { organizationId }, type: QueryTypes.SELECT, transaction },
+  );
+};
+
+/**
+ * For turning webhooks on: nothing could succeed while they were off, so the time of
+ * failing starts with the next failure. An endpoint that is paused or turned off gets
+ * this when it is turned on itself (updateWebhookEndpoint).
+ */
+export const restartFailingPeriods = async (
+  organizationId: number,
+  transaction: Transaction,
+): Promise<void> => {
+  await sequelize.query(
+    `UPDATE webhook_endpoints SET failing_since = NULL
+      WHERE organization_id = :organizationId AND status = 'enabled'
+        AND failing_since IS NOT NULL`,
+    { replacements: { organizationId }, transaction },
+  );
+};
 
 /** Counts the endpoints. Until the transaction ends, other callers of this wait. */
 export const lockAndCountWebhookEndpoints = async (

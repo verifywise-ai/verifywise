@@ -2,12 +2,13 @@
  * The state of webhook deliveries. Every function works on one organization,
  * in short transactions, and none of them sends anything.
  *
- * Claims and results lock the endpoint before its deliveries, and only one
- * endpoint per transaction, so they and fan-out wait for each other in one
- * order. Pruning does not: deleting an event locks its deliveries without the
- * endpoint. It can deadlock with a result that turns an endpoint off, and with
- * an Admin who turns one back on, deletes it or resends its deliveries.
- * PostgreSQL then ends one of the two, and the Admin's change is tried once more.
+ * Locks are taken in the order that webhookSwitch.utils.ts gives: events, the
+ * switch of the organization, endpoints, deliveries. Claims and results lock only
+ * one endpoint per transaction. Pruning leaves the order: deleting an event locks
+ * its deliveries without the endpoint. It can deadlock with a result that turns an
+ * endpoint off, and with an Admin who turns one back on, deletes it, resends its
+ * deliveries or turns webhooks on or off. PostgreSQL then ends one of the two, and
+ * the Admin's change is tried once more.
  */
 
 import { randomUUID } from "node:crypto";
@@ -19,6 +20,8 @@ import { WEBHOOK_TEST_ATTEMPTS, WEBHOOK_TEST_EVENT } from "../services/webhooks/
 import { StoredWebhookEvent, webhookBody } from "../services/webhooks/webhookPayload";
 import logger from "./logger/fileLogger";
 import { withOrganizationScope } from "./rlsScope.utils";
+import { lockAllWebhookEndpoints } from "./webhookEndpoint.utils";
+import { areWebhooksOn, lockWebhookSwitch, WEBHOOKS_ON } from "./webhookSwitch.utils";
 
 export interface ClaimedDelivery {
   id: number;
@@ -73,6 +76,9 @@ const DUE = `(${WAITING} AND d.next_attempt_at <= now())`;
 const CRASHED_FOR_GOOD = `(d.status = 'pending' AND d.attempt_count >= d.max_attempts
   AND d.lease_until <= now())`;
 
+/** Only tests have this many attempts, which leaves out the others before the join to `e`. */
+const IS_TEST = `(d.max_attempts = ${WEBHOOK_TEST_ATTEMPTS} AND e.event_type = '${WEBHOOK_TEST_EVENT}')`;
+
 /** An Admin may test a webhook that is paused or turned off. */
 const MAY_BE_SENT = `(p.status = 'enabled' OR e.event_type = '${WEBHOOK_TEST_EVENT}')`;
 
@@ -94,7 +100,17 @@ const DELIVERIES = `webhook_deliveries d
 /** What every ending has in common, as SET entries. */
 const ENDED = `finished_at = now(), next_attempt_at = NULL, lease_until = NULL, lease_token = NULL`;
 
-const fanOutBatch = async (organizationId: number, transaction: Transaction): Promise<number> => {
+interface FanOutCounts {
+  /** Handled, including those that no endpoint wants. */
+  events: number;
+  /** Created. */
+  deliveries: number;
+}
+
+const fanOutBatch = async (
+  organizationId: number,
+  transaction: Transaction,
+): Promise<FanOutCounts> => {
   const events = await sequelize.query<StoredWebhookEvent>(
     `SELECT id, event_type, record_type, record_id, changed_fields, actor_type, actor_id,
             subject_type, subject_id, occurred_at
@@ -105,21 +121,32 @@ const fanOutBatch = async (organizationId: number, transaction: Transaction): Pr
         FOR UPDATE SKIP LOCKED`,
     { replacements: { organizationId }, type: QueryTypes.SELECT, transaction },
   );
-  if (events.length === 0) return 0;
+  if (events.length === 0) return { events: 0, deliveries: 0 };
 
   // The lock waits for an endpoint that is being turned off. Its waiting
   // deliveries are cancelled there, and one created now would be left behind.
-  await sequelize.query(
-    `INSERT INTO webhook_deliveries (organization_id, event_id, endpoint_id, next_attempt_at)
+  // The same goes for the switch. Events from before it was turned on go to nobody.
+  const on = await lockWebhookSwitch(organizationId, transaction);
+  const deliveries = on
+    ? await sequelize.query(
+        `INSERT INTO webhook_deliveries (organization_id, event_id, endpoint_id, next_attempt_at)
      SELECT e.organization_id, e.id, p.id, now()
        FROM webhook_events e
        JOIN webhook_endpoints p
          ON p.organization_id = e.organization_id AND p.status = 'enabled'
         AND e.event_type = ANY (p.event_types) AND p.created_at <= e.occurred_at
       WHERE e.organization_id = :organizationId AND e.id IN (:eventIds)
-        FOR SHARE OF p`,
-    { replacements: { organizationId, eventIds: events.map(({ id }) => id) }, transaction },
-  );
+        AND e.occurred_at >= (SELECT max(s.webhooks_enabled_at) FROM feature_settings s
+                               WHERE s.organization_id = :organizationId AND s.webhooks_enabled)
+        FOR SHARE OF p
+     RETURNING id`,
+        {
+          replacements: { organizationId, eventIds: events.map(({ id }) => id) },
+          type: QueryTypes.SELECT,
+          transaction,
+        },
+      )
+    : [];
   await sequelize.query(
     `UPDATE webhook_events e SET body = b.body, fanned_out_at = now()
        FROM jsonb_to_recordset(CAST(:bodies AS jsonb)) AS b(id text, body text)
@@ -134,22 +161,22 @@ const fanOutBatch = async (organizationId: number, transaction: Transaction): Pr
       transaction,
     },
   );
-  return events.length;
+  return { events: events.length, deliveries: deliveries.length };
 };
 
 /**
  * Creates the deliveries of the stored events, one per endpoint that wants
- * the event, and writes the request bodies. Returns the number of events
- * handled, including those that no endpoint wants.
+ * the event, and writes the request bodies. None while webhooks are off.
  */
-export const fanOutWebhookEvents = async (organizationId: number): Promise<number> => {
-  let handled = 0;
+export const fanOutWebhookEvents = async (organizationId: number): Promise<FanOutCounts> => {
+  const total: FanOutCounts = { events: 0, deliveries: 0 };
   for (;;) {
     const batch = await withOrganizationScope(organizationId, (transaction) =>
       fanOutBatch(organizationId, transaction),
     );
-    handled += batch;
-    if (batch < FAN_OUT_BATCH) return handled;
+    total.events += batch.events;
+    total.deliveries += batch.deliveries;
+    if (batch.events < FAN_OUT_BATCH) return total;
   }
 };
 
@@ -180,6 +207,10 @@ const lockEndpoint = async (
 /**
  * The endpoint to serve next: fewest requests in flight, then those that
  * answer before silent ones, then longest waiting.
+ *
+ * One branch for endpoints that are on and one for the others, of which only
+ * tests may be sent. With MAY_BE_SENT for both, a claim reads the whole backlog
+ * of an endpoint that is paused, with its events.
  */
 const pickEndpoint = async (
   organizationId: number,
@@ -191,14 +222,21 @@ const pickEndpoint = async (
        FROM webhook_endpoints p
       CROSS JOIN ${IN_FLIGHT}
       CROSS JOIN LATERAL (
-        SELECT d.next_attempt_at
-          FROM webhook_deliveries d
-          JOIN webhook_events e ON e.id = d.event_id AND e.organization_id = d.organization_id
-         WHERE d.organization_id = p.organization_id AND d.endpoint_id = p.id
-           AND ${DUE} AND ${MAY_BE_SENT}
-         ORDER BY d.next_attempt_at LIMIT 1) oldest
+        (SELECT d.next_attempt_at
+           FROM webhook_deliveries d
+          WHERE p.status = 'enabled'
+            AND d.organization_id = p.organization_id AND d.endpoint_id = p.id AND ${DUE}
+          ORDER BY d.next_attempt_at LIMIT 1)
+        UNION ALL
+        (SELECT d.next_attempt_at
+           FROM webhook_deliveries d
+           JOIN webhook_events e ON e.id = d.event_id AND e.organization_id = d.organization_id
+          WHERE p.status <> 'enabled'
+            AND d.organization_id = p.organization_id AND d.endpoint_id = p.id
+            AND ${DUE} AND ${IS_TEST}
+          ORDER BY d.next_attempt_at LIMIT 1)) oldest
       WHERE p.organization_id = :organizationId AND p.id <> ALL (ARRAY[:skippedIds]::int[])
-        AND in_flight.requests < ${PLACES}
+        AND in_flight.requests < ${PLACES} AND ${WEBHOOKS_ON}
       ORDER BY in_flight.requests, ${SILENT}, oldest.next_attempt_at, p.id LIMIT 1`,
     { replacements: { organizationId, skippedIds }, type: QueryTypes.SELECT, transaction },
   );
@@ -207,7 +245,7 @@ const pickEndpoint = async (
 
 /**
  * The id of the oldest due delivery of an endpoint that meets `condition`.
- * Ordered by the due time alone, which idx_webhook_deliveries_org_due holds:
+ * Ordered by the due time alone, which idx_webhook_deliveries_endpoint_due holds:
  * with anything else in the order, each claim would sort all that is due, and a
  * resend can make tens of thousands due at the same time.
  */
@@ -228,8 +266,6 @@ const oldestDue = async (
   return delivery?.id;
 };
 
-const IS_TEST = `(d.max_attempts = ${WEBHOOK_TEST_ATTEMPTS} AND e.event_type = '${WEBHOOK_TEST_EVENT}')`;
-
 /**
  * Claims the oldest due delivery of an endpoint, if it still has a place for
  * one. A webhook.test goes first: an Admin is waiting for its result.
@@ -241,11 +277,11 @@ const claimFrom = async (
 ): Promise<ClaimedDelivery | null> => {
   await lockEndpoint(organizationId, endpointId, transaction);
   // A statement of its own: only one that starts after the lock was granted
-  // sees the leases taken by the claim it waited for.
+  // sees the leases taken by the claim it waited for, or that webhooks are off.
   const free = await sequelize.query(
     `SELECT 1 FROM webhook_endpoints p CROSS JOIN ${IN_FLIGHT}
       WHERE p.organization_id = :organizationId AND p.id = :endpointId
-        AND in_flight.requests < ${PLACES}`,
+        AND in_flight.requests < ${PLACES} AND ${WEBHOOKS_ON}`,
     { replacements: { organizationId, endpointId }, type: QueryTypes.SELECT, transaction },
   );
   if (free.length === 0) return null;
@@ -320,6 +356,54 @@ export const cancelIdleDeliveries = async (
         AND ${IDLE}
         AND e.organization_id = d.organization_id AND e.id = d.event_id
         AND e.event_type <> '${WEBHOOK_TEST_EVENT}'`,
+    { replacements: { organizationId, endpointId }, transaction },
+  );
+};
+
+/**
+ * Cancels what the organization has waiting, tests included, for a caller that
+ * has locked its endpoints. With `inFlight` also what is being sent: the result
+ * of that request is then not saved.
+ */
+export const cancelPendingDeliveries = async (
+  organizationId: number,
+  { inFlight }: { inFlight: boolean },
+  transaction: Transaction,
+): Promise<void> => {
+  await sequelize.query(
+    `UPDATE webhook_deliveries d SET status = 'cancelled', ${ENDED}
+      WHERE d.organization_id = :organizationId AND ${inFlight ? "d.status = 'pending'" : IDLE}`,
+    { replacements: { organizationId }, transaction },
+  );
+};
+
+/**
+ * Cancels what a worker that stopped has left behind since webhooks were turned
+ * off. Only reads while they are on.
+ */
+export const cancelDeliveriesWhileOff = (organizationId: number): Promise<void> =>
+  withOrganizationScope(organizationId, async (transaction) => {
+    if (await areWebhooksOn(organizationId, transaction)) return;
+    // Turning webhooks on locks the endpoints too, so "off" is read again under the lock.
+    await lockAllWebhookEndpoints(organizationId, transaction);
+    if (await areWebhooksOn(organizationId, transaction)) return;
+    await cancelPendingDeliveries(organizationId, { inFlight: false }, transaction);
+  });
+
+/**
+ * Makes what waits for a later attempt due now, for an endpoint the caller has
+ * locked. Attempts stay counted, what is due already keeps its turn, and a
+ * delivery with a request in flight is left alone.
+ */
+export const makeWaitingDeliveriesDue = async (
+  organizationId: number,
+  endpointId: number,
+  transaction: Transaction,
+): Promise<void> => {
+  await sequelize.query(
+    `UPDATE webhook_deliveries d SET next_attempt_at = now()
+      WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId
+        AND ${WAITING} AND d.next_attempt_at > now()`,
     { replacements: { organizationId, endpointId }, transaction },
   );
 };
@@ -491,6 +575,8 @@ export const finishWebhookDelivery = (
       if (isLastAttempt && endpoint.failingForDays) return end("failed", "failing");
     }
     if (isLastAttempt) return end("failed");
+    // The endpoint is locked, so they can't be turned off before the commit.
+    if (!(await areWebhooksOn(organizationId, transaction))) return end("cancelled");
     return {
       saved: true,
       nextAttemptAt: await planRetry(organizationId, claimed, result, transaction),
@@ -565,7 +651,8 @@ export const listOrganizationIds = async (): Promise<number[]> => {
 
 /**
  * Whether a delivery run would find something to do now. Deliveries that wait
- * for a paused or turned-off endpoint do not count: they may wait for ever.
+ * for a paused or turned-off endpoint do not count: they may wait for ever. While
+ * webhooks are off, what still waits is to be cancelled.
  */
 export const hasWebhookWork = (organizationId: number): Promise<boolean> =>
   withOrganizationScope(organizationId, async (transaction) => {
@@ -577,7 +664,10 @@ export const hasWebhookWork = (organizationId: number): Promise<boolean> =>
         OR EXISTS (
           SELECT 1 FROM ${DELIVERIES}
            WHERE d.organization_id = :organizationId
-             AND ((${DUE} AND ${MAY_BE_SENT}) OR ${CRASHED_FOR_GOOD})) AS found`,
+             AND ((${DUE} AND ${MAY_BE_SENT}) OR ${CRASHED_FOR_GOOD}))
+        OR (NOT ${WEBHOOKS_ON} AND EXISTS (
+          SELECT 1 FROM webhook_deliveries d
+           WHERE d.organization_id = :organizationId AND ${IDLE})) AS found`,
       { replacements: { organizationId }, type: QueryTypes.SELECT, transaction },
     );
     return found;
@@ -602,7 +692,7 @@ export const nextWebhookAttemptAt = (organizationId: number): Promise<Date | nul
            WHERE d.organization_id = p.organization_id AND d.endpoint_id = p.id
              AND ${WAITING} AND ${MAY_BE_SENT}
              AND (d.next_attempt_at > now() OR in_flight.requests < ${PLACES})) earliest
-        WHERE p.organization_id = :organizationId`,
+        WHERE p.organization_id = :organizationId AND ${WEBHOOKS_ON}`,
       { replacements: { organizationId }, type: QueryTypes.SELECT, transaction },
     );
     return next;

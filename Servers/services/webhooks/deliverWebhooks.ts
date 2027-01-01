@@ -7,6 +7,7 @@
 import { decrypt } from "../../utils/encryption.utils";
 import logger from "../../utils/logger/fileLogger";
 import {
+  cancelDeliveriesWhileOff,
   claimWebhookDelivery,
   ClaimedDelivery,
   failExhaustedDeliveries,
@@ -173,6 +174,9 @@ export const deliverWebhooks = async (
   await attempt("ending crashed deliveries", async () => {
     (await failExhaustedDeliveries(organizationId)).forEach(report);
   });
+  await attempt("cancelling while webhooks are off", () =>
+    cancelDeliveriesWhileOff(organizationId),
+  );
   startLoop();
   const busy = () => loops.size > 0 || reports.size > 0;
   while (busy()) {

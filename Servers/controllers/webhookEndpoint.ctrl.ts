@@ -22,6 +22,7 @@ import {
   updateEndpoint,
   type WebhookAdmin,
 } from "../services/webhooks/webhookEndpoints.service";
+import { readSettings, saveSettings } from "../services/webhooks/webhookSettings.service";
 import { describeError } from "../utils/describeError.utils";
 import { logStructured } from "../utils/logger/fileLogger";
 import { inOrganizationQueryScope } from "../utils/rlsScope.utils";
@@ -133,4 +134,10 @@ export const resendFailedWebhookDeliveries = handle(
   "resendFailedWebhookDeliveries",
   async (admin, req) => resendFailedDeliveries(admin, endpointId(req), req.body),
   202,
+);
+
+export const getWebhookSettings = handle("getWebhookSettings", (admin) => readSettings(admin));
+
+export const updateWebhookSettings = handle("updateWebhookSettings", (admin, req) =>
+  saveSettings(admin, req.body),
 );

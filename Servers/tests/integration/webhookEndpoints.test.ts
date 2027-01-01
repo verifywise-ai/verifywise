@@ -34,7 +34,13 @@ import { asyncLocalStorage } from "../../utils/context/context";
 import { decrypt, encrypt } from "../../utils/encryption.utils";
 import logger, { logStructured } from "../../utils/logger/fileLogger";
 import { fanOutWebhookEvents } from "../../utils/webhookDelivery.utils";
-import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
+import {
+  cleanupDatabase,
+  createTestOrganization,
+  createTestUser,
+  whileHolding,
+  turnWebhooksOn,
+} from "./helpers";
 import { createTestApp, testRequest } from "./setup";
 
 const BASE = "/api/v1/webhook-endpoints";
@@ -74,6 +80,7 @@ const signedIn = async (role: string, roleId: number): Promise<{ id: number; age
 
 beforeEach(async () => {
   org = await createTestOrganization();
+  await turnWebhooksOn(org);
   ({ id: adminId, agent: admin } = await signedIn("Admin", 1));
   nudge.mockReset();
   append.mockClear();
@@ -523,6 +530,97 @@ describe("the status", () => {
     expect(await seen()).toBe("enabled");
   });
 
+  describe("what waits for a later attempt", () => {
+    const due = async (id: number) => (await deliveryRow(id)).next_attempt_at.getTime();
+    const DAY = 86_400;
+
+    it("is due at once when a paused endpoint is turned on, with its attempts", async () => {
+      const id = await insertEndpoint("paused");
+      const retry = await insertDelivery(id, { attempts: 3, dueIn: DAY });
+      const crashed = await insertDelivery(id, { attempts: 1, leaseFor: -1, dueIn: DAY });
+      const overdue = await insertDelivery(id, { dueIn: -60 });
+      const before = await Promise.all([retry, crashed, overdue].map(deliveryRow));
+      let dueAtNudge: Promise<number> | undefined;
+      nudge.mockImplementation(() => {
+        dueAtNudge = asyncLocalStorage.exit(() => due(retry));
+      });
+      const start = Date.now();
+      expect((await edit(id, { status: "enabled" })).status).toBe(200);
+
+      const after = await Promise.all([retry, crashed, overdue].map(deliveryRow));
+      for (const [i, row] of after.slice(0, 2).entries()) {
+        expect(row).toEqual({ ...before[i], next_attempt_at: row.next_attempt_at });
+        expect(Math.abs(row.next_attempt_at.getTime() - start)).toBeLessThan(30_000);
+        expect(row.next_attempt_at.getTime()).toBeLessThanOrEqual(Date.now());
+      }
+      // What was due before keeps its turn.
+      expect(after[2]).toEqual(before[2]);
+      expect(nudge.mock.calls).toEqual([[org]]);
+      // The worker that is nudged finds it due.
+      expect(await dueAtNudge).toBe(after[0].next_attempt_at.getTime());
+    });
+
+    it("moves nothing else: in flight, out of attempts, over, or of others", async () => {
+      const id = await insertEndpoint("paused");
+      const paused = await insertEndpoint("paused");
+      const on = await insertEndpoint();
+      const mine = org;
+      const kept = [
+        await insertDelivery(id, { attempts: 1, leaseFor: 60, dueIn: DAY }),
+        await insertDelivery(id, { type: "webhook.test", leaseFor: 60, dueIn: DAY }),
+        await insertDelivery(id, { attempts: 10, leaseFor: -1, dueIn: DAY }),
+        await insertDelivery(id, { status: "succeeded", attempts: 1, dueIn: DAY }),
+        await insertDelivery(id, { status: "cancelled", attempts: 1, dueIn: DAY }),
+        await insertDelivery(paused, { attempts: 1, dueIn: DAY }),
+        await insertDelivery(on, { attempts: 1, dueIn: DAY }),
+      ];
+      org = await createTestOrganization("Another organization");
+      kept.push(await insertDelivery(await insertEndpoint("paused"), { dueIn: DAY }));
+      org = mine;
+      const before = await Promise.all(kept.map(deliveryRow));
+
+      expect((await edit(id, { status: "enabled" })).status).toBe(200);
+      expect(await Promise.all(kept.map(deliveryRow))).toEqual(before);
+    });
+
+    it.each([
+      ["a pause", "enabled", { status: "paused" }],
+      ["another name", "enabled", { name: "Renamed" }],
+      ["other events", "enabled", { event_types: ["risk.created"] }],
+      ["the status it has", "enabled", { status: "enabled" }],
+      ["another name while it is paused", "paused", { name: "Renamed" }],
+    ])("is not moved by %s", async (_name, status, change) => {
+      const id = await insertEndpoint(status);
+      const retry = await insertDelivery(id, { attempts: 1, dueIn: DAY });
+      const before = await deliveryRow(retry);
+      expect((await edit(id, change)).status).toBe(200);
+      expect(await deliveryRow(retry)).toEqual(before);
+    });
+
+    it("is moved too when its attempt failed just before, and that is being saved", async () => {
+      const id = await insertEndpoint("paused");
+      const retry = await insertDelivery(id, { attempts: 1, leaseFor: 60, dueIn: DAY });
+      // As saving a result does: the endpoint first, then its delivery.
+      const answer = await whileHolding(
+        async (transaction) => {
+          await sequelize.query(
+            `SELECT 1 FROM webhook_endpoints WHERE id = ${id} FOR NO KEY UPDATE`,
+            {
+              transaction,
+            },
+          );
+          await sequelize.query(
+            `UPDATE webhook_deliveries SET lease_until = NULL, lease_token = NULL WHERE id = ${retry}`,
+            { transaction },
+          );
+        },
+        async () => edit(id, { status: "enabled" }),
+      );
+      expect(answer.status).toBe(200);
+      expect(await due(retry)).toBeLessThanOrEqual(Date.now());
+    });
+  });
+
   it.each(["enabled", "paused"] as const)(
     "from turned off to %s cancels what waited and resets the clock",
     async (status) => {
@@ -662,6 +760,7 @@ describe("the status", () => {
       });
       expect(lines).toEqual([expect.stringContaining("23505")]);
       expect(lines.join()).not.toContain("evt_");
+      expect(nudge).not.toHaveBeenCalled();
     });
 
     it("sending the status it has does not try", async () => {
@@ -696,6 +795,31 @@ describe("the status", () => {
         id,
       }),
     ).toEqual([{ event_id: picked }, { event_id: pickedNow }]);
+  });
+
+  it("new event types nudge the worker, once saved, about deliveries made before them", async () => {
+    const id = await insertEndpoint();
+    await insertEvent("task.created", false);
+    let seen: Promise<string[]> | undefined;
+    nudge.mockImplementation(() => {
+      seen = asyncLocalStorage.exit(async () => (await stored(id)).event_types);
+    });
+    expect((await edit(id, { event_types: ["task.updated"] })).status).toBe(200);
+    expect(nudge.mock.calls).toEqual([[org]]);
+    expect(await seen).toEqual(["task.updated"]);
+  });
+
+  it("new event types do not nudge the worker when no delivery was made", async () => {
+    const id = await insertEndpoint();
+    expect((await edit(id, { event_types: ["task.updated"] })).status).toBe(200);
+    // Handed out, but picked by no endpoint.
+    const unwanted = await insertEvent("task.created", false);
+    expect((await edit(id, { event_types: ["task.deleted"] })).status).toBe(200);
+    expect(
+      (await rows(`SELECT fanned_out_at FROM webhook_events WHERE id = :unwanted`, { unwanted }))[0]
+        .fanned_out_at,
+    ).not.toBeNull();
+    expect(nudge).not.toHaveBeenCalled();
   });
 
   it("hands out stored events only when an endpoint goes on, or one that is on changes", async () => {
@@ -774,6 +898,44 @@ describe("a deadlock with the daily cleanup", () => {
     expect((await deliveryRow(waiting)).status).toBe("cancelled");
     expect(nudge).toHaveBeenCalledTimes(1);
     expect(await ledger()).toHaveLength(1);
+  });
+
+  describe("when a paused endpoint is turned on", () => {
+    const MOVE = /UPDATE webhook_deliveries d SET next_attempt_at/;
+    const LATER = { attempts: 1, dueIn: 3600 };
+
+    it("is tried again, and reported once", async () => {
+      const id = await insertEndpoint("paused");
+      const waiting = await insertDelivery(id, LATER);
+      const query = deadlockAfter(MOVE, 1);
+      try {
+        expect((await edit(id, { status: "enabled" })).status).toBe(200);
+        expect(query.mock.calls.filter(([sql]) => MOVE.test(String(sql)))).toHaveLength(2);
+      } finally {
+        query.mockRestore();
+      }
+      const { next_attempt_at: due } = await deliveryRow(waiting);
+      expect(due.getTime()).toBeLessThanOrEqual(Date.now());
+      expect(nudge).toHaveBeenCalledTimes(1);
+      expect(await ledger()).toHaveLength(1);
+    });
+
+    it("leaves it paused, and what waits as it was, if that does not help", async () => {
+      const id = await insertEndpoint("paused");
+      const waiting = await insertDelivery(id, LATER);
+      const before = await deliveryRow(waiting);
+      const query = deadlockAfter(MOVE, 2);
+      try {
+        await errorsLoggedBy(async () => {
+          expect((await edit(id, { status: "enabled" })).status).toBe(500);
+        });
+      } finally {
+        query.mockRestore();
+      }
+      expect((await stored(id)).status).toBe("paused");
+      expect(await deliveryRow(waiting)).toEqual(before);
+      expect(nudge).not.toHaveBeenCalled();
+    });
   });
 
   it("deleting is tried again, and recorded once", async () => {

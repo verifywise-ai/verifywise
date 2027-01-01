@@ -166,6 +166,17 @@ The legacy `POST /api/vendors` and `PATCH /api/vendors/:id` are frozen (ADR 0001
 | POST | `/:id/accept` | Accept a finding into the vendor risk register | JWT, `vendor.edit` |
 | POST | `/:id/dismiss` | Dismiss a finding, with a reason | JWT, `vendor.edit` |
 
+## Webhook settings (v1)
+
+**Base Path:** `/api/v1/webhook-settings`
+
+Webhooks are off for an organization until they are turned on here. See [Webhooks](../infrastructure/webhooks.md#on-or-off-for-an-organization).
+
+| Method | Endpoint | Description | Auth |
+|--------|----------|-------------|------|
+| GET | `/` | Whether webhooks are on, as `{ enabled }` | JWT, `webhooks.admin` |
+| PATCH | `/` | Turn webhooks on or off with `{ enabled }`; turning off cancels what waits | JWT, `webhooks.admin` |
+
 ## Webhook endpoints (v1)
 
 **Base Path:** `/api/v1/webhook-endpoints`

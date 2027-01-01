@@ -37,7 +37,7 @@ import {
 } from "../../utils/datasetChangeHistory.utils";
 import logger from "../../utils/logger/fileLogger";
 import { createTestRisk, createTestTask, createTestVendor } from "../factories";
-import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
+import { cleanupDatabase, createTestOrganization, createTestUser, turnWebhooksOn } from "./helpers";
 import { createTestApp, testRequest } from "./setup";
 
 const APP_ROLE = "verifywise_app";
@@ -65,6 +65,7 @@ let orgB: number;
 beforeEach(async () => {
   orgA = await createTestOrganization();
   orgB = await createTestOrganization();
+  await turnWebhooksOn(orgA, orgB);
 });
 
 afterEach(async () => {

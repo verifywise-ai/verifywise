@@ -57,6 +57,7 @@ import {
   createTestOrganization,
   createTestUser,
   seedFrameworks,
+  turnWebhooksOn,
 } from "../helpers";
 import { createTestApp, testRequest } from "../setup";
 
@@ -421,6 +422,7 @@ describe("webhook events by save path", () => {
     await cleanupDatabase();
     await seedFrameworks();
     org = await createTestOrganization();
+    await turnWebhooksOn(org);
     app = await createTestApp();
     const signUp = async (name: string) => {
       const email = `${name}-${org}@test.com`;

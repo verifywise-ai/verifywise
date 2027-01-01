@@ -12,6 +12,7 @@ import { INSERT_ROWS_CHUNK } from "../../utils/insertRows.utils";
 import logger from "../../utils/logger/fileLogger";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { outermostTransaction } from "../../utils/transaction.utils";
+import { WEBHOOKS_ON } from "../../utils/webhookSwitch.utils";
 import { nudgeWebhookDelivery } from "./queue";
 import {
   newWebhookEventId,
@@ -46,9 +47,9 @@ export interface ApprovalEventInput {
 
 /**
  * The event prefixes ("vendor", "approval") each organization's enabled
- * endpoints want, per outermost transaction. Holds this read only: events
- * already stored are looked up in the table, since a savepoint may have rolled
- * them back.
+ * endpoints want, per outermost transaction; none while webhooks are off. Holds
+ * this read only: events already stored are looked up in the table, since a
+ * savepoint may have rolled them back.
  */
 const wantedPrefixes = new WeakMap<Transaction, Map<number, Set<string>>>();
 
@@ -61,7 +62,7 @@ const loadPrefixes = async (
 ): Promise<Set<string>> => {
   const endpoints = await sequelize.query<{ event_types: string[] }>(
     `SELECT event_types FROM webhook_endpoints
-      WHERE organization_id = :organizationId AND status = 'enabled'`,
+      WHERE organization_id = :organizationId AND status = 'enabled' AND ${WEBHOOKS_ON}`,
     { replacements: { organizationId }, type: QueryTypes.SELECT, transaction },
   );
   const prefixes = new Set(

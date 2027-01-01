@@ -59,6 +59,15 @@ export async function createTestUser(
   return (result as any[])[0].id;
 }
 
+/** Webhooks are off until an Admin turns them on. Here they were on for a year. */
+export async function turnWebhooksOn(...organizationIds: number[]): Promise<void> {
+  await sequelize.query(
+    `INSERT INTO feature_settings (organization_id, webhooks_enabled, webhooks_enabled_at)
+     SELECT id, true, now() - interval '1 year' FROM organizations WHERE id IN (:organizationIds)`,
+    { replacements: { organizationIds } },
+  );
+}
+
 export interface TwoOrgsSeed {
   orgA: number;
   orgB: number;

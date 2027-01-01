@@ -65,8 +65,8 @@ export interface RequestParams {
    */
   suppressGlobalErrorToast?: boolean;
   /**
-   * Keep the body of a `post()` out of the development request log, for bodies
-   * with one-time secrets such as an OAuth code.
+   * Keep the body of a `post()` or `patch()` out of the development request log,
+   * for bodies with secrets such as an OAuth code.
    */
   omitBodyFromLog?: boolean;
   [key: string]: unknown;

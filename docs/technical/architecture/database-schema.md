@@ -797,6 +797,8 @@ Index `idx_agent_skill_change_history_org_changed (organization_id, changed_at)`
 
 Outbound webhooks: the endpoints, the events, one delivery per event and endpoint, and the attempts of each delivery. Admins create endpoints over `/api/v1/webhook-endpoints`. The daily job `webhook_retention` deletes events older than 30 days with their deliveries and attempts. See [Webhooks](../infrastructure/webhooks.md). All four tables have `organization_id INTEGER NOT NULL` (FK `organizations(id)` ON DELETE CASCADE) and row-level security. Links between them are on (`id`, `organization_id`) with ON DELETE CASCADE, so a row cannot point into another organization. Times are `TIMESTAMP WITH TIME ZONE`. Columns are NOT NULL unless marked NULL.
 
+Migration `20270101180000` adds the switch of an organization to `feature_settings`: `webhooks_enabled` (BOOLEAN NOT NULL, default false) and `webhooks_enabled_at` (TIMESTAMPTZ NULL, when they were last turned on; required while they are on, `feature_settings_webhooks_enabled_at_check`). It also adds the index `idx_feature_settings_organization (organization_id)`.
+
 Error reasons are `timeout`, `connection`, `dns`, `tls`, `redirect`, `blocked_address`, `http_status` and `secret_unreadable` (the stored secret or header value cannot be decrypted; Servers migration `20261231120000`).
 
 ### webhook_endpoints
@@ -854,7 +856,7 @@ UNIQUE `webhook_events_source_key (organization_id, source_tx, event_type, recor
 | `created_at` | TIMESTAMPTZ | default `now()` |
 | `finished_at` | TIMESTAMPTZ NULL | |
 
-UNIQUE `(event_id, endpoint_id)`. Indexes: `idx_webhook_deliveries_org (organization_id)`, `idx_webhook_deliveries_org_due (organization_id, next_attempt_at) WHERE status = 'pending'` and `idx_webhook_deliveries_endpoint_created (endpoint_id, created_at DESC)`.
+UNIQUE `(event_id, endpoint_id)`. Indexes: `idx_webhook_deliveries_org (organization_id)`, `idx_webhook_deliveries_org_due (organization_id, next_attempt_at) WHERE status = 'pending'`, `idx_webhook_deliveries_endpoint_due (endpoint_id, next_attempt_at) WHERE status = 'pending'` and `idx_webhook_deliveries_endpoint_created (endpoint_id, created_at DESC)`.
 
 ### webhook_attempts
 

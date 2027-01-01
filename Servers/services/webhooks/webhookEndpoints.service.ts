@@ -9,7 +9,11 @@ import { describeError } from "../../utils/describeError.utils";
 import { encrypt } from "../../utils/encryption.utils";
 import logger from "../../utils/logger/fileLogger";
 import { withDeadlockRetry, withOrganizationScope } from "../../utils/rlsScope.utils";
-import { cancelIdleDeliveries, fanOutWebhookEvents } from "../../utils/webhookDelivery.utils";
+import {
+  cancelIdleDeliveries,
+  fanOutWebhookEvents,
+  makeWaitingDeliveriesDue,
+} from "../../utils/webhookDelivery.utils";
 import {
   clearPreviousWebhookSecret,
   deleteWebhookEndpoint,
@@ -22,6 +26,7 @@ import {
   updateWebhookEndpoint,
   type WebhookEndpointRow,
 } from "../../utils/webhookEndpoint.utils";
+import { lockWebhookSwitch } from "../../utils/webhookSwitch.utils";
 import { nudgeWebhookDelivery } from "./queue";
 import type { WebhookErrorReason } from "./sendWebhook";
 import { newWebhookSecret } from "./signWebhook";
@@ -151,6 +156,9 @@ export const createEndpoint = async (
   const { name, url, eventTypes, header } = parseCreateInput(body);
   const secret = newWebhookSecret();
   const row = await withOrganizationScope(organizationId, async (transaction) => {
+    if (!(await lockWebhookSwitch(organizationId, transaction))) {
+      throw new WebhookApiError("webhooks_off");
+    }
     if ((await lockAndCountWebhookEndpoints(organizationId, transaction)) >= MAX_ENDPOINTS) {
       throw new WebhookApiError("too_many_webhooks");
     }
@@ -228,13 +236,15 @@ const changesBetween = (
  * out at that moment are skipped. Those can still go by the new settings. So can an
  * event whose own transaction began while the endpoint was off and ends after it
  * was turned on: it is not stored yet here, and is still sent.
+ *
+ * Returns whether deliveries were made.
  */
 const handOutStoredEvents = async (
   organizationId: number,
   endpointId: number,
   { status, eventTypes }: UpdateWebhookEndpointInput,
-): Promise<void> => {
-  if (!status && !eventTypes) return;
+): Promise<boolean> => {
+  if (!status && !eventTypes) return false;
   const endpoint = found(
     await withOrganizationScope(organizationId, (transaction) =>
       getWebhookEndpoint(organizationId, endpointId, transaction),
@@ -246,14 +256,15 @@ const handOutStoredEvents = async (
     endpoint.status === "enabled" &&
     eventTypes !== undefined &&
     eventTypes.join() !== endpoint.event_types.join();
-  if (!turnsOn && !pauses && !picksOthers) return;
+  if (!turnsOn && !pauses && !picksOthers) return false;
   try {
-    await fanOutWebhookEvents(organizationId);
+    return (await fanOutWebhookEvents(organizationId)).deliveries > 0;
   } catch (error) {
     if (turnsOn) throw error;
     logger.error(
       `Webhook events not fanned out before an edit (organization ${organizationId}): ${describeError(error)}`,
     );
+    return false;
   }
 };
 
@@ -264,12 +275,16 @@ export const updateEndpoint = async (
 ): Promise<WebhookEndpointView> => {
   const { organizationId } = admin;
   const input = parseUpdateInput(body);
-  await handOutStoredEvents(organizationId, endpointId, input);
+  const handedOut = await handOutStoredEvents(organizationId, endpointId, input);
 
   const { before, after, changes } = await withDeadlockRetry(
     organizationId,
     async (transaction) => {
+      // The switch is locked before the endpoint (webhookSwitch.utils.ts).
+      const mayTurnOn =
+        input.status !== "enabled" || (await lockWebhookSwitch(organizationId, transaction));
       const before = found(await lockWebhookEndpoint(organizationId, endpointId, transaction));
+      if (!mayTurnOn && before.status !== "enabled") throw new WebhookApiError("webhooks_off");
       const url = input.url ?? before.url;
       const header = nextHeader(before, input, url !== before.url);
       const proposed: WebhookEndpointRow = {
@@ -300,11 +315,14 @@ export const updateEndpoint = async (
       );
       // Left by a worker that crashed. Nobody asked for these to be sent this late.
       if (turnedBackOn) await cancelIdleDeliveries(organizationId, endpointId, transaction);
+      if (before.status === "paused" && proposed.status === "enabled") {
+        await makeWaitingDeliveriesDue(organizationId, endpointId, transaction);
+      }
       return { before, after, changes };
     },
   );
 
-  if (after.status === "enabled" && before.status !== "enabled") {
+  if (after.status === "enabled" && (before.status !== "enabled" || handedOut)) {
     nudgeWebhookDelivery(organizationId);
   }
   for (const change of changes) {

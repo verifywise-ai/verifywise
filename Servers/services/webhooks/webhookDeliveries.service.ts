@@ -26,6 +26,7 @@ import {
   lockWebhookEndpoint,
   type WebhookEndpointRow,
 } from "../../utils/webhookEndpoint.utils";
+import { lockWebhookSwitch } from "../../utils/webhookSwitch.utils";
 import { nudgeWebhookDelivery } from "./queue";
 import { WebhookApiError } from "./webhookApiError";
 import { found, type WebhookAdmin } from "./webhookEndpoints.service";
@@ -55,14 +56,24 @@ const parseDays = (body: unknown): number => {
   return days as number;
 };
 
+/** Locks the switch of the organization too, which `refuseWhileOff` goes by. */
 const underEndpointLock = <T>(
   organizationId: number,
   endpointId: number,
-  work: (endpoint: WebhookEndpointRow, transaction: Transaction) => Promise<T>,
+  work: (
+    endpoint: WebhookEndpointRow,
+    refuseWhileOff: () => void,
+    transaction: Transaction,
+  ) => Promise<T>,
 ): Promise<T> =>
-  withDeadlockRetry(organizationId, async (transaction) =>
-    work(found(await lockWebhookEndpoint(organizationId, endpointId, transaction)), transaction),
-  );
+  withDeadlockRetry(organizationId, async (transaction) => {
+    const on = await lockWebhookSwitch(organizationId, transaction);
+    const endpoint = found(await lockWebhookEndpoint(organizationId, endpointId, transaction));
+    const refuseWhileOff = () => {
+      if (!on) throw new WebhookApiError("webhooks_off");
+    };
+    return work(endpoint, refuseWhileOff, transaction);
+  });
 
 /** Works for an endpoint that is paused or off too, so that it can be tried before it is turned on. */
 export const sendTest = async (
@@ -82,8 +93,13 @@ export const sendTest = async (
     occurred_at: new Date(),
   };
   const body = webhookBody(event, organizationId);
-  const deliveryId = await underEndpointLock(organizationId, endpointId, (_endpoint, transaction) =>
-    insertTestDelivery(organizationId, endpointId, event, body, transaction),
+  const deliveryId = await underEndpointLock(
+    organizationId,
+    endpointId,
+    async (_endpoint, refuseWhileOff, transaction) => {
+      refuseWhileOff();
+      return insertTestDelivery(organizationId, endpointId, event, body, transaction);
+    },
   );
   nudgeWebhookDelivery(organizationId);
   return { delivery_id: deliveryId };
@@ -133,7 +149,7 @@ export const resendDelivery = async (
   const delivery = await underEndpointLock(
     organizationId,
     endpointId,
-    async (endpoint, transaction) => {
+    async (endpoint, refuseWhileOff, transaction) => {
       const state = await lockForResend(
         organizationId,
         endpointId,
@@ -146,6 +162,7 @@ export const resendDelivery = async (
       if (state.event_type === WEBHOOK_TEST_EVENT) throw new WebhookApiError("test_not_resendable");
       if (state.too_old) throw new WebhookApiError("too_old");
       if (!state.has_body) throw new WebhookApiError("not_resendable");
+      refuseWhileOff();
       if (endpoint.status !== "enabled") throw new WebhookApiError("webhook_off");
       return startDeliveryOver(organizationId, endpointId, deliveryId, transaction);
     },
@@ -161,10 +178,15 @@ export const resendFailedDeliveries = async (
   body: unknown,
 ): Promise<{ resent: number }> => {
   const days = parseDays(body);
-  const resent = await underEndpointLock(organizationId, endpointId, (endpoint, transaction) => {
-    if (endpoint.status !== "enabled") throw new WebhookApiError("webhook_off");
-    return startFailedDeliveriesOver(organizationId, endpointId, days, transaction);
-  });
+  const resent = await underEndpointLock(
+    organizationId,
+    endpointId,
+    async (endpoint, refuseWhileOff, transaction) => {
+      refuseWhileOff();
+      if (endpoint.status !== "enabled") throw new WebhookApiError("webhook_off");
+      return startFailedDeliveriesOver(organizationId, endpointId, days, transaction);
+    },
+  );
   if (resent > 0) nudgeWebhookDelivery(organizationId);
   return { resent };
 };

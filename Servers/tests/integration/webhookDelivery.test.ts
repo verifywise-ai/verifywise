@@ -62,7 +62,7 @@ import { asyncLocalStorage } from "../../utils/context/context";
 import { encrypt } from "../../utils/encryption.utils";
 import logger from "../../utils/logger/fileLogger";
 import * as deliveryState from "../../utils/webhookDelivery.utils";
-import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
+import { cleanupDatabase, createTestOrganization, createTestUser, turnWebhooksOn } from "./helpers";
 import { createTestApp, testRequest } from "./setup";
 
 const REAL_REDIS = new URL(process.env.REDIS_URL || "redis://localhost:6379/0");
@@ -316,6 +316,7 @@ beforeEach(async () => {
   await startReceiver();
   orgA = await createTestOrganization("Organization A");
   orgB = await createTestOrganization("Organization B");
+  await turnWebhooksOn(orgA, orgB);
 });
 
 afterEach(async () => {
@@ -517,6 +518,7 @@ describe("the queue", () => {
 describe("the sweep", () => {
   it("queues only organizations with work, and goes on after one that fails", async () => {
     const orgC = await createTestOrganization("Organization C");
+    await turnWebhooksOn(orgC);
     await addDue(await addEndpoint("/a1"), 1);
     await addDue(await addEndpoint("/c1", { org: orgC }), 1, orgC);
     const hasWork = deliveryState.hasWebhookWork;
@@ -594,6 +596,7 @@ describe("a run", () => {
       const organizations: number[] = [];
       for (const name of names) {
         const org = await createTestOrganization(`Organization ${name}`);
+        await turnWebhooksOn(org);
         organizations.push(org);
         for (let number = 1; number <= endpoints; number++) {
           const path = `/${name}${number}`;
@@ -876,6 +879,7 @@ describe("what a run finds out about an endpoint", () => {
     // All 20 places are free for the others.
     const held: http.ServerResponse[] = [];
     const organizations = [orgB, await createTestOrganization("Organization C")];
+    await turnWebhooksOn(organizations[1]);
     for (const [index, org] of organizations.entries()) {
       for (const number of [1, 2]) {
         const path = `/${"bc"[index]}${number}`;

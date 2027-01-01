@@ -165,6 +165,37 @@ describe("assertSafeOutboundUrl", () => {
     refused("http://METADATA.google.internal./", /cloud metadata address/);
   });
 
+  it("refuses metadata addresses outside the link-local range, in every form", () => {
+    for (const address of ["100.100.100.200", "192.0.0.192", "168.63.129.16"]) {
+      refused(`http://${address}/`, /cloud metadata address/);
+      for (const prefix of ["::ffff:", "::", "64:ff9b::"]) {
+        refused(`http://[${prefix}${address}]/`, /cloud metadata address/);
+      }
+      expect(blockedAddressReason(address, { OUTBOUND_ALLOW_LOOPBACK: "true" })).toBe("metadata");
+    }
+    refused("http://1684301000/", /cloud metadata address/);
+    refused("http://[fd00:ec2::23]/v1/credentials", /cloud metadata address/);
+    refused("http://[fd00:c1::a9fe:a9fe]/opc/v2/", /cloud metadata address/);
+    refused("http://[fd20:ce::254]/computeMetadata/v1", /cloud metadata address/);
+  });
+
+  it("refuses only those single addresses, not the ones next to them", () => {
+    for (const address of [
+      "100.100.100.199",
+      "100.100.100.201",
+      "192.0.0.191",
+      "192.0.0.193",
+      "168.63.129.15",
+      "168.63.129.17",
+      "fd00:ec2::22",
+      "fd00:ec2::24",
+      "fd00:c1::a9fe:a9fd",
+      "fd20:ce::253",
+    ]) {
+      expect(blockedAddressReason(address, {})).toBeNull();
+    }
+  });
+
   it("refuses unspecified addresses", () => {
     refused("http://0.0.0.0/", /unspecified address/);
     refused("http://0.1.2.3/", /unspecified address/);

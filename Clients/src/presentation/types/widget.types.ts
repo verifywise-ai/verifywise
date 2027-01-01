@@ -93,6 +93,8 @@ export interface CheckboxProps {
   id: string;
   label?: string;
   ariaLabel?: string;
+  /** Id of the text that explains the checkbox. */
+  ariaDescribedBy?: string;
   size?: "small" | "medium" | "large";
   isChecked: boolean;
   isIndeterminate?: boolean;
