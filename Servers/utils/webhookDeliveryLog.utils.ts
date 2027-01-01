@@ -69,7 +69,6 @@ const COLUMNS = `d.id, d.event_id, e.event_type, d.status, d.attempt_count, d.ma
   ${lastAttempt("error_reason")} AS last_error_reason`;
 
 const EVENT_OF_DELIVERY = `e.organization_id = d.organization_id AND e.id = d.event_id`;
-const OF_ENDPOINT = `d.organization_id = :organizationId AND d.endpoint_id = :endpointId`;
 
 const select = <T extends object>(
   sql: string,
@@ -85,7 +84,7 @@ export const listWebhookDeliveries = async (
   transaction: Transaction,
 ): Promise<{ deliveries: WebhookDeliveryRow[]; total: number }> => {
   const matching = `FROM webhook_deliveries d JOIN webhook_events e ON ${EVENT_OF_DELIVERY}
-    WHERE ${OF_ENDPOINT}
+    WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId
       ${status ? "AND d.status = :status" : ""}
       ${eventType ? "AND e.event_type = :eventType" : ""}`;
   const replacements = { organizationId, endpointId, status, eventType, limit, offset };
@@ -113,7 +112,7 @@ export const getWebhookDelivery = async (
   const [row] = await select<WebhookDeliveryRow & { body: string | null }>(
     `SELECT ${COLUMNS}, e.body
        FROM webhook_deliveries d JOIN webhook_events e ON ${EVENT_OF_DELIVERY}
-      WHERE ${OF_ENDPOINT} AND d.id = :deliveryId`,
+      WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId AND d.id = :deliveryId`,
     { organizationId, endpointId, deliveryId },
     transaction,
   );
@@ -187,7 +186,7 @@ export const lockForResend = async (
     `SELECT d.status, e.event_type, e.body IS NOT NULL AS has_body,
             e.occurred_at < ${SINCE} AS too_old
        FROM webhook_deliveries d JOIN webhook_events e ON ${EVENT_OF_DELIVERY}
-      WHERE ${OF_ENDPOINT} AND d.id = :deliveryId
+      WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId AND d.id = :deliveryId
         FOR UPDATE OF d`,
     { organizationId, endpointId, deliveryId, days },
     transaction,
@@ -200,7 +199,7 @@ const START_OVER = `UPDATE webhook_deliveries d
     SET status = 'pending', attempt_count = 0, next_attempt_at = now(), finished_at = NULL,
         lease_until = NULL, lease_token = NULL, resent = true
    FROM webhook_events e
-  WHERE ${EVENT_OF_DELIVERY} AND ${OF_ENDPOINT}`;
+  WHERE ${EVENT_OF_DELIVERY} AND d.organization_id = :organizationId AND d.endpoint_id = :endpointId`;
 
 /** Only for a delivery that lockForResend showed to be over. */
 export const startDeliveryOver = async (
