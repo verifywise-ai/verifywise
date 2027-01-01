@@ -1049,6 +1049,7 @@ def _calls(caller):
         "a server tool call": {"provider_specific_fields": {"server_tool_calls": [{**_call("{}"), "caller": caller}]}},
         "tool_use": [{"type": "tool_use", "id": "t", "name": "f", "input": {}, "caller": caller}],
         "server_tool_use": [{"type": "server_tool_use", "id": "t", "name": "f", "input": {}, "caller": caller}],
+        "web_fetch_tool_result": [{"type": "web_fetch_tool_result", "tool_use_id": "t", "content": {}, "caller": caller}],
     }
 
 

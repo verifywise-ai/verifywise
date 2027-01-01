@@ -15,8 +15,9 @@ Checked with the rules for answers (scope "output" or "both"):
 - code the provider ran and what its tools returned, and the model's web searches
 - any other field or block: a block, or a field of a tool call, is masked like
   text; a field of the message is removed, and one beside it in a chat completion
-- those beside the messages are all removed once a message changed, because they can
-  quote it
+  or beside the blocks of an answer in Anthropic's format
+- those beside the messages or blocks are all removed once one changed, because they
+  can quote it
 - the logprobs of a changed message spell it out, so they are removed
 
 Not checked: images, the sound itself, files, and the pages a web search found,
@@ -52,6 +53,7 @@ from services.guardrail_service import ScanResult, block_reason
 from services.proxy_service import log_detections, rules_for, scan_with
 from services.text_positions import MAX_ESCAPED, Reading, field_name, unescape, visible
 from utils.error_text import error_for_log
+from utils.messages_format import MESSAGE_LABELS, message_labels
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +94,11 @@ _NO_TEXT_FIELDS = frozenset({
 _BLOCK_FIELDS = frozenset({
     "code_interpreter_results", "tool_results", "compaction_blocks", "web_search_results",
 })
-_TOOL_USE_BLOCKS = frozenset({"tool_use", "server_tool_use", "mcp_tool_use"})
+_CALLED_BLOCKS = frozenset({"tool_use", "server_tool_use", "mcp_tool_use", "web_fetch_tool_result"})
+# Fields beside the blocks of a message that the provider fills in, ids included.
+_PROVIDER_FIELDS = frozenset({
+    "container", "context_management", "diagnostics", "input_transformations", "stop_details",
+})
 # Pages of the web with encrypted content, and images.
 _UNCHECKED_BLOCKS = frozenset({"web_search_tool_result", "image", "image_url"})
 # Labels of a block or a tool call itself, beside every key that ends with _id.
@@ -125,6 +131,17 @@ class AnswerBlocked(HTTPException):
         super().__init__(
             status_code=400, detail=f"Response blocked by guardrail: {reason or 'policy violation'}",
         )
+
+
+async def off_the_loop(work: Callable, *args: Any) -> Any:
+    """work(*args) in a thread, for what reads a whole answer. An error refuses it."""
+    try:
+        return await asyncio.to_thread(work, *args)
+    except Exception as e:
+        failed = type(e).__name__
+    # Outside the except: the error can quote the answer.
+    logger.error(f"A streamed answer could not be read: {failed}")
+    raise AnswerBlocked(NOT_CHECKED)
 
 
 async def _replaced(container: Any, change: Callable[[Any, Any], Awaitable[Any]], name: Any = None) -> Any:
@@ -448,6 +465,28 @@ class AnswerScanner:
             raise TypeError("blocks that are no list")
         return await self._all_reasoning(await _replaced(blocks, self._block), _reasoning_in_blocks)
 
+    @_refuses_unchecked
+    async def message(self, message: dict) -> dict:
+        """A whole answer in Anthropic's Messages format. Like a chat completion,
+        it keeps only its labels once a block changed."""
+        if not isinstance(message, dict):
+            raise TypeError("a message that is no dict")
+
+        async def field(key: Any, value: Any) -> Any:
+            if key == "content":
+                return value if value is None else await self.message_blocks(value)
+            if key in MESSAGE_LABELS:
+                return value
+            by_provider = key in _PROVIDER_FIELDS
+            checked = await (self._provider_field(key, value) if by_provider else self._values(value, field_name(key)))
+            return value if checked is value else _REMOVED
+
+        checked = await _replaced(message, field)
+        if checked.get("content") is not message.get("content"):
+            return {**message_labels(message), "content": checked["content"]}
+        # The format has it in every answer
+        return {**checked, "stop_sequence": None} if "stop_sequence" in message.keys() - checked.keys() else checked
+
     # ─── One text ────────────────────────────────────────────────────────────
 
     async def _scan(self, text: str, names: tuple[str, ...] = ()) -> ScanResult:
@@ -577,7 +616,7 @@ class AnswerScanner:
                 return value
             if key in ("name", "server_name") and "input" in block and isinstance(value, str):
                 return value  # of the tool that is called
-            if key == "caller" and _type_of(block) in _TOOL_USE_BLOCKS:
+            if key == "caller" and _type_of(block) in _CALLED_BLOCKS:
                 return await self._caller(value)
             return await self._part(key, value, block)
 
@@ -607,6 +646,14 @@ class AnswerScanner:
         if key in _NO_TEXT_FIELDS:
             return value
         return value if await self._values(value, field_name(key)) is value else _REMOVED
+
+    async def _provider_field(self, key: Any, value: Any) -> Any:
+        """A field the provider fills in: its types and ids are left alone."""
+        if _is_label(key, value):
+            return value
+        if isinstance(value, (dict, list)):
+            return await _replaced(value, self._provider_field, key)
+        return await self._values(value, field_name(key))
 
     async def _audio(self, audio: Any) -> Any:
         """The sound says what the transcript says, and cannot be masked."""

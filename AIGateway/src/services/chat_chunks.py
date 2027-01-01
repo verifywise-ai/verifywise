@@ -6,15 +6,11 @@ rewrite_chat_stream() writes a stream for messages that were changed.
 merge_tool_call_deltas() joins the tool calls, also for the log of a live stream.
 """
 
-import asyncio
 import json
-import logging
 from itertools import chain
 from typing import Any, Callable, Iterable, Optional
 
-from services.answer_scan import CHOICE_LABELS, COMPLETION_LABELS, NOT_CHECKED, AnswerBlocked, AnswerScanner
-
-logger = logging.getLogger(__name__)
+from services.answer_scan import CHOICE_LABELS, COMPLETION_LABELS, AnswerScanner, off_the_loop
 
 _DONE = "data: [DONE]"
 
@@ -40,23 +36,12 @@ async def checked_chat_stream(chunks: list[str], scanner: AnswerScanner) -> tupl
     """The chunks that may be sent, and the message of each choice in them. The
     very list it was given when nothing changed. Raises AnswerBlocked, also when
     the chunks do not add up to an answer."""
-    answer = await _off_the_loop(chat_answer, chunks)
+    answer = await off_the_loop(chat_answer, chunks)
     checked = await scanner.chat_completion(answer)
     messages = {choice["index"]: choice["message"] for choice in checked["choices"]}
     if checked is not answer:
-        chunks = await _off_the_loop(rewrite_chat_stream, chunks, messages)
+        chunks = await off_the_loop(rewrite_chat_stream, chunks, messages)
     return chunks, messages
-
-
-async def _off_the_loop(work: Callable, *args: Any) -> Any:
-    """work(*args) in a thread, as it reads every chunk. An error refuses the answer."""
-    try:
-        return await asyncio.to_thread(work, *args)
-    except Exception as e:
-        failed = type(e).__name__
-    # Outside the except: the error can quote the answer.
-    logger.error(f"Chunks of a streamed answer could not be read: {failed}")
-    raise AnswerBlocked(NOT_CHECKED)
 
 
 def chat_answer(chunks: list[str]) -> dict:
