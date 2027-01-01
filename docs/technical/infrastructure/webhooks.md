@@ -230,7 +230,7 @@ Who gets an event is decided at fan-out. So before the status changes, the event
 
 - If handing out fails, the endpoint is not turned on and the request answers 500. It can be tried again. Pausing goes ahead even then, as an Admin must always be able to stop an endpoint, and so does a change of event types. The error is logged.
 - Nothing is locked between the two steps. An event that a worker is handing out at that moment, or whose own transaction began before the change and ends after it, can go by the new status or event types.
-- Pausing keeps the deliveries that wait, and turning the endpoint on sends them. It also clears `failing_since`, so the 5 days start with the next failure.
+- Pausing keeps the deliveries that wait. Turning the endpoint on makes them all due at once, also those planned for a later attempt (`makeWaitingDeliveriesDue`, in the transaction of the change). Their attempts stay counted, and a request in flight is left alone. Turning it on also clears `failing_since`, so the 5 days start with the next failure.
 - Changing the status of an endpoint that was turned off (`disabled`) cancels deliveries that still wait, and clears `failing_since`, `last_attempt_at` and `last_error_reason`.
 
 ### Tests

@@ -352,6 +352,24 @@ export const cancelIdleDeliveries = async (
 };
 
 /**
+ * Makes what waits for a later attempt due now, for an endpoint the caller has
+ * locked. Attempts stay counted, what is due already keeps its turn, and a
+ * delivery with a request in flight is left alone.
+ */
+export const makeWaitingDeliveriesDue = async (
+  organizationId: number,
+  endpointId: number,
+  transaction: Transaction,
+): Promise<void> => {
+  await sequelize.query(
+    `UPDATE webhook_deliveries d SET next_attempt_at = now()
+      WHERE d.organization_id = :organizationId AND d.endpoint_id = :endpointId
+        AND ${WAITING} AND d.next_attempt_at > now()`,
+    { replacements: { organizationId, endpointId }, transaction },
+  );
+};
+
+/**
  * Turns off an endpoint that the caller has locked and found on, and cancels
  * what waits for it. A request in flight still gets to save its result.
  */

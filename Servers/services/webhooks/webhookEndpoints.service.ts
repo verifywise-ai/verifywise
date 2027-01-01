@@ -9,7 +9,11 @@ import { describeError } from "../../utils/describeError.utils";
 import { encrypt } from "../../utils/encryption.utils";
 import logger from "../../utils/logger/fileLogger";
 import { withDeadlockRetry, withOrganizationScope } from "../../utils/rlsScope.utils";
-import { cancelIdleDeliveries, fanOutWebhookEvents } from "../../utils/webhookDelivery.utils";
+import {
+  cancelIdleDeliveries,
+  fanOutWebhookEvents,
+  makeWaitingDeliveriesDue,
+} from "../../utils/webhookDelivery.utils";
 import {
   clearPreviousWebhookSecret,
   deleteWebhookEndpoint,
@@ -303,6 +307,9 @@ export const updateEndpoint = async (
       );
       // Left by a worker that crashed. Nobody asked for these to be sent this late.
       if (turnedBackOn) await cancelIdleDeliveries(organizationId, endpointId, transaction);
+      if (before.status === "paused" && proposed.status === "enabled") {
+        await makeWaitingDeliveriesDue(organizationId, endpointId, transaction);
+      }
       return { before, after, changes };
     },
   );
