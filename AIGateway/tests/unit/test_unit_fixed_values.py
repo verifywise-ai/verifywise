@@ -77,11 +77,20 @@ def _message(**fields):
             "stop_sequence": None, "usage": {}, **fields}
 
 
+async def _is_same(check, answer):
+    """A refused answer does not go out either, as one with a match in a compaction block."""
+    try:
+        sent = await check
+    except answer_scan.AnswerBlocked:
+        return False
+    return (sent[0] if isinstance(sent, tuple) else sent) is answer
+
+
 async def _message_goes_out(scanner, *blocks, **beside):
     """Whether an answer on /v1/messages is sent as it came: plain, and streamed with
     the fields beside the blocks in the first event or in the last."""
     message = _message(content=list(blocks), **beside)
-    sent = [await scanner.message(message) is message]
+    sent = [await _is_same(scanner.message(message), message)]
     for first, last in ((beside, {}), ({}, beside)):
         stream = StreamedAnswer(whole=True)
         stream.feed(event_bytes({"type": "message_start", "message": _message(**first)}))
@@ -90,10 +99,7 @@ async def _message_goes_out(scanner, *blocks, **beside):
             stream.feed(event_bytes({"type": "content_block_stop", "index": index}))
         stream.feed(event_bytes({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {}, **last}))
         stream.feed(event_bytes({"type": "message_stop"}))
-        try:
-            sent.append((await checked_stream(stream, scanner))[0] is stream.received)
-        except answer_scan.AnswerBlocked:
-            sent.append(False)
+        sent.append(await _is_same(checked_stream(stream, scanner), stream.received))
     return sent
 
 
@@ -103,10 +109,10 @@ async def _chat_goes_out(scanner, **fields):
     sent = []
     for message in (fields, {"provider_specific_fields": fields}):
         answer = {"choices": [{"index": 0, "message": {"content": "ok", **message}}]}
-        sent.append(await scanner.chat_completion(answer) is answer)
+        sent.append(await _is_same(scanner.chat_completion(answer), answer))
         chunk = f"data: {json.dumps({'id': 'c', 'choices': [{'index': 0, 'delta': message}]})}\n\n"
         chunks = [chunk, *([] if "compaction_start" in fields else [chunk]), DONE]
-        sent.append((await checked_chat_stream(chunks, scanner))[0] is chunks)
+        sent.append(await _is_same(checked_chat_stream(chunks, scanner), chunks))
     return sent
 
 
