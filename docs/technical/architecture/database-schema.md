@@ -845,7 +845,7 @@ UNIQUE `webhook_events_source_key (organization_id, source_tx, event_type, recor
 | `created_at` | TIMESTAMPTZ | default `now()` |
 | `finished_at` | TIMESTAMPTZ NULL | |
 
-UNIQUE `(event_id, endpoint_id)`. Indexes: `idx_webhook_deliveries_org (organization_id)`, `idx_webhook_deliveries_org_due (organization_id, next_attempt_at) WHERE status = 'pending'` and `idx_webhook_deliveries_endpoint_created (endpoint_id, created_at DESC)`.
+UNIQUE `(event_id, endpoint_id)`. Indexes: `idx_webhook_deliveries_org (organization_id)`, `idx_webhook_deliveries_org_due (organization_id, next_attempt_at) WHERE status = 'pending'`, `idx_webhook_deliveries_endpoint_due (endpoint_id, next_attempt_at) WHERE status = 'pending'` and `idx_webhook_deliveries_endpoint_created (endpoint_id, created_at DESC)`.
 
 ### webhook_attempts
 

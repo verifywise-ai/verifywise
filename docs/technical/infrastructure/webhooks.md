@@ -226,7 +226,7 @@ The secret is in the answers to `POST /` and `POST /:id/secret` and nowhere else
 
 ### Turning an endpoint on or pausing it
 
-Who gets an event is decided at fan-out. So before the status changes, the events stored so far are handed out under the old status: **hand out, then turn on**. An endpoint then does not get the events of the time it was off. The same happens before an endpoint that is on gets other event types, so these apply to new events only.
+Who gets an event is decided at fan-out. So before the status changes, the events stored so far are handed out under the old status: **hand out, then turn on**. An endpoint then does not get the events of the time it was off. The same happens before an endpoint that is on gets other event types, so these apply to new events only. If that made deliveries, the worker is nudged once the change is saved, as it is when an endpoint is turned on.
 
 - If handing out fails, the endpoint is not turned on and the request answers 500. It can be tried again. Pausing goes ahead even then, as an Admin must always be able to stop an endpoint, and so does a change of event types. The error is logged.
 - Nothing is locked between the two steps. An event that a worker is handing out at that moment, or whose own transaction began before the change and ends after it, can go by the new status or event types.

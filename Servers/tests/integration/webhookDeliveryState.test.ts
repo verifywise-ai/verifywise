@@ -54,7 +54,8 @@ afterEach(async () => {
 const inOrg = <T>(organizationId: number, work: () => Promise<T>): Promise<T> =>
   asyncLocalStorage.run({ organizationId } as any, work);
 
-const fanOut = (org = orgA) => inOrg(org, () => fanOutWebhookEvents(org));
+/** The number of events handled. */
+const fanOut = async (org = orgA) => (await inOrg(org, () => fanOutWebhookEvents(org))).events;
 const claim = (org = orgA) => inOrg(org, () => claimWebhookDelivery(org));
 const finish = (claimed: ClaimedDelivery, result: SendResult, org = orgA) =>
   inOrg(org, () => finishWebhookDelivery(org, claimed, result));

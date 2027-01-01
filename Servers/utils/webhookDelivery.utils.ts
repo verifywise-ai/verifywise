@@ -94,7 +94,17 @@ const DELIVERIES = `webhook_deliveries d
 /** What every ending has in common, as SET entries. */
 const ENDED = `finished_at = now(), next_attempt_at = NULL, lease_until = NULL, lease_token = NULL`;
 
-const fanOutBatch = async (organizationId: number, transaction: Transaction): Promise<number> => {
+interface FanOutCounts {
+  /** Handled, including those that no endpoint wants. */
+  events: number;
+  /** Created. */
+  deliveries: number;
+}
+
+const fanOutBatch = async (
+  organizationId: number,
+  transaction: Transaction,
+): Promise<FanOutCounts> => {
   const events = await sequelize.query<StoredWebhookEvent>(
     `SELECT id, event_type, record_type, record_id, changed_fields, actor_type, actor_id,
             subject_type, subject_id, occurred_at
@@ -105,11 +115,11 @@ const fanOutBatch = async (organizationId: number, transaction: Transaction): Pr
         FOR UPDATE SKIP LOCKED`,
     { replacements: { organizationId }, type: QueryTypes.SELECT, transaction },
   );
-  if (events.length === 0) return 0;
+  if (events.length === 0) return { events: 0, deliveries: 0 };
 
   // The lock waits for an endpoint that is being turned off. Its waiting
   // deliveries are cancelled there, and one created now would be left behind.
-  await sequelize.query(
+  const deliveries = await sequelize.query(
     `INSERT INTO webhook_deliveries (organization_id, event_id, endpoint_id, next_attempt_at)
      SELECT e.organization_id, e.id, p.id, now()
        FROM webhook_events e
@@ -117,8 +127,13 @@ const fanOutBatch = async (organizationId: number, transaction: Transaction): Pr
          ON p.organization_id = e.organization_id AND p.status = 'enabled'
         AND e.event_type = ANY (p.event_types) AND p.created_at <= e.occurred_at
       WHERE e.organization_id = :organizationId AND e.id IN (:eventIds)
-        FOR SHARE OF p`,
-    { replacements: { organizationId, eventIds: events.map(({ id }) => id) }, transaction },
+        FOR SHARE OF p
+     RETURNING id`,
+    {
+      replacements: { organizationId, eventIds: events.map(({ id }) => id) },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
   );
   await sequelize.query(
     `UPDATE webhook_events e SET body = b.body, fanned_out_at = now()
@@ -134,22 +149,22 @@ const fanOutBatch = async (organizationId: number, transaction: Transaction): Pr
       transaction,
     },
   );
-  return events.length;
+  return { events: events.length, deliveries: deliveries.length };
 };
 
 /**
  * Creates the deliveries of the stored events, one per endpoint that wants
- * the event, and writes the request bodies. Returns the number of events
- * handled, including those that no endpoint wants.
+ * the event, and writes the request bodies.
  */
-export const fanOutWebhookEvents = async (organizationId: number): Promise<number> => {
-  let handled = 0;
+export const fanOutWebhookEvents = async (organizationId: number): Promise<FanOutCounts> => {
+  const total: FanOutCounts = { events: 0, deliveries: 0 };
   for (;;) {
     const batch = await withOrganizationScope(organizationId, (transaction) =>
       fanOutBatch(organizationId, transaction),
     );
-    handled += batch;
-    if (batch < FAN_OUT_BATCH) return handled;
+    total.events += batch.events;
+    total.deliveries += batch.deliveries;
+    if (batch.events < FAN_OUT_BATCH) return total;
   }
 };
 
@@ -207,7 +222,7 @@ const pickEndpoint = async (
 
 /**
  * The id of the oldest due delivery of an endpoint that meets `condition`.
- * Ordered by the due time alone, which idx_webhook_deliveries_org_due holds:
+ * Ordered by the due time alone, which idx_webhook_deliveries_endpoint_due holds:
  * with anything else in the order, each claim would sort all that is due, and a
  * resend can make tens of thousands due at the same time.
  */

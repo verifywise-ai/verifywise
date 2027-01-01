@@ -228,13 +228,15 @@ const changesBetween = (
  * out at that moment are skipped. Those can still go by the new settings. So can an
  * event whose own transaction began while the endpoint was off and ends after it
  * was turned on: it is not stored yet here, and is still sent.
+ *
+ * Returns whether deliveries were made.
  */
 const handOutStoredEvents = async (
   organizationId: number,
   endpointId: number,
   { status, eventTypes }: UpdateWebhookEndpointInput,
-): Promise<void> => {
-  if (!status && !eventTypes) return;
+): Promise<boolean> => {
+  if (!status && !eventTypes) return false;
   const endpoint = found(
     await withOrganizationScope(organizationId, (transaction) =>
       getWebhookEndpoint(organizationId, endpointId, transaction),
@@ -246,14 +248,15 @@ const handOutStoredEvents = async (
     endpoint.status === "enabled" &&
     eventTypes !== undefined &&
     eventTypes.join() !== endpoint.event_types.join();
-  if (!turnsOn && !pauses && !picksOthers) return;
+  if (!turnsOn && !pauses && !picksOthers) return false;
   try {
-    await fanOutWebhookEvents(organizationId);
+    return (await fanOutWebhookEvents(organizationId)).deliveries > 0;
   } catch (error) {
     if (turnsOn) throw error;
     logger.error(
       `Webhook events not fanned out before an edit (organization ${organizationId}): ${describeError(error)}`,
     );
+    return false;
   }
 };
 
@@ -264,7 +267,7 @@ export const updateEndpoint = async (
 ): Promise<WebhookEndpointView> => {
   const { organizationId } = admin;
   const input = parseUpdateInput(body);
-  await handOutStoredEvents(organizationId, endpointId, input);
+  const handedOut = await handOutStoredEvents(organizationId, endpointId, input);
 
   const { before, after, changes } = await withDeadlockRetry(
     organizationId,
@@ -304,7 +307,7 @@ export const updateEndpoint = async (
     },
   );
 
-  if (after.status === "enabled" && before.status !== "enabled") {
+  if (after.status === "enabled" && (before.status !== "enabled" || handedOut)) {
     nudgeWebhookDelivery(organizationId);
   }
   for (const change of changes) {

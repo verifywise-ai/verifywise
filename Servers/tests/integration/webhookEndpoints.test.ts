@@ -662,6 +662,7 @@ describe("the status", () => {
       });
       expect(lines).toEqual([expect.stringContaining("23505")]);
       expect(lines.join()).not.toContain("evt_");
+      expect(nudge).not.toHaveBeenCalled();
     });
 
     it("sending the status it has does not try", async () => {
@@ -696,6 +697,31 @@ describe("the status", () => {
         id,
       }),
     ).toEqual([{ event_id: picked }, { event_id: pickedNow }]);
+  });
+
+  it("new event types nudge the worker, once saved, about deliveries made before them", async () => {
+    const id = await insertEndpoint();
+    await insertEvent("task.created", false);
+    let seen: Promise<string[]> | undefined;
+    nudge.mockImplementation(() => {
+      seen = asyncLocalStorage.exit(async () => (await stored(id)).event_types);
+    });
+    expect((await edit(id, { event_types: ["task.updated"] })).status).toBe(200);
+    expect(nudge.mock.calls).toEqual([[org]]);
+    expect(await seen).toEqual(["task.updated"]);
+  });
+
+  it("new event types do not nudge the worker when no delivery was made", async () => {
+    const id = await insertEndpoint();
+    expect((await edit(id, { event_types: ["task.updated"] })).status).toBe(200);
+    // Handed out, but picked by no endpoint.
+    const unwanted = await insertEvent("task.created", false);
+    expect((await edit(id, { event_types: ["task.deleted"] })).status).toBe(200);
+    expect(
+      (await rows(`SELECT fanned_out_at FROM webhook_events WHERE id = :unwanted`, { unwanted }))[0]
+        .fanned_out_at,
+    ).not.toBeNull();
+    expect(nudge).not.toHaveBeenCalled();
   });
 
   it("hands out stored events only when an endpoint goes on, or one that is on changes", async () => {
