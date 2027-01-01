@@ -101,6 +101,7 @@ export const de: Record<string, string> = {
   "No LLM key was available when this was scored, so the score comes from matching keywords in the answers. With an LLM key on the form, new submissions get a much more accurate score and suggested risks.":
     "Beim Bewerten war kein LLM-Schlüssel verfügbar, daher beruht der Wert auf Stichwörtern in den Antworten. Mit einem LLM-Schlüssel im Formular erhalten neue Einreichungen einen deutlich genaueren Wert und Risikovorschläge.",
   "Keyword score": "Stichwortbewertung",
+  "{weight}% weight": "Gewichtung {weight} %",
   "Weighted average of six risk dimensions, from keywords in the answers. No LLM key was available when this was scored.":
     "Gewichteter Durchschnitt aus sechs Risikodimensionen, ermittelt aus Stichwörtern in den Antworten. Beim Bewerten war kein LLM-Schlüssel verfügbar.",
   "The final score is the higher of the rule minimum and the keyword score.":
@@ -947,6 +948,7 @@ export const fr: Record<string, string> = {
   "No LLM key was available when this was scored, so the score comes from matching keywords in the answers. With an LLM key on the form, new submissions get a much more accurate score and suggested risks.":
     "Aucune clé LLM n'était disponible lors de l'évaluation : le score provient des mots-clés trouvés dans les réponses. Avec une clé LLM sur le formulaire, les nouvelles soumissions obtiennent un score bien plus précis et des suggestions de risques.",
   "Keyword score": "Score par mots-clés",
+  "{weight}% weight": "Poids de {weight} %",
   "Weighted average of six risk dimensions, from keywords in the answers. No LLM key was available when this was scored.":
     "Moyenne pondérée de six dimensions de risque, à partir des mots-clés des réponses. Aucune clé LLM n'était disponible lors de l'évaluation.",
   "The final score is the higher of the rule minimum and the keyword score.":
@@ -1787,6 +1789,7 @@ export const es: Record<string, string> = {
   "No LLM key was available when this was scored, so the score comes from matching keywords in the answers. With an LLM key on the form, new submissions get a much more accurate score and suggested risks.":
     "No había ninguna clave LLM disponible al puntuar, así que la puntuación sale de las palabras clave de las respuestas. Con una clave LLM en el formulario, los nuevos envíos obtienen una puntuación mucho más precisa y riesgos sugeridos.",
   "Keyword score": "Puntuación por palabras clave",
+  "{weight}% weight": "Peso del {weight} %",
   "Weighted average of six risk dimensions, from keywords in the answers. No LLM key was available when this was scored.":
     "Media ponderada de seis dimensiones de riesgo, a partir de las palabras clave de las respuestas. No había ninguna clave LLM disponible al puntuar.",
   "The final score is the higher of the rule minimum and the keyword score.":

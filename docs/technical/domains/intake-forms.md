@@ -53,7 +53,7 @@ A form with no LLM key (stage status `ai_not_configured`) gets the basic keyword
 - It is the real score: it sets `finalScore`, `overallScore`, `tier` and `risk_tier`, so it drives routing, the risk tier column, the override band floor and the email ("40 (Medium, keyword score)").
 - `complete` and `ai_failed` are unchanged. A failed AI run never falls back to the keyword score: it keeps the rule minimum and the "AI scoring failed" note.
 - `recomputeAssessmentForLevel` (approve, level change) and the client `scoreViewFor` apply the same rule: the stored `keyword.overallScore` counts only when the status is `ai_not_configured`.
-- The review modal shows the score with its band, a "Basic keyword score" notice (no LLM key was available when it was scored; with one, new submissions get a more accurate score and suggested risks), the 6 dimension bars (`assessment/DimensionBars.tsx`, shared with the pre-v2 `RiskSection`) and a keyword score row in "How this score is built".
+- The review modal shows the score with its band and the four band ranges (`ScoreBandLegend`, built from `SCORE_BANDS`, the active band in bold), a "Basic keyword score" notice (no LLM key was available when it was scored; with one, new submissions get a more accurate score and suggested risks), the 6 dimension bars with their weights (`assessment/DimensionBars.tsx`, shared with the pre-v2 `RiskSection`, where each bar also lists its stored signals) and a keyword score row in "How this score is built".
 
 ### Prompt safety
 

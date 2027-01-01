@@ -682,7 +682,7 @@ export const intakeFormsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The final score is the higher of the rule minimum and the AI median. The AI can raise the score but never lower it, so an answer written to talk the score down can\'t take it below what the rules require.',
+      text: 'The final score is the higher of the rule minimum and the AI median. The AI can raise the score but never lower it, so an answer written to talk the score down can\'t take it below what the rules require. Under the score, the dialog lists the four score bands with their ranges (Low 0 to 25, Medium 26 to 50, High 51 to 75, Critical 76 to 100) and puts the band of this score in bold.',
     },
     {
       type: 'paragraph',
@@ -712,11 +712,11 @@ export const intakeFormsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'A form with no LLM key gets a basic keyword score. VerifyWise looks for risk keywords in the answers, scores 6 dimensions from 0 to 100 and takes their weighted average. That number takes the AI score\'s place: the final score is the higher of the rule minimum and the keyword score. If no keyword matches at all, there is no keyword score, and the submission is treated as unscored (or scored by its rule minimum). The dialog says the score is a basic keyword score and shows the 6 dimension scores. Connect an LLM key to the form for a much more accurate score and suggested risks.',
+      text: 'A form with no LLM key gets a basic keyword score. VerifyWise looks for risk keywords in the answers, scores 6 dimensions from 0 to 100 and takes their weighted average. That number takes the AI score\'s place: the final score is the higher of the rule minimum and the keyword score. If no keyword matches at all, there is no keyword score, and the submission is treated as unscored (or scored by its rule minimum). The dialog says the score is a basic keyword score and shows the 6 dimension scores, each with its weight. Connect an LLM key to the form for a much more accurate score and suggested risks.',
     },
     {
       type: 'paragraph',
-      text: 'Submissions scored with the earlier keyword method, before AI scoring, keep that score and show the same dimensions:',
+      text: 'Submissions scored with the earlier keyword method, before AI scoring, keep that score and show the same dimensions and weights, plus the signals found in the answers for each:',
     },
     {
       type: 'table',

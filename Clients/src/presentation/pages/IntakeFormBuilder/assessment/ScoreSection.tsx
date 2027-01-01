@@ -6,7 +6,7 @@ import Alert from "../../../components/Alert";
 import { CustomizableButton } from "../../../components/button/customizable-button";
 import type { RiskAssessmentV2 } from "../../../../application/repository/intakeForm.repository";
 import type { ClassificationLevel } from "../../../../application/utils/intakeScoring/scoreMath";
-import DimensionBars from "./DimensionBars";
+import DimensionBars, { ScoreBandLegend } from "./DimensionBars";
 import ScoreExplainer from "./ScoreExplainer";
 import { scoreViewFor } from "./scoreView";
 
@@ -103,6 +103,9 @@ function ScoreSection({
         )}
       </Box>
 
+      {/* Tier thresholds alongside the score */}
+      {view.finalScore !== null && <ScoreBandLegend activeBand={view.band} />}
+
       {/* Range and what set the score */}
       {assessment.status === "complete" && ai && ai.min !== null && ai.max !== null && (
         <Typography sx={muted}>
@@ -182,7 +185,7 @@ function ScoreSection({
         </Box>
       )}
 
-      {keyword && <DimensionBars dimensions={keyword.dimensions} />}
+      {keyword && <DimensionBars dimensions={keyword.dimensions} showLegend={false} />}
 
       <ScoreExplainer
         assessment={assessment}

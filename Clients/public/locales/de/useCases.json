@@ -87,6 +87,7 @@
   "Basic keyword score": "Einfache Stichwortbewertung",
   "No LLM key was available when this was scored, so the score comes from matching keywords in the answers. With an LLM key on the form, new submissions get a much more accurate score and suggested risks.": "Beim Bewerten war kein LLM-Schlüssel verfügbar, daher beruht der Wert auf Stichwörtern in den Antworten. Mit einem LLM-Schlüssel im Formular erhalten neue Einreichungen einen deutlich genaueren Wert und Risikovorschläge.",
   "Keyword score": "Stichwortbewertung",
+  "{weight}% weight": "Gewichtung {weight} %",
   "Weighted average of six risk dimensions, from keywords in the answers. No LLM key was available when this was scored.": "Gewichteter Durchschnitt aus sechs Risikodimensionen, ermittelt aus Stichwörtern in den Antworten. Beim Bewerten war kein LLM-Schlüssel verfügbar.",
   "The final score is the higher of the rule minimum and the keyword score.": "Der endgültige Wert ist der höhere von Regelminimum und Stichwortbewertung.",
   "Reasons": "Gründe",

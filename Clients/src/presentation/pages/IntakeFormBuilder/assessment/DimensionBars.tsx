@@ -1,12 +1,20 @@
 import { Box, LinearProgress, Typography, useTheme } from "@mui/material";
+import { useTranslation } from "../../../../application/hooks/useTranslation";
+import { fill } from "../../../../i18n/fill";
 import { radiusPx, riskMark } from "../../../themes/palette";
-import { bandFor, type ScoreBand } from "../../../../application/utils/intakeScoring/scoreMath";
+import {
+  bandFor,
+  SCORE_BANDS,
+  type ScoreBand,
+} from "../../../../application/utils/intakeScoring/scoreMath";
 
 export interface DimensionBar {
   key?: string;
   label?: string;
   name?: string;
+  weight?: number;
   score: number;
+  signals?: string[];
 }
 
 /** A dimension score's colour: the colour of the band its score falls in. */
@@ -18,20 +26,63 @@ const BAND_COLORS: Record<ScoreBand, string> = {
   Critical: riskMark.critical,
 };
 
-const LEGEND: Array<{ band: ScoreBand; label: string }> = [
-  { band: "Low", label: "Low (0-25)" },
-  { band: "Medium", label: "Medium (26-50)" },
-  { band: "High", label: "High (51-75)" },
-  { band: "Critical", label: "Critical (76-100)" },
-];
-
 export function dimensionBarColor(score: number): string {
   return BAND_COLORS[bandFor(score)];
 }
 
-/** One bar per risk dimension (0-100), coloured by band, with a band legend. */
-function DimensionBars({ dimensions }: { dimensions: DimensionBar[] }) {
+/** Tier threshold legend derived from SCORE_BANDS, optionally highlighting the active band. */
+export function ScoreBandLegend({ activeBand }: { activeBand?: ScoreBand | null }) {
   const theme = useTheme();
+  const { t } = useTranslation();
+  return (
+    <Box
+      data-testid="intake-tier-thresholds"
+      sx={{ display: "flex", gap: "12px", mt: "4px", flexWrap: "wrap" }}
+    >
+      {SCORE_BANDS.map((item) => {
+        const isActive = activeBand === item.band;
+        return (
+          <Box
+            key={item.band}
+            data-active={isActive ? "true" : undefined}
+            sx={{ display: "flex", alignItems: "center", gap: "4px" }}
+          >
+            <Box
+              sx={{
+                width: "8px",
+                height: "8px",
+                borderRadius: radiusPx.pill,
+                backgroundColor: BAND_COLORS[item.band],
+              }}
+            />
+            <Typography
+              sx={{
+                fontSize: "13px",
+                fontWeight: isActive ? 600 : 400,
+                color: isActive ? theme.palette.text.primary : theme.palette.text.secondary,
+              }}
+            >
+              {t(`${item.band} (${item.min}-${item.max})`)}
+            </Typography>
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
+
+/** One bar per risk dimension (0-100), coloured by band, with optional weight, signals, and band legend. */
+function DimensionBars({
+  dimensions,
+  showLegend = true,
+  activeBand,
+}: {
+  dimensions: DimensionBar[];
+  showLegend?: boolean;
+  activeBand?: ScoreBand | null;
+}) {
+  const theme = useTheme();
+  const { t } = useTranslation();
   if (dimensions.length === 0) return null;
 
   return (
@@ -42,6 +93,8 @@ function DimensionBars({ dimensions }: { dimensions: DimensionBar[] }) {
       {dimensions.map((dim, idx) => {
         const barColor = dimensionBarColor(dim.score);
         const dimLabel = dim.label || dim.name || dim.key || `Dimension ${idx + 1}`;
+        const weightPct =
+          typeof dim.weight === "number" && dim.weight > 0 ? Math.round(dim.weight * 100) : null;
         return (
           <Box key={`${dimLabel}-${idx}`}>
             <Box
@@ -52,9 +105,16 @@ function DimensionBars({ dimensions }: { dimensions: DimensionBar[] }) {
                 mb: "4px",
               }}
             >
-              <Typography sx={{ fontSize: "13px", color: theme.palette.text.tertiary }}>
-                {dimLabel}
-              </Typography>
+              <Box sx={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap" }}>
+                <Typography sx={{ fontSize: "13px", color: theme.palette.text.tertiary }}>
+                  {dimLabel}
+                </Typography>
+                {weightPct !== null && (
+                  <Typography sx={{ fontSize: "13px", color: theme.palette.text.secondary }}>
+                    {fill(t("{weight}% weight"), { weight: weightPct })}
+                  </Typography>
+                )}
+              </Box>
               <Typography sx={{ fontSize: "13px", fontWeight: 600, color: barColor }}>
                 {dim.score}/100
               </Typography>
@@ -73,27 +133,23 @@ function DimensionBars({ dimensions }: { dimensions: DimensionBar[] }) {
                 },
               }}
             />
+            {dim.signals && dim.signals.length > 0 && (
+              <Box sx={{ display: "flex", flexDirection: "column", gap: "4px", mt: "4px" }}>
+                {dim.signals.map((signal, signalIdx) => (
+                  <Typography
+                    key={`${signal}-${signalIdx}`}
+                    sx={{ fontSize: "13px", color: theme.palette.text.secondary }}
+                  >
+                    {signal}
+                  </Typography>
+                ))}
+              </Box>
+            )}
           </Box>
         );
       })}
 
-      <Box sx={{ display: "flex", gap: "12px", mt: "4px", flexWrap: "wrap" }}>
-        {LEGEND.map((item) => (
-          <Box key={item.band} sx={{ display: "flex", alignItems: "center", gap: "4px" }}>
-            <Box
-              sx={{
-                width: "8px",
-                height: "8px",
-                borderRadius: radiusPx.pill,
-                backgroundColor: BAND_COLORS[item.band],
-              }}
-            />
-            <Typography sx={{ fontSize: "13px", color: theme.palette.text.secondary }}>
-              {item.label}
-            </Typography>
-          </Box>
-        ))}
-      </Box>
+      {showLegend && <ScoreBandLegend activeBand={activeBand} />}
     </Box>
   );
 }
