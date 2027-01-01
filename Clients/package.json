@@ -179,7 +179,7 @@
     "nanoid@3": "^3.3.17",
     "nanoid@5": "^5.1.16",
     "katex": "$katex",
-    "minimatch": "^11.0.10",
+    "minimatch": "^11.0.33",
     "css-what": "^8.1.0",
     "css-select": "^7.0.0",
     "domutils": "^4.1.0",
