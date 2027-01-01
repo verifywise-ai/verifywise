@@ -20,7 +20,7 @@ from config import settings
 from database.db import get_db
 from services import lookup_cache
 from services.cost_service import _safe_cost
-from services.guardrail_service import replacement_for, scan_text_async
+from services.guardrail_service import ScanResult, replacement_for, run_on_scan_thread, scan_numbers, scan_text_async
 from services.spend_quota import (
     OrgSpendQuotaExceeded,
     active_quota_tiers,
@@ -504,6 +504,17 @@ async def log_spend(**spend):
             logger.warning(f"Spend row refused ({error_name(e)}), {instead}")
 
 
+# Names only the gateway writes on a spend row. A tag with one of these names
+# is dropped, so neither an app nor a key can make a paid call look like a
+# cache hit, claim another key or end user, or point at another call's original
+# prompt.
+GATEWAY_FIELDS = frozenset({
+    "virtual_key_id", "end_user", "cache_hit", "original_cost_usd",
+    "timed_out", "cost_estimated", "client_aborted", "raw_prompt_ref",
+    "response_blocked",
+})
+
+
 def _as_it_is(spend: dict) -> dict:
     return spend
 
@@ -511,8 +522,6 @@ def _as_it_is(spend: dict) -> dict:
 def _without_content(spend: dict) -> dict:
     """The row without what the caller and the provider wrote: of the metadata
     only the gateway's own fields stay."""
-    from routers.proxy import GATEWAY_FIELDS  # that module imports this one
-
     metadata = {key: value for key, value in (spend.get("metadata") or {}).items() if key in GATEWAY_FIELDS}
     return {**spend, "metadata": metadata, "request_messages": None, "response_text": None}
 
@@ -576,9 +585,11 @@ async def _log_guardrail_detection(
     entity_type: str,
     execution_time_ms: int,
     prompt_kept: bool = False,
+    direction: str = "input",
 ):
     """Log a single guardrail detection. prompt_kept: of an organization with the
-    restricted store on, whose matched_text is a placeholder."""
+    restricted store on, whose matched_text is a placeholder. direction: "input"
+    (found in a prompt) or "output" (in an answer, which no log line may quote)."""
     try:
         async with get_db() as db:
             await db.execute(
@@ -586,11 +597,11 @@ async def _log_guardrail_detection(
                     INSERT INTO ai_gateway_guardrail_logs
                         (organization_id, guardrail_id, endpoint_id,
                          guardrail_type, action_taken, matched_text,
-                         entity_type, execution_time_ms)
+                         entity_type, execution_time_ms, direction)
                     VALUES
                         (:org_id, :guardrail_id, :endpoint_id,
                          :guardrail_type, :action_taken, :matched_text,
-                         :entity_type, :exec_time)
+                         :entity_type, :exec_time, :direction)
                 """),
                 {
                     "org_id": organization_id,
@@ -601,11 +612,13 @@ async def _log_guardrail_detection(
                     "matched_text": matched_text,
                     "entity_type": entity_type,
                     "exec_time": execution_time_ms,
+                    "direction": direction,
                 },
             )
             await db.commit()
     except Exception as e:
-        about = error_for_log(e, prompt_kept, organization_id=organization_id, endpoint_id=endpoint_id)
+        hidden = prompt_kept or direction == "output"
+        about = error_for_log(e, hidden, organization_id=organization_id, endpoint_id=endpoint_id)
         logger.error(f"Failed to log guardrail detection: {about}")
 
 
@@ -625,6 +638,82 @@ def _action_taken(action: str, message_blocked: bool) -> str:
     return _ACTION_TAKEN.get(action, action or "allowed")
 
 
+def rules_for(rules: list[dict], direction: str) -> list[dict]:
+    """The rules that check this side of a call: "input" (prompts) or "output"
+    (answers). A rule without a scope checks prompts."""
+    if direction not in ("input", "output"):
+        raise ValueError(f"unknown direction: {direction}")
+    return [r for r in rules if (r.get("scope") or "input") in (direction, "both")]
+
+
+def _as_scanned(rules: list[dict]) -> list[dict]:
+    return [
+        {"guardrail_type": r["guardrail_type"], "config": r["config"],
+         "action": r["action"], "is_active": True, "id": r["id"], "name": r["name"]}
+        for r in rules
+    ]
+
+
+async def scan_answer_numbers(numbers: list[tuple[str, tuple[str, ...]]], rules: list[dict], settings: dict) -> ScanResult:
+    """scan_numbers for an answer, on the scan thread. rules: as for scan_with."""
+    return await run_on_scan_thread(scan_numbers, numbers, _as_scanned(rules), settings, hide_text=True)
+
+
+async def scan_with(
+    text: str, rules: list[dict], settings: dict, direction: str = "input", **options,
+) -> ScanResult:
+    """Scan one text with the given rules, all of them: choose them with
+    rules_for first. options go to scan_text_async."""
+    guardrail_rules = _as_scanned(rules)
+    if direction == "output":
+        options["hide_text"] = True  # no log line may quote an answer
+    return await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=settings, **options)
+
+
+async def scan_and_log(
+    organization_id: int,
+    endpoint_id: int,
+    text: str,
+    rules: list[dict],
+    settings: dict,
+    direction: str = "input",
+    **options,
+) -> ScanResult:
+    """scan_with, and log each detection with its direction. A block is in the
+    result, not raised."""
+    result = await scan_with(text, rules, settings, direction, **options)
+    await log_detections(organization_id, endpoint_id, result, settings, direction)
+    return result
+
+
+async def log_detections(
+    organization_id: int, endpoint_id: int, result: ScanResult, settings: dict, direction: str,
+) -> None:
+    """Store each detection of a scan in the guardrail log."""
+    prompt_kept = prompts_kept(settings)
+
+    def logged_match(detection) -> str:
+        """The match, or what the redacted log shows in its place. An error's text
+        is the gateway's own."""
+        if prompt_kept and not getattr(detection, "error", False):
+            return replacement_for(detection.guardrail_type, detection.entity_type, settings)
+        return getattr(detection, "matched_text", "")
+
+    for detection in (result.detections or []):
+        await _log_guardrail_detection(
+            organization_id=organization_id,
+            guardrail_id=getattr(detection, "guardrail_id", None),
+            endpoint_id=endpoint_id,
+            guardrail_type=getattr(detection, "guardrail_type", ""),
+            action_taken=_action_taken(getattr(detection, "action", ""), result.blocked),
+            matched_text=logged_match(detection),
+            entity_type=getattr(detection, "entity_type", ""),
+            execution_time_ms=result.execution_time_ms or 0,
+            prompt_kept=prompt_kept,
+            direction=direction,
+        )
+
+
 async def run_guardrails(
     organization_id: int,
     messages: list[dict],
@@ -633,8 +722,9 @@ async def run_guardrails(
     within: Optional[list[list[tuple[int, int]]]] = None,
 ) -> list[dict]:
     """
-    Scan every message but the assistant's through guardrails. Returns
-    possibly-masked messages. Raises HTTPException(400) if any message is blocked.
+    Scan every message but the assistant's through the guardrail rules that check
+    prompts (scope "input" or "both"). Returns possibly-masked messages. Raises
+    HTTPException(400) if any message is blocked.
 
     System and developer messages are scanned because the caller writes them and
     often fills them with customer data. Tool results (role "tool", or "function" from the deprecated functions API)
@@ -650,40 +740,13 @@ async def run_guardrails(
     values filled into a trusted text: only what they cause counts.
     """
     rules, guardrail_settings = config if config is not None else await get_guardrail_config(organization_id)
+    rules = rules_for(rules, "input")
     if not rules:
         return messages
 
-    guardrail_rules = [
-        {"guardrail_type": r["guardrail_type"], "config": r["config"],
-         "action": r["action"], "is_active": True, "id": r["id"], "name": r["name"]}
-        for r in rules
-    ]
-
-    prompt_kept = prompts_kept(guardrail_settings)
-
-    def logged_match(detection) -> str:
-        """The match, or what the redacted log shows in its place. An error's text
-        is the gateway's own."""
-        if prompt_kept and not getattr(detection, "error", False):
-            return replacement_for(detection.guardrail_type, detection.entity_type, guardrail_settings)
-        return getattr(detection, "matched_text", "")
-
     async def scan(text: str, **options) -> str:
         """Scan one text; log detections, raise on block, return the text to send."""
-        result = await scan_text_async(text=text, guardrail_rules=guardrail_rules, settings=guardrail_settings, **options)
-
-        for detection in (result.detections or []):
-            await _log_guardrail_detection(
-                organization_id=organization_id,
-                guardrail_id=getattr(detection, "guardrail_id", None),
-                endpoint_id=endpoint_id,
-                guardrail_type=getattr(detection, "guardrail_type", ""),
-                action_taken=_action_taken(getattr(detection, "action", ""), result.blocked),
-                matched_text=logged_match(detection),
-                entity_type=getattr(detection, "entity_type", ""),
-                execution_time_ms=result.execution_time_ms or 0,
-                prompt_kept=prompt_kept,
-            )
+        result = await scan_and_log(organization_id, endpoint_id, text, rules, guardrail_settings, **options)
 
         if result.blocked:
             raise HTTPException(

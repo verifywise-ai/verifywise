@@ -220,4 +220,31 @@ describe("usePlaygroundRuntime", () => {
 
     expect(chunks).toEqual([{ content: [{ type: "text", text: "ok" }] }]);
   });
+
+  describe("a refused answer", () => {
+    const refusal = "Response blocked by guardrail: pii: EMAIL_ADDRESS detected";
+    const run = async (response: unknown) => {
+      global.fetch = vi.fn().mockResolvedValue(response);
+      const configRef = { current: { endpointSlug: "prod", temperature: 0.5, maxTokens: 500 } };
+      const { result } = renderHook(() => usePlaygroundRuntime(configRef as any), { wrapper });
+      return collect(
+        (result.current as any).run({ messages: [], abortSignal: new AbortController().signal }),
+      );
+    };
+
+    it("is shown when it comes as a status", async () => {
+      const chunks = await run(
+        makeSSEResponse([JSON.stringify({ detail: refusal })], { ok: false, status: 400 }),
+      );
+      expect(chunks).toEqual([{ content: [{ type: "text", text: refusal }] }]);
+    });
+
+    it("is shown when it comes after the wait, as an event", async () => {
+      const event = `data: ${JSON.stringify({ error: refusal })}\n\n`;
+      const chunks = await run(
+        makeSSEResponse([": checking\n\n", ": checking\n\n", event.slice(0, 20), event.slice(20)]),
+      );
+      expect(chunks).toEqual([{ content: [{ type: "text", text: refusal }] }]);
+    });
+  });
 });

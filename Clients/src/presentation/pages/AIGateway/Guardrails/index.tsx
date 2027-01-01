@@ -36,7 +36,7 @@ import { useTranslation } from "../../../../application/hooks/useTranslation";
 import { fill } from "../../../../i18n/fill";
 import palette from "../../../themes/palette";
 import { palette as vwPalette, radiusPx } from "../../../themes/palette";
-import { sectionTitleSx, useCardSx } from "../shared";
+import { sectionTitleSx, sideLabel, useCardSx } from "../shared";
 import {
   getClientErrorReason,
   getGatewayErrorDetail,
@@ -560,6 +560,57 @@ const ACTION_ITEMS = [
   { _id: "mask", name: "Mask" },
 ];
 
+// What a rule checks. The gateway reads a rule without a scope as "input".
+const SCOPE_ITEMS = [
+  { _id: "input", name: "Prompts" },
+  { _id: "output", name: "Answers" },
+  { _id: "both", name: "Prompts and answers" },
+];
+
+const scopeLabel = (scope: string) => SCOPE_ITEMS.find((item) => item._id === scope)?.name;
+
+// Ordinary answers, their sources and tool calls are full of these.
+const LOOSE_ENTITIES = new Set(["PERSON", "LOCATION", "DATE_TIME"]);
+
+const EMPTY_PII_FORM = { name: "", entity: "EMAIL_ADDRESS", action: "block", scope: "input" };
+const EMPTY_CF_FORM = { name: "", type: "keyword", pattern: "", action: "block", scope: "input" };
+
+/** "Applies to" of a rule form, with what the choice means for answers. */
+function ScopeSelect({
+  id,
+  scope,
+  entity,
+  onChange,
+}: {
+  id: string;
+  scope: string;
+  entity?: string;
+  onChange: (scope: string) => void;
+}) {
+  const hintSx = { fontSize: 13, color: palette.text.tertiary, lineHeight: 1.5 };
+  return (
+    <Stack gap="8px">
+      <Select
+        id={id}
+        label="Applies to"
+        value={scope}
+        items={SCOPE_ITEMS}
+        onChange={(e) => onChange(e.target.value as string)}
+        getOptionValue={(item) => item._id}
+      />
+      {scope !== "input" && (
+        <Typography sx={hintSx}>Streamed answers arrive all at once, after the check.</Typography>
+      )}
+      {scope !== "input" && entity && LOOSE_ENTITIES.has(entity) && (
+        <Typography sx={hintSx}>
+          Answers often contain person names, places and dates, also in the tool calls of agents, so
+          this rule can block or mask ordinary answers.
+        </Typography>
+      )}
+    </Stack>
+  );
+}
+
 const FILTER_TYPE_ITEMS = [
   { _id: "keyword", name: "Keyword" },
   { _id: "regex", name: "Regex pattern" },
@@ -599,27 +650,19 @@ export default function GuardrailsPage() {
 
   // PII modal
   const [isPiiModalOpen, setIsPiiModalOpen] = useState(false);
-  const [piiForm, setPiiForm] = useState({
-    name: "",
-    entity: "EMAIL_ADDRESS",
-    action: "block",
-  });
+  const [piiForm, setPiiForm] = useState(EMPTY_PII_FORM);
   const [piiSubmitting, setPiiSubmitting] = useState(false);
 
   // Content filter modal
   const [isCfModalOpen, setIsCfModalOpen] = useState(false);
-  const [cfForm, setCfForm] = useState({
-    name: "",
-    type: "keyword",
-    pattern: "",
-    action: "block",
-  });
+  const [cfForm, setCfForm] = useState(EMPTY_CF_FORM);
   const [cfError, setCfError] = useState("");
   const [cfSubmitting, setCfSubmitting] = useState(false);
 
   // Test modal
   const [isTestOpen, setIsTestOpen] = useState(false);
   const [testText, setTestText] = useState("");
+  const [testDirection, setTestDirection] = useState("input");
   const [testResult, setTestResult] = useState<any>(null);
   const [testLoading, setTestLoading] = useState(false);
 
@@ -668,6 +711,7 @@ export default function GuardrailsPage() {
         guardrail_type: "pii",
         name: piiForm.name,
         action: piiForm.action,
+        scope: piiForm.scope,
         config: {
           entities: { [piiForm.entity]: piiForm.action },
           score_thresholds: { ALL: 0.7 },
@@ -675,7 +719,7 @@ export default function GuardrailsPage() {
         },
       });
       setIsPiiModalOpen(false);
-      setPiiForm({ name: "", entity: "EMAIL_ADDRESS", action: "block" });
+      setPiiForm(EMPTY_PII_FORM);
       await loadRules();
     } catch {
       // Silently handle
@@ -709,6 +753,7 @@ export default function GuardrailsPage() {
           guardrail_type: "content_filter",
           name: cfForm.name,
           action: cfForm.action,
+          scope: cfForm.scope,
           config: {
             type: cfForm.type,
             pattern: cfForm.pattern,
@@ -717,7 +762,7 @@ export default function GuardrailsPage() {
         { suppressGlobalErrorToast: true }, // the form shows the error
       );
       setIsCfModalOpen(false);
-      setCfForm({ name: "", type: "keyword", pattern: "", action: "block" });
+      setCfForm(EMPTY_CF_FORM);
       await loadRules();
     } catch (err) {
       setCfError(apiErrorText(err, "Failed to create rule"));
@@ -753,8 +798,8 @@ export default function GuardrailsPage() {
 
   // Count code points, as the gateway's len() does (an emoji is one, not two).
   const testTextTooLong = useMemo(() => exceedsCodePoints(testText, MAX_TEST_TEXT), [testText]);
-  // The current test run. Editing the text or closing the dialog makes it
-  // stale: its result would describe text that is no longer there, so it is
+  // The current test run. Editing the text, choosing the other side or closing
+  // the dialog makes it stale: its result would describe another test, so it is
   // dropped. Run test stays disabled until the request ends, so the gateway
   // never has more than one scan from this dialog.
   const testRunRef = useRef<object | null>(null);
@@ -768,7 +813,7 @@ export default function GuardrailsPage() {
     try {
       const res = await apiServices.post<Record<string, any>>(
         "/ai-gateway/guardrails/test",
-        { text: testText },
+        { text: testText, direction: testDirection },
         { suppressGlobalErrorToast: true }, // the dialog shows the error
       );
       if (testRunRef.current === run) setTestResult(res?.data?.data);
@@ -887,9 +932,14 @@ export default function GuardrailsPage() {
                 .join(", ")
             : describeContentFilter(rule.config)}
         </Typography>
-        <Box>
+        <Stack direction="row" alignItems="center" gap="8px">
           <Chip label={rule.action === "block" ? "Block" : "Mask"} size="small" />
-        </Box>
+          {(rule.scope === "output" || rule.scope === "both") && (
+            <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>
+              {scopeLabel(rule.scope)}
+            </Typography>
+          )}
+        </Stack>
       </Stack>
       <Stack direction="row" alignItems="center" gap="8px">
         <Toggle
@@ -926,6 +976,7 @@ export default function GuardrailsPage() {
             icon={<FlaskConical size={14} strokeWidth={1.5} />}
             onClick={() => {
               setTestText("");
+              setTestDirection("input");
               setTestResult(null);
               setIsTestOpen(true);
             }}
@@ -973,7 +1024,7 @@ export default function GuardrailsPage() {
                         text="Add PII rule"
                         icon={<CirclePlus size={14} strokeWidth={1.5} />}
                         onClick={() => {
-                          setPiiForm({ name: "", entity: "EMAIL_ADDRESS", action: "block" });
+                          setPiiForm(EMPTY_PII_FORM);
                           setIsPiiModalOpen(true);
                         }}
                       />
@@ -1027,7 +1078,7 @@ export default function GuardrailsPage() {
                         text="Add filter rule"
                         icon={<CirclePlus size={14} strokeWidth={1.5} />}
                         onClick={() => {
-                          setCfForm({ name: "", type: "keyword", pattern: "", action: "block" });
+                          setCfForm(EMPTY_CF_FORM);
                           setCfError("");
                           setIsCfModalOpen(true);
                         }}
@@ -1049,7 +1100,7 @@ export default function GuardrailsPage() {
                       <EmptyStateTip
                         icon={FileWarning}
                         title="Runs on every request, zero latency"
-                        description="Content filters execute in-process with no external API calls. Rules are evaluated before the request reaches the LLM provider."
+                        description="Content filters execute in-process with no external API calls."
                       />
                     </EmptyState>
                   ) : (
@@ -1110,7 +1161,13 @@ export default function GuardrailsPage() {
             onChange={(e) => setPiiForm((p) => ({ ...p, action: e.target.value as string }))}
             getOptionValue={(item) => item._id}
           />
-          {piiForm.action === "mask" && (
+          <ScopeSelect
+            id="pii-scope"
+            scope={piiForm.scope}
+            entity={piiForm.entity}
+            onChange={(scope) => setPiiForm((p) => ({ ...p, scope }))}
+          />
+          {piiForm.action === "mask" && piiForm.scope !== "output" && (
             <Typography
               sx={{
                 fontSize: 12,
@@ -1169,7 +1226,12 @@ export default function GuardrailsPage() {
             onChange={(e) => setCfForm((p) => ({ ...p, action: e.target.value as string }))}
             getOptionValue={(item) => item._id}
           />
-          {cfForm.action === "mask" && (
+          <ScopeSelect
+            id="cf-scope"
+            scope={cfForm.scope}
+            onChange={(scope) => setCfForm((p) => ({ ...p, scope }))}
+          />
+          {cfForm.action === "mask" && cfForm.scope !== "output" && (
             <Typography
               sx={{
                 fontSize: 12,
@@ -1222,6 +1284,21 @@ export default function GuardrailsPage() {
                 : undefined
             }
             isRequired
+          />
+          <Select
+            id="test-direction"
+            label="Test as"
+            value={testDirection}
+            items={["input", "output"].map((side) => ({
+              _id: side,
+              name: sideLabel(side, tr, lang),
+            }))}
+            onChange={(e) => {
+              testRunRef.current = null; // the other side has other rules
+              setTestDirection(e.target.value as string);
+              setTestResult(null);
+            }}
+            getOptionValue={(item) => item._id}
           />
           {testResult && !testResult.error && (
             <Box
@@ -1460,7 +1537,7 @@ export default function GuardrailsPage() {
           </Typography>
           <Typography sx={{ fontSize: 13, color: palette.text.secondary }}>
             {deleteTarget?.guardrail_type === "pii"
-              ? "PII entities covered by this rule will no longer be detected or masked in LLM requests."
+              ? "PII entities covered by this rule will no longer be detected or masked."
               : "Content matching this filter pattern will no longer be blocked or masked."}
           </Typography>
           <Typography sx={{ fontSize: 13, color: palette.text.tertiary }}>

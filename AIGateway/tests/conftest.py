@@ -4,6 +4,7 @@ Shared fixtures for AI Gateway E2E tests.
 Uses synchronous httpx to avoid async event loop issues across tests.
 """
 
+import logging
 import os
 import sys
 
@@ -38,6 +39,45 @@ def _lookup_cache_off(monkeypatch):
     lookup_cache.clear()
     yield
     lookup_cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def _library_logs_are_left_alone(monkeypatch):
+    """The first rule for answers changes what LiteLLM and openai log, for the rest
+    of the process. Only a test with the `library` fixture lets that happen."""
+    if _SRC not in sys.path:
+        sys.path.insert(0, _SRC)
+    from services import library_logs
+
+    monkeypatch.setattr(library_logs, "_held", True)
+
+
+@pytest.fixture
+def library(monkeypatch, caplog):
+    """LiteLLM and openai with everything printed, put back at the end."""
+    import litellm
+    import openai  # noqa: F401 (its loggers)
+    from services import library_logs
+
+    monkeypatch.setattr(library_logs, "_held", False)
+    caplog.set_level(logging.DEBUG)
+    logging.getLogger("openai.resources.made_up")
+    before = [(each, each.level, list(each.filters), "setLevel" in vars(each))
+              for name, each in logging.root.manager.loggerDict.items()
+              if isinstance(each, logging.Logger) and name.lower().startswith(("litellm", "openai"))]
+    modules = [(module, module.__class__, module.set_verbose) for module in (litellm, litellm._logging)]
+    for each, *_rest in before:
+        each.setLevel(logging.NOTSET)
+    monkeypatch.setenv("LITELLM_PRINT_STANDARD_LOGGING_PAYLOAD", "true")
+    yield
+    for each, level, filters, own in before:
+        if not own:
+            vars(each).pop("setLevel", None)
+        each.filters[:] = filters
+        each.setLevel(level)
+    for module, kind, verbose in modules:
+        module.__class__ = kind
+        module.set_verbose = verbose
 
 
 @pytest.fixture(autouse=True)

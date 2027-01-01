@@ -182,6 +182,19 @@ describe("siem export event builders", () => {
     expect(fin.source_id).toBe(3);
   });
 
+  it("says whether a guardrail decision was about a prompt or an answer", () => {
+    const direction = (value: string) =>
+      parse(
+        buildEvent(
+          "guardrail_decision",
+          { id: 1, organization_id: 1, created_at: new Date(), direction: value },
+          OPTS,
+        ),
+      ).direction;
+    expect(direction("input")).toBe("input");
+    expect(direction("output")).toBe("output");
+  });
+
   it("severity WARNING for blocks and denials", () => {
     const g = (a: string) =>
       parse(

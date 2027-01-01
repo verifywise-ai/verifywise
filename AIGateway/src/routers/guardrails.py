@@ -6,17 +6,19 @@ Rule, settings, log and stats management lives in routers/guardrails_crud.py.
 from fastapi import APIRouter, HTTPException, Request
 
 from services.guardrail_service import scan_text_async
-from services.proxy_service import get_guardrail_config
+from services.proxy_service import get_guardrail_config, rules_for
 from utils.auth import get_org_id
 
 router = APIRouter()
 
 MAX_TEST_TEXT = 20_000
+DIRECTIONS = ("input", "output")  # a prompt, an answer
 
 
 @router.post("/guardrails/test")
 async def test_org_guardrails(request: Request):
-    """Run the org's active rules and settings on sample text. Nothing is logged."""
+    """Run the org's active rules for prompts, or with direction "output" those for
+    answers, and its settings on sample text. Nothing is logged."""
     org_id = get_org_id(request)
     try:
         body = await request.json()
@@ -31,11 +33,14 @@ async def test_org_guardrails(request: Request):
         text.encode("utf-8")  # a lone surrogate (half an emoji) cannot be echoed back
     except UnicodeEncodeError:
         raise HTTPException(status_code=400, detail="Sample text contains an invalid character")
+    direction = body.get("direction", "input")
+    if direction not in DIRECTIONS:
+        raise HTTPException(status_code=400, detail=f"direction must be one of {list(DIRECTIONS)}")
 
     rules, settings = await get_guardrail_config(org_id)
     # Off the event loop on the single scan thread, like the live proxy and MCP
     # scans: the PII engine is shared and is never called from two threads.
-    result = await scan_text_async(text=text, guardrail_rules=rules, settings=settings)
+    result = await scan_text_async(text=text, guardrail_rules=rules_for(rules, direction), settings=settings)
     return {"data": guardrail_preview(result)}
 
 

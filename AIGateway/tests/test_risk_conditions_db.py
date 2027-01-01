@@ -102,22 +102,24 @@ async def _endpoint(sql, org, provider="openai", active=True) -> int:
     return rows[0]["id"]
 
 
-async def _guardrail(sql, org, active=True):
+async def _guardrail(sql, org, active=True, scope="input"):
     await sql(
-        "INSERT INTO ai_gateway_guardrails (organization_id, guardrail_type, name, config, action, is_active) "
-        "VALUES (:org, 'pii', 'g', '{}', 'mask', :active)",
+        "INSERT INTO ai_gateway_guardrails (organization_id, guardrail_type, name, config, action, is_active, scope) "
+        "VALUES (:org, 'pii', 'g', '{}', 'mask', :active, :scope)",
         org=org,
         active=active,
+        scope=scope,
     )
 
 
-async def _guardrail_log(sql, org, kind="pii", days_ago=0):
+async def _guardrail_log(sql, org, kind="pii", days_ago=0, direction="input"):
     await sql(
-        "INSERT INTO ai_gateway_guardrail_logs (organization_id, guardrail_type, action_taken, created_at) "
-        "VALUES (:org, :kind, 'masked', NOW() - INTERVAL '1 day' * :days_ago)",
+        "INSERT INTO ai_gateway_guardrail_logs (organization_id, guardrail_type, action_taken, created_at, direction) "
+        "VALUES (:org, :kind, 'masked', NOW() - INTERVAL '1 day' * :days_ago, :direction)",
         org=org,
         kind=kind,
         days_ago=days_ago,
+        direction=direction,
     )
 
 
@@ -179,6 +181,16 @@ async def test_pii_exposure(sql):
     assert not (await _evaluate("pii_exposure", quiet))["detected"]
 
 
+async def test_pii_exposure_counts_prompts_only(sql):
+    org, answers = await _org(sql), await _org(sql)
+    await _guardrail_log(sql, org)
+    await _guardrail_log(sql, org, direction="output")
+    await _guardrail_log(sql, answers, direction="output")
+
+    assert (await _evaluate("pii_exposure", org))["evidence"]["pii_count"] == 1
+    assert not (await _evaluate("pii_exposure", answers))["detected"]
+
+
 async def test_no_guardrails(sql):
     org, guarded, other = await _org(sql), await _org(sql), await _org(sql)
     endpoint = await _endpoint(sql, org)
@@ -192,6 +204,20 @@ async def test_no_guardrails(sql):
     assert fired["detected"]
     assert fired["evidence"]["unprotected_endpoints"] == [{"id": endpoint, "name": "ep"}]
     assert not (await _evaluate("no_guardrails", guarded))["detected"]
+
+
+@pytest.mark.parametrize("scopes, detected", [
+    (["output"], True),
+    (["both"], False),
+    (["output", "input"], False),
+])
+async def test_a_rule_for_answers_only_leaves_prompts_unguarded(sql, scopes, detected):
+    org = await _org(sql)
+    await _endpoint(sql, org)
+    for scope in scopes:
+        await _guardrail(sql, org, scope=scope)
+
+    assert (await _evaluate("no_guardrails", org))["detected"] is detected
 
 
 async def test_budget_exhaustion(sql):

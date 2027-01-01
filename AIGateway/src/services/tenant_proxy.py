@@ -26,19 +26,26 @@ from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Any, AsyncIterator, Awaitable, Optional
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
+from fastapi.responses import Response
 from sqlalchemy import text
 
 from config import settings
 from database.db import get_db
+from services.answer_scan import BLOCKED, AnswerBlocked, scanner_for
+from services.chat_chunks import checked_chat_stream, first_message
+from services.collected_stream import respond
 from services.cost_service import (
-    _safe_cost, calculate_stream_cost, estimate_endpoint_prompt_cost, whole_tokens,
+    _safe_cost, calculate_stream_cost, estimate_endpoint_prompt_cost, failed_stream_cost, whole_tokens,
 )
 from services.detached import finish_detached, start_detached
-from services.llm_service import chat_completion, embedding, stream_chat_completion
+from services.llm_service import (
+    chat_completion, embedding, is_provider_timeout, stream_chat_completion, unquoted,
+)
 from services.log_redaction import NOT_REDACTED
 from services.mcp_guardrail_service import clean_cut
 from services.proxy_service import (
+    GATEWAY_FIELDS,
     MODEL_CHARS,
     PROVIDER_CHARS,
     check_org_budget,
@@ -48,6 +55,7 @@ from services.proxy_service import (
     log_spend,
     provider_access,
     reconcile_budget,
+    rules_for,
     run_guardrails,
 )
 from services import budget_alerts, log_redaction, prompt_log, raw_prompt_writer
@@ -502,6 +510,28 @@ async def _settle_budget(
     budget_alerts.after_spend(organization_id)
 
 
+async def _reserve_budget(organization_id: int, estimated_cost: float) -> None:
+    """Hold the estimate on the budget. Raises when that is refused. A caller who
+    leaves meanwhile holds nothing: the reservation ends, and is given back."""
+    reserving = start_detached(check_org_budget(organization_id, estimated_cost))
+    try:
+        allowed = await asyncio.shield(reserving)
+    except asyncio.CancelledError:
+        start_detached(_give_back(reserving, organization_id, estimated_cost))
+        raise
+    if not allowed:
+        raise HTTPException(status_code=429, detail="Monthly budget limit exceeded")
+
+
+async def _give_back(reserving: Awaitable[bool], organization_id: int, estimated_cost: float) -> None:
+    try:
+        reserved = await reserving
+    except Exception:
+        return  # refused, or the database failed
+    if reserved:
+        await _settle_budget(organization_id, estimated_cost, 0, prompt_kept=True)
+
+
 async def _finalize_call(row: Awaitable[dict], *spend, **more) -> None:
     """_finalize_spend with what a _CallLog says about the call. The budget waits
     with it, unless settle is False: until then it counts the estimate."""
@@ -562,15 +592,18 @@ class _CallLog:
             metadata = {NOT_REDACTED: NOT_REDACTED}
         return self._redacted({**metadata, **about_the_call}, messages)
 
-    async def failed(self, error: Exception) -> dict:
+    async def failed(self, error: Exception, **about_the_call: Any) -> dict:
         """_finalize_spend's arguments for a provider failure."""
         if self.original is None:
-            return {"request_messages": self._messages, "error_message": str(error)[:MAX_ERROR_LENGTH]}
+            return {
+                "metadata": about_the_call or None, "request_messages": self._messages,
+                "error_message": str(error)[:MAX_ERROR_LENGTH],
+            }
         messages, error_message = await prompt_log.all_redacted(
             self._messages,
             log_redaction.start_text(self.original.organization_id, str(error), *self._config),
         )
-        return {**self._redacted({}, messages), "error_message": error_message}
+        return {**self._redacted(about_the_call, messages), "error_message": error_message}
 
     def about(self, error: Exception, organization_id: int, endpoint_id: int) -> str:
         """What the application log says of an error of this call."""
@@ -588,23 +621,25 @@ class _CallLog:
 
 async def _finalize_failed(
     organization_id: int, endpoint: dict, user_id: int, estimated_cost: float, start_time: float,
-    log: _CallLog, error: Exception,
+    log: _CallLog, error: Exception, usage: Optional[dict] = None, cost_usd: float = 0, status_code: int = 500,
+    **about_the_call: Any,
 ) -> None:
     """Record an attempt the provider failed. Its estimate is released before
     this returns, so that a fallback has the room this attempt had. A row that
-    waits for redaction is written later: only the attempt that answers waits."""
+    waits for redaction is written later: only the attempt that answers waits.
+    usage, cost_usd: of a stream that was collected up to the failure."""
     spend = (
         organization_id, endpoint["id"], user_id,
         endpoint["provider"], endpoint["model"],
-        {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-        0, int((time.time() - start_time) * 1000), 500, estimated_cost,
+        usage or {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        cost_usd, int((time.time() - start_time) * 1000), status_code, estimated_cost,
     )
     if log.original is None:
-        await finish_detached(_finalize_call(log.failed(error), *spend))
+        await finish_detached(_finalize_call(log.failed(error, **about_the_call), *spend))
         return
     # No await between the two: both are under way whatever happens to this call.
-    start_detached(_finalize_call(log.failed(error), *spend, settle=False))
-    await finish_detached(_settle_budget(organization_id, estimated_cost, 0, prompt_kept=True))
+    start_detached(_finalize_call(log.failed(error, **about_the_call), *spend, settle=False))
+    await finish_detached(_settle_budget(organization_id, estimated_cost, cost_usd, prompt_kept=True))
 
 
 def _is_reference(key: str) -> bool:
@@ -615,6 +650,7 @@ def _is_reference(key: str) -> bool:
 async def _checked_messages(
     organization_id: int, endpoint: dict, messages: list[dict], metadata: Optional[dict], user_id: int,
     request: Optional[_Request], prompt_keys: frozenset, use_endpoint_prompt: bool = True,
+    config: Optional[tuple] = None,
 ) -> tuple[list[dict], list[dict], dict, _Request]:
     """Run the guardrails and build the messages to send. Returns the scanned
     messages, those to send, the metadata to store, and what the fallbacks need.
@@ -625,10 +661,11 @@ async def _checked_messages(
     fallback starts from messages that are masked already.
 
     Without the endpoint's prompt no template is filled, so no metadata is
-    prompt text."""
+    prompt text. config: the first attempt's guardrail config, when the caller
+    has read it already."""
     original, template_values = None, None
     if request is None:
-        config = await get_guardrail_config(organization_id)
+        config = config or await get_guardrail_config(organization_id)
         kept = None
         if use_endpoint_prompt and isinstance(metadata, dict):
             if endpoint.get("fallback_endpoint_id"):
@@ -659,7 +696,7 @@ async def _checked_messages(
     stored_metadata = {
         k: v for k, v in stored_metadata.items()
         # A value an earlier endpoint's template used is prompt text here too.
-        if k not in prompt_keys and not _is_reference(k)
+        if k not in prompt_keys and storable_text(k) not in GATEWAY_FIELDS  # stored without NUL
     }
     if endpoint.get("vertex"):
         check_messages(final_messages)
@@ -705,17 +742,26 @@ async def tenant_chat_completion(
     except Exception:
         pass
 
-    budget_ok = await check_org_budget(organization_id, estimated_cost)
-    if not budget_ok:
-        raise HTTPException(status_code=429, detail="Monthly budget limit exceeded")
+    await _reserve_budget(organization_id, estimated_cost)
 
     start_time = time.time()
-    status_code = 200
     settled = False  # the call's accounting has started
+    answered = False  # and is being checked
+    scanner = scanner_for(organization_id, endpoint["id"], _request.config)
     log = _CallLog(_request, final_messages, stored_metadata)
 
+    async def settle(status_code: int = 200, response_text: Optional[str] = None, **about_the_call: Any) -> None:
+        """Record a call the provider answered, at its own usage and cost."""
+        await finish_detached(_finalize_call(
+            log.row(**about_the_call), organization_id, endpoint["id"], user_id,
+            endpoint["provider"], result.get("model", endpoint["model"]),
+            result.get("usage", {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}),
+            result.get("cost_usd", 0), latency_ms, status_code, estimated_cost,
+            response_text=response_text,
+        ))
+
     try:
-        result = await chat_completion(
+        call = chat_completion(
             model=endpoint["model"],
             messages=final_messages,
             api_key=endpoint["decrypted_key"],
@@ -725,27 +771,32 @@ async def tenant_chat_completion(
             temperature=temperature if temperature is not None else endpoint.get("temperature"),
             top_p=top_p,
         )
+        result = await (unquoted(call) if scanner else call)
 
         latency_ms = int((time.time() - start_time) * 1000)
-        usage = result.get("usage", {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0})
-        cost_usd = result.get("cost_usd", 0)
+        if scanner:
+            answered = True
+            result = await scanner.chat_completion(result)
 
         settled = True
-        response_text = result.get("choices", [{}])[0].get("message", {}).get("content")
-        await finish_detached(_finalize_call(
-            log.row(), organization_id, endpoint["id"], user_id,
-            endpoint["provider"], result.get("model", endpoint["model"]),
-            usage, cost_usd, latency_ms, status_code, estimated_cost,
-            response_text=response_text,
-        ))
+        await settle(response_text=(first_message(result) or {}).get("content"))
 
         return result
 
     except asyncio.CancelledError:
-        if not settled:
+        if not settled and answered:
+            await settle(client_aborted=True)
+        elif not settled:
             await _finalize_cancelled(
                 organization_id, endpoint, user_id, estimated_cost, start_time, log,
             )
+        raise
+    except AnswerBlocked as e:
+        # The provider answered, so there is no fallback, and its cost is charged.
+        await settle(e.status_code, **BLOCKED)
+        raise
+    except VertexRequestError:  # before it was sent
+        await finish_detached(_settle_budget(organization_id, estimated_cost, 0, prompt_kept=True))
         raise
     except HTTPException:
         raise
@@ -804,8 +855,13 @@ async def tenant_stream_completion(
     _prompt_keys: frozenset = frozenset(),
     use_endpoint_prompt: bool = True,
     _request: Optional[_Request] = None,
+    guardrail_config: Optional[tuple] = None,
 ) -> AsyncIterator[str]:
-    """Proxy a tenant-authenticated streaming chat completion.
+    """Proxy a tenant-authenticated streaming chat completion. With a rule for
+    answers nothing is yielded before the whole answer was checked; see
+    respond_checked.
+
+    guardrail_config: from stream_guardrail_config, when the caller has read it.
 
     use_endpoint_prompt=False sends the messages without the endpoint's prompt
     template or system prompt: a prompt test must send only what is tested."""
@@ -819,6 +875,7 @@ async def tenant_stream_completion(
     # Guardrails, prompt template resolution
     scanned_messages, final_messages, stored_metadata, _request = await _checked_messages(
         organization_id, endpoint, messages, metadata, user_id, _request, _prompt_keys, use_endpoint_prompt,
+        guardrail_config,
     )
 
     # Cost estimation + budget
@@ -831,9 +888,7 @@ async def tenant_stream_completion(
     except Exception:
         pass
 
-    budget_ok = await check_org_budget(organization_id, estimated_cost)
-    if not budget_ok:
-        raise HTTPException(status_code=429, detail="Monthly budget limit exceeded")
+    await _reserve_budget(organization_id, estimated_cost)
 
     start_time = time.time()
     total_cost = 0.0
@@ -842,7 +897,64 @@ async def tenant_stream_completion(
     streamed: list[str] = []
     billed = False  # the provider's own cost arrived, in one of the last chunks
     settled = False  # the call's accounting has started
+    scanner = scanner_for(organization_id, endpoint["id"], _request.config)
+    chunks: list[str] = []  # of an answer that must be checked
     log = _CallLog(_request, final_messages, stored_metadata)
+
+    def read(chunk: str) -> None:
+        """Parse SSE for text, usage and cost."""
+        nonlocal total_cost, total_usage, final_model, billed
+        if not chunk.startswith("data: ") or chunk.strip() == "data: [DONE]":
+            return
+        try:
+            data = json.loads(chunk[6:])
+            if data.get("usage"):
+                total_usage = data["usage"]
+            if data.get("cost_usd") is not None:
+                # is not None (not truthiness): keep a legitimate 0.0
+                # cost, and _safe_cost at finalize neutralizes any NaN.
+                total_cost = data["cost_usd"]
+                billed = True
+            if data.get("model"):
+                final_model = data["model"]
+            for choice in data.get("choices") or []:
+                delta = (choice.get("delta") or {}).get("content")
+                if isinstance(delta, str):
+                    streamed.append(delta)
+        except Exception as parse_err:
+            # Only feeds the spend log; never ends the caller's stream.
+            about = log.about(parse_err, organization_id, endpoint["id"])
+            logger.debug(f"Could not parse stream chunk for logging: {about}")
+
+    async def collect() -> None:
+        async with aclosing(stream):
+            async for chunk in stream:
+                chunks.append(chunk)
+                read(chunk)
+
+    def count_streamed_part() -> None:
+        """The provider still bills the prompt and what it generated, so unless
+        its own cost already arrived, count the prompt and the text streamed so
+        far, as on /v1."""
+        nonlocal total_cost, total_usage
+        if billed:
+            return
+        try:
+            total_cost, total_usage = calculate_stream_cost(
+                endpoint["model"], final_messages, "".join(streamed),
+            )
+        except Exception as estimate_err:
+            about = log.about(estimate_err, organization_id, endpoint["id"])
+            logger.warning(f"Could not estimate the cost of a cut-off stream: {about}")
+        if endpoint.get("api_base"):
+            total_cost = 0.0  # a custom server is never priced
+
+    async def settle(status_code: int = 200, **about_the_call: Any) -> None:
+        await finish_detached(_finalize_call(
+            log.row(**about_the_call), organization_id, endpoint["id"], user_id,
+            endpoint["provider"], final_model,
+            total_usage, total_cost, int((time.time() - start_time) * 1000), status_code, estimated_cost,
+        ))
 
     try:
         stream = stream_chat_completion(
@@ -856,64 +968,48 @@ async def tenant_stream_completion(
             top_p=top_p,
         )
 
-        async for chunk in stream:
-            # Parse SSE for text, usage and cost. Before the yield: the caller
-            # may leave there.
-            if chunk.startswith("data: ") and chunk.strip() != "data: [DONE]":
-                try:
-                    data = json.loads(chunk[6:])
-                    if data.get("usage"):
-                        total_usage = data["usage"]
-                    if data.get("cost_usd") is not None:
-                        # is not None (not truthiness): keep a legitimate 0.0
-                        # cost, and _safe_cost at finalize neutralizes any NaN.
-                        total_cost = data["cost_usd"]
-                        billed = True
-                    if data.get("model"):
-                        final_model = data["model"]
-                    for choice in data.get("choices") or []:
-                        delta = (choice.get("delta") or {}).get("content")
-                        if isinstance(delta, str):
-                            streamed.append(delta)
-                except Exception as parse_err:
-                    # Only feeds the spend log; never ends the caller's stream.
-                    about = log.about(parse_err, organization_id, endpoint["id"])
-                    logger.debug(f"Could not parse stream chunk for logging: {about}")
-            yield chunk
+        events: list[str] = []
+        if scanner:
+            await unquoted(collect(), chunks)
+            events, _messages = await checked_chat_stream(chunks, scanner)
+        else:
+            async for chunk in stream:
+                read(chunk)  # before the yield: the caller may leave there
+                yield chunk
 
         settled = True
-        await finish_detached(_finalize_call(
-            log.row(), organization_id, endpoint["id"], user_id,
-            endpoint["provider"], final_model,
-            total_usage, total_cost, int((time.time() - start_time) * 1000), 200, estimated_cost,
-        ))
+        await settle()
+        for event in events:
+            yield event
 
     except (asyncio.CancelledError, GeneratorExit):
-        # The caller stopped the stream. The provider still bills the prompt
-        # and what it generated, so unless its own cost already arrived, count
-        # the prompt and the text streamed so far, as on /v1.
+        # The caller stopped the stream. One who leaves while the answer is
+        # checked got nothing of it, also when its cost had arrived.
         if not settled:
-            about_the_call = {} if billed else {"client_aborted": True}
-            if not billed:
-                try:
-                    total_cost, total_usage = calculate_stream_cost(
-                        endpoint["model"], final_messages, "".join(streamed),
-                    )
-                except Exception as estimate_err:
-                    about = log.about(estimate_err, organization_id, endpoint["id"])
-                    logger.warning(f"Could not estimate the cost of a cut-off stream: {about}")
-                if endpoint.get("api_base"):
-                    total_cost = 0.0  # a custom server is never priced
-            await finish_detached(_finalize_call(
-                log.row(**about_the_call), organization_id, endpoint["id"], user_id,
-                endpoint["provider"], final_model,
-                total_usage, total_cost, int((time.time() - start_time) * 1000), 200, estimated_cost,
-            ))
+            count_streamed_part()
+            await settle(**({} if billed and not scanner else {"client_aborted": True}))
+        raise
+    except AnswerBlocked as e:
+        # The provider answered, so there is no fallback, and its cost is charged.
+        await settle(e.status_code, **BLOCKED)
+        raise
+    except VertexRequestError:  # before it was sent
+        await finish_detached(_settle_budget(organization_id, estimated_cost, 0, prompt_kept=True))
         raise
     except HTTPException:
         raise
     except Exception as e:
-        await _finalize_failed(organization_id, endpoint, user_id, estimated_cost, start_time, log, e)
+        charge: dict[str, Any] = {}
+        if scanner:
+            # Nobody gets to see what was streamed, but the provider bills it.
+            timed_out = is_provider_timeout(e)
+            if chunks:
+                count_streamed_part()
+            if not billed:
+                total_cost, about = failed_stream_cost(timed_out, estimated_cost, total_cost if chunks else None)
+                charge = about or {}
+            charge = {**charge, "usage": total_usage, "cost_usd": total_cost, "status_code": 504 if timed_out else 500}
+        await _finalize_failed(organization_id, endpoint, user_id, estimated_cost, start_time, log, e, **charge)
 
         # Fallback chain
         prompt_keys = frozenset(metadata if isinstance(metadata, dict) else ()) - stored_metadata.keys()
@@ -940,6 +1036,50 @@ async def tenant_stream_completion(
                 return
 
         raise HTTPException(status_code=502, detail=_provider_error_detail(endpoint, e))
+
+
+STREAM_FAILED = "Stream failed. Please try again."
+
+
+async def stream_guardrail_config(organization_id: int) -> Optional[tuple]:
+    """The guardrail config, read before a stream starts. None when it cannot be
+    read: the stream then tries itself, and fails the way it does."""
+    try:
+        return await get_guardrail_config(organization_id)
+    except Exception:
+        return None
+
+
+def checks_answers(config: Optional[tuple]) -> bool:
+    """Whether a stream with this config is checked before it is sent."""
+    return config is not None and bool(rules_for(config[0], "output"))
+
+
+def stream_error_event(error: Exception) -> str:
+    """The event for an error of a stream that has begun. The detail of a 5xx
+    can carry the provider's error text."""
+    is_own = isinstance(error, HTTPException) and error.status_code < 500
+    return f"data: {json.dumps({'error': error.detail if is_own else STREAM_FAILED})}\n\n"
+
+
+async def respond_checked(
+    request: Request, organization_id: int, stream: AsyncIterator[str], end: str = "",
+) -> Response:
+    """The response for a tenant_stream_completion whose answer is checked. An
+    error in the first seconds is raised, so it can have a status code; a later
+    one is an event, followed by end. Settled when the caller leaves."""
+
+    async def events() -> list[str]:
+        async with aclosing(stream):
+            return [event async for event in stream]
+
+    def error_event(error: Exception) -> str:
+        if not isinstance(error, HTTPException):
+            about = error_for_log(error, True, organization_id=organization_id)
+            logger.error(f"In-app stream failed: {about}")
+        return stream_error_event(error) + end
+
+    return await respond(events(), error_event, request)
 
 
 # ─── Embedding ────────────────────────────────────────────────────────────────

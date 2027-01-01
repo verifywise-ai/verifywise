@@ -894,17 +894,36 @@ async def test_the_row_and_the_budget_wait_for_the_redaction(gateway, streamed):
 @either_way
 @pytest.mark.parametrize("failures", [0, 1])
 async def test_a_redaction_that_takes_too_long_leaves_the_marker(gateway, monkeypatch, streamed, failures):
-    """Messages, metadata and error are waited for together."""
-    monkeypatch.setattr(log_redaction, "GRACE_SECONDS", 0.2)
+    """The messages and the metadata or the error are waited for together: none gives up
+    before all are waited for, so a wait for one after the other would stay."""
+    waited_for, together = [], asyncio.Event()
+    give_up = log_redaction.PendingRedaction._finish
+
+    async def finish(redaction):
+        waited_for.append(redaction)
+        if len(waited_for) == 2:
+            together.set()
+        await together.wait()
+        await redaction._work  # the texts are found, and their scans wait
+        return await give_up(redaction)
+
+    async def call():
+        try:
+            await gateway.call(streamed)
+        except HTTPException:
+            pass
+        await gateway.settled()
+
+    monkeypatch.setattr(log_redaction, "GRACE_SECONDS", 0)
+    monkeypatch.setattr(log_redaction.PendingRedaction, "_finish", finish)
     gateway.redaction_ready.clear()
     gateway.provider(failures=failures)
-    started = time.monotonic()
-    try:
-        await gateway.call(streamed)
-    except HTTPException:
-        pass
-    await gateway.settled()
-    assert time.monotonic() - started < 0.38
+    done = asyncio.ensure_future(call())
+    await asyncio.wait({done}, timeout=10)  # ends before, unless one waits for another
+    were_together = together.is_set()
+    together.set()
+    await done
+    assert were_together and len(waited_for) == 2
     row = gateway.the_row()
     assert [message["content"] for message in row["request_messages"]] == [MARKER] * 3
     assert NAME not in json.dumps([row["metadata"], row["error_message"]])
@@ -960,8 +979,19 @@ async def test_a_client_that_leaves_while_its_call_waits_does_not_lose_the_row(g
 
 @either_way
 async def test_only_the_attempt_that_answers_waits_for_the_redaction(gateway, monkeypatch, streamed):
-    """Three attempts, and room for the estimate of one in a hard budget."""
+    """Three attempts, and room for the estimate of one in a hard budget. No redaction
+    gives up before the last attempt answers: one that waited for its own would stay."""
     held, log = [0.0], []
+    answering = asyncio.Event()
+    give_up = log_redaction.PendingRedaction._finish
+
+    async def finish(redaction):
+        await answering.wait()
+        await redaction._work  # the texts are found, and their scans wait
+        return await give_up(redaction)
+
+    async def answer():
+        answering.set()
 
     async def reserve(_org_id, estimate):
         if held[0] + estimate > ESTIMATE:
@@ -975,16 +1005,19 @@ async def test_only_the_attempt_that_answers_waits_for_the_redaction(gateway, mo
         held[0] += cost - estimate
         log.append("settled")
 
-    grace = 0.2
-    monkeypatch.setattr(log_redaction, "GRACE_SECONDS", grace)
+    monkeypatch.setattr(log_redaction, "GRACE_SECONDS", 0)
+    monkeypatch.setattr(log_redaction.PendingRedaction, "_finish", finish)
     monkeypatch.setattr(tenant_proxy, "check_org_budget", reserve)
     monkeypatch.setattr(tenant_proxy, "reconcile_budget", reconcile)
     gateway.redaction_ready.clear()
     gateway.add_fallbacks(2)
-    gateway.provider(failures=2)
-    started = time.monotonic()
-    await gateway.call(streamed)
-    assert (time.monotonic() - started) / grace < 1.6
+    gateway.provider(*STREAM, then=answer, failures=2)
+    call = asyncio.ensure_future(gateway.call(streamed))
+    await asyncio.wait({call}, timeout=10)  # ends before, unless an attempt waits
+    answered = answering.is_set()
+    answering.set()
+    await call
+    assert answered
     await gateway.settled()
     assert log == ["reserved", "settled"] * 3
     assert sorted((row["endpoint_id"], row["status_code"]) for row in gateway.rows) == [(7, 500), (8, 500), (9, 200)]

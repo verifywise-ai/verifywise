@@ -6,9 +6,11 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Iterator, Optional
+from typing import Any, Awaitable, Callable, Iterable, Iterator, Optional
 
 from fastapi import HTTPException
+
+from utils.fragments import Part, Readings, readings, without
 
 # What a caller may set. Names LiteLLM uses for itself (api_base, fallbacks,
 # model_info, ...) must never come from a request, so this lists what is allowed.
@@ -92,6 +94,18 @@ def told_to_caller(status: Optional[int], message: Optional[str]) -> tuple[int, 
     if status in (400, 413) and message and not _ABOUT_THE_ACCOUNT.search(_QUOTED.sub("", message)):
         return status, message
     return 502, CALL_FAILED
+
+
+# Clients look for these words and shorten the conversation
+_TOO_LONG = re.compile(r"prompt is too long: \d+ tokens > \d+ maximum")
+
+
+def unquoted_message(status: int, message: str) -> str:
+    """The message of told_to_caller when the answer must be checked: a provider
+    can refuse a call with the words its model wrote."""
+    if status not in (400, 413) or _TOO_LONG.fullmatch(message):
+        return message
+    return "The LLM provider refused the request"
 
 
 def check_request(body: dict) -> None:
@@ -288,9 +302,12 @@ def as_chat_message(blocks: Any) -> dict:
 @dataclass
 class StreamedAnswer:
     """What has arrived of a streamed answer. Reads the bytes on their way to the
-    client; whatever it cannot read it leaves out. `thinks`: the call asked for it."""
+    client; whatever it cannot read it leaves out. `thinks`: the call asked for it.
+    `whole`: the answer is checked before any of it is sent, so its bytes are kept."""
 
     thinks: bool = False
+    whole: bool = False
+    received: list[bytes] = field(default_factory=list)  # only when whole
 
     model: Optional[str] = None
     usage: dict = field(default_factory=dict)
@@ -305,18 +322,37 @@ class StreamedAnswer:
     _last: float = 0.0       # when the last event came
     _blocks: dict = field(default_factory=dict)
     _line: bytes = b""
+    _spelled: Optional["_Spelled"] = None
 
     def feed(self, chunk: bytes) -> bytes:
         """What to send on: the lines that are complete, as they came, but for the
-        provider's text of an error."""
+        provider's text of an error. When `whole`, the answer ends with its
+        message_stop, and nothing behind that is read or kept."""
+        before = len(self._line)
         *lines, self._line = (self._line + chunk).split(b"\n")
         self._last = time.monotonic()
+        if self.whole:
+            read = 0
+            for line in lines:
+                self._read(line)
+                read += len(line) + 1
+                if self.completed:
+                    # and the blank line that ends the event, which can be in the next chunk
+                    chunk = chunk[:read - before] + (b"\r\n" if line.endswith(b"\r") else b"\n")
+                    break
+            self.received.append(chunk)
+            return b""
         return b"".join(self._read(line) + b"\n" for line in lines)
 
     def rest(self) -> bytes:
         """The last line, when the stream ended without a line break."""
         line, self._line = self._line, b""
         return self._read(line)
+
+    @property
+    def refused(self) -> bool:
+        """The provider's first event was an error, so the call is free."""
+        return self.failed and not self.begun
 
     def _read(self, line: bytes) -> bytes:
         if line.startswith(b"data:"):
@@ -394,3 +430,330 @@ class StreamedAnswer:
                 block = {**block, "input": "".join(parts)}
             found.append(block)
         return found
+
+    def message(self) -> dict:
+        """The answer as an unstreamed one has it: its blocks as `content`, and under
+        its name or as `events` what came in every other field, but for the labels.
+        Needs `whole`, and raises for a stream that cannot be read."""
+        self._spelled = _Spelled.out(b"".join(self.received))
+        return self._spelled.message()
+
+    @property
+    def spelled_blocks(self) -> list["_Block"]:
+        """Those of message(), with what is unknown in their deltas."""
+        return self._spelled.blocks
+
+    def rewritten(self, blocks: list[dict]) -> bytes:
+        """A stream with these blocks in place of those of message()."""
+        return self._spelled.rewritten(blocks)
+
+
+# Fields of an answer without the model's words
+MESSAGE_LABELS = frozenset({"id", "type", "role", "model", "usage", "stop_reason"})
+
+
+def message_labels(message: dict) -> dict:
+    """What is known to quote nothing of the blocks. The format has a stop_sequence
+    in every answer, and that one is text."""
+    labels = {key: value for key, value in message.items() if key in MESSAGE_LABELS}
+    return {**labels, "stop_sequence": None} if "stop_sequence" in message else labels
+
+
+# ─── A streamed answer as a whole ────────────────────────────────────────────
+
+# The text in each type of delta, and the type of the block that it is for
+_TEXT_DELTAS = {"text_delta": ("text", "text"), "thinking_delta": ("thinking", "thinking"),
+                "compaction_delta": ("content", "compaction")}
+# What comes whole
+_WHOLE_DELTAS = {"signature_delta": ("signature", "thinking"), "compaction_delta": ("encrypted_content", "compaction")}
+# Known, but no text that a rule is asked about
+_NOT_CHECKED = frozenset({"name", "signature", "encrypted_content"})
+_LINE_END = re.compile(r"\r\n|\n|\r")
+
+
+@dataclass
+class _Block:
+    index: int
+    start: dict
+    deltas: list[dict] = field(default_factory=list)
+    incomplete: bool = False  # the provider gave it up
+    whole: dict = field(default_factory=dict)  # with what its deltas added, after join()
+    written: str = ""  # its input, as the model wrote it
+    unknown: Readings = Readings([], [], [])  # what its deltas hold of no known use
+
+    def join(self) -> None:
+        """Fill `whole`, `written` and `unknown`. Nothing unknown becomes part of the block."""
+        block, texts, given, unknown = dict(self.start), {}, [], []
+        kind, known = block.get("type"), self._known()
+        parts = [Part({k: v for k, v in block.items() if (k in known) == is_known}, known=is_known) for is_known in (True, False)]
+        for delta in self.deltas:
+            of, rest, used = delta.get("type"), {}, {}
+            for key, value in delta.items():
+                if value is None or key == "type" and of in _DELTAS:
+                    continue
+                if (key, kind) == _TEXT_DELTAS.get(of):
+                    texts.setdefault(key, [_text(block.get(key) or "")]).append(_text(value))
+                elif (key, kind) == _WHOLE_DELTAS.get(of):
+                    block[key] = _text(value)
+                elif of == "citations_delta" and (key, kind) == ("citation", "text"):
+                    texts.setdefault("citations", [*(block.get("citations") or [])]).append(value)
+                elif of == "input_json_delta" and key == "partial_json" and "input" in block:
+                    given.append(_text(value))
+                else:
+                    rest[key] = value
+                    continue
+                used[key] = value
+            if used:
+                parts.append(Part(used, of, known=True))
+            if rest:
+                unknown.append(Part(rest, of))
+                parts.append(unknown[-1])
+        for key, pieces in texts.items():
+            block[key] = pieces if key == "citations" else "".join(pieces)
+        if written := "".join(given):
+            if block["input"]:
+                raise ValueError("an input that is given twice")
+            block["input"], self.written = _input(written), written
+        self.whole = block
+        self.unknown = readings(unknown, parts, labels=False) if unknown else Readings([], [], [])
+
+    def _known(self) -> set[str]:
+        """The fields of its start that the gateway knows."""
+        kind = self.start.get("type")
+        known = {"text", "citations"} if kind == "text" else {"input", "name"} if "input" in self.start else set()
+        return known | {key for key, of in (*_TEXT_DELTAS.values(), *_WHOLE_DELTAS.values()) if of == kind}
+
+    def leave_out(self, found: Readings) -> None:
+        """Empty what the block began with where a rule found something in the deltas:
+        the same text, or the first piece of a joined one. Known text keeps what its own
+        check left. Raises for a block that is none without what has to go."""
+        known = self._known()
+        whole = self.whole
+        for reading in found.joined:
+            if not known & reading.keys():
+                whole = without(whole, reading, "")
+        for reading in found.came:
+            if not (known - _NOT_CHECKED) & reading.keys():
+                whole = without(whole, reading, "", holding=True)
+        if any(whole.get(key) != self.whole.get(key) for key in ("type", "id", "tool_use_id", *_NOT_CHECKED)):
+            raise ValueError("a match in a label")
+        self.whole.update(whole)
+
+
+_DELTAS = frozenset({*_TEXT_DELTAS, *_WHOLE_DELTAS, "citations_delta", "input_json_delta"})
+
+
+def _input(written: str) -> Any:
+    """The input of a tool call as an object, or as it was written when it is none:
+    cut off by the token limit, too deep, or with a repeated key, of which an
+    object would hide one."""
+    try:
+        given = _loads(written)
+    except (ValueError, RecursionError):
+        return written
+    return given if isinstance(given, dict) else written
+
+
+def _loads(text: str) -> Any:
+    def once(pairs: list) -> dict:
+        found = dict(pairs)
+        if len(found) < len(pairs):
+            raise ValueError("a repeated key")
+        return found
+
+    return json.loads(text, object_pairs_hook=once, parse_float=_WrittenFloat, parse_int=_int)
+
+
+class _WrittenFloat(float):
+    """A number that remembers how it was written, for the scan of answers: 1e16 and
+    1.50 would be 1e+16 and 1.5. Else it is a float like any other, in JSON too."""
+
+    def __init__(self, written: str):
+        self.written = written
+
+
+class _WrittenInt(int):
+    def __init__(self, written: str):
+        self.written = written
+
+
+def _int(written: str) -> int:
+    return _WrittenInt(written) if written == "-0" else int(written)  # any other looks the same
+
+
+def number_as_written(value: int | float) -> str:
+    """As the model wrote it when the gateway read it from a stream, or else as it goes
+    out in the answer."""
+    return getattr(value, "written", None) or json.dumps(value)
+
+
+def _text(value: Any) -> str:
+    if not isinstance(value, str):
+        raise TypeError("text expected")
+    return value
+
+
+def _index(event: dict) -> int:
+    index = event["index"]
+    if type(index) is not int:  # True is one too
+        raise TypeError("an index that is no number")
+    return index
+
+
+@dataclass
+class _Spelled:
+    """What a stream spells out. Nothing in it is left out; what cannot be read raises."""
+
+    start: dict = field(default_factory=dict)  # the message of the first event
+    blocks: list[_Block] = field(default_factory=list)
+    ends: list[dict] = field(default_factory=list)  # the events with the reason it stopped
+    stopped: bool = False
+    # What is unknown, in groups: text can come in pieces there too
+    beside: dict[Optional[int], list[Part]] = field(default_factory=dict)  # fields, by block
+    events: list[Part] = field(default_factory=list)  # whole ones, of every type
+    lines: list[str] = field(default_factory=list)  # that belong to no event
+
+    @classmethod
+    def out(cls, raw: bytes) -> "_Spelled":
+        spelled = cls()
+        current: dict[int, int] = {}  # a block that was given up leaves its index to the next
+        for event in _events(raw, spelled.lines.append):
+            spelled._add(event, current)
+        return spelled
+
+    def _add(self, event: dict, current: dict[int, int]) -> None:
+        kind = event.get("type")
+        block = None  # the place of the block it is for
+
+        def rest(holder: dict, *known: str) -> None:
+            if fields := {key: value for key, value in holder.items() if key not in known}:
+                self.beside.setdefault(block, []).append(Part(fields, kind))
+
+        if kind == "message_start":
+            message = event["message"]
+            if message.get("content") or self.start:
+                raise ValueError("an answer that begins with blocks, or twice")
+            self.start = message
+            rest(message, "content", *MESSAGE_LABELS)
+            rest(event, "type", "message")
+        elif kind == "content_block_start":
+            index = _index(event)
+            block = current[index] = len(self.blocks)
+            self.blocks.append(_Block(index, dict(event["content_block"])))
+            rest(event, "type", "index", "content_block")
+        elif kind == "content_block_delta":
+            block = current[_index(event)]
+            self.blocks[block].deltas.append(dict(event["delta"]))
+            rest(event, "type", "index", "delta")
+        elif kind == "content_block_stop":
+            block = current[_index(event)]
+            self.blocks[block].incomplete = event.get("incomplete") is True
+            rest(event, "type", "index")
+        elif kind == "message_delta":
+            self.ends.append(event)
+            rest(event["delta"], *MESSAGE_LABELS)
+            rest(event, "type", "delta", "usage")
+        elif kind == "message_stop":
+            self.stopped = True
+            rest(event, "type")
+        elif kind == "ping":
+            rest(event, "type")
+        elif kind == "error":
+            raise ValueError("an error among the events")
+        else:
+            self.events.append(Part(event, kind))
+
+    def message(self) -> dict:
+        """The blocks as `content` and all else by name, or as `events`: as it came
+        and joined. What the blocks' own deltas hold stays with the blocks."""
+        found: dict[str, list] = {}
+        unknown = readings(self.events, labels=False)
+        events = [*dict.fromkeys(self.lines), *unknown.came, *unknown.joined]
+        for fields in map(readings, self.beside.values()):
+            for reading in (*fields.came, *fields.joined):
+                [(name, value)] = reading.items()
+                if name in ("content", "events") or name in MESSAGE_LABELS:  # where the answer has none
+                    events.append(reading)
+                else:
+                    found.setdefault(name, []).append(value)
+        for block in self.blocks:
+            block.join()
+        return {**found, **({"events": events} if events else {}), "content": [block.whole for block in self.blocks]}
+
+    def rewritten(self, blocks: list[dict]) -> bytes:
+        """A stream for these blocks in place of its own, each with a start, its
+        deltas and a stop. The first event and the last ones are the original ones
+        with their labels only. All else of the stream is left out."""
+        events = [{"type": "message_start", "message": {**message_labels(self.start), "content": []}}] if self.start else []
+        for entry, block in zip(self.blocks, blocks, strict=True):
+            if block.get("type") == "compaction":  # never changed: as it came
+                begin, deltas = entry.start, entry.deltas
+            else:
+                same_input = block.get("input") == entry.whole.get("input")
+                begin, deltas = _in_deltas(block, entry.written if same_input else "")
+            events.append({"type": "content_block_start", "index": entry.index, "content_block": begin})
+            events += [{"type": "content_block_delta", "index": entry.index, "delta": delta} for delta in deltas]
+            events.append({"type": "content_block_stop", "index": entry.index, **({"incomplete": True} if entry.incomplete else {})})
+        for end in self.ends:
+            events.append({
+                "type": "message_delta", "delta": message_labels(end["delta"]), **({"usage": end["usage"]} if "usage" in end else {}),
+            })
+        if self.stopped:
+            events.append({"type": "message_stop"})
+        return b"".join(event_bytes(event) for event in events)
+
+
+def _events(raw: bytes, note: Callable[[str], None]) -> Iterator[dict]:
+    """The events of a stream. Lines and names that belong to none are noted."""
+    name, data = "", []
+    for line in [*_LINE_END.split(raw.decode("utf-8")), ""]:
+        if line.startswith("data:"):
+            data.append(line[5:].removeprefix(" "))
+        elif line.startswith("event:"):
+            if name:
+                note(name)  # replaced by this one
+            name = line[6:].strip()
+        elif line:
+            note(line)
+        else:
+            text = "\n".join(data)
+            event = None
+            if text and text != "[DONE]":
+                event = _loads(text)
+                if not isinstance(event, dict):
+                    raise TypeError("an event that is no object")
+                yield event
+            if name and not (event and event.get("type") == name):
+                note(name)
+            name, data = "", []
+
+
+def event_bytes(event: dict) -> bytes:
+    return f"event: {event['type']}\ndata: {json.dumps(event, allow_nan=False)}\n\n".encode()
+
+
+def _in_deltas(block: dict, written: str) -> tuple[dict, Iterable[dict]]:
+    """(the block as it starts, the deltas that fill it). written: its input as the
+    model wrote it, if that is still the one."""
+    begin, deltas = dict(block), []
+    kind = block.get("type")
+    if kind == "text" and block.get("text"):
+        begin["text"] = ""
+        deltas.append({"type": "text_delta", "text": block["text"]})
+    if kind == "text" and block.get("citations"):
+        begin["citations"] = []
+        deltas += [{"type": "citations_delta", "citation": citation} for citation in block["citations"]]
+    if kind == "thinking" and block.get("thinking"):
+        begin["thinking"] = ""
+        deltas.append({"type": "thinking_delta", "thinking": block["thinking"]})
+    if kind == "thinking" and block.get("signature"):
+        begin["signature"] = ""
+        deltas.append({"type": "signature_delta", "signature": block["signature"]})
+    if written or block.get("input"):
+        given = written or block["input"]
+        begin["input"] = {}
+        deltas.append({
+            "type": "input_json_delta",
+            "partial_json": given if isinstance(given, str) else json.dumps(given, allow_nan=False),
+        })
+    return begin, deltas

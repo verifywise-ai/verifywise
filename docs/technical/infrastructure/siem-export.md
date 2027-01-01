@@ -56,6 +56,8 @@ Body columns come from `SENT_COLUMNS` in `events.ts`: an explicit list per table
 - `ai_gateway_guardrail_logs.matched_text`
 - `ai_gateway_mcp_audit_logs.result_response`
 
+A `guardrail_decision` event carries `direction`: `input` when the detection was in a prompt, `output` when it was in a model's answer (gateway migration `a0031`; every earlier row is `input`). The column has to exist before a worker that sends it runs: until the gateway has migrated, or after it was rolled back to a version before `a0031` under a newer backend, the source reports "Could not read the guardrail_decision records", keeps its cursor and sends the rows on a later run, once the column exists.
+
 Redaction: spend `error_message` goes through `redactSensitiveInfo` and is cut to 500 characters; ledger rows go through `redactRowText` (the ledger's read-side redaction).
 
 ### Prompts

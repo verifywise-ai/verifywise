@@ -28,6 +28,24 @@ async def test_a_condition_reads_only_its_own_organization(condition, monkeypatc
         assert "organization_id = :org_id" in query and params["org_id"] == 7
 
 
+@pytest.mark.parametrize("condition, only_prompts", [
+    ("no_guardrails", "g.scope IN ('input', 'both')"),
+    ("pii_exposure", "gl.direction = 'input'"),
+])
+async def test_conditions_about_prompts_leave_answers_out(condition, only_prompts, monkeypatch):
+    # tests/test_risk_conditions_db.py shows what the statements find.
+    asked = []
+
+    async def ask(query, params):
+        asked.append(query)
+        return []
+
+    monkeypatch.setattr(risk_conditions, "_fetch_one", ask)
+    monkeypatch.setattr(risk_conditions, "_fetch_all", ask)
+    await risk_conditions._EVALUATOR_MAP[condition](7, {})
+    assert [only_prompts in query for query in asked] == [True]
+
+
 async def test_failing_condition_is_logged_and_the_others_still_report(monkeypatch, caplog):
     async def no_settings(org_id):
         return []
