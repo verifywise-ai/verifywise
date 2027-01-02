@@ -13,11 +13,13 @@ from services.llm_service import (
     chat_completion,
     check_model_params,
     embedding,
+    refused_address_message,
     stream_chat_completion,
 )
 from services.prompt_errors import without_error_text
 from utils.error_text import ErrorWithoutText, error_type
 from utils.redaction import redact_secrets
+from utils.safe_outbound_url import UnsafeOutboundUrlError
 from utils.vertex import VertexConfigError
 
 router = APIRouter()
@@ -56,14 +58,14 @@ def _dropped_params(model: str, kwargs: dict) -> list[str]:
     return dropped
 
 
-def _provider_error(failure: ProviderCallError, api_key: str) -> JSONResponse:
+def _provider_error(failure: ProviderCallError, api_key: str, models: list[str]) -> JSONResponse:
     """
     A failed provider call as a typed error: LiteLLM's exception class (AuthenticationError,
     NotFoundError, RateLimitError, ...) and the provider's status code.
 
     The HTTP status stays 502: callers forward it, and a provider's 401 must not read as
     the caller's own session expiring. Only LiteLLM's exceptions pass their message on,
-    redacted; anything else gets a generic one.
+    redacted, and only those of a hosted provider; anything else gets a generic one.
     """
     exc = failure.cause
     status = getattr(exc, "status_code", None)
@@ -72,10 +74,11 @@ def _provider_error(failure: ProviderCallError, api_key: str) -> JSONResponse:
     # known here.
     logger.warning("Provider call failed: %s", error_type(exc))
     # LiteLLM's exceptions don't share one base class (most derive from the openai package's)
-    if type(exc).__module__ == litellm.exceptions.__name__:
+    at_an_address = any("://" in model for model in models)
+    if type(exc).__module__ == litellm.exceptions.__name__ and not at_an_address:
         message = redact_secrets(str(exc), api_key)[:ERROR_MESSAGE_LIMIT]
-    elif isinstance(exc, VertexConfigError):
-        message = str(exc)
+    elif isinstance(exc, (VertexConfigError, UnsafeOutboundUrlError)):
+        message = refused_address_message(exc) or str(exc)
     else:
         message = "The provider call failed"
     return JSONResponse(
@@ -167,7 +170,7 @@ async def chat_completions(request: Request, body: CompletionRequest):
             **kwargs,
         )
     except ProviderCallError as failure:
-        return _provider_error(failure, api_key)
+        return _provider_error(failure, api_key, [body.model, *(body.fallback_models or [])])
     # With fallbacks another model may have answered, so what it dropped is unknown
     result["dropped_params"] = (
         [] if body.fallback_models else _dropped_params(body.model, {**kwargs, **(body.extra_params or {})})
@@ -185,8 +188,8 @@ async def embeddings(request: Request, body: EmbeddingRequest):
             input_text=body.input,
             api_key=api_key,
         )
-    except VertexConfigError as error:
-        return _provider_error(ProviderCallError(error), api_key)
+    except (VertexConfigError, UnsafeOutboundUrlError) as error:
+        return _provider_error(ProviderCallError(error), api_key, [body.model])
     except Exception as error:
         failed = ErrorWithoutText(error)  # as for a stream
     raise failed  # outside the except block, which would make it the context

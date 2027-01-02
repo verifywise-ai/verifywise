@@ -542,7 +542,7 @@ def servers(monkeypatch):
     monkeypatch.setattr(crud, "create_mcp_server", save)
     monkeypatch.setattr(crud, "update_mcp_server", save)
     monkeypatch.setattr(servers_router, "run_discovery", AsyncMock(return_value=servers_router.SKIPPED))
-    monkeypatch.setattr(servers_router, "_safe_url", lambda url: url)
+    monkeypatch.setattr(servers_router, "_safe_url", AsyncMock(side_effect=lambda url: url))
     state.notify = AsyncMock()
     monkeypatch.setattr(servers_router, "notify_config_change", state.notify)
     return state

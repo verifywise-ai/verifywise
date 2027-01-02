@@ -6,7 +6,13 @@ pydantic>=2.14.4
 pydantic-settings>=2.16.4
 redis>=8.2.0
 cryptography>=51.0.1
-httpx>=0.29.0
+# Exact versions: utils/outbound_client.py opens httpx's connections through an
+# internal attribute of its pool. Run tests/unit/test_unit_outbound_*.py to change them.
+httpx==0.29.0
+# LiteLLM's async clients connect through aiohttp; services/litellm_clients.py
+# overrides two internal methods of its connector
+aiohttp==3.14.5
+httpcore==1.0.9
 boto3>=1.44.18,<2
 
 # Database (async PostgreSQL)

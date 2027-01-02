@@ -3,10 +3,12 @@ import logging
 from fastapi import APIRouter, HTTPException, Request
 from typing import Any, Optional
 
+from services.litellm_network import check_model_address
 from utils.auth import get_org_id, get_user_id, get_role_id, require_admin
 from utils.notifications import config_event, notify_config_change
 from utils.change_history import record_endpoint_change
 from utils.endpoint_model import normalize_endpoint_model
+from utils.safe_outbound_url import UnsafeOutboundUrlError
 from utils.vertex import VERTEX_PROVIDER, is_vertex_model, region_problem
 import crud.api_keys as api_keys_crud
 import crud.endpoints as endpoints_crud
@@ -47,6 +49,19 @@ def _clean_model(body: dict) -> None:
         body["model"] = model.strip()
         if not body["model"]:
             raise HTTPException(status_code=400, detail="model is required")
+
+
+async def _check_model_address(provider: str, model: str) -> None:
+    """Refuse a model name that leads to an address this deployment does not
+    allow. A custom server's model is plain text to the gateway."""
+    from routers.api_keys import CUSTOM_PROVIDER
+
+    if provider == CUSTOM_PROVIDER:
+        return
+    try:
+        await check_model_address(model)
+    except UnsafeOutboundUrlError as error:
+        raise HTTPException(status_code=400, detail=str(error))
 
 
 async def _check_key_provider_match(
@@ -146,6 +161,7 @@ async def create_endpoint(request: Request) -> Any:
     _clean_model(body)
 
     body["model"] = normalize_endpoint_model(body["provider"], body["model"])
+    await _check_model_address(body["provider"], body["model"])
     await _check_key_provider_match(org_id, body["provider"], body["model"], body.get("api_key_id"))
 
     endpoint = await endpoints_crud.create_endpoint(org_id, body)
@@ -187,6 +203,8 @@ async def update_endpoint(endpoint_id: int, request: Request) -> Any:
             body.get("provider") or existing.get("provider"), body["model"]
         )
     provider = body.get("provider") or existing.get("provider")
+    if body.get("model"):
+        await _check_model_address(provider, body["model"])
     if "provider" in body or "api_key_id" in body or ("model" in body and provider == VERTEX_PROVIDER):
         await _check_key_provider_match(
             org_id,

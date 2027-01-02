@@ -26,8 +26,9 @@ data:
   #   • cloud HTTPS:    https://your-domain.com
   FRONTEND_URL: "http://localhost"
 
-  # Set to "true" to refuse private network addresses for the extensions and
-  # webhooks an Admin sets up. Read by the backend and the worker.
+  # Set to "true" to refuse private network addresses for the extensions,
+  # webhooks, custom model servers and MCP servers an Admin sets up. Read by the
+  # backend, the worker and the AI Gateway.
   # OUTBOUND_BLOCK_PRIVATE_NETWORKS: "true"
 
   # Database Settings

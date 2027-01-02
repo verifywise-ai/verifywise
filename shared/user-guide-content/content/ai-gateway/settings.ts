@@ -89,7 +89,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Use this provider for a server you host that speaks the OpenAI API. The Base URL is required: it is the address of the server, usually ending in /v1, for example http://10.0.0.5:8000/v1. The "API key (optional)" field can be left empty. The gateway must be able to reach the address. A trailing slash is removed. Private addresses and localhost are allowed. Addresses that contain credentials, a query string or a fragment are refused, as are cloud metadata addresses.',
+      text: 'Use this provider for a server you host that speaks the OpenAI API. The Base URL is required: it is the address of the server, usually ending in /v1, for example http://10.0.0.5:8000/v1. The "API key (optional)" field can be left empty. The gateway must be able to reach the address. A trailing slash is removed. Private addresses and localhost are allowed unless your deployment blocks them, as hosted VerifyWise does; the server then needs a public address. Addresses that contain credentials, a query string or a fragment are refused, as are cloud metadata and link-local addresses.',
     },
     {
       type: 'paragraph',

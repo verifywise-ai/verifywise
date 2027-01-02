@@ -22,7 +22,8 @@ from services.mcp_proxy_service import (
 from services.mcp_oauth_discovery import OAuthDiscoveryError, discover_token_endpoint
 from services.mcp_tool_definitions import ALERT, HOLD, ON_TOOL_CHANGE
 from utils.notifications import config_event, notify_config_change
-from utils.safe_outbound_url import UnsafeOutboundUrlError, assert_safe_outbound_url
+from utils.outbound_client import check_outbound_url
+from utils.safe_outbound_url import UnsafeOutboundUrlError
 from crud.mcp_tool_definitions import StaleOffer, ToolNotFound, decide_definitions
 from routers.mcp_tools import MAX_ID, json_object, reviewed_hash, stale_offer_response
 import crud.mcp_servers as mcp_servers_crud
@@ -148,9 +149,9 @@ async def get_mcp_server(server_id: int, request: Request) -> Any:
     return {"server": _present(server, request)}
 
 
-def _safe_url(raw: Any) -> str:
+async def _safe_url(raw: Any) -> str:
     try:
-        return assert_safe_outbound_url(raw)
+        return await check_outbound_url(raw)
     except UnsafeOutboundUrlError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -171,7 +172,7 @@ async def _validated_new_server(request: Request) -> dict:
 
     if not body.get("url"):
         raise HTTPException(status_code=400, detail="url is required")
-    body["url"] = _safe_url(body["url"])
+    body["url"] = await _safe_url(body["url"])
 
     auth_type = body.get("auth_type") or "none"
     body["auth_type"] = auth_type
@@ -376,7 +377,7 @@ async def update_mcp_server(server_id: int, request: Request) -> Any:
     _check_on_tool_change(body)
 
     if "url" in body:
-        body["url"] = _safe_url(body["url"])
+        body["url"] = await _safe_url(body["url"])
 
     existing = await mcp_servers_crud.get_mcp_server(org_id, server_id)
     if not existing:

@@ -11,7 +11,8 @@ before any client secret is sent to it. Steps (see the design spec):
 4. ``token_endpoint`` and, if only ``client_secret_post`` is offered, that method.
 
 Every URL, including those named by remote documents, passes
-``assert_safe_outbound_url`` before it is requested. Redirects are not followed.
+``assert_safe_outbound_url`` before it is requested, and the client checks what its
+host resolves to (``utils.outbound_client``). Redirects are not followed.
 No secret is sent or handled here.
 """
 
@@ -24,6 +25,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from services.mcp_proxy_service import ON_SAVE_DISCOVERY_SECONDS
+from utils.outbound_client import create_outbound_client
 from utils.safe_outbound_url import UnsafeOutboundUrlError, assert_safe_outbound_url
 
 logger = logging.getLogger("uvicorn")
@@ -44,12 +46,15 @@ def _safe(url: str) -> str:
 
 
 async def _get_json(client: httpx.AsyncClient, url: str) -> Optional[dict]:
-    """The JSON object at ``url``, or None if it is missing, not JSON or unreachable."""
+    """The JSON object at ``url``, or None if it is missing, not JSON or unreachable.
+    Raises OAuthDiscoveryError if its address is not allowed."""
     try:
         resp = await client.get(_safe(url), headers={"Accept": "application/json"})
         if resp.status_code != 200:
             return None
         data = resp.json()
+    except UnsafeOutboundUrlError as e:
+        raise OAuthDiscoveryError(str(e)) from None
     except (httpx.HTTPError, ValueError):
         return None
     return data if isinstance(data, dict) else None
@@ -58,6 +63,8 @@ async def _get_json(client: httpx.AsyncClient, url: str) -> Optional[dict]:
 async def _resource_metadata_from_challenge(client: httpx.AsyncClient, server_url: str) -> Optional[str]:
     try:
         resp = await client.post(server_url, json={}, headers={"Accept": "application/json, text/event-stream"})
+    except UnsafeOutboundUrlError as e:
+        raise OAuthDiscoveryError(str(e)) from None
     except httpx.HTTPError:
         return None
     if resp.status_code != 401:
@@ -75,11 +82,14 @@ async def _find_protected_resource(client: httpx.AsyncClient, server_url: str) -
     advertised = await _resource_metadata_from_challenge(client, server_url)
     if advertised:
         try:
-            candidates.append(_safe(advertised))
+            doc = await _get_json(client, advertised)
         except OAuthDiscoveryError:
             # The server named an address we must not request: ignore it and
             # fall back to the well-known paths.
             logger.warning("Ignored an unsafe resource_metadata address in the server's 401 challenge")
+        else:
+            if doc is not None:
+                return doc
     if path:
         candidates.append(f"{origin}/.well-known/oauth-protected-resource{path}")
     candidates.append(f"{origin}/.well-known/oauth-protected-resource")
@@ -141,7 +151,7 @@ async def discover_token_endpoint(
     budget_seconds: float = ON_SAVE_DISCOVERY_SECONDS,
 ) -> dict[str, Any]:
     """Return ``{"token_url", "auth_method", "issuer"}`` or raise OAuthDiscoveryError."""
-    async with httpx.AsyncClient(transport=transport, timeout=budget_seconds, follow_redirects=False) as client:
+    async with create_outbound_client(transport=transport, timeout=budget_seconds, follow_redirects=False) as client:
         try:
             return await asyncio.wait_for(_discover(client, server_url), timeout=budget_seconds)
         except asyncio.TimeoutError:

@@ -6,10 +6,12 @@ from typing import Any, Optional
 import litellm
 
 from config import settings
+from services import litellm_clients
 from services.answer_scan import AnswerScanner, is_summary, off_the_loop
 from services.cost_service import _safe_cost, whole_tokens
 from services.llm_service import (
     _TIMEOUT_ERRORS, _plain_numbers, _provider_route, _UnquotedError, _warn_if_unpriced, _within_deadline,
+    check_models,
 )
 from utils.messages_format import (
     CALL_FAILED, Prompt, StreamedAnswer, provider_error, told_to_caller, unquoted_message,
@@ -60,9 +62,9 @@ async def send(
     answer must be, so neither text of an error may quote it."""
     vertex = endpoint.get("vertex")
     try:
+        await check_models([endpoint["model"]], None)
         call = dict(
             messages=prompt.messages,
-            stream=stream,
             extra_headers=headers,
             drop_params=True,
             num_retries=0,
@@ -75,7 +77,7 @@ async def send(
         )
         if prompt.system:
             call["system"] = prompt.system
-        return await _within_deadline(litellm.anthropic.messages.acreate(**call), endpoint["model"])
+        return await _within_deadline(litellm_clients.send_messages(stream, **call), endpoint["model"])
     except Exception as e:
         failure = _failure(e, vertex, checked)
     # Outside the except block, so that the error with the key material is not its context

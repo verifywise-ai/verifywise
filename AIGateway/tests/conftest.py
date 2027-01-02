@@ -6,8 +6,10 @@ Uses synchronous httpx to avoid async event loop issues across tests.
 
 import logging
 import os
+import socket
 import sys
 
+import aiohttp
 import httpx
 import pytest
 
@@ -39,6 +41,29 @@ def _lookup_cache_off(monkeypatch):
     lookup_cache.clear()
     yield
     lookup_cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_name_lookups(monkeypatch):
+    """Addresses an organization supplies are resolved by utils.outbound_client, a
+    hosted provider's by aiohttp.
+    Only localhost resolves in a test, unless it brings its own names."""
+    if _SRC not in sys.path:
+        sys.path.insert(0, _SRC)
+    from utils import outbound_client
+
+    async def resolve(host, port):
+        if host == "localhost":
+            return ["127.0.0.1"]
+        raise OSError(f"No such name in a test: {host}")
+
+    async def resolve_for_aiohttp(_resolver, host, port=0, family=0):
+        return [{"hostname": host, "host": address, "port": port, "family": socket.AF_INET, "proto": 0, "flags": 0}
+                for address in await resolve(host, port)]
+
+    outbound_client._unresolved.clear()
+    monkeypatch.setattr(outbound_client, "_resolve", resolve)
+    monkeypatch.setattr(aiohttp.resolver.ThreadedResolver, "resolve", resolve_for_aiohttp)
 
 
 @pytest.fixture(autouse=True)

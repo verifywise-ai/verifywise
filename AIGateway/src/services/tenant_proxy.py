@@ -40,7 +40,8 @@ from services.cost_service import (
 )
 from services.detached import finish_detached, start_detached
 from services.llm_service import (
-    chat_completion, embedding, is_provider_timeout, stream_chat_completion, unquoted,
+    chat_completion, embedding, is_provider_timeout, refused_address_message,
+    stream_chat_completion, unquoted,
 )
 from services.log_redaction import NOT_REDACTED
 from services.mcp_guardrail_service import clean_cut
@@ -74,8 +75,12 @@ CUSTOM_SERVER_ERROR = "The model server returned an error."
 
 
 def _provider_error_detail(endpoint: dict, error: Exception) -> str:
-    """The 502 detail: a hosted provider's error text, or a fixed message for a custom server."""
-    return CUSTOM_SERVER_ERROR if endpoint.get("api_base") else str(error)
+    """The 502 detail: why the call was refused, or a hosted provider's error text. For
+    a server of the organization's own, which a model name can hold too, a fixed message."""
+    refused = refused_address_message(error)
+    if refused:
+        return refused
+    return CUSTOM_SERVER_ERROR if endpoint.get("api_base") or "://" in endpoint["model"] else str(error)
 
 
 # ─── Endpoint Resolution ─────────────────────────────────────────────────────

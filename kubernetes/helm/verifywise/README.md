@@ -195,7 +195,7 @@ Highlights:
 | Key | What | Default |
 |---|---|---|
 | `frontendUrl` | URL browser hits (invite emails use this) | `http://localhost` |
-| `outboundBlockPrivateNetworks` | Refuse private network addresses for extensions and webhooks (backend and worker) | `false` |
+| `outboundBlockPrivateNetworks` | Refuse private network addresses for extensions, webhooks, custom model servers and MCP servers (backend, worker and AI Gateway) | `false` |
 | `images.tag` | Applies to backend/frontend/aiGateway/evalServer | `latest` |
 | `images.pullPolicy` | Set to `Never` when using local minikube-built images | `IfNotPresent` |
 | `ingress.host` | Domain (leave empty for catch-all) | `""` |
