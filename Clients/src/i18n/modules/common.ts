@@ -4608,6 +4608,8 @@ export const de: Record<string, string> = {
     "Lieferantenrecherche, Framework-Anforderungen in Berichten und Freigaben für Anwendungsfälle",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "Die EU-KI-Verordnung für die Organisation, Saudi NAII und MCP-Anmeldung",
+  "Webhooks, guardrails for model answers and clearer intake decisions":
+    "Webhooks, Guardrails für Modellantworten und klarere Entscheidungen zu Eingangsformularen",
   "Tool roles for agents, a skill registry and audit logs in your own storage":
     "Tool-Rollen für Agenten, ein Skill-Register und Audit-Protokolle in Ihrem eigenen Speicher",
   "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
@@ -9463,6 +9465,8 @@ export const fr: Record<string, string> = {
     "Recherche sur les fournisseurs, exigences des référentiels dans les rapports et approbation des cas d'usage",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "L'AI Act de l'UE pour l'organisation, le NAII saoudien et la connexion MCP",
+  "Webhooks, guardrails for model answers and clearer intake decisions":
+    "Webhooks, garde-fous pour les réponses des modèles et décisions plus claires sur les formulaires d'entrée",
   "Tool roles for agents, a skill registry and audit logs in your own storage":
     "Rôles d'outils pour les agents, registre de skills et journaux d'audit dans votre propre stockage",
   "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
@@ -14320,6 +14324,8 @@ export const es: Record<string, string> = {
     "Investigación de proveedores, requisitos de marcos en los informes y aprobación de casos de uso",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "La Ley de IA de la UE para la organización, el NAII saudí y el inicio de sesión de MCP",
+  "Webhooks, guardrails for model answers and clearer intake decisions":
+    "Webhooks, barreras de protección para las respuestas de los modelos y decisiones más claras sobre los formularios de admisión",
   "Tool roles for agents, a skill registry and audit logs in your own storage":
     "Roles de herramientas para agentes, un registro de skills y registros de auditoría en su propio almacenamiento",
   "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":

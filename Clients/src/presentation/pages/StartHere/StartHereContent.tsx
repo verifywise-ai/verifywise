@@ -284,6 +284,11 @@ const RESOURCES = [
 
 const WHATS_NEW = [
   {
+    label: "VerifyWise 2.9: tool roles for agents and a skill registry",
+    sub: "December 28, 2026",
+    url: "https://verifywise.ai/blog/verifywise-2-9-announcement",
+  },
+  {
     label: "VerifyWise 2.8: Okta sign-in and use case templates",
     sub: "December 8, 2026",
     url: "https://verifywise.ai/blog/verifywise-2-8-announcement",
@@ -297,11 +302,6 @@ const WHATS_NEW = [
     label: "AI contracts: what companies lose in the fine print",
     sub: "November 14, 2026",
     url: "https://verifywise.ai/blog/ai-contracts-what-companies-risk-losing",
-  },
-  {
-    label: "EN 18286 explained: EU AI Act vs. ISO 42001",
-    sub: "November 6, 2026",
-    url: "https://verifywise.ai/blog/en-18286-eu-ai-act-iso-42001",
   },
 ] as const;
 

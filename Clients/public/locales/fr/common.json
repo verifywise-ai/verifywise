@@ -3600,6 +3600,7 @@
   "A new look, a Home page, OSFI E-23, EN 18286 and risk approvals": "Une nouvelle apparence, une page d'accueil, OSFI E-23, EN 18286 et l'approbation des risques",
   "Vendor research, framework requirements in reports and use case approvals": "Recherche sur les fournisseurs, exigences des référentiels dans les rapports et approbation des cas d'usage",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in": "L'AI Act de l'UE pour l'organisation, le NAII saoudien et la connexion MCP",
+  "Webhooks, guardrails for model answers and clearer intake decisions": "Webhooks, garde-fous pour les réponses des modèles et décisions plus claires sur les formulaires d'entrée",
   "Tool roles for agents, a skill registry and audit logs in your own storage": "Rôles d'outils pour les agents, registre de skills et journaux d'audit dans votre propre stockage",
   "Two-factor authentication, Copilot usage checks and AI Gateway spend limits": "Authentification à deux facteurs, contrôle de l'utilisation de Copilot et plafonds de dépenses dans l'AI Gateway",
   "OpenID Connect sign-in, use case templates and evidence suggestions": "Connexion OpenID Connect, modèles de cas d'usage et suggestions de preuves",
