@@ -431,7 +431,13 @@ async def test_judge_self_hosted_sets_its_endpoint(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("judge, block_private", [
+    ({"provider": "self-hosted", "model": "m", "endpointUrl": "http://169.254.169.254"}, None),
+    ({"provider": "ollama", "model": "m"}, "true"),
+])
 async def test_judge_with_a_refused_endpoint_fails_before_generation(
+    judge: Dict[str, Any],
+    block_private: str | None,
     inline_prompts_config: Dict[str, Any],
     mock_db_session: AsyncMock,
     stub_model_runner: MagicMock,
@@ -440,7 +446,9 @@ async def test_judge_with_a_refused_endpoint_fails_before_generation(
     _patch_run_eval_dependencies(monkeypatch)
 
     cfg = dict(inline_prompts_config)
-    cfg["judgeLlm"] = {"provider": "self-hosted", "model": "m", "endpointUrl": "http://169.254.169.254"}
+    cfg["judgeLlm"] = judge
+    if block_private:
+        monkeypatch.setenv("OUTBOUND_BLOCK_PRIVATE_NETWORKS", block_private)
 
     from utils.run_evaluation import run_evaluation
 

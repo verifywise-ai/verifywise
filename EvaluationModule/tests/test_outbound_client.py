@@ -23,6 +23,7 @@ def _environment(monkeypatch):
     for name in (SETTING, "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
         monkeypatch.delenv(name, raising=False)
         monkeypatch.delenv(name.lower(), raising=False)
+    outbound_client._unresolved.clear()
 
 
 @pytest.fixture
@@ -119,11 +120,35 @@ def test_a_redirect_is_not_followed(server):
 
 
 def test_a_name_that_does_not_resolve_can_be_entered(monkeypatch):
+    lookups = []
+
     def fail(host, port):
+        lookups.append(host)
         raise OSError("unknown name")
 
     monkeypatch.setattr(outbound_client, "_resolve", fail)
-    assert checked_endpoint("http://later.example/v1") == "http://later.example/v1"
+    for _ in range(3):
+        assert checked_endpoint("http://later.example/v1") == "http://later.example/v1"
+    assert lookups == ["later.example"]
+    # Looked up again once the time is over, and refused if it now has a refused address
+    outbound_client._unresolved["later.example"] = 0
+    _resolve_to(monkeypatch, [METADATA])
+    with pytest.raises(UnsafeOutboundUrlError):
+        checked_endpoint("http://later.example/v1")
+
+
+def test_a_name_only_the_proxy_can_resolve_is_looked_up_once(monkeypatch, server):
+    lookups = []
+
+    def fail(host, port):
+        lookups.append(host)
+        raise OSError("unknown name")
+
+    monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setattr(outbound_client, "_resolve", fail)
+    for _ in range(2):
+        assert _ask(checked_endpoint("http://models.example/v1")).choices[0].message.content == "hello"
+    assert lookups == ["models.example"]
 
 
 @pytest.mark.parametrize("url", ["http://10.0.0.5:8000", "http://localhost:11434", "http://[fd12::1]:8000"])

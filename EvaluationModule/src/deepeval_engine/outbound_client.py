@@ -31,6 +31,9 @@ from deepeval_engine.safe_outbound_url import (
 
 # How long a check before the connection waits for a name to resolve
 LOOKUP_SECONDS = 2.0
+# How long a name that did not resolve is not looked up again before a connection
+UNRESOLVED_SECONDS = 60.0
+_unresolved: Dict[str, float] = {}  # host: when to look it up again
 
 
 def _resolve(host: str, port: int) -> List[str]:
@@ -120,9 +123,16 @@ def _checked_transport(library: str) -> Any:
     return transport
 
 
-def refuse_resolved_host(host: str, port: Optional[int]) -> bool:
+def refuse_resolved_host(host: str, port: Optional[int]) -> None:
     """Raise UnsafeOutboundUrlError if the host is or resolves to an address that is not
-    allowed. A lookup that fails or takes long decides nothing: False."""
+    allowed. A lookup that fails or takes long decides nothing, and is not repeated for
+    UNRESOLVED_SECONDS: with a proxy, often only the proxy can resolve names."""
+    now = time.monotonic()
+    if _unresolved.get(host, 0) > now:
+        refuse_unsafe_host(host)
+        return
+    for name in [name for name, until in list(_unresolved.items()) if until <= now]:
+        _unresolved.pop(name, None)
     outcome: List[Any] = []
 
     def look_up() -> None:
@@ -137,19 +147,19 @@ def refuse_resolved_host(host: str, port: Optional[int]) -> bool:
     thread.join(LOOKUP_SECONDS)
     if outcome and isinstance(outcome[0], UnsafeOutboundUrlError):
         raise outcome[0]
-    return bool(outcome) and outcome[0] is None
+    if not outcome or outcome[0] is not None:
+        _unresolved[host] = time.monotonic() + UNRESOLVED_SECONDS
 
 
 class _ProxyTransport:
     """An environment proxy that is not given a name of an address that is refused.
 
     The proxy makes the connection, so this is a check before the request and not a
-    guarantee. A name only the proxy can resolve is passed on, and looked up once.
+    guarantee. A name only the proxy can resolve is passed on.
     """
 
     def __init__(self, library: str, proxy: str):
         self._transport = importlib.import_module(library).HTTPTransport(proxy=proxy)
-        self._unresolved: set = set()
 
     def __enter__(self) -> "_ProxyTransport":
         self._transport.__enter__()
@@ -159,11 +169,7 @@ class _ProxyTransport:
         self._transport.__exit__(*details)
 
     def handle_request(self, request: Any) -> Any:
-        host = request.url.host
-        if host in self._unresolved:
-            refuse_unsafe_host(host)
-        elif not refuse_resolved_host(host, request.url.port):
-            self._unresolved.add(host)
+        refuse_resolved_host(request.url.host, request.url.port)
         return self._transport.handle_request(request)
 
     def close(self) -> None:
