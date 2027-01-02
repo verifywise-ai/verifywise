@@ -57,7 +57,7 @@ from services.cost_service import (
     calculate_stream_cost, estimate_endpoint_prompt_cost, estimate_endpoint_tokens,
     failed_call_cost, failed_stream_cost, tool_definitions, whole_tokens,
 )
-from services.llm_service import chat_completion, embedding, is_provider_timeout, stream_chat_completion, unquoted
+from services.llm_service import chat_completion, embedding, is_provider_timeout, refused_address_message, stream_chat_completion, unquoted
 from services.log_redaction import PendingRedaction
 from services.messages_service import serves_messages
 from services.prompt_errors import PromptRoute
@@ -647,7 +647,7 @@ async def _handle_completion(
 
         about = error_for_log(e, log.ref is not None, organization_id=org_id, endpoint_id=endpoint["id"])
         logger.error(f"LLM provider error: {about}")
-        raise _provider_failure(timed_out)
+        raise _provider_failure(timed_out, e)
 
     except BaseException:
         # Cancelled while waiting for the provider. After it answered, the
@@ -884,7 +884,7 @@ async def _handle_stream(
         except Exception as e:
             logger.error(f"Stream error: {about(e)}")
             timed_out = is_provider_timeout(e)
-            refusal = _provider_failure(timed_out)
+            refusal = _provider_failure(timed_out, e)
             settlement = settle(
                 count_failed_part(timed_out, bool(chunks)), status_code=504 if timed_out else 500,
             )
@@ -930,10 +930,11 @@ def _error_event(error: Exception) -> str:
     return _STREAM_FAILED
 
 
-def _provider_failure(timed_out: bool) -> HTTPException:
+def _provider_failure(timed_out: bool, error: Optional[Exception] = None) -> HTTPException:
     if timed_out:
         return HTTPException(status_code=504, detail="LLM provider timed out")
-    return HTTPException(status_code=502, detail="LLM provider request failed")
+    refused = refused_address_message(error) if error else None
+    return HTTPException(status_code=502, detail=refused or "LLM provider request failed")
 
 
 class _AccountedStream(StreamingResponse):
@@ -1047,7 +1048,7 @@ async def proxy_embeddings(request: Request, body: ProxyEmbeddingRequest):
         logger.error(f"Embedding error: {about}")
         if timed_out:
             raise HTTPException(status_code=504, detail="Embedding request timed out")
-        raise HTTPException(status_code=502, detail="Embedding request failed")
+        raise HTTPException(status_code=502, detail=refused_address_message(e) or "Embedding request failed")
 
     except BaseException:
         # Cancelled while waiting for the provider.

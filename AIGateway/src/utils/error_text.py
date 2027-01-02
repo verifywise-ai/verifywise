@@ -57,7 +57,7 @@ def refused_before_answering(error: BaseException) -> bool:
 
 def _status_of(error: BaseException) -> Optional[int]:
     """The provider's status. The HTTP client's error has it in its response, and
-    that of LiteLLM's compiled part, which serves /v1/messages, as its first argument."""
+    that of LiteLLM's compiled part as its first argument."""
     status = getattr(error, "status_code", None)
     if status is None:
         status = getattr(getattr(error, "response", None), "status_code", None)

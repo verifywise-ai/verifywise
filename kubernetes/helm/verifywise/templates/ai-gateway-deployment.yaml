@@ -44,6 +44,10 @@ spec:
           name: http
           protocol: TCP
         env:
+        {{- if .Values.outboundBlockPrivateNetworks }}
+        - name: OUTBOUND_BLOCK_PRIVATE_NETWORKS
+          value: "true"
+        {{- end }}
         {{- if (.Values.logExport | default dict).enabled }}
         - name: LOG_EXPORT_ENABLED
           value: "true"

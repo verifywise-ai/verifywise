@@ -21,7 +21,7 @@ class _Error(Exception):
 
 
 class RustUpstreamError(Exception):
-    """As in LiteLLM's compiled part, which answers /v1/messages: no status_code."""
+    """As in LiteLLM's compiled part: no status_code."""
 
 
 def _chain(*errors):
@@ -68,7 +68,7 @@ def test_an_error_without_any_status_is_none():
 async def test_a_refusal_by_vertex_is_read_from_the_error_it_was_raised_for(status, is_kept):
     """The gateway's own VertexCallError, free of key material, has no status."""
     async def call():
-        with llm_service._vertex_errors("vertex_ai/gemini-2.5-flash", {"credentials": None}):
+        with llm_service._call_errors("vertex_ai/gemini-2.5-flash", {"credentials": None}):
             raise _Error(status)
 
     with pytest.raises(llm_service.ProviderCallError) as raised:

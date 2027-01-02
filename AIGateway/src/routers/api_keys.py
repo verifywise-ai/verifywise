@@ -28,7 +28,8 @@ from utils.auth import (
 )
 from utils.encryption import decrypt
 from utils.notifications import config_event, notify_config_change
-from utils.safe_outbound_url import UnsafeOutboundUrlError, assert_safe_outbound_url
+from utils.outbound_client import check_outbound_url, create_outbound_client
+from utils.safe_outbound_url import BlockedAddressError, UnsafeOutboundUrlError
 from utils.vertex import (
     VERTEX_PROVIDER,
     VertexConfigError,
@@ -61,6 +62,10 @@ BASE_URL_ERROR = (
     "This base URL is not allowed. Use an http or https address without credentials, "
     "query string or fragment."
 )
+ADDRESS_NOT_PUBLIC_ERROR = (
+    "This base URL is not allowed. This deployment only connects to model servers at "
+    "public addresses."
+)
 # Total time for the custom server probe (httpx's timeout is per operation, so a slow-drip
 # server could hold a request far longer).
 CUSTOM_VERIFY_TIMEOUT_SECONDS = 10.0
@@ -85,13 +90,19 @@ def _require_string_key(body: dict) -> None:
         raise HTTPException(status_code=400, detail="api_key must be a string")
 
 
-def _safe_api_base(raw: str) -> str:
+def _blocked_address_message() -> str:
+    return ADDRESS_NOT_PUBLIC_ERROR if settings.outbound_block_private_networks else BASE_URL_ERROR
+
+
+async def _safe_api_base(raw: str) -> str:
     """Validate a custom server's base URL and return it without a trailing slash.
 
     The helper's own message names the host, so a fixed message is returned instead."""
     try:
-        url = assert_safe_outbound_url(raw)
+        url = await check_outbound_url(raw)
         parts = urlsplit(url)
+    except BlockedAddressError:
+        raise HTTPException(status_code=400, detail=_blocked_address_message())
     except (UnsafeOutboundUrlError, ValueError):
         raise HTTPException(status_code=400, detail=BASE_URL_ERROR)
     if parts.query or parts.fragment:
@@ -211,7 +222,7 @@ def _rejects_key(provider: str, resp: httpx.Response, forbidden_rejects: bool) -
 
 async def _probe_custom_status(url: str, headers: dict) -> int:
     """Status code of a GET to the custom server. The body is never read."""
-    async with httpx.AsyncClient(
+    async with create_outbound_client(
         timeout=CUSTOM_VERIFY_TIMEOUT_SECONDS, follow_redirects=False
     ) as client:
         async with client.stream("GET", url, headers=headers) as resp:
@@ -235,6 +246,8 @@ async def _check_provider_key(
                 ),
                 CUSTOM_VERIFY_TIMEOUT_SECONDS,
             )
+        except BlockedAddressError:
+            return {"valid": False, "message": _blocked_address_message()}
         except Exception:
             # asyncio.TimeoutError included: an unreachable or slow server is not a bad key
             return {"valid": True, "message": UNREACHABLE_MESSAGE}
@@ -283,7 +296,7 @@ async def verify_api_key(request: Request):
         _refuse_vertex_fields(body)
 
     if provider == CUSTOM_PROVIDER:
-        api_base = _safe_api_base(body.get("api_base") or "")
+        api_base = await _safe_api_base(body.get("api_base") or "")
         return {"data": await _check_provider_key(provider, api_key, api_base=api_base)}
 
     if provider == VERTEX_PROVIDER:
@@ -326,7 +339,7 @@ async def verify_saved_api_key(key_id: int, request: Request):
     if provider == CUSTOM_PROVIDER:
         # A keyless server is probed without credentials; the key leniency below is for hosted providers.
         return {"data": await _check_provider_key(
-            provider, api_key, api_base=_safe_api_base(key.get("api_base") or "")
+            provider, api_key, api_base=await _safe_api_base(key.get("api_base") or "")
         )}
     if provider == VERTEX_PROVIDER:
         try:
@@ -395,7 +408,7 @@ async def create_key(request: Request):
     if is_custom:
         if not api_base:
             raise HTTPException(status_code=400, detail="api_base is required for a custom server")
-        api_base = _safe_api_base(api_base)
+        api_base = await _safe_api_base(api_base)
         api_key = api_key or None
     elif api_base:
         raise HTTPException(status_code=400, detail="api_base is only for custom servers")
@@ -458,7 +471,7 @@ async def update_key(key_id: int, request: Request):
     elif row_is_custom:
         # Only a custom server may clear its key (api_key "" or null stores NULL)
         if "api_base" in body:
-            body["api_base"] = _safe_api_base(body["api_base"] or "")
+            body["api_base"] = await _safe_api_base(body["api_base"] or "")
             if body["api_base"] != (existing.get("api_base") or "").rstrip("/") and not isinstance(
                 body.get("api_key"), str
             ):

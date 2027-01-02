@@ -65,6 +65,14 @@ spec:
               name: verifywise-config
               key: REDIS_URL
 
+        # Optional: "true" refuses private network addresses for custom model and MCP servers
+        - name: OUTBOUND_BLOCK_PRIVATE_NETWORKS
+          valueFrom:
+            configMapKeyRef:
+              name: verifywise-config
+              key: OUTBOUND_BLOCK_PRIVATE_NETWORKS
+              optional: true
+
         # AI Gateway Configuration
         - name: AI_GATEWAY_PORT
           valueFrom:

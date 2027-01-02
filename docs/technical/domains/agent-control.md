@@ -719,7 +719,7 @@ Registration is what feeds the proxy's tool catalog.
   `services/mcp_oauth_discovery.py` backs `POST /mcp/servers/discover-oauth` (Admin): protected
   resource metadata (RFC 9728), then authorization server metadata (RFC 8414); the form fills the
   token URL from it and the Admin sees it before saving. Every outbound URL goes through
-  `assert_safe_outbound_url`. A token failure raises `TokenError` (not a `ValueError`); the agent
+  `assert_safe_outbound_url`, and the request through `create_outbound_client`. A token failure raises `TokenError` (not a `ValueError`); the agent
   sees a generic -32603 "Internal error", the breaker is not charged, and the server's health and
   `last_discovery_error` are written only when the outcome changes. Messages never contain
   secrets. The authorization-code (Connect) flow is not built.
