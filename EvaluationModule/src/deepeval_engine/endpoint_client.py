@@ -1,14 +1,15 @@
 """
 User-entered model endpoints (custom_api models, self-hosted and Ollama judges, scorers
 and report summaries): one place that checks them against the outbound URL policy and
-builds their clients. The clients never follow redirects, so an allowed host cannot
-bounce the request on to a refused one (cloud metadata, a wildcard address).
+builds their clients. The clients check the address of every connection and never follow
+redirects, so an allowed host cannot lead to a refused address (see outbound_client).
 """
 
 import re
 from typing import Optional
 from urllib.parse import urlsplit, urlunsplit
 
+from deepeval_engine.outbound_client import checked_client_options, refuse_resolved_host
 from deepeval_engine.safe_outbound_url import assert_safe_outbound_url
 
 
@@ -18,12 +19,16 @@ _HAS_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 def checked_endpoint(raw: str) -> str:
     """
     The endpoint after the outbound policy, with http:// added when none was typed
-    ("localhost:11434", the form Ollama's own docs use). Raises UnsafeOutboundUrlError.
+    ("localhost:11434", the form Ollama's own docs use). Raises UnsafeOutboundUrlError, also
+    when the name resolves to a refused address now; each connection is checked again.
     """
     raw = (raw or "").strip()
     if raw and not _HAS_SCHEME.match(raw):
         raw = "http://" + raw
-    return assert_safe_outbound_url(raw)
+    url = assert_safe_outbound_url(raw)
+    parts = urlsplit(url)
+    refuse_resolved_host(parts.hostname, parts.port)
+    return url
 
 
 def openai_base_url(raw: str, keep_entered_path: bool = False) -> str:
@@ -51,13 +56,16 @@ def openai_compatible_client(base_url: str, api_key: Optional[str] = None):
     return OpenAI(
         api_key=api_key or "not-needed",
         base_url=base_url,
-        http_client=DefaultHttpxClient(follow_redirects=False),
+        http_client=DefaultHttpxClient(**checked_client_options(DefaultHttpxClient)),
     )
 
 
 def ollama_client(host: Optional[str] = None):
     """An Ollama client for this run's host (checked), else the operator's OLLAMA_HOST or
     localhost. Never read from a variable another run may have set."""
+    import httpx
     import ollama
 
-    return ollama.Client(host=checked_endpoint(host) if host else None, follow_redirects=False)
+    if not host:
+        return ollama.Client(follow_redirects=False)
+    return ollama.Client(host=checked_endpoint(host), **checked_client_options(httpx.Client))

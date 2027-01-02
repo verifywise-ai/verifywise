@@ -372,8 +372,9 @@ async def run_evaluation(
                     os.environ["G_EVAL_BASE_URL"] = base_url
                     print(f"✅ Judge endpoint set to {base_url}")
                 elif provider == "ollama":
-                    # Default Ollama endpoint
-                    os.environ["G_EVAL_BASE_URL"] = "http://localhost:11434/v1"
+                    # Default Ollama endpoint, checked now too: it is refused with
+                    # OUTBOUND_BLOCK_PRIVATE_NETWORKS=true
+                    os.environ["G_EVAL_BASE_URL"] = openai_base_url("http://localhost:11434")
                     print(f"✅ Judge endpoint set to http://localhost:11434/v1 (default Ollama)")
                 # The judge calls this endpoint directly (deepeval_evaluator.judge_runner), not the
                 # gateway; many self-hosted servers need no key

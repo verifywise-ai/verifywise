@@ -60,8 +60,8 @@ services:
       - SMTP_HOST=smtp.gmail.com
       - SMTP_PORT=587
       # Set to true to refuse private network addresses for extensions, webhooks,
-      # custom model servers and MCP servers. Read by the backend, the worker and
-      # the AI Gateway; unset by default.
+      # custom model servers and MCP servers. Read by the backend, the worker,
+      # the AI Gateway and the eval server; unset by default.
       - OUTBOUND_BLOCK_PRIVATE_NETWORKS
       - LLM_EVALS_URL=http://eval_server:8000
       - REDIS_URL=redis://redis:6379/0
@@ -150,8 +150,8 @@ services:
       - EXCHANGE_ONLINE_USER
       - EXCHANGE_ONLINE_PASS
       # Set to true to refuse private network addresses for extensions, webhooks,
-      # custom model servers and MCP servers. Read by the backend, the worker and
-      # the AI Gateway; unset by default.
+      # custom model servers and MCP servers. Read by the backend, the worker,
+      # the AI Gateway and the eval server; unset by default.
       - OUTBOUND_BLOCK_PRIVATE_NETWORKS
       # Locked log copy (off by default): while on, cleanup waits for the copy.
       # See docs/deployment/PRODUCTION_DEPLOYMENT_GUIDE.md, Locked copy of logs.
@@ -202,6 +202,9 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - ENCRYPTION_KEY=${ENCRYPTION_KEY:?ENCRYPTION_KEY must be set in the env file before starting}
       - AI_GATEWAY_URL=http://ai_gateway:8100
+      # Set to true to refuse private network addresses for the model servers of
+      # LLM Evals; unset by default.
+      - OUTBOUND_BLOCK_PRIVATE_NETWORKS
       - AI_GATEWAY_INTERNAL_KEY=${AI_GATEWAY_INTERNAL_KEY:?AI_GATEWAY_INTERNAL_KEY must be set in the env file before starting}
       - EVAL_SERVER_INTERNAL_KEY=${EVAL_SERVER_INTERNAL_KEY:?EVAL_SERVER_INTERNAL_KEY must be set in the env file before starting}
     restart: unless-stopped
@@ -224,8 +227,8 @@ services:
       - AI_GATEWAY_PORT=8100
       - BACKEND_URL=http://backend:$BACKEND_PORT
       # Set to true to refuse private network addresses for extensions, webhooks,
-      # custom model servers and MCP servers. Read by the backend, the worker and
-      # the AI Gateway; unset by default.
+      # custom model servers and MCP servers. Read by the backend, the worker,
+      # the AI Gateway and the eval server; unset by default.
       - OUTBOUND_BLOCK_PRIVATE_NETWORKS
       # MCP sessions, rate limits and the circuit breaker live in Redis. Without
       # this the gateway falls back to localhost, where nothing listens.

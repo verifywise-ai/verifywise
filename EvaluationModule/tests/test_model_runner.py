@@ -349,7 +349,8 @@ def test_custom_api_refuses_unsafe_endpoints(url: str) -> None:
 
 def test_outbound_policy_matches_the_gateway_copy() -> None:
     """EvaluationModule keeps its own copy (separate deploy); its code must not drift.
-    Only the module docstring may differ (it describes where each copy is used)."""
+    Only the module docstring (it describes where each copy is used) and the import of
+    the settings may differ."""
     import ast
     from pathlib import Path
 
@@ -357,6 +358,9 @@ def test_outbound_policy_matches_the_gateway_copy() -> None:
         tree = ast.parse(path.read_text())
         if ast.get_docstring(tree) is not None:
             tree.body = tree.body[1:]
+        for node in tree.body:
+            if isinstance(node, ast.ImportFrom) and [name.name for name in node.names] == ["settings"]:
+                node.module = "settings"
         return ast.dump(tree)
 
     here = Path(__file__).resolve().parents[1] / "src" / "deepeval_engine" / "safe_outbound_url.py"

@@ -51,6 +51,10 @@ spec:
           name: http
           protocol: TCP
         env:
+        {{- if .Values.outboundBlockPrivateNetworks }}
+        - name: OUTBOUND_BLOCK_PRIVATE_NETWORKS
+          value: "true"
+        {{- end }}
         - name: DB_HOST
           valueFrom:
             configMapKeyRef: { name: verifywise-config, key: DB_HOST }
