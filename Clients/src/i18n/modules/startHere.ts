@@ -9,12 +9,12 @@ export const de: Record<string, string> = {
   "Complete a risk assessment": "Risikobewertung abschließen",
   "VerifyWise November 2026: vendor research and approvals":
     "VerifyWise November 2026: Lieferantenrecherche und Freigaben",
+  "VerifyWise 2.9: tool roles for agents and a skill registry":
+    "VerifyWise 2.9: Tool-Rollen für Agenten und ein Skill-Register",
   "VerifyWise 2.8: Okta sign-in and use case templates":
     "VerifyWise 2.8: Okta-Anmeldung und Vorlagen für Anwendungsfälle",
   "AI contracts: what companies lose in the fine print":
     "KI-Verträge: Was Unternehmen im Kleingedruckten verlieren",
-  "EN 18286 explained: EU AI Act vs. ISO 42001":
-    "EN 18286 erklärt: EU AI Act und ISO 42001 im Vergleich",
   "A lifecycle for every AI system you run":
     "Ein Lebenszyklus für jedes KI-System, das Sie betreiben",
   "New Jersey tenant screening AI: the rules already in force":
@@ -74,12 +74,12 @@ export const fr: Record<string, string> = {
   "Complete a risk assessment": "Compléter une évaluation des risques",
   "VerifyWise November 2026: vendor research and approvals":
     "VerifyWise novembre 2026 : recherche fournisseurs et approbations",
+  "VerifyWise 2.9: tool roles for agents and a skill registry":
+    "VerifyWise 2.9 : rôles d'outils pour les agents et registre de skills",
   "VerifyWise 2.8: Okta sign-in and use case templates":
     "VerifyWise 2.8 : connexion Okta et modèles de cas d'usage",
   "AI contracts: what companies lose in the fine print":
     "Contrats d'IA : ce que les entreprises perdent dans les petites lignes",
-  "EN 18286 explained: EU AI Act vs. ISO 42001":
-    "EN 18286 expliquée : AI Act de l'UE et ISO 42001 comparés",
   "A lifecycle for every AI system you run":
     "Un cycle de vie pour chaque système d'IA que vous exploitez",
   "New Jersey tenant screening AI: the rules already in force":
@@ -139,12 +139,12 @@ export const es: Record<string, string> = {
   "Complete a risk assessment": "Completar una evaluación de riesgos",
   "VerifyWise November 2026: vendor research and approvals":
     "VerifyWise noviembre de 2026: investigación de proveedores y aprobaciones",
+  "VerifyWise 2.9: tool roles for agents and a skill registry":
+    "VerifyWise 2.9: roles de herramientas para agentes y un registro de skills",
   "VerifyWise 2.8: Okta sign-in and use case templates":
     "VerifyWise 2.8: inicio de sesión con Okta y plantillas de casos de uso",
   "AI contracts: what companies lose in the fine print":
     "Contratos de IA: lo que las empresas pierden en la letra pequeña",
-  "EN 18286 explained: EU AI Act vs. ISO 42001":
-    "EN 18286 explicada: Ley de IA de la UE frente a ISO 42001",
   "A lifecycle for every AI system you run": "Un ciclo de vida para cada sistema de IA que opera",
   "New Jersey tenant screening AI: the rules already in force":
     "IA para la selección de inquilinos en Nueva Jersey: las normas ya vigentes",
