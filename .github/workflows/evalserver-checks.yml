@@ -9,12 +9,16 @@ on:
     paths:
       - 'EvalServer/**'
       - 'EvaluationModule/**'
+      # A test compares EvaluationModule's copy with this file
+      - 'AIGateway/src/utils/safe_outbound_url.py'
       - '.github/workflows/evalserver-checks.yml'
   push:
     branches: ['master', 'develop']
     paths:
       - 'EvalServer/**'
       - 'EvaluationModule/**'
+      # A test compares EvaluationModule's copy with this file
+      - 'AIGateway/src/utils/safe_outbound_url.py'
       - '.github/workflows/evalserver-checks.yml'
 
 # A newer push to the same PR cancels the older run (the org's Free plan runs

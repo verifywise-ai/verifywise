@@ -227,7 +227,8 @@ corsAllowLocalhost: false
 # Extensions, webhooks, custom model servers and MCP servers are called at
 # addresses an Admin enters. Set this to true to refuse private network addresses
 # there, for a hosted deployment where they should only reach the internet.
-# Applies to the backend, the worker and the AI Gateway. It also refuses an OIDC
+# Applies to the backend, the worker, the AI Gateway and the eval server (the
+# model servers of LLM Evals). It also refuses an OIDC
 # sign-in provider on a private network. Model and MCP servers already saved with
 # a private address stop working, and the AI Gateway then calls them directly,
 # not through HTTP_PROXY or HTTPS_PROXY.

@@ -31,6 +31,14 @@ spec:
           name: http
           protocol: TCP
         env:
+        # Optional: "true" refuses private network addresses for the model servers of LLM Evals
+        - name: OUTBOUND_BLOCK_PRIVATE_NETWORKS
+          valueFrom:
+            configMapKeyRef:
+              name: verifywise-config
+              key: OUTBOUND_BLOCK_PRIVATE_NETWORKS
+              optional: true
+
         # Database Configuration
         - name: DB_HOST
           valueFrom:
