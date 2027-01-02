@@ -27,6 +27,10 @@ describe("mfa.utils", () => {
     expect(verifyTotpStep(RFC_SECRET, "287082", 119_000)).toBeNull();
   });
 
+  it("fails closed on a malformed stored secret", () => {
+    expect(verifyTotpStep("not-valid-base32!", "123456", 59_000)).toBeNull();
+  });
+
   it("generates secrets and otpauth URLs without exposing secrets in labels", () => {
     const secret = generateTotpSecret();
     expect(secret.length).toBeGreaterThanOrEqual(16);

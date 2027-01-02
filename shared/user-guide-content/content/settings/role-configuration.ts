@@ -403,6 +403,7 @@ export const roleConfigurationContent: ArticleContent = {
         { feature: 'Audit ledger and data retention', admin: 'Full access', reviewer: 'None', editor: 'None', auditor: 'None' },
         { feature: 'Integrations', admin: 'Full access', reviewer: 'None', editor: 'None', auditor: 'None' },
         { feature: 'API keys', admin: 'Full access', reviewer: 'None', editor: 'None', auditor: 'None' },
+        { feature: 'Webhooks', admin: 'Full access', reviewer: 'None', editor: 'None', auditor: 'None' },
       ],
     },
     {

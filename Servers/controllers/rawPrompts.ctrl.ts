@@ -9,6 +9,7 @@ import {
   type RawPromptReader,
 } from "../services/rawPrompts.service";
 import { AiGatewayError } from "../utils/aiGatewayInternal.utils";
+import { describeError } from "../utils/describeError.utils";
 import { logStructured } from "../utils/logger/fileLogger";
 import { inOrganizationQueryScope } from "../utils/rlsScope.utils";
 import { STATUS_CODE } from "../utils/statusCode.utils";
@@ -18,8 +19,7 @@ const FILE_NAME = "rawPrompts.ctrl.ts";
 /** Names and codes only: a database error quotes its statement, and other errors their input. */
 function describeCause(cause: unknown): string {
   if (cause instanceof AiGatewayError) return `gateway status ${cause.status}`;
-  const { name, original } = (cause ?? {}) as { name?: string; original?: { code?: string } };
-  return [name ?? "no cause", original?.code].filter(Boolean).join(" ");
+  return describeError(cause, "no cause");
 }
 
 /**

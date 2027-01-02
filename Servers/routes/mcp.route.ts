@@ -5,6 +5,7 @@ import { STATUS_CODE } from "../utils/statusCode.utils";
 import { buildMcpServer } from "../mcp/server";
 import { requireMcpAccess } from "../middleware/mcpAccess.middleware";
 import { mcpOAuthUrls } from "../mcp/oauth";
+import { requestTokenOf } from "../utils/requestToken.utils";
 import { mcpCallRecorderOf, recordMcpCalls } from "../mcp/callLog";
 import logger from "../utils/logger/fileLogger";
 
@@ -14,7 +15,8 @@ const router = express.Router();
  * How an MCP client learns to sign in (RFC 9728 §5.1, required by the MCP
  * authorization spec): every 401 names the protected resource metadata, which
  * names this deployment's authorization server. A request without a token is
- * answered here with that 401; authenticateJWT would answer 400.
+ * answered here with that 401; authenticateJWT would answer 400. The token is
+ * a header, or the session cookie when the web app asks for its tool list.
  */
 function oauthChallenge(req: Request, res: Response, next: NextFunction) {
   const urls = mcpOAuthUrls();
@@ -26,7 +28,7 @@ function oauthChallenge(req: Request, res: Response, next: NextFunction) {
       return status(code);
     };
   }
-  if (!req.headers.authorization) {
+  if (!requestTokenOf(req)) {
     return res.status(401).json(STATUS_CODE[401]({ message: req.t!("Token not found") }));
   }
   return next();

@@ -49,7 +49,7 @@ def _server_replies(monkeypatch, status=200, body="{}", error=None):
     monkeypatch.setattr(
         router.httpx,
         "AsyncClient",
-        lambda **kw: real_client(transport=httpx.MockTransport(handler), **kw),
+        lambda **kw: real_client(**{**kw, "transport": httpx.MockTransport(handler)}),
     )
     return seen
 

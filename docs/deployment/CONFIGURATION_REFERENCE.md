@@ -69,7 +69,10 @@ FRONTEND_URL=https://app.example.com
 | `DB_NAME` | Database name | `verifywise` | Yes |
 | `DB_USER` | Database username | - | Yes |
 | `DB_PASSWORD` | Database password | - | Yes |
-| `DB_SSL` | Enable SSL connection | `false` | No |
+| `DB_SSL_MODE` | `disable`, `require`, `verify-ca` or `verify-full`. Read by the backend, worker, AI Gateway and EvalServer | - | No |
+| `DB_SSL_CA_FILE` | Path of the CA certificate (PEM) that signed the database's certificate. Required for `verify-ca` | - | No |
+| `DB_SSL` | Older setting of the backend and worker, used when `DB_SSL_MODE` is not set: `true` encrypts the connection | `false` | No |
+| `REJECT_UNAUTHORIZED` | With `DB_SSL=true`: `true` also checks the certificate | `false` | No |
 | `LOCAL_DB_PORT` | Host port for Docker mapping | `5433` | No |
 
 ```bash
@@ -78,8 +81,22 @@ DB_PORT=5432
 DB_NAME=verifywise
 DB_USER=verifywise_app
 DB_PASSWORD=secure_password_here
-DB_SSL=true
+DB_SSL_MODE=verify-full
+DB_SSL_CA_FILE=/etc/verifywise/database-ca/ca.pem
 ```
+
+| `DB_SSL_MODE` | Encrypted | Checks the certificate authority | Checks the host name |
+|---------------|-----------|----------------------------------|----------------------|
+| `disable` | No | No | No |
+| `require` | Yes | No | No |
+| `verify-ca` | Yes | Yes | No |
+| `verify-full` | Yes | Yes | Yes |
+
+`verify-full` without `DB_SSL_CA_FILE` accepts certificates from public certificate authorities. An unknown mode, or a CA file that cannot be read, stops the service with an error.
+
+When `DB_SSL_MODE` is not set, the AI Gateway and EvalServer use SSL if the database offers it.
+
+On Kubernetes, set `externalDatabase` in the Helm chart instead: see [Use an external PostgreSQL database](PRODUCTION_DEPLOYMENT_GUIDE.md#use-an-external-postgresql-database).
 
 ### Redis
 
@@ -399,12 +416,39 @@ SLACK_BOT_TOKEN=xoxb-...
 
 ### Extension outbound requests
 
-MLflow, Azure AI Foundry, Jira Assets and Jira incidents call the address an Admin configures. Loopback, link-local (including the cloud metadata service at 169.254.169.254), unspecified and cloud metadata addresses are always refused, checked against the addresses a host name resolves to, and redirects are not followed. Private networks are allowed by default, because on-prem MLflow and Jira servers usually live on them. Details: [Extensions, outbound requests](../technical/infrastructure/extensions.md#outbound-requests).
+MLflow, Azure AI Foundry, Jira Assets, Jira incidents and outbound webhooks call the address an Admin configures. The backend and the worker both make such requests, webhooks from the worker, so set these variables on both, and `OUTBOUND_BLOCK_PRIVATE_NETWORKS` on the AI Gateway and the eval server too (see [AI Gateway outbound requests](#ai-gateway-outbound-requests) and [LLM Evals outbound requests](#llm-evals-outbound-requests)). Loopback, link-local (including the cloud metadata service at 169.254.169.254), unspecified and cloud metadata addresses are always refused, checked against the addresses a host name resolves to, and redirects are not followed. Private networks are allowed by default, because on-prem MLflow and Jira servers usually live on them. Details: [Extensions, outbound requests](../technical/infrastructure/extensions.md#outbound-requests).
 
 | Variable | Description | Default | Required |
 |----------|-------------|---------|----------|
-| `OUTBOUND_BLOCK_PRIVATE_NETWORKS` | `true` also refuses 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 and `fc00::/7`. Use it on hosted deployments where extensions should only reach the internet | off | No |
+| `OUTBOUND_BLOCK_PRIVATE_NETWORKS` | `true` also refuses 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 and `fc00::/7`. Use it on hosted deployments where extensions, webhooks, custom model servers and MCP servers should only reach the internet. It also refuses an OIDC sign-in provider on a private network, and the check of an LLM key with a custom URL there. Helm: `outboundBlockPrivateNetworks: true` sets it on the backend, the worker, the AI Gateway and the eval server. The Ansible playbooks set it on all four for servers under `verifywise.ai`; `outbound_block_private_networks` in the inventory overrides that | off | No |
 | `OUTBOUND_ALLOW_LOOPBACK` | `true` allows loopback addresses (only loopback, never link-local or metadata) for local development and tests. Never set it on a shared deployment | off | No |
+
+A webhook receiver whose certificate comes from a private certificate authority needs that authority's certificate in the worker: mount the PEM file into the worker container and set `NODE_EXTRA_CA_CERTS` to its path. With Docker Compose, add both to the `worker` service in an override file. The Helm chart has no value for it.
+
+### AI Gateway outbound requests
+
+The AI Gateway calls addresses an Admin enters: custom (OpenAI-compatible) model servers, MCP servers, and the token URLs and OAuth metadata of MCP servers. It reads `OUTBOUND_BLOCK_PRIVATE_NETWORKS` at startup; only the value `true` turns it on.
+
+| Setting | What the gateway does |
+|---------|-----------------------|
+| off (default) | Private addresses and localhost work, for models and MCP servers you host. Link-local (169.254.0.0/16 and `fe80::/10`), unspecified (0.0.0.0/8 and `::`) and cloud metadata addresses are refused, the same ones as for [extensions](../technical/infrastructure/extensions.md#outbound-requests), also when a host name resolves to one. A name on the local network that resolves to an `fe80::` address and others (`server.local`) is reached at the others. `HTTP_PROXY` and `HTTPS_PROXY` are used as usual |
+| `true` | Only public addresses are reached, over IPv4 and IPv6. Every address a host name resolves to is checked, and the connection goes to a checked address. Connections to these servers are direct: `HTTP_PROXY` and `HTTPS_PROXY` are not used for them. Endpoints of providers that run on the gateway's own host (such as `ollama/...`) are refused unless the provider's address variable (such as `OLLAMA_API_BASE`) is set, and so are model names that contain an address; add such a server as a custom model server instead |
+
+Turning it on also applies to servers that are already saved: one at a private address stops working. `OUTBOUND_ALLOW_LOOPBACK` has no effect on the gateway. The backend, the database and Redis are set by the operator and are not affected.
+
+Calls to hosted providers (OpenAI, Anthropic, Bedrock and others) follow the same rules:
+
+- A provider name that resolves to a link-local or cloud metadata address is refused, and with `true` also one that resolves to a private address. If you reach a provider through a private endpoint in your own network (for example with private DNS), set the provider's address variable, such as `OPENAI_API_BASE` or `AWS_BEDROCK_RUNTIME_ENDPOINT`, to that endpoint. An address in such a variable is used as it is, whatever the setting.
+- `HTTP_PROXY` and `HTTPS_PROXY` are used for hosted providers in both modes. The proxy then resolves the provider's name, and the gateway checks only hosts that are written as an address.
+- Redirects of a provider are not followed. The one exception is a model of the `aiohttp_openai` provider: a redirect there is followed, and the address it leads to is checked like any other.
+- When a provider cannot be reached, the error shown to the organization names the host, or only "the provider" or "the proxy" if you configured the address.
+- `SSL_CERT_FILE` and `SSL_VERIFY` apply. Signing in to AWS or Google Cloud with the gateway's own identity still uses the cloud's metadata address.
+
+### LLM Evals outbound requests
+
+The eval server calls the custom API, self-hosted and Ollama servers that users enter for the model they test, a judge or a scorer. It reads `OUTBOUND_BLOCK_PRIVATE_NETWORKS` too, with the same rules as the gateway for custom model servers: private addresses and localhost work by default, link-local, unspecified and cloud metadata addresses are always refused, and `true` allows only public addresses and connects without `HTTP_PROXY` and `HTTPS_PROXY`. Addresses a host name resolves to are checked, and redirects are not followed. With `true`, a self-hosted or Ollama judge needs a public address; an Ollama model without an address still uses the server in `OLLAMA_HOST`, or localhost. Cloud providers are called through the AI Gateway.
+
+Images and files that a chat message links to are fetched only from public addresses, whatever the setting. For an `https` link the address is checked before the request, and the server must hold a valid certificate for the name; the connection is made to an address that is checked again with the rules in the table. With `SSL_VERIFY=false` no certificate ties the link to its name, so the connection goes to the address that was checked.
 
 ### Copilot usage
 

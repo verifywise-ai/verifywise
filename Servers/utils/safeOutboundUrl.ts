@@ -21,7 +21,12 @@
  *     at 169.254.169.254 and the ECS task endpoint at 169.254.170.2) and
  *     fe80::/10.
  *   • Unspecified / "this network": 0.0.0.0/8 and ::.
- *   • Cloud metadata: fd00:ec2::254 and the name `metadata.google.internal`.
+ *   • Cloud metadata and platform addresses outside 169.254.0.0/16, each
+ *     confirmed in the provider's documentation: 100.100.100.200 (Alibaba
+ *     Cloud), 192.0.0.192 (Oracle Cloud Classic), 168.63.129.16 (Azure
+ *     platform), fd00:ec2::254 (AWS), fd00:ec2::23 (AWS EKS Pod Identity),
+ *     fd00:c1::a9fe:a9fe (Oracle Cloud), fd20:ce::254 (Google Cloud), and
+ *     the name `metadata.google.internal`.
  *   • The same IPv4 ranges written as IPv4-mapped (::ffff:a.b.c.d),
  *     IPv4-compatible (::a.b.c.d) or NAT64 (64:ff9b::a.b.c.d) IPv6, in any
  *     notation (WHATWG URL parsing canonicalises hex, octal and integer
@@ -36,6 +41,13 @@
  *   • OUTBOUND_ALLOW_LOOPBACK=true allows loopback (only loopback, never
  *     link-local or metadata) for local development and tests that run fake
  *     servers on 127.0.0.1. Never set it on a shared deployment.
+ *
+ * Per-call options (`OutboundUrlOptions`), both off by default:
+ *   • keepTrailingSlash keeps trailing slashes, which are otherwise trimmed so
+ *     a path can be appended. For an address that is requested as it is, such
+ *     as a webhook receiver.
+ *   • httpsOnly also refuses http:, except to a loopback host while
+ *     OUTBOUND_ALLOW_LOOPBACK=true.
  *
  * Where the checks run
  * --------------------
@@ -107,6 +119,12 @@ export class UnsafeOutboundUrlError extends Error {
   }
 }
 
+/** Per-call additions to the policy; see the file header. */
+export interface OutboundUrlOptions {
+  keepTrailingSlash?: boolean;
+  httpsOnly?: boolean;
+}
+
 type BlockReason = "loopback" | "link-local" | "unspecified" | "metadata" | "private";
 
 const REASON_LABEL: Record<BlockReason, string> = {
@@ -128,7 +146,11 @@ const IPV4_RANGES: Record<BlockReason, Array<[string, number]>> = {
   loopback: [["127.0.0.0", 8]],
   "link-local": [["169.254.0.0", 16]],
   unspecified: [["0.0.0.0", 8]],
-  metadata: [],
+  metadata: [
+    ["100.100.100.200", 32], // Alibaba Cloud
+    ["192.0.0.192", 32], // Oracle Cloud Classic
+    ["168.63.129.16", 32], // Azure platform (WireServer)
+  ],
   private: [
     ["10.0.0.0", 8],
     ["172.16.0.0", 12],
@@ -141,7 +163,12 @@ const IPV6_RANGES: Record<BlockReason, Array<[string, number]>> = {
   loopback: [["::1", 128]],
   "link-local": [["fe80::", 10]],
   unspecified: [["::", 128]],
-  metadata: [["fd00:ec2::254", 128]],
+  metadata: [
+    ["fd00:ec2::254", 128], // AWS
+    ["fd00:ec2::23", 128], // AWS (EKS Pod Identity Agent, which hands out credentials)
+    ["fd00:c1::a9fe:a9fe", 128], // Oracle Cloud
+    ["fd20:ce::254", 128], // Google Cloud
+  ],
   private: [["fc00::", 7]],
 };
 
@@ -162,7 +189,7 @@ function buildBlockList(reason: BlockReason): BlockList {
 }
 
 // Checked in this order, so an address in two lists gets the more specific
-// reason: fd00:ec2::254 is "metadata", not "private", and ::1 is "loopback"
+// reason: 100.100.100.200 is "metadata", not "private", and ::1 is "loopback"
 // (so OUTBOUND_ALLOW_LOOPBACK covers it), not the IPv4-compatible form of
 // 0.0.0.1 in the "unspecified" range.
 const BLOCK_LISTS: Array<[BlockReason, BlockList]> = (
@@ -213,9 +240,18 @@ function blockedHostReason(hostname: string, env: NodeJS.ProcessEnv): BlockReaso
   return blockedAddressReason(host, env);
 }
 
+/** Whether http is accepted despite `httpsOnly`: a loopback host this deployment allows. */
+function isAllowedLoopback(hostname: string, env: NodeJS.ProcessEnv): boolean {
+  // The empty environment asks what the host is, without the override.
+  return (
+    isEnabled("OUTBOUND_ALLOW_LOOPBACK", env) && blockedHostReason(hostname, {}) === "loopback"
+  );
+}
+
 /**
  * Validate a user-configured outbound URL and return it normalized
- * (protocol + host preserved, trailing slashes trimmed).
+ * (protocol + host preserved, trailing slashes trimmed unless
+ * `keepTrailingSlash` is set).
  *
  * Synchronous: checks protocol, embedded credentials, blocked host names
  * and IP literals. Host names are checked again after DNS resolution inside
@@ -224,13 +260,13 @@ function blockedHostReason(hostname: string, env: NodeJS.ProcessEnv): BlockReaso
  * Throws `UnsafeOutboundUrlError` on any policy violation. Callers should
  * surface that as a 400 to the user, not a 500.
  */
-export function assertSafeOutboundUrl(raw: string): string {
+export function assertSafeOutboundUrl(raw: string, options: OutboundUrlOptions = {}): string {
   if (typeof raw !== "string" || raw.length === 0) {
     throw new UnsafeOutboundUrlError("URL is required", "invalid-url");
   }
   // Bounded trim (max 32 trailing slashes) — sidesteps ReDoS while covering
   // any realistic input.
-  const trimmed = raw.replace(/\/{1,32}$/, "");
+  const trimmed = options.keepTrailingSlash ? raw : raw.replace(/\/{1,32}$/, "");
 
   let parsed: URL;
   try {
@@ -244,6 +280,14 @@ export function assertSafeOutboundUrl(raw: string): string {
       `URL protocol '${parsed.protocol}' is not allowed (only http/https)`,
       "invalid-url",
     );
+  }
+
+  if (
+    options.httpsOnly &&
+    parsed.protocol !== "https:" &&
+    !isAllowedLoopback(parsed.hostname, process.env)
+  ) {
+    throw new UnsafeOutboundUrlError("URL must use https", "invalid-url");
   }
 
   if (parsed.username !== "" || parsed.password !== "") {
@@ -263,8 +307,10 @@ export function assertSafeOutboundUrl(raw: string): string {
   // baked query strings (e.g. `?api-version=v1`) into the URL and losing
   // them would silently break the API contract. Only strip trailing
   // slashes on the pathname component so appended sub-paths stay clean.
-  const trimmedPath = parsed.pathname.replace(/\/{1,32}$/, "");
-  return `${parsed.protocol}//${parsed.host}${trimmedPath}${parsed.search}${parsed.hash}`;
+  const path = options.keepTrailingSlash
+    ? parsed.pathname
+    : parsed.pathname.replace(/\/{1,32}$/, "");
+  return `${parsed.protocol}//${parsed.host}${path}${parsed.search}${parsed.hash}`;
 }
 
 /**
@@ -331,8 +377,12 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
  * catch and surface it as a 400 to the user; anything else is left for
  * the caller's own error handling.
  */
-export async function safeFetch(rawUrl: string, init?: RequestInit): Promise<Response> {
-  const safeUrl = assertSafeOutboundUrl(rawUrl);
+export async function safeFetch(
+  rawUrl: string,
+  init?: RequestInit,
+  options?: OutboundUrlOptions,
+): Promise<Response> {
+  const safeUrl = assertSafeOutboundUrl(rawUrl, options);
   let response;
   try {
     response = await undiciFetch(safeUrl, {

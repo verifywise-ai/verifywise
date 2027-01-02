@@ -273,7 +273,9 @@ Foundry, Jira Assets, Jira incidents) goes through `safeFetch` or
   `*.localhost`), link-local (169.254.0.0/16, which covers the cloud metadata
   service at 169.254.169.254 and the ECS task endpoint at 169.254.170.2, and
   `fe80::/10`), unspecified (0.0.0.0/8, `::`) and cloud metadata
-  (`fd00:ec2::254`, `metadata.google.internal`). The IPv4 ranges are also
+  outside those ranges (100.100.100.200, 192.0.0.192, 168.63.129.16,
+  `fd00:ec2::254`, `fd00:ec2::23`, `fd00:c1::a9fe:a9fe`, `fd20:ce::254`,
+  `metadata.google.internal`). The IPv4 addresses are also
   refused in their IPv4-mapped (`::ffff:a.b.c.d`), IPv4-compatible and NAT64
   (`64:ff9b::a.b.c.d`) IPv6 forms.
 - **Checked after DNS.** `assertSafeOutboundUrl` checks IP literals and blocked

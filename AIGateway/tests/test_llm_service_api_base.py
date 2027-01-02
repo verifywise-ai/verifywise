@@ -19,6 +19,7 @@ from openai import AsyncOpenAI
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 import services.cost_service as cost_service  # noqa: E402
+import services.litellm_network as litellm_network  # noqa: E402
 import services.llm_service as llm_service  # noqa: E402
 import services.proxy_service as proxy_service  # noqa: E402
 import services.tenant_proxy as tenant_proxy  # noqa: E402
@@ -439,16 +440,15 @@ def test_custom_client_uses_litellm_ssl_settings(monkeypatch):
     # the same SSL_VERIFY / SSL_CERT_FILE settings LiteLLM applies to hosted calls.
     sentinel = object()
     seen = {}
-    real_client = httpx.AsyncClient
+    real_transport = httpx.AsyncHTTPTransport
 
-    class RecordingClient(real_client):
+    class RecordingTransport(real_transport):
         def __init__(self, **kwargs):
             seen.update(kwargs)
-            kwargs["verify"] = True
-            super().__init__(**kwargs)
+            super().__init__(**{**kwargs, "verify": True})
 
-    monkeypatch.setattr(llm_service, "get_ssl_configuration", lambda: sentinel)
-    monkeypatch.setattr(llm_service.httpx, "AsyncClient", RecordingClient)
-    llm_service._custom_client("k", BASE)
+    monkeypatch.setattr(litellm_network, "get_ssl_configuration", lambda: sentinel)
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", RecordingTransport)
+    client = litellm_network.custom_server_client("k", BASE)
     assert seen["verify"] is sentinel
-    assert seen["follow_redirects"] is False
+    assert client._client.follow_redirects is False

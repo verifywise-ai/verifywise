@@ -28,6 +28,7 @@ import {
 import { FILE_GROUP_LABEL_CASE_SQL } from "./fileGroupLabel.sql";
 import { FileReader, readableByFilter } from "../fileUpload.utils";
 import { attachLinkProjections, FileEntityLinkProjection } from "./attachLinkProjections";
+import path from "path";
 import sanitizeFilename from "sanitize-filename";
 import { buildStorageKey, getFileStorage, resolveFileContent } from "../../services/storage";
 import {
@@ -196,15 +197,32 @@ function validateOrganizationId(organizationId: number): void {
   }
 }
 
+const MAX_FILENAME_BYTES = 255;
+/** Invisible direction marks: "report\u202Efdp.docx" displays as "reportxcod.pdf". */
+const DIRECTION_MARKS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+
 /**
  * Sanitizes filename to remove dangerous characters
+ *
+ * A name over the length limit loses the end of its base name, not its
+ * extension (sanitize-filename cuts from the end).
  *
  * @param name - The filename to sanitize
  * @returns Sanitized filename with dangerous characters removed
  */
 function sanitizeFilenameStr(name: string): string {
+  const visible = name.replace(DIRECTION_MARKS, "");
+  const extension = path.extname(visible);
+  const base = Array.from(visible.slice(0, visible.length - extension.length)).slice(
+    0,
+    MAX_FILENAME_BYTES,
+  );
+  while (base.length > 1 && Buffer.byteLength(base.join("") + extension) > MAX_FILENAME_BYTES) {
+    base.pop();
+  }
+
   // Use industry-standard sanitization first, fallback to regex
-  const sanitized = sanitizeFilename(name);
+  const sanitized = sanitizeFilename(base.join("") + extension);
   return sanitized || name.replace(/[^a-zA-Z0-9-_\.]/g, "_");
 }
 
@@ -223,6 +241,12 @@ function sanitizeFilenameStr(name: string): string {
  * @param transaction - Optional database transaction
  * @returns The created file record
  */
+export interface UploadProjectFileOptions {
+  org_id?: number;
+  model_id?: number;
+  file_path?: string;
+}
+
 export async function uploadProjectFile(
   file: UploadedFile,
   userId: number,
@@ -230,6 +254,7 @@ export async function uploadProjectFile(
   source: FileSource,
   organizationId: number,
   transaction: Transaction | null = null,
+  options?: UploadProjectFileOptions,
 ): Promise<FileModel> {
   validateOrganizationId(organizationId);
 
@@ -265,17 +290,18 @@ export async function uploadProjectFile(
   });
   registerPendingPut(transaction, stored);
 
+  const sanitizedName = sanitizeFilenameStr(file.originalname);
   const query = `
     INSERT INTO files
-      (organization_id, filename, content, type, project_id, uploaded_by, uploaded_time, is_demo, source, expiry_date, retention_policy, storage_provider, storage_key)
+      (organization_id, filename, content, type, project_id, uploaded_by, uploaded_time, is_demo, source, size, file_path, org_id, model_id, expiry_date, retention_policy, storage_provider, storage_key)
     VALUES
-      (:organizationId, :filename, :content, :type, :project_id, :uploaded_by, :uploaded_time, :is_demo, :source, :expiry_date, :retention_policy, :storage_provider, :storage_key)
+      (:organizationId, :filename, :content, :type, :project_id, :uploaded_by, :uploaded_time, :is_demo, :source, :size, :file_path, :org_id, :model_id, :expiry_date, :retention_policy, :storage_provider, :storage_key)
     RETURNING *`;
 
   const result = await sequelize.query(query, {
     replacements: {
       organizationId,
-      filename: sanitizeFilenameStr(file.originalname),
+      filename: sanitizedName,
       content: stored.key ? null : file.buffer,
       storage_provider: stored.key ? stored.provider : null,
       storage_key: stored.key,
@@ -285,6 +311,10 @@ export async function uploadProjectFile(
       uploaded_time: new Date().toISOString(),
       is_demo: isDemo,
       source,
+      size: file.size || null,
+      file_path: options?.file_path || sanitizedName,
+      org_id: options?.org_id || null,
+      model_id: options?.model_id || null,
       expiry_date,
       retention_policy,
     },
@@ -307,16 +337,7 @@ export async function getProjectFileById(
   id: number,
   organizationId: number,
 ): Promise<FileModel | null> {
-  validateOrganizationId(organizationId);
-
-  const query = `SELECT * FROM files WHERE organization_id = :organizationId AND id = :id`;
-  const result = await sequelize.query(query, {
-    replacements: { organizationId, id },
-    mapToModel: true,
-    model: FileModel,
-  });
-
-  return result[0] || null;
+  return getFileById(id, organizationId);
 }
 
 /**
@@ -332,36 +353,7 @@ export async function deleteProjectFileById(
   organizationId: number,
   transaction: Transaction,
 ): Promise<boolean> {
-  validateOrganizationId(organizationId);
-
-  // Clean up any virtual folder mappings for this file
-  await sequelize.query(
-    `DELETE FROM file_folder_mappings WHERE organization_id = :organizationId AND file_id = :id`,
-    {
-      replacements: { organizationId, id },
-      transaction,
-    },
-  );
-
-  const query = `DELETE FROM files WHERE organization_id = :organizationId AND id = :id RETURNING id, storage_provider, storage_key`;
-  const result = await sequelize.query(query, {
-    replacements: { organizationId, id },
-    mapToModel: true,
-    model: FileModel,
-    transaction,
-  });
-
-  // Externally stored bytes are removed only after the row delete commits.
-  for (const row of result) {
-    if (row.storage_key) {
-      deleteObjectOnCommit(transaction, {
-        provider: row.storage_provider as StorageObjectRef["provider"],
-        key: row.storage_key,
-      });
-    }
-  }
-
-  return result.length > 0;
+  return deleteFileById(id, organizationId, transaction);
 }
 
 // ============================================================================

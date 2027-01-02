@@ -18,6 +18,9 @@ from routers.models import build_model_catalog, build_models_grouped
 from services.prompt_errors import PromptRoute, without_error_text
 from services.tenant_proxy import (
     check_before_stream,
+    checks_answers,
+    respond_checked,
+    stream_guardrail_config,
     tenant_chat_completion,
     tenant_embedding,
     tenant_stream_completion,
@@ -93,6 +96,7 @@ async def chat_completion_stream(request: Request):
     max_tokens = _max_tokens(body)
 
     await check_before_stream(org_id, endpoint_slug, messages, role_id)
+    config = await stream_guardrail_config(org_id)
     stream = tenant_stream_completion(
         organization_id=org_id,
         endpoint_slug=endpoint_slug,
@@ -103,8 +107,11 @@ async def chat_completion_stream(request: Request):
         temperature=body.get("temperature"),
         top_p=body.get("top_p"),
         metadata=body.get("metadata"),
+        guardrail_config=config,
     )
 
+    if checks_answers(config):
+        return await respond_checked(request, org_id, stream)
     return StreamingResponse(without_error_text(org_id, stream), media_type="text/event-stream")
 
 

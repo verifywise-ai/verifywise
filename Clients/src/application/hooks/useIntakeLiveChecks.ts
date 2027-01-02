@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getLanguage } from "../../i18n/domTranslator";
+import { getLanguage } from "../../i18n/bridge";
 import {
   DEFAULT_RATE_LIMIT_PAUSE_SECONDS,
   postLiveChecks,

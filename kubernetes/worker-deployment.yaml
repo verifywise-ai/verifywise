@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: worker
-        image: ghcr.io/verifywise-ai/verifywise-backend:v2.9.0
+        image: ghcr.io/verifywise-ai/verifywise-backend:v2.9.1
         imagePullPolicy: IfNotPresent
         # Override the default command to run the worker
         command: ["node", "dist/jobs/worker.js"]
@@ -103,6 +103,19 @@ spec:
             configMapKeyRef:
               name: verifywise-config
               key: NODE_ENV
+        # Same as the backend: jobs send emails with links to the app
+        - name: FRONTEND_URL
+          valueFrom:
+            configMapKeyRef:
+              name: verifywise-config
+              key: FRONTEND_URL
+        # Optional: "true" refuses private network addresses for extensions and webhooks
+        - name: OUTBOUND_BLOCK_PRIVATE_NETWORKS
+          valueFrom:
+            configMapKeyRef:
+              name: verifywise-config
+              key: OUTBOUND_BLOCK_PRIVATE_NETWORKS
+              optional: true
 
         # AI Gateway
         - name: AI_GATEWAY_URL
@@ -115,6 +128,74 @@ spec:
             secretKeyRef:
               name: verifywise-secrets
               key: AI_GATEWAY_INTERNAL_KEY
+
+        # Email Provider Configuration
+        - name: EMAIL_PROVIDER
+          valueFrom:
+            configMapKeyRef:
+              name: verifywise-config
+              key: EMAIL_PROVIDER
+              optional: true
+        - name: EMAIL_ID
+          valueFrom:
+            configMapKeyRef:
+              name: verifywise-config
+              key: EMAIL_ID
+              optional: true
+
+        # SMTP Configuration (when EMAIL_PROVIDER=smtp)
+        - name: SMTP_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: verifywise-config
+              key: SMTP_HOST
+              optional: true
+        - name: SMTP_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: verifywise-config
+              key: SMTP_PORT
+              optional: true
+        - name: SMTP_USER
+          valueFrom:
+            configMapKeyRef:
+              name: verifywise-config
+              key: SMTP_USER
+              optional: true
+        - name: SMTP_SECURE
+          valueFrom:
+            configMapKeyRef:
+              name: verifywise-config
+              key: SMTP_SECURE
+              optional: true
+        - name: SMTP_PASS
+          valueFrom:
+            secretKeyRef:
+              name: verifywise-secrets
+              key: SMTP_PASS
+              optional: true
+
+        # Resend Configuration (when EMAIL_PROVIDER=resend)
+        - name: RESEND_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: verifywise-secrets
+              key: RESEND_API_KEY
+              optional: true
+
+        # Exchange Online Configuration (when EMAIL_PROVIDER=exchange-online)
+        - name: EXCHANGE_ONLINE_USER
+          valueFrom:
+            configMapKeyRef:
+              name: verifywise-config
+              key: EXCHANGE_ONLINE_USER
+              optional: true
+        - name: EXCHANGE_ONLINE_PASS
+          valueFrom:
+            secretKeyRef:
+              name: verifywise-secrets
+              key: EXCHANGE_ONLINE_PASS
+              optional: true
 
         resources:
           requests:

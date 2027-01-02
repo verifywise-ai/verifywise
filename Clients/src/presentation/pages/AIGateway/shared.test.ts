@@ -736,8 +736,48 @@ describe("AIGateway shared utilities", () => {
 
       const onDelta = vi.fn();
       const result = await streamPromptTest({ endpointSlug: "e", messages: [], onDelta });
-      expect(result.content).toBe("Error: guardrail blocked");
-      expect(onDelta).toHaveBeenCalledWith("Error: guardrail blocked");
+      expect(result.content).toBe("guardrail blocked");
+      expect(onDelta).toHaveBeenCalledWith("guardrail blocked");
+    });
+
+    it("shows a refusal as the gateway words it, not its JSON", async () => {
+      const refusal = "Response blocked by guardrail: pii: EMAIL_ADDRESS detected";
+      global.fetch = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 400,
+        text: async () => JSON.stringify({ detail: refusal }),
+      }) as any;
+
+      const onDelta = vi.fn();
+      const result = await streamPromptTest({ endpointSlug: "e", messages: [], onDelta });
+      expect(result.content).toBe(refusal);
+      expect(onDelta).toHaveBeenCalledWith(refusal);
+    });
+
+    it("keeps the body of a failure that is not a refusal", async () => {
+      const body = JSON.stringify({ detail: "upstream" });
+      global.fetch = vi
+        .fn()
+        .mockResolvedValue({ ok: false, status: 502, text: async () => body }) as any;
+
+      const result = await streamPromptTest({ endpointSlug: "e", messages: [], onDelta: vi.fn() });
+      expect(result.content).toBe(`Error: ${body}`);
+    });
+
+    it("reads an event that arrives in several pieces", async () => {
+      const event = `: checking\n\ndata: ${JSON.stringify({ choices: [{ delta: { content: "Grüße" } }] })}\n\n`;
+      const bytes = encoder.encode(event);
+      const pieces = Array.from(bytes, (byte) => new Uint8Array([byte]));
+      const reader = {
+        read: vi.fn(async () => ({ done: pieces.length === 0, value: pieces.shift() })),
+        releaseLock: vi.fn(),
+      };
+      global.fetch = vi
+        .fn()
+        .mockResolvedValue({ ok: true, body: { getReader: () => reader } }) as any;
+
+      const result = await streamPromptTest({ endpointSlug: "e", messages: [], onDelta: vi.fn() });
+      expect(result.content).toBe("Grüße");
     });
 
     it("releases the reader lock even if reading fails midway", async () => {

@@ -9,7 +9,8 @@
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../../database/db";
 import { deleteOrganization } from "../../../services/superAdmin.service";
-import { cleanupDatabase, seedTwoOrgsAndUsers, type TwoOrgsSeed } from "../helpers";
+import { cleanupDatabase, seedTwoOrgsAndUsers, type TwoOrgsSeed, turnWebhooksOn } from "../helpers";
+import { createTestApp, testRequest } from "../setup";
 
 jest.setTimeout(60_000);
 
@@ -46,8 +47,9 @@ async function insertEvent(
   const { eventType = "task.created", recordId = 1 } = overrides;
   await sequelize.query(
     `INSERT INTO webhook_events
-       (id, organization_id, event_type, record_type, record_id, source_tx, actor_type, occurred_at)
-     VALUES (:id, :orgId, :eventType, 'task', :recordId, '1-1', 'system', now())`,
+       (id, organization_id, event_type, record_type, record_id, source_tx, actor_type, occurred_at,
+        fanned_out_at)
+     VALUES (:id, :orgId, :eventType, 'task', :recordId, '1-1', 'system', now(), now())`,
     { replacements: { id, orgId, eventType, recordId } },
   );
 }
@@ -111,6 +113,7 @@ describe("Webhooks tenant isolation", () => {
   beforeEach(async () => {
     await cleanupDatabase();
     seed = await seedTwoOrgsAndUsers();
+    await turnWebhooksOn(seed.orgA, seed.orgB);
     webhookA = await seedWebhook(seed.orgA);
     webhookB = await seedWebhook(seed.orgB);
   });
@@ -209,5 +212,133 @@ describe("Webhooks tenant isolation", () => {
       expect(await count(table, seed.orgB)).toBe(0);
       expect(await count(table, seed.orgA)).toBe(1);
     }
+  });
+
+  describe("over the API", () => {
+    const BASE = "/api/v1/webhook-endpoints";
+
+    const adminOfA = async () =>
+      testRequest(
+        await createTestApp({
+          bypassAuth: true,
+          mockUser: { userId: seed.userA, organizationId: seed.orgA, role: "Admin" },
+        }),
+      );
+    /** Everything stored for an organization. */
+    const snapshot = (orgId: number) =>
+      Promise.all(
+        TABLES.map((table) =>
+          sequelize.query(`SELECT * FROM ${table} WHERE organization_id = :orgId ORDER BY id`, {
+            replacements: { orgId },
+            type: QueryTypes.SELECT,
+          }),
+        ),
+      );
+
+    it("lists only the caller's endpoints", async () => {
+      const { body } = await (await adminOfA()).get(BASE);
+      expect(body.data.map(({ id }: { id: number }) => id)).toEqual([webhookA.endpointId]);
+    });
+
+    it.each([
+      ["get", "", undefined],
+      ["patch", "", { name: "Taken over" }],
+      ["patch", "", { status: "paused" }],
+      ["patch", "", { url: "https://elsewhere.example.com/", header: null }],
+      ["post", "/secret", undefined],
+      ["delete", "/previous-secret", undefined],
+      ["delete", "", undefined],
+    ] as const)("%s /:id%s with %j answers 404 for another organization's id", async (...route) => {
+      const [method, path, body] = route;
+      const before = await snapshot(seed.orgB);
+      const admin = await adminOfA();
+      const answer = await admin[method](`${BASE}/${webhookB.endpointId}${path}`).send(body);
+      expect(answer.status).toBe(404);
+      expect(answer.body.data).toEqual({ message: "Webhook not found.", code: "not_found" });
+      expect(await snapshot(seed.orgB)).toEqual(before);
+      // The same request with an id of their own goes through.
+      const own = await admin[method](`${BASE}/${webhookA.endpointId}${path}`).send(body);
+      expect(own.status).toBe(200);
+    });
+
+    describe("deliveries", () => {
+      const send = async (method: "get" | "post", path: string, body?: object) =>
+        (await adminOfA())[method](`${BASE}/${path}`).send(body);
+      const expectNotFound = (answer: any, code: "not_found" | "delivery_not_found") => {
+        expect(answer.status).toBe(404);
+        expect(answer.body.data.code).toBe(code);
+      };
+      const ENDPOINT_ROUTES = [
+        ["get", "deliveries", undefined, 200],
+        ["post", "deliveries/resend-failed", { days: 30 }, 202],
+        ["post", "test", undefined, 202],
+      ] as const;
+      const DELIVERY_ROUTES = [
+        ["get", "", 200],
+        ["post", "/resend", 202],
+      ] as const;
+
+      beforeEach(async () => {
+        await sequelize.query(`UPDATE webhook_deliveries SET status = 'failed'`);
+        await sequelize.query(`UPDATE webhook_events SET body = 'body of ' || id`);
+      });
+
+      it.each(ENDPOINT_ROUTES)(
+        "%s /:id/%s answers 404 for another organization's id",
+        async (method, path, body, ok) => {
+          const before = await snapshot(seed.orgB);
+          expectNotFound(await send(method, `${webhookB.endpointId}/${path}`, body), "not_found");
+          expect(await snapshot(seed.orgB)).toEqual(before);
+
+          const own = await send(method, `${webhookA.endpointId}/${path}`, body);
+          expect(own.status).toBe(ok);
+          expect(own.text).not.toContain(webhookB.eventId);
+          expect(await snapshot(seed.orgB)).toEqual(before);
+        },
+      );
+
+      it.each(DELIVERY_ROUTES)(
+        "%s /:id/deliveries/:deliveryId%s needs an endpoint and a delivery that belong together",
+        async (method, path, ok) => {
+          const second = await insertEndpoint(seed.orgA);
+          const before = [await snapshot(seed.orgA), await snapshot(seed.orgB)];
+          const at = (endpointId: number, deliveryId: number) =>
+            send(method, `${endpointId}/deliveries/${deliveryId}${path}`);
+          // The other organization's delivery under an own endpoint, and the other way around.
+          expectNotFound(await at(webhookA.endpointId, webhookB.deliveryId), "delivery_not_found");
+          expectNotFound(await at(webhookB.endpointId, webhookA.deliveryId), "not_found");
+          expectNotFound(await at(webhookB.endpointId, webhookB.deliveryId), "not_found");
+          // An own delivery under another own endpoint.
+          expectNotFound(await at(second, webhookA.deliveryId), "delivery_not_found");
+          expect([await snapshot(seed.orgA), await snapshot(seed.orgB)]).toEqual(before);
+
+          expect((await at(webhookA.endpointId, webhookA.deliveryId)).status).toBe(ok);
+          expect(await snapshot(seed.orgB)).toEqual(before[1]);
+        },
+      );
+    });
+
+    it("an id of another organization does not hand out the caller's events", async () => {
+      const pending = () =>
+        sequelize.query(`SELECT id FROM webhook_events WHERE fanned_out_at IS NULL`, {
+          type: QueryTypes.SELECT,
+        });
+      await sequelize.query(`DELETE FROM webhook_deliveries`);
+      await sequelize.query(`UPDATE webhook_events SET fanned_out_at = NULL`);
+      const before = await pending();
+      expect(before).toHaveLength(2);
+      const admin = await adminOfA();
+      const answer = await admin.patch(`${BASE}/${webhookB.endpointId}`).send({ status: "paused" });
+      expect(answer.status).toBe(404);
+      expect(await pending()).toEqual(before);
+    });
+
+    it("a create goes to the caller's organization", async () => {
+      const before = await snapshot(seed.orgB);
+      const body = { name: "Own", url: "https://example.com/", event_types: ["task.created"] };
+      expect((await (await adminOfA()).post(BASE).send(body)).status).toBe(201);
+      expect(await count("webhook_endpoints", seed.orgA)).toBe(2);
+      expect(await snapshot(seed.orgB)).toEqual(before);
+    });
   });
 });

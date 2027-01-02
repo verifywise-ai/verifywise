@@ -37,6 +37,7 @@ from utils.mcp_credentials import (
     config_fingerprint,
     token_secret,
 )
+from utils.outbound_client import create_outbound_client
 from utils.safe_outbound_url import UnsafeOutboundUrlError, assert_safe_outbound_url
 
 logger = logging.getLogger("uvicorn")
@@ -229,8 +230,10 @@ async def _fetch_oauth(cfg: dict, transport) -> tuple[str, float]:
         headers = {"Authorization": "Basic " + base64.b64encode(pair.encode("utf-8")).decode("ascii")}
 
     try:
-        async with httpx.AsyncClient(timeout=TOKEN_TIMEOUT_SECONDS, transport=transport) as client:
+        async with create_outbound_client(timeout=TOKEN_TIMEOUT_SECONDS, transport=transport) as client:
             response = await client.post(token_url, data=form, headers=headers)
+    except UnsafeOutboundUrlError as exc:  # where its host resolves to
+        raise _fail(f"The token URL is not allowed: {exc}") from exc
     except httpx.HTTPError:
         raise _fail("Could not connect to the token endpoint") from None
 

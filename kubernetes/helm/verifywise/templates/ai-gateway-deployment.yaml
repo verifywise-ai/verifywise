@@ -16,6 +16,9 @@ spec:
       component: ai-gateway
   template:
     metadata:
+      {{- with include "verifywise.databaseAnnotations" . }}
+      {{- . | nindent 6 }}
+      {{- end }}
       labels:
         {{- include "verifywise.selectorLabels" . | nindent 8 }}
         component: ai-gateway
@@ -41,6 +44,10 @@ spec:
           name: http
           protocol: TCP
         env:
+        {{- if .Values.outboundBlockPrivateNetworks }}
+        - name: OUTBOUND_BLOCK_PRIVATE_NETWORKS
+          value: "true"
+        {{- end }}
         {{- if (.Values.logExport | default dict).enabled }}
         - name: LOG_EXPORT_ENABLED
           value: "true"
@@ -69,6 +76,9 @@ spec:
         - name: DB_PORT
           valueFrom:
             configMapKeyRef: { name: verifywise-config, key: DB_PORT }
+        {{- with include "verifywise.databaseSslEnv" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
         - name: DB_USER
           valueFrom:
             secretKeyRef: { name: {{ include "verifywise.secretName" . }}, key: DB_USER }
@@ -160,6 +170,12 @@ spec:
         {{- $resources := dict "requests" (dict "memory" "512Mi" "cpu" "500m") "limits" (dict "memory" "1Gi" "cpu" "1000m") }}
         resources:
           {{- mergeOverwrite $resources (deepCopy (.Values.aiGateway.resources | default dict)) | toYaml | nindent 10 }}
+        {{- if include "verifywise.databaseCaMount" . }}
+        volumeMounts:
+        {{- include "verifywise.databaseCaMount" . | nindent 8 }}
+      volumes:
+      {{- include "verifywise.databaseCaVolume" . | nindent 6 }}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service

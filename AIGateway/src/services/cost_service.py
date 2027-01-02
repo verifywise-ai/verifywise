@@ -4,6 +4,8 @@ import math
 import litellm
 from typing import Optional
 
+from services.litellm_network import refused_local_provider
+
 
 def _safe_cost(value: float) -> float:
     """
@@ -69,6 +71,8 @@ def estimate_prompt_cost(
 
 def price_of(model: str, prompt_tokens: int, completion_tokens: int) -> float:
     """The cost of so many tokens; 0.0 for a model without a known price."""
+    if refused_local_provider(model):  # LiteLLM would ask the gateway's own host
+        return 0.0
     try:
         return _safe_cost(sum(litellm.cost_per_token(
             model=model, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
@@ -144,15 +148,37 @@ def calculate_stream_cost(
     }
     # A model without a known price still used these tokens: keep the counts
     # for the spend log and record the cost as 0.0.
-    try:
-        prompt_cost, completion_cost = litellm.cost_per_token(
-            model=model,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-        )
-        return _safe_cost(prompt_cost + completion_cost), usage
-    except Exception:
-        return 0.0, usage
+    return price_of(model, prompt_tokens, completion_tokens), usage
+
+
+def failed_call_cost(timed_out: bool, estimated_cost: float) -> tuple[float, Optional[dict]]:
+    """Cost and spend-log metadata of a failed provider call.
+
+    A call that errored costs nothing. A call the gateway cut off at the
+    timeout has an unknown outcome: the provider may have processed the prompt
+    and generated output it still bills. Such a call keeps its budget
+    reservation, recorded as an estimated cost; recording 0 would let slow
+    calls be repeated without ever counting against the budget.
+
+    A timed-out call is marked even when it is free (a custom server), so its
+    token reservation on the spend limits stays too.
+    """
+    if not timed_out:
+        return 0, None
+    if estimated_cost > 0:
+        return estimated_cost, {"timed_out": True, "cost_estimated": True}
+    return 0, {"timed_out": True}
+
+
+def failed_stream_cost(
+    timed_out: bool, estimated_cost: float, streamed_cost: Optional[float],
+) -> tuple[float, Optional[dict]]:
+    """failed_call_cost of a stream that nobody got to see. streamed_cost: of the
+    prompt and the part the provider streamed, None when nothing came."""
+    least, metadata = failed_call_cost(timed_out, estimated_cost)
+    if streamed_cost is None:
+        return least, metadata
+    return max(streamed_cost, least), {**(metadata or {}), "cost_estimated": True}
 
 
 def validate_model(model: str) -> Optional[dict]:
@@ -160,6 +186,8 @@ def validate_model(model: str) -> Optional[dict]:
     Check if a model string is in LiteLLM's supported model list.
     Returns model info dict if valid, None if not.
     """
+    if refused_local_provider(model):
+        return None
     try:
         info = litellm.get_model_info(model)
         return info

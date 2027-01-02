@@ -578,12 +578,12 @@ export const collections: Collection[] = [
     title: 'Integrations',
     description: 'Connect VerifyWise with your existing tools and workflows.',
     icon: 'Plug',
-    articleCount: 5,
+    articleCount: 6,
     articles: [
       {
         id: 'integration-overview',
         title: 'Integration overview',
-        description: 'The ways to connect VerifyWise with other tools: extensions, API keys and automations.',
+        description: 'The ways to connect VerifyWise with other tools: extensions, API keys, webhooks and automations.',
         keywords: ['integration', 'connect', 'tools', 'setup', 'overview', 'slack', 'mlflow', 'azure', 'jira', 'extension'],
       },
       {
@@ -597,6 +597,12 @@ export const collections: Collection[] = [
         title: 'API access',
         description: 'Create and manage API keys for programmatic access.',
         keywords: ['api', 'access', 'keys', 'token', 'developer', 'integration', 'programmatic'],
+      },
+      {
+        id: 'webhooks',
+        title: 'Webhooks',
+        description: 'Tell another system when a record changes, and check the requests it receives.',
+        keywords: ['webhook', 'webhooks', 'outbound', 'event', 'events', 'notify', 'signing secret', 'signature', 'hmac', 'delivery', 'deliveries', 'retry', 'developer'],
       },
       {
         id: 'automations',

@@ -60,7 +60,7 @@ const EXPECTED_ROW_KEYS: Record<string, { list: string; keys: string[] }> = {
   riskAnalysis: { list: "top_risks", keys: ["name", "level", "why"] },
   complianceGap: {
     list: "gaps",
-    keys: ["control", "gap", "priority", "basis", "what_would_close_this"],
+    keys: ["control", "framework", "gap", "priority", "basis", "what_would_close_this"],
   },
   vendorRisk: { list: "concerns", keys: ["vendor", "concern", "severity", "basis"] },
 };

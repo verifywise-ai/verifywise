@@ -31,7 +31,11 @@
 import express from "express";
 const router = express.Router();
 const multer = require("multer");
-import { createUploadErrorHandler, IMAGE_ONLY_UNSUPPORTED_MESSAGE } from "../utils/upload.utils";
+import {
+  createUploadErrorHandler,
+  IMAGE_ONLY_UNSUPPORTED_MESSAGE,
+  UPLOAD_NAME_CHARSET,
+} from "../utils/upload.utils";
 // Profile photos: small images only (prevents memory-exhaustion DoS via
 // unbounded multipart uploads).
 const PROFILE_PHOTO_MAX_BYTES = 5 * 1024 * 1024; // 5MB
@@ -40,6 +44,7 @@ const handleProfilePhotoError = createUploadErrorHandler(
   IMAGE_ONLY_UNSUPPORTED_MESSAGE,
 );
 const upload = multer({
+  defParamCharset: UPLOAD_NAME_CHARSET,
   storage: multer.memoryStorage(),
   limits: {
     fileSize: PROFILE_PHOTO_MAX_BYTES,

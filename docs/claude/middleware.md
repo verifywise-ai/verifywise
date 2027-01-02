@@ -21,6 +21,8 @@ value; email, Slack, file, scan and risk-suggestion limits never are.
 | `webhookLimiter` | 1 min | 100 | Inbound signed webhooks |
 | `virtualKeyProxyLimiter` | 1 min | 3000 | `/v1` virtual key proxy, mounted ahead of `generalApiLimiter` (the gateway enforces per-key RPM and budget) |
 | `passwordResetEmailLimiter`, `inviteEmailLimiter`, `invitationResendLimiter` | 1 min | 5 each | Outbound email |
+| `webhookTestLimiter` | 1 min | 10, per organization | Webhook test messages |
+| `webhookResendLimiter` | 1 min | 30, per organization | Webhook resends, both routes together |
 | `slackWorkspaceCreateLimiter` | 60 min | 10 | Slack connection create (`POST /api/extensions/slack/oauth/workspaces`) |
 | `healthCheckLimiter` | 1 min | 1000 | Health probe |
 

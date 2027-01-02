@@ -161,7 +161,7 @@ async def test_custom_client_is_closed_after_a_timeout(timeout, monkeypatch):
     async def hang(**_kwargs):
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(llm_service, "_custom_client", lambda *_a: Client())
+    monkeypatch.setattr(llm_service.litellm_network, "custom_server_client", lambda *_a: Client())
     monkeypatch.setattr(llm_service.litellm, "acompletion", hang)
     with pytest.raises(llm_service.ProviderCallError):
         await llm_service.chat_completion("m", [], "", api_base="http://vllm.internal:8000/v1")

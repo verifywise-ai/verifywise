@@ -1,4 +1,4 @@
-import { act, screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { renderWithProviders } from "../../../../test/renderWithProviders";
 import CustomException from "../../../../infrastructure/exceptions/customException";
 
@@ -328,7 +328,7 @@ describe("AIGateway - Guardrails", () => {
     await waitFor(() => {
       expect(mockPost).toHaveBeenCalledWith(
         "/ai-gateway/guardrails/test",
-        { text: "email me at j@example.com" },
+        { text: "email me at j@example.com", direction: "input" },
         { suppressGlobalErrorToast: true },
       );
     });
@@ -569,5 +569,140 @@ describe("AIGateway - Guardrails", () => {
 
     const enabledLabels = screen.getAllByText("Enabled");
     expect(enabledLabels.length).toBeGreaterThan(0);
+  });
+
+  describe("what a rule checks", () => {
+    const AT_ONCE = "Streamed answers arrive all at once, after the check.";
+    const LOOSE =
+      "Answers often contain person names, places and dates, also in the tool calls of agents, so this rule can block or mask ordinary answers.";
+
+    // The house Select names its hidden input, not the element that opens it.
+    const select = (label: string) =>
+      within(
+        screen.getByText(label, { selector: "label" }).closest<HTMLElement>(".select-wrapper")!,
+      ).getByRole("combobox");
+    const choose = (label: string, option: string) => {
+      fireEvent.mouseDown(select(label));
+      fireEvent.click(screen.getByRole("option", { name: option }));
+    };
+    const openPiiForm = async () => {
+      renderWithProviders(<GuardrailsPage />);
+      fireEvent.click(await screen.findByRole("button", { name: "Add PII rule" }));
+    };
+    const openFilterForm = async () => {
+      mockParams = { tab: "content-filter" };
+      renderWithProviders(<GuardrailsPage />);
+      fireEvent.click(await screen.findByRole("button", { name: "Add filter rule" }));
+    };
+
+    it.each([
+      [null, "input"],
+      ["Prompts", "input"],
+      ["Answers", "output"],
+      ["Prompts and answers", "both"],
+    ])("posts the choice %s of a PII rule as %s", async (option, scope) => {
+      await openPiiForm();
+      fireEvent.change(screen.getByLabelText(/^Rule name/), { target: { value: "Emails" } });
+      if (option) choose("Applies to", option);
+      fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+
+      await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+      expect(mockPost.mock.calls[0][1]).toMatchObject({ guardrail_type: "pii", scope });
+    });
+
+    it.each([
+      [null, "input"],
+      ["Answers", "output"],
+      ["Prompts and answers", "both"],
+    ])("posts the choice %s of a filter rule as %s", async (option, scope) => {
+      await openFilterForm();
+      fireEvent.change(screen.getByLabelText(/^Rule name/), { target: { value: "Secret" } });
+      fireEvent.change(screen.getByLabelText(/^Keyword/), { target: { value: "secret" } });
+      if (option) choose("Applies to", option);
+      fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+
+      await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+      expect(mockPost.mock.calls[0][1]).toMatchObject({ guardrail_type: "content_filter", scope });
+    });
+
+    it.each([
+      ["PII", openPiiForm],
+      ["filter", openFilterForm],
+    ])("says in the %s form that streams wait, only when answers are checked", async (_, open) => {
+      await open();
+      expect(screen.queryByText(AT_ONCE)).not.toBeInTheDocument();
+      choose("Applies to", "Answers");
+      expect(screen.getByText(AT_ONCE)).toBeInTheDocument();
+      choose("Applies to", "Prompts and answers");
+      expect(screen.getByText(AT_ONCE)).toBeInTheDocument();
+      choose("Applies to", "Prompts");
+      expect(screen.queryByText(AT_ONCE)).not.toBeInTheDocument();
+    });
+
+    it("warns of ordinary answers only for names, places and dates", async () => {
+      await openPiiForm();
+      choose("Applies to", "Answers");
+      expect(screen.queryByText(LOOSE)).not.toBeInTheDocument();
+      for (const entity of ["Person name", "Location", "Date/time"]) {
+        choose("Entity type", entity);
+        expect(screen.getByText(LOOSE)).toBeInTheDocument();
+      }
+      choose("Applies to", "Prompts");
+      expect(screen.queryByText(LOOSE)).not.toBeInTheDocument();
+    });
+
+    it("does not advise on prompts when a masking rule checks answers only", async () => {
+      await openPiiForm();
+      choose("Action", "Mask");
+      choose("Applies to", "Prompts and answers");
+      expect(screen.getByText(/before sending to the model/)).toBeInTheDocument();
+      choose("Applies to", "Answers");
+      expect(screen.queryByText(/before sending to the model/)).not.toBeInTheDocument();
+    });
+
+    it("starts each form with Prompts again", async () => {
+      await openPiiForm();
+      choose("Applies to", "Answers");
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      fireEvent.click(screen.getByRole("button", { name: "Add PII rule" }));
+      expect(select("Applies to")).toHaveTextContent(/^Prompts$/);
+    });
+
+    it("names the side in the list only for rules that check answers", async () => {
+      mockGet.mockResolvedValue({
+        data: {
+          rules: [
+            makePiiRule({ id: 1, name: "P", scope: "input" }),
+            makePiiRule({ id: 2, name: "A", scope: "output" }),
+            makePiiRule({ id: 3, name: "B", scope: "both" }),
+          ],
+        },
+      });
+      renderWithProviders(<GuardrailsPage />);
+
+      expect(await screen.findByText("Answers")).toBeInTheDocument();
+      expect(screen.getByText("Prompts and answers")).toBeInTheDocument();
+      expect(screen.queryByText("Prompts")).not.toBeInTheDocument();
+    });
+
+    it("tests the text as the side that is chosen, and drops the other side's result", async () => {
+      mockPost.mockResolvedValue({
+        data: { data: { would_block: true, detections: [], execution_time_ms: 1 } },
+      });
+      renderWithProviders(<GuardrailsPage />);
+      fireEvent.click(await screen.findByRole("button", { name: "Test guardrails" }));
+      fireEvent.change(screen.getByLabelText(/^Sample text/), { target: { value: "hello" } });
+      fireEvent.click(screen.getByRole("button", { name: "Run test" }));
+      expect(await screen.findByText("Would be blocked")).toBeInTheDocument();
+
+      choose("Test as", "Answer");
+      expect(screen.queryByText("Would be blocked")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Run test" }));
+      await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(2));
+      expect(mockPost.mock.calls.map((call) => call[1])).toEqual([
+        { text: "hello", direction: "input" },
+        { text: "hello", direction: "output" },
+      ]);
+    });
   });
 });

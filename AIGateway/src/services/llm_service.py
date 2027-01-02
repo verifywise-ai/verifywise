@@ -3,15 +3,18 @@ import json
 import logging
 from contextlib import contextmanager
 from decimal import Decimal
-from typing import AsyncIterator
+from typing import Any, AsyncIterator, Awaitable, Sequence
 
 import httpx
 import litellm
-from litellm.llms.custom_httpx.http_handler import get_ssl_configuration
+from fastapi import HTTPException
 from openai import AsyncOpenAI
 
 from config import settings
+from services import litellm_network
 from services.cost_service import _safe_cost, calculate_stream_cost, tool_definitions, whole_tokens
+from utils.error_text import error_type, refused_before_answering
+from utils.safe_outbound_url import BlockedAddressError, UnsafeOutboundUrlError
 from utils.vertex import (
     VERTEX_PROVIDER,
     VertexConfigError,
@@ -37,6 +40,33 @@ class ProviderCallError(Exception):
     def __init__(self, cause: Exception):
         super().__init__(str(cause))
         self.cause = cause
+
+
+class _UnquotedError(ProviderCallError):
+    """The failure of a provider whose answer was to be checked. Its text can
+    quote that answer, so it is kept only when there is none: the provider
+    refused the call first, or it was never sent."""
+
+    def __init__(self, error: Exception, has_begun: bool):
+        cause = error.cause if isinstance(error, ProviderCallError) else error
+        super().__init__(cause)
+        # The text of a VertexCallError is that of the error it was raised for
+        provider_error = cause.__context__ or cause if isinstance(cause, VertexCallError) else cause
+        if has_begun or not (isinstance(cause, (VertexConfigError, UnsafeOutboundUrlError)) or refused_before_answering(provider_error)):
+            self.args = (f"The model provider failed ({error_type(cause)}).",)
+
+
+async def unquoted(call: Awaitable, chunks: Sequence[str] = ()) -> Any:
+    """What a provider call returns, for an answer that must be checked. A failure
+    is raised without the text, and without the errors it came from. chunks: what
+    the call streamed, as it adds to them."""
+    try:
+        return await call
+    except HTTPException:  # the gateway's own
+        raise
+    except Exception as e:
+        failure = _UnquotedError(e, bool(chunks))
+    raise failure  # outside the except, or the provider's error would be its context
 
 
 # The parameters a caller may add to a chat call: what the model should do, never
@@ -77,6 +107,15 @@ def is_provider_timeout(error: Exception) -> bool:
     return isinstance(cause, _TIMEOUT_ERRORS)
 
 
+def refused_address_message(error: Exception) -> str | None:
+    """What a caller is told when the call was refused for its address or for a
+    redirect, or None for any other failure. It does not name the address."""
+    cause = error.cause if isinstance(error, ProviderCallError) else error
+    if isinstance(cause, BlockedAddressError):
+        return litellm_network.ADDRESS_OF_SERVER
+    return str(cause) if isinstance(cause, UnsafeOutboundUrlError) else None
+
+
 async def _within_deadline(call, model: str):
     """Await a non-streamed provider call, but no longer than the timeout.
 
@@ -92,22 +131,6 @@ async def _within_deadline(call, model: str):
             model=model,
             llm_provider=model.split("/", 1)[0] if "/" in model else "",
         ) from exc
-
-
-def _custom_client(api_key: str, api_base: str) -> AsyncOpenAI:
-    """A per-call OpenAI client for a custom server that never follows redirects.
-
-    LiteLLM's own client follows them, so a server answering 3xx could send the
-    request, key included, to another host. LiteLLM uses a passed client as is
-    (setting only max_retries on it); one per call keeps keys from mixing.
-    SSL follows LiteLLM's own settings (SSL_VERIFY, SSL_CERT_FILE), so an
-    internal CA works the same as for hosted calls.
-    """
-    return AsyncOpenAI(
-        api_key=api_key or "none",
-        base_url=api_base,
-        http_client=httpx.AsyncClient(follow_redirects=False, verify=get_ssl_configuration()),
-    )
 
 
 def _custom_server(model: str, api_key: str, api_base: str, client: AsyncOpenAI) -> dict:
@@ -166,6 +189,13 @@ def _provider_route(
     return {"model": model, "api_key": api_key}
 
 
+async def check_models(models: list[str], api_base: str | None) -> None:
+    """Refuse a model name that leads LiteLLM to an address (see litellm_network)."""
+    if not api_base:
+        for model in models:
+            await litellm_network.check_model_address(model)
+
+
 def check_model_params(params: dict) -> None:
     """Refuse a parameter that is not in MODEL_PARAMS."""
     refused = sorted(str(name) for name in params if name not in MODEL_PARAMS)
@@ -181,12 +211,17 @@ def _model_params(kwargs: dict, extra_params: dict | None) -> dict:
 
 
 @contextmanager
-def _vertex_errors(model: str, vertex: dict | None):
-    """Replace what a failed Vertex AI call raises, so that neither the text nor
-    a chained exception can carry the private key into a log or a response."""
+def _call_errors(model: str, vertex: dict | None):
+    """Replace what some failed calls raise. A refused address is raised as that,
+    not as the connection error LiteLLM makes of it. A Vertex AI failure loses its
+    text and the exceptions it came from, which could carry the private key into a
+    log or a response."""
     try:
         yield
     except Exception as exc:
+        refusal = litellm_network.refusal_of(exc)
+        if refusal is not None:
+            raise refusal from None
         if vertex is None:
             raise
         if isinstance(exc, _TIMEOUT_ERRORS):
@@ -266,7 +301,11 @@ async def chat_completion(
         "drop_params": True,
         **params,
     }
-    client = _custom_client(api_key, api_base) if api_base else None
+    try:
+        await check_models([model, *(fallback_models or [])], api_base)
+    except UnsafeOutboundUrlError as exc:
+        raise ProviderCallError(exc) from exc
+    client = litellm_network.custom_server_client(api_key, api_base) if api_base else None
     try:
         call_kwargs.update(_provider_route(model, api_key, api_base, client, vertex))
         if fallback_models:
@@ -279,7 +318,7 @@ async def chat_completion(
     # Only the provider call counts as a provider failure; a bug in the bookkeeping below
     # must surface as the gateway's own error
     try:
-        with _vertex_errors(model, vertex):
+        with _call_errors(model, vertex), litellm_network.only_client(client):
             response = await _within_deadline(litellm.acompletion(**call_kwargs), model)
     except Exception as exc:
         raise ProviderCallError(exc) from exc
@@ -319,11 +358,14 @@ async def _embed_batches(batches: list, call_kwargs: dict) -> list:
         async with slots:
             return await litellm.aembedding(input=batch, **call_kwargs)
 
+    failure = None
     try:
         async with asyncio.TaskGroup() as group:
             tasks = [group.create_task(embed(batch)) for batch in batches]
     except ExceptionGroup as failed:
-        raise failed.exceptions[0] from None
+        failure = failed.exceptions[0]
+    if failure is not None:
+        raise failure  # outside the except, so that it keeps what it came from
     return [task.result() for task in tasks]
 
 
@@ -351,7 +393,8 @@ async def embedding(
 ) -> dict:
     if vertex is not None:
         check_embedding_input(model, input_text)
-    client = _custom_client(api_key, api_base) if api_base else None
+    await check_models([model], api_base)
+    client = litellm_network.custom_server_client(api_key, api_base) if api_base else None
     # One call holds every input, unless the model takes one at a time
     split = vertex is not None and isinstance(input_text, list) and takes_one_embedding_input(model)
     batches = [[item] for item in input_text] if split and len(input_text) > 1 else [input_text]
@@ -360,7 +403,7 @@ async def embedding(
         **_provider_route(model, api_key, api_base, client, vertex),
     }
     try:
-        with _vertex_errors(model, vertex):
+        with _call_errors(model, vertex), litellm_network.only_client(client):
             responses = await _within_deadline(_embed_batches(batches, call_kwargs), model)
     finally:
         if client is not None:
@@ -417,7 +460,8 @@ async def stream_chat_completion(
     if vertex is not None:
         check_messages(messages)
     params = _model_params(kwargs, extra_params)
-    client = _custom_client(api_key, api_base) if api_base else None
+    await check_models([model], api_base)
+    client = litellm_network.custom_server_client(api_key, api_base) if api_base else None
     call_kwargs = dict(
         messages=messages,
         stream=True,
@@ -431,7 +475,7 @@ async def stream_chat_completion(
     if client is not None:
         del call_kwargs["stream_options"]
     try:
-        with _vertex_errors(model, vertex):
+        with _call_errors(model, vertex):
             async for chunk in _stream_and_bill(model, messages, call_kwargs, api_base, vertex, params):
                 yield chunk
     finally:
@@ -447,7 +491,8 @@ async def _stream_and_bill(
     vertex: dict | None,
     kwargs: dict,
 ) -> AsyncIterator[str]:
-    response = await litellm.acompletion(**call_kwargs)
+    with litellm_network.only_client(call_kwargs.get("client")):
+        response = await litellm.acompletion(**call_kwargs)
 
     last_chunk = None
     accumulated_text = ""

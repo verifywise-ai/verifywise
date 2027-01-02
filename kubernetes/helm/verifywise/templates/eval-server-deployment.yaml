@@ -32,6 +32,9 @@ spec:
       component: eval-server
   template:
     metadata:
+      {{- with include "verifywise.databaseAnnotations" . }}
+      {{- . | nindent 6 }}
+      {{- end }}
       labels:
         {{- include "verifywise.selectorLabels" . | nindent 8 }}
         component: eval-server
@@ -48,12 +51,19 @@ spec:
           name: http
           protocol: TCP
         env:
+        {{- if .Values.outboundBlockPrivateNetworks }}
+        - name: OUTBOUND_BLOCK_PRIVATE_NETWORKS
+          value: "true"
+        {{- end }}
         - name: DB_HOST
           valueFrom:
             configMapKeyRef: { name: verifywise-config, key: DB_HOST }
         - name: DB_PORT
           valueFrom:
             configMapKeyRef: { name: verifywise-config, key: DB_PORT }
+        {{- with include "verifywise.databaseSslEnv" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
         - name: DB_USER
           valueFrom:
             secretKeyRef: { name: {{ include "verifywise.secretName" . }}, key: DB_USER }
@@ -113,10 +123,16 @@ spec:
         volumeMounts:
         - name: eval-uploads
           mountPath: /app/data/uploads
+        {{- with include "verifywise.databaseCaMount" . }}
+        {{- . | nindent 8 }}
+        {{- end }}
       volumes:
       - name: eval-uploads
         persistentVolumeClaim:
           claimName: eval-server-uploads
+      {{- with include "verifywise.databaseCaVolume" . }}
+      {{- . | nindent 6 }}
+      {{- end }}
 ---
 apiVersion: v1
 kind: Service

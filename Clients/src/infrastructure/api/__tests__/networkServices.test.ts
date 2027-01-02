@@ -98,6 +98,28 @@ describe("apiServices", () => {
       const result = await apiServices.patch("/users/1", { name: "Charlie" });
       expect(result.data).toEqual({ patched: true });
     });
+
+    it("keeps the body out of the development log with omitBodyFromLog", async () => {
+      vi.stubEnv("NODE_ENV", "development");
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      vi.spyOn(console, "table").mockImplementation(() => {});
+      let received: unknown;
+      server.use(
+        http.patch("/api/webhook", async ({ request }) => {
+          received = await request.json();
+          return HttpResponse.json({ message: "OK" });
+        }),
+      );
+      try {
+        await apiServices.patch("/webhook", { value: "the-value" }, { omitBodyFromLog: true });
+        expect(received).toEqual({ value: "the-value" });
+        expect(log).toHaveBeenCalled();
+        expect(JSON.stringify(log.mock.calls)).not.toContain("the-value");
+      } finally {
+        vi.unstubAllEnvs();
+        vi.restoreAllMocks();
+      }
+    });
   });
 
   describe("delete", () => {

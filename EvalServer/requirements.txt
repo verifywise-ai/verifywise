@@ -54,7 +54,7 @@ numpy==2.5.5
 ollama==0.6.0
 openai>=2.7.1  # unpinned on purpose: DeepEval and the self-hosted/custom endpoint client use it
 packaging==25.0
-pandas==2.3.3
+pandas==3.1.2
 passlib==1.9.6
 portalocker==4.4.0
 posthog==7.89.0

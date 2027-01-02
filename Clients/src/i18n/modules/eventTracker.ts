@@ -1,5 +1,5 @@
 // eventTracker strings for de, fr and es. English is the key.
-// Spread into ../translations.ts. Other areas stay in that file for now.
+// Run `npm run i18n:build` after a change.
 
 export const de: Record<string, string> = {
   "Event Tracker gives you a live window into VerifyWise. It records every user action and system event. Use it to see who did what, spot patterns, and keep your application healthy.":

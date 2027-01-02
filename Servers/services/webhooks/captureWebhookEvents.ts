@@ -12,6 +12,8 @@ import { INSERT_ROWS_CHUNK } from "../../utils/insertRows.utils";
 import logger from "../../utils/logger/fileLogger";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { outermostTransaction } from "../../utils/transaction.utils";
+import { WEBHOOKS_ON } from "../../utils/webhookSwitch.utils";
+import { nudgeWebhookDelivery } from "./queue";
 import {
   newWebhookEventId,
   WEBHOOK_RECORD_TYPES,
@@ -45,9 +47,9 @@ export interface ApprovalEventInput {
 
 /**
  * The event prefixes ("vendor", "approval") each organization's enabled
- * endpoints want, per outermost transaction. Holds this read only: events
- * already stored are looked up in the table, since a savepoint may have rolled
- * them back.
+ * endpoints want, per outermost transaction; none while webhooks are off. Holds
+ * this read only: events already stored are looked up in the table, since a
+ * savepoint may have rolled them back.
  */
 const wantedPrefixes = new WeakMap<Transaction, Map<number, Set<string>>>();
 
@@ -60,7 +62,7 @@ const loadPrefixes = async (
 ): Promise<Set<string>> => {
   const endpoints = await sequelize.query<{ event_types: string[] }>(
     `SELECT event_types FROM webhook_endpoints
-      WHERE organization_id = :organizationId AND status = 'enabled'`,
+      WHERE organization_id = :organizationId AND status = 'enabled' AND ${WEBHOOKS_ON}`,
     { replacements: { organizationId }, type: QueryTypes.SELECT, transaction },
   );
   const prefixes = new Set(
@@ -71,6 +73,25 @@ const loadPrefixes = async (
   byOrganization.set(organizationId, prefixes);
   wantedPrefixes.set(outermost, byOrganization);
   return prefixes;
+};
+
+/** The organizations whose delivery starts when the outermost transaction commits. */
+const nudged = new WeakMap<Transaction, Set<number>>();
+
+/**
+ * Starts the delivery once the change is committed. Call it after the event is
+ * stored: the hook stays when only a savepoint is rolled back, and then finds
+ * nothing to send.
+ */
+const nudgeAfterCommit = (organizationId: number, transaction: Transaction): void => {
+  const outermost = outermostTransaction(transaction);
+  const organizations = nudged.get(outermost) ?? new Set<number>();
+  if (organizations.has(organizationId)) return;
+  // Returns nothing: commit() waits for what a hook returns.
+  outermost.afterCommit(() => {
+    nudgeWebhookDelivery(organizationId);
+  });
+  nudged.set(outermost, organizations.add(organizationId));
 };
 
 /** The last capture queued on each outermost transaction. Never rejects. */
@@ -110,7 +131,9 @@ const storeIfWanted = async (
   const { prefix, action, organizationId, countRecords } = event;
   const work = async (tx: Transaction) => {
     const wanted = cachedPrefixes(organizationId, tx) ?? (await loadPrefixes(organizationId, tx));
-    if (wanted.has(prefix)) await store(tx);
+    if (!wanted.has(prefix)) return;
+    await store(tx);
+    nudgeAfterCommit(organizationId, tx);
   };
   try {
     if (!transaction) {
@@ -137,7 +160,7 @@ const storeIfWanted = async (
 
 // The time is part of it because transaction ids can repeat after a database
 // is restored into a new cluster. In a savepoint this is still the outer id.
-const SOURCE_TX = `pg_current_xact_id()::text || '-' || extract(epoch from now())::text`;
+export const WEBHOOK_SOURCE_TX = `pg_current_xact_id()::text || '-' || extract(epoch from now())::text`;
 
 const EVENT_COLUMNS = `id, event_type, record_type, record_id, source_tx,
   changed_fields, actor_type, actor_id, occurred_at`;
@@ -147,7 +170,7 @@ const EVENT_VALUES = `r.id, :eventType, :recordType, r.record_id, tx.source_tx,
 
 const RECORDS = `jsonb_to_recordset(CAST(:records AS jsonb))
     AS r(id text, record_id integer, changed_fields text[])
-  CROSS JOIN (SELECT ${SOURCE_TX} AS source_tx) AS tx`;
+  CROSS JOIN (SELECT ${WEBHOOK_SOURCE_TX} AS source_tx) AS tx`;
 
 /** Each statement takes one batch in which every record appears once. */
 const STATEMENTS: Record<WebhookAction, string> = {
@@ -279,7 +302,7 @@ export const captureApprovalEvent = async (
         `INSERT INTO webhook_events
            (id, organization_id, event_type, record_type, record_id, source_tx,
             actor_type, actor_id, subject_type, subject_id, occurred_at)
-         VALUES (:id, :organizationId, :eventType, 'approval_request', :requestId, ${SOURCE_TX},
+         VALUES (:id, :organizationId, :eventType, 'approval_request', :requestId, ${WEBHOOK_SOURCE_TX},
                  :actorType, :actorId, :subjectType, :subjectId, NOW())
          ON CONFLICT DO NOTHING`,
         {

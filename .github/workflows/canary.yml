@@ -93,5 +93,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: canary-playwright-report
-          path: Clients/playwright-report/
+          path: |
+            Clients/playwright-report/
+            Clients/test-results/csp-violations.json
           retention-days: 7

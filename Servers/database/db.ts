@@ -124,6 +124,8 @@ const sequelize = new Sequelize(conf.database!, conf.username!, conf.password, {
   host: conf.host!,
   port: Number(conf.port!),
   dialect: conf.dialect! as Dialect,
+  // Only when SSL is on: without it, the driver's own PGSSLMODE still counts.
+  ...(conf.dialectOptions?.ssl ? { dialectOptions: conf.dialectOptions } : {}),
   schema: "verifywise",
   logging: false,
   define: {

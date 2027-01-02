@@ -26,6 +26,11 @@ data:
   #   • cloud HTTPS:    https://your-domain.com
   FRONTEND_URL: "http://localhost"
 
+  # Set to "true" to refuse private network addresses for the extensions,
+  # webhooks, custom model servers and MCP servers an Admin sets up. Read by the
+  # backend, the worker, the AI Gateway and the eval server.
+  # OUTBOUND_BLOCK_PRIVATE_NETWORKS: "true"
+
   # Database Settings
   DB_HOST: "postgresdb"
   DB_PORT: "5432"

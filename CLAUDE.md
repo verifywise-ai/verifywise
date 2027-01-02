@@ -1,6 +1,6 @@
 # VerifyWise - Development Guide
 
-> **Last Updated:** 2026-12-28
+> **Last Updated:** 2027-01-01
 
 This document contains cross-cutting rules for the VerifyWise codebase. Directory-scoped guides load automatically when working in each area:
 
@@ -223,13 +223,14 @@ Read the relevant file BEFORE implementing changes in that area:
 | Change history (Activity tab: which helper to use, who is recorded, transactions, audit ledger) | `docs/technical/infrastructure/change-history.md` |
 | Approval workflows | `docs/technical/domains/approvals.md` |
 | Agent Control (AI Gateway native tool-call hook, file-write gating, approval, result capture, run correlation, multi-agent wiring) | `docs/technical/domains/agent-control.md` |
+| AI Gateway guardrails on prompts and model answers (scope and direction, what an answer check reads, unknown fields, provider labels and how to add one) | `docs/technical/domains/gateway-guardrails.md` |
 | Agent Control integrator/developer docs (connect an agent, Claude Code + Cursor, generic contract, API ref) | `shared/user-guide-content/content/developers/` |
 | Agent registry (agent skills: versions, review and approval, who sees drafts, second approver switch) | `docs/technical/domains/agent-registry.md` |
 | AI Trust Index | `docs/technical/domains/ai-trust-index.md` |
 | Readiness scoring (requirements + assessments + evidence) | `docs/technical/domains/readiness.md` |
 | Model Risk Management (MRM: bank model-risk governance — tiering, validation, findings, monitoring/ingestion, threshold eval, revalidation triggers, attestation; SR 26-2 / SS1/23 / OSFI E-23) | `docs/technical/domains/mrm.md` |
 | Data retention (audit record periods, ledger pruning and checkpoints, daily prune job, AI Gateway auto purge) | `docs/technical/domains/data-retention.md` |
-| Outbound webhooks (event capture: event types, merge rules, when an event can be missing, adding a record type; sending is not built yet) | `docs/technical/infrastructure/webhooks.md` |
+| Outbound webhooks (off per organization until an Admin turns them on, lock order; event capture: event types, merge rules, when an event can be missing, adding a record type; delivery: requests, retries, limits, turning off, cleanup; API: routes, refusals, tests, resending; settings screen) | `docs/technical/infrastructure/webhooks.md` |
 | SIEM export (deployment-level audit event stream: sources, event shape, redaction, outputs, delivery, status) | `docs/technical/infrastructure/siem-export.md` |
 | AI Detection | `docs/technical/domains/ai-detection.md` |
 | Risk management | `docs/technical/domains/risk-management.md` |

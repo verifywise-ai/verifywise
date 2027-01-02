@@ -148,6 +148,8 @@ export interface IDecisionRecord {
   bandChanged: boolean;
   overriddenBy: number | null;
   lane: ReviewLane | null;
+  /** Written justification required when approving a Prohibited EU AI Act intake (#5251). */
+  prohibitedJustification?: string | null;
 }
 
 /**
@@ -186,6 +188,7 @@ export interface IIntakeSubmission {
   entityId: number | null;
   status: IntakeSubmissionStatus;
   rejectionReason: string | null;
+  suggestedFix: string | null;
   reviewedBy: number | null;
   reviewedAt: Date | null;
   originalSubmissionId: number | null;
@@ -260,6 +263,7 @@ export interface IApproveSubmissionInput {
 export interface IRejectSubmissionInput {
   submissionId: number;
   rejectionReason: string;
+  suggestedFix?: string | null;
   reviewedBy: number;
 }
 

@@ -65,7 +65,7 @@ async function fetchRiskSnapshot(orgId: number, modelId: unknown): Promise<RiskS
   return { count: Number(r.total) || 0, criticalCount: Number(r.critical) || 0 };
 }
 
-/** Org-level framework readiness rows summarised into control coverage. */
+/** Org-level public framework readiness rows summarised into control coverage. */
 async function fetchControlCoverage(orgId: number): Promise<ControlCoverage[]> {
   const rows = (await sequelize.query(
     `SELECT framework_type, avg_score::int AS avg_score,
@@ -73,7 +73,8 @@ async function fetchControlCoverage(orgId: number): Promise<ControlCoverage[]> {
             (at_risk_count + not_started_count)::int AS gap_controls
        FROM framework_readiness_scores
       WHERE organization_id = :orgId
-        AND project_id IS NULL`,
+        AND project_id IS NULL
+        AND visibility = 'public'`,
     { replacements: { orgId }, type: QueryTypes.SELECT },
   )) as Array<{
     framework_type: string;
@@ -192,11 +193,21 @@ export const modelDeploymentWorkflow: WorkflowDefinition = {
     },
     {
       id: "ready_report",
-      description: "Mark workflow as ready (no evidence gap)",
+      description: "Report that no evidence gap was found, or that coverage was not checked",
       agent: "compliance",
       isWrite: false,
       handler: async (ctx): Promise<StepResult> => {
         const trigger = ctx.triggerPayload as { modelName?: string };
+        // No public calculation means nothing was checked, not that it passed.
+        const coverage = (ctx.results.control_coverage as ControlCoverage[]) || [];
+        if (coverage.length === 0) {
+          await notifyAdmins(
+            ctx,
+            "Control coverage not checked",
+            `${trigger.modelName || "A model"} has been deployed, but its control coverage was not checked because there is no public organization-wide readiness calculation.`,
+          );
+          return { type: "ok", output: { report_ready: false } };
+        }
         await notifyAdmins(
           ctx,
           "Model deployment compliance ready",

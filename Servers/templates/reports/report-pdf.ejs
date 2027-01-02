@@ -366,7 +366,7 @@ const isE23 = typeof e23 !== 'undefined' && !!e23;
           <tbody>
             <% aiSummaries.complianceGap.gaps.forEach(function(g) { %>
             <tr>
-              <td><strong><%= g.control %></strong></td>
+              <td><strong><%= g.control %></strong><% if (g.framework) { %><div class="ai-finding-meta"><%= g.framework %></div><% } %></td>
               <td>
                 <%= g.gap %>
                 <% if (g.what_would_close_this) { %>

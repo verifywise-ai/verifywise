@@ -89,7 +89,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Use this provider for a server you host that speaks the OpenAI API. The Base URL is required: it is the address of the server, usually ending in /v1, for example http://10.0.0.5:8000/v1. The "API key (optional)" field can be left empty. The gateway must be able to reach the address. A trailing slash is removed. Private addresses and localhost are allowed. Addresses that contain credentials, a query string or a fragment are refused, as are cloud metadata addresses.',
+      text: 'Use this provider for a server you host that speaks the OpenAI API. The Base URL is required: it is the address of the server, usually ending in /v1, for example http://10.0.0.5:8000/v1. The "API key (optional)" field can be left empty. The gateway must be able to reach the address. A trailing slash is removed. Private addresses and localhost are allowed unless your deployment blocks them, as hosted VerifyWise does; the server then needs a public address. Addresses that contain credentials, a query string or a fragment are refused, as are cloud metadata and link-local addresses.',
     },
     {
       type: 'paragraph',
@@ -192,8 +192,8 @@ export const aiGatewaySettingsContent: ArticleContent = {
     {
       type: 'bullet-list',
       items: [
-        { bold: 'PII scan on error: Block (default)', text: 'If PII scanning fails, all requests are blocked. Fail-closed. Recommended for regulated environments. A message that is too long to check is blocked with either choice.' },
-        { bold: 'Content filter on error: Allow (default)', text: 'If content filtering fails, requests go through. Fail-open. Prevents a scanner outage from blocking all AI traffic.' },
+        { bold: 'PII scan on error: Block (default)', text: 'If PII scanning fails, all requests are blocked, and so are answers that a PII rule checks. Fail-closed. Recommended for regulated environments. A message or an answer that is too long to check is blocked with either choice.' },
+        { bold: 'Content filter on error: Allow (default)', text: 'If content filtering fails, requests and answers go through. Fail-open. Prevents a scanner outage from blocking all AI traffic.' },
       ],
     },
     {
@@ -246,7 +246,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
       items: [
         { bold: 'What is kept', text: 'The messages of every chat call that reaches the guardrails, as sent: API calls, Playground chat and prompt test requests. Prompts that the guardrails block are kept too. A call whose client disconnects during the guardrail check is not. Embedding inputs, model responses and Agent Control tool calls are not kept in the store.' },
         { bold: 'Redaction', text: 'The prompt in spend logs, and the matched text in guardrail logs, are redacted: matches of your active guardrail rules, common personal data such as names, email addresses, phone numbers and card numbers, and passwords and keys. Text that could not be checked appears as "[Not logged: could not be redacted]". Redaction is automatic and misses things. It works best on English text, so do not treat these logs as free of personal data.' },
-        { bold: 'Responses', text: 'Model responses are logged as returned, if response logging is on. A response can repeat parts of a prompt.' },
+        { bold: 'Responses', text: 'Model responses are logged as they were sent to the caller, if response logging is on. A response can repeat parts of a prompt.' },
         { bold: 'Body logging', text: 'The store does not depend on "Log request body (prompts)". With that setting off, originals are kept and the normal log has no prompt.' },
         { bold: 'Earlier logs', text: 'Logs written before you switched the store on stay as they were. Prompt previews in the response cache are cleared.' },
         { bold: 'Audit ledger', text: 'It cannot be turned off while the store is on.' },
@@ -284,7 +284,7 @@ export const aiGatewaySettingsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'Guardrail detection logs record every blocked or masked request for compliance auditing. Set how long to keep them in "Retention period (days)" and how long to keep spend logs in "Spend log retention (days)"; both default to 90 days. Logs are only deleted automatically when "Delete automatically" is on, which it is not by default; when it is on, guardrail logs, spend logs and original prompts older than their retention periods are deleted every day. Agent Control logs have their own period. Use the "Purge old logs" button to delete guardrail logs older than the retention period right away.',
+      text: 'Guardrail detection logs record every match in a prompt or an answer for compliance auditing. Set how long to keep them in "Retention period (days)" and how long to keep spend logs in "Spend log retention (days)"; both default to 90 days. Logs are only deleted automatically when "Delete automatically" is on, which it is not by default; when it is on, guardrail logs, spend logs and original prompts older than their retention periods are deleted every day. Agent Control logs have their own period. Use the "Purge old logs" button to delete guardrail logs older than the retention period right away.',
     },
     {
       type: 'callout',

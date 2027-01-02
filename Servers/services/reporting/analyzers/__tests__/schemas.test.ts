@@ -234,6 +234,7 @@ describe("analyzer schemas", () => {
         gaps: [
           {
             control: "AC-12",
+            framework: null,
             gap: "No evidence attached to this control.",
             priority: "high",
             basis: "absent",
@@ -296,6 +297,7 @@ describe("analyzer schemas", () => {
       gaps: [
         {
           control: "AC-12 Access Review",
+          framework: null,
           gap: long,
           priority: "high",
           basis: "absent",

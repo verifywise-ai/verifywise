@@ -182,6 +182,7 @@ describe("deleteRunQuery", () => {
   it("runs every statement inside one transaction", async () => {
     mockQuery.mockResolvedValueOnce([{ id: 1, file_id: 42 }]); // fetch
     mockQuery.mockResolvedValueOnce([]); // delete folder mappings
+    mockQuery.mockResolvedValueOnce([]); // delete entity links
     mockQuery.mockResolvedValueOnce([]); // delete file
     mockQuery.mockResolvedValueOnce([]); // delete run
 
@@ -198,20 +199,23 @@ describe("deleteRunQuery", () => {
   it("deletes the run's file and then the run, both org-scoped", async () => {
     mockQuery.mockResolvedValueOnce([{ id: 1, file_id: 42 }]); // fetch
     mockQuery.mockResolvedValueOnce([]); // delete folder mappings
+    mockQuery.mockResolvedValueOnce([]); // delete entity links
     mockQuery.mockResolvedValueOnce([]); // delete file
     mockQuery.mockResolvedValueOnce([]); // delete run
 
     expect(await deleteRunQuery(1, 5)).toBe(true);
 
     const sql = mockQuery.mock.calls.map((c) => c[0] as string);
-    // deleteFileById clears the file's folder mappings first — a bare
+    // deleteFileById clears the file's folder mappings and entity links first — a bare
     // DELETE FROM files leaves those rows orphaned.
     expect(sql[1]).toContain("DELETE FROM file_folder_mappings");
     expect(sql[1]).toContain("organization_id = :organizationId");
-    expect(sql[2]).toContain("DELETE FROM files");
+    expect(sql[2]).toContain("DELETE FROM file_entity_links");
     expect(sql[2]).toContain("organization_id = :organizationId");
-    expect(sql[3]).toContain("DELETE FROM report_runs");
-    expect(sql[3]).toContain("organization_id = :organization_id");
+    expect(sql[3]).toContain("DELETE FROM files");
+    expect(sql[3]).toContain("organization_id = :organizationId");
+    expect(sql[4]).toContain("DELETE FROM report_runs");
+    expect(sql[4]).toContain("organization_id = :organization_id");
   });
 
   it("deletes the run alone when it produced no file", async () => {
@@ -248,8 +252,8 @@ describe("deleteRunQuery with a companion file", () => {
       (c[0] as string).includes("DELETE FROM files"),
     );
     expect(fileDeletes.map((c) => (c[1] as any).replacements)).toEqual([
-      expect.objectContaining({ id: 42, organizationId: 5 }),
-      expect.objectContaining({ id: 43, organizationId: 5 }),
+      expect.objectContaining({ fileId: 42, organizationId: 5 }),
+      expect.objectContaining({ fileId: 43, organizationId: 5 }),
     ]);
     expect(mockQuery.mock.calls[mockQuery.mock.calls.length - 1][0]).toContain(
       "DELETE FROM report_runs",
@@ -267,7 +271,7 @@ describe("deleteRunQuery with a companion file", () => {
     const fileDeletes = mockQuery.mock.calls.filter((c) =>
       (c[0] as string).includes("DELETE FROM files"),
     );
-    expect(fileDeletes.map((c) => (c[1] as any).replacements.id)).toEqual([43]);
+    expect(fileDeletes.map((c) => (c[1] as any).replacements.fileId)).toEqual([43]);
   });
 });
 

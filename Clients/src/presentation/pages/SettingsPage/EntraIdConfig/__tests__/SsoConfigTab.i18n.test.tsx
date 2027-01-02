@@ -15,7 +15,7 @@ import {
   setLanguage,
   tr,
 } from "../../../../../test/i18nHelpers";
-import { translations } from "../../../../../i18n/translations";
+import { translations } from "../../../../../test/i18nDictionaries";
 
 vi.mock("../../../../../application/hooks/useAuth", () => ({
   useAuth: () => ({ organizationId: null }),

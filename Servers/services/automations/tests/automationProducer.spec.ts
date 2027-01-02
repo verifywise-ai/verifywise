@@ -58,6 +58,7 @@ import {
   scheduleDataRetentionPrune,
   scheduleMcpOAuthCleanup,
   scheduleCopilotUsageRetention,
+  scheduleWebhookRetention,
   BackgroundJobsUnavailableError,
   QUEUE_CALL_TIMEOUT_MS,
 } from "../automationProducer";
@@ -298,6 +299,15 @@ describe("automationProducer", () => {
         { type: "copilot_usage_retention" },
         "15 4 * * *",
       );
+    });
+  });
+
+  describe("scheduleWebhookRetention", () => {
+    it("should add a repeating job at 4:45 AM daily without obliterating", async () => {
+      await scheduleWebhookRetention();
+
+      expect(mockObliterate).not.toHaveBeenCalled();
+      expectSchedulerCall("webhook_retention", { type: "webhook_retention" }, "45 4 * * *");
     });
   });
 

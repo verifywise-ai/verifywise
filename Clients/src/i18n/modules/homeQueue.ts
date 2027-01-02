@@ -1,6 +1,6 @@
 // Home queue (Today tab) strings for de, fr and es. English is the key.
 // Templates keep their {placeholders}; fill() puts the values in.
-// Spread into ../translations.ts.
+// Run `npm run i18n:build` after a change.
 
 export const de: Record<string, string> = {
   // Greeting (also used by Start here)
@@ -101,8 +101,8 @@ export const de: Record<string, string> = {
   "Risks needing attention": "Risiken mit Handlungsbedarf",
   "Vendor reviews due": "Fällige Anbieterprüfungen",
   "Policy reviews due": "Fällige Richtlinienprüfungen",
-  "Prompts blocked or masked (last 24 hours)":
-    "Blockierte oder maskierte Prompts (letzte 24 Stunden)",
+  "Blocked or masked by guardrails (last 24 hours)":
+    "Von Guardrails blockiert oder maskiert (letzte 24 Stunden)",
   "Couldn't be loaded": "Konnte nicht geladen werden",
 };
 
@@ -205,7 +205,8 @@ export const fr: Record<string, string> = {
   "Risks needing attention": "Risques nécessitant une action",
   "Vendor reviews due": "Revues de fournisseurs à faire",
   "Policy reviews due": "Revues de politiques à faire",
-  "Prompts blocked or masked (last 24 hours)": "Prompts bloqués ou masqués (dernières 24 heures)",
+  "Blocked or masked by guardrails (last 24 hours)":
+    "Bloqués ou masqués par les garde-fous (dernières 24 heures)",
   "Couldn't be loaded": "Chargement impossible",
 };
 
@@ -307,7 +308,7 @@ export const es: Record<string, string> = {
   "Risks needing attention": "Riesgos que requieren atención",
   "Vendor reviews due": "Revisiones de proveedores pendientes",
   "Policy reviews due": "Revisiones de políticas pendientes",
-  "Prompts blocked or masked (last 24 hours)":
-    "Prompts bloqueados o enmascarados (últimas 24 horas)",
+  "Blocked or masked by guardrails (last 24 hours)":
+    "Bloqueados o enmascarados por las barreras de protección (últimas 24 horas)",
   "Couldn't be loaded": "No se pudo cargar",
 };

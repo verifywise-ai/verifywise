@@ -166,7 +166,10 @@ describe("ReportAnalysisPanel", () => {
         analyses={[
           row("complianceGap", {
             narrative: "Readiness is partially scored.",
-            gaps: [{ control: "A.5.1", gap: "No documented policy.", priority: "high" }],
+            gaps: [
+              { control: "A.5.1", gap: "No documented policy.", priority: "high" },
+              { control: "12", framework: "ISO 42001", gap: "No owner.", priority: "high" },
+            ],
             scores_caveat: "Missing scores are not evidence of an absence of gaps.",
             abstain_reason: null,
           }),
@@ -178,6 +181,7 @@ describe("ReportAnalysisPanel", () => {
       screen.getByText("Missing scores are not evidence of an absence of gaps."),
     ).toBeInTheDocument();
     expect(screen.getByText("A.5.1")).toBeInTheDocument();
+    expect(screen.getByText("12 (ISO 42001)")).toBeInTheDocument();
     expect(screen.getByText("No documented policy.")).toBeInTheDocument();
   });
 

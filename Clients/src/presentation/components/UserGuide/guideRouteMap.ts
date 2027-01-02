@@ -125,6 +125,7 @@ export const GUIDE_ROUTE_RULES: GuideRouteRule[] = [
   { prefix: "/settings/roles", target: "settings/role-configuration" },
   { prefix: "/settings/groups", target: "settings/user-groups" },
   { prefix: "/settings/apikeys", target: "integrations/api-access" },
+  { prefix: "/settings/webhooks", target: "integrations/webhooks" },
   { prefix: "/settings", target: "settings" },
   { prefix: "/super-admin", target: "settings/super-admin" },
 ];

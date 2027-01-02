@@ -1,7 +1,7 @@
 import { sendInAppNotification } from "./inAppNotification.service";
 import { sendSlackNotification } from "./slack/slackNotificationService";
 import {
-  ICreateNotification,
+  IInAppNotificationInput,
   IEmailNotificationConfig,
 } from "../domain.layer/interfaces/i.notification";
 import { getAllUsersQuery } from "../utils/user.utils";
@@ -21,8 +21,8 @@ import { ADMIN_ROLE_ID } from "../constants/roles";
  */
 async function resolveInAppRecipients(
   organizationId: number,
-  notification: ICreateNotification,
-): Promise<ICreateNotification[]> {
+  notification: IInAppNotificationInput,
+): Promise<IInAppNotificationInput[]> {
   if (notification.user_id && notification.user_id > 0) {
     return [notification];
   }
@@ -56,8 +56,11 @@ export interface IProactiveChannels {
 export interface IProactiveNotifyPayload {
   title: string;
   body: string;
-  /** Full in-app notification record (used when the in-app/email channel fires). */
-  notification: ICreateNotification;
+  /**
+   * Full in-app notification record (used when the in-app/email channel fires).
+   * Keyed text is translated for each recipient.
+   */
+  notification: IInAppNotificationInput;
   channels?: IProactiveChannels;
   meta?: Record<string, unknown>;
 }

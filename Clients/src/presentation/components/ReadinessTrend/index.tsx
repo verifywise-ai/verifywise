@@ -14,6 +14,7 @@ interface ReadinessTrendProps {
 function formatFrameworkName(type: string): string {
   const names: Record<string, string> = {
     eu_ai_act: "EU AI Act",
+    eu_ai_act_organization: "EU AI Act (organization)",
     iso_42001: "ISO 42001",
     iso_27001: "ISO 27001",
     nist_ai_rmf: "NIST AI RMF",

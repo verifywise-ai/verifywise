@@ -1,5 +1,5 @@
 // Shared strings used across the whole app (nav, buttons, statuses, form headers, etc.).
-// Spread into ../translations.ts alongside the domain modules.
+// Run `npm run i18n:build` after a change.
 
 export const de: Record<string, string> = {
   "Related requirements": "Verwandte Anforderungen",
@@ -2360,8 +2360,8 @@ export const de: Record<string, string> = {
   "View project": "Projekt anzeigen",
   "View prompts": "Prompts anzeigen",
   "View results": "Ergebnisse anzeigen",
-  'What happens when the guardrail scanner itself fails. "Fail-closed" blocks all requests for safety. "Fail-open" allows requests through.':
-    'Was passiert, wenn der Guardrail-Scanner selbst fehlschlägt. "Fail-closed" blockiert alle Anfragen aus Sicherheitsgründen. "Fail-open" lässt Anfragen durch.',
+  'What happens when the guardrail scanner itself fails. "Fail-closed" blocks all requests and the answers a rule checks. "Fail-open" lets them through.':
+    'Was passiert, wenn der Guardrail-Scanner selbst fehlschlägt. "Fail-closed" blockiert alle Anfragen und die Antworten, die eine Regel prüft. "Fail-open" lässt sie durch.',
   "What's new": "Was ist neu",
   "Why VerifyWise?": "Warum VerifyWise?",
   "Withdraw": "Zurückziehen",
@@ -4608,6 +4608,8 @@ export const de: Record<string, string> = {
     "Lieferantenrecherche, Framework-Anforderungen in Berichten und Freigaben für Anwendungsfälle",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "Die EU-KI-Verordnung für die Organisation, Saudi NAII und MCP-Anmeldung",
+  "Webhooks, guardrails for model answers and clearer intake decisions":
+    "Webhooks, Guardrails für Modellantworten und klarere Entscheidungen zu Eingangsformularen",
   "Tool roles for agents, a skill registry and audit logs in your own storage":
     "Tool-Rollen für Agenten, ein Skill-Register und Audit-Protokolle in Ihrem eigenen Speicher",
   "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
@@ -7220,8 +7222,8 @@ export const fr: Record<string, string> = {
   "View project": "Voir le projet",
   "View prompts": "Voir les invites",
   "View results": "Voir les résultats",
-  'What happens when the guardrail scanner itself fails. "Fail-closed" blocks all requests for safety. "Fail-open" allows requests through.':
-    'Ce qui se passe lorsque le scanner de garde-fou lui-même échoue. "Fail-closed" bloque toutes les requêtes par sécurité. "Fail-open" laisse passer les requêtes.',
+  'What happens when the guardrail scanner itself fails. "Fail-closed" blocks all requests and the answers a rule checks. "Fail-open" lets them through.':
+    'Ce qui se passe lorsque le scanner de garde-fou lui-même échoue. "Fail-closed" bloque toutes les requêtes et les réponses vérifiées par une règle. "Fail-open" les laisse passer.',
   "What's new": "Quoi de neuf",
   "Why VerifyWise?": "Pourquoi VerifyWise ?",
   "Withdraw": "Retirer",
@@ -9463,6 +9465,8 @@ export const fr: Record<string, string> = {
     "Recherche sur les fournisseurs, exigences des référentiels dans les rapports et approbation des cas d'usage",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "L'AI Act de l'UE pour l'organisation, le NAII saoudien et la connexion MCP",
+  "Webhooks, guardrails for model answers and clearer intake decisions":
+    "Webhooks, garde-fous pour les réponses des modèles et décisions plus claires sur les formulaires d'entrée",
   "Tool roles for agents, a skill registry and audit logs in your own storage":
     "Rôles d'outils pour les agents, registre de skills et journaux d'audit dans votre propre stockage",
   "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":
@@ -12073,8 +12077,8 @@ export const es: Record<string, string> = {
   "View project": "Ver proyecto",
   "View prompts": "Ver prompts",
   "View results": "Ver resultados",
-  'What happens when the guardrail scanner itself fails. "Fail-closed" blocks all requests for safety. "Fail-open" allows requests through.':
-    'Qué ocurre cuando el propio escáner de barreras de protección falla. "Fallo cerrado" bloquea todas las solicitudes por seguridad. "Fallo abierto" permite que las solicitudes pasen.',
+  'What happens when the guardrail scanner itself fails. "Fail-closed" blocks all requests and the answers a rule checks. "Fail-open" lets them through.':
+    'Qué ocurre cuando el propio escáner de barreras de protección falla. "Fallo cerrado" bloquea todas las solicitudes y las respuestas que comprueba una regla. "Fallo abierto" las deja pasar.',
   "What's new": "Novedades",
   "Why VerifyWise?": "¿Por qué VerifyWise?",
   "Withdraw": "Retirar",
@@ -14320,6 +14324,8 @@ export const es: Record<string, string> = {
     "Investigación de proveedores, requisitos de marcos en los informes y aprobación de casos de uso",
   "EU AI Act for the organization, Saudi NAII and MCP sign-in":
     "La Ley de IA de la UE para la organización, el NAII saudí y el inicio de sesión de MCP",
+  "Webhooks, guardrails for model answers and clearer intake decisions":
+    "Webhooks, barreras de protección para las respuestas de los modelos y decisiones más claras sobre los formularios de admisión",
   "Tool roles for agents, a skill registry and audit logs in your own storage":
     "Roles de herramientas para agentes, un registro de skills y registros de auditoría en su propio almacenamiento",
   "Two-factor authentication, Copilot usage checks and AI Gateway spend limits":

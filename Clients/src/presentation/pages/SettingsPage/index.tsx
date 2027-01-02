@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { Suspense, useState, useEffect, useMemo } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { Box, Stack } from "@mui/material";
 import {
@@ -17,6 +17,7 @@ import {
   UserCog,
   Users,
   UsersRound,
+  Webhook,
   Zap,
 } from "lucide-react";
 import Profile from "./Profile/index";
@@ -41,6 +42,10 @@ import GroupsTab from "./Groups";
 import SectionSidebar, { SectionItem } from "../../components/SectionSidebar";
 import Select from "../../components/Inputs/Select";
 import { PageHeaderExtended } from "../../components/Layout/PageHeaderExtended";
+import { LazyFallback, lazyRoute } from "../../../application/utils/lazyRoute";
+
+// Loaded when its tab is opened: most people who open Settings never do.
+const Webhooks = lazyRoute(() => import("./Webhooks"));
 
 // Built-in tabs (defined outside component to avoid recreation on each render)
 // Feature flag: the AI Approval Rules tab governs the in-platform AI agent /
@@ -59,6 +64,7 @@ const BUILT_IN_TABS = [
   "organization",
   "features",
   "apikeys",
+  "webhooks",
   "mcp",
   "audit-ledger",
   "data-retention",
@@ -92,6 +98,8 @@ export default function ProfilePage() {
   const canAdministerOrganization = useCan("organization.admin");
   // Roles admin: the roles.manage permission its routes authorize on (#5253).
   const canManageRoles = useCan("roles.manage");
+  // The permission its routes authorize on.
+  const canManageWebhooks = useCan("webhooks.admin");
   // Settled: a built-in role at once, a custom role once its permissions
   // arrived or failed. A disabled query (no user yet) is not settled.
   const permissionsResolved = usePermissionsSettled();
@@ -127,19 +135,18 @@ export default function ProfilePage() {
     }
   }, [tab, validTabs, navigate]);
 
-  // The Data retention and Use case templates panels only render when
-  // permitted, so a direct link without the permission would show an empty
-  // page. Once permissions are known, fall back to the default tab instead.
+  // These panels only render when permitted, so a direct link without the
+  // permission would show an empty page. Once permissions are known, fall back
+  // to the default tab instead.
+  const isTabRefused =
+    (ORGANIZATION_ADMIN_TABS.includes(activeTab) && !canAdministerOrganization) ||
+    (activeTab === "webhooks" && !canManageWebhooks);
   useEffect(() => {
-    if (
-      ORGANIZATION_ADMIN_TABS.includes(activeTab) &&
-      permissionsResolved &&
-      !canAdministerOrganization
-    ) {
+    if (isTabRefused && permissionsResolved) {
       navigate("/settings", { replace: true });
       setActiveTab(defaultTab);
     }
-  }, [activeTab, permissionsResolved, canAdministerOrganization, navigate]);
+  }, [isTabRefused, permissionsResolved, navigate]);
 
   // Handle navigation state from command palette
   useEffect(() => {
@@ -211,6 +218,16 @@ export default function ProfilePage() {
       disabledTooltip: NO_ACCESS_HINT,
       tooltip: "Generate keys for programmatic API access",
     },
+    ...(canManageWebhooks
+      ? [
+          {
+            id: "webhooks",
+            label: "Webhooks",
+            Icon: Webhook,
+            tooltip: "Tell another system when a record changes",
+          },
+        ]
+      : []),
     ...(!isMcpHidden
       ? [
           {
@@ -319,7 +336,8 @@ export default function ProfilePage() {
         <Box sx={{ display: { xs: "block", md: "none" } }}>
           <Select
             id="settings-section"
-            value={activeTab}
+            // A refused tab is no option. It is active until the permissions are known.
+            value={sections.some(({ id }) => id === activeTab) ? activeTab : ""}
             ariaLabel="Settings section"
             items={sections
               .filter((section) => !section.disabled || section.id === activeTab)
@@ -348,6 +366,12 @@ export default function ProfilePage() {
           {activeTab === "features" && <Features />}
 
           {activeTab === "apikeys" && <ApiKeys />}
+
+          {canManageWebhooks && activeTab === "webhooks" && (
+            <Suspense fallback={<LazyFallback />}>
+              <Webhooks />
+            </Suspense>
+          )}
 
           {!isMcpHidden && activeTab === "mcp" && (
             <McpConnect

@@ -73,6 +73,10 @@ describe("getGuideTargetForLocation", () => {
       collectionId: "llm-evals",
       articleId: "settings",
     });
+    expect(getGuideTargetForLocation("/settings/webhooks")).toEqual({
+      collectionId: "integrations",
+      articleId: "webhooks",
+    });
     expect(getGuideTargetForLocation("/training/evidence-hub")).toEqual({
       collectionId: "ai-governance",
       articleId: "evidence-collection",

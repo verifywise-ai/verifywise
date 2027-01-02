@@ -26,6 +26,9 @@ jest.mock("../../../database/redis", () => ({
   },
 }));
 
+// The committed events must not reach the queue of a running application.
+jest.mock("../../../services/webhooks/queue", () => ({ nudgeWebhookDelivery: jest.fn() }));
+
 import { QueryTypes } from "sequelize";
 import type { Server } from "http";
 import { availableRiskTools } from "../../../advisor/functions/riskFunctions";
@@ -54,6 +57,7 @@ import {
   createTestOrganization,
   createTestUser,
   seedFrameworks,
+  turnWebhooksOn,
 } from "../helpers";
 import { createTestApp, testRequest } from "../setup";
 
@@ -418,6 +422,7 @@ describe("webhook events by save path", () => {
     await cleanupDatabase();
     await seedFrameworks();
     org = await createTestOrganization();
+    await turnWebhooksOn(org);
     app = await createTestApp();
     const signUp = async (name: string) => {
       const email = `${name}-${org}@test.com`;

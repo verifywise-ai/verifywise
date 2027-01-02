@@ -682,7 +682,7 @@ export const intakeFormsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'The final score is the higher of the rule minimum and the AI median. The AI can raise the score but never lower it, so an answer written to talk the score down can\'t take it below what the rules require.',
+      text: 'The final score is the higher of the rule minimum and the AI median. The AI can raise the score but never lower it, so an answer written to talk the score down can\'t take it below what the rules require. Under the score, the dialog lists the four score bands with their ranges (Low 0 to 25, Medium 26 to 50, High 51 to 75, Critical 76 to 100) and puts the band of this score in bold.',
     },
     {
       type: 'paragraph',
@@ -712,11 +712,11 @@ export const intakeFormsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'A form with no LLM key gets a basic keyword score. VerifyWise looks for risk keywords in the answers, scores 6 dimensions from 0 to 100 and takes their weighted average. That number takes the AI score\'s place: the final score is the higher of the rule minimum and the keyword score. If no keyword matches at all, there is no keyword score, and the submission is treated as unscored (or scored by its rule minimum). The dialog says the score is a basic keyword score and shows the 6 dimension scores. Connect an LLM key to the form for a much more accurate score and suggested risks.',
+      text: 'A form with no LLM key gets a basic keyword score. VerifyWise looks for risk keywords in the answers, scores 6 dimensions from 0 to 100 and takes their weighted average. That number takes the AI score\'s place: the final score is the higher of the rule minimum and the keyword score. If no keyword matches at all, there is no keyword score, and the submission is treated as unscored (or scored by its rule minimum). The dialog says the score is a basic keyword score and shows the 6 dimension scores, each with its weight. Connect an LLM key to the form for a much more accurate score and suggested risks.',
     },
     {
       type: 'paragraph',
-      text: 'Submissions scored with the earlier keyword method, before AI scoring, keep that score and show the same dimensions:',
+      text: 'Submissions scored with the earlier keyword method, before AI scoring, keep that score and show the same dimensions and weights, plus the signals found in the answers for each:',
     },
     {
       type: 'table',
@@ -822,12 +822,12 @@ export const intakeFormsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'You can pick a different level under **Classification for the new use case**. Only the five levels above are offered, and a change needs a justification of at least 10 characters. On approval the use case gets the chosen level and the roles, the answers are copied to the use case, and its change history records the level together with the computed level and your justification when you changed it. Because the classification comes from the EU AI Act step, the new use case also gets the EU AI Act framework, with its assessment and controls. A submission without a classification from the step, for example from a form that does not use the step, gets no framework on approval. When the selected level is Prohibited, the panel warns that approving creates a use case classified as prohibited.',
+      text: 'You can pick a different level under **Classification for the new use case**. Only the five levels above are offered, and a change needs a justification of at least 10 characters. On approval the use case gets the chosen level and the roles, the answers are copied to the use case, and its change history records the level together with the computed level and your justification when you changed it. Because the classification comes from the EU AI Act step, the new use case also gets the EU AI Act framework, with its assessment and controls. A submission without a classification from the step, for example from a form that does not use the step, gets no framework on approval. When the selected level is Prohibited, the panel warns that approving creates a use case classified as prohibited, and you must enter a justification.',
     },
     {
       type: 'callout',
       variant: 'info',
-      text: 'Submissions from forms without the step, and submissions made before the step was turned on, have no classification panel and are approved as before.',
+      text: 'Submissions from forms without the step, and submissions made before the step was turned on, have no classification panel and are approved as before, unless their risk classification is Prohibited.',
     },
     {
       type: 'heading',
@@ -845,6 +845,7 @@ export const intakeFormsContent: ArticleContent = {
         { text: 'Review the entity data preview. These are the field values that will populate the new entity, and you can edit them before confirming.' },
         { text: 'Accept or dismiss the suggested risks.' },
         { text: 'Optionally override the score band with a justification.' },
+        { text: 'If the use case is classified as Prohibited, enter a justification of at least 10 characters. It is saved with the approval and shown when you open the submission later.' },
         { text: 'Click **Approve**. VerifyWise creates the entity (use case or model inventory entry) with the confirmed data and adds the risks you accepted.' },
         { text: 'If the submitter provided an email, they receive an approval notification.' },
       ],
@@ -866,9 +867,27 @@ export const intakeFormsContent: ArticleContent = {
     {
       type: 'ordered-list',
       items: [
-        { text: 'Enter a rejection reason explaining what needs to change.' },
-        { text: 'Click **Reject**. The submission status changes to "Rejected."' },
-        { text: 'If the submitter provided an email, they receive a rejection notification that includes the reason and a resubmission link.' },
+        { text: 'Click **Reject this submission instead**.' },
+        { text: 'Enter a rejection reason and a suggested fix. Both are required, with at least 10 characters each. The suggested fix tells the submitter what to change before resubmitting.' },
+        { text: 'Click **Reject submission**. The submission status changes to "Rejected."' },
+        { text: 'If the submitter provided an email, they receive a rejection notification with the reason, the suggested fix and a resubmission link. The resubmission form shows both too.' },
+      ],
+    },
+    {
+      type: 'heading',
+      id: 'drafting-rejection',
+      level: 3,
+      text: 'Drafting the reason and the fix',
+    },
+    {
+      type: 'paragraph',
+      text: 'You can write both fields yourself or have them drafted. Nothing is drafted until you click the button, and nothing is sent to the submitter until you reject. A draft replaces what is in the two fields, and you can edit it. Click again for a new draft.',
+    },
+    {
+      type: 'bullet-list',
+      items: [
+        { bold: 'Draft with AI', text: 'shown when the form has an LLM key. It sends the submission\'s answers, its risk results, and the titles and short summaries of up to 50 of your approved or published policies to the form\'s AI model. Email answers and the submitter\'s name and email are left out. The model is told to name a policy only when the answers clearly bear on it, and to write in the language of the answers. Check any policy it names before you reject.' },
+        { bold: 'Draft from risk results', text: 'shown when the form has no LLM key. It uses the risk score and the EU AI Act level, calls no AI model and names no policy. When an AI draft fails, this draft fills only the fields that are empty, and a message says so.' },
       ],
     },
     {
@@ -973,7 +992,7 @@ export const intakeFormsContent: ArticleContent = {
         { event: 'Submission received', recipient: 'Submitter', contents: 'Confirmation with reference number and form name' },
         { event: 'New submission alert', recipient: 'Form recipients', contents: 'Submitter name and email, form name, submission ID, EU AI Act level, risk score and number of suggested risks. Sent once the assessment finishes, or after 2 minutes.' },
         { event: 'Submission approved', recipient: 'Submitter', contents: 'Approval confirmation, entity type created' },
-        { event: 'Submission rejected', recipient: 'Submitter', contents: 'Rejection reason and resubmission link (7-day expiry)' },
+        { event: 'Submission rejected', recipient: 'Submitter', contents: 'Rejection reason, suggested fix (if there is one) and resubmission link (7-day expiry)' },
       ],
     },
     {
@@ -1018,7 +1037,7 @@ export const intakeFormsContent: ArticleContent = {
       rows: [
         { status: 'Pending', meaning: 'Waiting for admin review', next: 'Approved or Rejected' },
         { status: 'Approved', meaning: 'Entity created from submission data', next: 'None (final)' },
-        { status: 'Rejected', meaning: 'Returned to submitter with reason', next: 'Submitter can resubmit (creates new Pending submission)' },
+        { status: 'Rejected', meaning: 'Returned to submitter with a reason and a suggested fix', next: 'Submitter can resubmit (creates new Pending submission)' },
       ],
     },
     {
@@ -1054,7 +1073,7 @@ export const intakeFormsContent: ArticleContent = {
       items: [
         { text: 'Configure at least one notification recipient so submissions don\'t sit unreviewed.' },
         { text: 'Connect an LLM key to get an AI score and suggested risks. Without one, submissions get a basic keyword score.' },
-        { text: 'When rejecting, be specific in the rejection reason. The submitter sees your text verbatim.' },
+        { text: 'When rejecting, be specific in the rejection reason and the suggested fix. The submitter sees your text verbatim.' },
         { text: 'Review entity data before confirming approval. The field mapping builds a reasonable starting point, but a quick check prevents errors downstream.' },
       ],
     },

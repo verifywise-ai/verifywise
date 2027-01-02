@@ -208,7 +208,8 @@ jobs:
         # (#4680) The isolation pack must be proven with the RLS runtime flag
         # both off (current default) and on (RLS_ENFORCEMENT_ENABLED=true), so
         # the flag can be flipped in production without losing the guarantee.
-        # Other suites are flag-independent — run them once, RLS off.
+        # Other suites run once, RLS off; the webhook suites run again
+        # with RLS on in a step of their own.
         rls: [off, on]
         exclude:
           - suite: regression-suites
@@ -253,11 +254,12 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-      # Only the vendor research suites need a real Redis (vendorResearch.enqueue
-      # queues through BullMQ); every other suite mocks it in tests/integration/setup.ts.
+      # Only the vendor research suites (vendorResearch.enqueue) and webhookDelivery in the
+      # regression suites need a real Redis, as they queue through BullMQ; every other suite
+      # mocks it in tests/integration/setup.ts.
       # An empty image starts no service container.
       redis:
-        image: ${{ matrix.suite == 'vendor-research' && 'redis:7' || '' }}
+        image: ${{ contains(fromJSON('["regression-suites", "vendor-research"]'), matrix.suite) && 'redis:7' || '' }}
         ports:
           - 6379:6379
         options: >-
@@ -291,7 +293,11 @@ jobs:
           # tests/integration/rlsOwnerRouting.ts; migrations run as the owner
           # (globalSetup.js drops DB_APP_USER for them).
           DB_APP_USER: ${{ matrix.rls == 'on' && 'verifywise_app' || '' }}
-        run: npm run test:integration -- --testPathPatterns=tenant-isolation
+        # Two halves, each in a process of its own: --runInBand keeps every file in
+        # one process, and all of them together reach its 8 GB heap limit.
+        run: |
+          npm run test:integration -- --testPathPatterns=tenant-isolation --shard=1/2
+          npm run test:integration -- --testPathPatterns=tenant-isolation --shard=2/2
 
       # These suites live outside tests/integration/tenant-isolation/, so the
       # pattern above never reaches them. They exist because the defects they
@@ -321,10 +327,27 @@ jobs:
       # from this group was covered; the rest were only run locally). Keep the
       # regex anchored to `tests/integration/(` so tenant-isolation/ subdir
       # files are picked up by the isolation-matrix step, not double-run here.
+      #
+      # webhookDelivery sends through a real queue, so this job has Redis.
       - name: Run database-backed regression suites
         if: matrix.suite == 'regression-suites'
+        env:
+          REDIS_URL: redis://localhost:6379/0
         run: |
-          npm run test:integration -- --testPathPatterns='tests/integration/(login|projects|tasks|vendors|workflow-audit-log|user-deletion-fks|reporting-rls-policies|report-run-visibility|framework-gap-workflow|report-scope-membership|report-scope-authorization|workflow-approval-gate|audit-ledger-retention|file-manager|approval-workflows|rate-limiting/limiter-wiring|governance-os\.cross-tenant|home-queue-sources|modelWriteRules|modelRiskFormula|modelRiskFormula\.migration|useCaseBundledFrameworks|advisorUseCaseWrites|advisorUseCaseScope|advisorNoteTools|aiDetectionScanCancel|framework-text-sync|nist-measure-subcategories|scheduled-report-visibility|policyClauses|policyClauses\.rls|batchedWrites|bulkActions\.batched|ceMarkingLinks|frameworkBuild\.batched|frameworkRiskLinks\.orgScope|frameworkTrees\.batchReads|governanceActivationAssignees|hotlist\.batchReads|insertRows\.chunks|nistRiskLinks|pageLoadReads|shadowAiRuleRecipients|trustCentreVisibility|writePaths\.batched|agentSkills|copilotUsage\.(connection|teams|purposes|approvals|people|findings|saveStep|sync|syncPrivacy|retention|coverage|notifications|findingsList)|mfaReenrolment|rolePermissionGrants|shareLinkPermissions|shadowAiAgentAlertRule|shadowAiAiUsage|shadowAiDemoDataDelete|approvalAccess|aiDetectionScanScope|aiDetectionNotifications|advisorPrivacy|advisorToolPermissions|complianceReferences|organization-deletion|accountAndSsoSettings|modelEvaluations\.tenant|automationSending|sharingAndSearch|changeHistoryGaps|webhookCapture|webhookApprovalCapture)\.test\.ts'
+          npm run test:integration -- --testPathPatterns='tests/integration/(login|projects|tasks|vendors|workflow-audit-log|user-deletion-fks|reporting-rls-policies|report-run-visibility|framework-gap-workflow|readinessEvidence|readinessPrivateResults|report-scope-membership|report-scope-authorization|workflow-approval-gate|audit-ledger-retention|file-manager|approval-workflows|rate-limiting/limiter-wiring|governance-os\.cross-tenant|home-queue-sources|modelWriteRules|modelRiskFormula|modelRiskFormula\.migration|useCaseBundledFrameworks|advisorUseCaseWrites|advisorUseCaseScope|advisorNoteTools|aiDetectionScanCancel|framework-text-sync|nist-measure-subcategories|scheduled-report-visibility|policyClauses|policyClauses\.rls|batchedWrites|bulkActions\.batched|ceMarkingLinks|frameworkBuild\.batched|frameworkRiskLinks\.orgScope|frameworkTrees\.batchReads|governanceActivationAssignees|hotlist\.batchReads|insertRows\.chunks|nistRiskLinks|pageLoadReads|shadowAiRuleRecipients|trustCentreVisibility|writePaths\.batched|agentSkills|copilotUsage\.(connection|teams|purposes|approvals|people|findings|saveStep|sync|syncPrivacy|retention|coverage|notifications|findingsList)|mfaReenrolment|rolePermissionGrants|shareLinkPermissions|shadowAiAgentAlertRule|shadowAiAiUsage|shadowAiDemoDataDelete|approvalAccess|aiDetectionScanScope|aiDetectionNotifications|advisorPrivacy|advisorToolPermissions|complianceReferences|organization-deletion|accountAndSsoSettings|modelEvaluations\.tenant|automationSending|sharingAndSearch|changeHistoryGaps|webhookCapture|webhookApprovalCapture|webhookEndpoints|webhookDeliveryState|webhookDeliveryLog|webhookDelivery|webhookTurnedOff|webhookRetention|webhookSwitch)\.test\.ts'
+
+      # Webhook delivery runs in the worker, outside any request, so nothing but
+      # its own queries sets the organization the policies check. The webhook API
+      # runs its queries in transactions of its own. The six suites of the step
+      # above run once more with RLS on, although this job's matrix leg is RLS
+      # off. The variables are those of the isolation matrix step.
+      - name: Run webhook suites with RLS enforced
+        if: matrix.suite == 'regression-suites'
+        env:
+          REDIS_URL: redis://localhost:6379/0
+          RLS_ENFORCEMENT_ENABLED: "true"
+          DB_APP_USER: verifywise_app
+        run: npm run test:integration -- --testPathPatterns='tests/integration/(webhookEndpoints|webhookDeliveryState|webhookDeliveryLog|webhookDelivery|webhookRetention|webhookTurnedOff|webhookSwitch)\.test\.ts'
 
       # The risk link suites (tests/integration/riskLinks.*.test.ts) used to run
       # only locally, so when c1047bb7c narrowed recompute to derived related_to
@@ -435,6 +458,11 @@ jobs:
             }
 
             const body = `## Coverage Gate Failed\n\n${rows.join("\n")}\n\n<!-- coverage-gate -->`;
+            await core.summary.addRaw(body).write();
+
+            // A pull request from a fork runs with a read-only token, so it gets the table above only.
+            if (context.payload.pull_request.head.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}`) return;
+
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,

@@ -6,6 +6,9 @@ jest.setTimeout(120000);
  * at the cost of the caller's own write.
  */
 
+// The committed events must not reach the queue of a running application.
+jest.mock("../../services/webhooks/queue", () => ({ nudgeWebhookDelivery: jest.fn() }));
+
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { runInSavepoint } from "../../config/changeHistory.config";
@@ -34,7 +37,7 @@ import {
 } from "../../utils/datasetChangeHistory.utils";
 import logger from "../../utils/logger/fileLogger";
 import { createTestRisk, createTestTask, createTestVendor } from "../factories";
-import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
+import { cleanupDatabase, createTestOrganization, createTestUser, turnWebhooksOn } from "./helpers";
 import { createTestApp, testRequest } from "./setup";
 
 const APP_ROLE = "verifywise_app";
@@ -62,6 +65,7 @@ let orgB: number;
 beforeEach(async () => {
   orgA = await createTestOrganization();
   orgB = await createTestOrganization();
+  await turnWebhooksOn(orgA, orgB);
 });
 
 afterEach(async () => {

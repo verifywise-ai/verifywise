@@ -78,6 +78,10 @@ jobs:
         # backlog is burned down.
         run: npm run lint -- --quiet
 
+      - name: i18n resource freshness check
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run i18n:check
+
       - name: i18n audit (catch dictionary drift)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run i18n:audit:strict
@@ -232,6 +236,11 @@ jobs:
             }
 
             const body = `## Coverage Gate Failed\n\n${rows.join("\n")}\n\n<!-- coverage-gate -->`;
+            await core.summary.addRaw(body).write();
+
+            // A pull request from a fork runs with a read-only token, so it gets the table above only.
+            if (context.payload.pull_request.head.repo?.full_name !== `${context.repo.owner}/${context.repo.repo}`) return;
+
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -255,8 +264,9 @@ jobs:
               });
             }
 
+      # Not for forks: their token is read-only, and the failed comment would fail the job.
       - name: Post coverage gate success comment
-        if: github.event_name == 'pull_request' && success()
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && success()
         uses: actions/github-script@v9
         with:
           script: |

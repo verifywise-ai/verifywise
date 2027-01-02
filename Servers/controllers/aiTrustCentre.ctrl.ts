@@ -167,8 +167,9 @@ export async function getAITrustCentrePublicResource(req: Request, res: Response
       "getAITrustCentrePublicResource",
       "aiTrustCentre.ctrl.ts",
     );
+    // Encodes any stored name; sets a type from the extension, so ours follows.
+    res.attachment(resource.filename);
     res.setHeader("Content-Type", resource.type);
-    res.setHeader("Content-Disposition", `attachment; filename="${resource.filename}"`);
     return res.status(200).end(resource.content);
   } catch (error) {
     logStructured(

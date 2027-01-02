@@ -1,6 +1,6 @@
 # Readiness Scoring
 
-> **Last Updated:** 2026-07-28
+> **Last Updated:** 2026-12-30
 
 Readiness answers "how close is this use case to passing an audit for this
 framework". It is computed in two layers.
@@ -20,6 +20,24 @@ never disagree:
 - **EU AI Act** — `subcontrols_eu.status = 'Done'` / total, for the `controls_eu`
   row matching this control and project framework.
 - **ISO 42001** — `annexcategories_iso.status = 'Implemented'` → 100, else 0.
+
+Scores exist for three framework types: `eu_ai_act`, `eu_ai_act_organization`
+(framework 29) and `iso_42001`. The two EU AI Act types share the struct tables
+and store evidence links under `framework_type = 'eu_ai_act'`; the control's
+`moved_to_framework_id` and the project framework tell them apart.
+
+Evidence reaches a control through its requirements: the framework drawers link
+a file to a per-project row (`subcontrol` for the EU AI Act, `annex_category`
+for ISO 42001), and `buildControlEvidenceSql` (`evidenceAi.utils.ts`) maps that
+row to its control. Only rows of the use cases the control applies in count
+(`project_framework_ids` of `getApplicableControlsWithRequirementsQuery`), so
+both halves of a score cover the same scope. A `control` link (an accepted AI suggestion) names the shared
+template and counts in every use case. Feedback files, EU AI Act assessment
+answers and ISO 42001 subclauses do not count.
+
+A public calculation reads the grade and date of public file analyses only; a
+private one also reads its creator's own private analyses. The file still counts
+toward `evidence_count_score` either way.
 
 ## Control set
 
@@ -133,6 +151,24 @@ public rows, so that person's private rows stay. The person who ran it may delet
 `readiness.admin` (built-in Admin) and may delete only public calculations.
 Someone else's private calculation answers 404, as if it did not exist.
 
+### Private results outside the readiness page
+
+A private calculation or file analysis is its author's alone. A reader that
+answers one signed-in person uses `buildVisibilityFilter` with that person's
+id; anything sent to, or readable by, several people reads public rows only.
+
+| Reader | Sees |
+|---|---|
+| AI Advisor (`evaluate_evidence`, `generate_recommendations`, `detect_evidence_gaps`) | Public rows and the signed-in user's own private ones |
+| Evidence gaps (`getEvidenceGapsQuery`) | The same with a `userId`; public only without one |
+| Reports on one project (`collectAnalyzerInputs.ts`) | Public only, even for the person who runs the report. Every scored framework of the project, EU AI Act (organization) included |
+| Framework gap and model deployment workflows, weekly digest, compliance drop alert | Public only |
+| AI content items (`trackAIContent`, `markReviewedQuery`) | An item takes the visibility of the result it describes, and only someone who can see it can review it |
+
+Migration `20261230120000-private-ai-content-visibility` made the older AI
+content items of private results private too. An item whose score or
+analysis was since deleted or replaced is treated as private.
+
 ## Key files
 
 | Purpose | Path |
@@ -141,3 +177,4 @@ Someone else's private calculation answers 404, as if it did not exist.
 | Calculation pipeline and delete | `Servers/controllers/readiness.ctrl.ts`, `Servers/routes/v1/readiness.route.ts` |
 | Queries and persistence | `Servers/utils/readiness.utils.ts` |
 | UI | `Clients/src/presentation/pages/ReadinessDashboard/` |
+| Tests of private results in every reader | `Servers/tests/integration/readinessPrivateResults.test.ts` |

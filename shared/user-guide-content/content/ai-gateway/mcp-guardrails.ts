@@ -18,7 +18,7 @@ export const mcpGuardrailsContent: ArticleContent = {
     },
     {
       type: 'paragraph',
-      text: 'These guardrails are separate from the AI Gateway\'s LLM guardrails. LLM guardrails scan chat completion requests to LLM providers, while these guardrails scan the inputs of the tool calls agents make, through MCP servers or natively.',
+      text: 'These guardrails are separate from the AI Gateway\'s LLM guardrails. LLM guardrails scan the requests that apps send to LLM providers and, when a rule applies to answers, the answers that come back, while these guardrails scan the inputs of the tool calls agents make, through MCP servers or natively.',
     },
     {
       type: 'heading',

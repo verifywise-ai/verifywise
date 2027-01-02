@@ -3,13 +3,13 @@ import { Scale } from "lucide-react";
 import ReasonList from "../../components/EuAiActQuestionnaire/ReasonList";
 import Alert from "../../components/Alert";
 import Chip from "../../components/Chip";
-import Field from "../../components/Inputs/Field";
 import Select from "../../components/Inputs/Select";
 import { AiRiskClassification } from "../../../domain/enums/aiRiskClassification.enum";
 import type { EuAiActClassificationPreview } from "../../../application/repository/intakeForm.repository";
 import { visibleQuestions } from "../../../application/utils/euAiActQuestionnaire";
 import { classificationRoles } from "../../../application/utils/highRiskRoles";
 import { radiusPx } from "../../themes/palette";
+import ApprovalJustificationField from "./ApprovalJustificationField";
 
 export type EuAiActClassificationData = EuAiActClassificationPreview;
 
@@ -42,7 +42,8 @@ export default function EuAiActClassificationPanel({
   const { questionnaire, answers, current, changedSinceSubmission } = classification;
   const roles = classificationRoles(current);
   const changed = selectedLevel !== current.level;
-  const trimmedLength = justification.trim().length;
+  const isProhibited = selectedLevel === AiRiskClassification.PROHIBITED;
+  const needsJustification = changed || isProhibited;
 
   const answered = visibleQuestions(questionnaire, answers).filter(
     (question) => answers[question.id] !== undefined,
@@ -115,22 +116,14 @@ export default function EuAiActClassificationPanel({
             onChange={(e) => onLevelChange(String(e.target.value))}
             items={LEVEL_ITEMS}
           />
-          {changed && (
-            <Field
-              id="eu-ai-act-justification"
-              label="Justification"
-              placeholder="Explain why you are changing the computed classification (min. 10 characters)"
+          {needsJustification && (
+            <ApprovalJustificationField
+              changed={changed}
               value={justification}
-              onChange={(e) => onJustificationChange(e.target.value)}
-              rows={2}
-              error={
-                trimmedLength > 0 && trimmedLength < 10
-                  ? "Justification must be at least 10 characters"
-                  : undefined
-              }
+              onChange={onJustificationChange}
             />
           )}
-          {selectedLevel === AiRiskClassification.PROHIBITED && (
+          {isProhibited && (
             <Alert
               variant="warning"
               body="Approving creates a use case classified as prohibited."

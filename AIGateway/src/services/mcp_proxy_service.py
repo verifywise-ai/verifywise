@@ -37,6 +37,7 @@ from services.mcp_tool_definitions import (
 from services.mcp_tool_names import exposed_name, name_map
 from utils.mcp_credentials import TOKEN_AUTH_TYPES
 from utils.rate_limit import check_rate_limit
+from utils.outbound_client import create_outbound_client
 from utils.safe_outbound_url import UnsafeOutboundUrlError, assert_safe_outbound_url
 
 logger = logging.getLogger("uvicorn")
@@ -639,7 +640,7 @@ async def fetch_server_tools(
         }
         tools: list[dict] = []
         try:
-            async with httpx.AsyncClient(timeout=MANUAL_DISCOVERY_SECONDS, transport=transport) as client:
+            async with create_outbound_client(timeout=MANUAL_DISCOVERY_SECONDS, transport=transport) as client:
                 init_resp = await _handshake_post(
                     client,
                     url,
@@ -1141,7 +1142,7 @@ async def forward_tool_call(
                 await on_new_session(sid)
             return sid
 
-        async with httpx.AsyncClient(timeout=TOOL_CALL_TIMEOUT_SECONDS) as client:
+        async with create_outbound_client(timeout=TOOL_CALL_TIMEOUT_SECONDS) as client:
             try:
                 if session_id:
                     headers["Mcp-Session-Id"] = session_id
@@ -1187,7 +1188,7 @@ async def _close_session(client: httpx.AsyncClient, url: str, headers: dict) -> 
         async with asyncio.timeout(SESSION_CLOSE_SECONDS):
             async with client.stream("DELETE", url, headers=headers):
                 pass  # the reply is not read
-    except (httpx.HTTPError, TimeoutError) as exc:
+    except (httpx.HTTPError, TimeoutError, UnsafeOutboundUrlError) as exc:
         logger.debug("MCP session close failed: %r", exc)
 
 
@@ -1203,7 +1204,7 @@ def _close_session_later(
 
     async def close() -> None:
         try:
-            async with httpx.AsyncClient(timeout=SESSION_CLOSE_SECONDS, transport=transport) as client:
+            async with create_outbound_client(timeout=SESSION_CLOSE_SECONDS, transport=transport) as client:
                 await _close_session(client, url, headers)
         except Exception as exc:  # noqa: BLE001 — best effort
             logger.debug("MCP session close failed: %s", type(exc).__name__)

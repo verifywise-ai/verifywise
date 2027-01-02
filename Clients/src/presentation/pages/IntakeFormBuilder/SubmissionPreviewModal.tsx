@@ -5,12 +5,14 @@ import StandardModal from "../../components/Modals/StandardModal";
 import Field from "../../components/Inputs/Field";
 import Select from "../../components/Inputs/Select";
 import Chip from "../../components/Chip";
+import { CustomizableButton } from "../../components/button/customizable-button";
 import HighRiskRolesField from "../../components/Inputs/HighRiskRolesField";
 import {
   getSubmissionPreview,
   getIntakeForm,
   approveSubmission,
   rejectSubmission,
+  getRejectionProposal,
   retrySubmissionAssessment,
   RiskAssessment,
   RiskAssessmentV2,
@@ -20,8 +22,10 @@ import {
   type CustomFieldSkip,
   type SubmissionCustomFieldPreview,
 } from "../../../application/repository/intakeForm.repository";
+import { useTranslation } from "../../../application/hooks/useTranslation";
 import useUsers from "../../../application/hooks/useUsers";
 import { useAuth } from "../../../application/hooks/useAuth";
+import { AiRiskClassification } from "../../../domain/enums/aiRiskClassification.enum";
 import { isAssessmentV2 } from "../../../application/utils/intakeScoring/isAssessmentV2";
 import {
   asBand,
@@ -50,7 +54,10 @@ import {
   classificationRoles,
   normalizeHighRiskRoles,
 } from "../../../application/utils/highRiskRoles";
+import { entityLevel } from "../../../application/utils/intakeRouting/routingRules";
+import VWAlert from "../../components/Alert";
 import ApplicantTierResponse from "./ApplicantTierResponse";
+import ApprovalJustificationField, { MIN_JUSTIFICATION_LENGTH } from "./ApprovalJustificationField";
 import EuAiActClassificationPanel, {
   type EuAiActClassificationData,
 } from "./EuAiActClassificationPanel";
@@ -120,8 +127,11 @@ interface PreviewData {
   laneReviewers: Array<{ id: number; name: string }>;
   isSeniorReviewer: boolean;
   reviewedBy: number | null;
+  prohibitedJustification: string | null;
   /** Null when the server could not list them; custom-mapped answers then show with the others. */
   customFields: SubmissionCustomFieldPreview[] | null;
+  /** The form has an AI model that can draft a rejection. */
+  rejectionDraftUsesAi: boolean;
 }
 
 /** How often, and for how long, the modal re-reads a running assessment. */
@@ -273,6 +283,7 @@ function SubmissionPreviewModal({
 }: SubmissionPreviewModalProps) {
   const simulating = simulatedRole !== null;
   const theme = useTheme();
+  const { t } = useTranslation();
   const formatDate = useFormattedDate();
   const { users } = useUsers();
   const { userId, userRoleName } = useAuth();
@@ -301,7 +312,13 @@ function SubmissionPreviewModal({
   const [showRejectForm, setShowRejectForm] = useState(false);
   const [showOtherAnswers, setShowOtherAnswers] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+  const [suggestedFix, setSuggestedFix] = useState("");
+  const [isLoadingProposal, setIsLoadingProposal] = useState(false);
+  const [proposalSource, setProposalSource] = useState<"ai" | "fallback" | null>(null);
   const [isRejecting, setIsRejecting] = useState(false);
+  const rejectReasonEditedRef = useRef(false);
+  const suggestedFixEditedRef = useRef(false);
+  const proposalAbortRef = useRef<AbortController | null>(null);
 
   // Stage start times seen at Retry: polling runs until one changes (the job
   // started), then follows the stage status.
@@ -336,6 +353,13 @@ function SubmissionPreviewModal({
       setShowRejectForm(false);
       setShowOtherAnswers(false);
       setRejectReason("");
+      setSuggestedFix("");
+      setIsLoadingProposal(false);
+      setProposalSource(null);
+      rejectReasonEditedRef.current = false;
+      suggestedFixEditedRef.current = false;
+      proposalAbortRef.current?.abort();
+      proposalAbortRef.current = null;
       setIsRejecting(false);
       setRetryMarker(null);
 
@@ -367,9 +391,11 @@ function SubmissionPreviewModal({
           laneReviewers: response.data.laneReviewers ?? [],
           isSeniorReviewer: response.data.isSeniorReviewer ?? false,
           reviewedBy: sub?.reviewedBy ?? null,
+          prohibitedJustification: sub?.decisionRecord?.prohibitedJustification ?? null,
           customFields: Array.isArray(response.data.customFields)
             ? response.data.customFields
             : null,
+          rejectionDraftUsesAi: response.data.rejectionDraftUsesAi ?? false,
         });
         setEuAiActLevel(response.data.euAiActClassification?.current.level ?? "");
         // A band override saved earlier opens in the override panel, so a
@@ -507,10 +533,16 @@ function SubmissionPreviewModal({
     }
 
     const euAi = previewData?.euAiActClassification;
-    const changedLevel = euAi && euAiActLevel !== euAi.current.level;
-    if (changedLevel && euAiActJustification.trim().length < 10) {
+    const changedLevel = Boolean(euAi && euAiActLevel !== euAi.current.level);
+    if (changedLevel && euAiActJustification.trim().length < MIN_JUSTIFICATION_LENGTH) {
       setApproveError(
         "A justification of at least 10 characters is required when changing the EU AI Act classification.",
+      );
+      return;
+    }
+    if (approvesProhibited && euAiActJustification.trim().length < MIN_JUSTIFICATION_LENGTH) {
+      setApproveError(
+        "A justification of at least 10 characters is required to approve a prohibited use case.",
       );
       return;
     }
@@ -542,6 +574,9 @@ function SubmissionPreviewModal({
           justification: euAiActJustification.trim(),
         };
       }
+      if (approvesProhibited) {
+        payload.prohibitedJustification = euAiActJustification.trim();
+      }
 
       const response = await approveSubmission(submissionId, payload);
       const skips = response?.data?.customFieldSkips;
@@ -552,6 +587,52 @@ function SubmissionPreviewModal({
     } finally {
       setIsApproving(false);
     }
+  }
+
+  const draftUsesAi = previewData?.rejectionDraftUsesAi ?? false;
+
+  // Draft the reason and the suggested fix. Runs only on a click, which allows
+  // replacing both fields; what is typed after the click stays. When the AI
+  // draft failed, the risk results only fill empty fields.
+  async function draftRejection() {
+    if (submissionId === null || simulating) return;
+    proposalAbortRef.current?.abort();
+    const controller = new AbortController();
+    proposalAbortRef.current = controller;
+    rejectReasonEditedRef.current = false;
+    suggestedFixEditedRef.current = false;
+    setIsLoadingProposal(true);
+    setApproveError(null);
+
+    try {
+      const { data: proposal } = await getRejectionProposal(
+        submissionId,
+        draftUsesAi,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      const aiFailed = draftUsesAi && proposal.source === "fallback";
+      const fill = (edited: boolean, drafted: string) => (current: string) =>
+        edited || (aiFailed && current.trim()) ? current : drafted;
+      setRejectReason(fill(rejectReasonEditedRef.current, proposal.reason));
+      setSuggestedFix(fill(suggestedFixEditedRef.current, proposal.suggestedFix));
+      setProposalSource(proposal.source);
+    } catch {
+      if (controller.signal.aborted) return;
+      setApproveError(t("Could not draft the rejection. Try again or write both fields."));
+    } finally {
+      if (!controller.signal.aborted) setIsLoadingProposal(false);
+    }
+  }
+
+  function handleCancelReject() {
+    proposalAbortRef.current?.abort();
+    setIsLoadingProposal(false);
+    setShowRejectForm(false);
+    setRejectReason("");
+    setSuggestedFix("");
+    setProposalSource(null);
+    setApproveError(null);
   }
 
   // Handle reject
@@ -565,12 +646,23 @@ function SubmissionPreviewModal({
       setApproveError("Rejection reason must be at least 10 characters.");
       return;
     }
+    if (!suggestedFix.trim()) {
+      setApproveError(t("Please provide a suggested fix."));
+      return;
+    }
+    if (suggestedFix.trim().length < 10) {
+      setApproveError(t("Suggested fix must be at least 10 characters."));
+      return;
+    }
 
+    // A draft still on its way must not change what is being sent.
+    proposalAbortRef.current?.abort();
+    setIsLoadingProposal(false);
     setIsRejecting(true);
     setApproveError(null);
 
     try {
-      await rejectSubmission(submissionId, rejectReason.trim());
+      await rejectSubmission(submissionId, rejectReason.trim(), suggestedFix.trim());
       onRejected();
       onClose();
     } catch {
@@ -584,6 +676,11 @@ function SubmissionPreviewModal({
   // Approval overwrites the classification (and role) with the computed values, so
   // fields mapped to them are hidden while the EU AI Act panel is shown.
   const euAiAct = previewData?.euAiActClassification ?? null;
+  // The level the server will decide on: the panel's, else the mapped field's as
+  // edited here. A Prohibited one needs a justification either way.
+  const approvesProhibited =
+    entityLevel(previewData?.entityType ?? "", euAiAct ? euAiActLevel : null, editedEntityData) ===
+    AiRiskClassification.PROHIBITED;
   const mappedFields =
     previewData?.formSchema?.fields?.filter((field) => {
       if (!field.entityFieldMapping) return false;
@@ -922,6 +1019,17 @@ function SubmissionPreviewModal({
             />
           )}
 
+          {previewData?.prohibitedJustification && (
+            <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+              <Typography sx={{ fontSize: "13px", fontWeight: 600 }}>
+                Justification for approving a prohibited use case
+              </Typography>
+              <Typography sx={{ fontSize: "13px", wordBreak: "break-word" }}>
+                {previewData.prohibitedJustification}
+              </Typography>
+            </Box>
+          )}
+
           {euAiAct && submissionId !== null && (
             <ApplicantTierResponse submissionId={submissionId} />
           )}
@@ -1039,6 +1147,21 @@ function SubmissionPreviewModal({
                       </Box>
                     );
                   })}
+                </Box>
+              )}
+              {!euAiAct && approvesProhibited && (
+                <Box sx={{ display: "flex", flexDirection: "column", gap: "16px", mt: "16px" }}>
+                  <VWAlert
+                    variant="warning"
+                    body="Approving creates a use case classified as prohibited."
+                    isToast={false}
+                    inline
+                  />
+                  <ApprovalJustificationField
+                    changed={false}
+                    value={euAiActJustification}
+                    onChange={setEuAiActJustification}
+                  />
                 </Box>
               )}
             </Box>
@@ -1217,6 +1340,7 @@ function SubmissionPreviewModal({
                       justifyContent: "space-between",
                       alignItems: "center",
                       mb: 2,
+                      gap: 1,
                     }}
                   >
                     <Typography
@@ -1227,11 +1351,7 @@ function SubmissionPreviewModal({
                     <Box
                       component="button"
                       type="button"
-                      onClick={() => {
-                        setShowRejectForm(false);
-                        setRejectReason("");
-                        setApproveError(null);
-                      }}
+                      onClick={handleCancelReject}
                       sx={{
                         "background": "none",
                         "border": "none",
@@ -1244,14 +1364,80 @@ function SubmissionPreviewModal({
                       Cancel
                     </Box>
                   </Box>
-                  <Field
-                    id="reject-reason"
-                    label="Reason for rejection"
-                    placeholder="Explain why this submission is being rejected (min. 10 characters)"
-                    value={rejectReason}
-                    onChange={(e) => setRejectReason(e.target.value)}
-                    rows={3}
-                  />
+                  <Box
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: "12px",
+                      mb: "16px",
+                    }}
+                  >
+                    <CustomizableButton
+                      variant="outlined"
+                      text={
+                        isLoadingProposal
+                          ? t("Drafting suggestion...")
+                          : draftUsesAi
+                            ? t("Draft with AI")
+                            : t("Draft from risk results")
+                      }
+                      isDisabled={isLoadingProposal || isRejecting || simulating}
+                      onClick={() => void draftRejection()}
+                      testId="draft-rejection"
+                    />
+                    {draftUsesAi && (
+                      <Typography sx={{ fontSize: "13px", color: theme.palette.text.secondary }}>
+                        {t(
+                          "Sends the answers, the risk results, and policy titles and summaries to the form's AI model.",
+                        )}
+                      </Typography>
+                    )}
+                  </Box>
+                  {proposalSource && !isLoadingProposal && (
+                    <Typography
+                      data-testid="rejection-proposal-hint"
+                      sx={{ fontSize: "13px", color: theme.palette.text.secondary, mb: "16px" }}
+                    >
+                      {proposalSource === "ai"
+                        ? t(
+                            "Pre-filled by AI from the answers, the risk results and your policies. You can edit both fields before rejecting.",
+                          )
+                        : draftUsesAi
+                          ? t(
+                              "The AI draft failed. Empty fields were filled from the risk results.",
+                            )
+                          : t(
+                              "Pre-filled from the risk results. You can edit both fields before rejecting.",
+                            )}
+                    </Typography>
+                  )}
+                  <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                    <Field
+                      id="reject-reason"
+                      label="Reason for rejection"
+                      placeholder="Explain why this submission is being rejected (min. 10 characters)"
+                      value={rejectReason}
+                      onChange={(e) => {
+                        rejectReasonEditedRef.current = true;
+                        setRejectReason(e.target.value);
+                      }}
+                      rows={3}
+                    />
+                    <Field
+                      id="reject-suggested-fix"
+                      label={t("Suggested fix")}
+                      placeholder={t(
+                        "Explain what the submitter should change before resubmitting (min. 10 characters)",
+                      )}
+                      value={suggestedFix}
+                      onChange={(e) => {
+                        suggestedFixEditedRef.current = true;
+                        setSuggestedFix(e.target.value);
+                      }}
+                      rows={3}
+                    />
+                  </Box>
                 </Box>
               )}
             </>

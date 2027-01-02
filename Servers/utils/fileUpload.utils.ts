@@ -2,32 +2,12 @@ import { UploadedFile } from "./question.utils";
 import { sequelize } from "../database/db";
 import { FileModel, FileSource } from "../domain.layer/models/file/file.model";
 import { Transaction, QueryTypes } from "sequelize";
-import { ProjectModel } from "../domain.layer/models/project/project.model";
-import { resolveFileExpiryOnCreate } from "./retention.utils";
-import { buildStorageKey, getFileStorage } from "../services/storage";
-import { deleteObjectOnCommit, registerPendingPut } from "../services/storage/transactionRegistry";
-import { StorageObjectRef } from "../services/storage/types";
-
-const sanitizeFilename = (name: string) => name.replace(/[^a-zA-Z0-9-_\.]/g, "_");
-
-/**
- * Store the upload buffer via the configured storage provider. Under the
- * default local provider this is a pass-through (the buffer goes into
- * files.content); under S3 the object is stored and the row records the key.
- */
-const storeFileContent = async (
-  file: UploadedFile,
-  organizationId: number,
-  transaction: Transaction | null,
-): Promise<{ content: Buffer | null; ref: StorageObjectRef }> => {
-  const stored = await getFileStorage().put({
-    key: buildStorageKey(organizationId, file.originalname),
-    body: file.buffer,
-    contentType: file.mimetype,
-  });
-  registerPendingPut(transaction, stored);
-  return { content: stored.key ? null : file.buffer, ref: stored };
-};
+import {
+  deleteFileById as deleteCanonicalFileById,
+  getFileById as getCanonicalFileById,
+  uploadProjectFile,
+  type UploadProjectFileOptions,
+} from "./files/file.utils";
 
 export const uploadFile = async (
   file: UploadedFile,
@@ -36,112 +16,21 @@ export const uploadFile = async (
   source: FileSource,
   organizationId: number,
   transaction: Transaction | null = null,
-  options?: {
-    org_id?: number;
-    model_id?: number;
-    file_path?: string;
-  },
-) => {
-  let is_demo = false;
-  if (project_id) {
-    const projectIsDemo = await sequelize.query(
-      `SELECT is_demo FROM projects WHERE organization_id = :organizationId AND id = :id`,
-      {
-        replacements: { organizationId, id: project_id },
-        mapToModel: true,
-        model: ProjectModel,
-        ...(transaction && { transaction }),
-      },
-    );
-    is_demo = projectIsDemo[0]?.is_demo || false;
-  }
-  // Apply org-level default retention (if configured). Explicit expiry /
-  // retention overrides come later via updateFileMetadata — this upload path
-  // takes no per-file values from the caller.
-  const { expiry_date, retention_policy } = await resolveFileExpiryOnCreate(
-    organizationId,
-    null,
-    null,
-  );
-
-  const { content, ref } = await storeFileContent(file, organizationId, transaction);
-
-  const query = `INSERT INTO files
-    (
-      organization_id, filename, content, type, project_id, uploaded_by, uploaded_time, is_demo, source, size, file_path, org_id, model_id, expiry_date, retention_policy, storage_provider, storage_key
-    )
-    VALUES (
-      :organization_id, :filename, :content, :type, :project_id, :uploaded_by, :uploaded_time, :is_demo, :source, :size, :file_path, :org_id, :model_id, :expiry_date, :retention_policy, :storage_provider, :storage_key
-    ) RETURNING *`;
-  const result = await sequelize.query(query, {
-    replacements: {
-      organization_id: organizationId,
-      filename: sanitizeFilename(file.originalname),
-      content,
-      project_id: project_id,
-      type: file.mimetype,
-      uploaded_by: user_id,
-      uploaded_time: new Date().toISOString(),
-      is_demo,
-      source,
-      size: file.size || null,
-      file_path: options?.file_path || sanitizeFilename(file.originalname),
-      org_id: options?.org_id || null,
-      model_id: options?.model_id || null,
-      expiry_date,
-      retention_policy,
-      storage_provider: ref.key ? ref.provider : null,
-      storage_key: ref.key,
-    },
-    mapToModel: true,
-    model: FileModel,
-    ...(transaction && { transaction }),
-  });
-  // result[0] is an array of model instances, get the first one
-  return Array.isArray(result[0]) && result[0].length > 0 ? result[0][0] : result[0];
+  options?: UploadProjectFileOptions,
+): Promise<any> => {
+  return uploadProjectFile(file, user_id, project_id, source, organizationId, transaction, options);
 };
 
 export const deleteFileById = async (
   id: number,
   organizationId: number,
-  transaction: Transaction,
+  transaction?: Transaction,
 ) => {
-  // Clean up any virtual folder mappings for this file
-  await sequelize.query(
-    `DELETE FROM file_folder_mappings WHERE organization_id = :organizationId AND file_id = :id`,
-    {
-      replacements: { organizationId, id },
-      transaction,
-    },
-  );
-
-  const query = `DELETE FROM files WHERE organization_id = :organizationId AND id = :id returning id, storage_provider, storage_key`;
-  const result = await sequelize.query(query, {
-    replacements: { organizationId, id },
-    mapToModel: true,
-    model: FileModel,
-    transaction,
-  });
-  // Externally stored bytes are removed only after the row delete commits.
-  for (const row of result) {
-    if (row.storage_key) {
-      deleteObjectOnCommit(transaction, {
-        provider: row.storage_provider as StorageObjectRef["provider"],
-        key: row.storage_key,
-      });
-    }
-  }
-  return result.length > 0;
+  return deleteCanonicalFileById(id, organizationId, transaction);
 };
 
 export const getFileById = async (id: number, organizationId: number) => {
-  const query = `SELECT * FROM files WHERE organization_id = :organizationId AND id = :id`;
-  const result = await sequelize.query(query, {
-    replacements: { organizationId, id },
-    mapToModel: true,
-    model: FileModel,
-  });
-  return result[0];
+  return getCanonicalFileById(id, organizationId);
 };
 
 /** Roles that may read every file in their organization. */

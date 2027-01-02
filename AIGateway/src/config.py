@@ -118,6 +118,18 @@ class Settings(BaseSettings):
     # assigned. Empty: such an organization's spend is counted but not capped.
     ai_gateway_default_quota_tier: str = ""
 
+    # OUTBOUND_BLOCK_PRIVATE_NETWORKS=true: custom model servers, MCP servers and
+    # their token URLs may only be at public addresses (utils/safe_outbound_url.py).
+    # Off by default, as self-hosted deployments have them on their own network.
+    outbound_block_private_networks: bool = False
+
+    @field_validator("outbound_block_private_networks", mode="before")
+    @classmethod
+    def _only_true_blocks(cls, value):
+        """Only "true" turns it on, as in the backend, so that one value means
+        the same in both. Compose passes an unset variable as ""."""
+        return value is True or value == "true"
+
     @field_validator("log_seal_anchor_database_url", "log_export_bucket_url", mode="before")
     @classmethod
     def _trim_anchor_url(cls, value):

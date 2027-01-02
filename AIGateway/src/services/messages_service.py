@@ -6,11 +6,16 @@ from typing import Any, Optional
 import litellm
 
 from config import settings
+from services import litellm_clients
+from services.answer_scan import AnswerScanner, is_summary, off_the_loop
 from services.cost_service import _safe_cost, whole_tokens
 from services.llm_service import (
-    _TIMEOUT_ERRORS, _plain_numbers, _provider_route, _warn_if_unpriced, _within_deadline,
+    _TIMEOUT_ERRORS, _plain_numbers, _provider_route, _UnquotedError, _warn_if_unpriced, _within_deadline,
+    check_models,
 )
-from utils.messages_format import CALL_FAILED, Prompt, provider_error, told_to_caller
+from utils.messages_format import (
+    CALL_FAILED, Prompt, StreamedAnswer, provider_error, told_to_caller, unquoted_message,
+)
 from utils.vertex import VERTEX_PROVIDER, safe_error_text
 
 _PROMPT_COUNTS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
@@ -49,14 +54,17 @@ def serves_messages(endpoint: dict) -> bool:
         return False
 
 
-async def send(endpoint: dict, prompt: Prompt, params: dict, headers: dict, stream: bool) -> Any:
+async def send(
+    endpoint: dict, prompt: Prompt, params: dict, headers: dict, stream: bool, checked: bool = False,
+) -> Any:
     """The answer as a dict, or with stream an iterator of the bytes the provider
-    sends, once it has begun to answer. Raises MessagesCallError."""
+    sends, once it has begun to answer. Raises MessagesCallError. checked: the
+    answer must be, so neither text of an error may quote it."""
     vertex = endpoint.get("vertex")
     try:
+        await check_models([endpoint["model"]], None)
         call = dict(
             messages=prompt.messages,
-            stream=stream,
             extra_headers=headers,
             drop_params=True,
             num_retries=0,
@@ -69,14 +77,14 @@ async def send(endpoint: dict, prompt: Prompt, params: dict, headers: dict, stre
         )
         if prompt.system:
             call["system"] = prompt.system
-        return await _within_deadline(litellm.anthropic.messages.acreate(**call), endpoint["model"])
+        return await _within_deadline(litellm_clients.send_messages(stream, **call), endpoint["model"])
     except Exception as e:
-        failure = _failure(e, vertex)
+        failure = _failure(e, vertex, checked)
     # Outside the except block, so that the error with the key material is not its context
     raise failure
 
 
-def _failure(error: Exception, vertex: Optional[dict]) -> MessagesCallError:
+def _failure(error: Exception, vertex: Optional[dict], checked: bool) -> MessagesCallError:
     if isinstance(error, _TIMEOUT_ERRORS):
         return MessagesCallError("The provider did not answer in time", 504, "LLM provider timed out", timed_out=True)
     text = str(error)
@@ -84,8 +92,32 @@ def _failure(error: Exception, vertex: Optional[dict]) -> MessagesCallError:
         text = safe_error_text(text, vertex["credentials"])
     found = provider_error(text)
     status, message = told_to_caller(*(found or (getattr(error, "status_code", None), None)))
+    if checked:
+        text = str(_UnquotedError(error, False))
+        if vertex is not None:
+            text = safe_error_text(text, vertex["credentials"])
+        message = unquoted_message(status, message)
     headers = getattr(error, "litellm_response_headers", None) or {}
     return MessagesCallError(text, status, message, headers.get("retry-after") if status != 502 else None)
+
+
+async def checked_stream(answer: StreamedAnswer, scanner: AnswerScanner) -> tuple[list[bytes], list[dict]]:
+    """The bytes of a collected stream that may be sent, and the blocks in them.
+    The very bytes that came when nothing changed. Raises AnswerBlocked, also for a
+    stream that cannot be read."""
+    message = await off_the_loop(answer.message)
+    changed = False
+    for block in answer.spelled_blocks:
+        summary = is_summary(block.start)
+        found = await scanner.matches(block.unknown, kept=lambda _text, summary=summary: summary)
+        if any(found):
+            await off_the_loop(block.leave_out, found)
+            changed = True
+    allowed = await scanner.message(message)
+    if allowed is message and not changed:
+        return answer.received, message["content"]
+    raw = await off_the_loop(answer.rewritten, allowed["content"])
+    return [raw], allowed["content"]
 
 
 def billed(usage: Any) -> dict:

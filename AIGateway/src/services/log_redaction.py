@@ -32,7 +32,6 @@ from typing import Any, Callable, Optional
 from services import guardrail_service
 from services.guardrail_service import Detection, GuardrailScanError
 from services.text_positions import (
-    CONTEXT_CHARS,
     LONG_NUMBER_DIGITS,
     MAX_ESCAPED,
     PRIVATE_KEY,
@@ -41,6 +40,7 @@ from services.text_positions import (
     Reading,
     both_readings,
     digits_in,
+    field_name,
     is_no_secret,
     is_plain_key,
     is_secret,
@@ -49,7 +49,6 @@ from services.text_positions import (
     names_some_key,
     not_on,
     unique_names,
-    visible,
 )
 from services.worker_pool import Outcome, Worker, WorkerPool, serve, start_worker
 from utils.redaction import _WEAK_LABEL_VALUE as WEAK_LABEL_VALUE
@@ -1034,17 +1033,6 @@ def _is_id(value: str) -> bool:
     )
 
 
-def _field_name(key: Any) -> tuple[str, ...]:
-    """The name of a field, cut when it is long. With characters nobody sees in it
-    also without them, as either can be the one that says what the value is."""
-    if not isinstance(key, str) or not visible(key):
-        return ()
-    return tuple(
-        name if len(name) <= 2 * CONTEXT_CHARS else f"{name[:CONTEXT_CHARS]} {name[-CONTEXT_CHARS:]}"
-        for name in both_readings(key)
-    )
-
-
 def _with_unique_keys(fields: list[list]) -> dict:
     """The object of [key, value, key as sent] fields."""
     keys = unique_names([(key, type(key) is not type(sent) or key != sent) for key, _, sent in fields])
@@ -1160,7 +1148,7 @@ class _Copy:
         elif isinstance(value, dict):
 
             def field(into: Any, at: Any, key: Any, item: Any) -> None:
-                self.value(into, at, item, (*context, *_field_name(key)), depth + 1)
+                self.value(into, at, item, (*context, *field_name(key)), depth + 1)
 
             self._object(into, at, value, field, context)
         elif isinstance(value, (list, tuple)):
@@ -1206,7 +1194,7 @@ class _Copy:
         self._object(into, at, message, field, known=_MESSAGE_KEYS)
 
     def _other(self, into: Any, at: Any, key: Any, item: Any) -> None:
-        self.value(into, at, item, _field_name(key))
+        self.value(into, at, item, field_name(key))
 
     def _part(self, into: Any, at: Any, part: Any) -> None:
         kind = part.get("type") if isinstance(part, dict) else None

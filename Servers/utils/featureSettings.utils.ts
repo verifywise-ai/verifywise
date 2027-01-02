@@ -9,6 +9,7 @@ import { Transaction } from "sequelize";
 import { CustomException } from "../domain.layer/exceptions/custom.exception";
 import { isRawPromptStoreOn } from "./rawPromptStoreState.utils";
 
+/** The settings of /api/feature-settings. Webhooks have an API of their own. */
 interface FeatureSettingsRow {
   id: number;
   lifecycle_enabled: boolean;
@@ -22,8 +23,13 @@ interface FeatureSettingsUpdates {
   lifecycle_enabled?: boolean;
   audit_ledger_enabled?: boolean;
   skill_second_approver_required?: boolean;
+  /** Saved here because the row is shared. Turned on, it also gets the time. */
+  webhooks_enabled?: boolean;
   updated_by?: number;
 }
+
+const COLUMNS = `id, organization_id, lifecycle_enabled, audit_ledger_enabled, updated_at,
+  updated_by, skill_second_approver_required`;
 
 /**
  * Get feature settings for an organization. The row exists only once a setting
@@ -35,7 +41,7 @@ export async function getFeatureSettingsQuery(
   transaction?: Transaction,
 ): Promise<FeatureSettingsRow> {
   const [rows] = await sequelize.query(
-    `SELECT * FROM feature_settings WHERE organization_id = :organizationId LIMIT 1`,
+    `SELECT ${COLUMNS} FROM feature_settings WHERE organization_id = :organizationId LIMIT 1`,
     { replacements: { organizationId }, ...(transaction ? { transaction } : {}) },
   );
 
@@ -51,6 +57,23 @@ export async function getFeatureSettingsQuery(
   }
 
   return (rows as any[])[0];
+}
+
+/**
+ * Makes saves of an organization's settings wait for each other until the
+ * transaction ends. The table has no unique key on organization_id: without this,
+ * two first saves at once would each find no row and create one. The AI Gateway
+ * takes the same lock when it switches the raw prompt store on
+ * (AIGateway/src/crud/guardrails.py).
+ */
+export async function lockFeatureSettings(
+  organizationId: number,
+  transaction: Transaction,
+): Promise<void> {
+  await sequelize.query(
+    `SELECT pg_advisory_xact_lock(hashtext('feature_settings'), :organizationId)`,
+    { replacements: { organizationId }, transaction },
+  );
 }
 
 /**
@@ -76,22 +99,21 @@ export async function updateFeatureSettingsQuery(
     "lifecycle_enabled",
     "audit_ledger_enabled",
     "skill_second_approver_required",
+    "webhooks_enabled",
     "updated_by",
   ] as const) {
     const value = updates[column];
     if (value !== undefined) values[column] = value;
   }
-  const columns = Object.keys(values);
+  const settings = Object.keys(values).map((column) => ({ column, value: `:${column}` }));
+  if (updates.webhooks_enabled) {
+    // Not now(), which is from before a wait for the lock.
+    settings.push({ column: "webhooks_enabled_at", value: "clock_timestamp()" });
+  }
   const options = { replacements: { organizationId, ...values }, transaction };
 
-  // The table has no unique key on organization_id: without the lock, two first
-  // saves at once would each find no row and create one. The AI Gateway takes
-  // the same lock when it switches the raw prompt store on
-  // (AIGateway/src/crud/guardrails.py), so the check below still holds at the commit.
-  await sequelize.query(
-    `SELECT pg_advisory_xact_lock(hashtext('feature_settings'), :organizationId)`,
-    { replacements: { organizationId }, transaction },
-  );
+  // The check below still holds at the commit.
+  await lockFeatureSettings(organizationId, transaction);
 
   if (updates.audit_ledger_enabled === false) {
     await assertLedgerCanBeTurnedOff(organizationId, transaction);
@@ -100,18 +122,18 @@ export async function updateFeatureSettingsQuery(
   // Every row, should an organization have more than one, so that reads agree.
   const [updated] = await sequelize.query(
     `UPDATE feature_settings
-     SET ${[...columns.map((column) => `${column} = :${column}`), "updated_at = NOW()"].join(", ")}
+     SET ${[...settings.map(({ column, value }) => `${column} = ${value}`), "updated_at = NOW()"].join(", ")}
      WHERE organization_id = :organizationId
-     RETURNING *`,
+     RETURNING ${COLUMNS}`,
     options,
   );
   // A super admin without an organization has no settings to create.
   if ((updated as any[]).length > 0 || !organizationId) return (updated as any[])[0];
 
   const [created] = await sequelize.query(
-    `INSERT INTO feature_settings (${["organization_id", ...columns].join(", ")})
-     VALUES (${["organizationId", ...columns].map((name) => `:${name}`).join(", ")})
-     RETURNING *`,
+    `INSERT INTO feature_settings (${["organization_id", ...settings.map(({ column }) => column)].join(", ")})
+     VALUES (${[":organizationId", ...settings.map(({ value }) => value)].join(", ")})
+     RETURNING ${COLUMNS}`,
     options,
   );
   return (created as any[])[0];

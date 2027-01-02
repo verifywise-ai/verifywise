@@ -6,6 +6,9 @@ jest.setTimeout(120000);
  * and `asRuntime` run as the app role when row-level security is on.
  */
 
+// The committed events must not reach the queue of a running application.
+jest.mock("../../services/webhooks/queue", () => ({ nudgeWebhookDelivery: jest.fn() }));
+
 import { QueryTypes, Transaction } from "sequelize";
 import { sequelize } from "../../database/db";
 import { ApprovalResult, EntityType } from "../../domain.layer/enums/approval-workflow.enum";
@@ -22,7 +25,7 @@ import {
 import { deleteProjectWithSideEffects } from "../../utils/projectDeletion.utils";
 import { inOrganizationQueryScope } from "../../utils/rlsScope.utils";
 import { createTestFile, createTestProject, createTestVendor } from "../factories";
-import { cleanupDatabase, createTestOrganization, createTestUser } from "./helpers";
+import { cleanupDatabase, createTestOrganization, createTestUser, turnWebhooksOn } from "./helpers";
 import { createTestApp, testRequest } from "./setup";
 
 const ROLES = { Admin: 1, Editor: 3 } as const;
@@ -128,6 +131,7 @@ const forget = () => sequelize.query("DELETE FROM webhook_events");
 
 beforeEach(async () => {
   org = await createTestOrganization();
+  await turnWebhooksOn(org);
   [requester, approver, secondApprover] = [
     await user("Admin"),
     await user("Admin"),

@@ -1,0 +1,21 @@
+{
+  "Add new workflow": "Neuen Workflow hinzufügen",
+  "Create approval workflows": "Genehmigungsabläufe erstellen",
+  "Track feedback and comments": "Feedback und Kommentare verfolgen",
+  "Assign reviewers": "Prüfer zuweisen",
+  "Date updated": "Aktualisierungsdatum",
+  "DATE UPDATED": "AKTUALISIERUNGSDATUM",
+  "TITLE": "TITEL",
+  "Approval Status": "Genehmigungsstatus",
+  "Steps count": "Anzahl der Schritte",
+  "STEPS COUNT": "ANZAHL DER SCHRITTE",
+  "Search workflows...": "Workflows suchen...",
+  "No approval workflows yet. Define review and sign-off chains for your governance process.": "Noch keine Genehmigungsabläufe. Definieren Sie Prüf- und Freigabeketten für Ihren Governance-Prozess.",
+  "No workflow data found for this ID.": "Für diese ID wurden keine Workflow-Daten gefunden.",
+  "Workflow archived successfully!": "Workflow erfolgreich archiviert!",
+  "Workflow created successfully!": "Workflow erfolgreich erstellt!",
+  "Workflow updated successfully!": "Workflow erfolgreich aktualisiert!",
+  "A structured overview of all approval processes, including steps, conditions, and current status.": "Strukturierte Übersicht aller Genehmigungsprozesse einschließlich Schritte, Bedingungen und aktuellem Status.",
+  "Define multi-step review chains that run automatically when controls, evidence, or policies need sign-off.": "Definieren Sie mehrstufige Prüfketten, die automatisch ablaufen, wenn Kontrollen, Nachweise oder Richtlinien freigegeben werden müssen.",
+  "Reviewers can approve, reject, or request changes with detailed comments. The full audit trail is preserved.": "Prüfer können mit ausführlichen Kommentaren genehmigen, ablehnen oder Änderungen anfordern. Der vollständige Prüfpfad bleibt erhalten."
+}

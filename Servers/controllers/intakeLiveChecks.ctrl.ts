@@ -7,6 +7,7 @@
 // model error.
 import { NextFunction, Request, Response } from "express";
 import multer from "multer";
+import { UPLOAD_NAME_CHARSET } from "../utils/upload.utils";
 import {
   isAllowedPrefillFile,
   LIVE_CHECK_TIMEOUT_MS,
@@ -109,6 +110,7 @@ const PREFILL_DATA_MAX_BYTES = 10 * 1024 * 1024;
 
 // Held in memory only: the document is never written to disk or the database.
 const prefillUpload = multer({
+  defParamCharset: UPLOAD_NAME_CHARSET,
   storage: multer.memoryStorage(),
   limits: { fileSize: PREFILL_MAX_BYTES, files: 1, fields: 2, fieldSize: PREFILL_DATA_MAX_BYTES },
 }).single("file");

@@ -275,6 +275,7 @@ export interface IntakeSubmission {
   reviewedBy?: number;
   reviewedAt?: Date;
   rejectionReason?: string;
+  suggestedFix?: string;
   createdEntityId?: number;
   createdEntityType?: string;
   resubmissionToken?: string;
@@ -284,6 +285,8 @@ export interface IntakeSubmission {
   riskAssessment?: RiskAssessment | RiskAssessmentV2 | null;
   riskTier?: string | null;
   riskOverride?: RiskOverride | null;
+  /** What was decided on, null while pending. */
+  decisionRecord?: { prohibitedJustification?: string | null } | null;
   suggestedRisks?: SuggestedRisksBlock | null;
   /** The lane decision, null until the submission is routed. */
   routing?: SubmissionRouting | null;
@@ -505,6 +508,8 @@ export interface SubmissionPreview {
    * Null when they could not be read; absent once the submission is decided.
    */
   customFields?: SubmissionCustomFieldPreview[] | null;
+  /** Whether the form has an AI model that can draft a rejection. */
+  rejectionDraftUsesAi?: boolean;
 }
 
 /**
@@ -577,6 +582,7 @@ export async function approveSubmission(
       justification: string;
     };
     euAiActOverride?: { level: string; justification: string };
+    prohibitedJustification?: string;
   },
   signal?: AbortSignal,
 ): Promise<{ data: ApprovedSubmission }> {
@@ -589,17 +595,41 @@ export async function approveSubmission(
   return response.data as { data: ApprovedSubmission };
 }
 
+export interface RejectionProposal {
+  reason: string;
+  suggestedFix: string;
+  source: "ai" | "fallback";
+}
+
 /**
- * Reject a submission
+ * Draft a rejection reason and suggested fix for a submission. Only `useAi`
+ * lets the server send the answers to the form's AI model.
+ */
+export async function getRejectionProposal(
+  submissionId: number,
+  useAi: boolean,
+  signal?: AbortSignal,
+): Promise<{ data: RejectionProposal }> {
+  const response = await apiServices.post(
+    `/v1/intake-submissions/${submissionId}/rejection-proposal`,
+    { useAi },
+    { signal },
+  );
+  return response.data as { data: RejectionProposal };
+}
+
+/**
+ * Reject a submission with a reason and suggested fix
  */
 export async function rejectSubmission(
   submissionId: number,
   reason: string,
+  suggestedFix: string,
   signal?: AbortSignal,
 ): Promise<{ data: IntakeSubmission }> {
   const response = await apiServices.post(
     `${BASE_URL}/submissions/${submissionId}/reject`,
-    { reason },
+    { reason, suggestedFix },
     { signal },
   );
   return response.data as { data: IntakeSubmission };
@@ -750,6 +780,8 @@ export async function getPublicForm(
     previousData?: Record<string, unknown>;
     previousSubmitterName?: string;
     previousSubmitterEmail?: string;
+    previousRejectionReason?: string;
+    previousSuggestedFix?: string;
     euAiActRiskStep?: { questionnaire: Questionnaire } | null;
     previousRiskAnswers?: Answers;
     liveChecks?: { enabled: boolean; aiAvailable: boolean };
@@ -775,6 +807,8 @@ export async function getPublicForm(
       previousData?: Record<string, unknown>;
       previousSubmitterName?: string;
       previousSubmitterEmail?: string;
+      previousRejectionReason?: string;
+      previousSuggestedFix?: string;
       euAiActRiskStep?: { questionnaire: Questionnaire } | null;
       previousRiskAnswers?: Answers;
       liveChecks?: { enabled: boolean; aiAvailable: boolean };
@@ -833,6 +867,8 @@ export async function getPublicFormById(
     previousData?: Record<string, unknown>;
     previousSubmitterName?: string;
     previousSubmitterEmail?: string;
+    previousRejectionReason?: string;
+    previousSuggestedFix?: string;
     euAiActRiskStep?: { questionnaire: Questionnaire } | null;
     previousRiskAnswers?: Answers;
     liveChecks?: { enabled: boolean; aiAvailable: boolean };
@@ -856,6 +892,8 @@ export async function getPublicFormById(
       previousData?: Record<string, unknown>;
       previousSubmitterName?: string;
       previousSubmitterEmail?: string;
+      previousRejectionReason?: string;
+      previousSuggestedFix?: string;
       euAiActRiskStep?: { questionnaire: Questionnaire } | null;
       previousRiskAnswers?: Answers;
       liveChecks?: { enabled: boolean; aiAvailable: boolean };

@@ -481,6 +481,14 @@ export const ROLE_PERMISSIONS = {
     description: "Read original AI Gateway prompts",
     legacyRoles: CUSTOM_ONLY,
   },
+
+  // ── Outbound webhooks (2026-12) ─────────────────────────────────────────
+  // New key, no legacy allowlist.
+  "webhooks.admin": {
+    module: "Webhooks",
+    description: "Manage webhooks",
+    legacyRoles: ADMIN,
+  },
 } satisfies Record<string, PermissionMeta>;
 
 export type PermissionKey = keyof typeof ROLE_PERMISSIONS;

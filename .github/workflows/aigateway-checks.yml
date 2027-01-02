@@ -103,12 +103,21 @@ jobs:
             tests/unit \
             tests/test_cache_service.py \
             tests/test_cost_service.py \
+            tests/test_db_ssl.py \
             tests/test_encryption.py \
             tests/test_proxy_tool_calling.py \
             tests/test_virtual_key_endpoint_names.py \
             tests/test_endpoint_delete_keeps_key_limits.py \
             tests/test_guardrail_test_route.py \
             tests/test_guardrail_logs_route.py \
+            tests/test_guardrail_scope.py \
+            tests/test_answer_scan.py \
+            tests/test_chat_chunks.py \
+            tests/test_collected_stream.py \
+            tests/test_proxy_answer_scan.py \
+            tests/test_tenant_answer_scan.py \
+            tests/test_messages_answer_scan.py \
+            tests/test_library_logs_with_answer_rules.py \
             tests/test_spend_log_body_route.py \
             tests/test_mcp_run_detail_bodies.py \
             tests/test_guardrail_scan_offload.py \

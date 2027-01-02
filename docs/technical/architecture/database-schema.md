@@ -646,7 +646,7 @@ One row per organization and record type per cleanup run; read by the Data reten
 |--------|------|-------|
 | `id` | BIGSERIAL PK | |
 | `organization_id` | INTEGER NOT NULL | FK `organizations(id)` ON DELETE CASCADE |
-| `record_type` | VARCHAR(40) | `audit_records`, `ai_gateway_guardrail_logs`, `ai_gateway_spend_logs`, `ai_gateway_raw_prompts` (Servers migration `20261224175946`), `mrm_metrics`, `shadow_ai_events`, `shadow_ai_daily_rollups`, `shadow_ai_alert_history` |
+| `record_type` | VARCHAR(40) | `audit_records`, `ai_gateway_guardrail_logs`, `ai_gateway_spend_logs`, `ai_gateway_raw_prompts` (Servers migration `20261224175946`), `mrm_metrics`, `shadow_ai_events`, `shadow_ai_daily_rollups`, `shadow_ai_alert_history`, `copilot_usage_occurrences`, `webhook_events` (Servers migration `20261231150000`) |
 | `ran_at` | TIMESTAMPTZ | default `now()` |
 | `cutoff` | TIMESTAMPTZ NULL | |
 | `deleted_count` | INTEGER | default 0 |
@@ -706,6 +706,15 @@ The restricted store of original AI Gateway prompts: one row per chat call of an
 Index `(organization_id, id DESC)`.
 
 The same migration adds to `ai_gateway_guardrail_settings`: `store_raw_prompts` (BOOLEAN, default false), `raw_prompt_retention_days` (INTEGER NULL, 1 to 3650; NULL keeps indefinitely), `raw_prompts_not_stored` (INTEGER, default 0) and `raw_prompts_not_stored_at` (TIMESTAMPTZ NULL). It also adds `raw_prompt` to the `log_type` checks of the seal, checkpoint, removal and export tables. A downgrade refuses to run while the table has rows.
+
+### AI Gateway guardrail scope and direction (Alembic `a0031`)
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `ai_gateway_guardrails.scope` | VARCHAR(20) NOT NULL | what the rule checks: `input` (prompts, default), `output` (answers) or `both`; CHECK `ai_gateway_guardrails_scope_check`. The column exists since `a0001`, but nothing read it before; the migration sets every rule to `input` |
+| `ai_gateway_guardrail_logs.direction` | VARCHAR(10) NOT NULL | where the detection was: `input` (default) or `output`. Part of the row's sealed hash and text only when it is not `input`, so older seals still verify |
+
+A downgrade refuses to run while the log has rows with `output`.
 
 ---
 
@@ -786,9 +795,11 @@ Index `idx_agent_skill_change_history_org_changed (organization_id, changed_at)`
 
 ## Webhook Tables
 
-Outbound webhooks. Events are captured; sending them is not built yet, so nothing writes the other three tables. See [Webhooks](../infrastructure/webhooks.md). All four tables have `organization_id INTEGER NOT NULL` (FK `organizations(id)` ON DELETE CASCADE) and row-level security. Links between them are on (`id`, `organization_id`) with ON DELETE CASCADE, so a row cannot point into another organization. Times are `TIMESTAMP WITH TIME ZONE`. Columns are NOT NULL unless marked NULL.
+Outbound webhooks: the endpoints, the events, one delivery per event and endpoint, and the attempts of each delivery. Admins create endpoints over `/api/v1/webhook-endpoints`. The daily job `webhook_retention` deletes events older than 30 days with their deliveries and attempts. See [Webhooks](../infrastructure/webhooks.md). All four tables have `organization_id INTEGER NOT NULL` (FK `organizations(id)` ON DELETE CASCADE) and row-level security. Links between them are on (`id`, `organization_id`) with ON DELETE CASCADE, so a row cannot point into another organization. Times are `TIMESTAMP WITH TIME ZONE`. Columns are NOT NULL unless marked NULL.
 
-Error reasons are `timeout`, `connection`, `dns`, `tls`, `redirect`, `blocked_address` and `http_status`.
+Migration `20270101180000` adds the switch of an organization to `feature_settings`: `webhooks_enabled` (BOOLEAN NOT NULL, default false) and `webhooks_enabled_at` (TIMESTAMPTZ NULL, when they were last turned on; required while they are on, `feature_settings_webhooks_enabled_at_check`). It also adds the index `idx_feature_settings_organization (organization_id)`.
+
+Error reasons are `timeout`, `connection`, `dns`, `tls`, `redirect`, `blocked_address`, `http_status` and `secret_unreadable` (the stored secret or header value cannot be decrypted; Servers migration `20261231120000`).
 
 ### webhook_endpoints
 
@@ -824,7 +835,7 @@ One row per record and event type in a transaction, written in the transaction o
 | `actor_type` | TEXT | `user`, `system` |
 | `actor_id` | INTEGER NULL | no FK: kept after the user is deleted |
 | `subject_type`, `subject_id` | TEXT NULL / INTEGER NULL | the record an approval event is about |
-| `body` | TEXT NULL | request body, written at fan-out |
+| `body` | TEXT NULL | request body, written at fan-out, or with the event for `webhook.test` |
 | `occurred_at` | TIMESTAMPTZ | |
 | `fanned_out_at` | TIMESTAMPTZ NULL | |
 
@@ -841,10 +852,11 @@ UNIQUE `webhook_events_source_key (organization_id, source_tx, event_type, recor
 | `attempt_count`, `max_attempts` | INTEGER | default 0 / 10 |
 | `next_attempt_at`, `lease_until` | TIMESTAMPTZ NULL | |
 | `lease_token` | UUID NULL | |
+| `resent` | BOOLEAN | default false; true from a request to resend until the next attempt is saved, which is then marked `manual` (Servers migration `20261231120000`) |
 | `created_at` | TIMESTAMPTZ | default `now()` |
 | `finished_at` | TIMESTAMPTZ NULL | |
 
-UNIQUE `(event_id, endpoint_id)`. Indexes: `idx_webhook_deliveries_org (organization_id)`, `idx_webhook_deliveries_org_due (organization_id, next_attempt_at) WHERE status = 'pending'` and `idx_webhook_deliveries_endpoint_created (endpoint_id, created_at DESC)`.
+UNIQUE `(event_id, endpoint_id)`. Indexes: `idx_webhook_deliveries_org (organization_id)`, `idx_webhook_deliveries_org_due (organization_id, next_attempt_at) WHERE status = 'pending'`, `idx_webhook_deliveries_endpoint_due (endpoint_id, next_attempt_at) WHERE status = 'pending'` and `idx_webhook_deliveries_endpoint_created (endpoint_id, created_at DESC)`.
 
 ### webhook_attempts
 

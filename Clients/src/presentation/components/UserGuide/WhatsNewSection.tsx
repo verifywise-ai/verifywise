@@ -11,6 +11,22 @@ interface ChangelogEntry {
 
 const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "v2.9.1",
+    date: "January 2, 2027",
+    title: "Webhooks, guardrails for model answers and clearer intake decisions",
+    summary:
+      "VerifyWise can tell your other systems when a record changes. AI Gateway guardrails can check what a model answers, not only what you send it. Reviewers can have the reason for a rejected intake drafted, and EU AI Act (organization) has AI readiness scores.",
+    items: [
+      "Webhooks: send a signed request to your own address when a record such as a risk, incident or task changes. Each request names the record and the changed fields, never their values. You can send a test, see each delivery and send a failed one again. Webhooks are off until an Admin turns them on in Settings → Webhooks",
+      "Guardrails for answers: a personal data or content filter rule can apply to prompts, answers or both, and can block or mask what it finds. While a rule checks answers, streamed answers arrive all at once after the check",
+      "Intake rejections: a rejection now needs a reason and a suggested fix, and the submitter sees both. You can have them drafted with the form's LLM key, or from the risk results when the form has none",
+      "Intake scores: the review dialog shows the four score bands with their ranges. Submissions scored by keywords also show the weight of each dimension",
+      "Prohibited use cases: approving an intake classified as Prohibited needs a written justification, which is saved with the approval",
+      "EU AI Act (organization): score how ready each control is for an audit in the new AI readiness tab. Reports include the scores",
+      "Helm: a deployment can use an external PostgreSQL database instead of the one in the chart",
+    ],
+  },
+  {
     version: "v2.9.0",
     date: "December 28, 2026",
     title: "Tool roles for agents, a skill registry and audit logs in your own storage",

@@ -194,14 +194,23 @@ export async function getGaps(req: Request, res: Response) {
 
     // Unfiltered, the view covers only the frameworks the organization uses:
     // otherwise every control of an unused framework reads as a gap.
+    const userId = req.userId ? Number(req.userId) : null;
     const gaps = frameworkType
-      ? await getEvidenceGapsQuery(req.organizationId!, frameworkType, lowGrades)
+      ? await getEvidenceGapsQuery(
+          req.organizationId!,
+          frameworkType,
+          lowGrades,
+          undefined,
+          undefined,
+          userId,
+        )
       : await getEvidenceGapsQuery(
           req.organizationId!,
           undefined,
           lowGrades,
           undefined,
           await getAdoptedEvidenceFrameworksQuery(req.organizationId!),
+          userId,
         );
 
     const noEvidence = gaps.filter((g: any) => g.gap_type === "no_evidence");

@@ -1,8 +1,8 @@
 /**
  * CSP (Content-Security-Policy) violation capture helper.
  *
- * Issue #4686-a. The VerifyWise client currently ships a
- * `Content-Security-Policy-Report-Only` header (see Clients/nginx.conf).
+ * Issue #4686-a. The VerifyWise client ships an enforced
+ * `Content-Security-Policy` header (see Clients/nginx.conf).
  * Browsers report violations in two ways and this helper captures both:
  *
  *   1. In-page `securitypolicyviolation` DOM events — captured via an init

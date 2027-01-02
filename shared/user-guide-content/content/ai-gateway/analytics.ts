@@ -95,7 +95,7 @@ export const analyticsContent: ArticleContent = {
       type: 'bullet-list',
       items: [
         { bold: 'Blocked', text: 'Number of detections that blocked a request' },
-        { bold: 'Masked', text: 'Number of detections whose content was redacted before reaching the LLM' },
+        { bold: 'Masked', text: 'Number of detections whose content was replaced with a placeholder' },
         { text: 'The top detected entity types and the endpoints with the most detections. A request with several matches counts once for each match.' },
       ],
     },

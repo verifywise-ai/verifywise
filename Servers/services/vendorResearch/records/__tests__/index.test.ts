@@ -301,14 +301,15 @@ describe("createRecordsLookup", () => {
     });
 
     it("does not hold back the other database", async () => {
-      const { fetchJson } = scripted({ [HIBP]: new FetchError("unreachable") });
+      const { fetchJson, asked } = scripted({ [HIBP]: new FetchError("unreachable") });
       const { fetchFeed } = feeds({ [FEED]: feedXml() });
-      const lookup = createRecordsLookup({ fetchJson, fetchFeed });
+      const lookup = createRecordsLookup({ fetchJson, fetchFeed, clock: () => 1_000_000 });
 
       await lookup(input({ researchable: BOTH }));
       const [hibp, status] = await lookup(input({ researchable: BOTH }));
 
       expect([hibp.outcome, hibp.ms, status.outcome]).toEqual(["failed", 0, "ok"]);
+      expect(asked.filter((url) => url === HIBP)).toHaveLength(1);
     });
 
     it("is not held back when the run was cancelled", async () => {

@@ -66,6 +66,8 @@ import eventLogsRoutes from "./eventLogs.route";
 import notificationsRoutes from "./notifications.route";
 import authRoutes from "./auth.route";
 import rawPromptsRoutes from "./rawPrompts.route";
+import webhookEndpointsRoutes from "./webhookEndpoints.route";
+import webhookSettingsRoutes from "./webhookSettings.route";
 
 const router = express.Router();
 
@@ -202,5 +204,9 @@ router.use("/notifications", notificationsRoutes);
 // /api/ai-gateway proxy, whose requests the gateway refuses here: opening one
 // needs a permission of its own and leaves an audit ledger entry.
 router.use("/ai-gateway/raw-prompts", rawPromptsRoutes);
+// Outbound webhooks: the addresses events are sent to.
+router.use("/webhook-endpoints", webhookEndpointsRoutes);
+// Whether webhooks are on for the organization.
+router.use("/webhook-settings", webhookSettingsRoutes);
 
 export default router;
